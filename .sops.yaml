@@ -17,4 +17,4 @@
 creation_rules:
   - path_regex: deploy/k8s/.*\.sops\.ya?ml$
     encrypted_regex: "^(data|stringData)$"
-    age: age1jd6c7lm7vhj56gve6dvj59mepwpukhnyyh8wyca9y7mrjfeyqs8qjvqd5k,age1xqatkmaluhuutg342tm27d2wrdy7snts0lgjc40q04sjswxywchq9r0a8r
+    age: age1jd6c7lm7vhj56gve6dvj59mepwpukhnyyh8wyca9y7mrjfeyqs8qjvqd5k,age1xqatkmaluhuutg342tm27d2wrdy7snts0lgjc40q04sjswxywchq9r0a8r,age1t05l2fq2t8a6xl3j4dmwv3yfjjtk47qzrlmj0g3dmqavjxgnqfasyugs7s,age1txnuynllnwvl33qtsz8t0s2hd3yf6tlgtqq7f5j4t0wdqr35xvcszv4rlj
