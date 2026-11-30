@@ -51,7 +51,8 @@ data:
   # fleet estate-descheduler. The CronJob's init container runs gate.py, which
   # reads Lease kube-system/k3s-planned-maintenance with the pod's own token
   # and copies policy.yaml, or skip-policy.yaml while the Lease has a holder,
-  # into the emptyDir the descheduler reads. A read is tried up to three
+  # into the emptyDir the descheduler reads. A transient read error (no
+  # connection, timeout, HTTP 429 or 5xx) is tried up to three
   # times, five seconds apart, each on a new connection: one API endpoint that
   # does not answer from the pod network otherwise fails every run whose first
   # connection lands on it (#1941). If every try fails it exits 1: the Job
@@ -64,6 +65,7 @@ data:
     import ssl
     import sys
     import time
+    import urllib.error
     import urllib.request
 
     ATTEMPTS = 3
@@ -82,9 +84,16 @@ data:
             try:
                 with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
                     return json.load(resp)
-            except Exception as exc:  # fail closed after the last try
-                print(json.dumps({"gate": "error", "error": type(exc).__name__,
-                                  "attempt": attempt}), flush=True)
+            except urllib.error.HTTPError as exc:
+                error = "HTTPError %d" % exc.code
+                retry = exc.code == 429 or exc.code >= 500  # 401/403/404: no retry
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                error, retry = type(exc).__name__, True
+            except Exception as exc:  # e.g. a bad body: fail closed, no retry
+                error, retry = type(exc).__name__, False
+            print(json.dumps({"gate": "error", "error": error, "attempt": attempt}), flush=True)
+            if not retry:
+                return None
             if attempt < ATTEMPTS:
                 time.sleep(RETRY_SECONDS)
         return None
