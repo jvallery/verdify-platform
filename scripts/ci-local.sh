@@ -568,6 +568,10 @@ if in_part rest; then
 
   step "vision and AI calls only via Cortex llm.primary.longctx.mm (#1351)"
   $PY scripts/check-ai-routes.py
+
+  step "every drop migration has its archive record (#1700)"
+  $PY scripts/check-drop-archives.py
+  $PY -m pytest -q tests/test_check_drop_archives.py
 fi
 
 # ── Diff-scoped gates (merge-base semantics from the retired PR workflows) ──

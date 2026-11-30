@@ -7,6 +7,9 @@ written before the drop.
 
 ## The archive
 
+Every drop archive, this one included, is recorded in [`drop-archives.md`](drop-archives.md); later archives are
+written by the Job described there, in this layout.
+
 - Location: the directory `archive/phase4-drops-316-20261117-a2` on the `verdify-db-dumps` volume (the volume the
   nightly backup pair uses; see [`db-backup-pair-restore.md`](db-backup-pair-restore.md)).
 - Written and verified on 2026-11-17 at 03:28Z from ledger 314, inside one read-only snapshot: 48 tables (3 of them

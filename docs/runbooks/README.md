@@ -16,6 +16,7 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [../../deploy/k8s/descheduler/descheduler-arm.md](../../deploy/k8s/descheduler/descheduler-arm.md) | Changing or pausing the descheduler |
 | [db-backup-pair-restore.md](db-backup-pair-restore.md) | The nightly logical backup, restoring a backup pair, the weekly restore drill |
 | [phase4-drop-316-restore.md](phase4-drop-316-restore.md) | Restoring the objects migration 316 dropped |
+| [drop-archives.md](drop-archives.md) | Writing the archive a drop migration needs; the record of every drop archive |
 | [portable-stateful-recovery.md](portable-stateful-recovery.md) | Moving or recovering a stateful pod |
 | [ingestor-source-spool.md](ingestor-source-spool.md) | The ingestor's source spool |
 | [writer-staged-reconcile.md](writer-staged-reconcile.md) | How the ingestor converges the controller to the desired values |

@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""A drop migration needs its archive record (#1700).
+
+A dropped table comes back only from the archive written before the drop, so a migration under db/migrations/
+that drops a table, view, materialized view, function or role fails this check unless
+docs/runbooks/drop-archives.md has a row for its number with the SHA-256 of the archive's MANIFEST.sha256.
+The archive itself is written by scripts/archive-drop-group.sh (the procedure is in the record).
+
+What counts as a drop:
+
+- ``DROP TABLE``, ``DROP VIEW``, ``DROP MATERIALIZED VIEW``, ``DROP FUNCTION`` and ``DROP ROLE`` anywhere in the
+  file outside comments, including inside dollar-quoted bodies and string literals (316 runs its drops from
+  ``$ddl$`` blocks).
+- Not an object the same file created before dropping it (a scratch object).
+- Not a view, materialized view or function the same file creates again: its definition is in Git and it holds
+  no data. A table the file drops and creates again does count: its rows are gone.
+
+Migrations numbered below FIRST_CHECKED predate the rule; 316, the one archived drop among them, has its row.
+Stdlib only; it reads files and never touches a database.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MIGRATIONS = ROOT / "db" / "migrations"
+RECORD = ROOT / "docs" / "runbooks" / "drop-archives.md"
+# The first migration number after the rule landed; every later migration is checked.
+FIRST_CHECKED = 323
+
+NAME = r'"?[A-Za-z_][\w$]*"?(?:\s*\.\s*"?[A-Za-z_][\w$]*"?)?'
+DROP = re.compile(
+    r"\bDROP\s+(?P<kind>TABLE|VIEW|MATERIALIZED\s+VIEW|FUNCTION|ROLE)\b(?:\s+IF\s+EXISTS\b)?\s*"
+    r"(?P<names>.*?)(?=;|\$[A-Za-z_]*\$|'|\bCASCADE\b|\bRESTRICT\b|\Z)",
+    re.IGNORECASE | re.DOTALL,
+)
+CREATES = (
+    (
+        "table",
+        re.compile(
+            rf"\bCREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?({NAME})",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "view",
+        re.compile(
+            rf"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:TEMP|TEMPORARY)\s+)?(?:RECURSIVE\s+)?VIEW\s+({NAME})", re.IGNORECASE
+        ),
+    ),
+    ("view", re.compile(rf"\bCREATE\s+MATERIALIZED\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?({NAME})", re.IGNORECASE)),
+    ("function", re.compile(rf"\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+({NAME})\s*\(", re.IGNORECASE)),
+    ("role", re.compile(rf"\bCREATE\s+ROLE\s+({NAME})", re.IGNORECASE)),
+)
+KIND = {"table": "table", "view": "view", "materialized view": "view", "function": "function", "role": "role"}
+# Definitions only: created again in the same file, they lose nothing.
+REDEFINABLE = {"view", "function"}
+ROW = re.compile(r"^\|\s*(\d+)\s*\|.*\b[0-9a-f]{64}\b")
+NUMBER = re.compile(r"^(\d+)-.*\.sql$")
+
+
+def strip_comments(sql: str) -> str:
+    """Blank out -- and /* */ comments; keep string literals and dollar-quoted bodies as they are."""
+    out: list[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        two = sql[i : i + 2]
+        if two == "--":
+            j = sql.find("\n", i)
+            j = n if j == -1 else j
+            out.append(" " * (j - i))
+            i = j
+        elif two == "/*":
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if sql[j : j + 2] == "/*":
+                    depth, j = depth + 1, j + 2
+                elif sql[j : j + 2] == "*/":
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            out.append("".join(c if c == "\n" else " " for c in sql[i:j]))
+            i = j
+        elif sql[i] == "'":
+            j = i + 1
+            while j < n:
+                if sql[j] == "'" and sql[j + 1 : j + 2] == "'":
+                    j += 2
+                elif sql[j] == "'":
+                    j += 1
+                    break
+                else:
+                    j += 1
+            out.append(sql[i:j])
+            i = j
+        else:
+            out.append(sql[i])
+            i += 1
+    return "".join(out)
+
+
+def split_names(text: str) -> list[str]:
+    """Split a DROP name list on the commas outside parentheses."""
+    names, depth, current = [], 0, []
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == "," and depth == 0:
+            names.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+    names.append("".join(current))
+    return [name.strip() for name in names if name.strip()]
+
+
+def normalize(name: str) -> str:
+    """public.fn(int) / "Foo" / public . t -> fn / foo / t"""
+    name = re.sub(r"\(.*", "", name, flags=re.DOTALL)
+    name = re.sub(r"\s+", "", name).replace('"', "").lower()
+    return name.removeprefix("public.")
+
+
+def dropped_objects(sql: str) -> list[tuple[str, str]]:
+    """The (kind, name) pairs a migration drops for good."""
+    text = strip_comments(sql)
+    created: dict[tuple[str, str], list[int]] = {}
+    for kind, pattern in CREATES:
+        for match in pattern.finditer(text):
+            created.setdefault((kind, normalize(match.group(1))), []).append(match.start())
+    dropped = []
+    for match in DROP.finditer(text):
+        kind = KIND[re.sub(r"\s+", " ", match.group("kind")).lower()]
+        for raw in split_names(match.group("names")) or ["<unnamed>"]:
+            key = (kind, normalize(raw))
+            positions = created.get(key, [])
+            if any(pos < match.start() for pos in positions):
+                continue  # a scratch object the same file created
+            if kind in REDEFINABLE and positions:
+                continue  # redefined in the same file
+            dropped.append(key)
+    return dropped
+
+
+def recorded_numbers(record: Path) -> set[int]:
+    if not record.is_file():
+        return set()
+    return {int(m.group(1)) for line in record.read_text().splitlines() if (m := ROW.match(line))}
+
+
+def check(migrations: Path, record: Path, first: int = FIRST_CHECKED) -> list[str]:
+    recorded = recorded_numbers(record)
+    errors = []
+    for path in sorted(migrations.glob("*.sql")):
+        match = NUMBER.match(path.name)
+        if not match or int(match.group(1)) < first:
+            continue
+        number = int(match.group(1))
+        dropped = dropped_objects(path.read_text())
+        if dropped and number not in recorded:
+            objects = ", ".join(f"{kind} {name}" for kind, name in dropped)
+            errors.append(
+                f"{path.name} drops {objects} but {record.name} has no row for {number} with its MANIFEST.sha256 "
+                f"SHA-256: archive the objects with scripts/archive-drop-group.sh first ({record.name})"
+            )
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--migrations", type=Path, default=MIGRATIONS)
+    parser.add_argument("--record", type=Path, default=RECORD)
+    parser.add_argument("--first", type=int, default=FIRST_CHECKED)
+    args = parser.parse_args(argv)
+    errors = check(args.migrations, args.record, args.first)
+    for error in errors:
+        print(f"FAIL: {error}", file=sys.stderr)
+    if not errors:
+        print(f"drop archives: every drop migration from {args.first} on has its record row")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

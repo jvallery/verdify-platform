@@ -1,0 +1,121 @@
+# The pre-drop archive Job of one drop group (#1700). A TEMPLATE, not a resource: kustomization.yaml does not
+# list it and Argo CD never syncs it. scripts/archive-drop-group.sh render fills the __NAME__ fields, inlines the
+# script at "# __SCRIPT__" and prints the Job for `kubectl create -f -`; docs/runbooks/drop-archives.md has the
+# procedure and the record of every archive.
+#
+# READ-ONLY ON THE DATABASE: it reads with pg_dump, pg_dumpall --roles-only and SELECT, inside one exported
+# READ ONLY snapshot, and every session runs with default_transaction_read_only=on. It uses the database owner
+# login that verdify-db-backup uses (no other login can read every object a drop removes); the read-only session
+# setting is what keeps it from writing. It writes only archive/ on the verdify-db-dumps volume, under a hidden
+# staging name until its manifest verifies, and never deletes or overwrites an archive.
+#
+# The image, pod security, volume and labels are those of the verdify-db-backup CronJob (backup-cronjob.yaml),
+# so the allow-db-from-backup NetworkPolicy admits it and the NFS export treats it like the nightly backup.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-drop-archive-__LABEL__
+  namespace: verdify-prod
+  labels:
+    app.kubernetes.io/name: verdify-drop-archive
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: db-backup
+    verdify.ai/drop-group: "__LABEL__"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  # Kept seven days, so the log and the status outlive the next off-site copy (daily) for the record.
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: verdify-drop-archive
+        app.kubernetes.io/part-of: verdify
+        app.kubernetes.io/component: db-backup
+    spec:
+      restartPolicy: Never
+      priorityClassName: estate-batch
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: zot-origin-cluster-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: archive
+          # The same build as verdify-db and verdify-db-backup: pg_dump must not trail the server.
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
+          command:
+            - /bin/bash
+            - -c
+            - |
+              # __SCRIPT__
+            - archive-drop-group
+            - archive
+          env:
+            - name: DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-config
+                  key: DB_HOST
+            - name: DB_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-config
+                  key: DB_PORT
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-config
+                  key: DB_NAME
+            - name: DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-config
+                  key: DB_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: verdify-app-secrets
+                  key: POSTGRES_PASSWORD
+            - name: BACKUP_DIR
+              value: /backups
+            - name: DROP_LABEL
+              value: "__LABEL__"
+            - name: DROP_TABLES
+              value: "__TABLES__"
+            - name: DROP_VIEWS
+              value: "__VIEWS__"
+            - name: DROP_FUNCTIONS
+              value: "__FUNCTIONS__"
+            - name: DROP_ROLES
+              value: "__ROLES__"
+            - name: DROP_EXPECTED_COUNTS
+              value: "__EXPECTED__"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              memory: "1Gi"
+          volumeMounts:
+            - name: dumps
+              mountPath: /backups
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: dumps
+          persistentVolumeClaim:
+            claimName: verdify-db-dumps
+        - name: tmp
+          emptyDir: {}
