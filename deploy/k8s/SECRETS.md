@@ -309,6 +309,22 @@ A missing Secret or key leaves a new web pod in `CreateContainerConfigError`. Re
 `zot-origin-cluster-pull` is reflected into the namespace by jvallery/estate-platform. Operations:
 [dashboard runbook](../../docs/runbooks/dashboard.md).
 
+### Synthetic monitoring (#1924)
+
+One dedicated, read-only identity per host lets an external synthetic check prove the signed-in legs; no human
+account is reused for it.
+
+| Host | Secret / key | Read by | Grants |
+|---|---|---|---|
+| `dashboard.verdify.ai` | `verdify-dashboard-web` / `synthetic-monitor-token` (planned) | the BFF's `SYNTHETIC_MONITOR_TOKEN` (`secretKeyRef`, optional; at least 32 printable characters, distinct from the other three keys, else the pod refuses to start) | `Authorization: Bearer <token>` on `GET`/`HEAD /` passes the page gate and renders the landing page; it is no session, so every other page redirects to sign-in and every `/api` call answers 401 |
+| `mcp.verdify.ai` | `verdify-mcp-observer` / `token` (above) | MCP `VERDIFY_MCP_TOKEN_OBSERVER` | the `observer` audience: the protocol (`initialize`) and no tool, so every tool call, a write included, is refused |
+
+The dashboard key is not in the render yet: the BFF code ships first, and the deployment step adds the key to
+`secrets/verdify-dashboard`, then the optional `SYNTHETIC_MONITOR_TOKEN` env to `deploy/k8s/dashboard/deployment.yaml`
+in that order. Until both land, the bearer is off and an anonymous `GET /` answers 302 as before. To revoke either
+credential, remove or re-encrypt its key and restart the reading pod. The values go to the estate's synthetic checks
+through the maintainer's private secret path and are never committed here.
+
 ## Operator API (`verdify-operator-api`) (#1148)
 
 The operator API, Deployment `verdify-operator-api` in `verdify-prod` (`deploy/k8s/components/operator-api`), reads

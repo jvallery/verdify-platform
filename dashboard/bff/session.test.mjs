@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import request from "supertest";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { randomBytes } from "node:crypto";
 import { readCookie, shortHash } from "./session.mjs";
 import { bffEnv, closedOrigin, HOST, newToken, SESSION_COOKIE, startBff } from "./test-stubs.mjs";
 
@@ -96,4 +97,32 @@ test("readCookie takes the named cookie only; shortHash is the first 12 hex char
   // printf jason | shasum -a 256 | cut -c1-12
   expect(shortHash("jason")).toBe("06b9a6eacd7a");
   expect(shortHash("Jason")).not.toBe("06b9a6eacd7a");
+});
+
+test("the synthetic-monitoring bearer loads the landing page only; it is off when unset (#1924)", async () => {
+  const monitor = randomBytes(48).toString("base64url");
+  const closed = await closedOrigin();
+  const watched = startBff({ ...bffEnv({ issuer: `${closed}/application/o/verdify-dashboard/`, api: closed }), SYNTHETIC_MONITOR_TOKEN: monitor });
+  try {
+    const as = (/** @type {string} */ path, /** @type {string} */ authorization, method = "get") => request(watched.app)[method](path).set("Host", HOST).set("Authorization", authorization);
+    const home = await as("/", `Bearer ${monitor}`);
+    expect(home.status).toBe(200);
+    expect(home.text).toContain("<h1>Now</h1>");
+    expect((await as("/", `Bearer ${monitor}`, "head")).status).toBe(200);
+    expect(watched.lines[0]).toMatchObject({ route: "/", status: 200, actor: "synthetic-monitor" });
+    // Nothing else: other pages and their data requests go to sign-in, and /api has no session to forward.
+    for (const path of ["/water", "/settings", "/_.data"]) expect((await as(path, `Bearer ${monitor}`)).status, path).not.toBe(200);
+    expect((await as("/api/v1/now", `Bearer ${monitor}`)).status).toBe(401);
+    // A wrong, truncated, extended or differently-schemed credential is anonymous.
+    for (const header of [`Bearer ${monitor.slice(1)}`, `Bearer ${monitor}x`, `bearer ${monitor}`, `Basic ${monitor}`, `Bearer  ${monitor}`, "Bearer "]) {
+      const refused = await as("/", header);
+      expect([refused.status, refused.headers.location], header).toEqual([302, "/auth/login?returnTo=%2F"]);
+    }
+    expect(JSON.stringify(watched.lines)).not.toContain(monitor);
+  } finally {
+    watched.app.locals.close();
+  }
+  // Unset (the default): the same header is anonymous.
+  const unset = await request(bff.app).get("/").set("Host", HOST).set("Authorization", `Bearer ${monitor}`);
+  expect([unset.status, unset.headers.location]).toEqual([302, "/auth/login?returnTo=%2F"]);
 });
