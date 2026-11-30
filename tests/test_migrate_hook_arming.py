@@ -121,7 +121,7 @@ RBAC = list(yaml.safe_load_all((ROOT / "deploy/k8s/overlays/prod/migrate-pause-c
 
 
 def replicas(**up):
-    return lambda name, env: {"spec": up.get(name, 0), "replicas": up.get(name, 0), "ready": up.get(name, 0)}
+    return lambda name, env: {n: up.get(name, 0) for n in ("spec", "replicas", "ready", "terminating")}
 
 
 def test_the_hook_names_the_three_clients_and_runs_as_its_read_only_account():
@@ -154,12 +154,16 @@ def test_the_guard_admits_only_when_all_three_are_at_zero():
 
 
 @pytest.mark.parametrize("name", PAUSED_DEPLOYMENTS)
-@pytest.mark.parametrize("field", ["spec", "replicas", "ready"])
-def test_the_guard_refuses_when_any_of_the_three_is_above_zero(name, field):
+@pytest.mark.parametrize(
+    "field,value", [("spec", 1), ("replicas", 1), ("ready", 1), ("terminating", 1), ("terminating", None)]
+)
+def test_the_guard_refuses_when_any_of_the_three_is_above_zero(name, field, value):
+    # terminating: status.replicas leaves out pods in their grace period, which can still hold a session;
+    # None: the API server did not report the count, so it is unknown.
     def read(deployment, env):
-        found = {"spec": 0, "replicas": 0, "ready": 0}
+        found = {"spec": 0, "replicas": 0, "ready": 0, "terminating": 0}
         if deployment == name:
-            found[field] = 1
+            found[field] = value
         return found
 
     with pytest.raises(guard.GuardError, match=f"Deployment {name} is not paused"):

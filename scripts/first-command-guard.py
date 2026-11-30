@@ -25,7 +25,8 @@ both refuse to send it unless every guard here passes:
   pair's manifest checks, both artifacts hash to it, the dump's hash is the one
   named, and the pair is no older than the bound.
 - Paused clients (VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS): each named Deployment of
-  the hook's namespace is at 0 replicas in spec, pods and ready pods, read with
+  the hook's namespace is at 0 in spec, pods, ready and terminating pods (a
+  missing terminating count refuses), read with
   the hook's service account before anything else.
 - Inside the statement's own transaction, right after it: the extension is at
   the target version and the two timeouts are still the bounded values
@@ -325,10 +326,14 @@ def deployment_replicas(name: str, env: dict) -> dict:
             if attempt == 2:
                 raise GuardError(f"cannot read Deployment {name}: {type(exc).__name__}") from None
             time.sleep(2)
+    status = body.get("status") or {}
     return {
         "spec": (body.get("spec") or {}).get("replicas"),
-        "replicas": (body.get("status") or {}).get("replicas") or 0,
-        "ready": (body.get("status") or {}).get("readyReplicas") or 0,
+        "replicas": status.get("replicas") or 0,
+        "ready": status.get("readyReplicas") or 0,
+        # status.replicas leaves out terminating pods, which can still hold a session for their grace period.
+        # The API server reports the field (0 when none); a missing value is treated as unknown.
+        "terminating": status.get("terminatingReplicas"),
     }
 
 
@@ -340,9 +345,10 @@ def check_deployments_paused(env: dict, read=deployment_replicas) -> list[str]:
         if not DEPLOYMENT.fullmatch(name):
             raise GuardError(f"VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS names an invalid Deployment {name!r}")
         found = read(name, env)
-        if found["spec"] != 0 or found["replicas"] or found["ready"]:
+        if found["spec"] != 0 or found["replicas"] or found["ready"] or found.get("terminating") != 0:
             refusals.append(
-                f"Deployment {name} is not paused (spec {found['spec']}, pods {found['replicas']}, ready {found['ready']})"
+                f"Deployment {name} is not paused (spec {found['spec']}, pods {found['replicas']}, "
+                f"ready {found['ready']}, terminating {found.get('terminating')})"
             )
     if refusals:
         raise GuardError("; ".join(refusals))
