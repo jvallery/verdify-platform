@@ -115,6 +115,19 @@ spec:
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
+              # The public tree scan is single-threaded and uses one full core
+              # for about two minutes on a quiet node (max RSS about 74Mi).
+              # Without its own request it took the namespace default of 25m, so on
+              # 2026-11-30 (#1947), when CI jobs saturated the node, the scan
+              # got about half a core and took 288 s of its 300 s guard. One
+              # requested core keeps that core under contention.
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: "128Mi"
+                limits:
+                  cpu: "2"
+                  memory: "512Mi"
               volumeMounts:
                 - name: lab-cache
                   mountPath: /work
@@ -195,9 +208,14 @@ spec:
               # is a fresh process back at about 50Mi after the build). The
               # request stays 512Mi: the peak is brief, and the RWO cache
               # affinity pins every run to one node.
+              # CPU request 250m -> 1 (2026-11-30, #1947): a healthy run uses
+              # 0.5-1.5 cores for about 10 minutes. When CI jobs saturated the
+              # node, a 250m share gave the 17:05Z run about 0.5 core, Quartz
+              # parsed its 290 files in 3 minutes and rebuild-site.sh hit
+              # its 540 s bound. The work had not grown, so the timeouts stay.
               resources:
                 requests:
-                  cpu: "250m"
+                  cpu: "1"
                   memory: "512Mi"
                 limits:
                   cpu: "2"
