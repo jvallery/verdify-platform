@@ -1,0 +1,65 @@
+{
+  "migration": "323-timescaledb-2-29-2.sql",
+  "projected_successor": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "be0b0a0924d3a583d0910db48702217d8f20ffd46fcb2b4637dace84e2515bf8"
+  },
+  "final_migration_qualification_pending": false,
+  "measured_at": "2026-11-30T21:52:34Z",
+  "before": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "aa26302d0e3a0931a5f91ce9f23c660a5a240cb59de1a4d5605f38638b534718"
+  },
+  "qualified_successor": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "be0b0a0924d3a583d0910db48702217d8f20ffd46fcb2b4637dace84e2515bf8"
+  },
+  "after_rollback": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "aa26302d0e3a0931a5f91ce9f23c660a5a240cb59de1a4d5605f38638b534718"
+  },
+  "exact_final_migration_sha256": "37b54b7544b9527c677b226cd29ccd79fc1cd90be4afbb4099577cd9de6b227f",
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "849b87d7756d82cc2cf5fe78513140eda376643e5f0425c0188527e184d2fdb8",
+  "qualification_source_sha256": "694503ab4e3e314c5fb50a3db99ea306f6b0fa618d569d26bbcceba1eb3e8681",
+  "first_command": "ALTER EXTENSION timescaledb UPDATE TO '2.29.2'",
+  "native_before_source_sha256": "b539afbf1da9c185e9cc1bce961a56aacd7e0d3b753d0a812b3fb96120f9fff3",
+  "first_command_preconditions": {
+    "first_command_preconditions": true,
+    "extversion": "2.25.2",
+    "lock_timeout": "8s",
+    "statement_timeout": "2min",
+    "replicas": 0,
+    "replicas_not_streaming": 0,
+    "max_replica_lag_seconds": 0,
+    "longest_other_transaction_seconds": 17.645553,
+    "lock_waits": 0,
+    "other_client_sessions": 12
+  },
+  "verified_backup": {
+    "stem": "verdify-20261130T194553Z",
+    "dump_sha256": "0e57c5bfe0f0cd10d31a9264a34405154c100590ec7f4c641698bc99a5e1239f",
+    "age_seconds": 7548,
+    "verified_on_backup_volume": true
+  },
+  "preconditions_rechecked_before": [
+    "probe",
+    "final"
+  ],
+  "extension_after_rollback": "2.25.2",
+  "native_fixture": {
+    "checks": [
+      "extension_is_2_29_2_without_compressed_hypertables",
+      "compressed_chunks_keep_hypertable_grants_and_read",
+      "jobs_name_live_hypertables",
+      "ingestor_source_event_stores_a_reading"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "3dde1273b07d3b4578cefaa03db2f7fcb085f8de5cce93cac2ac899f036a1b53"
+}

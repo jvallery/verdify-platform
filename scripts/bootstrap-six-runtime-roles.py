@@ -1437,6 +1437,35 @@ def sealed_sql_322():
     )
 
 
+TIMESCALE_UPDATE_MIGRATION = (
+    323,
+    "323-timescaledb-2-29-2.sql",
+    "37b54b7544b9527c677b226cd29ccd79fc1cd90be4afbb4099577cd9de6b227f",
+)
+# #1830: TimescaleDB 2.29.2 drops the compressed hypertables and changes the chunk catalog, so the seals are measured by
+# the armed, rolled-back native probe (record: tests/fixtures/323-timescaledb-2-29-2-native-qualification.json); only
+# the MCP seal moves.
+SUCCESSOR_323 = {
+    **SUCCESSOR_322,
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "be0b0a0924d3a583d0910db48702217d8f20ffd46fcb2b4637dace84e2515bf8",
+}
+
+
+def sealed_sql_323():
+    predecessor = sealed_sql_322()
+    current = seal_profile_sql(322, SUCCESSOR_322)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(323, SUCCESSOR_323), 1)
+        + " AND "
+        + ledger_row_sql(*TIMESCALE_UPDATE_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1525,6 +1554,8 @@ def sealed_sql():
         + sealed_sql_321()
         + " OR "
         + sealed_sql_322()
+        + " OR "
+        + sealed_sql_323()
         + ")"
     )
 
