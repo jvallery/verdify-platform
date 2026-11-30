@@ -20,8 +20,8 @@
 # and background workers are quiesced while chunk data lands. Those functions
 # only exist in an image that has the timescaledb extension .so loaded — the
 # alpine migrate image does not. This image also carries pg_restore/psql clients.
-# Pin EXACTLY the same tag as db-statefulset.yaml so the client and server
-# TimescaleDB versions match (see the version-skew gate in the runbook).
+# Pin EXACTLY the same digest as db-statefulset.yaml so the client and server
+# TimescaleDB libraries match (see the version-skew gate in the runbook).
 #
 # DUMP DELIVERY: an initContainer fetches the .enc/.dump archive from the
 # read-only NFS dump share (the same NAS path the nightly pg_dump writes to,
@@ -56,6 +56,8 @@ spec:
         app.kubernetes.io/component: db-restore
     spec:
       restartPolicy: Never
+      imagePullSecrets:
+        - name: zot-origin-cluster-pull  # zot origin (ADR-0021)
       securityContext:
         runAsNonRoot: true
         runAsUser: 999            # postgres uid in the timescaledb image
@@ -69,7 +71,7 @@ spec:
         #    hypertables. If climate is not yet a hypertable, the schema half has
         #    not run — fail fast rather than data-restore into a plain table.
         - name: wait-for-schema
-          image: timescale/timescaledb:2.25.2-pg16
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
           command:
             - sh
             - -c
@@ -112,7 +114,7 @@ spec:
         #    (kubectl cp, an objectstore get) — the contract is: archive lands at
         #    /dump/verdify.dump for the restore container, nothing writes the live DB.
         - name: fetch-dump
-          image: timescale/timescaledb:2.25.2-pg16
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
           command:
             - sh
             - -c
@@ -150,7 +152,7 @@ spec:
         #    ANALYZE we REFRESH the 3 plain matviews (G4) so they are non-empty;
         #    re-adding compression/retention policies stays a manual step (5.2).
         - name: restore
-          image: timescale/timescaledb:2.25.2-pg16
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
           command:
             - sh
             - -c

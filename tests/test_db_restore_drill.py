@@ -1,6 +1,7 @@
 """#1549: the scheduled verdify-db restore drill stays isolated and its script copies match scripts/."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -54,6 +55,13 @@ def test_drill_cronjob_is_isolated(rendered):
     assert env["PGDATABASE"] == "verdify_rehearsal"
     assert env["PGHOST"].startswith("/")
     assert int(env["DRILL_MAX_RPO_SECONDS"]) > 0 and int(env["DRILL_MAX_RTO_SECONDS"]) > 0
+    # #1830: the dump's TimescaleDB version is explicit, and the image is the
+    # verdify-db image (it ships the libraries for both versions).
+    assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", env["TIMESCALE_VERSION"])
+    if "TIMESCALE_UPDATE_TO" in env:
+        assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", env["TIMESCALE_UPDATE_TO"])
+    statefulset = _get(rendered, "StatefulSet", "verdify-db")
+    assert container["image"] == statefulset["spec"]["template"]["spec"]["containers"][0]["image"]
     mounts = {m["name"]: m for m in container["volumeMounts"]}
     assert mounts["dumps"]["readOnly"] is True
     volumes = {v["name"]: v for v in pod["volumes"]}
@@ -143,3 +151,28 @@ def test_gate_fails_closed_while_connects_open(rendered, tmp_path):
 def test_gate_refuses_a_lan_target(rendered, tmp_path):
     out = _run_gate(rendered, tmp_path, "192.168.1.1", 53, 2)
     assert out.returncode == 1 and "no in-cluster IPv4 target" in out.stdout
+
+
+PORTABLE_SQL = (
+    "check-timescale-ownership.sql",
+    "test-timescale-parent-owner.sql",
+    "test-restored-timescale-parent-owner.sql",
+)
+
+
+@pytest.mark.parametrize("name", PORTABLE_SQL)
+def test_timescale_checks_name_no_version_specific_catalog_column(name):
+    """#1830: valid on 2.25.2 and 2.29.2, which dropped chunk.dropped, schema_name and table_name."""
+    sql = (ROOT / "scripts" / name).read_text()
+    assert not re.search(r"\bchunk\.(dropped|schema_name|table_name|compressed_chunk_id)\b", sql)
+    assert not re.search(r"\b[a-z_]+\.compressed_hypertable_id\b", sql)
+    assert not re.search(r"'[0-9]+\.[0-9]+\.[0-9]+'", sql), "the version is a psql variable, not a literal"
+
+
+def test_restore_takes_the_timescale_version_explicitly():
+    restore = (ROOT / "scripts/restore-backup-pair.sh").read_text()
+    assert ': "${TIMESCALE_VERSION:?}"' in restore
+    assert "CREATE EXTENSION IF NOT EXISTS timescaledb VERSION '${TIMESCALE_VERSION}'" in restore
+    assert restore.count('-v timescale_version="${TIMESCALE_VERSION}"') == 2
+    # The update rehearsal is the only command of its own psql session.
+    assert "-c \"ALTER EXTENSION timescaledb UPDATE TO '${TIMESCALE_UPDATE_TO}'\"" in restore

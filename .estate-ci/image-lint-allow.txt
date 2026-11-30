@@ -1,3 +1,1 @@
 # estate-ci R4 (lint-images.py) exceptions: <path glob> <image prefix> <YYYY-MM-DD expiry> <issue URL>.
-# verdify-db restore job on the TimescaleDB image.
-db/restore-job.yaml timescale/timescaledb 2027-02-08 https://github.com/jvallery/verdify-platform/issues/1544

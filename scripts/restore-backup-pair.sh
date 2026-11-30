@@ -14,6 +14,16 @@ umask 077
 : "${OWNERSHIP_SQL:?}"
 : "${OWNER_REPAIR_TEST_SQL:?}"
 : "${RESTORED_OWNER_TEST_SQL:?}"
+# The TimescaleDB version the pair was dumped at: a dump restores only into the
+# same extension version. TIMESCALE_UPDATE_TO, when set, then rehearses
+# ALTER EXTENSION timescaledb UPDATE on the restored copy and checks it again.
+: "${TIMESCALE_VERSION:?}"
+version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+if [[ ! "${TIMESCALE_VERSION}" =~ ${version_pattern} ]] \
+    || { [ -n "${TIMESCALE_UPDATE_TO:-}" ] && [[ ! "${TIMESCALE_UPDATE_TO}" =~ ${version_pattern} ]]; }; then
+  echo "[restore-pair] FATAL: TimescaleDB versions must be X.Y.Z" >&2
+  exit 1
+fi
 if [ "${PGDATABASE}" != verdify_rehearsal ]; then
   echo "[restore-pair] FATAL: disposable database name required" >&2
   exit 1
@@ -166,7 +176,12 @@ if [ "${RESTORE_SERVER_MODE:-standalone}" = cnpg ]; then
   psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" -f "${work_dir}/source-database-acl.sql" >/dev/null
 fi
 psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" \
-  -c "SET ROLE \"${owner}\"; CREATE EXTENSION IF NOT EXISTS timescaledb" >/dev/null
+  -c "SET ROLE \"${owner}\"; CREATE EXTENSION IF NOT EXISTS timescaledb VERSION '${TIMESCALE_VERSION}'" >/dev/null
+if [ "$(psql -X -qAt -d "${PGDATABASE}" -c "SELECT extversion FROM pg_extension WHERE extname='timescaledb'")" \
+    != "${TIMESCALE_VERSION}" ]; then
+  echo "[restore-pair] FATAL: TimescaleDB is not at ${TIMESCALE_VERSION} before the restore" >&2
+  exit 1
+fi
 psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" \
   -c 'SELECT timescaledb_pre_restore()' >/dev/null
 pg_restore -l "${dump}" > "${work_dir}/restore.toc"
@@ -183,9 +198,29 @@ psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" \
 # Inspect every Timescale-managed regular and compressed chunk against its
 # logical hypertable before any migration replay. Parent ALTER/REASSIGN is the
 # supported owner repair path; direct ALTER of an internal chunk is not.
-psql -X -qAt -v ON_ERROR_STOP=1 -d "${PGDATABASE}" -f "${OWNERSHIP_SQL}"
+psql -X -qAt -v ON_ERROR_STOP=1 -v timescale_version="${TIMESCALE_VERSION}" \
+  -d "${PGDATABASE}" -f "${OWNERSHIP_SQL}"
 psql -X -qAt -v ON_ERROR_STOP=1 -d "${PGDATABASE}" -f "${OWNER_REPAIR_TEST_SQL}"
-psql -X -qAt -v ON_ERROR_STOP=1 -d "${PGDATABASE}" -f "${RESTORED_OWNER_TEST_SQL}"
+psql -X -qAt -v ON_ERROR_STOP=1 -v timescale_version="${TIMESCALE_VERSION}" \
+  -d "${PGDATABASE}" -f "${RESTORED_OWNER_TEST_SQL}"
+
+# Rehearse the extension step on the restored copy. TimescaleDB refuses
+# ALTER EXTENSION ... UPDATE once a session has loaded the old version, so it
+# runs as the first and only command of a fresh session (psql -X).
+if [ -n "${TIMESCALE_UPDATE_TO:-}" ]; then
+  if ! psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" \
+      -c "ALTER EXTENSION timescaledb UPDATE TO '${TIMESCALE_UPDATE_TO}'" \
+      >"${work_dir}/update.stdout" 2>"${work_dir}/update.stderr"; then
+    echo "[restore-pair] FATAL: ALTER EXTENSION timescaledb UPDATE TO ${TIMESCALE_UPDATE_TO} failed; raw SQL output withheld" >&2
+    exit 1
+  fi
+  psql -X -qAt -v ON_ERROR_STOP=1 -v timescale_version="${TIMESCALE_UPDATE_TO}" \
+    -d "${PGDATABASE}" -f "${OWNERSHIP_SQL}"
+  psql -X -qAt -v ON_ERROR_STOP=1 -d "${PGDATABASE}" -f "${OWNER_REPAIR_TEST_SQL}"
+  psql -X -qAt -v ON_ERROR_STOP=1 -v timescale_version="${TIMESCALE_UPDATE_TO}" \
+    -d "${PGDATABASE}" -f "${RESTORED_OWNER_TEST_SQL}"
+  echo "[restore-pair] extension update rehearsed: ${TIMESCALE_VERSION} -> ${TIMESCALE_UPDATE_TO}"
+fi
 
 # pg_restore's hardened empty search_path can prevent dependent matviews from
 # refreshing in archive order. Refresh them afterward, to a bounded fixed point.

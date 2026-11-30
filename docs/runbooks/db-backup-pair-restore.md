@@ -28,6 +28,7 @@ token or production DB credential.
 ```sh
 python3 scripts/render-backup-pair-restore-job.py \
   --backup-stem verdify-YYYYMMDDTHHMMSSZ --run-id chosen-id \
+  --timescale-version X.Y.Z \
   > /tmp/verdify-backup-pair-restore.yaml
 kubectl --context vallery -n verdify-prod apply --dry-run=server \
   -f /tmp/verdify-backup-pair-restore.yaml
@@ -38,6 +39,14 @@ kubectl --context vallery -n verdify-prod wait \
 kubectl --context vallery -n verdify-prod logs job/verdify-backup-pair-restore-chosen-id
 ```
 
+`--timescale-version` is the TimescaleDB extension version of `verdify-db` when
+the pair was dumped (`audit` lines of earlier restores print it as
+`timescaledb_version`). A dump restores only into the same extension version,
+so the restore creates exactly that version and every Timescale check takes it
+as the psql variable `timescale_version`; a pair restored under the wrong
+version fails. The Job runs the drill's image, which ships the 2.25.2 and
+2.29.2 libraries.
+
 The order is deliberate: verify the exact pair and both hashes; initialize a
 clean local cluster; replay the password-free role artifact (skipping only the
 bootstrap owner role's duplicate `CREATE`); create the rehearsal database with
@@ -47,7 +56,7 @@ export byte for byte with its source; then run the aggregate data and bounded
 privilege audit. A nonzero Job exit is a failed restore. Retain its Job, Pod,
 and source coordinates for diagnosis; never retry against the production DB.
 
-The restore now blocks if any TimescaleDB 2.25.2 internal regular or compressed
+The restore now blocks if any TimescaleDB internal regular or compressed
 chunk has an owner different from its logical hypertable, or if a referenced
 parent/chunk relation is missing. It then runs a rollback-only hostile fixture:
 create an old compressed chunk and a current uncompressed chunk, transfer the
@@ -84,7 +93,13 @@ CronJob `verdify-prod/verdify-db-restore-drill` (component
 `scripts/run-scheduled-restore-drill.sh` selects the newest stem that has its
 `.sha256` commit marker, runs `restore-backup-pair.sh` (pair verification,
 role replay, restore, Timescale chunk-ownership guard and fixtures, audit) and
-logs one receipt line. The pod mounts `verdify-db-dumps` read-only, runs
+logs one receipt line. `TIMESCALE_VERSION` in the CronJob is the extension
+version the nightly pair is dumped at. While `TIMESCALE_UPDATE_TO` is set, the
+drill also runs `ALTER EXTENSION timescaledb UPDATE TO` that version on the
+restored copy, as the first command of a fresh session, and runs the ownership
+guard and both fixtures again at the new version: a rehearsal of the production
+extension step on real data. When production moves to a new version, the
+CronJob's `TIMESCALE_VERSION` moves with it and `TIMESCALE_UPDATE_TO` is removed. The pod mounts `verdify-db-dumps` read-only, runs
 PostgreSQL in `emptyDir` on a local socket, has no service-account token and no
 DB credential, and a deny-all NetworkPolicy (`db-restore-drill` is excluded
 from `egress-local-only`, so nothing else opens egress for it). Scripts reach
