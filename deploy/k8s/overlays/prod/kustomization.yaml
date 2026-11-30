@@ -330,7 +330,7 @@ images:
     digest: sha256:5383d21edcd974bdbe57e1b472474b6ea0d1b6d6f47e3083bcb0269e4ae4dc98
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:43c6a8ea5e87284c59f747e45b425061979f41c103eaf57557234cab61ce78f4
+    digest: sha256:4420c481fee6cb30e3a983c9acc167ccdf08212b5eda9ba49860ef897a17685d
   # Hand-pinned grow-light writer: source 20ca3ea5e2d8 (#1904 security rebuild: libzstd1 deb13u1 for
   # CVE-2026-124851, #1458), GHA build run 46110047225. Rollback: 66e0b8ab0a01. The #399 HA call allowlist confines
   # this prod-only writer to the declared main/grow light switches.
