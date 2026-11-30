@@ -190,16 +190,16 @@
       "kind": "service",
       "notes": "Official upstream nousresearch/hermes-agent, linux/amd64 child of the release index, from the zot custody copy jvallery/mirror-docker-io-nousresearch-hermes-agent (no derived re-base). A newer release can change planner behaviour; read the release notes before bumping.",
       "installed": {
-        "version": "v0.23.4",
-        "digest": "sha256:3bc37fd8546e90fc41fe0d29511b4052840c281617cbcec6093bfe03d86a4ad9",
+        "version": "v0.23.5",
+        "digest": "sha256:e02c561e146cb9189ffaea3d6e9ff545abec6659400e96d6edf9e4d3897f26e9",
         "image": "registry.vallery.net/jvallery/mirror-docker-io-nousresearch-hermes-agent",
         "source": "deploy/k8s/components/hermes-iris/hermes-iris.yaml (hand-pinned; container hermes-iris and initContainer seed-config)",
-        "read_at": "2026-11-27"
+        "read_at": "2026-11-30"
       },
       "upstream": {
         "project": "https://github.com/NousResearch/hermes-agent/releases",
-        "latest": "v0.23.4",
-        "checked": "2026-11-27"
+        "latest": "v0.23.5",
+        "checked": "2026-11-30"
       },
       "support": {
         "policy": "rolling",
