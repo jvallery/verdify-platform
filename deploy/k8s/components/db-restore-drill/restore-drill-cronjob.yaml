@@ -45,6 +45,57 @@ spec:
             fsGroup: 999
             seccompProfile:
               type: RuntimeDefault
+          initContainers:
+            # Egress gate (#1922). For a second or more after a pod starts the
+            # node can forward its traffic before the pod's own NetworkPolicy
+            # chain exists. Hold the pod until deny-all is in force: dial the
+            # cluster DNS Service (the nameserver in resolv.conf, TCP 53), which
+            # accepts every pod and which deny-all refuses. Exit 0 on the first
+            # connect that fails or times out; exit 1 if every connect opened
+            # for POLICY_READY_SECONDS (fail closed: the pod and the Job fail).
+            # Not verdify-db itself: its own ingress policy refuses this pod,
+            # so a failed connect there would prove nothing about egress.
+            - name: policy-ready
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  set -u
+                  target=$(awk '$1 == "nameserver" { print $2; exit }' "${RESOLV_CONF:-/etc/resolv.conf}")
+                  case "$target" in
+                    ""|192.168.*|*:*) echo "policy-ready: no in-cluster IPv4 target (got '${target}')"; exit 1 ;;
+                  esac
+                  start=$(date +%s); n=0
+                  while :; do
+                    n=$((n + 1))
+                    if ! timeout 1 bash -c 'exec 3<>"/dev/tcp/$0/$1"' "$target" "$POLICY_READY_PORT" 2>/dev/null; then
+                      echo "policy-ready: connect ${n} to ${target}:${POLICY_READY_PORT} failed after $(( $(date +%s) - start ))s; egress policy in force"
+                      exit 0
+                    fi
+                    if [ $(( $(date +%s) - start )) -ge "$POLICY_READY_SECONDS" ]; then
+                      echo "policy-ready: all ${n} connects to ${target}:${POLICY_READY_PORT} opened for ${POLICY_READY_SECONDS}s; egress policy not in force"
+                      exit 1
+                    fi
+                    sleep 0.25
+                  done
+              env:
+                - name: POLICY_READY_PORT
+                  value: "53"
+                - name: POLICY_READY_SECONDS
+                  value: "30"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
           containers:
             - name: restore-and-audit
               # Same pinned TimescaleDB image as verdify-db and verdify-db-backup.
