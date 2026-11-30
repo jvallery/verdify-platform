@@ -8,6 +8,7 @@ sha computation, duplicate-number tolerance, and the edited-in-place fatal.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -30,8 +31,23 @@ for a in "$@"; do
     -f) next=f ;;
   esac
 done
+if [ "$apply" = "-" ]; then
+  # A read-only session on stdin: the first-command guard's preconditions.
+  if grep -q first_command_preconditions; then
+    echo "PRECONDITIONS" >> "$LOG"
+    printf '%s\n' "${STUB_PRECONDITIONS:-}"
+  fi
+  exit 0
+fi
 if [ -n "$apply" ]; then
   echo "APPLY $apply" >> "$LOG"
+  case " $* " in *" --single-transaction "*) echo "APPLY-FLAG single-transaction" >> "$LOG" ;; esac
+  if [ -n "${STUB_APPLY_COPY_DIR:-}" ]; then
+    cp "$apply" "${STUB_APPLY_COPY_DIR}/$(basename "$apply")"
+    # Record the stamp the script would write, so the runner's readback matches.
+    stamp=$(sed -n "s/^    '\(db\/migrations\/[^']*\)', 'db\/migrations', [0-9NUL]*, '\([0-9a-f]*\)', 'runner',$/\1 \2/p" "$apply")
+    [ -n "$stamp" ] && [ -n "${STUB_LEDGER_SHA_FILE:-}" ] && echo "$stamp" >> "$STUB_LEDGER_SHA_FILE"
+  fi
   exit 0
 fi
 echo "QUERY $sql" >> "$LOG"
@@ -237,3 +253,221 @@ def test_fresh_db_plan_treats_everything_pending_without_baseline_gate(runner_en
     assert "would bootstrap schema_migrations ledger" in res.stdout
     assert "plan: 3 pending" in res.stdout
     assert "ALLOW_BASELINE" not in res.stdout
+
+
+# --- first-command files (#1830): the statement opens its session, and only when every guard passes ---
+
+FIRST_COMMAND_FILE = "323-timescale-update.sql"
+UPDATE = "ALTER EXTENSION timescaledb UPDATE TO '2.29.2'"
+FIRST_COMMAND_SQL = (
+    f"-- verdify-migrate: first-command {UPDATE};\n"
+    "SET LOCAL search_path = pg_catalog, public, pg_temp;\n"
+    "CREATE OR REPLACE FUNCTION fixture_fn() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
+)
+GOOD_PRECONDITIONS = {
+    "first_command_preconditions": True,
+    "extversion": "2.25.2",
+    "lock_timeout": "30s",
+    "statement_timeout": "15min",
+    "replicas": 0,
+    "replicas_not_streaming": 0,
+    "max_replica_lag_seconds": 0,
+    "longest_other_transaction_seconds": 1.5,
+    "lock_waits": 0,
+    "other_client_sessions": 12,
+}
+
+
+def _only(runner_env, name, sql):
+    for path in runner_env["migrations"].iterdir():
+        path.unlink()
+    (runner_env["migrations"] / name).write_text(sql)
+
+
+def _backup(directory: Path, stem: str | None = None) -> tuple[str, str]:
+    """A pair in the backup job's layout: dump, roles and the checksum manifest."""
+    import datetime as dt
+
+    directory.mkdir(exist_ok=True)
+    stem = stem or "verdify-" + dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    dump, roles = b"PGDMP fixture dump", b"-- roles fixture\n"
+    (directory / f"{stem}.dump").write_bytes(dump)
+    (directory / f"{stem}.roles.sql").write_bytes(roles)
+    dump_sha, roles_sha = hashlib.sha256(dump).hexdigest(), hashlib.sha256(roles).hexdigest()
+    (directory / f"{stem}.sha256").write_text(
+        "# verdify-backup-pair-v1 database=verdify owner=verdify\n"
+        f"{dump_sha}  {stem}.dump\n{roles_sha}  {stem}.roles.sql\n"
+    )
+    return stem, dump_sha
+
+
+def _armed(runner_env, **overrides):
+    stem, sha = _backup(runner_env["tmp"] / "backups")
+    env = {
+        "VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE": "2.29.2",
+        "VERDIFY_MIGRATE_EXTENSION_FROM": "2.25.2",
+        "VERDIFY_MIGRATE_BACKUP_DIR": runner_env["tmp"] / "backups",
+        "VERDIFY_MIGRATE_VERIFIED_BACKUP": stem,
+        "VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256": sha,
+        "STUB_PRECONDITIONS": json.dumps(GOOD_PRECONDITIONS),
+    }
+    env.update(overrides)
+    return {k: v for k, v in env.items() if v is not None}
+
+
+def _apply(runner_env, **extra):
+    copies = runner_env["tmp"] / "applied"
+    copies.mkdir(exist_ok=True)
+    shafile = runner_env["tmp"] / "ledger-shas.txt"
+    shafile.touch()
+    res = _run(
+        runner_env,
+        STUB_HAVE_LEDGER="t",
+        STUB_POPULATED="t",
+        STUB_LEDGER_COUNT="5",
+        STUB_LEDGER_SHA_FILE=shafile,
+        STUB_APPLY_COPY_DIR=copies,
+        **extra,
+    )
+    return res, copies
+
+
+def _nothing_applied(runner_env):
+    return ".psql" not in runner_env["log"].read_text()
+
+
+def test_armed_first_command_file_opens_its_session_checks_its_bounds_and_commits_once(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    res, copies = _apply(runner_env, **_armed(runner_env))
+    assert res.returncode == 0, res.stderr
+    assert "first-command: ALTER EXTENSION timescaledb UPDATE TO '2.29.2'" in res.stdout
+    assert "armed 2.29.2 from 2.25.2; preconditions passed; backup verdify-" in res.stdout
+    assert f"applied + stamped: {FIRST_COMMAND_FILE}" in res.stdout
+    log = runner_env["log"].read_text()
+    assert log.index("PRECONDITIONS") < log.index(".psql")
+    script = (copies / f"apply-{FIRST_COMMAND_FILE}.psql").read_text()
+    lines = script.splitlines()
+    # psql sends the update and BEGIN as one request, before any other statement.
+    assert lines[0] == "\\set ON_ERROR_STOP on"
+    assert lines[1] == f"{UPDATE} \\; BEGIN;"
+    # Right after it: the version reached and the session's timeouts, before the lock or the file.
+    bounds = script.index("DO $first_command_bounds$")
+    assert bounds < script.index("pg_advisory_xact_lock") < script.index("\\i ")
+    assert "IS DISTINCT FROM '2.29.2'" in script
+    assert "current_setting('lock_timeout')::interval IS DISTINCT FROM '30s'::interval" in script
+    assert "current_setting('statement_timeout')::interval IS DISTINCT FROM '15min'::interval" in script
+    assert lines[-1] == "COMMIT;"
+    assert sum("BEGIN;" in line for line in lines) == 1 and lines.count("COMMIT;") == 1
+    # No --single-transaction: it would send BEGIN before the update.
+    assert "APPLY-FLAG single-transaction" not in log
+
+
+def test_unarmed_first_command_file_is_refused_and_nothing_is_applied(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    res, _ = _apply(runner_env, **_armed(runner_env, VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE=None))
+    assert res.returncode != 0
+    assert "not armed" in res.stderr
+    assert _nothing_applied(runner_env)
+
+
+@pytest.mark.parametrize(
+    "overrides,match",
+    [
+        ({"VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE": "2.28.0"}, "armed for 2.28.0"),
+        ({"VERDIFY_MIGRATE_EXTENSION_FROM": None}, "expected before the update must be named"),
+        ({"VERDIFY_MIGRATE_VERIFIED_BACKUP": None}, "verified backup pair must be named"),
+        ({"VERDIFY_MIGRATE_BACKUP_DIR": None}, "verified backup pair must be named"),
+        ({"VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256": "0" * 64}, "is not the dump that was named"),
+        ({"VERDIFY_MIGRATE_VERIFIED_BACKUP": "verdify-20200101T000000Z"}, "old"),
+    ],
+)
+def test_first_command_arming_and_backup_refusals(runner_env, overrides, match):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    env = _armed(runner_env)
+    if (overrides.get("VERDIFY_MIGRATE_VERIFIED_BACKUP") or "").startswith("verdify-2020"):
+        _backup(runner_env["tmp"] / "backups", overrides["VERDIFY_MIGRATE_VERIFIED_BACKUP"])
+    env.update(overrides)
+    res, _ = _apply(runner_env, **{k: v for k, v in env.items() if v is not None})
+    assert res.returncode != 0
+    assert match in res.stderr
+    assert _nothing_applied(runner_env)
+
+
+def test_a_tampered_backup_artifact_is_refused(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    env = _armed(runner_env)
+    (runner_env["tmp"] / "backups" / f"{env['VERDIFY_MIGRATE_VERIFIED_BACKUP']}.roles.sql").write_text("changed\n")
+    res, _ = _apply(runner_env, **env)
+    assert res.returncode != 0
+    assert "roles.sql does not match its manifest" in res.stderr
+    assert _nothing_applied(runner_env)
+
+
+@pytest.mark.parametrize(
+    "field,value,match",
+    [
+        ("extversion", "2.29.2", "timescaledb is 2.29.2, expected exactly 2.25.2"),
+        ("lock_timeout", "0", "lock_timeout is '0'"),
+        ("statement_timeout", "1h", "statement_timeout is '1h'"),
+        ("replicas", 1, "1 streaming replicas, expected 0"),
+        ("longest_other_transaction_seconds", 25.0, "another transaction is 25.0s old"),
+        ("lock_waits", 2, "2 lock waits"),
+        ("other_client_sessions", 41, "41 other client sessions (limit 40)"),
+    ],
+)
+def test_each_precondition_refuses_before_anything_is_applied(runner_env, field, value, match):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    state = {**GOOD_PRECONDITIONS, field: value}
+    res, _ = _apply(runner_env, **_armed(runner_env, STUB_PRECONDITIONS=json.dumps(state)))
+    assert res.returncode != 0
+    assert match in res.stderr
+    assert _nothing_applied(runner_env)
+
+
+def test_a_missing_precondition_readback_is_refused(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    res, _ = _apply(runner_env, **_armed(runner_env, STUB_PRECONDITIONS=""))
+    assert res.returncode != 0
+    assert "no precondition readback" in res.stderr
+    assert _nothing_applied(runner_env)
+
+
+def test_ordinary_file_keeps_single_transaction_wrapper_and_needs_no_arming(runner_env):
+    _only(runner_env, "323-ordinary.sql", "CREATE TABLE IF NOT EXISTS fixture_d (id int);\n")
+    res, copies = _apply(runner_env)
+    assert res.returncode == 0, res.stderr
+    lines = (copies / "apply-323-ordinary.sql.psql").read_text().splitlines()
+    assert lines[1] == lines[2] == ""
+    assert lines[3].startswith("SELECT pg_advisory_xact_lock(")
+    assert "COMMIT;" not in lines
+    log = runner_env["log"].read_text()
+    assert "APPLY-FLAG single-transaction" in log and "PRECONDITIONS" not in log
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Not on line 1.
+        f"-- header\n-- verdify-migrate: first-command {UPDATE};\n",
+        # Another statement shape.
+        "-- verdify-migrate: first-command DROP EXTENSION timescaledb;\n",
+        f"-- verdify-migrate: first-command {UPDATE}; SELECT 1;\n",
+        "-- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO 'latest';\n",
+        # Declared twice.
+        f"-- verdify-migrate: first-command {UPDATE};\n-- verdify-migrate: first-command {UPDATE};\n",
+    ],
+)
+def test_malformed_first_command_declaration_is_fatal_before_any_apply(runner_env, sql):
+    _only(runner_env, FIRST_COMMAND_FILE, sql + "SELECT 1;\n")
+    res, _ = _apply(runner_env, **_armed(runner_env))
+    assert res.returncode != 0
+    assert "malformed first-command declaration" in res.stderr
+    assert _nothing_applied(runner_env)
+
+
+def test_self_committing_first_command_file_is_refused(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL + "COMMIT;\n")
+    res, _ = _apply(runner_env, **_armed(runner_env))
+    assert res.returncode != 0
+    assert "first-command migration must be wrap-safe" in res.stderr
+    assert _nothing_applied(runner_env)

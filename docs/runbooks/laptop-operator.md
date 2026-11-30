@@ -145,7 +145,10 @@ The procedure:
    ```
 4. Run the qualification, or submit the full sync. A full sync restores the replica counts in Git when it applies
    the Deployments after its PreSync hooks. After a qualification, or if a hook fails and the sync stops, scale the
-   three back by hand first (to the counts noted in step 3), then investigate.
+   three back by hand first (to the counts noted in step 3), then investigate. A first-command migration (an
+   extension update) is qualified only armed, with its timeouts in the `--psql` connection string, an explicit
+   `--kubectl` context and a backup pair the restore drill has restored and whose offsite copy exists: the exact
+   command is in the docstring of `scripts/qualify-migration-successor.py`.
 5. Health check right after: ingestor, planner, API and MCP pods Ready with no new restarts, and
    `scripts/k3s-smoke.sh smoke` and `device-monitor` passing.
 6. Recreate the planner pod once MCP is back: its MCP client does not reconnect after MCP was away.

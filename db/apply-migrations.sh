@@ -21,6 +21,24 @@
 #   * psql -X -v ON_ERROR_STOP=1 with statement_timeout / lock_timeout /
 #     idle_in_transaction_session_timeout bounded via PGOPTIONS.
 #   * stamp the ledger row (sha256, duration_ms, applied_by) only on success.
+#   * first-command files: a statement the server accepts only as the first
+#     command of a session (TimescaleDB refuses ALTER EXTENSION ... UPDATE once
+#     the session has loaded the old library) is declared on the file's first
+#     line, exactly
+#       -- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO 'X.Y.Z';
+#     The runner sends that statement and BEGIN as the session's first request
+#     (psql \;), so the statement joins one transaction with the advisory xact
+#     lock, the ledger guard, the file and the stamp, which commit together.
+#     Only that statement shape is accepted, and the file must be wrap-safe.
+#     The statement is irreversible, so the runner refuses it unless
+#     scripts/first-command-guard.py passes first: armed for exactly its target
+#     (VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE) and the version found
+#     (VERDIFY_MIGRATE_EXTENSION_FROM); the session's lock and statement
+#     timeouts, replicas, other transactions, lock waits and sessions within
+#     bounds; and a fresh verified backup pair on a mounted volume
+#     (VERDIFY_MIGRATE_BACKUP_DIR, _VERIFIED_BACKUP, _VERIFIED_BACKUP_SHA256).
+#     Right after the statement, in its transaction, the target version and
+#     both timeouts are checked again.
 #
 # GUARD RAILS
 #   * A populated DB (public.climate exists) with an EMPTY ledger refuses to
@@ -41,6 +59,10 @@
 #   VERDIFY_MIGRATE_STATEMENT_TIMEOUT default 15min
 #   VERDIFY_MIGRATE_LOCK_TIMEOUT      default 30s
 #   VERDIFY_MIGRATE_IDLE_TX_TIMEOUT   default 5min
+#   VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE, VERDIFY_MIGRATE_EXTENSION_FROM,
+#   VERDIFY_MIGRATE_BACKUP_DIR, VERDIFY_MIGRATE_VERIFIED_BACKUP,
+#   VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256 and the optional bounds
+#   (scripts/first-command-guard.py)  first-command files only
 #
 # This script authors NOTHING by itself at build time; it only ever runs
 # inside the migrate image / an operator shell against the target DB.
@@ -52,6 +74,8 @@ LEDGER_DIR="${VERDIFY_LEDGER_DIR:-${SCRIPT_DIR}/ledger}"
 LEDGER_BOOTSTRAP="${LEDGER_DIR}/schema_migrations.sql"
 LEDGER_BACKFILL="${LEDGER_DIR}/backfill_ledger.sql"
 CLASSIFIER="${VERDIFY_SAFETY_CLASSIFIER:-${SCRIPT_DIR}/../scripts/check_migration_rollback_safety.py}"
+GUARD="${SCRIPT_DIR}/../scripts/first-command-guard.py"
+[ -f "$GUARD" ] || GUARD="/scripts/first-command-guard.py"
 
 PLAN=0
 [ "${1:-}" = "--plan" ] && PLAN=1
@@ -148,6 +172,18 @@ PENDING=""
 PENDING_COUNT=0
 SKIPPED_COUNT=0
 
+FIRST_COMMAND_MARK='verdify-migrate: first-command'
+
+first_command_of() {
+  # Prints the statement a file declares must open its session, or nothing.
+  # Returns 1 on a malformed, repeated or misplaced declaration.
+  grep -q -F "$FIRST_COMMAND_MARK" "$1" || return 0
+  [ "$(grep -c -F "$FIRST_COMMAND_MARK" "$1")" = 1 ] || return 1
+  fc_stmt=$(sed -n "1s/^-- verdify-migrate: first-command \(ALTER EXTENSION timescaledb UPDATE TO '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*'\);\$/\1/p" "$1")
+  [ -n "$fc_stmt" ] || return 1
+  printf '%s' "$fc_stmt"
+}
+
 ledger_sha_of() {
   # $1 = full relative filename. Repo migration basenames are [0-9a-zA-Z._-]
   # only, so plain quoting is safe here.
@@ -168,9 +204,15 @@ for base in $FILES; do
   fi
   case "$have" in
     "")
+      first=$(first_command_of "${MIGRATIONS_DIR}/${base}") \
+        || die "${base}: malformed first-command declaration (line 1 only, reviewed statement shape only)"
       PENDING="${PENDING} ${base}"
       PENDING_COUNT=$((PENDING_COUNT + 1))
-      log "pending: ${base} sha256=${sha}"
+      if [ -n "$first" ]; then
+        log "pending: ${base} sha256=${sha} first-command: ${first}"
+      else
+        log "pending: ${base} sha256=${sha}"
+      fi
       ;;
     "<null>")
       log "skip (ledgered, no sha recorded — baseline stamp): ${base}"
@@ -236,7 +278,31 @@ for base in $PENDING; do
   seq=$(seq_of "$base")
   script="${TMPDIR_RUN}/apply-${base}.psql"
 
-  if is_wrap_safe "$file"; then
+  first=$(first_command_of "$file") \
+    || die "${base}: malformed first-command declaration (line 1 only, reviewed statement shape only)"
+  OPEN_SQL=""
+  CLOSE_SQL=""
+  IN_SESSION_SQL=""
+  if [ -n "$first" ]; then
+    is_wrap_safe "$file" || die "${base}: a first-command migration must be wrap-safe"
+    [ -f "$GUARD" ] || die "${base}: first-command guard missing; refusing"
+    # Read-only, in its own session, before anything writes.
+    preconditions=$(python3 "$GUARD" preconditions-sql | $PSQL -tA -f -) \
+      || die "${base}: first-command precondition readback failed"
+    guarded=$(python3 "$GUARD" runner-check --statement "$first" --state "$preconditions") \
+      || die "${base}: first-command guard refused; nothing applied"
+    log "${base}: ${guarded}"
+    IN_SESSION_SQL=$(python3 "$GUARD" in-session-sql --statement "$first") \
+      || die "${base}: first-command guard refused; nothing applied"
+    # The statement and BEGIN reach the server as one request (psql \;), so
+    # the statement is the session's first command and joins the transaction
+    # that the file and its stamp commit.
+    OPEN_SQL="${first} \\; BEGIN;"
+    CLOSE_SQL="COMMIT;"
+    LOCK_SQL="SELECT pg_advisory_xact_lock(hashtext('verdify-schema-migrations'));"
+    WRAP_FLAG=""
+    mode="FIRST-COMMAND (${first}, then the file, one transaction)"
+  elif is_wrap_safe "$file"; then
     LOCK_SQL="SELECT pg_advisory_xact_lock(hashtext('verdify-schema-migrations'));"
     WRAP_FLAG="--single-transaction"
     mode="wrap-safe (single transaction)"
@@ -248,6 +314,8 @@ for base in $PENDING; do
 
   cat > "$script" <<EOF
 \\set ON_ERROR_STOP on
+${OPEN_SQL}
+${IN_SESSION_SQL}
 ${LOCK_SQL}
 SELECT clock_timestamp() AS verdify_t0 \\gset
 DO \$guard\$
@@ -263,6 +331,7 @@ SELECT stamp_migration(
     '${rel}', 'db/migrations', ${seq}, '${sha}', 'runner',
     (extract(epoch from clock_timestamp() - :'verdify_t0'::timestamptz) * 1000)::int,
     current_user);
+${CLOSE_SQL}
 EOF
 
   log "applying ${base} [${mode}] ..."
