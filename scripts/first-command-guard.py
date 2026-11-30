@@ -19,7 +19,8 @@ both refuse to send it unless every guard here passes:
   precede it); every streaming replica present is streaming within the lag
   bound and their number is the one expected (verdify-db runs none); no other
   client transaction is older than the bound; no lock is waiting; the number of
-  other client sessions is within the bound.
+  other client sessions is within the bound; and no session belongs to a login
+  the caller names as paused (VERDIFY_MIGRATE_PAUSED_LOGINS).
 - A fresh verified backup pair, named by its stem and its dump's SHA-256: the
   pair's manifest checks, both artifacts hash to it, the dump's hash is the one
   named, and the pair is no older than the bound.
@@ -80,7 +81,12 @@ SELECT pg_catalog.json_build_object(
           WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid() AND xact_start IS NOT NULL),
     'lock_waits', (SELECT count(*) FROM pg_catalog.pg_locks WHERE NOT granted),
     'other_client_sessions', (SELECT count(*) FROM pg_catalog.pg_stat_activity
-                               WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid()))::text;
+                               WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid()),
+    'sessions_by_login', (SELECT coalesce(pg_catalog.json_object_agg(login, sessions), '{}'::json)
+                            FROM (SELECT coalesce(usename::text, '') AS login, count(*) AS sessions
+                                    FROM pg_catalog.pg_stat_activity
+                                   WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid()
+                                   GROUP BY 1) per_login))::text;
 ROLLBACK;
 """
 
@@ -134,6 +140,7 @@ def check_preconditions(
     max_replica_lag_seconds: float = DEFAULTS["max_replica_lag_seconds"],
     max_transaction_seconds: float = DEFAULTS["max_transaction_seconds"],
     max_client_sessions: int = DEFAULTS["max_client_sessions"],
+    paused_logins: tuple[str, ...] = (),
 ) -> None:
     """Every refusal at once, before anything writes."""
     if not isinstance(state, dict) or state.get("first_command_preconditions") is not True:
@@ -163,6 +170,14 @@ def check_preconditions(
         refusals.append(f"{state['lock_waits']} lock waits")
     if int(state.get("other_client_sessions") or 0) > max_client_sessions:
         refusals.append(f"{state['other_client_sessions']} other client sessions (limit {max_client_sessions})")
+    if paused_logins:
+        by_login = state.get("sessions_by_login")
+        if not isinstance(by_login, dict):
+            refusals.append("no per-login session count")
+        else:
+            for login in paused_logins:
+                if by_login.get(login):
+                    refusals.append(f"{by_login[login]} sessions of {login}, which must be paused")
     if refusals:
         raise GuardError("preconditions refused: " + "; ".join(refusals))
 
@@ -245,14 +260,17 @@ def _env_number(env: dict, name: str, default: float) -> float:
         raise GuardError(f"{name} must be a number") from None
 
 
-def runner_check(statement: str, state: dict, env: dict) -> str:
-    """The runner's guards: arming, preconditions and the mounted verified backup, all from its environment."""
-    target, expected_from = require_arming(
-        statement, env.get("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE"), env.get("VERDIFY_MIGRATE_EXTENSION_FROM")
-    )
-    check_preconditions(
-        state,
-        expected_from=expected_from,
+LOGIN = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+
+def runner_limits(env: dict) -> dict:
+    """The precondition bounds the runner reads from its environment (the migrate hook's arming)."""
+    paused = tuple(name.strip() for name in (env.get("VERDIFY_MIGRATE_PAUSED_LOGINS") or "").split(",") if name.strip())
+    for name in paused:
+        if not LOGIN.fullmatch(name):
+            raise GuardError(f"VERDIFY_MIGRATE_PAUSED_LOGINS names an invalid login {name!r}")
+    return dict(
+        paused_logins=paused,
         lock_timeout=env.get("VERDIFY_MIGRATE_LOCK_TIMEOUT") or "30s",
         statement_timeout=env.get("VERDIFY_MIGRATE_STATEMENT_TIMEOUT") or "15min",
         replicas=int(_env_number(env, "VERDIFY_MIGRATE_REPLICAS", DEFAULTS["replicas"])),
@@ -266,6 +284,14 @@ def runner_check(statement: str, state: dict, env: dict) -> str:
             _env_number(env, "VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS", DEFAULTS["max_client_sessions"])
         ),
     )
+
+
+def runner_check(statement: str, state: dict, env: dict) -> str:
+    """The runner's guards: arming, preconditions and the mounted verified backup, all from its environment."""
+    target, expected_from = require_arming(
+        statement, env.get("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE"), env.get("VERDIFY_MIGRATE_EXTENSION_FROM")
+    )
+    check_preconditions(state, expected_from=expected_from, **runner_limits(env))
     backup_dir = env.get("VERDIFY_MIGRATE_BACKUP_DIR")
     stem = env.get("VERDIFY_MIGRATE_VERIFIED_BACKUP")
     if not backup_dir or not stem:

@@ -9,6 +9,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,3 +54,61 @@ def test_the_backup_volume_is_mounted_read_only_where_the_runner_reads_it():
     assert mount["readOnly"] is True
     volume = next(v for v in POD["volumes"] if v["name"] == mount["name"])
     assert volume["persistentVolumeClaim"] == {"claimName": "verdify-db-dumps", "readOnly": True}
+
+
+# Live counts read 2026-11-30 (pg_stat_activity, client backends other than the reader's own): 17 with every client
+# up (4 of them the API's), 12 with verdify-api, verdify-mcp and verdify-operator-api scaled to 0 (the qualification's
+# precondition read). MCP holds no session while idle, so a count alone cannot tell paused from running.
+WITH_CLIENTS = {
+    "verdify_api_runtime_login": 4,
+    "verdify_ingestor_runtime_login": 9,
+    "verdify_dashboard_runtime_login": 1,
+}
+PAUSED = {"verdify_ingestor_runtime_login": 9, "verdify_dashboard_runtime_login": 1}
+
+
+def state(sessions, by_login, lock="8s", statement="2min"):
+    return {
+        "first_command_preconditions": True,
+        "extversion": "2.25.2",
+        "lock_timeout": lock,
+        "statement_timeout": statement,
+        "replicas": 0,
+        "replicas_not_streaming": 0,
+        "max_replica_lag_seconds": 0,
+        "longest_other_transaction_seconds": 0.5,
+        "lock_waits": 0,
+        "other_client_sessions": sessions,
+        "sessions_by_login": by_login,
+    }
+
+
+def check(preconditions):
+    guard.check_preconditions(preconditions, expected_from="2.25.2", **guard.runner_limits(ENV))
+
+
+def test_the_armed_hook_runs_under_the_qualified_timeouts():
+    limits = guard.runner_limits(ENV)
+    assert (limits["lock_timeout"], limits["statement_timeout"]) == ("8s", "2min")
+    assert guard._duration_ms(limits["statement_timeout"]) == 120_000 and guard._duration_ms("8s") == 8_000
+    with pytest.raises(guard.GuardError, match="lock_timeout is '30s'"):
+        check(state(12, PAUSED, lock="30s", statement="15min"))
+
+
+def test_the_guard_refuses_at_the_live_count_with_clients_up():
+    with pytest.raises(guard.GuardError) as refused:
+        check(state(17, WITH_CLIENTS))
+    assert "17 other client sessions (limit 14)" in str(refused.value)
+    assert "4 sessions of verdify_api_runtime_login, which must be paused" in str(refused.value)
+
+
+@pytest.mark.parametrize("login", ["verdify_api_runtime_login", "verdify_mcp_runtime_login"])
+def test_one_session_of_a_paused_client_refuses_even_under_the_count(login):
+    with pytest.raises(guard.GuardError, match=f"1 sessions of {login}, which must be paused"):
+        check(state(13, {**PAUSED, login: 1}))
+
+
+def test_the_guard_admits_the_live_count_with_the_three_paused():
+    check(state(12, PAUSED))
+    with pytest.raises(guard.GuardError, match="no per-login session count"):
+        check({k: v for k, v in state(12, PAUSED).items() if k != "sessions_by_login"})

@@ -33,6 +33,18 @@ spec:
               value: "2.29.2"
             - name: VERDIFY_MIGRATE_EXTENSION_FROM
               value: "2.25.2"
+            # The bounds the update was qualified under (its connection's timeouts) and the paused clients:
+            # the exclusive-lock procedure scales verdify-api, verdify-mcp and verdify-operator-api to 0 before
+            # the sync, so their logins must have no session and the rest stay within 14 (live 2026-11-30: 17
+            # with every client up, 12 with the three paused).
+            - name: VERDIFY_MIGRATE_LOCK_TIMEOUT
+              value: 8s
+            - name: VERDIFY_MIGRATE_STATEMENT_TIMEOUT
+              value: 2min
+            - name: VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS
+              value: "14"
+            - name: VERDIFY_MIGRATE_PAUSED_LOGINS
+              value: verdify_api_runtime_login,verdify_mcp_runtime_login
             - name: VERDIFY_MIGRATE_BACKUP_DIR
               value: /backups
             - name: VERDIFY_MIGRATE_VERIFIED_BACKUP

@@ -471,3 +471,20 @@ def test_self_committing_first_command_file_is_refused(runner_env):
     assert res.returncode != 0
     assert "first-command migration must be wrap-safe" in res.stderr
     assert _nothing_applied(runner_env)
+
+
+def test_a_session_of_a_paused_login_refuses_before_anything_is_applied(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    state = {**GOOD_PRECONDITIONS, "sessions_by_login": {"verdify_api_runtime_login": 2}}
+    env = _armed(
+        runner_env,
+        STUB_PRECONDITIONS=json.dumps(state),
+        VERDIFY_MIGRATE_PAUSED_LOGINS="verdify_api_runtime_login,verdify_mcp_runtime_login",
+    )
+    res, _ = _apply(runner_env, **env)
+    assert res.returncode != 0
+    assert "2 sessions of verdify_api_runtime_login, which must be paused" in res.stderr
+    assert _nothing_applied(runner_env)
+    state["sessions_by_login"] = {"verdify_ingestor_runtime_login": 9}
+    res, _ = _apply(runner_env, **{**env, "STUB_PRECONDITIONS": json.dumps(state)})
+    assert res.returncode == 0, res.stderr
