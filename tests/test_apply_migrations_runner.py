@@ -471,3 +471,103 @@ def test_self_committing_first_command_file_is_refused(runner_env):
     assert res.returncode != 0
     assert "first-command migration must be wrap-safe" in res.stderr
     assert _nothing_applied(runner_env)
+
+
+def test_a_session_of_a_paused_login_refuses_before_anything_is_applied(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    state = {**GOOD_PRECONDITIONS, "sessions_by_login": {"verdify_api_runtime_login": 2}}
+    env = _armed(
+        runner_env,
+        STUB_PRECONDITIONS=json.dumps(state),
+        VERDIFY_MIGRATE_PAUSED_LOGINS="verdify_api_runtime_login,verdify_mcp_runtime_login",
+    )
+    res, _ = _apply(runner_env, **env)
+    assert res.returncode != 0
+    assert "2 sessions of verdify_api_runtime_login, which must be paused" in res.stderr
+    assert _nothing_applied(runner_env)
+    state["sessions_by_login"] = {"verdify_ingestor_runtime_login": 9}
+    res, _ = _apply(runner_env, **{**env, "STUB_PRECONDITIONS": json.dumps(state)})
+    assert res.returncode == 0, res.stderr
+
+
+class _Deployments:
+    """A stand-in API server for the hook's Deployment reads (http on 127.0.0.1 only)."""
+
+    def __init__(self, replicas, terminating=None):
+        import http.server
+        import threading
+
+        outer = self
+        self.replicas, self.terminating, self.paths = replicas, terminating or {}, []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.paths.append((self.path, self.headers.get("Authorization")))
+                name = self.path.rsplit("/", 1)[-1]
+                n = outer.replicas.get(name, 0)
+                status = {"replicas": n, "readyReplicas": n, "terminatingReplicas": 0}
+                if name in outer.terminating:
+                    status = {"replicas": 0, "readyReplicas": 0, "terminatingReplicas": outer.terminating[name]}
+                body = json.dumps({"spec": {"replicas": n}, "status": status}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def env(self, account):
+        return {
+            "VERDIFY_MIGRATE_KUBE_API": f"http://127.0.0.1:{self.server.server_address[1]}",
+            "VERDIFY_MIGRATE_KUBE_ACCOUNT_DIR": account,
+            "VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS": "verdify-api,verdify-mcp,verdify-operator-api",
+        }
+
+
+@pytest.mark.parametrize("up", [{}, {"verdify-api": 2}, {"verdify-mcp": 1}, {"verdify-operator-api": 1}])
+def test_the_runner_refuses_unless_the_three_client_deployments_are_at_zero(runner_env, up):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    account = runner_env["tmp"] / "account"
+    account.mkdir()
+    (account / "namespace").write_text("verdify-prod\n")
+    (account / "token").write_text("fixture-token\n")
+    api = _Deployments(up)
+    try:
+        res, _ = _apply(runner_env, **_armed(runner_env, **api.env(account)))
+    finally:
+        api.server.shutdown()
+    paths = [path for path, _ in api.paths]
+    assert paths[:3] == [
+        f"/apis/apps/v1/namespaces/verdify-prod/deployments/{name}"
+        for name in ("verdify-api", "verdify-mcp", "verdify-operator-api")
+    ]
+    assert all(auth == "Bearer fixture-token" for _, auth in api.paths)
+    if up:
+        assert res.returncode != 0
+        assert f"Deployment {next(iter(up))} is not paused" in res.stderr
+        assert _nothing_applied(runner_env)
+        assert "PRECONDITIONS" in runner_env["log"].read_text()  # read-only, before the guard decides
+    else:
+        assert res.returncode == 0, res.stderr
+        assert "verdify-api, verdify-mcp, verdify-operator-api at 0" in res.stdout
+
+
+def test_the_runner_refuses_while_a_client_pod_is_still_terminating(runner_env):
+    """Scaled to 0 with a pod in its grace period: spec, pods and ready read 0, terminating reads 1."""
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    account = runner_env["tmp"] / "account"
+    account.mkdir()
+    (account / "namespace").write_text("verdify-prod\n")
+    (account / "token").write_text("fixture-token\n")
+    api = _Deployments({}, terminating={"verdify-operator-api": 1})
+    try:
+        res, _ = _apply(runner_env, **_armed(runner_env, **api.env(account)))
+    finally:
+        api.server.shutdown()
+    assert res.returncode != 0
+    assert "Deployment verdify-operator-api is not paused (spec 0, pods 0, ready 0, terminating 1)" in res.stderr
+    assert _nothing_applied(runner_env)

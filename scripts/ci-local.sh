@@ -422,6 +422,7 @@ if in_part rest; then
     tests/test_alert_leak_attended.py \
     tests/test_api_db_timeouts.py \
     tests/test_apply_migrations_runner.py \
+    tests/test_migrate_hook_arming.py \
     tests/test_backup_pair_restore_ownership.py \
     tests/test_build_provenance.py \
     tests/test_c0_restore_probe.py \

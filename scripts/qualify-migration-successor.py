@@ -977,6 +977,7 @@ def main(argv: list[str] | None = None) -> int:
     first.add_argument("--max-replica-lag-seconds", type=float, default=30)
     first.add_argument("--max-transaction-seconds", type=float, default=20)
     first.add_argument("--max-client-sessions", type=int, default=40)
+    first.add_argument("--paused-login", action="append", default=[], help="a login that must have no session")
     first.add_argument("--first-command-lock-timeout", default=FIRST_COMMAND_LOCK_TIMEOUT)
     first.add_argument("--first-command-statement-timeout", default=FIRST_COMMAND_STATEMENT_TIMEOUT)
     first.add_argument("--kubectl", default="kubectl", help="command prefix for the backup check Job")
@@ -1002,6 +1003,7 @@ def main(argv: list[str] | None = None) -> int:
                 "max_replica_lag_seconds": args.max_replica_lag_seconds,
                 "max_transaction_seconds": args.max_transaction_seconds,
                 "max_client_sessions": args.max_client_sessions,
+                "paused_logins": tuple(args.paused_login),
             },
             first_command_bounds=(args.first_command_lock_timeout, args.first_command_statement_timeout),
             kubectl=shlex.split(args.kubectl),

@@ -19,10 +19,15 @@ both refuse to send it unless every guard here passes:
   precede it); every streaming replica present is streaming within the lag
   bound and their number is the one expected (verdify-db runs none); no other
   client transaction is older than the bound; no lock is waiting; the number of
-  other client sessions is within the bound.
+  other client sessions is within the bound; and no session belongs to a login
+  the caller names as paused (VERDIFY_MIGRATE_PAUSED_LOGINS).
 - A fresh verified backup pair, named by its stem and its dump's SHA-256: the
   pair's manifest checks, both artifacts hash to it, the dump's hash is the one
   named, and the pair is no older than the bound.
+- Paused clients (VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS): each named Deployment of
+  the hook's namespace is at 0 in spec, pods, ready and terminating pods (a
+  missing terminating count refuses), read with
+  the hook's service account before anything else.
 - Inside the statement's own transaction, right after it: the extension is at
   the target version and the two timeouts are still the bounded values
   (``in_session_sql``); otherwise the transaction rolls back.
@@ -42,7 +47,12 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 FIRST_COMMAND_MARK = "verdify-migrate: first-command"
@@ -80,7 +90,12 @@ SELECT pg_catalog.json_build_object(
           WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid() AND xact_start IS NOT NULL),
     'lock_waits', (SELECT count(*) FROM pg_catalog.pg_locks WHERE NOT granted),
     'other_client_sessions', (SELECT count(*) FROM pg_catalog.pg_stat_activity
-                               WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid()))::text;
+                               WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid()),
+    'sessions_by_login', (SELECT coalesce(pg_catalog.json_object_agg(login, sessions), '{}'::json)
+                            FROM (SELECT coalesce(usename::text, '') AS login, count(*) AS sessions
+                                    FROM pg_catalog.pg_stat_activity
+                                   WHERE backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid()
+                                   GROUP BY 1) per_login))::text;
 ROLLBACK;
 """
 
@@ -134,6 +149,7 @@ def check_preconditions(
     max_replica_lag_seconds: float = DEFAULTS["max_replica_lag_seconds"],
     max_transaction_seconds: float = DEFAULTS["max_transaction_seconds"],
     max_client_sessions: int = DEFAULTS["max_client_sessions"],
+    paused_logins: tuple[str, ...] = (),
 ) -> None:
     """Every refusal at once, before anything writes."""
     if not isinstance(state, dict) or state.get("first_command_preconditions") is not True:
@@ -163,6 +179,14 @@ def check_preconditions(
         refusals.append(f"{state['lock_waits']} lock waits")
     if int(state.get("other_client_sessions") or 0) > max_client_sessions:
         refusals.append(f"{state['other_client_sessions']} other client sessions (limit {max_client_sessions})")
+    if paused_logins:
+        by_login = state.get("sessions_by_login")
+        if not isinstance(by_login, dict):
+            refusals.append("no per-login session count")
+        else:
+            for login in paused_logins:
+                if by_login.get(login):
+                    refusals.append(f"{by_login[login]} sessions of {login}, which must be paused")
     if refusals:
         raise GuardError("preconditions refused: " + "; ".join(refusals))
 
@@ -245,14 +269,17 @@ def _env_number(env: dict, name: str, default: float) -> float:
         raise GuardError(f"{name} must be a number") from None
 
 
-def runner_check(statement: str, state: dict, env: dict) -> str:
-    """The runner's guards: arming, preconditions and the mounted verified backup, all from its environment."""
-    target, expected_from = require_arming(
-        statement, env.get("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE"), env.get("VERDIFY_MIGRATE_EXTENSION_FROM")
-    )
-    check_preconditions(
-        state,
-        expected_from=expected_from,
+LOGIN = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+
+def runner_limits(env: dict) -> dict:
+    """The precondition bounds the runner reads from its environment (the migrate hook's arming)."""
+    paused = tuple(name.strip() for name in (env.get("VERDIFY_MIGRATE_PAUSED_LOGINS") or "").split(",") if name.strip())
+    for name in paused:
+        if not LOGIN.fullmatch(name):
+            raise GuardError(f"VERDIFY_MIGRATE_PAUSED_LOGINS names an invalid login {name!r}")
+    return dict(
+        paused_logins=paused,
         lock_timeout=env.get("VERDIFY_MIGRATE_LOCK_TIMEOUT") or "30s",
         statement_timeout=env.get("VERDIFY_MIGRATE_STATEMENT_TIMEOUT") or "15min",
         replicas=int(_env_number(env, "VERDIFY_MIGRATE_REPLICAS", DEFAULTS["replicas"])),
@@ -266,6 +293,75 @@ def runner_check(statement: str, state: dict, env: dict) -> str:
             _env_number(env, "VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS", DEFAULTS["max_client_sessions"])
         ),
     )
+
+
+SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+DEPLOYMENT = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
+
+
+def deployment_replicas(name: str, env: dict) -> dict:
+    """Read one Deployment of the hook's own namespace with its service account (get only, by name)."""
+    base = env.get("VERDIFY_MIGRATE_KUBE_API") or (
+        f"https://{env.get('KUBERNETES_SERVICE_HOST', '')}:{env.get('KUBERNETES_SERVICE_PORT', '443')}"
+    )
+    parsed = urllib.parse.urlsplit(base)
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname == "127.0.0.1"):
+        raise GuardError("the Kubernetes API is read over https only")
+    account = Path(env.get("VERDIFY_MIGRATE_KUBE_ACCOUNT_DIR") or SERVICE_ACCOUNT)
+    namespace = (account / "namespace").read_text().strip()
+    request = urllib.request.Request(
+        f"{base}/apis/apps/v1/namespaces/{namespace}/deployments/{name}",
+        headers={"Authorization": "Bearer " + (account / "token").read_text().strip(), "Accept": "application/json"},
+    )
+    context = ssl.create_default_context(cafile=str(account / "ca.crt")) if parsed.scheme == "https" else None
+    for attempt in range(3):
+        # A refused connection is retried: the hook's egress policy is created just before it (wave -1).
+        try:
+            with urllib.request.urlopen(request, timeout=10, context=context) as response:
+                body = json.load(response)
+            break
+        except urllib.error.HTTPError as exc:
+            raise GuardError(f"cannot read Deployment {name}: HTTP {exc.code}") from None
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            if attempt == 2:
+                raise GuardError(f"cannot read Deployment {name}: {type(exc).__name__}") from None
+            time.sleep(2)
+    status = body.get("status") or {}
+    return {
+        "spec": (body.get("spec") or {}).get("replicas"),
+        "replicas": status.get("replicas") or 0,
+        "ready": status.get("readyReplicas") or 0,
+        # status.replicas leaves out terminating pods, which can still hold a session for their grace period.
+        # The API server reports the field (0 when none); a missing value is treated as unknown.
+        "terminating": status.get("terminatingReplicas"),
+    }
+
+
+def check_deployments_paused(env: dict, read=deployment_replicas) -> list[str]:
+    """Every Deployment named in VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS is at 0: spec, pods and ready pods."""
+    names = [name.strip() for name in (env.get("VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS") or "").split(",") if name.strip()]
+    refusals = []
+    for name in names:
+        if not DEPLOYMENT.fullmatch(name):
+            raise GuardError(f"VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS names an invalid Deployment {name!r}")
+        found = read(name, env)
+        if found["spec"] != 0 or found["replicas"] or found["ready"] or found.get("terminating") != 0:
+            refusals.append(
+                f"Deployment {name} is not paused (spec {found['spec']}, pods {found['replicas']}, "
+                f"ready {found['ready']}, terminating {found.get('terminating')})"
+            )
+    if refusals:
+        raise GuardError("; ".join(refusals))
+    return names
+
+
+def runner_check(statement: str, state: dict, env: dict, read=deployment_replicas) -> str:
+    """The runner's guards: arming, paused clients, preconditions and the mounted verified backup, from its environment."""
+    target, expected_from = require_arming(
+        statement, env.get("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE"), env.get("VERDIFY_MIGRATE_EXTENSION_FROM")
+    )
+    paused = check_deployments_paused(env, read)
+    check_preconditions(state, expected_from=expected_from, **runner_limits(env))
     backup_dir = env.get("VERDIFY_MIGRATE_BACKUP_DIR")
     stem = env.get("VERDIFY_MIGRATE_VERIFIED_BACKUP")
     if not backup_dir or not stem:
@@ -276,7 +372,8 @@ def runner_check(statement: str, state: dict, env: dict) -> str:
         env.get("VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256", ""),
         _env_number(env, "VERDIFY_MIGRATE_BACKUP_MAX_AGE_SECONDS", DEFAULTS["max_backup_age_seconds"]),
     )
-    return f"armed {target} from {expected_from}; preconditions passed; backup {stem} verified"
+    paused_text = f"; {', '.join(paused)} at 0" if paused else ""
+    return f"armed {target} from {expected_from}{paused_text}; preconditions passed; backup {stem} verified"
 
 
 def main(argv: list[str] | None = None) -> int:
