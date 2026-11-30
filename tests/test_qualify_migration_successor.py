@@ -341,3 +341,80 @@ def test_main_passes_repeated_apply_first_in_the_order_given(monkeypatch, capsys
     assert qualifier.main(["db/migrations/281-x.sql"]) == 0
     assert seen["apply_first"] == [] and seen["native_fixture"] is None
     capsys.readouterr()
+
+
+UPDATE = "ALTER EXTENSION timescaledb UPDATE TO '2.29.2'"
+
+
+def first_command_migration(n, successor):
+    return f"-- verdify-migrate: first-command {UPDATE};\n" + migration(n, successor)
+
+
+def test_a_first_command_file_opens_its_rolled_back_sessions_with_the_statement():
+    sql = first_command_migration(502, seals("502"))
+    plan = qualifier.sessions(sql)
+    assert set(plan) == {"before", "probe", "final", "after"}
+    for name in ("probe", "final"):
+        lines = plan[name].splitlines()
+        # The statement and BEGIN are one request, before any other statement; the session still rolls back.
+        assert lines[0] == f"{UPDATE} \\; BEGIN;"
+        assert sum(line.endswith("BEGIN;") or line.startswith("BEGIN READ") for line in lines) == 1
+        assert lines[-1] == "ROLLBACK;"
+    assert "QUALIFY before" not in plan["probe"]
+    assert plan["before"].startswith("BEGIN READ ONLY;\n") and "QUALIFY before" in plan["before"]
+    assert plan["after"].startswith("BEGIN READ ONLY;\n")
+    # The runner sends the same request for the same declaration.
+    assert 'OPEN_SQL="${first} \\\\; BEGIN;"' in RUNNER
+    assert "verdify-migrate: first-command \\(ALTER EXTENSION timescaledb UPDATE TO" in RUNNER
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "-- verdify-migrate: first-command DROP EXTENSION timescaledb;\n",
+        f"-- verdify-migrate: first-command {UPDATE}; SELECT 1;\n",
+        f"-- note\n-- verdify-migrate: first-command {UPDATE};\n",
+        f"-- verdify-migrate: first-command {UPDATE};\n-- verdify-migrate: first-command {UPDATE};\n",
+    ],
+)
+def test_a_malformed_first_command_declaration_is_refused(header):
+    with pytest.raises(qualifier.QualificationError, match="malformed first-command"):
+        qualifier.sessions(header + migration(502, seals("502")))
+
+
+def test_a_first_command_file_takes_no_apply_first(migrations):
+    target = migrations / "502-target.sql"
+    target.write_text(first_command_migration(502, seals("502")))
+    with pytest.raises(qualifier.QualificationError, match="no --apply-first"):
+        qualifier.qualify(target, None, ["psql"], apply_first=[migrations / "500-first.sql"])
+
+
+def test_qualify_a_first_command_file_reads_the_state_before_in_its_own_session(migrations, monkeypatch, tmp_path):
+    target = migrations / "502-target.sql"
+    target.write_text(first_command_migration(502, seals("502")))
+    replies = {
+        "before": {"before": state("live")},
+        "probe": {"successor": state("502", "live")},
+        "final": {"inside": state("502")},
+        "after": {"after": state("live")},
+    }
+    sent = []
+
+    def run(psql, sql):
+        name = next(label for label in ("before", "successor", "inside", "after") if f"QUALIFY {label}" in sql)
+        name = {"successor": "probe", "inside": "final"}.get(name, name)
+        sent.append(name)
+        return replies[name]
+
+    monkeypatch.setattr(qualifier, "run", run)
+    fixture = tmp_path / "fixture.json"
+    report = qualifier.qualify(target, fixture, ["psql"])
+    assert sent == ["before", "probe", "final", "after"]
+    assert report["first_command"] == UPDATE
+    assert report["before"] == report["after_rollback"] == seals("live")
+    assert report["qualified_successor"] == seals("502")
+    assert report["inside_transaction_receipts_match"] and report["final_migration_rollback_verified"]
+    plan = qualifier.sessions(target.read_text())
+    assert report["native_probe_source_sha256"] == hashlib.sha256(plan["probe"].encode()).hexdigest()
+    assert report["native_before_source_sha256"] == hashlib.sha256(plan["before"].encode()).hexdigest()
+    assert json.loads(fixture.read_text()) == report

@@ -42,6 +42,17 @@ a session that ends on a lock timeout or a detected deadlock is run again, at
 most three attempts with backoff. Without either option the sessions are
 byte-identical to earlier runs.
 
+A first-command migration (its first line ``-- verdify-migrate: first-command
+<statement>;``, the shape db/apply-migrations.sh accepts: today only ``ALTER
+EXTENSION timescaledb UPDATE TO 'X.Y.Z'``) runs as the runner runs it: the
+statement and BEGIN reach the server as the session's first request (psql
+``\\;``), so the probe and final sessions open with the statement inside their
+transaction and still end in ROLLBACK. The live state before it is read in its
+own read-only session first (``before``), because nothing may precede the
+statement in its session. Such a file takes no ``--apply-first``. Pass session
+bounds the statement must already obey (a lock timeout) as libpq ``options`` in
+``--psql``: a SET would be a command before it.
+
 Nothing commits. The successor, each predecessor and the native fixture are
 refused before any session starts if they commit on their own or hold top-level
 transaction control or a psql meta-command. Each session sets a 120 s statement
@@ -136,9 +147,16 @@ RUNNER_STAMP = """SELECT public.stamp_migration(
     current_user);
 """
 NATIVE_FIXTURE_LINE = "'QUALIFY native_fixture '"
+# The only statement shape a migration may declare must open its session; the runner accepts the same.
+FIRST_COMMAND_MARK = "verdify-migrate: first-command"
+FIRST_COMMAND = re.compile(
+    r"-- verdify-migrate: first-command (ALTER EXTENSION timescaledb UPDATE TO '[0-9]+\.[0-9]+\.[0-9]+');\n"
+)
 # Evidence only a run with --apply-first or --native-fixture records. A fixture
 # keeps its projection across runs but never this evidence from an earlier one.
 OPTION_EVIDENCE = ("applied_first", "applied_first_seals", "native_fixture", "native_fixture_sha256", "prelock")
+# Evidence only a first-command file's run records; dropped the same way.
+FIRST_COMMAND_EVIDENCE = ("first_command", "native_before_source_sha256")
 
 # Up-front locks for a chain: each waits at most PRELOCK_TIMEOUT, then BOUNDS
 # applies again. A session that fails on a lock is retried, LOCK_ATTEMPTS in all.
@@ -233,8 +251,21 @@ def successor_literals(sql: str) -> dict[str, str]:
     return found
 
 
-def transaction(body: str, *, read_only: bool = False) -> str:
-    sql = ("BEGIN READ ONLY;\n" if read_only else "BEGIN;\n") + BOUNDS + body
+def first_command(sql: str) -> str | None:
+    """The statement a migration declares must open its session, or None."""
+    if FIRST_COMMAND_MARK not in sql:
+        return None
+    match = FIRST_COMMAND.match(sql)
+    if sql.count(FIRST_COMMAND_MARK) != 1 or match is None:
+        raise QualificationError("malformed first-command declaration (line 1 only, reviewed statement shape only)")
+    return match.group(1)
+
+
+def transaction(body: str, *, read_only: bool = False, first: str | None = None) -> str:
+    if first is not None and read_only:
+        raise QualificationError("a first-command session cannot be read only")
+    opener = "BEGIN READ ONLY;\n" if read_only else (f"{first} \\; BEGIN;\n" if first else "BEGIN;\n")
+    sql = opener + BOUNDS + body
     if not sql.endswith("\n"):
         sql += "\n"
     return sql + "ROLLBACK;\n"
@@ -290,6 +321,16 @@ def sessions(sql: str, first: Sequence[str] = (), checks: str | None = None, pre
     head, _ = split_successor(sql)
     applied = "".join(first) + (STATE.format(label="applied") if first else "")
     tail = "" if checks is None else checks + ("" if checks.endswith("\n") else "\n")
+    opening = first_command(sql)
+    if opening is not None:
+        if first:
+            raise QualificationError("a first-command migration takes no --apply-first")
+        return {
+            "before": transaction(STATE.format(label="before"), read_only=True),
+            "probe": transaction(prelock + head + "\n" + STATE.format(label="successor"), first=opening),
+            "final": transaction(prelock + sql + "\n" + STATE.format(label="inside") + tail, first=opening),
+            "after": transaction(STATE.format(label="after"), read_only=True),
+        }
     return {
         "probe": transaction(
             prelock + STATE.format(label="before") + applied + head + "\n" + STATE.format(label="successor")
@@ -537,8 +578,11 @@ def qualify(
     # A predecessor's DROP of what the successor recreates is still locked first: it exists now.
     locks = prelock_plan([path.read_text() for path in apply_first] + [sql], prelock) if chained else []
     plan = sessions(sql, [block for _, block in first], checks, prelock_sql(locks))
+    opening = first_command(sql)
+    # A first-command session can read nothing before its statement: the state before is its own session.
+    before = run(psql, plan["before"])["before"] if opening is not None else None
     probe = run(psql, plan["probe"])
-    before, successor = probe["before"], probe["successor"]
+    before, successor = before or probe["before"], probe["successor"]
     if not receipts_match(before):
         raise QualificationError("the live receipts do not equal the live digests before the probe")
     applied = probe["applied"] if first else None
@@ -584,6 +628,9 @@ def qualify(
         report["applied_first_seals"] = seals(applied)
     if chained:
         report["prelock"] = [list(lock) for lock in locks]
+    if opening is not None:
+        report["first_command"] = opening
+        report["native_before_source_sha256"] = hashlib.sha256(plan["before"].encode()).hexdigest()
     passed = report["inside_transaction_receipts_match"] and report["final_migration_rollback_verified"]
     if native_fixture is not None:
         report["native_fixture"] = final.get("native_fixture")
@@ -593,7 +640,11 @@ def qualify(
         raise QualificationError("native qualification failed: " + json.dumps(report, sort_keys=True))
     if fixture is not None:
         existing = json.loads(fixture.read_text()) if fixture.exists() else {}
-        kept = {key: value for key, value in existing.items() if key not in OPTION_EVIDENCE}
+        kept = {
+            key: value
+            for key, value in existing.items()
+            if key not in OPTION_EVIDENCE and key not in FIRST_COMMAND_EVIDENCE
+        }
         fixture.write_text(json.dumps({**kept, **report}, indent=2) + "\n")
     return report
 

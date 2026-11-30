@@ -32,6 +32,13 @@ for a in "$@"; do
 done
 if [ -n "$apply" ]; then
   echo "APPLY $apply" >> "$LOG"
+  case " $* " in *" --single-transaction "*) echo "APPLY-FLAG single-transaction" >> "$LOG" ;; esac
+  if [ -n "${STUB_APPLY_COPY_DIR:-}" ]; then
+    cp "$apply" "${STUB_APPLY_COPY_DIR}/$(basename "$apply")"
+    # Record the stamp the script would write, so the runner's readback matches.
+    stamp=$(sed -n "s/^    '\(db\/migrations\/[^']*\)', 'db\/migrations', [0-9NUL]*, '\([0-9a-f]*\)', 'runner',$/\1 \2/p" "$apply")
+    [ -n "$stamp" ] && [ -n "${STUB_LEDGER_SHA_FILE:-}" ] && echo "$stamp" >> "$STUB_LEDGER_SHA_FILE"
+  fi
   exit 0
 fi
 echo "QUERY $sql" >> "$LOG"
@@ -237,3 +244,92 @@ def test_fresh_db_plan_treats_everything_pending_without_baseline_gate(runner_en
     assert "would bootstrap schema_migrations ledger" in res.stdout
     assert "plan: 3 pending" in res.stdout
     assert "ALLOW_BASELINE" not in res.stdout
+
+
+FIRST_COMMAND_FILE = "323-timescale-update.sql"
+FIRST_COMMAND_SQL = (
+    "-- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO '2.29.2';\n"
+    "SET LOCAL search_path = pg_catalog, public, pg_temp;\n"
+    "CREATE OR REPLACE FUNCTION fixture_fn() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
+)
+
+
+def _only(runner_env, name, sql):
+    for path in runner_env["migrations"].iterdir():
+        path.unlink()
+    (runner_env["migrations"] / name).write_text(sql)
+
+
+def _apply(runner_env):
+    copies = runner_env["tmp"] / "applied"
+    copies.mkdir(exist_ok=True)
+    shafile = runner_env["tmp"] / "ledger-shas.txt"
+    shafile.touch()
+    res = _run(
+        runner_env,
+        STUB_HAVE_LEDGER="t",
+        STUB_POPULATED="t",
+        STUB_LEDGER_COUNT="5",
+        STUB_LEDGER_SHA_FILE=shafile,
+        STUB_APPLY_COPY_DIR=copies,
+    )
+    return res, copies
+
+
+def test_first_command_file_opens_its_session_and_commits_once(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    res, copies = _apply(runner_env)
+    assert res.returncode == 0, res.stderr
+    assert "first-command: ALTER EXTENSION timescaledb UPDATE TO '2.29.2'" in res.stdout
+    assert f"applied + stamped: {FIRST_COMMAND_FILE}" in res.stdout
+    script = (copies / f"apply-{FIRST_COMMAND_FILE}.psql").read_text().splitlines()
+    # psql sends the update and BEGIN as one request, before any other statement.
+    assert script[0] == "\\set ON_ERROR_STOP on"
+    assert script[1] == "ALTER EXTENSION timescaledb UPDATE TO '2.29.2' \\; BEGIN;"
+    assert script[2] == "SELECT pg_advisory_xact_lock(hashtext('verdify-schema-migrations'));"
+    assert script.index(f"\\i {runner_env['migrations'] / FIRST_COMMAND_FILE}") > 2
+    assert script[-1] == "COMMIT;"
+    assert sum("BEGIN;" in line for line in script) == 1
+    assert script.count("COMMIT;") == 1
+    # No --single-transaction: it would send BEGIN before the update.
+    assert "APPLY-FLAG single-transaction" not in runner_env["log"].read_text()
+
+
+def test_ordinary_file_keeps_single_transaction_wrapper(runner_env):
+    _only(runner_env, "323-ordinary.sql", "CREATE TABLE IF NOT EXISTS fixture_d (id int);\n")
+    res, copies = _apply(runner_env)
+    assert res.returncode == 0, res.stderr
+    script = (copies / "apply-323-ordinary.sql.psql").read_text().splitlines()
+    assert script[1] == ""
+    assert script[2].startswith("SELECT pg_advisory_xact_lock(")
+    assert "COMMIT;" not in script
+    assert "APPLY-FLAG single-transaction" in runner_env["log"].read_text()
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # Not on line 1.
+        "-- header\n-- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO '2.29.2';\n",
+        # Another statement shape.
+        "-- verdify-migrate: first-command DROP EXTENSION timescaledb;\n",
+        "-- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO '2.29.2'; SELECT 1;\n",
+        "-- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO 'latest';\n",
+        # Declared twice.
+        "-- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO '2.29.2';\n"
+        "-- verdify-migrate: first-command ALTER EXTENSION timescaledb UPDATE TO '2.29.2';\n",
+    ],
+)
+def test_malformed_first_command_declaration_is_fatal_before_any_apply(runner_env, sql):
+    _only(runner_env, FIRST_COMMAND_FILE, sql + "SELECT 1;\n")
+    res, _ = _apply(runner_env)
+    assert res.returncode != 0
+    assert "malformed first-command declaration" in res.stderr
+    assert ".psql" not in runner_env["log"].read_text()
+
+
+def test_self_committing_first_command_file_is_refused(runner_env):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL + "COMMIT;\n")
+    res, _ = _apply(runner_env)
+    assert res.returncode != 0
+    assert "first-command migration must be wrap-safe" in res.stderr
