@@ -62,12 +62,24 @@ the expected version; the connection's lock and statement timeouts equal to
 which must arrive as libpq startup ``options`` in ``--psql`` because any SET or
 SHOW would load the old library and the server would then refuse the statement;
 replicas, the oldest other transaction, lock waits and other client sessions
-within bounds), and the pair named by ``--verified-backup`` and
-``--verified-backup-sha256`` must verify in the cluster (a short Job reads it on
-the backup volume) and be fresh. Inside each armed session the version reached
-and both timeouts are checked right after the statement, and after each armed
-session a read-only session must find the extension back at the expected
-version.
+within bounds; read again immediately before each armed session), and the pair
+named by ``--verified-backup`` and ``--verified-backup-sha256`` must verify in
+the cluster (a short Job reads it on the backup volume) and be fresh. Inside
+each armed session the version reached and both timeouts are checked right
+after the statement, and after each armed session a read-only session must find
+the extension back at the expected version. This tool checks only the pair's
+checksums and age: before an armed run the restore drill must also have restored
+that pair, and its offsite copy must exist.
+
+scripts/verdify-db.sh runs psql in the database pod and passes no environment,
+so the timeouts go in the connection string of ``--psql``. An armed run, under
+the "Exclusive-lock windows" procedure in docs/runbooks/laptop-operator.md::
+
+    python3 scripts/qualify-migration-successor.py db/migrations/NNN-....sql \\
+        --psql "bash scripts/verdify-db.sh prod -d \\"dbname=verdify options='-c lock_timeout=8s -c statement_timeout=120s'\\"" \\
+        --kubectl "kubectl --context <cluster>" \\
+        --arm-extension-update X.Y.Z --expect-extension-version X.Y.Z \\
+        --verified-backup verdify-YYYYMMDDTHHMMSSZ --verified-backup-sha256 SHA256 --probe-only
 
 Nothing commits. The successor, each predecessor and the native fixture are
 refused before any session starts if they commit on their own or hold top-level
@@ -175,6 +187,7 @@ FIRST_COMMAND_EVIDENCE = (
     "first_command",
     "native_before_source_sha256",
     "first_command_preconditions",
+    "preconditions_rechecked_before",
     "verified_backup",
     "extension_after_rollback",
 )
@@ -453,8 +466,14 @@ def require_rolled_back(psql: list[str], expected: str, after: str) -> None:
         )
 
 
-def armed_run(psql: list[str], sql: str, expected: str, label: str) -> dict[str, dict]:
-    """An armed first-command session; whatever it returns or raises, the extension must be back at ``expected``."""
+def armed_run(psql: list[str], sql: str, expected: str, label: str, recheck=None) -> dict[str, dict]:
+    """An armed first-command session; whatever it returns or raises, the extension must be back at ``expected``.
+
+    ``recheck`` reads and checks the preconditions again immediately before it: the first read can be minutes old
+    by then (the backup check Job alone may take up to BACKUP_CHECK_SECONDS).
+    """
+    if recheck is not None:
+        recheck(label)
     try:
         return run(psql, sql)
     finally:
@@ -835,9 +854,24 @@ def qualify(
         evidence["verified_backup"] = verify_backup_in_cluster(
             list(kubectl), namespace, verified_backup, verified_backup_sha256 or "", max_backup_age_seconds
         )
+        evidence["preconditions_rechecked_before"] = []
+
+        def recheck(label: str) -> None:
+            try:
+                guard.check_preconditions(
+                    read_json(psql, guard.PRECONDITIONS_SQL), expected_from=expected_from, **bounds
+                )
+            except guard.GuardError as exc:
+                raise QualificationError(f"before the {label} session: {exc}") from None
+            evidence["preconditions_rechecked_before"].append(label)
+
     # A first-command session can read nothing before its statement: the state before is its own session.
     before = run(psql, plan["before"])["before"] if opening is not None else None
-    probe = armed_run(psql, plan["probe"], expected_from, "probe") if opening is not None else run(psql, plan["probe"])
+    probe = (
+        armed_run(psql, plan["probe"], expected_from, "probe", recheck)
+        if opening is not None
+        else run(psql, plan["probe"])
+    )
     before, successor = before or probe["before"], probe["successor"]
     if not receipts_match(before):
         raise QualificationError("the live receipts do not equal the live digests before the probe")
@@ -861,7 +895,11 @@ def qualify(
             "the file's successor literals differ from the probe; set them (and the c0-migration-delivery.py and "
             "bootstrap-six-runtime-roles.py registrations) to the measured digests, then run again"
         )
-    final = armed_run(psql, plan["final"], expected_from, "final") if opening is not None else run(psql, plan["final"])
+    final = (
+        armed_run(psql, plan["final"], expected_from, "final", recheck)
+        if opening is not None
+        else run(psql, plan["final"])
+    )
     if opening is not None:
         evidence["extension_after_rollback"] = expected_from
     inside = final["inside"]

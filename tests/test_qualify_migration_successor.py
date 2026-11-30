@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -379,7 +380,7 @@ def target(migrations):
     return path
 
 
-def database(monkeypatch, *, preconditions=None, versions=("2.25.2", "2.25.2", "2.25.2")):
+def database(monkeypatch, *, preconditions=None, versions=("2.25.2", "2.25.2", "2.25.2"), later=()):
     """Replay every session; record what reaches the database."""
     sent, reads = [], []
     replies = {
@@ -389,6 +390,7 @@ def database(monkeypatch, *, preconditions=None, versions=("2.25.2", "2.25.2", "
         "after": {"after": state("live")},
     }
     remaining = list(versions)
+    rereads = list(later)
 
     def run(psql, sql):
         label = next(label for label in ("before", "successor", "inside", "after") if f"QUALIFY {label}" in sql)
@@ -399,6 +401,8 @@ def database(monkeypatch, *, preconditions=None, versions=("2.25.2", "2.25.2", "
     def read_json(psql, sql):
         if "first_command_preconditions" in sql:
             reads.append("preconditions")
+            if reads.count("preconditions") > 1 and rereads:
+                return dict(rereads.pop(0))
             return dict(GOOD if preconditions is None else preconditions)
         reads.append("version")
         return {"extversion": remaining.pop(0)}
@@ -533,7 +537,9 @@ def test_an_armed_run_verifies_the_backup_then_checks_the_version_after_each_rol
     assert backups == [BACKUP]
     assert [name for name, _ in sent] == ["before", "probe", "final", "after"]
     assert statements(sent) == ["probe", "final"]
-    assert reads == ["preconditions", "version", "version"]
+    # Read again right before each armed session, after the backup check.
+    assert reads == ["preconditions", "preconditions", "version", "preconditions", "version"]
+    assert report["preconditions_rechecked_before"] == ["probe", "final"]
     assert report["first_command"] == UPDATE
     assert report["first_command_preconditions"] == GOOD
     assert report["verified_backup"] == {"stem": BACKUP, "dump_sha256": BACKUP_SHA}
@@ -611,3 +617,29 @@ def test_the_backup_check_job_reads_the_pair_read_only_and_must_match(monkeypatc
     assert any(args[3] == "delete" for args, _ in commands)
     with pytest.raises(qualifier.QualificationError, match="is not the dump that was named"):
         qualifier.verify_backup_in_cluster(["kubectl"], "verdify-prod", BACKUP, "e" * 64, 93600)
+
+
+@pytest.mark.parametrize(
+    "stage,later", [("probe", [{**GOOD, "lock_waits": 3}]), ("final", [GOOD, {**GOOD, "lock_waits": 3}])]
+)
+def test_preconditions_that_go_bad_after_the_first_read_stop_the_next_armed_session(target, monkeypatch, stage, later):
+    sent, _, backups = database(monkeypatch, later=later)
+    with pytest.raises(
+        qualifier.QualificationError, match=f"before the {stage} session: preconditions refused: 3 lock waits"
+    ):
+        qualifier.qualify(target, None, ["psql"], **ARMED)
+    assert backups == [BACKUP]
+    assert statements(sent) == ([] if stage == "probe" else ["probe"])
+
+
+def test_the_documented_armed_transport_carries_the_bounds_as_startup_options():
+    line = next(line for line in qualifier.__doc__.splitlines() if "--psql" in line and "verdify-db.sh" in line)
+    psql = shlex.split(shlex.split(line.strip().removesuffix("\\"))[1])
+    assert psql[:4] == ["bash", "scripts/verdify-db.sh", "prod", "-d"]
+    assert psql[4] == (
+        "dbname=verdify options='-c lock_timeout="
+        + qualifier.FIRST_COMMAND_LOCK_TIMEOUT
+        + " -c statement_timeout="
+        + qualifier.FIRST_COMMAND_STATEMENT_TIMEOUT
+        + "'"
+    )
