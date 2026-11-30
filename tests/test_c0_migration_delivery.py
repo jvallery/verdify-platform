@@ -264,6 +264,8 @@ def test_entrypoint_image_and_early_dispatch_source_contract():
         in dockerfile
     )
     assert 'ENTRYPOINT ["/usr/local/bin/migrate.sh"]' in dockerfile
+    assert "COPY scripts/first-command-guard.py /scripts/first-command-guard.py" in dockerfile
+    assert '[ -f "$GUARD" ] || GUARD="/scripts/first-command-guard.py"' in runner
     entrypoint = (ROOT / "db/migrate.sh").read_text()
     assert entrypoint.index("exec /usr/local/bin/apply-migrations.sh") < entrypoint.index("have_core=$")
     assert 'if [ "${VERDIFY_MIGRATE_LEDGER:-0}" = "1" ]; then' in entrypoint

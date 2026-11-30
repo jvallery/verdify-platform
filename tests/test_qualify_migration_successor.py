@@ -343,26 +343,104 @@ def test_main_passes_repeated_apply_first_in_the_order_given(monkeypatch, capsys
     capsys.readouterr()
 
 
+# --- first-command files (#1830): armed only, guarded before any write, checked after every rollback ---
+
 UPDATE = "ALTER EXTENSION timescaledb UPDATE TO '2.29.2'"
+BACKUP = "verdify-20261130T091711Z"
+BACKUP_SHA = "b" * 64
+GOOD = {
+    "first_command_preconditions": True,
+    "extversion": "2.25.2",
+    "lock_timeout": "8s",
+    "statement_timeout": "2min",
+    "replicas": 0,
+    "replicas_not_streaming": 0,
+    "max_replica_lag_seconds": 0,
+    "longest_other_transaction_seconds": 0.4,
+    "lock_waits": 0,
+    "other_client_sessions": 9,
+}
+ARMED = {
+    "arm_extension_update": "2.29.2",
+    "expect_extension_version": "2.25.2",
+    "verified_backup": BACKUP,
+    "verified_backup_sha256": BACKUP_SHA,
+}
 
 
 def first_command_migration(n, successor):
     return f"-- verdify-migrate: first-command {UPDATE};\n" + migration(n, successor)
 
 
-def test_a_first_command_file_opens_its_rolled_back_sessions_with_the_statement():
+@pytest.fixture
+def target(migrations):
+    path = migrations / "502-target.sql"
+    path.write_text(first_command_migration(502, seals("502")))
+    return path
+
+
+def database(monkeypatch, *, preconditions=None, versions=("2.25.2", "2.25.2", "2.25.2")):
+    """Replay every session; record what reaches the database."""
+    sent, reads = [], []
+    replies = {
+        "before": {"before": state("live")},
+        "probe": {"successor": state("502", "live")},
+        "final": {"inside": state("502")},
+        "after": {"after": state("live")},
+    }
+    remaining = list(versions)
+
+    def run(psql, sql):
+        label = next(label for label in ("before", "successor", "inside", "after") if f"QUALIFY {label}" in sql)
+        name = {"successor": "probe", "inside": "final"}.get(label, label)
+        sent.append((name, sql))
+        return replies[name]
+
+    def read_json(psql, sql):
+        if "first_command_preconditions" in sql:
+            reads.append("preconditions")
+            return dict(GOOD if preconditions is None else preconditions)
+        reads.append("version")
+        return {"extversion": remaining.pop(0)}
+
+    backups = []
+    monkeypatch.setattr(qualifier, "run", run)
+    monkeypatch.setattr(qualifier, "read_json", read_json)
+    monkeypatch.setattr(
+        qualifier,
+        "verify_backup_in_cluster",
+        lambda kubectl, namespace, stem, sha, age: backups.append(stem) or {"stem": stem, "dump_sha256": sha},
+    )
+    return sent, reads, backups
+
+
+def statements(sent):
+    return [name for name, sql in sent if "ALTER EXTENSION" in sql]
+
+
+def test_a_first_command_file_opens_its_rolled_back_sessions_with_the_statement_and_its_bounds():
     sql = first_command_migration(502, seals("502"))
     plan = qualifier.sessions(sql)
     assert set(plan) == {"before", "probe", "final", "after"}
     for name in ("probe", "final"):
-        lines = plan[name].splitlines()
+        text = plan[name]
+        lines = text.splitlines()
         # The statement and BEGIN are one request, before any other statement; the session still rolls back.
         assert lines[0] == f"{UPDATE} \\; BEGIN;"
+        # Right after it, before the session's own bounds or the file: the version and both timeouts.
+        assert lines[1] == "DO $first_command_bounds$"
+        assert text.index("current_setting('lock_timeout')::interval IS DISTINCT FROM '8s'::interval") < text.index(
+            "SET LOCAL statement_timeout"
+        )
+        assert "current_setting('statement_timeout')::interval IS DISTINCT FROM '120s'::interval" in text
+        assert "IS DISTINCT FROM '2.29.2'" in text
         assert sum(line.endswith("BEGIN;") or line.startswith("BEGIN READ") for line in lines) == 1
         assert lines[-1] == "ROLLBACK;"
     assert "QUALIFY before" not in plan["probe"]
     assert plan["before"].startswith("BEGIN READ ONLY;\n") and "QUALIFY before" in plan["before"]
-    assert plan["after"].startswith("BEGIN READ ONLY;\n")
+    assert "ALTER EXTENSION" not in plan["before"] + plan["after"]
+    custom = qualifier.sessions(sql, bounds=("5s", "90s"))["probe"]
+    assert "'5s'::interval" in custom and "'90s'::interval" in custom
     # The runner sends the same request for the same declaration.
     assert 'OPEN_SQL="${first} \\\\; BEGIN;"' in RUNNER
     assert "verdify-migrate: first-command \\(ALTER EXTENSION timescaledb UPDATE TO" in RUNNER
@@ -382,39 +460,154 @@ def test_a_malformed_first_command_declaration_is_refused(header):
         qualifier.sessions(header + migration(502, seals("502")))
 
 
-def test_a_first_command_file_takes_no_apply_first(migrations):
-    target = migrations / "502-target.sql"
-    target.write_text(first_command_migration(502, seals("502")))
+def test_a_first_command_file_takes_no_apply_first(target, migrations):
     with pytest.raises(qualifier.QualificationError, match="no --apply-first"):
-        qualifier.qualify(target, None, ["psql"], apply_first=[migrations / "500-first.sql"])
+        qualifier.qualify(target, None, ["psql"], apply_first=[migrations / "500-first.sql"], **ARMED)
 
 
-def test_qualify_a_first_command_file_reads_the_state_before_in_its_own_session(migrations, monkeypatch, tmp_path):
-    target = migrations / "502-target.sql"
-    target.write_text(first_command_migration(502, seals("502")))
-    replies = {
-        "before": {"before": state("live")},
-        "probe": {"successor": state("502", "live")},
-        "final": {"inside": state("502")},
-        "after": {"after": state("live")},
-    }
-    sent = []
-
-    def run(psql, sql):
-        name = next(label for label in ("before", "successor", "inside", "after") if f"QUALIFY {label}" in sql)
-        name = {"successor": "probe", "inside": "final"}.get(name, name)
-        sent.append(name)
-        return replies[name]
-
-    monkeypatch.setattr(qualifier, "run", run)
+@pytest.mark.parametrize("probe_only", [False, True])
+def test_unarmed_is_a_read_only_dry_run_that_sends_no_statement(target, monkeypatch, tmp_path, probe_only):
+    sent, reads, backups = database(monkeypatch)
     fixture = tmp_path / "fixture.json"
-    report = qualifier.qualify(target, fixture, ["psql"])
-    assert sent == ["before", "probe", "final", "after"]
+    report = qualifier.qualify(target, fixture, ["psql"], probe_only=probe_only)
+    assert report["dry_run"] is True and report["statement_sent"] is False
+    assert report["first_command"] == UPDATE and report["would_refuse"] is not None  # no expected version named
+    assert sent == [] and reads == ["preconditions"] and backups == []
+    assert not fixture.exists()
+    report = qualifier.qualify(target, None, ["psql"], expect_extension_version="2.25.2")
+    assert report["would_refuse"] is None and set(report["sessions_sha256"]) == {"before", "probe", "final", "after"}
+
+
+def test_main_without_arming_never_reaches_the_database_with_the_statement(target, monkeypatch, capsys):
+    sent, _, _ = database(monkeypatch)
+    assert qualifier.main([str(target)]) == 0
+    assert sent == [] and '"dry_run": true' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "arming,match",
+    [
+        ({"arm_extension_update": "2.28.0"}, "armed for 2.28.0"),
+        ({"expect_extension_version": None}, "expected before the update must be named"),
+        ({"verified_backup": None}, "names a fresh verified backup pair"),
+    ],
+)
+def test_arming_must_name_the_target_the_current_version_and_a_backup(target, monkeypatch, arming, match):
+    sent, _, backups = database(monkeypatch)
+    with pytest.raises(qualifier.QualificationError, match=match):
+        qualifier.qualify(target, None, ["psql"], **{**ARMED, **arming})
+    assert sent == [] and backups == []
+
+
+@pytest.mark.parametrize(
+    "field,value,match",
+    [
+        ("extversion", "2.29.2", "timescaledb is 2.29.2, expected exactly 2.25.2"),
+        ("lock_timeout", "0", "lock_timeout is '0'"),
+        ("statement_timeout", "0", "statement_timeout is '0'"),
+        ("replicas", 1, "1 streaming replicas, expected 0"),
+        ("replicas_not_streaming", 1, "1 replicas are not streaming"),
+        ("max_replica_lag_seconds", 31, "replica lag 31s exceeds 30"),
+        ("longest_other_transaction_seconds", 21, "another transaction is 21s old"),
+        ("lock_waits", 1, "1 lock waits"),
+        ("other_client_sessions", 41, "41 other client sessions (limit 40)"),
+    ],
+)
+def test_each_precondition_refuses_before_any_session_writes(target, monkeypatch, field, value, match):
+    sent, _, backups = database(monkeypatch, preconditions={**GOOD, field: value})
+    with pytest.raises(qualifier.QualificationError, match=re.escape(match)):
+        qualifier.qualify(target, None, ["psql"], **ARMED)
+    assert sent == [] and backups == []
+
+
+def test_replicas_are_counted_against_the_number_expected(target, monkeypatch):
+    sent, _, _ = database(monkeypatch, preconditions={**GOOD, "replicas": 2})
+    report = qualifier.qualify(target, None, ["psql"], probe_only=True, limits={"replicas": 2}, **ARMED)
+    assert statements(sent) == ["probe"] and report["qualified_successor"] == seals("502")
+
+
+def test_an_armed_run_verifies_the_backup_then_checks_the_version_after_each_rollback(target, monkeypatch, tmp_path):
+    sent, reads, backups = database(monkeypatch)
+    fixture = tmp_path / "fixture.json"
+    report = qualifier.qualify(target, fixture, ["psql"], **ARMED)
+    assert backups == [BACKUP]
+    assert [name for name, _ in sent] == ["before", "probe", "final", "after"]
+    assert statements(sent) == ["probe", "final"]
+    assert reads == ["preconditions", "version", "version"]
     assert report["first_command"] == UPDATE
+    assert report["first_command_preconditions"] == GOOD
+    assert report["verified_backup"] == {"stem": BACKUP, "dump_sha256": BACKUP_SHA}
+    assert report["extension_after_rollback"] == "2.25.2"
     assert report["before"] == report["after_rollback"] == seals("live")
     assert report["qualified_successor"] == seals("502")
-    assert report["inside_transaction_receipts_match"] and report["final_migration_rollback_verified"]
     plan = qualifier.sessions(target.read_text())
     assert report["native_probe_source_sha256"] == hashlib.sha256(plan["probe"].encode()).hexdigest()
     assert report["native_before_source_sha256"] == hashlib.sha256(plan["before"].encode()).hexdigest()
     assert json.loads(fixture.read_text()) == report
+
+
+@pytest.mark.parametrize("versions,stage", [(("2.29.2",), "probe"), (("2.25.2", "2.29.2"), "final")])
+def test_a_session_that_left_the_extension_updated_stops_the_run(target, monkeypatch, versions, stage):
+    sent, _, _ = database(monkeypatch, versions=versions)
+    with pytest.raises(qualifier.QualificationError, match=f"after the {stage} session timescaledb is 2.29.2"):
+        qualifier.qualify(target, None, ["psql"], **ARMED)
+    assert sent[-1][0] == stage
+
+
+def test_the_version_is_checked_even_when_the_armed_session_fails(target, monkeypatch):
+    database(monkeypatch, versions=("2.25.2",))
+    checked = []
+    monkeypatch.setattr(
+        qualifier, "run", lambda psql, sql: (_ for _ in ()).throw(qualifier.QualificationError("psql failed"))
+    )
+    monkeypatch.setattr(qualifier, "require_rolled_back", lambda psql, expected, label: checked.append(label))
+    with pytest.raises(qualifier.QualificationError, match="psql failed"):
+        qualifier.qualify(target, None, ["psql"], **ARMED)
+    assert checked == []  # the before session failed first; nothing armed ran
+    calls = []
+
+    def run(psql, sql):
+        calls.append(sql)
+        if "ALTER EXTENSION" in sql:
+            raise qualifier.QualificationError("psql failed")
+        return {"before": state("live")}
+
+    monkeypatch.setattr(qualifier, "run", run)
+    with pytest.raises(qualifier.QualificationError, match="psql failed"):
+        qualifier.qualify(target, None, ["psql"], **ARMED)
+    assert checked == ["probe"]
+
+
+def test_the_backup_check_job_reads_the_pair_read_only_and_must_match(monkeypatch):
+    commands = []
+    manifest = (
+        "# verdify-backup-pair-v1 database=verdify owner=verdify\n"
+        f"{BACKUP_SHA}  {BACKUP}.dump\n{'c' * 64}  {BACKUP}.roles.sql\n"
+    )
+    logs = f"{BACKUP_SHA}  {BACKUP}.dump\n{'c' * 64}  {BACKUP}.roles.sql\nMANIFEST\n{manifest}"
+
+    def fake(args, input=None, text=True, capture_output=True, timeout=None, check=False):
+        commands.append((args, input))
+        verb = args[3]
+        out = {
+            "get": "registry.example/verdify-timescaledb@sha256:" + "d" * 64
+            if "cronjob" in args
+            else json.dumps({"status": {"succeeded": 1}}),
+            "create": "",
+            "logs": logs,
+            "delete": "",
+        }[verb]
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    monkeypatch.setattr(qualifier.subprocess, "run", fake)
+    monkeypatch.setattr(qualifier._guard(), "check_backup_age", lambda stem, age: 3600.0)
+    result = qualifier.verify_backup_in_cluster(["kubectl"], "verdify-prod", BACKUP, BACKUP_SHA, 93600)
+    assert result["verified_on_backup_volume"] is True
+    job = json.loads(next(stdin for args, stdin in commands if args[3] == "create"))
+    pod = job["spec"]["template"]["spec"]
+    assert job["spec"]["ttlSecondsAfterFinished"] and job["spec"]["backoffLimit"] == 0
+    assert pod["volumes"][0]["persistentVolumeClaim"] == {"claimName": "verdify-db-dumps", "readOnly": True}
+    assert all(mount["readOnly"] for mount in pod["containers"][0]["volumeMounts"])
+    assert any(args[3] == "delete" for args, _ in commands)
+    with pytest.raises(qualifier.QualificationError, match="is not the dump that was named"):
+        qualifier.verify_backup_in_cluster(["kubectl"], "verdify-prod", BACKUP, "e" * 64, 93600)

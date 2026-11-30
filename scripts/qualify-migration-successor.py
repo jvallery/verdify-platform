@@ -49,9 +49,25 @@ statement and BEGIN reach the server as the session's first request (psql
 ``\\;``), so the probe and final sessions open with the statement inside their
 transaction and still end in ROLLBACK. The live state before it is read in its
 own read-only session first (``before``), because nothing may precede the
-statement in its session. Such a file takes no ``--apply-first``. Pass session
-bounds the statement must already obey (a lock timeout) as libpq ``options`` in
-``--psql``: a SET would be a command before it.
+statement in its session. Such a file takes no ``--apply-first``.
+
+The statement is irreversible once committed, so it is guarded
+(scripts/first-command-guard.py). Unarmed, a run is a dry run: it reads the
+preconditions in a read-only session, prints the sessions it would send and what
+would refuse them, and sends no statement. ``--arm-extension-update X.Y.Z``
+(the file's own target) with ``--expect-extension-version`` arms it, and then,
+before any session writes: the preconditions must pass (the extension at exactly
+the expected version; the connection's lock and statement timeouts equal to
+``--first-command-lock-timeout`` and ``--first-command-statement-timeout``,
+which must arrive as libpq startup ``options`` in ``--psql`` because any SET or
+SHOW would load the old library and the server would then refuse the statement;
+replicas, the oldest other transaction, lock waits and other client sessions
+within bounds), and the pair named by ``--verified-backup`` and
+``--verified-backup-sha256`` must verify in the cluster (a short Job reads it on
+the backup volume) and be fresh. Inside each armed session the version reached
+and both timeouts are checked right after the statement, and after each armed
+session a read-only session must find the extension back at the expected
+version.
 
 Nothing commits. The successor, each predecessor and the native fixture are
 refused before any session starts if they commit on their own or hold top-level
@@ -147,16 +163,21 @@ RUNNER_STAMP = """SELECT public.stamp_migration(
     current_user);
 """
 NATIVE_FIXTURE_LINE = "'QUALIFY native_fixture '"
-# The only statement shape a migration may declare must open its session; the runner accepts the same.
-FIRST_COMMAND_MARK = "verdify-migrate: first-command"
-FIRST_COMMAND = re.compile(
-    r"-- verdify-migrate: first-command (ALTER EXTENSION timescaledb UPDATE TO '[0-9]+\.[0-9]+\.[0-9]+');\n"
-)
+# The guards for a statement that must open its session (shared with db/apply-migrations.sh).
+FIRST_COMMAND_LOCK_TIMEOUT = "8s"
+FIRST_COMMAND_STATEMENT_TIMEOUT = "120s"
+BACKUP_CHECK_SECONDS = 600
 # Evidence only a run with --apply-first or --native-fixture records. A fixture
 # keeps its projection across runs but never this evidence from an earlier one.
 OPTION_EVIDENCE = ("applied_first", "applied_first_seals", "native_fixture", "native_fixture_sha256", "prelock")
 # Evidence only a first-command file's run records; dropped the same way.
-FIRST_COMMAND_EVIDENCE = ("first_command", "native_before_source_sha256")
+FIRST_COMMAND_EVIDENCE = (
+    "first_command",
+    "native_before_source_sha256",
+    "first_command_preconditions",
+    "verified_backup",
+    "extension_after_rollback",
+)
 
 # Up-front locks for a chain: each waits at most PRELOCK_TIMEOUT, then BOUNDS
 # applies again. A session that fails on a lock is retried, LOCK_ATTEMPTS in all.
@@ -251,20 +272,39 @@ def successor_literals(sql: str) -> dict[str, str]:
     return found
 
 
+def _guard():
+    name = "first_command_guard"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/first-command-guard.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
 def first_command(sql: str) -> str | None:
     """The statement a migration declares must open its session, or None."""
-    if FIRST_COMMAND_MARK not in sql:
-        return None
-    match = FIRST_COMMAND.match(sql)
-    if sql.count(FIRST_COMMAND_MARK) != 1 or match is None:
-        raise QualificationError("malformed first-command declaration (line 1 only, reviewed statement shape only)")
-    return match.group(1)
+    try:
+        found = _guard().first_command(sql)
+    except _guard().GuardError as exc:
+        raise QualificationError(str(exc)) from None
+    return None if found is None else found[0]
 
 
-def transaction(body: str, *, read_only: bool = False, first: str | None = None) -> str:
+def transaction(
+    body: str,
+    *,
+    read_only: bool = False,
+    first: str | None = None,
+    bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
+) -> str:
     if first is not None and read_only:
         raise QualificationError("a first-command session cannot be read only")
-    opener = "BEGIN READ ONLY;\n" if read_only else (f"{first} \\; BEGIN;\n" if first else "BEGIN;\n")
+    if first is not None:
+        # The statement and BEGIN are one request; its version and bounds are checked before anything else.
+        opener = f"{first} \\; BEGIN;\n" + _guard().in_session_sql(first, *bounds)
+    else:
+        opener = "BEGIN READ ONLY;\n" if read_only else "BEGIN;\n"
     sql = opener + BOUNDS + body
     if not sql.endswith("\n"):
         sql += "\n"
@@ -317,7 +357,14 @@ def native_checks(path: Path) -> str:
     return sql
 
 
-def sessions(sql: str, first: Sequence[str] = (), checks: str | None = None, prelock: str = "") -> dict[str, str]:
+def sessions(
+    sql: str,
+    first: Sequence[str] = (),
+    checks: str | None = None,
+    prelock: str = "",
+    *,
+    bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
+) -> dict[str, str]:
     head, _ = split_successor(sql)
     applied = "".join(first) + (STATE.format(label="applied") if first else "")
     tail = "" if checks is None else checks + ("" if checks.endswith("\n") else "\n")
@@ -327,8 +374,10 @@ def sessions(sql: str, first: Sequence[str] = (), checks: str | None = None, pre
             raise QualificationError("a first-command migration takes no --apply-first")
         return {
             "before": transaction(STATE.format(label="before"), read_only=True),
-            "probe": transaction(prelock + head + "\n" + STATE.format(label="successor"), first=opening),
-            "final": transaction(prelock + sql + "\n" + STATE.format(label="inside") + tail, first=opening),
+            "probe": transaction(prelock + head + "\n" + STATE.format(label="successor"), first=opening, bounds=bounds),
+            "final": transaction(
+                prelock + sql + "\n" + STATE.format(label="inside") + tail, first=opening, bounds=bounds
+            ),
             "after": transaction(STATE.format(label="after"), read_only=True),
         }
     return {
@@ -372,6 +421,165 @@ def run(psql: list[str], sql: str) -> dict[str, dict]:
                 raise QualificationError(f"the session reported {label} twice")
             states[label] = json.loads(payload)
     return states
+
+
+def read_json(psql: list[str], sql: str) -> dict:
+    """One read-only session that prints one JSON object (the first-command preconditions)."""
+    result = subprocess.run(
+        psql + PSQL_FLAGS, input=sql, text=True, capture_output=True, cwd=ROOT, timeout=120, check=False
+    )
+    if result.returncode != 0:
+        raise QualificationError(f"read-only session failed: {result.stderr.strip()[-1000:]}")
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    try:
+        return json.loads(lines[-1])
+    except (IndexError, ValueError):
+        raise QualificationError("read-only session returned no JSON") from None
+
+
+VERSION_SQL = """BEGIN READ ONLY;
+SELECT pg_catalog.json_build_object(
+    'extversion', (SELECT extversion FROM pg_catalog.pg_extension WHERE extname = 'timescaledb'))::text;
+ROLLBACK;
+"""
+
+
+def require_rolled_back(psql: list[str], expected: str, after: str) -> None:
+    found = read_json(psql, VERSION_SQL).get("extversion")
+    if found != expected:
+        raise QualificationError(
+            f"after the {after} session timescaledb is {found}, not {expected}: the update did not roll back. "
+            "Stop: restore per docs/runbooks/db-backup-pair-restore.md if the database is not what it was"
+        )
+
+
+def armed_run(psql: list[str], sql: str, expected: str, label: str) -> dict[str, dict]:
+    """An armed first-command session; whatever it returns or raises, the extension must be back at ``expected``."""
+    try:
+        return run(psql, sql)
+    finally:
+        require_rolled_back(psql, expected, label)
+
+
+def backup_check_job(stem: str, image: str, name: str) -> dict:
+    """A Job that verifies the pair on the backup volume with the drill's own verifier and prints its hashes."""
+    script = (
+        'set -eu; bash /scripts/verify-backup-pair.sh /backups "$STEM" >/dev/null; cd /backups; '
+        'sha256sum "$STEM.dump" "$STEM.roles.sql"; echo MANIFEST; cat "$STEM.sha256"'
+    )
+    secure = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}, "readOnlyRootFilesystem": True}
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {"name": name, "labels": {"app.kubernetes.io/name": "verdify-qualify-backup-check"}},
+        "spec": {
+            "backoffLimit": 0,
+            "activeDeadlineSeconds": BACKUP_CHECK_SECONDS,
+            "ttlSecondsAfterFinished": 600,
+            "template": {
+                "spec": {
+                    "restartPolicy": "Never",
+                    "automountServiceAccountToken": False,
+                    "priorityClassName": "estate-batch",
+                    "securityContext": {
+                        "runAsUser": 999,
+                        "runAsGroup": 999,
+                        "fsGroup": 999,
+                        "runAsNonRoot": True,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                    "containers": [
+                        {
+                            "name": "verify",
+                            "image": image,
+                            "command": ["/bin/bash", "-c", script],
+                            "env": [{"name": "STEM", "value": stem}],
+                            "securityContext": secure,
+                            "resources": {
+                                "requests": {"cpu": "100m", "memory": "64Mi"},
+                                "limits": {"cpu": "1", "memory": "256Mi"},
+                            },
+                            "volumeMounts": [
+                                {"name": "backups", "mountPath": "/backups", "readOnly": True},
+                                {"name": "scripts", "mountPath": "/scripts", "readOnly": True},
+                            ],
+                        }
+                    ],
+                    "volumes": [
+                        {
+                            "name": "backups",
+                            "persistentVolumeClaim": {"claimName": "verdify-db-dumps", "readOnly": True},
+                        },
+                        {"name": "scripts", "configMap": {"name": "verdify-db-restore-drill-scripts"}},
+                    ],
+                }
+            },
+        },
+    }
+
+
+def _kubectl(kubectl: list[str], namespace: str, *args: str, stdin: str | None = None) -> str:
+    result = subprocess.run(
+        [*kubectl, "-n", namespace, *args], input=stdin, text=True, capture_output=True, timeout=120, check=False
+    )
+    if result.returncode != 0:
+        raise QualificationError(f"kubectl {args[0]} failed: {result.stderr.strip()[-500:]}")
+    return result.stdout
+
+
+def verify_backup_in_cluster(
+    kubectl: list[str], namespace: str, stem: str, dump_sha256: str, max_age_seconds: float
+) -> dict:
+    """The named pair verifies on the backup volume, is the named dump, and is fresh."""
+    guard = _guard()
+    try:
+        age = guard.check_backup_age(stem, max_age_seconds)
+        if not guard.SHA256.fullmatch(dump_sha256 or ""):
+            raise guard.GuardError("the verified backup's dump SHA-256 must be named")
+    except guard.GuardError as exc:
+        raise QualificationError(str(exc)) from None
+    image = _kubectl(
+        kubectl,
+        namespace,
+        "get",
+        "cronjob",
+        "verdify-db-restore-drill",
+        "-o",
+        "jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].image}",
+    ).strip()
+    if "@sha256:" not in image:
+        raise QualificationError("the drill image is not pinned by digest")
+    name = f"verdify-qualify-backup-{stem.removeprefix('verdify-').lower()}-{int(time.time()) % 100000}"
+    _kubectl(kubectl, namespace, "create", "-f", "-", stdin=json.dumps(backup_check_job(stem, image, name)))
+    try:
+        deadline = time.monotonic() + BACKUP_CHECK_SECONDS
+        while True:
+            status = json.loads(_kubectl(kubectl, namespace, "get", "job", name, "-o", "json")).get("status", {})
+            if status.get("succeeded"):
+                break
+            if status.get("failed") or time.monotonic() > deadline:
+                raise QualificationError(f"backup {stem} did not verify on the backup volume")
+            time.sleep(5)
+        output = _kubectl(kubectl, namespace, "logs", f"job/{name}")
+    finally:
+        subprocess.run(
+            [*kubectl, "-n", namespace, "delete", "job", name, "--wait=false"],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+    measured, _, manifest = output.partition("MANIFEST\n")
+    hashes = {}
+    for line in measured.splitlines():
+        digest, _, path = line.partition("  ")
+        for suffix in ("dump", "roles.sql"):
+            if path == f"{stem}.{suffix}":
+                hashes[suffix] = digest
+    try:
+        guard.check_backup_manifest(stem, manifest, hashes, dump_sha256)
+    except guard.GuardError as exc:
+        raise QualificationError(str(exc)) from None
+    return {"stem": stem, "dump_sha256": dump_sha256, "age_seconds": int(age), "verified_on_backup_volume": True}
 
 
 def seals(state: dict) -> dict[str, str]:
@@ -563,6 +771,15 @@ def qualify(
     apply_first: Sequence[Path] = (),
     native_fixture: Path | None = None,
     prelock: Sequence[str] = (),
+    arm_extension_update: str | None = None,
+    expect_extension_version: str | None = None,
+    verified_backup: str | None = None,
+    verified_backup_sha256: str | None = None,
+    max_backup_age_seconds: float = 93600,
+    limits: dict | None = None,
+    first_command_bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
+    kubectl: Sequence[str] = ("kubectl",),
+    namespace: str = "verdify-prod",
 ) -> dict:
     if _safety().classify(migration).self_committing:
         raise QualificationError("a self-committing migration cannot be qualified inside a rolled-back transaction")
@@ -577,11 +794,50 @@ def qualify(
     chained = bool(first or prelock)
     # A predecessor's DROP of what the successor recreates is still locked first: it exists now.
     locks = prelock_plan([path.read_text() for path in apply_first] + [sql], prelock) if chained else []
-    plan = sessions(sql, [block for _, block in first], checks, prelock_sql(locks))
+    plan = sessions(sql, [block for _, block in first], checks, prelock_sql(locks), bounds=first_command_bounds)
     opening = first_command(sql)
+    guard = _guard()
+    evidence: dict = {}
+    expected_from = None
+    if opening is not None:
+        preconditions = read_json(psql, guard.PRECONDITIONS_SQL)
+        bounds = {
+            "lock_timeout": first_command_bounds[0],
+            "statement_timeout": first_command_bounds[1],
+            **(limits or {}),
+        }
+        if arm_extension_update is None:
+            # Dry run: read only, and say what an armed run would send and what would refuse it.
+            try:
+                guard.check_preconditions(preconditions, expected_from=expect_extension_version or "", **bounds)
+                refusal = None
+            except guard.GuardError as exc:
+                refusal = str(exc)
+            return {
+                "dry_run": True,
+                "first_command": opening,
+                "statement_sent": False,
+                "would_refuse": refusal,
+                "preconditions": preconditions,
+                "sessions_sha256": {name: hashlib.sha256(text.encode()).hexdigest() for name, text in plan.items()},
+                "arm_with": "--arm-extension-update "
+                + guard.first_command(sql)[1]
+                + " --expect-extension-version X.Y.Z --verified-backup STEM --verified-backup-sha256 SHA256",
+            }
+        try:
+            _, expected_from = guard.require_arming(opening, arm_extension_update, expect_extension_version)
+            guard.check_preconditions(preconditions, expected_from=expected_from, **bounds)
+        except guard.GuardError as exc:
+            raise QualificationError(str(exc)) from None
+        if not verified_backup:
+            raise QualificationError("an armed run names a fresh verified backup pair (--verified-backup)")
+        evidence["first_command_preconditions"] = preconditions
+        evidence["verified_backup"] = verify_backup_in_cluster(
+            list(kubectl), namespace, verified_backup, verified_backup_sha256 or "", max_backup_age_seconds
+        )
     # A first-command session can read nothing before its statement: the state before is its own session.
     before = run(psql, plan["before"])["before"] if opening is not None else None
-    probe = run(psql, plan["probe"])
+    probe = armed_run(psql, plan["probe"], expected_from, "probe") if opening is not None else run(psql, plan["probe"])
     before, successor = before or probe["before"], probe["successor"]
     if not receipts_match(before):
         raise QualificationError("the live receipts do not equal the live digests before the probe")
@@ -605,7 +861,9 @@ def qualify(
             "the file's successor literals differ from the probe; set them (and the c0-migration-delivery.py and "
             "bootstrap-six-runtime-roles.py registrations) to the measured digests, then run again"
         )
-    final = run(psql, plan["final"])
+    final = armed_run(psql, plan["final"], expected_from, "final") if opening is not None else run(psql, plan["final"])
+    if opening is not None:
+        evidence["extension_after_rollback"] = expected_from
     inside = final["inside"]
     if first and final.get("applied") != applied:
         raise QualificationError("the final session read a different state after the predecessors than the probe")
@@ -631,6 +889,7 @@ def qualify(
     if opening is not None:
         report["first_command"] = opening
         report["native_before_source_sha256"] = hashlib.sha256(plan["before"].encode()).hexdigest()
+        report.update(evidence)
     passed = report["inside_transaction_receipts_match"] and report["final_migration_rollback_verified"]
     if native_fixture is not None:
         report["native_fixture"] = final.get("native_fixture")
@@ -670,6 +929,20 @@ def main(argv: list[str] | None = None) -> int:
         help="also lock this relation in ACCESS EXCLUSIVE mode up front (SQL the parser cannot see); repeatable",
     )
     parser.add_argument("--native-fixture", type=Path, help="checks run after the successor in the final session")
+    first = parser.add_argument_group("first-command files (see above); unarmed, a run is a read-only dry run")
+    first.add_argument("--arm-extension-update", metavar="X.Y.Z", help="arm: the file's own target version")
+    first.add_argument("--expect-extension-version", metavar="X.Y.Z", help="the version the database must be at")
+    first.add_argument("--verified-backup", metavar="verdify-YYYYMMDDTHHMMSSZ", help="a fresh verified pair")
+    first.add_argument("--verified-backup-sha256", metavar="SHA256", help="that pair's dump SHA-256")
+    first.add_argument("--max-backup-age-seconds", type=float, default=93600)
+    first.add_argument("--replicas", type=int, default=0, help="streaming replicas expected (default 0)")
+    first.add_argument("--max-replica-lag-seconds", type=float, default=30)
+    first.add_argument("--max-transaction-seconds", type=float, default=20)
+    first.add_argument("--max-client-sessions", type=int, default=40)
+    first.add_argument("--first-command-lock-timeout", default=FIRST_COMMAND_LOCK_TIMEOUT)
+    first.add_argument("--first-command-statement-timeout", default=FIRST_COMMAND_STATEMENT_TIMEOUT)
+    first.add_argument("--kubectl", default="kubectl", help="command prefix for the backup check Job")
+    first.add_argument("--namespace", default="verdify-prod")
     parser.add_argument("--psql", default=DEFAULT_PSQL, help=f"command prefix that runs psql (default: {DEFAULT_PSQL})")
     args = parser.parse_args(argv)
     try:
@@ -681,6 +954,20 @@ def main(argv: list[str] | None = None) -> int:
             apply_first=args.apply_first,
             native_fixture=args.native_fixture,
             prelock=args.prelock,
+            arm_extension_update=args.arm_extension_update,
+            expect_extension_version=args.expect_extension_version,
+            verified_backup=args.verified_backup,
+            verified_backup_sha256=args.verified_backup_sha256,
+            max_backup_age_seconds=args.max_backup_age_seconds,
+            limits={
+                "replicas": args.replicas,
+                "max_replica_lag_seconds": args.max_replica_lag_seconds,
+                "max_transaction_seconds": args.max_transaction_seconds,
+                "max_client_sessions": args.max_client_sessions,
+            },
+            first_command_bounds=(args.first_command_lock_timeout, args.first_command_statement_timeout),
+            kubectl=shlex.split(args.kubectl),
+            namespace=args.namespace,
         )
     except (OSError, ValueError, KeyError, QualificationError, subprocess.TimeoutExpired) as exc:
         print(f"qualification refused: {exc}", file=sys.stderr)

@@ -30,6 +30,15 @@
 #     (psql \;), so the statement joins one transaction with the advisory xact
 #     lock, the ledger guard, the file and the stamp, which commit together.
 #     Only that statement shape is accepted, and the file must be wrap-safe.
+#     The statement is irreversible, so the runner refuses it unless
+#     scripts/first-command-guard.py passes first: armed for exactly its target
+#     (VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE) and the version found
+#     (VERDIFY_MIGRATE_EXTENSION_FROM); the session's lock and statement
+#     timeouts, replicas, other transactions, lock waits and sessions within
+#     bounds; and a fresh verified backup pair on a mounted volume
+#     (VERDIFY_MIGRATE_BACKUP_DIR, _VERIFIED_BACKUP, _VERIFIED_BACKUP_SHA256).
+#     Right after the statement, in its transaction, the target version and
+#     both timeouts are checked again.
 #
 # GUARD RAILS
 #   * A populated DB (public.climate exists) with an EMPTY ledger refuses to
@@ -50,6 +59,10 @@
 #   VERDIFY_MIGRATE_STATEMENT_TIMEOUT default 15min
 #   VERDIFY_MIGRATE_LOCK_TIMEOUT      default 30s
 #   VERDIFY_MIGRATE_IDLE_TX_TIMEOUT   default 5min
+#   VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE, VERDIFY_MIGRATE_EXTENSION_FROM,
+#   VERDIFY_MIGRATE_BACKUP_DIR, VERDIFY_MIGRATE_VERIFIED_BACKUP,
+#   VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256 and the optional bounds
+#   (scripts/first-command-guard.py)  first-command files only
 #
 # This script authors NOTHING by itself at build time; it only ever runs
 # inside the migrate image / an operator shell against the target DB.
@@ -61,6 +74,8 @@ LEDGER_DIR="${VERDIFY_LEDGER_DIR:-${SCRIPT_DIR}/ledger}"
 LEDGER_BOOTSTRAP="${LEDGER_DIR}/schema_migrations.sql"
 LEDGER_BACKFILL="${LEDGER_DIR}/backfill_ledger.sql"
 CLASSIFIER="${VERDIFY_SAFETY_CLASSIFIER:-${SCRIPT_DIR}/../scripts/check_migration_rollback_safety.py}"
+GUARD="${SCRIPT_DIR}/../scripts/first-command-guard.py"
+[ -f "$GUARD" ] || GUARD="/scripts/first-command-guard.py"
 
 PLAN=0
 [ "${1:-}" = "--plan" ] && PLAN=1
@@ -267,8 +282,18 @@ for base in $PENDING; do
     || die "${base}: malformed first-command declaration (line 1 only, reviewed statement shape only)"
   OPEN_SQL=""
   CLOSE_SQL=""
+  IN_SESSION_SQL=""
   if [ -n "$first" ]; then
     is_wrap_safe "$file" || die "${base}: a first-command migration must be wrap-safe"
+    [ -f "$GUARD" ] || die "${base}: first-command guard missing; refusing"
+    # Read-only, in its own session, before anything writes.
+    preconditions=$(python3 "$GUARD" preconditions-sql | $PSQL -tA -f -) \
+      || die "${base}: first-command precondition readback failed"
+    guarded=$(python3 "$GUARD" runner-check --statement "$first" --state "$preconditions") \
+      || die "${base}: first-command guard refused; nothing applied"
+    log "${base}: ${guarded}"
+    IN_SESSION_SQL=$(python3 "$GUARD" in-session-sql --statement "$first") \
+      || die "${base}: first-command guard refused; nothing applied"
     # The statement and BEGIN reach the server as one request (psql \;), so
     # the statement is the session's first command and joins the transaction
     # that the file and its stamp commit.
@@ -290,6 +315,7 @@ for base in $PENDING; do
   cat > "$script" <<EOF
 \\set ON_ERROR_STOP on
 ${OPEN_SQL}
+${IN_SESSION_SQL}
 ${LOCK_SQL}
 SELECT clock_timestamp() AS verdify_t0 \\gset
 DO \$guard\$
