@@ -31,6 +31,12 @@ it; `--tunnel` prints the kubectl one-liner to export `PGPASSWORD` yourself). ku
 API-server channel, so the in-cluster default-deny NetworkPolicies do not apply. There is no second database: heavy
 analysis uses a dump or an explicitly provisioned disposable copy, not the live writer database.
 
+Start every ad-hoc session with `SET statement_timeout = '5s'; SET default_transaction_read_only = on;`. Run
+`EXPLAIN` on any query that is not a copy of one the API already runs, and filter the hypertables (`system_state`,
+`climate`, `setpoint_changes`) by an exact indexed key with `ORDER BY ts DESC LIMIT n`, never by `ILIKE '%…%'` or
+an unbounded `DISTINCT`. Killing the local `kubectl exec` does not stop the query on the server: find its pid in
+`pg_stat_activity` and call `pg_cancel_backend`.
+
 Reads worth knowing:
 
 ```bash
@@ -55,7 +61,7 @@ It dry-runs by default; a production apply requires its explicit apply flag and 
   dashboard-web digest. The candidates do not render: `overlays/prod/release-pins.yaml`, a `transformers:` entry
   applied after `images:`, holds the digests production runs, so `main` keeps rendering what is live (#808). A
   merge is a Git change only.
-- **Promote:** in one attended session, run `python3 scripts/promote-release-pins.py` (it copies the candidate
+- **Promote:** run `python3 scripts/promote-release-pins.py` (it copies the candidate
   digests into `release-pins.yaml`, all four by default: the migrate hook carries the schema the others expect),
   commit that digest-only change, merge it, then run the gated sync below. The setpoint-server and lab-publisher
   release pins are edited by hand in the `images:` block. Details: [`prod-promotion.md`](./prod-promotion.md).
@@ -97,7 +103,7 @@ It dry-runs by default; a production apply requires its explicit apply flag and 
 
   Immediately verify that a **new** operation started and that `.status.operationState.operation.sync.resources`
   is absent or empty. Inspect the migration and bootstrap hook Pod UIDs, start times and image digests against the
-  promotion receipt, then the running workload image IDs. Require the ledger and readiness hooks and the smoke
+  promoted `release-pins.yaml`, then the running workload image IDs. Require the ledger and readiness hooks and the smoke
   checks (`prod-promotion.md`, Operator checks); do not accept cached hook results, Succeeded or Synced/Healthy as
   a substitute. If selectors, stale hook provenance, old running digests or too few resources appear, stop and
   preserve the outcome before a documented fix-forward operation.
@@ -123,8 +129,8 @@ its prelocks for 15 to 30 s on each run. Two things collide with it:
 
 The procedure:
 
-1. Scaling a Deployment to zero is a Lease-class write: ask the holder of the planned-maintenance Lease
-   (`kube-system/k3s-planned-maintenance`) first, and wait for the admit.
+1. Check live state before you scale a Deployment to zero: no sync operation is running on `verdify-prod-dark`,
+   and no node is being drained (`kubectl get nodes` shows no worker cordoned).
 2. Pre-check `pg_stat_activity`: no transaction open longer than 20 s and no lock wait. Start at least 15 minutes
    clear of the 02:29Z and 14:29Z compression jobs, off the ingestor's 5-minute view refresh and the :02/:32
    band-curve and daily-record refresh, outside 14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly
@@ -192,8 +198,9 @@ Edge path: the Cloudflare tunnel (jvallery/network-infra) to the shared apps Tra
 
 ## 5. Where things are
 
-- Argo CD Application declarations: in the estate's Argo catalog, not in this repository; `ARGOCD.md` says which
-  three sync this repository's paths.
+- Argo CD Application declarations: kept outside this repository. Three Applications sync its paths:
+  `verdify-prod-dark` (`deploy/k8s/overlays/prod`), `verdify-dashboard` (`deploy/k8s/dashboard`) and
+  `verdify-descheduler` (`deploy/k8s/descheduler`); `AGENTS.md` says how each is delivered.
 - Database dumps: NAS share `verdify`, subdirectory `db-dumps/prod`, through the static PV `verdify-db-dumps-prod`
   (RWX). jvallery/storage-infra declares the PV (storage-infra#574); this repository declares only the PVC
   `verdify-prod/verdify-db-dumps`.

@@ -4,7 +4,7 @@ The suspended `verdify-firmware-builder` compiles and archives one exact Git
 revision. It cannot reach the controller. Its build initContainer has the
 existing compile-time Wi-Fi/API/OTA settings, but no signing key. A separate
 cosign container signs the archived `release.json`; only that container mounts
-`verdify-firmware-signing`, whose encrypted custody belongs to agents KSOPS.
+`verdify-firmware-signing`, whose encrypted file is in `secrets/verdify-prod` in jvallery/estate-platform.
 The public key is pinned in this product's `cosign.pub` ConfigMap input.
 
 The independent suspended `verdify-firmware-flasher` has no Git, Wi-Fi, API or
@@ -27,7 +27,7 @@ python3 scripts/firmware-release-job.py build --revision FULL_SHA --name JOB_NAM
 python3 scripts/firmware-release-job.py verify --revision FULL_SHA --expected MANIFEST_SHA256 --name JOB_NAME
 ```
 
-Add `--submit` for an approved run. The helper binds the same full revision in
+Without `--submit` the helper creates nothing; add `--submit` to run the Job. The helper binds the same full revision in
 both build containers. Archives use the full source revision as their directory
 name and cannot overwrite an existing directory. A failed partial archive stays
 preserved for diagnosis; do not remove or overwrite it to manufacture a receipt.
@@ -41,9 +41,8 @@ signature. Private builds use an empty signing-service configuration: nothing
 is uploaded to a public transparency log or timestamp service. The trusted key
 comes independently from Git, never from the bundle.
 
-Only a separately authorized attended firmware release may select action
-`flash`. Complete the existing firmware preflight and retain rollback
-evidence first. The flasher uploads the verified private binary without
+Select action `flash` only for a release whose build and verify Jobs passed.
+Complete the firmware preflight and keep the rollback artifact first. The flasher uploads the verified private binary without
 recompiling; the operator then performs the existing database-backed version
 and sensor-health checks. A software signature is not device-side enforcement:
 signed-app verification/Secure Boot remains deferred under DR-48. The existing
@@ -273,9 +272,9 @@ A rotation rides an ordinary release: the candidate is built with a new OTA
 password while the flash authenticates with the one the controller runs. Secret
 `verdify-prod/verdify-firmware-ota` carries the keys. Argo app
 `verdify-prod-secrets-local-prod` delivers it (automated selfHeal, server-side
-apply) from the KSOPS file
-`platform/gitops/secrets-ksops/verdify-prod/secret-verdify-firmware-ota.enc.yaml`
-in `jvallery/agents`, so every key change is a change to that file: a live patch
+apply) from the SOPS file
+`secrets/verdify-prod/secret-verdify-firmware-ota.enc.yaml`
+in `jvallery/estate-platform`, so every key change is a change to that file: a live patch
 is reverted within seconds. On 2026-11-07 a live `promote` was undone 9 s later,
 leaving the pre-promote values and an orphan `ota_password_previous` key. A
 value-blind helper does each sops edit (no value printed, logged or committed in

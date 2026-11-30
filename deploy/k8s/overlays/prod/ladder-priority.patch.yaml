@@ -8,6 +8,7 @@
 #     API, outbound, the database dump (a backup is not starved) and the firmware
 #     flasher (a preempted flash would leave a device half-written).
 #   estate-batch (-100, Never preempts): rebuildable periodic jobs.
+#   The PreSync hook Jobs run at estate-app: a preempted hook would stall the release.
 # The descheduler's priorityThreshold (100001) is unchanged, so it may evict
 # estate-app and below only; estate-production pods (including the ingestor,
 # setpoint server and verdify-db) are never descheduler candidates.
@@ -172,3 +173,57 @@ spec:
       template:
         spec:
           priorityClassName: estate-batch
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-migrate
+spec:
+  template:
+    spec:
+      priorityClassName: estate-app
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-runtime-role-bootstrap
+spec:
+  template:
+    spec:
+      priorityClassName: estate-app
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-mcp-runtime-role-bootstrap
+spec:
+  template:
+    spec:
+      priorityClassName: estate-app
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-six-runtime-role-bootstrap
+spec:
+  template:
+    spec:
+      priorityClassName: estate-app
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-maintenance-runtime-role-bootstrap
+spec:
+  template:
+    spec:
+      priorityClassName: estate-app
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-experiment-v2-credential-bootstrap
+spec:
+  template:
+    spec:
+      priorityClassName: estate-app

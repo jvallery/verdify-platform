@@ -26,7 +26,7 @@ metadata:
     app.kubernetes.io/component: edge-traefik
 spec:
   replicas: 2
-  # Sprint ha-1 (#230): zero-downtime rollout — never drop a ready edge replica
+  # #230: zero-downtime rollout — never drop a ready edge replica
   # below the running count during a rollout (the default 25% maxUnavailable
   # could briefly take the 2-replica tier to 1).
   strategy:
@@ -78,6 +78,15 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: verdify-traefik
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: vallery.net/power-circuit
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: verdify-traefik
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -88,7 +97,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: traefik
-          image: registry.vallery.net/jvallery/mirror-docker-io-library-traefik:v3.7.17-68ae5fe5b64c@sha256:68ae5fe5b64ca166704b746a9e8afcd385e36b3f569a5691401bf652d57b3748
+          image: registry.vallery.net/jvallery/mirror-docker-io-library-traefik:v3.7.19-a6c0194dda77@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
           args:
             - "--global.checknewversion=false"
             - "--global.sendanonymoususage=false"
@@ -101,7 +110,7 @@ spec:
             - "--entryPoints.verdify-tunnel.asDefault=false"
             - "--entryPoints.traefik.address=:8080/tcp"
             # #1540: request metrics on a dedicated in-cluster entryPoint, scraped by
-            # the monitoring-stack job verdify-traefik (STD-OBS-26: no prometheus.io
+            # the monitoring-stack job verdify-traefik (no prometheus.io
             # annotation). NetworkPolicy allow-verdify-traefik-metrics-scrape admits
             # only the observability namespace to :9100; no route attaches here.
             - "--entryPoints.metrics.address=:9100/tcp"
@@ -174,7 +183,7 @@ spec:
               cpu: 50m
               memory: 64Mi
             limits:
-              # HA ha-1 / Lane A (#226/#227): cap pathological burst on the
+              # #226/#227: cap pathological burst on the
               # tier-2 proxy. 1 core is ~500x steady (~2m) and far above any
               # realistic tier-2 load, so CFS throttling never engages in
               # practice (the design doc's keepalive concern is about TIGHT caps

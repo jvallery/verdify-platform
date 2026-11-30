@@ -11,10 +11,10 @@
 # encrypted_regex: encrypt only the Secret values (data / stringData), leaving
 # apiVersion/kind/metadata/type in cleartext so manifests still parse and key
 # names stay visible without their values.
-# Recipients (SSH trust Stage 1 / D1, Jason 2026-10-24): age-fleet (age1jd6c7lm…d5k,
-# operator Mac + offline escrow) and age-cluster (age1xqatkma…0a8r, held only in
-# argocd/sops-age).
+# Recipients: age-fleet (age1t05l2fq…gs7s, operator Mac + offline escrow) and
+# age-cluster (age1txnuynl…4rlj, held in argocd/sops-age). Re-keyed 2026-11-30; the
+# earlier pair is retired.
 creation_rules:
   - path_regex: deploy/k8s/.*\.sops\.ya?ml$
     encrypted_regex: "^(data|stringData)$"
-    age: age1jd6c7lm7vhj56gve6dvj59mepwpukhnyyh8wyca9y7mrjfeyqs8qjvqd5k,age1xqatkmaluhuutg342tm27d2wrdy7snts0lgjc40q04sjswxywchq9r0a8r
+    age: age1t05l2fq2t8a6xl3j4dmwv3yfjjtk47qzrlmj0g3dmqavjxgnqfasyugs7s,age1txnuynllnwvl33qtsz8t0s2hd3yf6tlgtqq7f5j4t0wdqr35xvcszv4rlj

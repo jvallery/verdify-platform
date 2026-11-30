@@ -294,10 +294,10 @@ for (const viewport of [PHONE, { width: 820, height: 1180 }, DESKTOP]) {
       await page.emulateMedia({ colorScheme: scheme });
       await useScreensClock(page, request, "soil-west-unserved");
       await load(page, "/water/soil");
-      const south = page.getByRole("region", { name: "South 1" });
+      const south = page.getByRole("region", { name: "South Wall" });
       await expect(south.locator('.wat-soil-stat[data-measure="moisture"] .wat-soil-value')).toHaveText(/^\d+\.\d%$/);
       await expect(south.locator(".wat-soil-range-kv")).toContainText("Range");
-      const west = page.getByRole("region", { name: "West" });
+      const west = page.getByRole("region", { name: "West Wall" });
       await expect(west).toContainText("This probe has not reported in the last 7 days.");
       await expect(west.locator(".wat-soil-stat")).toHaveCount(0);
       await expectNoHorizontalScroll(page);
@@ -305,18 +305,43 @@ for (const viewport of [PHONE, { width: 820, height: 1180 }, DESKTOP]) {
   }
 }
 
+test("Soil trends compare all six readings, explain the upper limit, and keep the selected history on reload", async ({ page, request }) => {
+  await page.setViewportSize(PHONE);
+  await useScreensClock(page, request, "soil-wall-trends");
+  await load(page, "/water/soil");
+  const trends = page.getByRole("region", { name: "Probe trends" });
+  for (const measure of ["Moisture", "Conductivity", "Temperature", "pH", "Salinity (reference)", "TDS (reference)"]) {
+    const card = trends.getByRole("region", { name: measure, exact: true });
+    await card.getByText("Legend", { exact: true }).click();
+    await expect(card.getByRole("button", { name: "South Wall", exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "West Wall", exact: true })).toBeVisible();
+    await expect(card.getByRole("link", { name: "CSV of this window" })).toBeVisible();
+  }
+  await expect(page.getByRole("region", { name: "West Wall", exact: true })).toContainText("At the probe’s upper limit");
+  await trends.getByRole("link", { name: "7 days" }).click();
+  await expect(page).toHaveURL(/range=7d/);
+  await expect(trends.getByRole("link", { name: "Compare moisture with watering runs" }))
+    .toHaveAttribute("href", /range=7d.*soil_moisture_south_1.*soil_moisture_west.*events=runs/);
+  await page.reload();
+  await expect(trends.getByRole("link", { name: "7 days" })).toHaveAttribute("aria-current", "page");
+  const ph = trends.getByRole("region", { name: "pH", exact: true });
+  await ph.getByText("Legend", { exact: true }).click();
+  await expect(ph.getByRole("button", { name: "West Wall", exact: true })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+});
+
 test("Soil: an operator edits a zone's moisture range in place and sends only what changed; a viewer sees no Edit", async ({ page, request }) => {
   await useScreensClock(page, request, "in-band");
   await load(page, "/water/soil");
-  await page.getByRole("button", { name: "Edit West moisture range" }).click();
-  const form = page.getByRole("form", { name: "Edit West moisture range" });
+  await page.getByRole("button", { name: "Edit West Wall moisture range" }).click();
+  const form = page.getByRole("form", { name: "Edit West Wall moisture range" });
   await form.getByLabel("Low end of the range").fill("38");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form).toHaveCount(0);
   expect((await fixtureWrites(request)).map((write) => [write.operationId, write.body])).toEqual([["API-SOIL-02", { min_pct: 38 }]]);
   await useScreensClock(page, request, ["in-band", "viewer-session"]);
   await load(page, "/water/soil");
-  await expect(page.getByRole("region", { name: "West" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "West Wall" })).toBeVisible();
   await expect(page.getByRole("button", { name: /moisture range/ })).toHaveCount(0);
 });
 

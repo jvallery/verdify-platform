@@ -1,6 +1,6 @@
 """dashboard/Dockerfile contract (VD-01, #1121): what path impact can read and what the image runs as.
 
-jvallery/agents ``verdify_path_impact.py`` reads Dockerfiles as data. It joins continuation lines, skips
+``ci/gha/verdify_path_impact.py`` reads Dockerfiles as data. It joins continuation lines, skips
 ``COPY --from=``, and turns ``ADD``, any other flag, a dollar sign or a backslash in a ``COPY`` into a rebuild of
 every image. ``_path_impact_sources`` applies the same reading to ``dashboard/Dockerfile``.
 """
@@ -16,8 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = REPO_ROOT / "dashboard"
 DOCKERFILE = DASHBOARD / "Dockerfile"
 NODE_BASE = (
-    "docker.io/library/node:24.22.1-bookworm-slim"
-    "@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205"
+    "docker.io/library/node:24.22.1-trixie-slim@sha256:89c5244bc22a9bc3287d89ebc7e49b9cb5bb84cd40e6175ac3421d5a9f68b95a"
 )
 DIGEST_PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
 SOURCE_REVISION_COPY = "COPY --from=source-metadata /out/source-revision /etc/verdify/source-revision"
@@ -110,6 +109,14 @@ def test_every_from_is_digest_pinned_or_names_an_earlier_stage():
         if stage["name"]:
             names.append(stage["name"])
     assert external == [NODE_BASE, NODE_BASE, NODE_BASE]
+
+
+def test_runtime_base_takes_security_updates_and_drops_npm():
+    stages = {stage["name"]: stage for stage in _stages(_text())}
+    runtime = " ".join(stages["runtime-base"]["lines"])
+    assert "apt-get -y upgrade" in runtime
+    assert "rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack" in runtime
+    assert _stages(_text())[-1]["base"] == "runtime-base"
 
 
 def test_final_stage_runs_as_a_numeric_non_root_user_from_build_outputs_only():

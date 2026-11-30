@@ -32,8 +32,7 @@ def test_quartz_is_the_only_lab_generator_source_and_deployment_path():
 
 
 def test_image_builds_have_no_retired_lab_image():
-    # #1397 step 5: .github/workflows/build.yml is the only image list (the generated
-    # .agent-fleet/ci.yaml is gone). Every job builds with the repository root as context.
+    # #1397 step 5: .github/workflows/build.yml is the only image list. Every job builds with the repository root as context.
     build = yaml.safe_load((REPO_ROOT / ".github/workflows/build.yml").read_text())
     images = {job["with"]["image"]: job["with"] for job in build["jobs"].values() if "image" in job.get("with", {})}
     assert "verdifyconsultancy/verdify-lab-astro" not in images
@@ -52,7 +51,7 @@ def test_prod_lab_serves_only_the_validated_quartz_cache():
     )
     pod = deployment["spec"]["template"]["spec"]
     container = pod["containers"][0]
-    assert container["image"].startswith("registry.vallery.net/jvallery/mirror-docker-io-nginxinc-nginx-unprivileged:")
+    assert container["image"].startswith("registry.vallery.net/jvallery/mirror-docker-io-library-nginx:")
     assert container["volumeMounts"][0] == {
         "name": "lab-cache",
         "mountPath": "/lab-cache",

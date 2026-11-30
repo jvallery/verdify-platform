@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# GHA validate: the native `validate` step (jvallery/agents WorkflowTemplate
-# verdify-platform-ci, template validate) on the exact checkout. Same image
-# (python:3.13-bookworm, the job image of the verdify-platform-ci set), same
-# dependency bootstrap, same gate: scripts/ci-local.sh with CI_BASE_REF set, so
+# GHA validate: the `validate` step on the exact checkout. The job image of the
+# verdify-platform-ci set is verdify-ci-validate (ci/validate.Dockerfile:
+# python:3.13-bookworm plus PostgreSQL 16, so the containment fixture downloads
+# no PGDG packages), same dependency bootstrap, same gate: scripts/ci-local.sh with CI_BASE_REF set, so
 # the diff gates (rules 6 and 7, firmware replay diff) run. VALIDATE_PART (set
 # per matrix job in .github/workflows/ci.yml) selects one parallel part (#1459);
 # VALIDATE_PART=pins is the pin-only light path (ci/gha/pins-check.sh), which
@@ -60,6 +60,13 @@ else
   if [ "$sim_full" = 1 ]; then
     export CLIMATE_LAW_SIM=full CLIMATE_LAW_SIM_RECEIPT="$impact/climate_law_sim.receipt"
   fi
+  case "${VALIDATE_PART:-all}" in
+    all | rest)
+      .venv/bin/pip --disable-pip-version-check install --no-deps --only-binary=:all: --require-hashes \
+        -r ci/gha/grafana-sql-requirements.txt
+      .venv/bin/python -m pytest -q ci/gha/tests/test_grafana_dropped_relations.py
+      ;;
+  esac
   bash scripts/ci-local.sh
   if [ "$sim_full" = 1 ]; then
     grep -q '^mode=full ' "$CLIMATE_LAW_SIM_RECEIPT" 2>/dev/null \

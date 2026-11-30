@@ -1,4 +1,4 @@
-# Sprint ha-1 / LANE B (#230) — STATELESS MULTI-REPLICA + HARD HOSTNAME SPREAD.
+# #230: STATELESS MULTI-REPLICA + HARD HOSTNAME SPREAD.
 #
 # Why a prod-overlay patch (not a base/component edit): base (api/mcp) renders
 # into retired staging/dev overlays, and the www/lab components were optional, so
@@ -113,6 +113,15 @@ spec:
           nodeTaintsPolicy: Honor
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: mcp
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: vallery.net/power-circuit
+          whenUnsatisfiable: ScheduleAnyway
           matchLabelKeys:
             - pod-template-hash
           labelSelector:

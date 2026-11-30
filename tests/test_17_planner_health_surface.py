@@ -26,11 +26,14 @@ _MCP_STUB_MODULES = ("mcp", "mcp.server", "mcp.server.fastmcp")
 ACTIVE_PLANNER_MODEL_LABEL = "hermes-iris/custom:gpt-6-luna/xhigh"
 
 
-# #1363: the zot custody copy of the unchanged upstream digest.
+# #1458: the zot custody copy of official upstream hermes-agent v0.23.4
+# (amd64 manifest of index ef0650d5), no derived re-base.
 HERMES_IMAGE = (
-    "registry.vallery.net/verdifyconsultancy/verdify-hermes-agent"
-    "@sha256:1fa1f16e8e3463452b390ad6d16b41bc673c41921eb0c37bdb4e8d0ffd5f40a8"
+    "registry.vallery.net/jvallery/mirror-docker-io-nousresearch-hermes-agent"
+    "@sha256:3bc37fd8546e90fc41fe0d29511b4052840c281617cbcec6093bfe03d86a4ad9"
 )
+# v0.23.3's s6 /init and wrappers refuse UID 1000, so the pod exec's the venv binary.
+HERMES_COMMAND = ["/opt/hermes/.venv/bin/hermes"]
 
 
 def _install_fastmcp_test_stub() -> None:
@@ -1108,6 +1111,9 @@ def test_rendered_prod_hermes_supervision_preserves_singleton_exact_pin_and_both
     assert workload["spec"]["strategy"]["type"] == "Recreate"
     assert container["image"] == expected_digest
     assert init_by_name["seed-config"]["image"] == expected_digest
+    assert container["command"] == HERMES_COMMAND
+    assert container["args"] == ["gateway", "run"]
+    assert env_by_name["HOME"] == "/opt/data"
     assert readiness == {
         "exec": {"command": ["python3", "/etc/verdify/hermes-config/tool-readiness.py", "--mode", "readiness"]},
         "failureThreshold": 1,
@@ -1159,8 +1165,7 @@ def test_prod_source_cannot_recreate_retired_hermes_claim():
     assert "verdify-hermes-iris-data-portable-20260801" in pvc_names
     assert "verdify-hermes-iris-data" not in pvc_names
 
-    # Application storage-ignore regression coverage belongs to jvallery/agents
-    # control-plane/agent-fleet-control/scripts/test_render_sync_classification.py with the owned declaration.
+    # The Application's storage ignores are tested where the Application is declared (jvallery/estate-platform).
 
 
 def _schema_max_length(schema: dict[str, object]) -> int:

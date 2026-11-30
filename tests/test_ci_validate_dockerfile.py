@@ -1,8 +1,7 @@
 """ci/validate.Dockerfile contract: the validate CI image with PostgreSQL 16 preinstalled.
 
-jvallery/agents pins this image in WorkflowTemplate agent-fleet-ci/verdify-platform-ci, template ``validate``,
-which runs scripts/ci-local.sh. It is the python image that template ran before, plus the PGDG PostgreSQL 16
-toolchain. With the toolchain installed, ``postgres_bin()`` in scripts/qualify-component-containment.py no longer
+It is the verdify-platform-ci job image (verdify-ci-validate): python:3.13-bookworm with its Debian packages
+upgraded, plus the PGDG PostgreSQL 16 toolchain. With the toolchain installed, ``postgres_bin()`` in scripts/qualify-component-containment.py no longer
 downloads it on every run. Kaniko reads ci/validate.Dockerfile.dockerignore in place of the root .dockerignore,
 so the ignore file must admit exactly the Dockerfile's COPY inputs.
 """
@@ -18,15 +17,15 @@ from pathlib import Path, PurePosixPath
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE = REPO_ROOT / "ci/validate.Dockerfile"
 DOCKERIGNORE = REPO_ROOT / "ci/validate.Dockerfile.dockerignore"
-# The validate template's container image, read from the live template on 2026-11-02 (python:3.13-bookworm). This
-# image builds on it, so the validate environment stays that image plus PostgreSQL 16. Bump the two together.
-VALIDATE_TEMPLATE_IMAGE = (
-    "mirror.gcr.io/library/python@sha256:353cf2106d143e1d28f5d7c10c5f5c0387085bba22ef0f7f7e52c2c330fb1779"
+# python:3.13-bookworm from the estate registry (the jvallery/estate-ci mirrors.txt copy of the index the
+# verdify-platform-ci set ran before this image became its job image). Bump it together with that mirror.
+BASE_IMAGE = (
+    "registry.vallery.net/jvallery/estate-ci/mirror/docker.io/library/python"
+    "@sha256:cc55e4ded9c95f6ce2133b3d096db43f214d280c2a8af65d83e246c8fa7d168c"
 )
 PGDG_KEY = "db/qualification/pgdg-ACCC4CF8.asc"
 KEYRING = "/etc/apt/keyrings/pgdg-ACCC4CF8.asc"
 PGCRYPTO = "/usr/share/postgresql/16/extension/pgcrypto.control"
-KUSTOMIZE_SHA256 = "3669470b454d865c8184d6bce78df05e977c9aea31c30df3c669317d43bcc7a7"
 
 
 def _text() -> str:
@@ -93,12 +92,24 @@ def _kaniko_excludes(path: str, rules: list[str]) -> bool:
     return matched
 
 
-def test_every_from_is_the_python_image_the_validate_template_runs():
+def test_every_from_is_the_estate_registry_python_mirror():
     stages = _stages(_text())
     assert [(stage["base"], stage["name"]) for stage in stages] == [
-        (VALIDATE_TEMPLATE_IMAGE, "source-metadata"),
-        (VALIDATE_TEMPLATE_IMAGE, None),
+        (BASE_IMAGE, "source-metadata"),
+        (BASE_IMAGE, None),
     ]
+
+
+def test_base_packages_are_upgraded_before_postgresql_is_installed():
+    # The upgrade carries the bookworm-security fixes the upstream index lacks, so the image passes the CVE gate.
+    install = _final_run("postgresql-16")
+    order = [
+        "apt-get update",
+        "apt-get -y upgrade",
+        "apt-get install -y --no-install-recommends postgresql-common",
+        "rm -rf /var/lib/apt/lists/*",
+    ]
+    assert [install.index(step) for step in order] == sorted(install.index(step) for step in order)
 
 
 def test_no_forbidden_instructions():
@@ -158,11 +169,10 @@ def test_packages_only_no_cluster_or_server_and_apt_lists_are_cleaned():
     assert not re.search(r"\b(pg_createcluster|pg_ctlcluster|pg_ctl|systemctl|service postgresql)\b", _text())
 
 
-def test_kustomize_is_checked_against_its_published_hash_before_extraction():
-    fetch = _final_run("kustomize")
-    assert "/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz'" in fetch
-    check = f"echo '{KUSTOMIZE_SHA256}  /tmp/kustomize.tar.gz' | sha256sum -c -"
-    assert fetch.index(check) < fetch.index("tar -xzf /tmp/kustomize.tar.gz")
+def test_no_go_tool_binaries_are_baked():
+    # kustomize comes from the runner image (ci_require_runner_tools); an upstream release binary here carried a
+    # fixable Go standard-library CVE into the image and blocked the CVE gate.
+    assert "kustomize" not in "\n".join(_stages(_text())[-1]["lines"])
 
 
 def test_source_revision_is_baked_from_git_sha():
