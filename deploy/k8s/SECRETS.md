@@ -302,7 +302,7 @@ Application destination (invariant 2).
 
 | Secret | Keys | Consumed by | Rotate |
 |---|---|---|---|
-| `verdify-dashboard-web` | `oidc-client-secret`, `cookie-secret`, `operator-api-token` | the BFF, Deployment `verdify-dashboard-web` (`secretKeyRef`, required: `OIDC_CLIENT_SECRET`, `COOKIE_SECRET`, `OPERATOR_API_TOKEN`) | Re-encrypt it in `secrets/verdify-dashboard` in jvallery/estate-platform; `operator-api-token` changes together with `verdify-operator-api` in `secrets/verdify-prod`, in one pull request. Once synced, delete the web pod, and the operator API pod for the token, so each restarts with the new value. A new `cookie-secret` voids only sign-ins in progress; sessions survive. |
+| `verdify-dashboard-web` | `oidc-client-secret`, `cookie-secret`, `operator-api-token`, `synthetic-monitor-token` | the BFF, Deployment `verdify-dashboard-web` (`secretKeyRef`, required: `OIDC_CLIENT_SECRET`, `COOKIE_SECRET`, `OPERATOR_API_TOKEN`; optional: `SYNTHETIC_MONITOR_TOKEN`) | Re-encrypt it in `secrets/verdify-dashboard` in jvallery/estate-platform; `operator-api-token` changes together with `verdify-operator-api` in `secrets/verdify-prod`, in one pull request. Once synced, delete the web pod, and the operator API pod for the token, so each restarts with the new value. A new `cookie-secret` voids only sign-ins in progress; sessions survive. |
 
 A missing Secret or key leaves a new web pod in `CreateContainerConfigError`. Read it back by key name only:
 `kubectl -n verdify-dashboard describe secret verdify-dashboard-web`. The image-pull Secret
@@ -316,12 +316,10 @@ account is reused for it.
 
 | Host | Secret / key | Read by | Grants |
 |---|---|---|---|
-| `dashboard.verdify.ai` | `verdify-dashboard-web` / `synthetic-monitor-token` (planned) | the BFF's `SYNTHETIC_MONITOR_TOKEN` (`secretKeyRef`, optional; at least 32 printable characters, distinct from the other three keys, else the pod refuses to start) | `Authorization: Bearer <token>` on `GET`/`HEAD /` passes the page gate and renders the landing page; it is no session, so every other page redirects to sign-in and every `/api` call answers 401 |
+| `dashboard.verdify.ai` | `verdify-dashboard-web` / `synthetic-monitor-token` | the BFF's `SYNTHETIC_MONITOR_TOKEN` (`secretKeyRef`, optional; at least 32 printable characters, distinct from the other three keys, else the pod refuses to start) | `Authorization: Bearer <token>` on `GET`/`HEAD /` passes the page gate and renders the landing page; it is no session, so every other page redirects to sign-in and every `/api` call answers 401 |
 | `mcp.verdify.ai` | `verdify-mcp-observer` / `token` (above) | MCP `VERDIFY_MCP_TOKEN_OBSERVER` | the `observer` audience: the protocol (`initialize`) and no tool, so every tool call, a write included, is refused |
 
-The dashboard key is not in the render yet: the BFF code ships first, and the deployment step adds the key to
-`secrets/verdify-dashboard`, then the optional `SYNTHETIC_MONITOR_TOKEN` env to `deploy/k8s/dashboard/deployment.yaml`
-in that order. Until both land, the bearer is off and an anonymous `GET /` answers 302 as before. To revoke either
+Without the dashboard key the bearer is off, and an anonymous `GET /` answers 302 either way. To revoke either
 credential, remove or re-encrypt its key and restart the reading pod. The values go to the estate's synthetic checks
 through the maintainer's private secret path and are never committed here.
 
