@@ -488,3 +488,66 @@ def test_a_session_of_a_paused_login_refuses_before_anything_is_applied(runner_e
     state["sessions_by_login"] = {"verdify_ingestor_runtime_login": 9}
     res, _ = _apply(runner_env, **{**env, "STUB_PRECONDITIONS": json.dumps(state)})
     assert res.returncode == 0, res.stderr
+
+
+class _Deployments:
+    """A stand-in API server for the hook's Deployment reads (http on 127.0.0.1 only)."""
+
+    def __init__(self, replicas):
+        import http.server
+        import threading
+
+        outer = self
+        self.replicas, self.paths = replicas, []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.paths.append((self.path, self.headers.get("Authorization")))
+                name = self.path.rsplit("/", 1)[-1]
+                n = outer.replicas.get(name, 0)
+                body = json.dumps({"spec": {"replicas": n}, "status": {"replicas": n, "readyReplicas": n}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def env(self, account):
+        return {
+            "VERDIFY_MIGRATE_KUBE_API": f"http://127.0.0.1:{self.server.server_address[1]}",
+            "VERDIFY_MIGRATE_KUBE_ACCOUNT_DIR": account,
+            "VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS": "verdify-api,verdify-mcp,verdify-operator-api",
+        }
+
+
+@pytest.mark.parametrize("up", [{}, {"verdify-api": 2}, {"verdify-mcp": 1}, {"verdify-operator-api": 1}])
+def test_the_runner_refuses_unless_the_three_client_deployments_are_at_zero(runner_env, up):
+    _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
+    account = runner_env["tmp"] / "account"
+    account.mkdir()
+    (account / "namespace").write_text("verdify-prod\n")
+    (account / "token").write_text("fixture-token\n")
+    api = _Deployments(up)
+    try:
+        res, _ = _apply(runner_env, **_armed(runner_env, **api.env(account)))
+    finally:
+        api.server.shutdown()
+    paths = [path for path, _ in api.paths]
+    assert paths[:3] == [
+        f"/apis/apps/v1/namespaces/verdify-prod/deployments/{name}"
+        for name in ("verdify-api", "verdify-mcp", "verdify-operator-api")
+    ]
+    assert all(auth == "Bearer fixture-token" for _, auth in api.paths)
+    if up:
+        assert res.returncode != 0
+        assert f"Deployment {next(iter(up))} is not paused" in res.stderr
+        assert _nothing_applied(runner_env)
+        assert "PRECONDITIONS" in runner_env["log"].read_text()  # read-only, before the guard decides
+    else:
+        assert res.returncode == 0, res.stderr
+        assert "verdify-api, verdify-mcp, verdify-operator-api at 0" in res.stdout

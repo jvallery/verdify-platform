@@ -112,3 +112,65 @@ def test_the_guard_admits_the_live_count_with_the_three_paused():
     check(state(12, PAUSED))
     with pytest.raises(guard.GuardError, match="no per-login session count"):
         check({k: v for k, v in state(12, PAUSED).items() if k != "sessions_by_login"})
+
+
+# --- The first check: the three client Deployments are at 0 (read with the hook's own, namespaced service account).
+
+PAUSED_DEPLOYMENTS = ["verdify-api", "verdify-mcp", "verdify-operator-api"]
+RBAC = list(yaml.safe_load_all((ROOT / "deploy/k8s/overlays/prod/migrate-pause-check.yaml").read_text()))
+
+
+def replicas(**up):
+    return lambda name, env: {"spec": up.get(name, 0), "replicas": up.get(name, 0), "ready": up.get(name, 0)}
+
+
+def test_the_hook_names_the_three_clients_and_runs_as_its_read_only_account():
+    assert ENV["VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS"].split(",") == PAUSED_DEPLOYMENTS
+    assert POD["serviceAccountName"] == "verdify-migrate" and POD["automountServiceAccountToken"] is True
+    kinds = {doc["kind"]: doc for doc in RBAC}
+    assert set(kinds) == {"ServiceAccount", "Role", "RoleBinding", "NetworkPolicy"}
+    # Namespaced, get only, by name: nothing cluster-scoped, no list or watch, no other resource.
+    assert kinds["Role"]["rules"] == [
+        {"apiGroups": ["apps"], "resources": ["deployments"], "resourceNames": PAUSED_DEPLOYMENTS, "verbs": ["get"]}
+    ]
+    assert kinds["RoleBinding"]["roleRef"] == {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Role",
+        "name": kinds["Role"]["metadata"]["name"],
+    }
+    assert kinds["RoleBinding"]["subjects"] == [{"kind": "ServiceAccount", "name": "verdify-migrate"}]
+    assert kinds["NetworkPolicy"]["spec"]["podSelector"] == {"matchLabels": {"app.kubernetes.io/component": "migrate"}}
+    assert kinds["NetworkPolicy"]["spec"]["policyTypes"] == ["Egress"]
+    for doc in RBAC:
+        # Created before the migrate Job (wave 0) in every sync, as the c0 contract ConfigMap is.
+        annotations = doc["metadata"]["annotations"]
+        assert annotations["argocd.argoproj.io/hook"] == "PreSync"
+        assert annotations["argocd.argoproj.io/sync-wave"] == "-1"
+        assert "namespace" not in doc["metadata"]
+
+
+def test_the_guard_admits_only_when_all_three_are_at_zero():
+    assert guard.check_deployments_paused(ENV, replicas()) == PAUSED_DEPLOYMENTS
+
+
+@pytest.mark.parametrize("name", PAUSED_DEPLOYMENTS)
+@pytest.mark.parametrize("field", ["spec", "replicas", "ready"])
+def test_the_guard_refuses_when_any_of_the_three_is_above_zero(name, field):
+    def read(deployment, env):
+        found = {"spec": 0, "replicas": 0, "ready": 0}
+        if deployment == name:
+            found[field] = 1
+        return found
+
+    with pytest.raises(guard.GuardError, match=f"Deployment {name} is not paused"):
+        guard.check_deployments_paused(ENV, read)
+
+
+def test_the_guard_refuses_when_it_cannot_read_a_deployment():
+    def read(name, env):
+        raise guard.GuardError(f"cannot read Deployment {name}: HTTP 403")
+
+    with pytest.raises(guard.GuardError, match="cannot read Deployment verdify-api"):
+        guard.check_deployments_paused(ENV, read)
+    with pytest.raises(guard.GuardError, match="https only"):
+        guard.deployment_replicas("verdify-api", {"VERDIFY_MIGRATE_KUBE_API": "http://10.43.0.1"})

@@ -24,6 +24,9 @@ both refuse to send it unless every guard here passes:
 - A fresh verified backup pair, named by its stem and its dump's SHA-256: the
   pair's manifest checks, both artifacts hash to it, the dump's hash is the one
   named, and the pair is no older than the bound.
+- Paused clients (VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS): each named Deployment of
+  the hook's namespace is at 0 replicas in spec, pods and ready pods, read with
+  the hook's service account before anything else.
 - Inside the statement's own transaction, right after it: the extension is at
   the target version and the two timeouts are still the bounded values
   (``in_session_sql``); otherwise the transaction rolls back.
@@ -43,7 +46,12 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 FIRST_COMMAND_MARK = "verdify-migrate: first-command"
@@ -286,11 +294,67 @@ def runner_limits(env: dict) -> dict:
     )
 
 
-def runner_check(statement: str, state: dict, env: dict) -> str:
-    """The runner's guards: arming, preconditions and the mounted verified backup, all from its environment."""
+SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+DEPLOYMENT = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
+
+
+def deployment_replicas(name: str, env: dict) -> dict:
+    """Read one Deployment of the hook's own namespace with its service account (get only, by name)."""
+    base = env.get("VERDIFY_MIGRATE_KUBE_API") or (
+        f"https://{env.get('KUBERNETES_SERVICE_HOST', '')}:{env.get('KUBERNETES_SERVICE_PORT', '443')}"
+    )
+    parsed = urllib.parse.urlsplit(base)
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname == "127.0.0.1"):
+        raise GuardError("the Kubernetes API is read over https only")
+    account = Path(env.get("VERDIFY_MIGRATE_KUBE_ACCOUNT_DIR") or SERVICE_ACCOUNT)
+    namespace = (account / "namespace").read_text().strip()
+    request = urllib.request.Request(
+        f"{base}/apis/apps/v1/namespaces/{namespace}/deployments/{name}",
+        headers={"Authorization": "Bearer " + (account / "token").read_text().strip(), "Accept": "application/json"},
+    )
+    context = ssl.create_default_context(cafile=str(account / "ca.crt")) if parsed.scheme == "https" else None
+    for attempt in range(3):
+        # A refused connection is retried: the hook's egress policy is created just before it (wave -1).
+        try:
+            with urllib.request.urlopen(request, timeout=10, context=context) as response:
+                body = json.load(response)
+            break
+        except urllib.error.HTTPError as exc:
+            raise GuardError(f"cannot read Deployment {name}: HTTP {exc.code}") from None
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            if attempt == 2:
+                raise GuardError(f"cannot read Deployment {name}: {type(exc).__name__}") from None
+            time.sleep(2)
+    return {
+        "spec": (body.get("spec") or {}).get("replicas"),
+        "replicas": (body.get("status") or {}).get("replicas") or 0,
+        "ready": (body.get("status") or {}).get("readyReplicas") or 0,
+    }
+
+
+def check_deployments_paused(env: dict, read=deployment_replicas) -> list[str]:
+    """Every Deployment named in VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS is at 0: spec, pods and ready pods."""
+    names = [name.strip() for name in (env.get("VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS") or "").split(",") if name.strip()]
+    refusals = []
+    for name in names:
+        if not DEPLOYMENT.fullmatch(name):
+            raise GuardError(f"VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS names an invalid Deployment {name!r}")
+        found = read(name, env)
+        if found["spec"] != 0 or found["replicas"] or found["ready"]:
+            refusals.append(
+                f"Deployment {name} is not paused (spec {found['spec']}, pods {found['replicas']}, ready {found['ready']})"
+            )
+    if refusals:
+        raise GuardError("; ".join(refusals))
+    return names
+
+
+def runner_check(statement: str, state: dict, env: dict, read=deployment_replicas) -> str:
+    """The runner's guards: arming, paused clients, preconditions and the mounted verified backup, from its environment."""
     target, expected_from = require_arming(
         statement, env.get("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE"), env.get("VERDIFY_MIGRATE_EXTENSION_FROM")
     )
+    paused = check_deployments_paused(env, read)
     check_preconditions(state, expected_from=expected_from, **runner_limits(env))
     backup_dir = env.get("VERDIFY_MIGRATE_BACKUP_DIR")
     stem = env.get("VERDIFY_MIGRATE_VERIFIED_BACKUP")
@@ -302,7 +366,8 @@ def runner_check(statement: str, state: dict, env: dict) -> str:
         env.get("VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256", ""),
         _env_number(env, "VERDIFY_MIGRATE_BACKUP_MAX_AGE_SECONDS", DEFAULTS["max_backup_age_seconds"]),
     )
-    return f"armed {target} from {expected_from}; preconditions passed; backup {stem} verified"
+    paused_text = f"; {', '.join(paused)} at 0" if paused else ""
+    return f"armed {target} from {expected_from}{paused_text}; preconditions passed; backup {stem} verified"
 
 
 def main(argv: list[str] | None = None) -> int:
