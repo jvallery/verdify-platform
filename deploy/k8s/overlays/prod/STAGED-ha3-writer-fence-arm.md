@@ -23,8 +23,8 @@ $K -n observability exec deploy/prometheus -c prometheus -- \
 $K -n observability exec deploy/prometheus -c prometheus -- \
   wget -qO- 'http://localhost:9090/api/v1/rules' | grep -o 'VerdifyESP32SplitBrain'
 #    EXPECT: present;  alert state inactive
-# c) The PriorityClass exists (created by ha-1):
-$K get priorityclass verdify-device-writer
+# c) The PriorityClass exists (estate ladder, vp#1546):
+$K get priorityclass estate-production
 # d) The fresh DB dump is < 26h (RPO floor) — VerdifyDBBackupStale NOT firing.
 # e) Live ingestor healthy, NOT on cordoned node7:
 $K -n verdify-prod get pod -l app.kubernetes.io/component=ingestor -o wide
@@ -108,7 +108,7 @@ ONLY after Step C is green. Append the staged patch to the prod kustomization:
   - path: STAGED-ha3-fast-failover-patch.yaml
 ```
 
-This adds `priorityClassName: verdify-device-writer`, 20s not-ready/unreachable
+This adds `priorityClassName: estate-production`, 20s not-ready/unreachable
 tolerations, `cpu:500m` request (no cpu limit), `terminationGracePeriodSeconds:15`.
 Commit → ArgoCD Recreate rollout (one more controlled writer restart). Watch the
 same 2s oracle; confirm post-rollout `sum==1` and the lease holder is the new pod.

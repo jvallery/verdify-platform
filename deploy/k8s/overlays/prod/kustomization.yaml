@@ -84,12 +84,8 @@ resources:
   # floor (maxUnavailable:1 with AlwaysAllow on 2 replicas), and grafana a drain-safe maxUnavailable:1 (RWO PVC
   # singleton). The incident had ZERO PDBs in verdify-prod. See pdb.yaml.
   - pdb.yaml
-  # Resource governance (#226/#227/#229).
-  # 4-tier PriorityClasses (cluster-scoped; additive — see priorityclasses.yaml).
-  # The device-writer class is CREATED but NOT assigned to the ingestor here
-  # (that is gated ha-3); verdify-serving IS assigned to the stateless surfaces
-  # via ha-serving-resources.yaml in patches: below.
-  - priorityclasses.yaml
+  # Resource governance (#226/#227/#229). Pods use the cluster's estate ladder
+  # PriorityClasses (vp#1546); this repository declares none.
   # Conservative namespace LimitRange so future pods aren't unbounded. Sets a
   # mem default + defaultRequest only (NO CPU `default` limit) so it can never
   # inject a throttling CPU limit into the gated device path. See limitrange.yaml.
