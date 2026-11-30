@@ -44,6 +44,20 @@ To roll back, commit a digest-only `release-pins.yaml` change to the previous pi
 
 **Descheduler.** The Application `verdify-descheduler` reads `main` and has no automatic sync: after the merge, the objects you changed are synced at the merge commit. Read [deploy/k8s/descheduler/descheduler-arm.md](deploy/k8s/descheduler/descheduler-arm.md) first; the policy decides which production pods are evicted.
 
+**Priority classes and disruption budgets.** Every pod runs at one of the cluster's three ladder classes. `estate-production`: `verdify-api`, `-mcp`, `-lab`, `-lab-cache-origin`, `-traefik`, `-grafana`, `-mqtt`, `-ingestor`, `-setpoint-server` and the StatefulSet `verdify-db`. `estate-app`: `verdify-db-exporter`, `-grafana-render-cache`, `-hermes-iris`, `-operator-api`, `-outbound`, the CronJobs `verdify-db-backup` and `verdify-firmware-flasher`, and `verdify-dashboard-web`. `estate-batch`: the descheduler and the other CronJobs. The unclassed workloads get theirs from `deploy/k8s/overlays/prod/ladder-priority.patch.yaml`. Every PodDisruptionBudget is `maxUnavailable: 1` with `unhealthyPodEvictionPolicy: AlwaysAllow`. The descheduler's `priorityThreshold` stays 100001, so it evicts `estate-app` and below only and never reaches the device writers or the database. The old `verdify-*` PriorityClasses are retired: once no pod names them they are deleted by exact name (pruning is off).
+
+These `verdify-prod` workloads run a single replica by design; do not scale them up:
+
+- `verdify-db` (StatefulSet) runs a single replica: it is the single-writer database (host-loss figures: #1545).
+- `verdify-ingestor` runs a single replica: it is the only writer to the controller, fenced by its writer Lease; two would double-write device state.
+- `verdify-setpoint-server` runs a single replica: it is a device-affecting writer (grow lights through Home Assistant) and needs one actuator owner.
+- `verdify-mqtt` runs a single replica: the in-namespace broker keeps the controller clients' session state in memory, and a second broker would split subscriptions.
+- `verdify-hermes-iris` runs a single replica: it is the sole planner gateway, with its run state on a ReadWriteOnce claim.
+- `verdify-grafana` runs a single replica: its SQLite state is on a ReadWriteOnce claim; the replicated render cache serves public panels while it restarts.
+- `verdify-operator-api` runs a single replica: it is the operator-only path behind the dashboard backend, and a restart is acceptable.
+- `verdify-lab-cache-origin` runs a single replica: it is the origin for the two `verdify-lab` replicas on a ReadWriteOnce cache claim, and they serve during its restart.
+- `verdify-db-exporter` runs a single replica: it exports metrics only, one scraper per database.
+
 **Firmware.** Firmware reaches the controller only through the signed release Jobs (`scripts/firmware-release-job.py`, runbook [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md)) or `make firmware-deploy`. Both run `scripts/firmware-deploy-preflight.sh`, which refuses to flash on an unresolved critical alert, stale telemetry or a missing rollback artifact. Verify the running version with the `diagnostics.firmware_version` query in `docs/runbooks/laptop-operator.md` section 3.
 
 **Lab content.** The CronJob `verdify-lab-publisher` publishes S3 content to the lab site every 30 minutes; see [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md).

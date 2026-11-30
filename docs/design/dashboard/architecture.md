@@ -820,8 +820,9 @@ Rollback: revert the web pin commit; for `verdify-prod`, a digest-only `release-
 promotion receipt's rollback pins (with a `verdify-migrate` digest containing every applied migration) and the
 full sync. The operator API runs the same API digest, and a pin from before VD-32 has no `operator_api.py`: its new
 pod crash-loops while the old pod keeps serving, and the sync ends Failed at wave 50 with everything else rolled back.
-VD-22 adds `docs/runbooks/dashboard.md`, the `ARGOCD.md` row and the dashboard-namespace `OWNERSHIP.md`
-rows; VD-32 adds the operator-API rows.
+VD-22 adds `docs/runbooks/dashboard.md` and the dashboard-namespace delivery and ownership rows, which the
+maintainer keeps outside this repository (see [AGENTS.md](../../../AGENTS.md) and [OWNERSHIP.md](../../../OWNERSHIP.md));
+VD-32 adds the operator-API rows.
 
 ## 11. Observability
 
