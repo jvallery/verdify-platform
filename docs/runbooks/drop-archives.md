@@ -6,9 +6,10 @@ of exactly the objects it drops, and this file records each one. Archives are ke
 owner's decision 18) and are never pruned, overwritten or deleted.
 
 `scripts/check-drop-archives.py` (in `ci / validate`, tested by `tests/test_check_drop_archives.py`) fails a
-migration numbered 323 or later that drops one of those objects unless the table below has a row whose first column
-is its number and which carries its manifest digest. A view or function that the same migration creates again, and
-an object the same migration created first, is not a drop.
+migration numbered 323 or later that drops one of those objects unless the table below has rows whose first column
+is its number, which carry their manifest digests, and whose Objects column names every object the migration drops,
+each in backticks (`` `public.t1` ``, `` `public.fn(uuid)` ``). A view or function that the same migration creates
+again, and an object the same migration created first, is not a drop.
 
 ## The record
 
@@ -17,7 +18,9 @@ an object the same migration created first, is not a drop.
 | 316 | 48 tables (3 hypertables), 11 views, 113 functions, 13 roles: the experiment platform, the digital twin, the shadow planner | `archive/phase4-drops-316-20261117-a2` | `6f662f7ca704f3767db9f448b8b4c92650cf1950f433f876127ceb1db010b596` | 2026-11-17 03:28, by hand ([restore](phase4-drop-316-restore.md)) | #1735 |
 
 An archive written before its drop migration has a number carries the label `vp<issue>` in the first column. The pull
-request that adds the migration changes that cell to the migration number.
+request that adds the migration changes that cell to the migration number, and adds its own row, with its own archive,
+for every other object the migration drops. One number may have several rows; together their Objects columns must name
+every object the migration drops, and each row names only the objects its own archive holds.
 
 ## Writing an archive
 
@@ -52,7 +55,8 @@ kubectl -n verdify-prod logs job/verdify-drop-archive-<label>
 
 Lists are separated by `;`; functions carry their argument types as in `DROP FUNCTION`. The log must show every file
 `OK`, a `rows <table> snapshot=N archived=N` line per table, and the final `MANIFEST.sha256 sha256 <digest>` line.
-Put that digest in the table above, in the drop migration's pull request. The Job and its log are kept seven days.
+Put that digest in the table above, with every archived object named in the Objects column, in the drop
+migration's pull request. The Job and its log are kept seven days.
 
 The maintainer's daily off-site copy picks up everything under `archive/` and never removes it. Merge the drop
 migration only after that copy reports the archive with the same manifest.

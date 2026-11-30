@@ -3,7 +3,8 @@
 
 A dropped table comes back only from the archive written before the drop, so a migration under db/migrations/
 that drops a table, view, materialized view, function or role fails this check unless
-docs/runbooks/drop-archives.md has a row for its number with the SHA-256 of the archive's MANIFEST.sha256.
+docs/runbooks/drop-archives.md has a row for its number with the SHA-256 of the archive's MANIFEST.sha256, and the
+Objects column of that number's rows names every object it drops (each in backticks).
 The archive itself is written by scripts/archive-drop-group.sh (the procedure is in the record).
 
 What counts as a drop:
@@ -60,6 +61,8 @@ KIND = {"table": "table", "view": "view", "materialized view": "view", "function
 # Definitions only: created again in the same file, they lose nothing.
 REDEFINABLE = {"view", "function"}
 ROW = re.compile(r"^\|\s*(\d+)\s*\|.*\b[0-9a-f]{64}\b")
+# Object names in a row's Objects column, written as `name` or `schema.name` (argument lists are ignored).
+OBJECT_TOKEN = re.compile(r"`([^`]+)`")
 NUMBER = re.compile(r"^(\d+)-.*\.sql$")
 
 
@@ -148,14 +151,27 @@ def dropped_objects(sql: str) -> list[tuple[str, str]]:
     return dropped
 
 
-def recorded_numbers(record: Path) -> set[int]:
+def recorded_rows(record: Path) -> dict[int, set[str]]:
+    """Migration number -> the object names its rows list in the Objects column (rows with a manifest digest)."""
+    rows: dict[int, set[str]] = {}
     if not record.is_file():
-        return set()
-    return {int(m.group(1)) for line in record.read_text().splitlines() if (m := ROW.match(line))}
+        return rows
+    for line in record.read_text().splitlines():
+        if not (m := ROW.match(line)):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        objects = cells[1] if len(cells) > 1 else ""
+        names = {normalize(token) for token in OBJECT_TOKEN.findall(objects)}
+        rows.setdefault(int(m.group(1)), set()).update(names)
+    return rows
+
+
+def recorded_numbers(record: Path) -> set[int]:
+    return set(recorded_rows(record))
 
 
 def check(migrations: Path, record: Path, first: int = FIRST_CHECKED) -> list[str]:
-    recorded = recorded_numbers(record)
+    rows = recorded_rows(record)
     errors = []
     for path in sorted(migrations.glob("*.sql")):
         match = NUMBER.match(path.name)
@@ -163,11 +179,21 @@ def check(migrations: Path, record: Path, first: int = FIRST_CHECKED) -> list[st
             continue
         number = int(match.group(1))
         dropped = dropped_objects(path.read_text())
-        if dropped and number not in recorded:
+        if not dropped:
+            continue
+        if number not in rows:
             objects = ", ".join(f"{kind} {name}" for kind, name in dropped)
             errors.append(
                 f"{path.name} drops {objects} but {record.name} has no row for {number} with its MANIFEST.sha256 "
                 f"SHA-256: archive the objects with scripts/archive-drop-group.sh first ({record.name})"
+            )
+            continue
+        unlisted = [(kind, name) for kind, name in dropped if name not in rows[number]]
+        if unlisted:
+            objects = ", ".join(f"{kind} {name}" for kind, name in unlisted)
+            errors.append(
+                f"{path.name} drops {objects}, which no {record.name} row for {number} names in its Objects column: "
+                f"archive them and list each one by name"
             )
     return errors
 

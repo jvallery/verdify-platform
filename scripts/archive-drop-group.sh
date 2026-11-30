@@ -133,7 +133,16 @@ archive() {
     final="$base-a$n"; n=$((n + 1))
   done
   stage="$BACKUP_DIR/archive/.$(basename "$final").partial"
-  [ -e "$stage" ] && die "$stage exists: another run is writing it"
+  # A hidden staging directory left by a run that was killed (deadline 60 min) is removed; a newer one may still
+  # be written by a run of the same label, so the run refuses. Staging is never copied off-site.
+  if [ -e "$stage" ]; then
+    if [ -n "$(find "$stage" -maxdepth 0 -mmin +90)" ]; then
+      log "removing the stale staging directory $(basename "$stage")"
+      rm -rf -- "$stage"
+    else
+      die "$stage exists and is recent: another run is writing it"
+    fi
+  fi
   mkdir -p "$BACKUP_DIR/archive"
   mkdir "$stage"
   cleanup() {

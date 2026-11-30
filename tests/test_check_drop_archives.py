@@ -46,14 +46,36 @@ def test_a_drop_migration_without_a_record_row_fails(tmp_path):
 
 
 def test_the_same_migration_with_a_record_row_passes(tmp_path):
-    row = f"| 400 | table old_runs | archive/phase4-drops-400-20261130 | {SHA} |\n"
+    row = f"| 400 | `public.old_runs` | archive/phase4-drops-400-20261130 | {SHA} |\n"
     migrations, record = fixture(tmp_path, "BEGIN;\nDROP TABLE public.old_runs;\nCOMMIT;\n", row)
     result = run(migrations, record)
     assert result.returncode == 0, result.stderr
 
 
+def test_a_row_that_does_not_name_every_dropped_object_fails(tmp_path):
+    # A label relabelled to the migration's number must not cover objects its archive never held.
+    row = f"| 400 | `public.old_runs` | archive/phase4-drops-vp1750-20261130 | {SHA} |\n"
+    sql = "DROP TABLE public.old_runs, public.group_1c;\nDROP FUNCTION public.fn_1c(uuid);\n"
+    migrations, record = fixture(tmp_path, sql, row)
+    result = run(migrations, record)
+    assert result.returncode == 1
+    assert "drops table group_1c, function fn_1c, which no" in result.stderr
+    assert "table old_runs" not in result.stderr
+
+
+def test_two_rows_for_one_number_together_name_the_objects(tmp_path):
+    rows = (
+        f"| 400 | `public.old_runs` | archive/phase4-drops-vp1750-20261130 | {SHA} |\n"
+        f"| 400 | `public.group_1c`, `public.fn_1c(uuid)` | archive/phase4-drops-400-20261201 | {SHA} |\n"
+    )
+    sql = "DROP TABLE public.old_runs, public.group_1c;\nDROP FUNCTION public.fn_1c(uuid);\n"
+    migrations, record = fixture(tmp_path, sql, rows)
+    result = run(migrations, record)
+    assert result.returncode == 0, result.stderr
+
+
 def test_a_row_without_a_manifest_digest_does_not_count(tmp_path):
-    row = "| 400 | table old_runs | archive/phase4-drops-400-20261130 | pending |\n"
+    row = "| 400 | `old_runs` | archive/phase4-drops-400-20261130 | pending |\n"
     migrations, record = fixture(tmp_path, "DROP TABLE old_runs;", row)
     assert run(migrations, record).returncode == 1
 
