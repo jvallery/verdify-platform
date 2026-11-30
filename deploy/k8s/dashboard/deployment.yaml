@@ -69,6 +69,14 @@ spec:
                 secretKeyRef:
                   name: verdify-dashboard-web
                   key: operator-api-token
+            # #1924: the read-only synthetic-monitoring bearer, which loads only GET / (deploy/k8s/SECRETS.md).
+            # Optional: without the key the bearer is off and the pod starts as before.
+            - name: SYNTHETIC_MONITOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: verdify-dashboard-web
+                  key: synthetic-monitor-token
+                  optional: true
           # /readyz reports Authentik and operator API reachability in its body and never gates on
           # them, so a restart while Authentik is down keeps existing sessions' reads and Stop.
           readinessProbe:

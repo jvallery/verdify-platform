@@ -218,7 +218,7 @@ def test_pod_meets_every_restricted_profile_field(rendered):
     assert account["automountServiceAccountToken"] is False and not account.get("secrets")
 
 
-def test_web_container_serves_3000_only_and_holds_only_its_three_secret_keys(rendered):
+def test_web_container_serves_3000_only_and_holds_only_its_secret_keys(rendered):
     deployment = one(rendered, "Deployment", WEB)
     assert deployment["spec"]["strategy"] == {
         "type": "RollingUpdate",
@@ -235,6 +235,12 @@ def test_web_container_serves_3000_only_and_holds_only_its_three_secret_keys(ren
             ("COOKIE_SECRET", "cookie-secret"),
             ("OPERATOR_API_TOKEN", "operator-api-token"),
         ]
+    ] + [
+        # #1924: optional, so a missing key leaves the bearer off instead of stopping the pod.
+        {
+            "name": "SYNTHETIC_MONITOR_TOKEN",
+            "valueFrom": {"secretKeyRef": {"name": WEB, "key": "synthetic-monitor-token", "optional": True}},
+        }
     ]
     assert container["readinessProbe"]["httpGet"] == {"path": "/readyz", "port": "http"}
     assert container["livenessProbe"]["httpGet"] == {"path": "/healthz", "port": "http"}
