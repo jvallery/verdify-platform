@@ -562,6 +562,20 @@ SUCCESSOR_322_DIGESTS = {
     "verdify_ingestor_runtime_login": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
 }
 SUCCESSOR_322_MCP_DIGEST = SUCCESSOR_321_MCP_DIGEST
+# Exact323 (#1830): TimescaleDB 2.25.2 -> 2.29.2. The update is the file's first command (db/apply-migrations.sh
+# runs it only when the migrate hook is armed for it, with a fresh verified backup); 2.29 drops the compressed
+# hypertables and changes the chunk catalog the MCP digest reads, so the seals are measured by the armed, rolled-back
+# native probe: the MCP seal moves, the API and ingestor seals do not.
+# Once 323 is stamped the database is at 2.29.2 and never again at 2.25.2. It follows 322.
+SUCCESSOR_323 = "323-timescaledb-2-29-2.sql"
+SUCCESSOR_323_SHA256 = "37b54b7544b9527c677b226cd29ccd79fc1cd90be4afbb4099577cd9de6b227f"
+SUCCESSOR_323_DIGESTS = {
+    "verdify_api_runtime_login": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "verdify_ingestor_runtime_login": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+}
+SUCCESSOR_323_MCP_DIGEST = "be0b0a0924d3a583d0910db48702217d8f20ffd46fcb2b4637dace84e2515bf8"
+TIMESCALE_BEFORE_323 = "2.25.2"
+TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
 # live digest while 263 was prepared. Only a pending 263 may admit either the
 # original reviewed 262 pair or this pair; mixed receipt/live values fail.
@@ -643,6 +657,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_320,
         SUCCESSOR_321,
         SUCCESSOR_322,
+        SUCCESSOR_323,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -713,6 +728,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_320_SHA256,
                 SUCCESSOR_321_SHA256,
                 SUCCESSOR_322_SHA256,
+                SUCCESSOR_323_SHA256,
             ),
             strict=True,
         ):
@@ -782,6 +798,15 @@ def psql(sql, environment):
         state = re.search(r"(?:ERROR|FATAL):\s+([A-Z0-9]{5}):", result.stderr)
         raise DeliveryError("database command refused" + (f" (SQLSTATE {state.group(1)})" if state else ""))
     return result.stdout.strip()
+
+
+def resource_timescale_version(rows):
+    """The TimescaleDB version the resource contract requires: 2.29.2 once exact323 is stamped, else 2.25.2."""
+    row = rows.get(("db/migrations", "db/migrations/" + SUCCESSOR_323))
+    if row is None:
+        return TIMESCALE_BEFORE_323
+    require(row.get("sha256") == SUCCESSOR_323_SHA256, "reviewed 323 successor source drift")
+    return TIMESCALE_AFTER_323
 
 
 def ledger_rows(environment):
@@ -1022,6 +1047,7 @@ COMMIT;"""
         (SUCCESSOR_320, SUCCESSOR_320_DIGESTS),
         (SUCCESSOR_321, SUCCESSOR_321_DIGESTS),
         (SUCCESSOR_322, SUCCESSOR_322_DIGESTS),
+        (SUCCESSOR_323, SUCCESSOR_323_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1167,6 +1193,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_321_MCP_DIGEST
         if SUCCESSOR_322 in later:
             expected_mcp = SUCCESSOR_322_MCP_DIGEST
+        if SUCCESSOR_323 in later:
+            expected_mcp = SUCCESSOR_323_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")
@@ -1289,9 +1317,10 @@ def deliver(directory, *, plan=False, environment=None):
         isinstance(core, dict) and core.get("timescale") is True and core.get("core") is True,
         "Timescale extension and existing core schema required",
     )
-    if version == transition.RESOURCE_VERSION:
-        require(core.get("timescale_version") == "2.25.2", "resource qualification requires TimescaleDB 2.25.2")
     rows = ledger_rows(env)
+    if version == transition.RESOURCE_VERSION:
+        required = resource_timescale_version(rows)
+        require(core.get("timescale_version") == required, f"resource qualification requires TimescaleDB {required}")
     if completed_resource_successor(files, rows, contract):
         deliver_resource_successor(directory, files, rows, contract, env, plan=plan)
         return
