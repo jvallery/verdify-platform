@@ -26,11 +26,11 @@ _MCP_STUB_MODULES = ("mcp", "mcp.server", "mcp.server.fastmcp")
 ACTIVE_PLANNER_MODEL_LABEL = "hermes-iris/custom:gpt-6-luna/xhigh"
 
 
-# #1458: the zot custody copy of official upstream hermes-agent v0.23.4
-# (amd64 manifest of index ef0650d5), no derived re-base.
+# #1458, #1910: the zot custody copy of official upstream hermes-agent v0.23.5
+# (amd64 manifest of index bc79a80f), no derived re-base.
 HERMES_IMAGE = (
     "registry.vallery.net/jvallery/mirror-docker-io-nousresearch-hermes-agent"
-    "@sha256:3bc37fd8546e90fc41fe0d29511b4052840c281617cbcec6093bfe03d86a4ad9"
+    "@sha256:e02c561e146cb9189ffaea3d6e9ff545abec6659400e96d6edf9e4d3897f26e9"
 )
 # v0.23.3's s6 /init and wrappers refuse UID 1000, so the pod exec's the venv binary.
 HERMES_COMMAND = ["/opt/hermes/.venv/bin/hermes"]
