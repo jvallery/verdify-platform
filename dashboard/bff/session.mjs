@@ -4,7 +4,7 @@
  * clears and forwards, but never resolves. The operator API resolves the token on every /v1 call, and its 401 shows
  * the session-ended card (#1124).
  */
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { URLSearchParams } from "node:url";
 
 export const SESSION_COOKIE = "__Host-verdify_session";
@@ -91,6 +91,25 @@ function pageOfDataRequest(path, query) {
   return search ? `${page}?${search}` : page;
 }
 
+/** The one page the synthetic-monitoring bearer may load: the signed-in landing page, Now (#1924). */
+export const MONITOR_PAGE = "/";
+
+/**
+ * Whether the request carries `Authorization: Bearer <token>` with the synthetic-monitoring token. Both sides are
+ * hashed first, so the comparison takes the same time whatever the length or content of the presented value.
+ * @param {import("express").Request} req
+ * @param {string | null | undefined} token
+ */
+export function presentsMonitorToken(req, token) {
+  if (!token) return false;
+  const header = req.headers.authorization;
+  if (typeof header !== "string") return false;
+  const match = /^Bearer ([\x21-\x7e]+)$/.exec(header);
+  if (!match) return false;
+  const digest = (/** @type {string} */ value) => createHash("sha256").update(value, "utf8").digest();
+  return timingSafeEqual(digest(match[1]), digest(token));
+}
+
 /**
  * Pages need a well-formed session cookie; /healthz, /readyz, /auth/* and /api/* are routed before this. A GET or
  * HEAD without one answers 302 to sign-in, so anonymous GET / goes to /auth/login?returnTo=%2F. React Router's
@@ -99,15 +118,22 @@ function pageOfDataRequest(path, query) {
  * cross-origin. Hashed assets, fonts and the lazy route manifest skip the check: the manifest carries only route ids
  * and module paths, which the public assets already hold. So does a sign-in that /auth/* refused (it carries
  * res.locals.authError): React Router renders its SCR-09 card at the same URL (#1124), where a redirect to sign-in
- * would loop.
+ * would loop. The synthetic-monitoring bearer (#1924; SYNTHETIC_MONITOR_TOKEN, absent by default) passes for a GET or
+ * HEAD of MONITOR_PAGE only: it is no session, so every other page still redirects it to sign-in and every /api call
+ * (routed before this gate) still answers 401 to it.
+ * @param {{ monitorToken?: string | null }} [options]
  * @returns {import("express").RequestHandler}
  */
-export function pageGate() {
+export function pageGate({ monitorToken = null } = {}) {
   return (req, res, next) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
     if (req.path.startsWith("/assets/") || req.path.startsWith("/fonts/") || req.path === "/__manifest") return next();
     if (res.locals.authError) return next();
     if (sessionToken(req)) return next();
+    if (req.path === MONITOR_PAGE && presentsMonitorToken(req, monitorToken)) {
+      res.locals.logFields.actor = "synthetic-monitor";
+      return next();
+    }
     if (req.path.endsWith(".data")) {
       const mark = req.originalUrl.indexOf("?");
       const location = loginLocation(pageOfDataRequest(req.path, mark === -1 ? "" : req.originalUrl.slice(mark + 1)));

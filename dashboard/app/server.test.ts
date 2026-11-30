@@ -120,10 +120,15 @@ test("a missing or malformed setting stops the start and names only the variable
     ["COOKIE_SECRET", [undefined, "short-synthetic-secret", `${"c".repeat(40)}\n`], /^COOKIE_SECRET must be at least 32 printable characters$/],
     ["OPERATOR_API_URL", [undefined, "verdify-operator-api:8090", "ftp://verdify-operator-api", "http://verdify-operator-api:8090/v1", "http://verdify-operator-api:8090?x=1"], /^OPERATOR_API_URL must be an http or https origin$/],
     ["OPERATOR_API_TOKEN", [undefined, "short-synthetic-token"], /^OPERATOR_API_TOKEN must be at least 32 printable characters$/],
+    ["SYNTHETIC_MONITOR_TOKEN", ["short-synthetic-token", `${"m".repeat(40)} x`], /^SYNTHETIC_MONITOR_TOKEN must be at least 32 printable characters$/],
+    ["SYNTHETIC_MONITOR_TOKEN", [BASE_ENV.OPERATOR_API_TOKEN, BASE_ENV.COOKIE_SECRET], /^SYNTHETIC_MONITOR_TOKEN must differ from every other secret$/],
   ];
   for (const [name, values, message] of malformed) {
     for (const value of values) expect(build({ ...BASE_ENV, [name]: value }), `${name}=${value}`).toThrow(message);
   }
+  // The synthetic-monitoring bearer (#1924) is optional: absent or empty turns it off.
+  expect(build({ ...BASE_ENV, SYNTHETIC_MONITOR_TOKEN: undefined })).not.toThrow();
+  expect(build({ ...BASE_ENV, SYNTHETIC_MONITOR_TOKEN: "" })).not.toThrow();
   // The flag never stops the start: anything but "true" turns writes off.
   expect(build({ ...BASE_ENV, DASHBOARD_WRITES_ENABLED: undefined })).not.toThrow();
   expect(build({ ...BASE_ENV, OPERATOR_API_URL: "http://verdify-operator-api.verdify-prod.svc:8090/" })).not.toThrow();

@@ -121,6 +121,10 @@ export function loadConfig(env = process.env, sourceRevisionPath = SOURCE_REVISI
   const operatorApi = parseUrl(env.OPERATOR_API_URL);
   if (!plain(operatorApi) || !["http:", "https:"].includes(operatorApi.protocol) || operatorApi.pathname !== "/") throw new ConfigError("OPERATOR_API_URL must be an http or https origin");
   const operatorApiToken = printable(env, "OPERATOR_API_TOKEN", 32);
+  // Optional (#1924): the synthetic-monitoring bearer that may load the landing page and nothing else. Absent or empty
+  // turns it off; set, it is a secret like the others and never equals one of them.
+  const syntheticMonitorToken = env.SYNTHETIC_MONITOR_TOKEN ? printable(env, "SYNTHETIC_MONITOR_TOKEN", 32) : null;
+  if (syntheticMonitorToken && [clientSecret, cookieSecret, operatorApiToken].includes(syntheticMonitorToken)) throw new ConfigError("SYNTHETIC_MONITOR_TOKEN must differ from every other secret");
   return {
     publicOrigin: origin.origin,
     publicHostname: origin.hostname,
@@ -131,6 +135,7 @@ export function loadConfig(env = process.env, sourceRevisionPath = SOURCE_REVISI
     cookieSecret,
     operatorApiUrl: operatorApi.origin,
     operatorApiToken,
+    syntheticMonitorToken,
     writesEnabled: env.DASHBOARD_WRITES_ENABLED === "true",
     ciInCluster: env.DASHBOARD_CI_IN_CLUSTER === "1",
     sourceRevision: readSourceRevision(env, sourceRevisionPath),
@@ -231,7 +236,7 @@ export function createApp({ env = process.env, sourceRevisionPath = SOURCE_REVIS
   app.use(apiPipeline({ publicOrigin: config.publicOrigin, writesEnabled: config.writesEnabled, operator }));
   app.use(authRoutes({ publicOrigin: config.publicOrigin, provider, seal: createLoginSeal(config.cookieSecret), operator }));
   app.use(express.static(CLIENT_DIR, { immutable: true, maxAge: "1y", setHeaders(res) { res.setHeader("Cache-Control", "public, max-age=31536000, immutable"); } }));
-  app.use(pageGate());
+  app.use(pageGate({ monitorToken: config.syntheticMonitorToken }));
   let rendering = 0;
   app.use((req, res, next) => {
     // The lazy route manifest never waits behind page renders.
