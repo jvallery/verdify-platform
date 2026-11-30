@@ -16,6 +16,7 @@ again, and an object the same migration created first, is not a drop.
 | Migration | Objects | Archive directory on `verdify-db-dumps` | `MANIFEST.sha256` SHA-256 | Written (UTC) | Issue |
 |---|---|---|---|---|---|
 | 316 | 48 tables (3 hypertables), 11 views, 113 functions, 13 roles: the experiment platform, the digital twin, the shadow planner | `archive/phase4-drops-316-20261117-a2` | `6f662f7ca704f3767db9f448b8b4c92650cf1950f433f876127ceb1db010b596` | 2026-11-17 03:28, by hand ([restore](phase4-drop-316-restore.md)) | #1735 |
+| vp1750 | `public.planner_inference_runs` (165 rows), `public.v_planner_inference_runs` | `archive/phase4-drops-vp1750-20261130` | `58469eeacfb7903495dca6e6c7be6693baa563f3105483da1d987c9c1c767fe2` | 2026-11-30 20:51, Job `verdify-drop-archive-vp1750` | #1700; dropped by #1752 |
 
 An archive written before its drop migration has a number carries the label `vp<issue>` in the first column. The pull
 request that adds the migration changes that cell to the migration number, and adds its own row, with its own archive,
