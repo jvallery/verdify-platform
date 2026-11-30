@@ -1,0 +1,139 @@
+"""A drop migration fails CI unless docs/runbooks/drop-archives.md records its archive (#1700)."""
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "check-drop-archives.py"
+SHA = "d02fbfdc710aec0cd65265997eb7c3a854fd2193ae8983c6fcaf47dd181f3a20"
+HEADER = "| Migration | Objects | Archive | MANIFEST.sha256 SHA-256 |\n|---|---|---|---|\n"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("check_drop_archives", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cda = load()
+
+
+def fixture(tmp_path: Path, sql: str, rows: str = "", number: int = 400) -> tuple[Path, Path]:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    (migrations / f"{number}-fixture.sql").write_text(sql)
+    record = tmp_path / "drop-archives.md"
+    record.write_text("# Drop archives\n\n" + HEADER + rows)
+    return migrations, record
+
+
+def run(migrations: Path, record: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--migrations", str(migrations), "--record", str(record)],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_a_drop_migration_without_a_record_row_fails(tmp_path):
+    migrations, record = fixture(tmp_path, "BEGIN;\nDROP TABLE public.old_runs;\nCOMMIT;\n")
+    result = run(migrations, record)
+    assert result.returncode == 1
+    assert "400-fixture.sql drops table old_runs" in result.stderr
+
+
+def test_the_same_migration_with_a_record_row_passes(tmp_path):
+    row = f"| 400 | `public.old_runs` | archive/phase4-drops-400-20261130 | {SHA} |\n"
+    migrations, record = fixture(tmp_path, "BEGIN;\nDROP TABLE public.old_runs;\nCOMMIT;\n", row)
+    result = run(migrations, record)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_row_that_does_not_name_every_dropped_object_fails(tmp_path):
+    # A label relabelled to the migration's number must not cover objects its archive never held.
+    row = f"| 400 | `public.old_runs` | archive/phase4-drops-vp1750-20261130 | {SHA} |\n"
+    sql = "DROP TABLE public.old_runs, public.group_1c;\nDROP FUNCTION public.fn_1c(uuid);\n"
+    migrations, record = fixture(tmp_path, sql, row)
+    result = run(migrations, record)
+    assert result.returncode == 1
+    assert "drops table group_1c, function fn_1c, which no" in result.stderr
+    assert "table old_runs" not in result.stderr
+
+
+def test_two_rows_for_one_number_together_name_the_objects(tmp_path):
+    rows = (
+        f"| 400 | `public.old_runs` | archive/phase4-drops-vp1750-20261130 | {SHA} |\n"
+        f"| 400 | `public.group_1c`, `public.fn_1c(uuid)` | archive/phase4-drops-400-20261201 | {SHA} |\n"
+    )
+    sql = "DROP TABLE public.old_runs, public.group_1c;\nDROP FUNCTION public.fn_1c(uuid);\n"
+    migrations, record = fixture(tmp_path, sql, rows)
+    result = run(migrations, record)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_row_without_a_manifest_digest_does_not_count(tmp_path):
+    row = "| 400 | `old_runs` | archive/phase4-drops-400-20261130 | pending |\n"
+    migrations, record = fixture(tmp_path, "DROP TABLE old_runs;", row)
+    assert run(migrations, record).returncode == 1
+
+
+def test_every_drop_kind_counts_and_comments_do_not():
+    sql = """
+    -- DROP TABLE only_in_a_comment;
+    /* DROP ROLE only_in_a_block_comment; */
+    DROP VIEW IF EXISTS public.v_old CASCADE;
+    DROP MATERIALIZED VIEW mv_old;
+    DROP FUNCTION
+        public.fn_a(uuid, timestamp with time zone),
+        public.fn_b(text);
+    DROP ROLE "Old_Role";
+    """
+    assert cda.dropped_objects(sql) == [
+        ("view", "v_old"),
+        ("view", "mv_old"),
+        ("function", "fn_a"),
+        ("function", "fn_b"),
+        ("role", "old_role"),
+    ]
+
+
+def test_drops_inside_dollar_quoted_blocks_and_strings_count():
+    sql = """
+    DO $do$ BEGIN EXECUTE 'DROP TABLE public.t_dynamic'; END $do$;
+    SELECT x FROM (VALUES (1, $ddl$
+    DROP TABLE
+        public.t_one,
+        public.t_two;
+    $ddl$)) v(x);
+    """
+    assert cda.dropped_objects(sql) == [("table", "t_dynamic"), ("table", "t_one"), ("table", "t_two")]
+
+
+def test_redefined_views_and_functions_and_scratch_objects_are_not_drops():
+    sql = """
+    DROP VIEW public.v_redefined;
+    CREATE VIEW public.v_redefined AS SELECT 1;
+    DROP FUNCTION fn_redefined(int);
+    CREATE OR REPLACE FUNCTION public.fn_redefined(bigint) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+    CREATE TEMP TABLE scratch AS SELECT 1;
+    DROP TABLE scratch;
+    """
+    assert cda.dropped_objects(sql) == []
+
+
+def test_a_table_dropped_and_created_again_still_counts():
+    sql = "DROP TABLE public.readings;\nCREATE TABLE public.readings (id int);\n"
+    assert cda.dropped_objects(sql) == [("table", "readings")]
+
+
+def test_migrations_before_the_rule_are_not_checked(tmp_path):
+    migrations, record = fixture(tmp_path, "DROP TABLE old_runs;", number=cda.FIRST_CHECKED - 1)
+    assert run(migrations, record).returncode == 0
+
+
+def test_the_repository_passes_and_records_316():
+    assert cda.check(cda.MIGRATIONS, cda.RECORD) == []
+    assert 316 in cda.recorded_numbers(cda.RECORD)
