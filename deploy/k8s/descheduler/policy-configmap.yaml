@@ -53,9 +53,9 @@ data:
   # and copies policy.yaml, or skip-policy.yaml while the Lease has a holder,
   # into the emptyDir the descheduler reads. A transient read error (no
   # connection, timeout, HTTP 429 or 5xx) is tried up to three
-  # times, five seconds apart, each on a new connection: one API endpoint that
-  # does not answer from the pod network otherwise fails every run whose first
-  # connection lands on it (#1941). If every try fails it exits 1: the Job
+  # times, 15 s timeout each, five seconds apart (55 s window): a new pod's
+  # first connections are dropped for about 13 s by the cluster's network
+  # policy, so a single try fails every run (#1941). If every try fails it exits 1: the Job
   # fails visibly and nothing is evicted.
   gate.py: |
     """Maintenance gate for the Verdify descheduler (copy of the estate gate)."""
