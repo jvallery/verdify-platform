@@ -64,6 +64,9 @@ spec:
             runAsUser: 999          # postgres uid in the timescaledb image
             runAsGroup: 999
             fsGroup: 999            # so the NFS dumps mount is group-writable
+            # The dumps directory already has group 999 and setgid, so the kubelet
+            # skips the recursive ownership walk, which a root-squashed export refuses.
+            fsGroupChangePolicy: OnRootMismatch
             seccompProfile:
               type: RuntimeDefault
           containers:

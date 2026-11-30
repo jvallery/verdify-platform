@@ -43,6 +43,8 @@ spec:
             runAsUser: 999
             runAsGroup: 999
             fsGroup: 999
+            # Skip the recursive ownership walk on the root-squashed dumps export.
+            fsGroupChangePolicy: OnRootMismatch
             seccompProfile:
               type: RuntimeDefault
           initContainers:
