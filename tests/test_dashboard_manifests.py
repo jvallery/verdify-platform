@@ -259,6 +259,8 @@ def test_service_and_ingressroute_serve_only_dashboard_verdify_ai(rendered):
             {
                 "kind": "Rule",
                 "match": "Host(`dashboard.verdify.ai`)",
+                # #1837: HSTS only from the shared Middleware; the BFF sets the other headers.
+                "middlewares": [{"name": "hsts-only", "namespace": "network-infra"}],
                 "services": [{"name": WEB, "port": 3000}],
             }
         ],

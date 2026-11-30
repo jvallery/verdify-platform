@@ -1,7 +1,8 @@
 # dashboard.verdify.ai on the shared apps Traefik (traefik-apps, 192.168.7.10). The tunnel's
 # *.verdify.ai rule already sends the host to traefik-apps on 443 (websecure), and tls: {} lets the
-# default TLSStore serve the *.verdify.ai wildcard. No middlewares: the BFF pins the Host and sets
-# its own security headers.
+# default TLSStore serve the *.verdify.ai wildcard. The BFF pins the Host and sets its own security
+# headers except HSTS; the shared Middleware hsts-only (namespace network-infra) adds only
+# Strict-Transport-Security, so no other header is duplicated (STD-EXP-05).
 #
 # verdify-tier1-forward (overlays/prod, HostRegexp at priority 50) would win over this plain Host
 # rule, so it excludes dashboard.verdify.ai; route priority is not an ownership mechanism. Never
@@ -20,6 +21,9 @@ spec:
   routes:
     - kind: Rule
       match: Host(`dashboard.verdify.ai`)
+      middlewares:
+        - name: hsts-only
+          namespace: network-infra
       services:
         - name: verdify-dashboard-web
           port: 3000
