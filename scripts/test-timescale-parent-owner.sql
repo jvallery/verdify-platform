@@ -1,6 +1,8 @@
--- Blocking, rollback-only PG16/TimescaleDB 2.25.2 ownership regression.
--- Repair the logical parent; Timescale must carry the owner to both regular
--- chunks and the compressed companion while preserving the explicit grant.
+-- Blocking, rollback-only PG16/TimescaleDB ownership regression, valid on
+-- 2.25.2 and 2.29.2. Repair the logical parent; Timescale must carry the owner
+-- to both regular chunks and the compressed companion while preserving the
+-- explicit grant. Chunks are read through show_chunks() and
+-- compression_settings.compress_relid, which both versions provide.
 BEGIN;
 CREATE ROLE test_672_rogue NOLOGIN;
 CREATE ROLE test_672_reader NOLOGIN;
@@ -28,41 +30,22 @@ SELECT compress_chunk(chunk_oid)
 -- The only owner mutation in this fixture targets the user-owned parent.
 -- The internal chunk relations are inspected, never altered directly.
 ALTER TABLE public.test_672_owner_contract OWNER TO test_672_rogue;
+CREATE TEMP VIEW test_672_chunk_relations AS
+SELECT chunk_oid AS relid, false AS compressed
+  FROM show_chunks('public.test_672_owner_contract') chunk_oid
+UNION ALL
+SELECT s.compress_relid, true
+  FROM show_chunks('public.test_672_owner_contract') chunk_oid
+  JOIN _timescaledb_catalog.compression_settings s
+    ON s.relid = chunk_oid AND s.compress_relid IS NOT NULL;
 DO $rogue_owner$
 BEGIN
-    IF (SELECT count(*) FROM _timescaledb_catalog.chunk c
-          WHERE c.hypertable_id IN (
-              SELECT h.id FROM _timescaledb_catalog.hypertable h
-               WHERE h.schema_name = 'public'
-                 AND h.table_name = 'test_672_owner_contract'
-              UNION ALL
-              SELECT h.compressed_hypertable_id
-                FROM _timescaledb_catalog.hypertable h
-               WHERE h.schema_name = 'public'
-                 AND h.table_name = 'test_672_owner_contract')
-            AND NOT c.dropped) <> 3
-       OR (SELECT count(*) FROM _timescaledb_catalog.chunk c
-             WHERE c.hypertable_id = (
-                 SELECT h.compressed_hypertable_id
-                   FROM _timescaledb_catalog.hypertable h
-                  WHERE h.schema_name = 'public'
-                    AND h.table_name = 'test_672_owner_contract')
-               AND NOT c.dropped) <> 1
+    IF (SELECT count(*) FROM test_672_chunk_relations) <> 3
+       OR (SELECT count(*) FROM test_672_chunk_relations WHERE compressed) <> 1
        OR EXISTS (
-            SELECT 1 FROM _timescaledb_catalog.chunk c
-            JOIN pg_class relation ON relation.oid = to_regclass(
-                format('%I.%I', c.schema_name, c.table_name))
-           WHERE c.hypertable_id IN (
-                SELECT h.id FROM _timescaledb_catalog.hypertable h
-                 WHERE h.schema_name = 'public'
-                   AND h.table_name = 'test_672_owner_contract'
-                UNION ALL
-                SELECT h.compressed_hypertable_id
-                  FROM _timescaledb_catalog.hypertable h
-                 WHERE h.schema_name = 'public'
-                   AND h.table_name = 'test_672_owner_contract')
-             AND NOT c.dropped
-             AND relation.relowner <> 'test_672_rogue'::regrole)
+            SELECT 1 FROM test_672_chunk_relations c
+            LEFT JOIN pg_class relation ON relation.oid = c.relid
+           WHERE relation.relowner IS DISTINCT FROM 'test_672_rogue'::regrole)
        OR NOT has_table_privilege('test_672_reader',
                                   'public.test_672_owner_contract', 'SELECT') THEN
         RAISE EXCEPTION 'parent owner change did not propagate to regular and compressed chunks with ACL intact';
@@ -86,21 +69,10 @@ $repair_owner$;
 DO $restored_owner$
 BEGIN
     IF EXISTS (
-        SELECT 1 FROM _timescaledb_catalog.chunk c
-        JOIN pg_class relation ON relation.oid = to_regclass(
-            format('%I.%I', c.schema_name, c.table_name))
-       WHERE c.hypertable_id IN (
-            SELECT h.id FROM _timescaledb_catalog.hypertable h
-             WHERE h.schema_name = 'public'
-               AND h.table_name = 'test_672_owner_contract'
-            UNION ALL
-            SELECT h.compressed_hypertable_id
-              FROM _timescaledb_catalog.hypertable h
-             WHERE h.schema_name = 'public'
-               AND h.table_name = 'test_672_owner_contract')
-         AND NOT c.dropped
-         AND relation.relowner <> (SELECT datdba FROM pg_database
-                                   WHERE datname = current_database()))
+        SELECT 1 FROM test_672_chunk_relations c
+        LEFT JOIN pg_class relation ON relation.oid = c.relid
+       WHERE relation.relowner IS DISTINCT FROM (SELECT datdba FROM pg_database
+                                                 WHERE datname = current_database()))
        OR (SELECT relowner FROM pg_class
             WHERE oid = 'public.test_672_owner_contract'::regclass) <>
           (SELECT datdba FROM pg_database

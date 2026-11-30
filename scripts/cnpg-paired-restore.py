@@ -304,6 +304,8 @@ def main():
         "PGHOST": "/controller/run",
         "PGPORT": "5432",
         "PGDATABASE": "verdify_rehearsal",
+        # The CNPG rehearsal image carries TimescaleDB 2.25.2 only.
+        "TIMESCALE_VERSION": "2.25.2",
         "VERIFY_SCRIPT": stage + "/scripts/verify-backup-pair.sh",
         "AUDIT_SQL": stage + "/scripts/logical-restore-audit.sql",
         "OWNERSHIP_SQL": stage + "/scripts/check-timescale-ownership.sql",

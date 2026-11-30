@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytest_plugins = ["test_cnpg_target_runtime_transition"]
 
@@ -23,13 +24,13 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    configmap, policy, job = module.render("verdify-20260927T081703Z", "owner-check")
+    configmap, policy, job = module.render("verdify-20260927T081703Z", "owner-check", "2.25.2")
     scripts = configmap["data"]
     assert "check-timescale-ownership.sql" in scripts
     assert "test-timescale-parent-owner.sql" in scripts
     assert "test-restored-timescale-parent-owner.sql" in scripts
     assert "_timescaledb_catalog.chunk" in scripts["check-timescale-ownership.sql"]
-    assert "compressed_hypertable_id" in scripts["check-timescale-ownership.sql"]
+    assert "compression_settings" in scripts["check-timescale-ownership.sql"]
     assert "REASSIGN OWNED BY test_672_rogue" in scripts["test-timescale-parent-owner.sql"]
     assert "ALTER TABLE _timescaledb_internal" not in scripts["test-timescale-parent-owner.sql"]
     real_fixture = scripts["test-restored-timescale-parent-owner.sql"]
@@ -44,6 +45,13 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     assert env["OWNERSHIP_SQL"] == "/scripts/check-timescale-ownership.sql"
     assert env["OWNER_REPAIR_TEST_SQL"] == "/scripts/test-timescale-parent-owner.sql"
     assert env["RESTORED_OWNER_TEST_SQL"] == "/scripts/test-restored-timescale-parent-owner.sql"
+    assert env["TIMESCALE_VERSION"] == "2.25.2"
+    # The drill's image, which ships both the 2.25.2 and 2.29.2 libraries.
+    drill = yaml.safe_load((ROOT / "deploy/k8s/components/db-restore-drill/restore-drill-cronjob.yaml").read_text())
+    drill_pod = drill["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert container["image"] == drill_pod["containers"][0]["image"]
+    with pytest.raises(ValueError, match="X.Y.Z"):
+        module.render("verdify-20260927T081703Z", "owner-check", "latest")
     restore = scripts["restore-backup-pair.sh"]
     assert restore.index("timescaledb_post_restore()") < restore.index('-f "${OWNERSHIP_SQL}"')
     assert restore.index('-f "${OWNERSHIP_SQL}"') < restore.index('-f "${OWNER_REPAIR_TEST_SQL}"')
@@ -62,8 +70,10 @@ def test_optional_v2_interface_audit_uses_same_denied_restore_and_blocks_on_drif
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    _, _, ordinary = module.render("verdify-20260927T081703Z", "ordinary")
-    configmap, policy, audited = module.render("verdify-20260927T081703Z", "v2-interface", v2_interface_audit=True)
+    _, _, ordinary = module.render("verdify-20260927T081703Z", "ordinary", "2.25.2")
+    configmap, policy, audited = module.render(
+        "verdify-20260927T081703Z", "v2-interface", "2.25.2", v2_interface_audit=True
+    )
     ordinary_env = {row["name"] for row in ordinary["spec"]["template"]["spec"]["containers"][0]["env"]}
     audit_env = {row["name"]: row["value"] for row in audited["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert "V2_INTERFACE_SQL" not in ordinary_env

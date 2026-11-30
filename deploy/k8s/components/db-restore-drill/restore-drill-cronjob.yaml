@@ -56,7 +56,7 @@ spec:
             # Not verdify-db itself: its own ingress policy refuses this pod,
             # so a failed connect there would prove nothing about egress.
             - name: policy-ready
-              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
               command:
                 - /bin/bash
                 - -c
@@ -98,14 +98,25 @@ spec:
                   memory: 64Mi
           containers:
             - name: restore-and-audit
-              # Same pinned TimescaleDB image as verdify-db and verdify-db-backup.
-              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e
+              # Same pinned TimescaleDB image as verdify-db and verdify-db-backup
+              # (PostgreSQL 16.15; ships the TimescaleDB 2.25.2 and 2.29.2 libraries).
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
               command: ["/bin/bash", "/scripts/run-scheduled-restore-drill.sh"]
               env:
                 - name: BACKUP_DIR
                   value: /backups
                 - name: RESTORE_SCRIPT
                   value: /scripts/restore-backup-pair.sh
+                # The TimescaleDB version the nightly pair is dumped at (the live
+                # verdify-db extension): a dump restores only into the same
+                # version. TIMESCALE_UPDATE_TO rehearses ALTER EXTENSION
+                # timescaledb UPDATE on the restored copy and checks it again.
+                # After production steps to 2.29.2, set TIMESCALE_VERSION to
+                # 2.29.2 and remove TIMESCALE_UPDATE_TO (#1830).
+                - name: TIMESCALE_VERSION
+                  value: "2.25.2"
+                - name: TIMESCALE_UPDATE_TO
+                  value: "2.29.2"
                 # Targets (docs/runbooks/db-backup-pair-restore.md): RPO 24 h and
                 # RTO 24 h (storage-infra#996 app-database tier). The drill
                 # fails when the restored pair is older than 26 h at start (24 h

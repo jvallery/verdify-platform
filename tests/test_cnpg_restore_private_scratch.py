@@ -140,6 +140,7 @@ cat >/dev/null
         "PGHOST": "/controller/run",
         "PGPORT": "5432",
         "PGDATABASE": "verdify_rehearsal",
+        "TIMESCALE_VERSION": "2.25.2",
         "VERIFY_SCRIPT": str(verify),
         "AUDIT_SQL": "unused",
         "OWNERSHIP_SQL": "unused",

@@ -1,8 +1,12 @@
 -- Blocking C0-aware successor for a current paired logical restore.
 -- Exercise a real restored hypertable without replaying immutable migration 217
 -- or rotating its sealed runtime boundary receipts. All mutations roll back.
+-- Run with the expected TimescaleDB version (psql -v timescale_version=X.Y.Z);
+-- the text is valid on 2.25.2 and 2.29.2 (chunks are read as in
+-- check-timescale-ownership.sql).
 \set ON_ERROR_STOP on
 BEGIN;
+SELECT set_config('verdify.timescale_version', :'timescale_version', true) IS NOT NULL AS timescale_version_set \gset
 
 DO $precondition$
 BEGIN
@@ -11,8 +15,9 @@ BEGIN
           AND NOT (current_setting('cluster_name') IN ('verdify-cnpg-rehearsal','verdify-cnpg-s2')
                    AND current_setting('server_version_num')::integer = 160013
                    AND inet_client_addr() IS NULL AND NOT pg_is_in_recovery()))
+       OR current_setting('verdify.timescale_version') !~ '^[0-9]+\.[0-9]+\.[0-9]+$'
        OR (SELECT extversion FROM pg_extension WHERE extname = 'timescaledb')
-          IS DISTINCT FROM '2.25.2'
+          IS DISTINCT FROM current_setting('verdify.timescale_version')
        OR (SELECT count(*) FROM public.schema_migrations
             WHERE filename = 'db/migrations/217-runtime-role-boundary.sql') <> 1
        OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts) <> 2 THEN
@@ -27,27 +32,45 @@ CREATE ROLE test_672_restored_reader NOLOGIN;
 -- Require one real user-owned parent with both physical chunk forms and an
 -- existing explicit ACL. A missing candidate is an unsupported state, not a
 -- reason to shrink the adversarial fixture to a synthetic table.
+CREATE TEMP TABLE test_672_chunk_relations ON COMMIT DROP AS
+WITH logical AS (
+    SELECT h.id, h.schema_name, h.table_name
+      FROM _timescaledb_catalog.hypertable h
+     WHERE h.schema_name <> '_timescaledb_internal'
+), regular AS (
+    SELECT l.id AS logical_id,
+           to_regclass(CASE WHEN j ? 'relid' THEN j ->> 'relid'
+                            ELSE format('%I.%I', j ->> 'schema_name', j ->> 'table_name') END)
+               AS relid
+      FROM logical l
+      JOIN _timescaledb_catalog.chunk chunk ON chunk.hypertable_id = l.id
+      CROSS JOIN LATERAL to_jsonb(chunk) j
+     WHERE NOT coalesce((j ->> 'dropped')::boolean, false)
+)
+SELECT r.logical_id, r.relid, false AS compressed FROM regular r
+UNION ALL
+SELECT r.logical_id, s.compress_relid, true
+  FROM regular r
+  JOIN _timescaledb_catalog.compression_settings s
+    ON s.relid = r.relid AND s.compress_relid IS NOT NULL;
+
 CREATE TEMP TABLE test_672_real_parent ON COMMIT DROP AS
 SELECT h.schema_name, h.table_name, h.id AS hypertable_id,
-       h.compressed_hypertable_id, parent.oid AS parent_oid,
+       parent.oid AS parent_oid,
        parent.relowner AS original_owner,
-       count(*) FILTER (WHERE chunk.hypertable_id = h.id) AS regular_chunks,
-       count(*) FILTER (WHERE chunk.hypertable_id = h.compressed_hypertable_id)
-           AS compressed_chunks
+       count(*) FILTER (WHERE NOT chunk.compressed) AS regular_chunks,
+       count(*) FILTER (WHERE chunk.compressed) AS compressed_chunks
   FROM _timescaledb_catalog.hypertable h
   JOIN pg_class parent
     ON parent.oid = to_regclass(format('%I.%I', h.schema_name, h.table_name))
-  JOIN _timescaledb_catalog.chunk chunk
-    ON chunk.hypertable_id IN (h.id, h.compressed_hypertable_id)
-   AND NOT chunk.dropped
+  JOIN test_672_chunk_relations chunk ON chunk.logical_id = h.id
  WHERE h.schema_name <> '_timescaledb_internal'
    AND parent.relowner = (SELECT datdba FROM pg_database
                            WHERE datname = current_database())
    AND parent.relacl IS NOT NULL
- GROUP BY h.schema_name, h.table_name, h.id, h.compressed_hypertable_id,
-          parent.oid, parent.relowner
-HAVING count(*) FILTER (WHERE chunk.hypertable_id = h.id) > 0
-   AND count(*) FILTER (WHERE chunk.hypertable_id = h.compressed_hypertable_id) > 0
+ GROUP BY h.schema_name, h.table_name, h.id, parent.oid, parent.relowner
+HAVING count(*) FILTER (WHERE NOT chunk.compressed) > 0
+   AND count(*) FILTER (WHERE chunk.compressed) > 0
  ORDER BY h.schema_name, h.table_name
  LIMIT 1;
 
@@ -72,20 +95,14 @@ END;
 $grant_reader$;
 
 CREATE TEMP TABLE test_672_relation_before ON COMMIT DROP AS
-SELECT relation.oid, relation.relowner, relation.relacl,
-       chunk.hypertable_id = p.compressed_hypertable_id AS compressed
+SELECT relation.oid, relation.relowner, relation.relacl, false AS compressed
   FROM test_672_real_parent p
   JOIN pg_class relation ON relation.oid = p.parent_oid
-  LEFT JOIN _timescaledb_catalog.chunk chunk ON false
 UNION ALL
-SELECT relation.oid, relation.relowner, relation.relacl,
-       chunk.hypertable_id = p.compressed_hypertable_id AS compressed
+SELECT relation.oid, relation.relowner, relation.relacl, chunk.compressed
   FROM test_672_real_parent p
-  JOIN _timescaledb_catalog.chunk chunk
-    ON chunk.hypertable_id IN (p.hypertable_id, p.compressed_hypertable_id)
-   AND NOT chunk.dropped
-  JOIN pg_class relation
-    ON relation.oid = to_regclass(format('%I.%I', chunk.schema_name, chunk.table_name));
+  JOIN test_672_chunk_relations chunk ON chunk.logical_id = p.hypertable_id
+  JOIN pg_class relation ON relation.oid = chunk.relid;
 
 CREATE TEMP TABLE test_672_column_acl_before ON COMMIT DROP AS
 SELECT attribute.attrelid, attribute.attnum, attribute.attacl

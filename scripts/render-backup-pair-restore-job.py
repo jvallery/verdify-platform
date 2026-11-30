@@ -22,9 +22,11 @@ SCRIPT_NAMES = (
 )
 
 
-def render(stem: str, run_id: str, *, v2_interface_audit: bool = False) -> list[dict]:
+def render(stem: str, run_id: str, timescale_version: str, *, v2_interface_audit: bool = False) -> list[dict]:
     if not re.fullmatch(r"verdify-[0-9]{8}T[0-9]{6}Z", stem):
         raise ValueError("backup stem must be verdify-YYYYMMDDTHHMMSSZ")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", timescale_version):
+        raise ValueError("TimescaleDB version must be X.Y.Z")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,15}", run_id):
         raise ValueError("run id must be 1-16 lowercase letters, digits or hyphens")
     name = f"verdify-backup-pair-restore-{run_id}"
@@ -32,10 +34,10 @@ def render(stem: str, run_id: str, *, v2_interface_audit: bool = False) -> list[
     labels = {"app.kubernetes.io/part-of": "verdify", "app.kubernetes.io/component": component}
     scripts = {script: (ROOT / "scripts" / script).read_text() for script in SCRIPT_NAMES}
     source_digest = hashlib.sha256("".join(scripts.values()).encode()).hexdigest()
-    rehearsal_job = yaml.safe_load(
-        (ROOT / "deploy/k8s/components/experiment-v2-restore-rehearsal/restore-rehearsal-job.yaml").read_text()
-    )
-    image = rehearsal_job["spec"]["template"]["spec"]["containers"][0]["image"]
+    # The scheduled drill's image: it ships every TimescaleDB library a pair can
+    # have been dumped at (2.25.2 and 2.29.2).
+    drill = yaml.safe_load((ROOT / "deploy/k8s/components/db-restore-drill/restore-drill-cronjob.yaml").read_text())
+    image = drill["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["image"]
     configmap = {
         "apiVersion": "v1",
         "kind": "ConfigMap",
@@ -55,6 +57,7 @@ def render(stem: str, run_id: str, *, v2_interface_audit: bool = False) -> list[
         "PGHOST": "/run/postgresql",
         "PGPORT": "55432",
         "PGDATABASE": "verdify_rehearsal",
+        "TIMESCALE_VERSION": timescale_version,
         "VERIFY_SCRIPT": "/scripts/verify-backup-pair.sh",
         "AUDIT_SQL": "/scripts/logical-restore-audit.sql",
         "OWNERSHIP_SQL": "/scripts/check-timescale-ownership.sql",
@@ -82,6 +85,7 @@ def render(stem: str, run_id: str, *, v2_interface_audit: bool = False) -> list[
                 "spec": {
                     "restartPolicy": "Never",
                     "automountServiceAccountToken": False,
+                    "imagePullSecrets": [{"name": "zot-origin-cluster-pull"}],
                     "securityContext": {
                         "runAsNonRoot": True,
                         "runAsUser": 999,
@@ -131,11 +135,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backup-stem", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument(
+        "--timescale-version",
+        required=True,
+        help="TimescaleDB version the pair was dumped at (the live verdify-db extension version then)",
+    )
     parser.add_argument("--v2-interface-audit", action="store_true")
     args = parser.parse_args()
     print(
         yaml.safe_dump_all(
-            render(args.backup_stem, args.run_id, v2_interface_audit=args.v2_interface_audit), sort_keys=False
+            render(args.backup_stem, args.run_id, args.timescale_version, v2_interface_audit=args.v2_interface_audit),
+            sort_keys=False,
         ),
         end="",
     )
