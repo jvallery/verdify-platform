@@ -561,6 +561,21 @@ if in_part rest; then
     echo "SKIP: no kustomize/kubectl on this host (required in the CI image)"
   fi
 
+  step "pods plus rollout surge fit each namespace ResourceQuota (estate-ci quota-fit)"
+  # Every pod the three Argo CD roots render, plus one run of each Job and CronJob and the
+  # largest RollingUpdate surge, must fit its namespace's ResourceQuota, so a request or
+  # replica change the quota would refuse fails here rather than after the merge. The
+  # script ships in the estate-ci runner; a workstation without it skips the step.
+  quota_fit="${ESTATE_CI:-/opt/estate-ci}/quota-fit.py"
+  if [ -f "$quota_fit" ]; then
+    $PY "$quota_fit" check --root deploy/k8s/overlays/prod --root deploy/k8s/dashboard \
+      --root deploy/k8s/descheduler
+  elif [ -n "${CI:-}" ]; then
+    echo "quota-fit.py not found in the estate-ci runner scripts" >&2; false
+  else
+    echo "SKIP: $quota_fit does not exist (it ships in the estate-ci runner)"
+  fi
+
   step "Prometheus rule-file delivery guard (#563)"
   $PY scripts/check-prometheus-rule-source.py
 
