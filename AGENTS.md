@@ -57,7 +57,7 @@ These workloads run a single replica by design; do not scale them up:
 - `verdify-operator-api` runs a single replica: it is the operator-only path behind the dashboard backend, and a restart is acceptable.
 - `verdify-lab-cache-origin` runs a single replica: it is the origin for the two `verdify-lab` replicas on a ReadWriteOnce cache claim, and they serve during its restart.
 - `verdify-db-exporter` runs a single replica: it exports metrics only, one scraper per database.
-- `verdify-dashboard-web` (in `verdify-dashboard`) runs a single replica: it is the operator's web control surface, it rolls with a surge pod so a rollout keeps it serving, and a second replica would add a memory request the general workers do not have.
+- `verdify-dashboard-web` (in `verdify-dashboard`) runs a single replica: it is the operator's web control surface, it rolls with a surge pod so a rollout keeps it serving, and its restart is short and acceptable.
 
 **Firmware.** Firmware reaches the controller only through the signed release Jobs (`scripts/firmware-release-job.py`, runbook [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md)) or `make firmware-deploy`. Both run `scripts/firmware-deploy-preflight.sh`, which refuses to flash on an unresolved critical alert, stale telemetry or a missing rollback artifact. Verify the running version with the `diagnostics.firmware_version` query in `docs/runbooks/laptop-operator.md` section 3.
 

@@ -89,7 +89,7 @@ spec:
             tcpSocket:
               port: mqtt
             periodSeconds: 2
-            failureThreshold: 30
+            failureThreshold: 50
           livenessProbe:
             tcpSocket:
               port: mqtt

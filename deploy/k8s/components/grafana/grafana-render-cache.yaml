@@ -75,7 +75,7 @@ spec:
               path: /cache-health
               port: http
             periodSeconds: 2
-            failureThreshold: 30
+            failureThreshold: 50
           livenessProbe:
             httpGet:
               path: /cache-health

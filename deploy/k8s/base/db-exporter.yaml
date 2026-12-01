@@ -78,7 +78,7 @@ spec:
               path: /
               port: metrics
             periodSeconds: 5
-            failureThreshold: 24
+            failureThreshold: 40
           livenessProbe:
             httpGet:
               path: /
