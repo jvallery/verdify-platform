@@ -82,12 +82,33 @@ lab cohort has no general-worker selector and can use untainted eligible
 workers with its RWO/affinity constraints. Read current node labels, taints,
 requests, working sets and volume replicas before every operation.
 
-`verdify-db` is a single-writer database by design (a recorded singleton;
-unplanned host-loss RTO and achieved RPO unmeasured until the #1545 isolated drill).
+`verdify-db` is a single-writer database by design (a recorded singleton). The
+reason: one TimescaleDB primary owns one ReadWriteOnce volume. Longhorn replicas
+are block copies of that volume, not a second database that can take writes, so
+after a host loss the same pod returns on another host once the volume is released.
+
+Unplanned host loss, measured 2026-12-01 in the #1545 isolated drill on Kubernetes
+v1.36.6+k3s1 and Longhorn v1.12.2:
+- Setup: a scratch TimescaleDB StatefulSet (PostgreSQL 16.15, TimescaleDB 2.29.2,
+  7.6 GB) was restored from the newest dump pair on a disposable worker VM, in a
+  disposable namespace. A heartbeat writer on another host inserted one row a second.
+- Fault and release: the VM was hard powered off, fenced, and released with the
+  out-of-service taint (the storage owner's fenced-release procedure).
+- Recovery: the pod came back on a different physical host with the same claim.
+- RTO 87.7 s on Kubernetes v1.36.6+k3s1 and Longhorn v1.12.2, from power-off
+  to the first heartbeat write after recovery. The taint was set at +17.5 s and
+  the replacement was Ready at +83.6 s; PostgreSQL crash recovery took 0.8 s.
+- Achieved RPO 0 s on the same versions: the last heartbeat acknowledged
+  before power-off was in the recovered table.
+- The drill fenced as soon as the VM was off. On a real host loss the automatic
+  fence first waits 90 s for the node to count as lost and then confirms the stop,
+  so expect an RTO of about 3 to 4 minutes.
 The #218 DB planned relocation measured 43.9 seconds between successful reads.
 That measurement is not an unplanned-host-loss RTO or a lab-origin recovery
-measurement. Unplanned loss of an active RWO host remains operator-bound:
-confirm fencing before a release through storage-infra#714's supported path.
+measurement. After an unplanned loss of an active RWO host, the volume is released
+only by the fence: a confirmed power-off, then the out-of-service taint
+(storage-infra#714's supported path; automatic for a lost worker whose host
+answers, otherwise an operator step).
 Do not infer automatic PostgreSQL failover from Longhorn replicas, force a
 volume detach, or reuse a planned-move interval as an outage guarantee.
 Scheduling/rollout warning coverage and its loaded-rule receipt belong to
