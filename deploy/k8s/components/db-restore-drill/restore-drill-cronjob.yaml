@@ -111,13 +111,9 @@ spec:
                   value: /scripts/restore-backup-pair.sh
                 # The TimescaleDB version the nightly pair is dumped at (the live
                 # verdify-db extension): a dump restores only into the same
-                # version. TIMESCALE_UPDATE_TO rehearses ALTER EXTENSION
-                # timescaledb UPDATE on the restored copy and checks it again.
-                # After production steps to 2.29.2, set TIMESCALE_VERSION to
-                # 2.29.2 and remove TIMESCALE_UPDATE_TO (#1830).
+                # version. Production is on 2.29.2 since #1830. To rehearse a
+                # later update, add TIMESCALE_UPDATE_TO with its target.
                 - name: TIMESCALE_VERSION
-                  value: "2.25.2"
-                - name: TIMESCALE_UPDATE_TO
                   value: "2.29.2"
                 # Targets (docs/runbooks/db-backup-pair-restore.md): RPO 24 h and
                 # RTO 24 h (storage-infra#996 app-database tier). The drill
