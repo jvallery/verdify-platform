@@ -28,6 +28,28 @@ FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha2
 
 ENV PLATFORMIO_CORE_DIR=/opt/verdify-platformio
 
+# #1965: take the Debian security updates the base image lacks (it ships none
+# of its own), and fail the build if linux-libc-dev is older than the first
+# release that fixes its Critical findings, so a rebuild cannot regress.
+RUN set -eux; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get update; \
+    apt-get -y upgrade; \
+    rm -rf /var/lib/apt/lists/*; \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.117-1
+
+# #1965: the fixed releases of the ESPHome environment's packages (anyio,
+# certifi and brotli are unpinned transitive dependencies; uv is pinned only by
+# the base image's build). Installed the way the base installs them. pillow is
+# forced to 13.0.0 over ESPHome 2026.6.5's ==12.2.0 pin: this image only
+# compiles, and no firmware config uses a pillow-backed component (image, font,
+# animation, display, online_image, qr_code, lvgl). Drop the pillow override
+# when the ESPHome bump brings a pin of 13 or later.
+RUN set -eux; \
+    pip install --no-cache-dir uv==0.13.4; \
+    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0; \
+    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0'}; got = {p: m.version(p) for p in want}; assert got == want, got"
+
 # A minimal config with the firmware's esp32 block installs the same platform,
 # framework and toolchain packages; retried because the downloads are flaky.
 RUN set -eux; \
