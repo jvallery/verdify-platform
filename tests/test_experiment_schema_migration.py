@@ -410,6 +410,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "322-sen0604-wall-soil-telemetry.sql",
         # The TimescaleDB update runs forward only (its rollback is the pre-step backup pair).
         "323-timescaledb-2-29-2.sql",
+        # The frozen-row grade and its regrade run forward only.
+        "324-frozen-climate-rows-not-graded.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(
