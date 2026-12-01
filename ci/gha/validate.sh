@@ -64,7 +64,7 @@ else
     all | rest)
       .venv/bin/pip --disable-pip-version-check install --no-deps --only-binary=:all: --require-hashes \
         -r ci/gha/grafana-sql-requirements.txt
-      .venv/bin/python -m pytest -q ci/gha/tests/test_grafana_dropped_relations.py
+      .venv/bin/python -m pytest -q ci/gha/tests/test_dropped_object_readers.py
       ;;
   esac
   bash scripts/ci-local.sh
