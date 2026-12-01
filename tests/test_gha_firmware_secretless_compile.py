@@ -359,10 +359,12 @@ class EsphomeCiImageTest(unittest.TestCase):
         upgrade = dockerfile.index("apt-get -y upgrade;")
         self.assertLess(dockerfile.index("apt-get update;"), upgrade)
         self.assertLess(upgrade, dockerfile.index("rm -rf /var/lib/apt/lists/*"))
-        floor = dockerfile.index("linux-libc-dev)\" ge 6.12.117-1")
+        floor = dockerfile.index('linux-libc-dev)" ge 6.12.117-1')
         self.assertLess(floor, dockerfile.index("esphome compile"))
         self.assertNotIn("\nUSER ", dockerfile)
-        python_fixes = dockerfile.index("uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0")
+        python_fixes = dockerfile.index(
+            "uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0"
+        )
         self.assertLess(dockerfile.index("pip install --no-cache-dir uv==0.13.4"), python_fixes)
         self.assertLess(python_fixes, dockerfile.index("esphome compile"))
 
