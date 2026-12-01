@@ -49,7 +49,7 @@ spec:
       containers:
         - name: archive
           # The same build as verdify-db and verdify-db-backup: pg_dump must not trail the server.
-          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a1cedcf80db6770df39b75ee215831ba2c2dee04bc1ccee5a3673c3c22f051e1
           command:
             - /bin/bash
             - -c
