@@ -167,7 +167,7 @@ class _UnreadableDB(FakeDB):
         raise AssertionError(f"read before the caller check: {sql.split()[:4]}")
 
 
-@pytest.mark.parametrize("param", [LIMIT, "band_temp_low_sr", "temp_low"])
+@pytest.mark.parametrize("param", [LIMIT, "band_temp_low_sr"])
 def test_an_agent_is_refused_before_any_database_read(param):
     db = _UnreadableDB()
     with pytest.raises(ServiceError) as excinfo:
@@ -182,10 +182,13 @@ def test_an_agent_is_refused_before_any_database_read(param):
     assert db.activity == []
 
 
-def test_an_unknown_name_is_still_unknown_target_for_an_agent():
+def test_an_unknown_name_is_still_unknown_target_and_a_read_only_one_read_only_for_an_agent():
     with pytest.raises(ServiceError) as excinfo:
         run(settings.validate(FakeDB(), AGENT, "no_such_setting", 1.0))
     assert refusal(excinfo).code == "unknown_target"
+    with pytest.raises(ServiceError) as excinfo:
+        run(settings.validate(FakeDB(), AGENT, "temp_low", 60.0))
+    assert refusal(excinfo).code == "read_only"
 
 
 def test_an_agent_still_writes_an_operator_switch():

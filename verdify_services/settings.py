@@ -1256,9 +1256,9 @@ def _snap(spec: TunableDef, number: float, facts: _Facts) -> float:
 
 
 def _check_caller(actor: Actor, param: str) -> None:
-    """§5.3 steps 1a and 1b for a known setting, before any database read, so a refusal never depends on one
-    (an unknown name still falls through to ``unknown_target``)."""
-    if isinstance(param, str) and REGISTRY.get(param) is not None:
+    """§5.3 steps 1a and 1b for a known, writable setting, before the readback read, so a refusal never depends on
+    it. An unknown name still answers ``unknown_target`` and a read-only one ``read_only`` (step 1 first)."""
+    if isinstance(param, str) and REGISTRY.get(param) is not None and desired_write_rule(param)[0]:
         check_owner(actor, param)
         check_agent_scope(actor, param)
 
@@ -1287,7 +1287,7 @@ async def validate(conn: asyncpg.Connection, actor: Actor, param: str, value: fl
 
     1a. Owner only: a band row or the drying cost limit from anyone but a dashboard operator (``forbidden``).
     1b. Agents: Iris or an MCP agent may write only an operator switch (``forbidden``).
-       1a and 1b run first, for a known setting, before any database read.
+       1a and 1b run first for a known, writable setting, before the readback read.
     1. Known and writable (``unknown_target``; ``read_only`` with the reason, a crop-band setting included
        while ``crop_band_anchors`` holds none of its rows).
     2. Type and range (``out_of_range`` with ``min`` and ``max``).
