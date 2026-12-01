@@ -220,4 +220,4 @@ database is proven.
 
 | Date (UTC) | Job | Base backup | Target | Achieved RPO | Measured RTO | Result |
 |---|---|---|---|---|---|---|
-| | | | | | | first PITR drill after the release |
+| 2026-12-01 | `vp1548-pitr-1` | `20261201T050521` | 2026-12-01T05:30:00Z | 5 s | 175 s | pass; 24 h row counts equal to production for all 17 hypertables |
