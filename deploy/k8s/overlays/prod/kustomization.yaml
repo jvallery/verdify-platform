@@ -18,8 +18,6 @@ namespace: verdify-prod
 resources:
   - namespace.yaml
   - ../../base
-  # #1830: the armed migrate hook's read-only check that the three clients are paused.
-  - migrate-pause-check.yaml
 
   # Placeholder Secret for local `kustomize build` validation ONLY. Removed for a
   # real apply; the SOPS backend provides the real verdify-app-secrets.

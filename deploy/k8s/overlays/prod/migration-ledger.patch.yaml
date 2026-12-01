@@ -13,9 +13,6 @@ metadata:
 spec:
   template:
     spec:
-      # Reads only verdify-api, verdify-mcp and verdify-operator-api (migrate-pause-check.yaml).
-      serviceAccountName: verdify-migrate
-      automountServiceAccountToken: true
       containers:
         - name: migrate
           env:
@@ -26,53 +23,13 @@ spec:
             # Independent review pin for the exact ConfigMap file bytes.
             - name: VERDIFY_C0_BOUNDARY_CONTRACT_SHA256
               value: 90fac3dafbf927e6dfc67d8ec73e6b41c4f818f5c983216550848be8bf9dff6f
-            # Armed for exactly one first-command migration (#1830): 323 updates TimescaleDB 2.25.2 -> 2.29.2,
-            # which cannot be undone once committed. db/apply-migrations.sh sends it only when these name its
-            # target and the version found, and scripts/first-command-guard.py passes: bounded timeouts, no
-            # long transaction or lock wait, and the named backup pair (restored by the drill, copied offsite)
-            # verifying against its manifest and this dump hash and no older than 26 h. No other migration
-            # reads them. Remove them with the drill's version change once 323 is stamped.
-            - name: VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE
-              value: "2.29.2"
-            - name: VERDIFY_MIGRATE_EXTENSION_FROM
-              value: "2.25.2"
-            # The bounds the update was qualified under (its connection's timeouts) and the second check on the
-            # paused clients:
-            # the exclusive-lock procedure scales verdify-api, verdify-mcp and verdify-operator-api to 0 before
-            # the sync, so their logins must have no session and the rest stay within 14 (live 2026-11-30: 17
-            # with every client up, 12 with the three paused).
-            - name: VERDIFY_MIGRATE_LOCK_TIMEOUT
-              value: 8s
-            - name: VERDIFY_MIGRATE_STATEMENT_TIMEOUT
-              value: 2min
-            - name: VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS
-              value: "14"
-            - name: VERDIFY_MIGRATE_PAUSED_LOGINS
-              value: verdify_api_runtime_login,verdify_mcp_runtime_login
-            # The first check: the three Deployments are at 0 in spec, pods and ready pods. Session counts alone
-            # cannot prove it (MCP holds none while idle; the operator API shares the dashboard login).
-            - name: VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS
-              value: verdify-api,verdify-mcp,verdify-operator-api
-            - name: VERDIFY_MIGRATE_BACKUP_DIR
-              value: /backups
-            - name: VERDIFY_MIGRATE_VERIFIED_BACKUP
-              value: verdify-20261130T194553Z
-            - name: VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256
-              value: 0e57c5bfe0f0cd10d31a9264a34405154c100590ec7f4c641698bc99a5e1239f
           volumeMounts:
             - name: c0-boundary-contract
               mountPath: /db/c0-boundary-contract.json
               subPath: contract.json
-              readOnly: true
-            - name: dumps
-              mountPath: /backups
               readOnly: true
       volumes:
         - name: c0-boundary-contract
           configMap:
             name: verdify-c0-boundary-contract-240-248
             defaultMode: 0444
-        - name: dumps
-          persistentVolumeClaim:
-            claimName: verdify-db-dumps
-            readOnly: true
