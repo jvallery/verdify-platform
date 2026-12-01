@@ -362,6 +362,9 @@ class EsphomeCiImageTest(unittest.TestCase):
         floor = dockerfile.index("linux-libc-dev)\" ge 6.12.117-1")
         self.assertLess(floor, dockerfile.index("esphome compile"))
         self.assertNotIn("\nUSER ", dockerfile)
+        python_fixes = dockerfile.index("uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1")
+        self.assertLess(dockerfile.index("pip install --no-cache-dir uv==0.13.4"), python_fixes)
+        self.assertLess(python_fixes, dockerfile.index("esphome compile"))
 
     def test_recovery_firmware_inherits_the_baked_esp32_block(self):
         recovery = (ROOT / "firmware/greenhouse-recovery.yaml").read_text()
