@@ -115,11 +115,14 @@ _FORECAST_COLUMNS = (
 )
 
 
-# A failed hourly fetch (an Open-Meteo 504, a timeout, a bad body) is tried again about 5, 15 and 30 minutes after
-# the first attempt, each with the same 30 s timeout, then waits for the next hourly run. The whole sequence ends
-# well inside the 3600 s cadence and its task timeout in ingestor.task_loop; the stale-forecast alert keeps its
-# threshold.
-FORECAST_RETRY_DELAYS_S = (300.0, 600.0, 900.0)
+# A failed hourly fetch (a relay 504, a timeout, a bad body) is tried again every 45 s for nine retries, then once
+# more 15 minutes later, each with the same 30 s timeout, then waits for the next hourly run. The 504s are the relay's
+# 5 s connect timeout: Open-Meteo's DNS answers with one address per query, and on some days one of its addresses
+# accepts no connections from here. The relay and the cluster resolver cache an answer for 30 s, so each retry 45 s
+# later reads a fresh answer instead of the address that just failed. The whole sequence (1305 s of waits, at most
+# eleven 30 s fetches) ends inside the 3600 s cadence and its task timeout in ingestor.task_loop; the stale-forecast
+# alert keeps its threshold.
+FORECAST_RETRY_DELAYS_S = (45.0,) * 9 + (900.0,)
 
 
 async def _fetch_forecast_with_retry(fetch=None, sleep=None) -> list[dict] | None:
