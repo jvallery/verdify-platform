@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# On-demand point-in-time recovery drill for verdify-db (#1548). The CronJob is
+# suspended: it is the reviewed Job template that `kubectl create job --from`
+# runs. Each run recovers a scratch copy from the barman-cloud archive (read-only
+# key) to one named timestamp in emptyDir, socket-only, with no service-account
+# token and no production DB credential, then logs the semantic checks, the row
+# counts for the 24 hours before the target and one receipt line.
+# Runbook: docs/runbooks/db-backup-pair-restore.md, "Point-in-time recovery".
+resources:
+  - pitr-drill-cronjob.yaml
+  - pitr-drill-networkpolicy.yaml
+
+configMapGenerator:
+  - name: verdify-db-pitr-drill-scripts
+    files:
+      - src/run-pitr-drill.sh
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: db-pitr-drill

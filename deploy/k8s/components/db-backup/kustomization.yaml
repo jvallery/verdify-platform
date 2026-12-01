@@ -18,10 +18,14 @@ kind: Component
 # only writes the dumps PVC. It is not a second DB writer and does not touch the
 # device path, so it is safe to enable independently of the M5 prod ingestor
 # gate.
+#   - base-backup-cronjob.yaml daily barman-cloud base backup + retention (#1548)
+#   - archive-networkpolicy.yaml base-backup->db allow + the archive egress (#1548)
 resources:
   - dumps-pvc.yaml
   - backup-cronjob.yaml
   - restore-networkpolicy.yaml
+  - base-backup-cronjob.yaml
+  - archive-networkpolicy.yaml
 # Backup freshness comes from kube-state-metrics CronJob status
 # (monitoring-stack backup.freshness.ksm -> VerdifyDBBackupStale and
 # VerdifyDBBackupMetricsUnavailable); the NFS-mounting exporter was retired (#1541).

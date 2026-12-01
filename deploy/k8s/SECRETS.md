@@ -63,7 +63,7 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 
 | Secret | Key | Consumed by (ref type) |
 |---|---|---|
-| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup`, `verdify-db-exporter` and the suspended `verdify-knowledge-embed` (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
+| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup`, `verdify-db-base-backup` (#1548), `verdify-db-exporter` and the suspended `verdify-knowledge-embed` (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
 | `verdify-app-secrets` | `VERDIFY_WRITE_API_KEY` | api (`secretKeyRef`, req; write guard `api/main.py`) |
 | `verdify-app-secrets` | `MQTT_USER`, `MQTT_PASS` | ingestor (`secretKeyRef`, req); the HAOS broker login of the Frigate occupancy subscriber (`ingestor/occupancy_mqtt.py`, #1370, read-only) |
 | `verdify-app-secrets` | `ESP32_API_KEY` | ingestor (`secretKeyRef`, req) and the firmware builder (compiled into the signed image); **device-affecting** |
@@ -80,6 +80,8 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 | `verdify-hermes` | `HERMES_IRIS_API_KEY` | ingestor (`secretKeyRef`, req): the daily review task posts the review run to Hermes and polls its status |
 | `verdify-ha-token` | `ha_token.txt` | setpoint-server and ingestor (volume mount); **device-affecting** (grow lights through Home Assistant) |
 | `verdify-hydro-probe` | `device-id`, `local-key` | ingestor, optional volume mount (`/etc/verdify/hydro-probe`; read-only YINMIK hydro reader, VD-70) |
+| `verdify-db-archive-s3-writer` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the point-in-time recovery archive's writer key (#1548): `verdify-db` (`barman-cloud-wal-archive`, its `archive_command`) and `verdify-db-base-backup` (`secretKeyRef`, req). Issued and delivered by the storage owner, not sealed here. |
+| `verdify-db-archive-s3-reader` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the archive's read-only key (#1548): the `verdify-db-pitr-drill` Jobs (`secretKeyRef`, req). Issued and delivered by the storage owner. |
 | `verdify-lab-publisher-s3` | `LAB_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, optional `LAB_S3_ENDPOINT_URL` | lab-publisher (`envFrom.secretRef`) |
 | `verdify-grafana-secrets` | `GRAFANA_ADMIN_PASSWORD` | grafana (`secretKeyRef`, req; pod fails closed when absent) |
 | `verdify-grafana-secrets` | `GRAFANA_RENDERER_TOKEN` | grafana and image-renderer (`secretKeyRef`, req, shared token); API saved-public-panel PNG adapter (`secretKeyRef`, opt; fails closed when absent) |

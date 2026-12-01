@@ -1,0 +1,170 @@
+# Daily barman-cloud base backup of verdify-db for point-in-time recovery (#1548).
+#
+# verdify-db archives every WAL segment with barman-cloud-wal-archive (its
+# archive_command) to the archive bucket; this CronJob adds the base backups that
+# a restore starts from, then applies the retention policy (a 7-day recovery
+# window: backups and WAL older than the oldest backup still needed are removed).
+# Restore and drill: docs/runbooks/db-backup-pair-restore.md, "Point-in-time
+# recovery".
+#
+# barman-cloud-backup copies the data directory itself, so it must run where the
+# volume is mounted: the pod is placed on the database pod's node (required pod
+# affinity) and mounts the database claim READ-ONLY. It writes nothing to the
+# volume and nothing to the database; it opens one superuser connection only for
+# pg_backup_start/pg_backup_stop. It is not a second writer.
+#
+# SUSPENDED until the image that carries barman-cloud is pinned: the repin, the
+# archive settings on the StatefulSet and `suspend: false` land together in one
+# release that restarts the database once.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: verdify-db-base-backup
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: db-base-backup
+spec:
+  # 03:07 UTC daily: after the nightly dump (02:17) and the Monday restore drill (02:47).
+  schedule: "7 3 * * *"
+  timeZone: Etc/UTC
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: verdify
+        app.kubernetes.io/component: db-base-backup
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 7200
+      # Keep a finished run for two days so a failure is still there after a weekend.
+      ttlSecondsAfterFinished: 172800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: verdify
+            app.kubernetes.io/component: db-base-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          imagePullSecrets:
+            - name: zot-origin-cluster-pull  # zot origin (ADR-0021)
+          # No fsGroup: the claim is mounted read-only and is already owned by
+          # uid 999, so the kubelet must not walk or change its ownership.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/component: db
+                  topologyKey: kubernetes.io/hostname
+          containers:
+            - name: base-backup
+              # The verdify-db image: the same PostgreSQL and the barman-cloud tools.
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  set -euo pipefail
+                  # The pod's ingress rule on verdify-db is programmed a moment
+                  # after the pod starts (see verdify-db-backup); wait for a
+                  # real connection before starting the backup.
+                  for attempt in $(seq 1 30); do
+                    if psql -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -Atqc 'select 1' >/dev/null 2>/tmp/psql.err; then
+                      break
+                    fi
+                    if [ "$attempt" -eq 30 ]; then cat /tmp/psql.err >&2; exit 1; fi
+                    sleep 2
+                  done
+                  test "$(psql -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -Atqc 'show data_directory')" = "$PGDATA"
+                  test -s "$PGDATA/PG_VERSION"
+                  name="daily-$(date -u +%Y%m%dT%H%M%SZ)"
+                  echo "[base-backup] barman-cloud-backup ${name} -> ${ARCHIVE_DESTINATION} ${ARCHIVE_SERVER_NAME}"
+                  barman-cloud-backup --endpoint-url "$ARCHIVE_ENDPOINT" --gzip --immediate-checkpoint \
+                    --name "$name" -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" \
+                    "$ARCHIVE_DESTINATION" "$ARCHIVE_SERVER_NAME"
+                  echo "[base-backup] retention: ${ARCHIVE_RETENTION}"
+                  barman-cloud-backup-delete --endpoint-url "$ARCHIVE_ENDPOINT" \
+                    --retention-policy "$ARCHIVE_RETENTION" \
+                    "$ARCHIVE_DESTINATION" "$ARCHIVE_SERVER_NAME"
+                  barman-cloud-backup-list --endpoint-url "$ARCHIVE_ENDPOINT" \
+                    "$ARCHIVE_DESTINATION" "$ARCHIVE_SERVER_NAME"
+                  echo "[base-backup] done ${name}"
+              env:
+                # The image's home is on the read-only claim.
+                - name: HOME
+                  value: /tmp
+                - name: PGHOST
+                  value: verdify-db
+                - name: PGUSER
+                  value: verdify
+                - name: PGDATABASE
+                  value: verdify
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: verdify-app-secrets
+                      key: POSTGRES_PASSWORD
+                # Must equal the server's data_directory (checked above).
+                - name: PGDATA
+                  value: /var/lib/postgresql/data/pgdata
+                - name: ARCHIVE_ENDPOINT
+                  value: http://garage-hdd.garage-hdd.svc.cluster.local:3900
+                - name: ARCHIVE_DESTINATION
+                  value: s3://verdify-db-archive/barman
+                - name: ARCHIVE_SERVER_NAME
+                  value: verdify-db
+                - name: ARCHIVE_RETENTION
+                  value: RECOVERY WINDOW OF 7 DAYS
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: verdify-db-archive-s3-writer
+                      key: AWS_ACCESS_KEY_ID
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: verdify-db-archive-s3-writer
+                      key: AWS_SECRET_ACCESS_KEY
+                - name: AWS_DEFAULT_REGION
+                  value: garage
+                - name: AWS_REQUEST_CHECKSUM_CALCULATION
+                  value: when_required
+                - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+                  value: when_required
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              volumeMounts:
+                - name: db-data
+                  mountPath: /var/lib/postgresql/data
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: db-data
+              persistentVolumeClaim:
+                claimName: db-data-verdify-db-0
+                readOnly: true
+            - name: tmp
+              emptyDir:
+                sizeLimit: 2Gi

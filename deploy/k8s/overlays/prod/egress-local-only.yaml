@@ -41,6 +41,8 @@ spec:
           - outbound
           # #1549: deny-all (no egress at all) in its own component policy.
           - db-restore-drill
+          # #1548: DNS plus the archive endpoint only (components/db-pitr-drill, db-backup).
+          - db-pitr-drill
           # On egress-api-hermes-allowlist (public tcp/443): see the header.
           - api
           - hermes-iris
