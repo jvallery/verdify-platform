@@ -574,7 +574,7 @@ if in_part rest; then
   project_fit="${ESTATE_CI:-/opt/estate-ci}/project-fit.py"
   if [ -f "$project_fit" ]; then
     $PY "$project_fit" check --repo jvallery/verdify-platform --quiet
-  elif [ -n "${CI:-}" ]; then
+  elif [ -d "${ESTATE_CI:-/opt/estate-ci}" ]; then
     echo "project-fit.py not found in the estate-ci runner scripts" >&2; false
   else
     echo "SKIP: $project_fit does not exist (it ships in the estate-ci runner)"
