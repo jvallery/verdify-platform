@@ -69,7 +69,7 @@ concurrency:
 jobs:
   trusted-precheck:
     name: ci
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: trusted-precheck
       run: ci/gha/trusted-precheck.sh
@@ -79,7 +79,7 @@ jobs:
   secret-scan:
     name: ci
     needs: [trusted-precheck]
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: secret-scan
       run: ci/gha/gitleaks.sh
@@ -127,7 +127,7 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.path-impact.outputs.validate-parts) }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: validate-${{ matrix.part }}
       run: VALIDATE_PART=${{ matrix.part }} ci/gha/validate.sh
@@ -139,7 +139,7 @@ jobs:
     name: ci
     needs: [trusted-precheck, path-impact, validate-part]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: validate
       run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
@@ -152,7 +152,7 @@ jobs:
     name: ci
     needs: [trusted-precheck, path-impact, validate-part]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: platform-static
       run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
@@ -163,7 +163,7 @@ jobs:
     name: ci
     needs: [trusted-precheck, path-impact, validate-part]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: platform-tests
       run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
@@ -184,7 +184,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: campaign-qualification-${{ matrix.shard }}of4
       run: CAMPAIGN_SHARD=${{ matrix.shard }}/4 ci/gha/registry-step.sh campaign-qualification
@@ -196,7 +196,7 @@ jobs:
     name: ci
     needs: [trusted-precheck, path-impact, campaign-qualification-shard]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: campaign-qualification
       run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} campaign-qualification-shards=${{ needs.path-impact.outputs.full == 'false' && 'not-impacted' || needs.campaign-qualification-shard.result }}
@@ -208,7 +208,7 @@ jobs:
     name: ci
     needs: [trusted-precheck, path-impact, validate-part]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: firmware-logic
       run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
@@ -228,7 +228,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [greenhouse, greenhouse-recovery]
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: firmware-secretless-compile-${{ matrix.target }}
       run: FIRMWARE_TARGET=${{ matrix.target }} ci/gha/registry-step.sh firmware-secretless-compile
@@ -240,7 +240,7 @@ jobs:
     name: ci
     needs: [trusted-precheck, path-impact, firmware-secretless-compile-target]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: firmware-secretless-compile
       run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} firmware-secretless-compile-targets=${{ needs.path-impact.outputs.firmware-check == 'false' && 'not-impacted' || needs.firmware-secretless-compile-target.result }}
@@ -252,7 +252,7 @@ jobs:
   dashboard:
     name: ci
     needs: [trusted-precheck, path-impact]
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: dashboard
       run: VERDIFY_LIGHT=${{ needs.path-impact.outputs.light }} ci/gha/dashboard.sh
@@ -266,7 +266,7 @@ jobs:
     name: ci
     needs: [trusted-precheck, path-impact, campaign-qualification-shard]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: campaign
       run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} campaign-qualification-shards=${{ needs.path-impact.outputs.full == 'false' && 'not-impacted' || needs.campaign-qualification-shard.result }}
@@ -300,7 +300,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.buildcheck-impact.outputs.images) }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: ${{ matrix.image }}
       dockerfile: ${{ matrix.dockerfile }}
@@ -311,7 +311,7 @@ jobs:
     name: ci
     needs: [buildcheck-impact, buildcheck-image]
     if: ${{ !cancelled() }}
-    uses: jvallery/estate-ci/.github/workflows/checks.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-checks.yml
     with:
       name: buildcheck
       run: bash ci/gha/buildcheck-result.sh impact=${{ needs.buildcheck-impact.result }} images=${{ needs.buildcheck-image.result }}
@@ -321,7 +321,7 @@ jobs:
   # Estate rules R1-R3 on this repository's workflows: context "ci / lint".
   workflow-lint:
     name: ci
-    uses: jvallery/estate-ci/.github/workflows/lint.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-lint.yml
     with:
       strict: true
       runner: verdify-platform-ci
