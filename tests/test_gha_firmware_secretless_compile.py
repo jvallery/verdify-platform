@@ -362,9 +362,20 @@ class EsphomeCiImageTest(unittest.TestCase):
         floor = dockerfile.index("linux-libc-dev)\" ge 6.12.117-1")
         self.assertLess(floor, dockerfile.index("esphome compile"))
         self.assertNotIn("\nUSER ", dockerfile)
-        python_fixes = dockerfile.index("uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1")
+        python_fixes = dockerfile.index("uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0")
         self.assertLess(dockerfile.index("pip install --no-cache-dir uv==0.13.4"), python_fixes)
         self.assertLess(python_fixes, dockerfile.index("esphome compile"))
+
+    def test_pillow_override_is_safe_only_while_no_firmware_uses_pillow(self):
+        # #1965: pillow 13.0.0 is forced over ESPHome's pin in the compile-only
+        # image. That holds only while no firmware config uses a pillow-backed
+        # component; adding one needs an ESPHome version that pins pillow 13.
+        pillow_components = ("image", "font", "animation", "display", "online_image", "qr_code", "lvgl")
+        for config in sorted((ROOT / "firmware").rglob("*.yaml")):
+            for line in config.read_text().splitlines():
+                key = line.split(":", 1)[0].strip()
+                if line == line.lstrip() and ":" in line:
+                    self.assertNotIn(key, pillow_components, f"{config}: {key} needs pillow")
 
     def test_recovery_firmware_inherits_the_baked_esp32_block(self):
         recovery = (ROOT / "firmware/greenhouse-recovery.yaml").read_text()

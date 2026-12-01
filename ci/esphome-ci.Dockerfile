@@ -38,15 +38,17 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.117-1
 
-# #1965: the fixed releases of the ESPHome environment's packages that its own
-# pins allow (anyio, certifi and brotli are unpinned transitive dependencies;
-# uv is pinned only by the base image's build). Installed the way the base
-# installs them. pillow is pinned ==12.2.0 by ESPHome 2026.6.5 and needs an
-# ESPHome bump, which is a separate change.
+# #1965: the fixed releases of the ESPHome environment's packages (anyio,
+# certifi and brotli are unpinned transitive dependencies; uv is pinned only by
+# the base image's build). Installed the way the base installs them. pillow is
+# forced to 13.0.0 over ESPHome 2026.6.5's ==12.2.0 pin: this image only
+# compiles, and no firmware config uses a pillow-backed component (image, font,
+# animation, display, online_image, qr_code, lvgl). Drop the pillow override
+# when the ESPHome bump brings a pin of 13 or later.
 RUN set -eux; \
     pip install --no-cache-dir uv==0.13.4; \
-    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1; \
-    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1'}; got = {p: m.version(p) for p in want}; assert got == want, got"
+    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0; \
+    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0'}; got = {p: m.version(p) for p in want}; assert got == want, got"
 
 # A minimal config with the firmware's esp32 block installs the same platform,
 # framework and toolchain packages; retried because the downloads are flaky.
