@@ -1493,6 +1493,34 @@ def sealed_sql_324():
     )
 
 
+BLOOM_READERS_MIGRATION = (
+    325,
+    "325-bloom-sparse-index-readers.sql",
+    "9123bca8353738e9f17516cded4dab19cea4550484a5e4f2806dee6cd2b2d7dd",
+)
+# #1993: EXECUTE on _timescaledb_functions.bloom1_hash and bloom1_contains_any_hashes for the api, dashboard, ingestor and
+# MCP runtime roles, the readers of setpoint_snapshot, whose 2.29 compressed chunks carry a bloom sparse index. Only the
+# MCP seal moves (tests/fixtures/325-bloom-sparse-index-readers-native-qualification.json).
+SUCCESSOR_325 = {
+    **SUCCESSOR_324,
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c",
+}
+
+
+def sealed_sql_325():
+    # Keep every 324 predicate and bind the exact 325 runner stamp with its seals.
+    predecessor = sealed_sql_324()
+    current = seal_profile_sql(324, SUCCESSOR_324)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(325, SUCCESSOR_325), 1)
+        + " AND "
+        + ledger_row_sql(*BLOOM_READERS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1585,6 +1613,8 @@ def sealed_sql():
         + sealed_sql_323()
         + " OR "
         + sealed_sql_324()
+        + " OR "
+        + sealed_sql_325()
         + ")"
     )
 
