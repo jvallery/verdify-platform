@@ -567,6 +567,19 @@ if in_part rest; then
   step "images only from the estate registry (#1363)"
   $PY scripts/check-image-sources.py
 
+  step "every rendered kind is permitted by its Argo CD project (estate-ci project-fit)"
+  # Every kind the Argo CD Applications of this repository render must be one their project
+  # permits, so a new kind fails here rather than in the sync after the merge. The script ships
+  # in the estate-ci runner; a workstation without it skips the step.
+  project_fit="${ESTATE_CI:-/opt/estate-ci}/project-fit.py"
+  if [ -f "$project_fit" ]; then
+    $PY "$project_fit" check --repo jvallery/verdify-platform --quiet
+  elif [ -n "${CI:-}" ]; then
+    echo "project-fit.py not found in the estate-ci runner scripts" >&2; false
+  else
+    echo "SKIP: $project_fit does not exist (it ships in the estate-ci runner)"
+  fi
+
   step "no new public hostnames in runtime source (#1351)"
   $PY scripts/check-external-hosts.py
 
