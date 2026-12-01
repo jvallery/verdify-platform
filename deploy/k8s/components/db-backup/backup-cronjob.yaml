@@ -71,7 +71,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: pg-dump
-              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a1cedcf80db6770df39b75ee215831ba2c2dee04bc1ccee5a3673c3c22f051e1
               # bash (present in the Debian-based timescaledb image): the script
               # uses `set -o pipefail`, which is NOT POSIX and is unreliable
               # under a dash /bin/sh, so invoke bash explicitly.

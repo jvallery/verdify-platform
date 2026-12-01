@@ -16,8 +16,7 @@ decrypt SOPS, so the in-repo `*.placeholder.yaml` files exist ONLY so
 `kustomize build` / `kubeconform` render a complete, lint-able manifest in CI.
 
 Every Secret listed here is read by a workload or a PreSync hook in the current
-render (`kustomize build deploy/k8s/overlays/prod` and `deploy/k8s/dashboard`),
-except the retired `ghcr-jvallery-readonly`, whose name the render still lists.
+render (`kustomize build deploy/k8s/overlays/prod` and `deploy/k8s/dashboard`).
 When the last reader of a Secret or key leaves the render, it is removed from
 this file in the same change, and the central lane retires it after that sync
 has held (a Secret still named by a hook fails the hook and blocks the sync, so
@@ -95,7 +94,6 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 | `verdify-firmware-wifi` | `wifi_ssid`, `wifi_password` | firmware-builder CronJob/Jobs `WIFI_SSID`/`WIFI_PASSWORD` (`secretKeyRef`, `components/firmware-builder`); compiled into the signed controller image |
 | `verdify-firmware-signing` | `cosign.key`, `password` | the build Pod's signer container only ([firmware signing](#firmware-artifact-signing-1009)) |
 | the runtime logins | `password` | [runtime database logins](#runtime-database-logins-643) |
-| `ghcr-jvallery-readonly` | `.dockerconfigjson` | none: retired and absent live. Its name is still listed in the `imagePullSecrets` of `verdify-db`, which pulls from the zot origin through `zot-origin-cluster-pull` (reflected into the namespace by jvallery/estate-platform); the name leaves with the next attended `verdify-timescaledb` release (#1543), because that hunk restarts the database. |
 
 Note 1: `HERMES_MCP_URL` must point at the in-cluster `verdify-mcp` Service on port 8000;
 it is set at seal time, never committed.

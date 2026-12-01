@@ -107,3 +107,17 @@ def test_drill_script_is_shipped_and_never_archives():
     assert "listen_addresses=''" in script
     assert "recovery_target_time" in script
     assert "barman-cloud-wal-archive" not in script
+
+
+def test_database_archives_wal_with_the_writer_key(rendered):
+    sts = _get(rendered, "StatefulSet", "verdify-db")
+    pod = sts["spec"]["template"]["spec"]
+    assert [s["name"] for s in pod["imagePullSecrets"]] == ["zot-origin-cluster-pull"]
+    (container,) = pod["containers"]
+    settings = dict(a.split("=", 1) for a in container["args"] if "=" in a)
+    assert settings["archive_mode"] == "on"
+    assert settings["archive_timeout"] == "300"
+    assert settings["archive_command"].startswith("barman-cloud-wal-archive ")
+    assert "s3://verdify-db-archive/barman verdify-db %p" in settings["archive_command"]
+    assert "verdify-db-archive-s3-writer" in _secret_refs(container)
+    assert _get(rendered, "CronJob", "verdify-db-base-backup")["spec"]["suspend"] is False
