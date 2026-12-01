@@ -233,5 +233,7 @@ def test_job_checks_reject_hosted_and_foreign_runners(tmp_path):
     assert _job_problems(path, "i", {"uses": "./.github/workflows/other.yml"})
     assert _reusable_job_problems(path, "j", {"runs-on": "${{ inputs.runner }}"})
     assert not _reusable_job_problems(
-        path, "k", {"runs-on": "${{ inputs.runner != '' && inputs.runner || format('{0}-ci', github.event.repository.name) }}"}
+        path,
+        "k",
+        {"runs-on": "${{ inputs.runner != '' && inputs.runner || format('{0}-ci', github.event.repository.name) }}"},
     )
