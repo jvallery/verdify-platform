@@ -146,13 +146,13 @@
     {
       "component": "verdify-timescaledb",
       "kind": "runtime",
-      "notes": "First-party build on timescale/timescaledb:2.29.2-pg16 (sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef). Support date is PostgreSQL 16's end of life. The restore-drill and restore-rehearsal components still pin an older build (sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e).",
+      "notes": "First-party build on timescale/timescaledb:2.29.2-pg16 (sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef). Support date is PostgreSQL 16's end of life. Rebuilt with barman-cloud and libxml2 2.13.9-r2 (#1548, #1932). The experiment-v2 restore-rehearsal component still pins an older build (sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e).",
       "installed": {
         "version": "timescaledb 2.29.2-pg16",
-        "digest": "sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76",
+        "digest": "sha256:a1cedcf80db6770df39b75ee215831ba2c2dee04bc1ccee5a3673c3c22f051e1",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb",
-        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also backup, band-curve-refresh, setpoint and migration hook containers); built from db/Dockerfile.timescaledb",
-        "read_at": "2026-11-18"
+        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
+        "read_at": "2026-12-01"
       },
       "upstream": {
         "project": "https://github.com/timescale/timescaledb/releases",
