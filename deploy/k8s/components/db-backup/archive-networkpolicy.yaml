@@ -1,0 +1,62 @@
+# Point-in-time recovery traffic (#1548).
+#
+# allow-db-from-base-backup: the base-backup pod's one connection to verdify-db
+# (pg_backup_start/pg_backup_stop); the data itself is read from the volume.
+#
+# verdify-db-archive-egress: the archive endpoint for the three pods that use it:
+# verdify-db (barman-cloud-wal-archive), the base backup and the PITR drill
+# (read-only key). verdify-db and the base backup are also under
+# egress-local-only, so this rule keeps their path explicit; the drill is
+# excluded from egress-local-only and has only this rule and DNS
+# (components/db-pitr-drill).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-db-from-base-backup
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: db-base-backup
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: db-base-backup
+      ports:
+        - port: 5432
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verdify-db-archive-egress
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: db-base-backup
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - db
+          - db-base-backup
+          - db-pitr-drill
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: garage-hdd
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage-hdd
+      ports:
+        - port: 3900
+          protocol: TCP

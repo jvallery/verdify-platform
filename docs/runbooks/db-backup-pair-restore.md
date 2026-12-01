@@ -132,4 +132,90 @@ Prometheus through kube-state-metrics CronJob status, the same channel as
 
 | Date (UTC) | Job | Backup | Achieved RPO | Measured RTO | Result |
 |---|---|---|---|---|---|
-| | | | | | first scheduled receipt pending |
+| 2026-11-30 | `verdify-db-restore-drill-29933447` | `verdify-20261129T091711Z` | 63,024 s | 529 s | pass |
+
+## Point-in-time recovery (#1548)
+
+The nightly pair bounds data loss at a day. Point-in-time recovery bounds it at
+minutes: `verdify-db` archives every WAL segment, and a daily base backup gives a
+restore its starting point. Both use barman-cloud (barman 3.20.1, in the
+`verdify-timescaledb` image) and write to the archive bucket on the NAS object
+tier; the storage owner copies that bucket to B2. Nothing is stored on a Longhorn
+volume.
+
+| Piece | Where | What it does |
+|---|---|---|
+| WAL archive | `verdify-db` settings `archive_mode=on`, `archive_timeout=300`, `archive_command` = `barman-cloud-wal-archive --gzip` | Every completed segment, and at least one every 5 minutes, goes to `s3://verdify-db-archive/barman`, server name `verdify-db` (prefix `barman/verdify-db/wals/`). A failure is retried by PostgreSQL and counted in `pg_stat_archiver.failed_count`. |
+| Base backup | CronJob `verdify-db-base-backup` (`components/db-backup`), 03:07 UTC daily | `barman-cloud-backup --gzip` from a pod on the database's node that mounts the database claim read-only, then `barman-cloud-backup-delete` with `RECOVERY WINDOW OF 7 DAYS`. |
+| Drill | suspended CronJob `verdify-db-pitr-drill` (`components/db-pitr-drill`), run on demand | Recovers a scratch copy to one named timestamp (below). |
+| Keys | `verdify-db-archive-s3-writer` (archive and base backup), `verdify-db-archive-s3-reader` (drill) | Issued by the storage owner; see `deploy/k8s/SECRETS.md`. |
+| Alert | `VerdifyDbWalArchiveStale` (maintainer's alert rules) | Fires when the last archived segment is older than 15 minutes or `failed_count` rises. |
+
+Check the archiver:
+
+```sh
+kubectl --context vallery -n verdify-prod exec sts/verdify-db -c postgres -- \
+  psql -U verdify -Atc "select last_archived_wal, last_archived_time, failed_count, last_failed_wal from pg_stat_archiver"
+```
+
+While archiving fails, PostgreSQL keeps every unarchived segment in `pg_wal` on
+the database volume. Archiving catches up by itself when the bucket is reachable
+again; if the volume fills, the database stops. Fix the archive path; never
+delete files from `pg_wal` and never set `archive_mode=off` to make room without
+an attended release.
+
+### Run the PITR drill
+
+The drill Job reads the archive with the read-only key, restores the newest base
+backup that ends before the target, replays WAL to the target
+(`recovery_target_time`, then promote) in `emptyDir` on a local socket, and
+checks the copy: the extension, ledger and hypertables are present, every
+materialized view is populated, the newest `climate` row is within the RPO limit
+of the target, and the Timescale ownership guard of the paired restore passes. It
+has no service-account token and no production DB credential, and its
+NetworkPolicy allows only DNS and the archive endpoint, so it cannot reach
+`verdify-db`.
+
+```sh
+# Target: 10 minutes before the start, to the minute.
+kubectl --context vallery -n verdify-prod create job --from=cronjob/verdify-db-pitr-drill vp-pitr-<id>
+# Or a named timestamp: render, set PITR_TARGET_TIME (ISO 8601 with an offset), apply.
+kubectl --context vallery -n verdify-prod create job --from=cronjob/verdify-db-pitr-drill vp-pitr-<id> \
+  --dry-run=client -o yaml > /tmp/vp-pitr.yaml   # edit PITR_TARGET_TIME, e.g. 2026-12-01T03:15:00+00:00
+kubectl --context vallery -n verdify-prod apply -f /tmp/vp-pitr.yaml
+kubectl --context vallery -n verdify-prod wait --for=condition=complete job/vp-pitr-<id> --timeout=8m  # repeat until done
+kubectl --context vallery -n verdify-prod logs job/vp-pitr-<id> | grep -E 'verdify_pitr_drill_(receipt|counts)'
+```
+
+The `verdify_pitr_drill_counts` line holds, per time-partitioned hypertable, the
+rows in the 24 hours up to the target. Compare it read-only with production at
+the same target (`T`); a row written after `T` with a timestamp before it (late
+telemetry) is the only expected difference:
+
+```sh
+kubectl --context vallery -n verdify-prod exec sts/verdify-db -c postgres -- psql -U verdify -d verdify -Atc "
+  select d.hypertable_name, (xpath('/row/n/text()', query_to_xml(format(
+    'select count(*) as n from %I.%I where %I > %L::timestamptz - interval %L and %I <= %L::timestamptz',
+    d.hypertable_schema, d.hypertable_name, d.column_name, 'T', '24 hours', d.column_name, 'T'),
+    false, true, '')))[1]::text::bigint
+  from timescaledb_information.dimensions d where d.dimension_type = 'Time' order by 1"
+```
+
+Receipt fields: `result`, `backup` (base backup id), `target`, `last_replayed_xact`,
+`rpo_seconds` (the target minus the last transaction replayed before it; limit
+`PITR_MAX_RPO_SECONDS=900`), `rto_seconds` (Job start to a checked, promoted
+copy; limit `PITR_MAX_RTO_SECONDS=7200`) and `semantic_ok`. Delete the Job by
+exact name after recording the receipt below.
+
+### Recover production to a point in time
+
+Never restore over the live volume. Recover to a new claim with the drill's steps
+(restore the base backup, `recovery.signal`, `restore_command` with
+`barman-cloud-wal-restore`, `recovery_target_time`), check it as the drill does,
+then switch `verdify-db` to the new claim in an attended release with the
+ingestor and the other writers stopped. Keep the old volume until the new
+database is proven.
+
+| Date (UTC) | Job | Base backup | Target | Achieved RPO | Measured RTO | Result |
+|---|---|---|---|---|---|---|
+| | | | | | | first PITR drill after the release |

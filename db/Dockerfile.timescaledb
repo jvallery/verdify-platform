@@ -20,6 +20,13 @@
 #     Highs from the 2026-11-07 estate scan, #1458). PostgreSQL and TimescaleDB are
 #     built from source under /usr/local and are not apk packages, so their
 #     versions are unchanged (asserted below).
+#   * Add barman-cloud (barman 3.20.1, #1548) for point-in-time recovery:
+#     verdify-db runs barman-cloud-wal-archive as its archive_command, the
+#     verdify-db-base-backup CronJob runs barman-cloud-backup, and the PITR drill
+#     runs barman-cloud-restore and barman-cloud-wal-restore. Its Python runtime and
+#     libraries (python3, boto3, psycopg2, dateutil) are Alpine packages, so
+#     `apk upgrade` keeps them patched; barman itself comes from PyPI with
+#     --no-deps and a pinned hash, and pip is removed again in the same layer.
 # Built by .github/workflows/build.yml job timescaledb (on a change to this file, or a
 # workflow_dispatch whose base predates it) and hand-pinned by digest; the pin job never
 # moves it, because repinning verdify-db restarts the database (#1458).
@@ -40,5 +47,27 @@ RUN set -eux; \
         test -n "$v"; \
         apk version -t "$v" 3.3.7-r0 | grep -q '[=>]'; \
     done
+
+# barman-cloud for WAL archiving, base backups and point-in-time restore (#1548).
+# The image copies nothing from the repository (ci/gha/verdify_path_impact.py), so the
+# one hash-pinned requirement is written inline.
+ARG BARMAN_VERSION=3.20.1
+ARG BARMAN_WHEEL_SHA256=4bf0d60a0915e19392d19f58cf397a6cff24723fc6d8781abcb9797dfb7d3866
+RUN set -eux; \
+    printf 'barman==%s --hash=sha256:%s\n' "$BARMAN_VERSION" "$BARMAN_WHEEL_SHA256" > /tmp/barman-requirements.txt; \
+    apk add --no-cache python3 py3-boto3 py3-psycopg2 py3-dateutil; \
+    apk add --no-cache --virtual .barman-build py3-pip; \
+    python3 -m pip install --no-cache-dir --no-deps --require-hashes \
+        --break-system-packages --root-user-action=ignore \
+        -r /tmp/barman-requirements.txt; \
+    apk del --no-cache .barman-build; \
+    rm -f /tmp/barman-requirements.txt; \
+    if python3 -m pip --version 2>/dev/null; then exit 1; fi; \
+    for tool in barman-cloud-wal-archive barman-cloud-wal-restore barman-cloud-backup \
+                barman-cloud-backup-delete barman-cloud-backup-list barman-cloud-restore; do \
+        "$tool" --version | grep -qx "$tool $BARMAN_VERSION"; \
+    done; \
+    python3 -c 'import boto3, psycopg2, dateutil, barman.clients.cloud_backup, barman.clients.cloud_restore'; \
+    postgres --version | grep -q ' 16\.15'
 
 ENV NO_TS_TUNE=true

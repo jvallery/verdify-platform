@@ -5,7 +5,7 @@
 #   estate-production (1000000): the MQTT broker (ESP32 device path) and the lab
 #     cache origin (behind the public lab site).
 #   estate-app (100000): exporters, render cache, the planner gateway, the operator
-#     API, outbound, the database dump (a backup is not starved) and the firmware
+#     API, outbound, the database dump and base backup (a backup is not starved) and the firmware
 #     flasher (a preempted flash would leave a device half-written).
 #   estate-batch (-100, Never preempts): rebuildable periodic jobs.
 #   The PreSync hook Jobs run at estate-app: a preempted hook would stall the release.
@@ -85,6 +85,28 @@ spec:
       template:
         spec:
           priorityClassName: estate-app
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: verdify-db-base-backup
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          priorityClassName: estate-app
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: verdify-db-pitr-drill
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          priorityClassName: estate-batch
 ---
 apiVersion: batch/v1
 kind: CronJob
