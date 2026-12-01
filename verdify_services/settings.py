@@ -1255,10 +1255,17 @@ def _snap(spec: TunableDef, number: float, facts: _Facts) -> float:
     return snap_setting(spec.name, number)
 
 
+def _check_caller(actor: Actor, param: str) -> None:
+    """§5.3 steps 1a and 1b for a known setting, before any database read, so a refusal never depends on one
+    (an unknown name still falls through to ``unknown_target``)."""
+    if isinstance(param, str) and REGISTRY.get(param) is not None:
+        check_owner(actor, param)
+        check_agent_scope(actor, param)
+
+
 async def _validate(conn: asyncpg.Connection, actor: Actor, param: str, value: object) -> _Checked:
+    _check_caller(actor, param)
     spec, facts, target, anchor_ids = await _check_writable(conn, param)
-    check_owner(actor, param)
-    check_agent_scope(actor, param)
     current = _current(spec, facts)
     number = _check_value(spec, value, current)
     _check_manual(actor, spec, facts)
@@ -1278,10 +1285,11 @@ async def _validate(conn: asyncpg.Connection, actor: Actor, param: str, value: o
 async def validate(conn: asyncpg.Connection, actor: Actor, param: str, value: float) -> ValidatedSetting:
     """Architecture §5.3, the only validator for desired state: the first failure raises ``ServiceError``.
 
-    1. Known and writable (``unknown_target``; ``read_only`` with the reason, a crop-band setting included
-       while ``crop_band_anchors`` holds none of its rows).
     1a. Owner only: a band row or the drying cost limit from anyone but a dashboard operator (``forbidden``).
     1b. Agents: Iris or an MCP agent may write only an operator switch (``forbidden``).
+       1a and 1b run first, for a known setting, before any database read.
+    1. Known and writable (``unknown_target``; ``read_only`` with the reason, a crop-band setting included
+       while ``crop_band_anchors`` holds none of its rows).
     2. Type and range (``out_of_range`` with ``min`` and ``max``).
     3. Manual: an ``iris`` write to a setting whose newest row is manual (``manual``).
     4. Snap to the registry step, half to even, unless the value equals the value in force or the device
@@ -1524,10 +1532,9 @@ async def release(
     extra = _extra(extra_detail)
 
     async def perform(tx: asyncpg.Connection) -> tuple[DesiredSetting, dict[str, Any]]:
+        _check_caller(actor, param)
         await _lock_and_guard(tx, param, expected_id)
         spec, facts, _target, _ids = await _check_writable(tx, param)
-        check_owner(actor, param)
-        check_agent_scope(actor, param)
         _check_manual(actor, spec, facts)
         manual_before = bool(facts.desired is not None and facts.desired["manual"])
         current = _current(spec, facts)

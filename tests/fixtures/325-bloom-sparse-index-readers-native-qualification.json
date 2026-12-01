@@ -1,0 +1,37 @@
+{
+  "migration": "325-bloom-sparse-index-readers.sql",
+  "measured_at": "2026-12-01T12:05:08Z",
+  "before": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "be0b0a0924d3a583d0910db48702217d8f20ffd46fcb2b4637dace84e2515bf8"
+  },
+  "qualified_successor": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "after_rollback": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "be0b0a0924d3a583d0910db48702217d8f20ffd46fcb2b4637dace84e2515bf8"
+  },
+  "exact_final_migration_sha256": "9123bca8353738e9f17516cded4dab19cea4550484a5e4f2806dee6cd2b2d7dd",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "50960ce8cfe299b50cec65a4b4c8ef12fbdf9c13e8d13b71a8b4531096ba4888",
+  "qualification_source_sha256": "fa68477ed47f4c30915e5be7fd324b0f53d82d457ab78f6256a33b4d0459f83e",
+  "native_fixture": {
+    "checks": [
+      "bloom_chunks_present",
+      "api_reads",
+      "dashboard_reads",
+      "ingestor_reads",
+      "mcp_reads",
+      "public_not_granted"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "d761117e9d99c7503f4dcc350a20a2465f3740b46e75331ca323487e08923114"
+}

@@ -156,6 +156,38 @@ def test_anyone_but_the_owner_is_refused_and_nothing_is_stored(actor):
     assert db.activity == [] and not [row for row in db.desired if row["param"] in (LIMIT, "band_temp_low_sr")]
 
 
+class _UnreadableDB(FakeDB):
+    """A database whose every read fails, as the readback read did for the MCP login after the TimescaleDB 2.29
+    update (#1993): a caller refusal must not depend on any read."""
+
+    async def fetch(self, sql, *args):
+        raise AssertionError(f"read before the caller check: {sql.split()[:4]}")
+
+    async def fetchrow(self, sql, *args):
+        raise AssertionError(f"read before the caller check: {sql.split()[:4]}")
+
+
+@pytest.mark.parametrize("param", [LIMIT, "band_temp_low_sr", "temp_low"])
+def test_an_agent_is_refused_before_any_database_read(param):
+    db = _UnreadableDB()
+    with pytest.raises(ServiceError) as excinfo:
+        run(settings.validate(db, AGENT, param, 63.0))
+    assert refusal(excinfo).code == "forbidden"
+    with pytest.raises(ServiceError) as excinfo:
+        write(db, AGENT, param, 63.0, False)
+    assert refusal(excinfo).code == "forbidden"
+    with pytest.raises(ServiceError) as excinfo:
+        release(db, AGENT, param)
+    assert refusal(excinfo).code == "forbidden"
+    assert db.activity == []
+
+
+def test_an_unknown_name_is_still_unknown_target_for_an_agent():
+    with pytest.raises(ServiceError) as excinfo:
+        run(settings.validate(FakeDB(), AGENT, "no_such_setting", 1.0))
+    assert refusal(excinfo).code == "unknown_target"
+
+
 def test_an_agent_still_writes_an_operator_switch():
     db = FakeDB()
     assert write(db, AGENT, "sw_occupancy_inhibit", 0, False).value.value == 0

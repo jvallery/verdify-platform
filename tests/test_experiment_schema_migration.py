@@ -412,6 +412,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "323-timescaledb-2-29-2.sql",
         # The frozen-row grade and its regrade run forward only.
         "324-frozen-climate-rows-not-graded.sql",
+        # The bloom sparse-index grants and the MCP reseal run forward only.
+        "325-bloom-sparse-index-readers.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(
