@@ -352,6 +352,17 @@ class EsphomeCiImageTest(unittest.TestCase):
         self.assertIn(f'BAKED_CORE = Path("{MODULE.BAKED_CORE}")', PROGRAM.read_text())
         self.assertIn(f"PLATFORMIO_CORE_DIR={MODULE.BAKED_CORE}", dockerfile)
 
+    def test_job_image_takes_debian_security_updates_before_the_bake(self):
+        # #1965: the base ships no Debian updates; the upgrade and its version
+        # floor must run before the toolchain bake so a rebuild cannot regress.
+        dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
+        upgrade = dockerfile.index("apt-get -y upgrade;")
+        self.assertLess(dockerfile.index("apt-get update;"), upgrade)
+        self.assertLess(upgrade, dockerfile.index("rm -rf /var/lib/apt/lists/*"))
+        floor = dockerfile.index("linux-libc-dev)\" ge 6.12.117-1")
+        self.assertLess(floor, dockerfile.index("esphome compile"))
+        self.assertNotIn("\nUSER ", dockerfile)
+
     def test_recovery_firmware_inherits_the_baked_esp32_block(self):
         recovery = (ROOT / "firmware/greenhouse-recovery.yaml").read_text()
         self.assertNotIn("\nesp32:\n", recovery)

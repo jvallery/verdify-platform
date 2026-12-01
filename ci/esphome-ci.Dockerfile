@@ -28,6 +28,16 @@ FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha2
 
 ENV PLATFORMIO_CORE_DIR=/opt/verdify-platformio
 
+# #1965: take the Debian security updates the base image lacks (it ships none
+# of its own), and fail the build if linux-libc-dev is older than the first
+# release that fixes its Critical findings, so a rebuild cannot regress.
+RUN set -eux; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get update; \
+    apt-get -y upgrade; \
+    rm -rf /var/lib/apt/lists/*; \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.117-1
+
 # A minimal config with the firmware's esp32 block installs the same platform,
 # framework and toolchain packages; retried because the downloads are flaky.
 RUN set -eux; \
