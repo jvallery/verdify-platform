@@ -200,11 +200,17 @@ spec:
                 command: ["sleep", "5"]
           # Static site served at "/"; use the homepage as the probe target (no
           # dedicated /healthz in a Quartz static build).
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /
               port: http
-            initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
             httpGet:

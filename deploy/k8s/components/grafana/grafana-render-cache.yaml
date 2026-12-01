@@ -47,6 +47,16 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: grafana-render-cache
+        # #1997 (STD-HA-08): the same hard spread across Proxmox hosts.
+        - maxSkew: 1
+          minDomains: 2
+          nodeTaintsPolicy: Honor
+          matchLabelKeys: [pod-template-hash]
+          topologyKey: topology.vallery.net/proxmox-host
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: grafana-render-cache
       containers:
         - name: render-cache
           image: registry.vallery.net/jvallery/mirror-docker-io-library-nginx:1.30.7-alpine-slim-8c950211a641@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55
@@ -59,11 +69,17 @@ spec:
               port: http
             initialDelaySeconds: 2
             periodSeconds: 5
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            httpGet:
+              path: /cache-health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /cache-health
               port: http
-            initialDelaySeconds: 10
             periodSeconds: 30
           securityContext:
             # The official nginx image defaults to root; run as its nginx UID.

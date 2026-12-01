@@ -78,6 +78,16 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: verdify-traefik
+        # #1997 (STD-HA-08): the same hard spread across Proxmox hosts.
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: topology.vallery.net/proxmox-host
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: verdify-traefik
         - maxSkew: 1
           nodeTaintsPolicy: Honor
           topologyKey: vallery.net/power-circuit
@@ -167,11 +177,17 @@ spec:
               port: traefik
             initialDelaySeconds: 3
             periodSeconds: 10
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: traefik
+            periodSeconds: 2
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /ping
               port: traefik
-            initialDelaySeconds: 5
             periodSeconds: 15
           securityContext:
             allowPrivilegeEscalation: false

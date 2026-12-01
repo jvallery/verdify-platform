@@ -24,7 +24,10 @@ metadata:
     app.kubernetes.io/name: verdify-db-exporter
     app.kubernetes.io/component: metrics-exporter
 spec:
+  # #1997 (STD-HA-10): one scraper per database, so one replica with Recreate.
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: verdify-db-exporter
@@ -69,11 +72,17 @@ spec:
               port: metrics
             periodSeconds: 15
             timeoutSeconds: 5
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            httpGet:
+              path: /
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /
               port: metrics
-            initialDelaySeconds: 15
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 6

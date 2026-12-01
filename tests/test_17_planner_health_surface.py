@@ -1124,8 +1124,14 @@ def test_rendered_prod_hermes_supervision_preserves_singleton_exact_pin_and_both
     assert liveness == {
         "exec": {"command": ["python3", "/etc/verdify/hermes-config/tool-readiness.py", "--mode", "liveness"]},
         "failureThreshold": 2,
-        "initialDelaySeconds": 45,
         "periodSeconds": 15,
+        "timeoutSeconds": 5,
+    }
+    # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+    assert container["startupProbe"] == {
+        "exec": {"command": ["python3", "/etc/verdify/hermes-config/tool-readiness.py", "--mode", "liveness"]},
+        "failureThreshold": 18,
+        "periodSeconds": 10,
         "timeoutSeconds": 5,
     }
     assert container["securityContext"]["readOnlyRootFilesystem"] is True

@@ -84,10 +84,15 @@ spec:
               memory: "32Mi"
             limits:
               memory: "128Mi"
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            tcpSocket:
+              port: mqtt
+            periodSeconds: 2
+            failureThreshold: 30
           livenessProbe:
             tcpSocket:
               port: mqtt
-            initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
             tcpSocket:

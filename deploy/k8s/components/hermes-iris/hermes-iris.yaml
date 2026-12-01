@@ -209,10 +209,16 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            exec:
+              command: ["python3", "/etc/verdify/hermes-config/tool-readiness.py", "--mode", "liveness"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 18
           livenessProbe:
             exec:
               command: ["python3", "/etc/verdify/hermes-config/tool-readiness.py", "--mode", "liveness"]
-            initialDelaySeconds: 45
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 2

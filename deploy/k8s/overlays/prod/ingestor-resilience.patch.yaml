@@ -54,10 +54,17 @@ spec:
                     values: ["vm-k3s-node6"]
       containers:
         - name: ingestor
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          # The writer gets up to 300 s to write both first heartbeats (it had 270 s).
+          startupProbe:
+            exec:
+              command: ["python", "ingestor-liveness.py"]
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 30
           livenessProbe:
             exec:
               command: ["python", "ingestor-liveness.py"]
-            initialDelaySeconds: 120
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 5

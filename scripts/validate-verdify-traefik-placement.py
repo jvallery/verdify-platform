@@ -51,10 +51,14 @@ def placement_violations(deployment: dict) -> list[str]:
         "topologyKey": "vallery.net/power-circuit",
         "whenUnsatisfiable": "ScheduleAnyway",
     }
+    # #1997 (STD-HA-08): the same hard spread across Proxmox hosts.
+    host_spread = {**hostname_spread, "topologyKey": "topology.vallery.net/proxmox-host"}
     spread = pod.get("topologySpreadConstraints") or []
     if spread[:1] != [hostname_spread]:
         violations.append("verdify-traefik must retain hard hostname spread")
-    if spread[1:] != [circuit_preference]:
+    if spread[1:2] != [host_spread]:
+        violations.append("verdify-traefik must retain hard Proxmox host spread")
+    if spread[2:] != [circuit_preference]:
         violations.append("verdify-traefik must use the revision-scoped circuit preference")
 
     if any(item.get("key") == "dedicated" for item in pod.get("tolerations", [])):
