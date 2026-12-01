@@ -3,9 +3,12 @@
 
 The services (``verdify_services.irrigation``) only store ``irrigation_command`` rows and the program's tables; this
 pass is the only code that turns them into device calls, through ``esp32_push`` under the writer fences. The task loop
-runs ``irrigation_sync`` every 5 s, with no forced launch: every pass runs step 0 and the commands, so a lost NOTIFY
-costs at most 5 s, and the program steps run when ``shared.irrigation_sync_requested`` is set (the pass clears it before
-it reads) or 60 s after the last full pass.
+runs ``irrigation_sync`` every 5 s, with no forced launch: every pass runs step 0 and reads the pending Stops, so a
+lost NOTIFY costs a Stop at most 5 s. The other command reads (expiry, Stop re-sends, run, clear_fault and override) run
+when ``shared.irrigation_commands_requested`` is set (the pass clears it before it reads), on a new connection, after a
+pass the writer preflight blocked, or 30 s after the last such pass; Stop re-sends also run on every pass while a Stop
+sent in the last 2 min is outstanding (#1658). The program steps run when ``shared.irrigation_sync_requested`` is set
+(the pass clears it before it reads) or 60 s after the last full pass.
 
 Step 0 chooses by the services on the current connection. Without ``irr_command`` and ``irr_program_begin`` the pass logs
 "irrigation engine not on controller" once per connection and only the bridge acts: no program, no ledger row and no
@@ -36,11 +39,13 @@ The bridge, for pre-engine firmware, including after a rollback to it:
 
 With the engine on the connection (``_engine_pass``):
 
-1. Commands. Expiry and the preflight as above. Each Stop goes first as its own push request, never heap-deferred, with
+1. Commands. Each pass reads the pending Stops; each goes first as its own push request, never heap-deferred, with
    the same committed transaction before ``esp32_push.send_irrigation_command`` (it fails only the pending runs
    requested before it), and is re-sent each pass until its ``args.relays_on`` read OFF, for at most 2 min (or until a
-   send returned, when the first one failed). Then ``run``, ``clear_fault`` and ``override``, oldest first, which wait
-   out heap deferral and are each marked ``sent`` first, so each goes at most once.
+   send returned, when the first one failed). On a command pass (the wake flag, a new connection, a blocked pass, or
+   30 s) also expiry and the preflight as above, then ``run``, ``clear_fault`` and ``override``, oldest first, which
+   wait out heap deferral and are each marked ``sent`` first, so each goes at most once. An idle pass makes one command
+   query.
 2. Compile, in one read-only REPEATABLE READ snapshot (``read_program``): ``irrigation_line``, the enabled
    ``irrigation_slot`` rows and the three ``irrigation_site`` values, into VD-37's 584 B record and its SHA-256.
 3. Push when the hash differs from ``irr_program_id``, no Stop is pending, heap deferral is off and this SHA-256 is not
@@ -153,6 +158,8 @@ RESEND_WINDOW = timedelta(seconds=STOP_RESEND_WINDOW_S)
 # (a bridge run lasts irrig_wall_duration_min, at most 120 min).
 RESTORE_WINDOW = timedelta(days=1)
 RUN_LOOKBACK = timedelta(hours=3)
+# The fallback for a run, clear_fault or override whose NOTIFY was lost; a Stop is read on every pass (#1658).
+COMMAND_PASS_INTERVAL_S = 30.0
 
 _COLUMNS = (
     "command_id, greenhouse_id, kind, line_id, args::text AS args, status, fail_reason, source, actor, reason, "
@@ -511,6 +518,7 @@ async def _send_engine_stop(store: CommandStore, stop: IrrigationCommandRow, mem
     relays_on = [relay for relay in stop_scope(stop.line_id) if live.get(relay) is not False]
     if not await store.mark_stop_sent(stop, sent_at, relays_on, earlier_runs_only=True):
         return
+    memory.last_stop_sent_at = time.monotonic()  # re-sends are read on every pass while it is outstanding
     sent = _transition(stop, status="sent", sent_at=sent_at, args={**stop.args, "relays_on": relays_on})
     # A Stop goes even with no open relay: a mist window between pulses and a run waiting to open have none.
     result = await esp32_push.send_irrigation_command(sent)
@@ -579,18 +587,42 @@ async def _send_engine_command(store: CommandStore, row: IrrigationCommandRow) -
     )
 
 
-async def _send_engine_commands(store: CommandStore, memory: EngineMemory) -> None:
+def _command_pass_due(memory: EngineMemory, blocked: bool) -> bool:
+    """On the command wake flag, for a new connection, after a pass that left commands waiting (the preflight, heap
+    deferral, or no ``irr_program_id`` yet), or 30 s after the last."""
+    if shared.irrigation_commands_requested.is_set() or memory.commands_generation != shared.transport_generation:
+        return True
+    if memory.commands_held and not blocked:
+        return True
+    return memory.last_commands_at is None or time.monotonic() - memory.last_commands_at >= COMMAND_PASS_INTERVAL_S
+
+
+def _stops_outstanding(memory: EngineMemory) -> bool:
+    """A Stop this process sent in the last 2 min, or one whose send has not yet returned: its re-sends are due."""
+    if memory.undelivered_stops:
+        return True
+    sent = memory.last_stop_sent_at
+    return sent is not None and time.monotonic() - sent < RESEND_WINDOW.total_seconds()
+
+
+async def _send_engine_commands(store: CommandStore, memory: EngineMemory, *, full: bool = True) -> None:
+    """The pending Stops on every pass; their re-sends while one is outstanding; the rest on a command pass only."""
     sent_now: set[UUID | None] = set()
     for stop in await store.pending("stop"):
         await _send_engine_stop(store, stop, memory)
         sent_now.add(stop.command_id)
-    await _resend_engine_stops(store, sent_now, memory)
+    if full or _stops_outstanding(memory):
+        await _resend_engine_stops(store, sent_now, memory)
+    if not full:
+        return
     if shared.IRR_PROGRAM_ID not in shared.irrigation_readback:
+        memory.commands_held = True  # read them again on the next pass
         return  # the engine ignores them until its first tick has started it: they wait, or expire
     rows = [row for kind in ENGINE_COMMAND_KINDS for row in await store.pending(kind)]
     if not rows:
         return
     if await store.heap_deferred():
+        memory.commands_held = True
         log.info("irrigation: heap deferral holds %d pending command(s) for the next pass", len(rows))
         return
     for row in sorted(rows, key=lambda row: row.created_at or datetime.min.replace(tzinfo=UTC)):
@@ -1320,6 +1352,10 @@ class EngineMemory:
     attempt: PushAttempt | None = None
     backoff: RejectBackoff | None = None
     undelivered_stops: set[UUID | None] = field(default_factory=set)
+    last_commands_at: float | None = None
+    commands_generation: int | None = None
+    commands_held: bool = False
+    last_stop_sent_at: float | None = None
     open_runs: dict[tuple[str, str, int | None, int], OpenRun] = field(default_factory=dict)
     open_runs_loaded: bool = False
     events_text: str | None = None
@@ -1340,14 +1376,22 @@ def _note_no_engine(memory: EngineMemory) -> None:
 
 
 async def _engine_pass(store: CommandStore, program: ProgramStore, ledger: LedgerStore, memory: EngineMemory) -> None:
-    """Commands on every pass; the ledger and the program steps once ``irr_program_id`` has appeared. Neither of those
-    can keep a command from going out, or each other from running."""
-    for row in await store.expire():
-        log.info("irrigation command=%s kind=%s failed: %s", row.command_id, row.kind, TOO_OLD)
+    """Pending Stops on every pass and the other commands on a command pass; the ledger and the program steps once
+    ``irr_program_id`` has appeared. Neither of those can keep a command from going out, or each other from running."""
     failure = esp32_push.bridge_preflight_failure()
     _note_blocked(failure)
+    full = _command_pass_due(memory, failure is not None)
+    if full:
+        shared.irrigation_commands_requested.clear()  # before the reads, so a write during them wakes the next pass
+        memory.last_commands_at = time.monotonic()
+        memory.commands_generation = shared.transport_generation
+        memory.commands_held = False
+        for row in await store.expire():
+            log.info("irrigation command=%s kind=%s failed: %s", row.command_id, row.kind, TOO_OLD)
     if failure is None:
-        await _send_engine_commands(store, memory)
+        await _send_engine_commands(store, memory, full=full)
+    else:
+        memory.commands_held = True  # nothing went: the first pass after the block reads every kind again
     if shared.IRR_PROGRAM_ID not in shared.irrigation_readback:
         return
     try:

@@ -4649,8 +4649,8 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         ("site_content_refresh", 86400, site_content_refresh),
         ("setpoint_dispatch", 300, setpoint_dispatcher),
         ("setpoint_confirmation", 300, setpoint_confirmation_monitor),
-        # VD-42 (irrigation §6.1): commands every 5 s, which bounds their latency. NOTIFY irrigation_changed sets a
-        # flag the pass reads itself: a forced launch could come only once per 30 s (_FORCED_TASK_RETRY_MIN_S).
+        # VD-42 (irrigation §6.1): pending Stops every 5 s, which bounds their latency (#1658). NOTIFY irrigation_changed
+        # sets flags the pass reads itself: a forced launch could come only once per 30 s (_FORCED_TASK_RETRY_MIN_S).
         ("irrigation_sync", 5, irrigation_sync),
         ("forecast_sync", 3600, forecast_sync),
         ("daily_summary_live", 1800, daily_summary_live),
@@ -4801,6 +4801,7 @@ async def setpoint_listener(pool: asyncpg.Pool) -> None:
     def _on_irrigation_notify(_conn, _pid, _channel, _payload):
         # VD-64: an irrigation write committed; wake irrigation_sync. The payload is empty by design.
         shared.irrigation_sync_requested.set()
+        shared.irrigation_commands_requested.set()
 
     def _on_desired_state_changed(_conn, _pid, _channel, _payload):
         # VD-33: a wake only. The payload is always empty and never read, and
@@ -4828,6 +4829,7 @@ async def setpoint_listener(pool: asyncpg.Pool) -> None:
                 # irrigation write the gap hid.
                 shared.setpoint_dispatch_requested.set()
                 shared.irrigation_sync_requested.set()
+                shared.irrigation_commands_requested.set()
             connected_once = True
             log.info("Wake listener: LISTEN on irrigation_changed and desired_state_changed channels")
             if conn.is_closed():

@@ -254,6 +254,7 @@ def client(monkeypatch, events, clock):
     monkeypatch.setattr(shared, "irrigation_readback", {})
     monkeypatch.setattr(shared, "irr_state_changes", deque())
     monkeypatch.setattr(shared, "irrigation_sync_requested", asyncio.Event())
+    monkeypatch.setattr(shared, "irrigation_commands_requested", asyncio.Event())
     monkeypatch.setattr(esp32_push, "_LIFECYCLE_BLOCKED", False)
     monkeypatch.setattr(esp32_push, "_MIN_COMMAND_INTERVAL_S", 0.0)
     monkeypatch.setattr(task, "_memory", task.EngineMemory())
@@ -815,6 +816,7 @@ def test_a_call_that_never_reached_the_transport_ends_failed_and_an_unknown_outc
     assert store.row(run).status == "sent"  # the socket errored: it may have gone
 
     other = store.add("run", "L04", args={"on_s": 30, "count": 1, "gap_s": 30})
+    shared.irrigation_commands_requested.set()  # its NOTIFY
     monkeypatch.setitem(
         shared.esp32, "services", {"irr_command": "irr_command", "irr_program_begin": "irr_program_begin"}
     )
@@ -827,6 +829,71 @@ def test_a_call_that_never_reached_the_transport_ends_failed_and_an_unknown_outc
     monkeypatch.setattr(esp32_push, "push_policy_transaction", lose_the_service)
     sync(store, program, ledger)
     assert (store.row(other).status, store.row(other).fail_reason) == ("failed", "policy_service_unavailable")
+
+
+def count_queries(store, monkeypatch) -> list[str]:
+    """Each irrigation_command read the pass makes, by name (and kind for ``pending``)."""
+    made: list[str] = []
+    for name in ("expire", "pending", "sent_stops", "sent_runs", "heap_deferred"):
+        real = getattr(store, name)
+
+        def counted(*args, _real=real, _name=name, **kwargs):
+            made.append(f"{_name}:{args[0]}" if _name == "pending" else _name)
+            return _real(*args, **kwargs)
+
+        monkeypatch.setattr(store, name, counted)
+    return made
+
+
+def test_an_idle_pass_makes_one_command_query(client, store, program, ledger, clock, monkeypatch):
+    """#1658: the pending Stops every 5 s; the other reads on the wake flag, a new connection or 30 s after the last."""
+    in_sync(program)
+    made = count_queries(store, monkeypatch)
+    sync(store, program, ledger)
+    assert "expire" in made and "pending:run" in made  # the first pass on a connection reads everything
+    made.clear()
+    clock.t += 5
+    sync(store, program, ledger)
+    assert made == ["pending:stop"]
+    made.clear()
+    clock.t += 24
+    sync(store, program, ledger)
+    assert made == ["pending:stop"]
+    made.clear()
+    clock.t += 1
+    sync(store, program, ledger)
+    assert made[0] == "expire" and {"pending:stop", "sent_stops", "pending:run", "pending:override"} <= set(made)
+    made.clear()
+    clock.t += 5
+    shared.irrigation_commands_requested.set()
+    sync(store, program, ledger)
+    assert "pending:run" in made and not shared.irrigation_commands_requested.is_set()
+
+
+def test_a_stop_written_without_a_notify_goes_on_the_next_pass(
+    client, store, program, ledger, events, clock, monkeypatch
+):
+    """#1658: a lost NOTIFY costs a Stop at most one pass, and its re-sends run on every pass while it is outstanding.
+    A run whose NOTIFY was lost waits for the 30 s fallback."""
+    in_sync(program)
+    sync(store, program, ledger)  # the connection's first, full pass
+    made = count_queries(store, monkeypatch)
+    relay("mister_center", True)
+    client.stuck.add("mister_center")
+    run = store.add("run", "L01", args={"minutes": 5})
+    stop = store.add("stop", "L04", args={})
+    clock.t += 5
+    sync(store, program, ledger)
+    assert store.row(stop).status == "sent" and [event[2]["cmd"] for event in services(events)] == ["stop"]
+    assert store.row(run).status == "pending" and "pending:run" not in made
+    made.clear()
+    clock.t += 5
+    sync(store, program, ledger)
+    assert made == ["pending:stop", "sent_stops"]  # outstanding: re-sent until its relay reads OFF
+    assert [event[2]["cmd"] for event in services(events)] == ["stop", "stop"]
+    clock.t += 20
+    sync(store, program, ledger)
+    assert store.row(run).status == "sent"  # the 30 s fallback
 
 
 def test_a_run_waits_for_the_engines_first_readback_and_a_stop_does_not(client, store, program, ledger, events):
