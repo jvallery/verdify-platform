@@ -58,7 +58,7 @@ spec:
             # Not verdify-db itself: its own ingress policy refuses this pod,
             # so a failed connect there would prove nothing about egress.
             - name: policy-ready
-              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a1cedcf80db6770df39b75ee215831ba2c2dee04bc1ccee5a3673c3c22f051e1
               command:
                 - /bin/bash
                 - -c
@@ -102,7 +102,7 @@ spec:
             - name: restore-and-audit
               # Same pinned TimescaleDB image as verdify-db and verdify-db-backup
               # (PostgreSQL 16.15; ships the TimescaleDB 2.25.2 and 2.29.2 libraries).
-              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a1cedcf80db6770df39b75ee215831ba2c2dee04bc1ccee5a3673c3c22f051e1
               command: ["/bin/bash", "/scripts/run-scheduled-restore-drill.sh"]
               env:
                 - name: BACKUP_DIR

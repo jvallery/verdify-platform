@@ -13,9 +13,6 @@
 # volume and nothing to the database; it opens one superuser connection only for
 # pg_backup_start/pg_backup_stop. It is not a second writer.
 #
-# SUSPENDED until the image that carries barman-cloud is pinned: the repin, the
-# archive settings on the StatefulSet and `suspend: false` land together in one
-# release that restarts the database once.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -27,7 +24,7 @@ spec:
   # 03:07 UTC daily: after the nightly dump (02:17) and the Monday restore drill (02:47).
   schedule: "7 3 * * *"
   timeZone: Etc/UTC
-  suspend: true
+  suspend: false
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
@@ -70,7 +67,7 @@ spec:
           containers:
             - name: base-backup
               # The verdify-db image: the same PostgreSQL and the barman-cloud tools.
-              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:383df0accfad163cfd8a21691e054da8c5389c866d49f28f9f3b4b454e8d0b76
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a1cedcf80db6770df39b75ee215831ba2c2dee04bc1ccee5a3673c3c22f051e1
               command:
                 - /bin/bash
                 - -c
