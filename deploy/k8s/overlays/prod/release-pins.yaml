@@ -48,4 +48,4 @@ metadata:
   name: release-pin-verdify-migrate
 imageTag:
   name: registry.vallery.net/verdifyconsultancy/verdify-migrate
-  digest: sha256:4420c481fee6cb30e3a983c9acc167ccdf08212b5eda9ba49860ef897a17685d
+  digest: sha256:67646a699eec8399fa009e3d0e89d86a4143f947795604cbc357bdb9b7f42b69
