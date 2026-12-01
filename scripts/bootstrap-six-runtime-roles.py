@@ -1466,6 +1466,33 @@ def sealed_sql_323():
     )
 
 
+FROZEN_CLIMATE_MIGRATION = (
+    324,
+    "324-frozen-climate-rows-not-graded.sql",
+    "3349f9fe67b74e06581ba8b1f7625f9bd64ba264cdfb7daac1974a749b4da690",
+)
+# #1666: frozen climate rows are left out of the grade by two verdify-owned invoker functions with no runtime grant, and
+# the days holding a frozen row are regraded. No relation or grant changes, so every seal keeps 323's value
+# (tests/fixtures/324-frozen-climate-rows-not-graded-native-qualification.json).
+SUCCESSOR_324 = {
+    **SUCCESSOR_323,
+}
+
+
+def sealed_sql_324():
+    # Keep every 323 predicate and bind the exact 324 runner stamp with the unchanged seals.
+    predecessor = sealed_sql_323()
+    current = seal_profile_sql(323, SUCCESSOR_323)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(324, SUCCESSOR_324), 1)
+        + " AND "
+        + ledger_row_sql(*FROZEN_CLIMATE_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1556,6 +1583,8 @@ def sealed_sql():
         + sealed_sql_322()
         + " OR "
         + sealed_sql_323()
+        + " OR "
+        + sealed_sql_324()
         + ")"
     )
 
