@@ -131,11 +131,17 @@ spec:
             - name: ha-token
               mountPath: /var/run/secrets/verdify
               readOnly: true
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 20
             periodSeconds: 30
           readinessProbe:
             httpGet:

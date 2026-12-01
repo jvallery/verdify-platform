@@ -300,11 +300,17 @@ spec:
             - name: dashboards-3
               mountPath: /etc/grafana/provisioning/dashboards/json/bucket3
               readOnly: true
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
           livenessProbe:
             httpGet:
               path: /api/health
               port: http
-            initialDelaySeconds: 30
             periodSeconds: 30
           readinessProbe:
             httpGet:
@@ -350,11 +356,17 @@ spec:
             # instead of writing it into the image layer.
             - name: HOME
               value: /tmp
+          # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: renderer
+            periodSeconds: 5
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /healthz
               port: renderer
-            initialDelaySeconds: 15
             periodSeconds: 30
           readinessProbe:
             httpGet:

@@ -104,6 +104,16 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: outbound
+        # #1997 (STD-HA-08): the same hard spread across Proxmox hosts.
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: topology.vallery.net/proxmox-host
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: outbound
         - maxSkew: 1
           nodeTaintsPolicy: Honor
           topologyKey: vallery.net/power-circuit

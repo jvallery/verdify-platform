@@ -68,6 +68,16 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: lab-site
+        # #1997 (STD-HA-08): the same hard spread across Proxmox hosts.
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: topology.vallery.net/proxmox-host
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: lab-site
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -86,6 +96,16 @@ spec:
         - maxSkew: 1
           nodeTaintsPolicy: Honor
           topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: api
+        # #1997 (STD-HA-08): the same hard spread across Proxmox hosts.
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: topology.vallery.net/proxmox-host
           whenUnsatisfiable: DoNotSchedule
           matchLabelKeys:
             - pod-template-hash
@@ -112,6 +132,16 @@ spec:
         - maxSkew: 1
           nodeTaintsPolicy: Honor
           topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: mcp
+        # #1997 (STD-HA-08): the same hard spread across Proxmox hosts.
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: topology.vallery.net/proxmox-host
           whenUnsatisfiable: DoNotSchedule
           matchLabelKeys:
             - pod-template-hash

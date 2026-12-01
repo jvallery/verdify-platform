@@ -109,4 +109,9 @@ def test_the_prod_liveness_probe_reads_no_climate():
     assert probe["exec"]["command"] == ["python", "ingestor-liveness.py"]
     assert "healthz" not in str(probe) and "climate" not in str(probe)
     assert "readinessProbe" not in container  # a silent controller must not hold a rollout either
-    assert probe["initialDelaySeconds"] >= 60  # the task supervisor's first beat comes after its 30 s stagger
+    # #1997 (STD-HA-06): a startupProbe, not a liveness delay, covers the start; it runs the same
+    # check and allows at least 60 s, because the task supervisor's first beat comes after its 30 s stagger.
+    assert "initialDelaySeconds" not in probe
+    startup = container["startupProbe"]
+    assert startup["exec"]["command"] == probe["exec"]["command"]
+    assert startup["periodSeconds"] * startup["failureThreshold"] >= 60
