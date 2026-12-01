@@ -92,7 +92,7 @@ jobs:
   api:
     needs: [impact]
     if: ${{ needs.impact.outputs.api == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-api
       dockerfile: api/Dockerfile
@@ -102,7 +102,7 @@ jobs:
   mcp:
     needs: [impact]
     if: ${{ needs.impact.outputs.mcp == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-mcp
       dockerfile: mcp/Dockerfile
@@ -112,7 +112,7 @@ jobs:
   ingestor:
     needs: [impact]
     if: ${{ needs.impact.outputs.ingestor == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-ingestor
       dockerfile: ingestor/Dockerfile
@@ -122,7 +122,7 @@ jobs:
   migrate:
     needs: [impact]
     if: ${{ needs.impact.outputs.migrate == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-migrate
       dockerfile: db/Dockerfile.migrate
@@ -131,7 +131,7 @@ jobs:
   setpoint-server:
     needs: [impact]
     if: ${{ needs.impact.outputs.setpoint-server == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-setpoint-server
       dockerfile: scripts/Dockerfile.setpoint-server
@@ -140,7 +140,7 @@ jobs:
   lab-publisher:
     needs: [impact]
     if: ${{ needs.impact.outputs.lab-publisher == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-lab-publisher-k3s
       dockerfile: scripts/Dockerfile.lab-publisher
@@ -149,7 +149,7 @@ jobs:
   dashboard-web:
     needs: [impact]
     if: ${{ needs.impact.outputs.dashboard-web == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-dashboard-web
       dockerfile: dashboard/Dockerfile
@@ -160,7 +160,7 @@ jobs:
   grafana-image-renderer:
     needs: [impact]
     if: ${{ needs.impact.outputs.grafana-image-renderer == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-grafana-image-renderer
       dockerfile: grafana/Dockerfile.image-renderer
@@ -170,7 +170,7 @@ jobs:
   hermes-agent:
     needs: [impact]
     if: ${{ needs.impact.outputs.hermes-agent == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-hermes-agent
       dockerfile: hermes/Dockerfile.hermes-agent
@@ -181,7 +181,7 @@ jobs:
   timescaledb:
     needs: [impact]
     if: ${{ needs.impact.outputs.timescaledb == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-timescaledb
       dockerfile: db/Dockerfile.timescaledb
@@ -192,7 +192,7 @@ jobs:
   esphome-ci:
     needs: [impact]
     if: ${{ needs.impact.outputs.esphome-ci == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-esphome-ci
       dockerfile: ci/esphome-ci.Dockerfile
@@ -203,7 +203,7 @@ jobs:
   ci-validate:
     needs: [impact]
     if: ${{ needs.impact.outputs.ci-validate == 'true' }}
-    uses: jvallery/estate-ci/.github/workflows/image-build.yml@6c3b7227e9e256391f8b88179c24caeb4e4b86a3
+    uses: ./.github/workflows/estate-image-build.yml
     with:
       image: verdifyconsultancy/verdify-ci-validate
       dockerfile: ci/validate.Dockerfile
@@ -218,7 +218,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
-    uses: jvallery/estate-ci/.github/workflows/pin-bump.yml@b06d559936a7a8f6c77bea9897533940ffaf9347
+    uses: ./.github/workflows/estate-pin-bump.yml
     secrets:
       # vallery-pin-bot: the pin PR is opened by the App, so pull_request CI runs.
       pin-bot-private-key: ${{ secrets.PIN_BOT_PRIVATE_KEY }}

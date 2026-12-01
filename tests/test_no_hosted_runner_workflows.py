@@ -6,10 +6,15 @@ is public, so the guard keeps every workflow job on one of this repository's
 own scale sets and never on GitHub-hosted compute:
 
 - R1: a job either names exactly one literal `verdify-platform-*` ARC label in
-  `runs-on`, or calls an estate-ci reusable workflow whose `runner:` input (when
-  given) is such a label; the reusable workflows default to `<repo>-ci`.
-- R2: `uses:` is only actions/checkout or jvallery/estate-ci, pinned to a full
-  commit SHA; no pull_request_target / workflow_run triggers.
+  `runs-on`, or calls one of the vendored estate-ci reusable workflows
+  (`./.github/workflows/estate-*.yml`) whose `runner:` input (when given) is such
+  a label. Those reusable workflows default to `<repo>-ci`, `<repo>-build` or
+  `<repo>-buildcheck`, and that default expression is the only non-literal
+  `runs-on` allowed, and only in a workflow_call-only file.
+- R2: a step `uses:` only actions/checkout pinned to a full commit SHA, and a
+  job `uses:` only a vendored `./.github/workflows/estate-*.yml` (jvallery/estate-ci
+  is private, so a public repository cannot call its reusable workflows); no
+  pull_request_target / workflow_run triggers.
 - Every workflow declares explicit `permissions:`.
 
 `estate-ci lint --strict` (the `ci / lint` check) enforces the same rules from
@@ -39,7 +44,13 @@ GENERIC_LABELS = {"self-hosted", "linux", "x64", "arm64", "arm", "windows", "mac
 SHA = r"[0-9a-f]{40}"
 ALLOWED_USES = (
     re.compile(rf"^actions/checkout@{SHA}$"),
-    re.compile(rf"^jvallery/estate-ci/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@{SHA}$"),
+    re.compile(r"^\./\.github/workflows/estate-[a-z0-9-]+\.ya?ml$"),
+)
+# The vendored reusable workflows' runs-on: the caller's `runner` input (checked at
+# the call site) or this repository's own <repo>-ci / -build / -buildcheck set.
+REUSABLE_RUNS_ON = re.compile(
+    r"^\$\{\{ inputs\.runner != '' && inputs\.runner \|\| format\('\{0\}-(ci|\{1\})', "
+    r"github\.event\.repository\.name(, inputs\.push && 'build' \|\| 'buildcheck')?\) \}\}$"
 )
 FORBIDDEN_TRIGGERS = {"pull_request_target", "workflow_run"}
 
@@ -101,7 +112,7 @@ def _job_problems(path: Path, job_name: str, spec: dict) -> list[str]:
         problems = []
         uses = spec["uses"]
         if not any(p.match(str(uses)) for p in ALLOWED_USES[1:]):
-            problems.append(f"{where} calls {uses!r}: only jvallery/estate-ci reusable workflows at a full SHA")
+            problems.append(f"{where} calls {uses!r}: only the vendored ./.github/workflows/estate-*.yml")
         runner = (spec.get("with") or {}).get("runner")
         if runner is not None and not _is_arc_label(str(runner)):
             problems.append(f"{where} runner={runner!r} is not a verdify-platform ARC set")
@@ -114,12 +125,24 @@ def _job_problems(path: Path, job_name: str, spec: dict) -> list[str]:
     return []
 
 
+def _is_reusable_only(document: dict) -> bool:
+    return _triggers(document) == ["workflow_call"]
+
+
+def _reusable_job_problems(path: Path, job_name: str, spec: dict) -> list[str]:
+    if REUSABLE_RUNS_ON.fullmatch(str(spec.get("runs-on", ""))):
+        return []
+    return _job_problems(path, job_name, spec)
+
+
 def test_workflows_exist_and_run_only_on_arc_sets():
     files = _workflow_files()
     assert files, "issue #1397: .github/workflows/ci.yml is the repository's CI"
-    problems = [
-        p for path in files for name, spec in _jobs(_load(path)).items() for p in _job_problems(path, name, spec)
-    ]
+    problems = []
+    for path in files:
+        document = _load(path)
+        check = _reusable_job_problems if _is_reusable_only(document) else _job_problems
+        problems += [p for name, spec in _jobs(document).items() for p in check(path, name, spec)]
     assert not problems, "Workflows must run only on this repository's ARC scale sets:\n  " + "\n  ".join(problems)
 
 
@@ -146,7 +169,7 @@ def test_step_actions_are_checkout_or_estate_ci_pinned_to_a_sha():
                 uses = step.get("uses") if isinstance(step, dict) else None
                 if uses is not None and not any(p.match(str(uses)) for p in ALLOWED_USES):
                     bad.append(f"{path.name}:{job_name} uses={uses!r}")
-    assert not bad, "Only actions/checkout or jvallery/estate-ci at a full commit SHA (R2):\n  " + "\n  ".join(bad)
+    assert not bad, "Only actions/checkout at a full commit SHA (R2):\n  " + "\n  ".join(bad)
 
 
 def test_no_privileged_triggers():
@@ -202,7 +225,13 @@ def test_job_checks_reject_hosted_and_foreign_runners(tmp_path):
     assert _job_problems(
         path,
         "e",
-        {"uses": "jvallery/estate-ci/.github/workflows/checks.yml@" + "a" * 40, "with": {"runner": "ubuntu-24.04"}},
+        {"uses": "./.github/workflows/estate-checks.yml", "with": {"runner": "ubuntu-24.04"}},
     )
     assert not _job_problems(path, "f", {"runs-on": "verdify-platform-ci"})
-    assert not _job_problems(path, "g", {"uses": "jvallery/estate-ci/.github/workflows/checks.yml@" + "a" * 40})
+    assert not _job_problems(path, "g", {"uses": "./.github/workflows/estate-checks.yml"})
+    assert _job_problems(path, "h", {"uses": "jvallery/estate-ci/.github/workflows/checks.yml@" + "a" * 40})
+    assert _job_problems(path, "i", {"uses": "./.github/workflows/other.yml"})
+    assert _reusable_job_problems(path, "j", {"runs-on": "${{ inputs.runner }}"})
+    assert not _reusable_job_problems(
+        path, "k", {"runs-on": "${{ inputs.runner != '' && inputs.runner || format('{0}-ci', github.event.repository.name) }}"}
+    )
