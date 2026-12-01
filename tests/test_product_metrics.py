@@ -354,6 +354,17 @@ def test_lifetime_counters_never_count_a_restart_step_back():
     assert acc.advance("starts", "heat1", 1006) == 12
 
 
+def test_a_clean_counter_map_exports_zero_rejected_rows_for_every_table():
+    for rj in ({}, None):
+        counters = {"v": 1, "rc": 0, "pr": 0, "rj": rj, "gr": 0}
+        got = lines(pm.render(pm._ingestor_samples(counters, 1.0)))
+        rejected = {k: v for k, v in got.items() if k.startswith("verdify_ingestor_rows_rejected_total")}
+        assert rejected == {f'verdify_ingestor_rows_rejected_total{{table="{t}"}}': 0 for t in pm.REJECTED_TABLES}
+    got = lines(pm.render(pm._ingestor_samples({"rj": {"climate": 2}}, 1.0)))
+    assert got['verdify_ingestor_rows_rejected_total{table="climate"}'] == 2
+    assert got['verdify_ingestor_rows_rejected_total{table="diagnostics"}'] == 0
+
+
 def test_unknown_values_map_to_other_and_cardinality_is_bounded():
     garbage = [
         {"entity": "greenhouse_state", "age_s": 1.0, "value": "HACKED\nstate"},

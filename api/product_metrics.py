@@ -333,7 +333,6 @@ FAMILIES: dict[str, Family] = {
     ),
     "verdify_band_compliance_graded_minutes": Family("gauge", "Graded minutes behind the ratio, per day and axis."),
     # utilities (daily_record, 310; v_dashboard_energy, 312)
-    "verdify_utility_today": Family("gauge", "Use today so far: metered electricity (kWh today on the meter)."),
     "verdify_utility_yesterday": Family(
         "gauge", "Use yesterday from the daily record: metered kWh, estimated furnace therms, metered gallons."
     ),
@@ -502,7 +501,7 @@ SELECT complete, kwh_metered, therms_est, water_gal, meter_coverage_pct
 
 # energy (ts DESC) through 312's projection: the newest row in the last hour.
 METER_SQL = """
-SELECT extract(epoch FROM now() - ts)::float8 AS row_age_s, kwh_today,
+SELECT extract(epoch FROM now() - ts)::float8 AS row_age_s,
        extract(epoch FROM now() - ch0_source_ts)::float8 AS ch0_age_s, ch0_quality,
        extract(epoch FROM now() - ch1_source_ts)::float8 AS ch1_age_s, ch1_quality
   FROM public.v_dashboard_energy
@@ -719,7 +718,8 @@ def _ingestor_samples(counters: Mapping[str, Any], age_s: float) -> list[Sample]
         out.append(sample("verdify_ingestor_payloads_rejected_total", payloads))
     if (replay_failures := _num(counters.get("gr"))) is not None:
         out.append(sample("verdify_ingestor_gap_replay_failures_total", replay_failures))
-    rejected: dict[str, float] = {}
+    # Born at zero: a clean ingestor still exports one series per known table, so a rule over it never reads empty.
+    rejected: dict[str, float] = dict.fromkeys(sorted(REJECTED_TABLES), 0.0)
     for table, count in (counters.get("rj") or {}).items():
         if (number := _num(count)) is not None:
             label = bounded(table, REJECTED_TABLES)
@@ -832,8 +832,6 @@ def utility_samples(record: Mapping[str, Any] | None, meter: Mapping[str, Any] |
         if (coverage := _num(record["meter_coverage_pct"])) is not None:
             out.append(sample("verdify_meter_coverage_ratio", coverage / 100.0))
     if meter is not None:
-        if (kwh := _num(meter["kwh_today"])) is not None:
-            out.append(sample("verdify_utility_today", kwh, utility="electric_kwh"))
         for channel in METER_CHANNELS:
             age = _num(meter[f"{channel}_age_s"])
             out.append(sample("verdify_meter_age_seconds", 3600.0 if age is None else age, meter=channel))
