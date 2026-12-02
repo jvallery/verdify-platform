@@ -193,10 +193,10 @@ spec:
             # proxmox-infrastructure#960 (N-1 trim, 2026-11-17): 7-day p99 working set
             # 570 MiB (14-day max 571 MiB); request = p99 + 25 % -> 720Mi. Limit unchanged.
             # vp#2011 (STD-CAP-01): working set grew; 7-day p95 575 MiB, p99 755 MiB, max 756 MiB,
-            # no OOM in 30 days, so memory rises to max + ~6 % -> 800Mi. CPU p95 203m, p99 214m,
-            # max 278m -> 250m (was 500m). Limits unchanged.
+            # no OOM in 30 days, so memory rises to max + ~6 % -> 800Mi. CPU (p99 214m) stays at
+            # 500m: requests only rise until 2026-12-16. Limits unchanged.
             requests:
-              cpu: "250m"
+              cpu: "500m"
               memory: "800Mi"
             limits:
               cpu: "2"

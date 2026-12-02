@@ -91,7 +91,7 @@ def test_the_deployment_runs_the_verdify_api_image_as_operator_api_on_8090(rende
             "valueFrom": {"secretKeyRef": {"name": NAME, "key": "operator-api-token"}},
         },
     ]
-    assert container["resources"] == {"requests": {"cpu": "25m", "memory": "112Mi"}, "limits": {"memory": "512Mi"}}
+    assert container["resources"] == {"requests": {"cpu": "50m", "memory": "192Mi"}, "limits": {"memory": "512Mi"}}
     assert container["readinessProbe"]["httpGet"] == {"path": "/readyz", "port": "http"}
     assert container["livenessProbe"]["httpGet"] == {"path": "/healthz", "port": "http"}
     assert container["readinessProbe"]["timeoutSeconds"] > 3  # /readyz answers within 3 s (READY_TIMEOUT_S)
