@@ -149,7 +149,7 @@ spec:
               resources:
                 requests:
                   cpu: 500m
-                  memory: 1Gi
+                  memory: 3392Mi  # class peak: 2900Mi x 1.15, 64Mi steps (#2012)
                 limits:
                   cpu: "2"
                   memory: 4Gi

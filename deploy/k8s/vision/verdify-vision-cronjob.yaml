@@ -104,7 +104,7 @@ spec:
               resources:
                 requests:
                   cpu: 100m
-                  memory: 256Mi
+                  memory: 64Mi  # p99 13Mi x 1.15, 64Mi steps (#2012)
                 limits:
                   cpu: "1"
                   memory: 1Gi

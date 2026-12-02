@@ -71,7 +71,7 @@ spec:
         resources:
           requests:
             cpu: 25m
-            memory: 32Mi
+            memory: 128Mi  # class peak: 89Mi x 1.15, 64Mi steps (#2012)
           limits:
             cpu: 250m
             memory: 128Mi
