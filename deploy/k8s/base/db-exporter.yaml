@@ -89,10 +89,10 @@ spec:
           resources:
             requests:
               cpu: 10m
-              memory: 32Mi
+              memory: 192Mi  # OOMKilled at 128Mi; peak 108Mi, class target (#2012)
             limits:
               cpu: 200m
-              memory: 128Mi
+              memory: 256Mi  # at least 1.5x the peak (#2012)
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

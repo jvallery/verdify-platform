@@ -46,7 +46,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 256Mi
+              memory: 128Mi  # p99 84Mi x 1.15, 64Mi steps (#2012)
             limits:
               cpu: "2"       # 8x request; ample headroom for asyncpg bursts
               memory: 1Gi
@@ -64,7 +64,7 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 256Mi
+              memory: 128Mi  # p99 100Mi x 1.15, 64Mi steps (#2012)
             limits:
               cpu: "2"       # 8x request
               memory: 1Gi

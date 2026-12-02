@@ -206,8 +206,8 @@ spec:
               # runs were OOMKilled in that step between 10-29 21:05Z and
               # 11-01 04:05Z (node memory 61% available; not a leak: every run
               # is a fresh process back at about 50Mi after the build). The
-              # request stays 512Mi: the peak is brief, and the RWO cache
-              # affinity pins every run to one node.
+              # request is the class peak target (claim-backed: 14-day peak
+              # x 1.15, #2012), so the scheduler sees the build's memory.
               # CPU request 250m -> 1 (2026-11-30, #1947): a healthy run uses
               # 0.5-1.5 cores for about 10 minutes. When CI jobs saturated the
               # node, a 250m share gave the 17:05Z run about 0.5 core, Quartz
@@ -216,7 +216,7 @@ spec:
               resources:
                 requests:
                   cpu: "1"
-                  memory: "512Mi"
+                  memory: "2496Mi"  # class peak: 2155Mi x 1.15, 64Mi steps (#2012)
                 limits:
                   cpu: "2"
                   memory: "3Gi"
