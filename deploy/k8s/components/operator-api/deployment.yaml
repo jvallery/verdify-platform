@@ -77,9 +77,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           resources:
+            # vp#2011 (STD-CAP-01, stateless at p99): 7-day p99 working set 82 MiB (max 82 MiB),
+            # CPU p99 15m (max 23m), no OOM in 30 days. Requests = p99 + ~35 % memory, CPU above
+            # the 7-day max, so a preemption by estate-production frees little. Limit unchanged.
             requests:
-              cpu: 50m
-              memory: 192Mi
+              cpu: 25m
+              memory: 112Mi
             limits:
               memory: 512Mi
           volumeMounts:
