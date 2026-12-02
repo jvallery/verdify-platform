@@ -570,7 +570,7 @@ if in_part rest; then
   if [ -f "$quota_fit" ]; then
     $PY "$quota_fit" check --root deploy/k8s/overlays/prod --root deploy/k8s/dashboard \
       --root deploy/k8s/descheduler
-  elif [ -n "${CI:-}" ]; then
+  elif [ -d "${ESTATE_CI:-/opt/estate-ci}" ]; then
     echo "quota-fit.py not found in the estate-ci runner scripts" >&2; false
   else
     echo "SKIP: $quota_fit does not exist (it ships in the estate-ci runner)"
