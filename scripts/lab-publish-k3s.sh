@@ -7,7 +7,7 @@
 #   s3://$LAB_S3_BUCKET/$LAB_S3_PREFIX/state/      publish/build logs and context
 #   s3://$LAB_S3_BUCKET/$LAB_S3_PREFIX/manifests/  per-tree content-hash manifests
 #
-# The RWX PVC mounted at /work is only the local build/serve cache.
+# The RWO PVC mounted at /work holds the sole publisher’s local build cache.
 #
 # Uploads go through scripts/s3-delta-sync.py: a per-file SHA-256 manifest gates
 # the upload so an unchanged tree pushes nothing, and a changed tree pushes only
@@ -288,6 +288,12 @@ receipt success \
   --source-uri "$CONTENT_URI"
 if ! bounded_s3 delta_sync state "$STATE_DIR" "$STATE_URI"; then
   record_failure "state_upload_${S3_ERROR_CLASS}" 1 no
+fi
+if [[ -n "${LAB_PUBLIC_BUCKET:-}" ]]; then
+  # The wrapper still holds the sole writer's lock. A single acknowledged PUT
+  # makes the validated files, manifest and receipt available as one generation.
+  "$PYTHON" "${VERDIFY_SCRIPT_ROOT}/lab-public-transfer.py" publish --root "$WORK_ROOT" \
+    --scratch "${LAB_PUBLIC_SCRATCH:-/tmp}" || record_failure public_generation_upload 1
 fi
 PUBLISH_TERMINAL_RECORDED=1
 echo "Lab publisher phase=upload seconds=$((SECONDS - UPLOAD_STARTED)) total_seconds=$((SECONDS - PUBLISH_STARTED))"
