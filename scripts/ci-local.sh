@@ -310,6 +310,8 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_observational_source_migration.py
     tests/test_lab_generator_standardization.py
     tests/test_lab_serving_cache.py
+    tests/test_lab_public_bundle.py
+    tests/test_lab_public_transfer.py
     tests/test_lab_publish_k3s_guard.py
     tests/test_mcp_audience_auth.py
     tests/test_mcp_band_source.py

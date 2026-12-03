@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 spec = importlib.util.spec_from_file_location(
     "serving_cache", Path(__file__).resolve().parents[1] / "scripts/sync-lab-serving-cache.py"
 )
