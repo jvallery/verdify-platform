@@ -344,7 +344,13 @@ def test_every_required_context_comes_from_a_job_that_always_reports():
         context = _context(job)
         if context in REQUIRED:
             produced[context] = job_id
-            assert job.get("if") in (None, "${{ !cancelled() }}"), f"{job_id} must not be skipped by an if:"
+            if job_id == "dashboard":
+                assert job["if"] == (
+                    "${{ !cancelled() && needs.trusted-precheck.result == 'success' "
+                    "&& needs.path-impact.result == 'success' }}"
+                )
+            else:
+                assert job.get("if") in (None, "${{ !cancelled() }}"), f"{job_id} must not skip a required context"
             assert "matrix" not in (job.get("strategy") or {}), f"{job_id}: a matrix context is per shard"
     # "ci / lint" is the estate-ci lint workflow's own context (job workflow-lint).
     assert set(produced) == REQUIRED - {"ci / lint"}
@@ -364,6 +370,36 @@ def test_skippable_jobs_are_shards_whose_aggregates_check_path_impact():
             run = aggregate["with"]["run"]
             assert "path-impact=${{ needs.path-impact.result }}" in run, run
             assert f"needs.{job_id}.result" in run, run
+
+
+def test_dashboard_routes_the_required_context_and_browser_separately():
+    jobs = _workflow_jobs()
+    assert jobs["path-impact"]["outputs"]["dashboard-check"] == "${{ steps.impact.outputs.dashboard-check }}"
+    browser = jobs["dashboard-browser"]
+    assert browser["if"] == "${{ needs.path-impact.outputs.dashboard-check != 'false' }}"
+    assert browser["with"]["runner"] == "verdify-platform-ci-dashboard"
+    assert browser["with"]["run"] == "ci/gha/dashboard.sh"
+    aggregate = jobs["dashboard"]
+    assert aggregate["with"]["runner"] == "verdify-platform-ci-gate"
+    assert "trusted-precheck=${{ needs.trusted-precheck.result }}" in aggregate["with"]["run"]
+    assert (
+        "dashboard-browser=${{ needs.path-impact.outputs.dashboard-check == 'false' && "
+        "'not-impacted' || needs.dashboard-browser.result }}" in aggregate["with"]["run"]
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/ci.yml",
+        "ci/gha/dashboard.sh",
+        "ci/gha/dashboard-checks.sh",
+        "ci/gha/path-impact.sh",
+        "ci/gha/verdify_path_impact.py",
+    ],
+)
+def test_changing_dashboard_ci_exercises_the_browser(path):
+    assert IMPACT.checks_for([path])["dashboard-check"] is True
 
 
 def test_campaign_aggregates_the_qualification_shards_instead_of_running_them_again():

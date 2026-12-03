@@ -94,6 +94,10 @@ DASHBOARD_FIXTURE_INPUTS = (
 CHECKS = {
     # The dashboard package, its contract and the sources its words table reads.
     "dashboard-check": (
+        ".github/workflows/ci.yml",
+        "ci/gha/dashboard*.sh",
+        "ci/gha/path-impact.sh",
+        "ci/gha/verdify_path_impact.py",
         "dashboard/**",
         "docs/design/dashboard/openapi/**",
         "firmware/lib/greenhouse_types.h",

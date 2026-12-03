@@ -53,6 +53,10 @@ Placement (#1716, estate-ci#229 C3): `ci / trusted-precheck`, `ci / path-impact`
 `buildcheck-impact` and every aggregate run on `verdify-platform-ci-gate` (runner
 container only, warm, slot-free), so a docs-only or pin-only run no longer queues
 behind validate or campaign shards on `verdify-platform-ci` or `-ci-tools`.
+The required `ci / dashboard` checks the classifier and the browser job result.
+An explicit `dashboard-check=false` needs only the gate. Impacted changes run
+the full browser suite on `verdify-platform-ci-dashboard`, including changes to
+the workflow, classifier and dashboard CI scripts.
 
 ## STD-CI-03 exceptions
 
