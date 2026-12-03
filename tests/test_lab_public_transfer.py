@@ -85,3 +85,51 @@ def test_failed_privacy_scan_never_switches_current(mirror, monkeypatch):
         transfer.receive(root)
     assert (root / "current").readlink() == previous
     assert not list(root.glob(".incoming-*"))
+
+
+@pytest.mark.parametrize("acknowledged", [True, False])
+def test_publish_requires_acknowledgement_of_one_verified_object(tmp_path, monkeypatch, acknowledged):
+    root = tmp_path / "writer"
+    (root / "manifests").mkdir(parents=True)
+    (root / "state").mkdir()
+    (root / "manifests/public.json").write_bytes(b"manifest")
+    (root / "state/publish-status.json").write_bytes(b"receipt")
+
+    def pack(public, manifest, receipt, out):
+        assert (public, manifest, receipt) == (root / "public", b"manifest", b"receipt")
+        out.write_bytes(b"verified")
+
+    calls = []
+
+    def store(operation, *args):
+        calls.append(operation)
+        assert args[0] == "--body" and Path(args[1]).read_bytes() == b"verified"
+        assert args[2:] == (
+            "--content-type",
+            "application/x-tar",
+            "--metadata",
+            "sha256=" + hashlib.sha256(b"verified").hexdigest(),
+        )
+        return {"ETag": '"owned"'} if acknowledged else {}
+
+    monkeypatch.setattr(transfer, "pack", pack)
+    monkeypatch.setattr(transfer, "object_store", store)
+    if acknowledged:
+        transfer.publish(root, tmp_path)
+    else:
+        with pytest.raises(ValueError, match="acknowledgement"):
+            transfer.publish(root, tmp_path)
+    assert calls == ["put-object"]
+    assert list(tmp_path.iterdir()) == [root]
+
+
+def test_local_metadata_refuses_oversize_and_link(tmp_path):
+    data = tmp_path / "manifest"
+    data.write_bytes(b"12345")
+    with pytest.raises(ValueError, match="invalid"):
+        transfer.read_metadata(data, 4)
+    assert transfer.read_metadata(data, 5) == b"12345"
+    link = tmp_path / "link"
+    link.symlink_to(data)
+    with pytest.raises(OSError):
+        transfer.read_metadata(link, 5)

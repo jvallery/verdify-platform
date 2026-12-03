@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from lab_public_bundle import MAX_BUNDLE, pack, unpack
+from lab_cache_generation import MAX_MANIFEST
+from lab_public_bundle import MAX_BUNDLE, MAX_RECEIPT, pack, unpack
 
 KEY = "publication.tar"
 
@@ -25,14 +27,7 @@ def object_store(operation: str, *args: str) -> dict:
     bucket = os.environ["LAB_PUBLIC_BUCKET"]
     endpoint = os.environ["LAB_PUBLIC_S3_ENDPOINT_URL"]
     url = urlsplit(endpoint)
-    if (
-        url.scheme != "https"
-        or not url.hostname
-        or url.username
-        or url.password
-        or url.query
-        or url.fragment
-    ):
+    if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("invalid object-store endpoint")
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket):
         raise ValueError("invalid public bucket name")
@@ -69,13 +64,25 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def read_metadata(path: Path, limit: int) -> bytes:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError("invalid local publication metadata")
+        data = stream.read(limit + 1)
+        if len(data) != info.st_size:
+            raise ValueError("local publication metadata changed")
+        return data
+
+
 def publish(root: Path, scratch: Path) -> None:
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
         body = Path(directory) / KEY
         pack(
             root / "public",
-            (root / "manifests/public.json").read_bytes(),
-            (root / "state/publish-status.json").read_bytes(),
+            read_metadata(root / "manifests/public.json", MAX_MANIFEST),
+            read_metadata(root / "state/publish-status.json", MAX_RECEIPT),
             body,
         )
         digest = sha256(body)
@@ -169,13 +176,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("publish", "receive"))
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--scratch", type=Path, default=Path(tempfile.gettempdir()))
+    parser.add_argument("--scratch", type=Path)
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     while True:
         try:
             if args.mode == "publish":
-                publish(args.root, args.scratch)
+                publish(args.root, args.scratch or Path(tempfile.gettempdir()))
                 return 0
             receive(args.root)
             if args.once:
