@@ -1125,48 +1125,17 @@ async def _drain_climate_spool(pool: asyncpg.Pool) -> None:
         log.warning("drained %s climate spool row(s); remaining=%s", drained, len(remaining))
 
 
-async def write_climate(pool: asyncpg.Pool, ts: datetime) -> None:
-    """Write a climate row using two-tier buffer: fresh + last-known.
-
-    Strategy:
-    - state.climate = values received since last flush (cleared after each write)
-    - state.climate_latest = last known value + timestamp per sensor (persistent)
-
-    On each flush:
-    1. Start with last-known values (within 10 min staleness window)
-    2. Overlay with fresh values (takes precedence)
-    3. Update last-known with fresh values
-    4. Clear fresh buffer
-
-    This prevents phantom data (zombie ingestor stale values from hours ago)
-    while preserving legitimate current values from sensors that publish on-change.
-
-    No row is written when no fresh value arrived since the last flush (#1775):
-    a row of copies after the controller falls silent would hide the silence
-    from every freshness reader and block the gap replay, which never changes
-    an existing row, from storing the controller's own records for those minutes.
-    """
-    STALENESS_TIMEOUT = 600  # 10 minutes — sensors not seen in 10 min are excluded
-
-    # Step 1: Build merged row from last-known (within timeout) + fresh
-    merged = {}
-    for col, (val, seen_at) in state.climate_latest.items():
-        age = (ts - seen_at).total_seconds()
-        if age < STALENESS_TIMEOUT:
-            merged[col] = val
-
-    # Step 2: Overlay fresh values (always take precedence)
+def _fresh_climate_sample(ts: datetime) -> dict[str, Any] | None:
+    """Merge fresh callbacks with up to ten minutes of prior on-change values."""
+    if not state.climate:
+        # A row of stale copies would hide controller silence and prevent its gap replay (#1775).
+        return None
+    merged = {
+        column: value
+        for column, (value, seen_at) in state.climate_latest.items()
+        if (ts - seen_at).total_seconds() < 600
+    }
     merged.update(state.climate)
-
-    # Step 5: Validate + write merged row. A flush with no fresh value writes nothing (#1775).
-    cols = list(merged.keys())
-    if not cols or not state.climate:
-        if _climate_event_spool_enabled():
-            try:
-                await _drain_climate_event_spool(pool)
-            except Exception as exc:
-                log.error("retained climate event awaits replay: %s", type(exc).__name__)
-        return
     # Validate ranges on every known column (rh∈[0,100], vpd∈[0,20], etc.).
     # extra="ignore" means novel column names pass through to the INSERT —
     # the DB will surface those (column doesn't exist) if the entity map is wrong.
@@ -1190,19 +1159,26 @@ async def write_climate(pool: asyncpg.Pool, ts: datetime) -> None:
             # not a hard gate (yet). A future sprint will promote to fail-closed
             # once the known-false-positive-free baseline is proven.
 
+    return merged
+
+
+async def write_climate(pool: asyncpg.Pool, ts: datetime) -> None:
+    """Capture one reading and drain its queue when called directly or in legacy mode."""
+    merged = _fresh_climate_sample(ts)
     if _climate_event_spool_enabled():
-        _accept_climate_event(ts, merged)
+        if merged:
+            _accept_climate_event(ts, merged)
         try:
             await _drain_climate_event_spool(pool)
         except Exception as exc:
             log.error("durably accepted climate event awaits replay: %s", type(exc).__name__)
         return
 
-    # Step 3: Update last-known with any fresh values
+    if not merged:
+        return
     for col, val in state.climate.items():
         state.climate_latest[col] = (val, ts)
 
-    # Step 4: Clear fresh buffer
     state.climate.clear()
 
     await _drain_climate_spool(pool)
@@ -1212,6 +1188,35 @@ async def write_climate(pool: asyncpg.Pool, ts: datetime) -> None:
     except Exception:
         _spool_climate_row(row)
         raise
+
+
+async def _capture_climate_loop(pending: asyncio.Event) -> None:
+    """Accept fresh climate on its own clock, without waiting for any SQL client."""
+    await asyncio.sleep(5)
+    while True:
+        ts = datetime.now(UTC)
+        try:
+            merged = _fresh_climate_sample(ts)
+            if merged:
+                _accept_climate_event(ts, merged)
+        except Exception:
+            log.exception("climate sample could not be durably accepted")
+            pending.set()  # Drain accepted events to make space before retrying the fresh buffer.
+            await asyncio.sleep(5)
+            continue
+        pending.set()  # Also retry an earlier uncertain commit during source silence.
+        await asyncio.sleep(CLIMATE_FLUSH_INTERVAL)
+
+
+async def _replay_climate_loop(pool: asyncpg.Pool, pending: asyncio.Event) -> None:
+    """One ordered consumer for this spool across blocked connections and uncertain commits."""
+    while True:
+        await pending.wait()
+        pending.clear()
+        try:
+            await _drain_climate_event_spool(pool)
+        except Exception as exc:
+            log.error("durably accepted climate event awaits replay: %s", type(exc).__name__)
 
 
 async def write_fixed_panel_native_events(pool: asyncpg.Pool) -> None:
@@ -4046,6 +4051,24 @@ async def flush_loop(
     pool: asyncpg.Pool,
     equipment_source_pool: asyncpg.Pool | None = None,
 ) -> None:
+    """Supervise independent durable climate capture and the other database writers."""
+    if _climate_event_spool_enabled():
+        pending = asyncio.Event()
+        pending.set()  # Recover a preexisting backlog without waiting for a new callback.
+        async with asyncio.TaskGroup() as group:
+            group.create_task(_capture_climate_loop(pending))
+            group.create_task(_replay_climate_loop(pool, pending))
+            group.create_task(_flush_loop(pool, equipment_source_pool, durable_climate=True))
+    else:
+        await _flush_loop(pool, equipment_source_pool, durable_climate=False)
+
+
+async def _flush_loop(
+    pool: asyncpg.Pool,
+    equipment_source_pool: asyncpg.Pool | None,
+    *,
+    durable_climate: bool,
+) -> None:
     """Periodically flush buffered data to the database."""
     if shared.is_shadow_mode():
         # Main never creates this pool in shadow mode. Keep the loop itself
@@ -4097,7 +4120,8 @@ async def flush_loop(
         # Climate row every 60s
         if now - last_climate >= CLIMATE_FLUSH_INTERVAL:
             try:
-                await write_climate(pool, ts)
+                if not durable_climate:
+                    await write_climate(pool, datetime.now(UTC))
                 last_climate = now
                 if now - last_climate_action_log >= CLIMATE_ACTION_LOG_INTERVAL:
                     if await write_climate_action_log(pool, ts):

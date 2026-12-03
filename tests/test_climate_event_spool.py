@@ -219,3 +219,81 @@ def test_a_fresh_value_still_carries_the_other_sensors(monkeypatch):
     asyncio.run(ingestor.write_climate(Pool(), ts))
     assert written == [{"ts": ts, "rh_avg": 60.4, "temp_avg": 63.1}]
     assert ingestor.state.climate == {}
+
+
+@pytest.mark.asyncio
+async def test_due_samples_reach_sqlite_during_two_blocked_database_operations(monkeypatch):
+    """Neither an unrelated SQL wait nor a blocked climate replay delays local sampling."""
+    from datetime import timedelta
+
+    start = datetime(2000, 1, 1, tzinfo=UTC)
+    now = start
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, _tz=None):
+            return now
+
+    active_observation = asyncio.Event()
+    active_replay = asyncio.Event()
+    release_replay = asyncio.Event()
+    stored = asyncio.Queue()
+    spool = ingestor._get_climate_event_spool()
+    original_put = spool.put
+
+    def put(kind, identity, payload):
+        original_put(kind, identity, payload)
+        stored.put_nowait(identity)
+
+    class BlockedPool(Pool):
+        async def fetchval(self, query, *args):
+            active_replay.set()
+            await release_replay.wait()
+            return await super().fetchval(query, *args)
+
+    async def hold_observation(_pool):
+        active_observation.set()
+        await asyncio.Event().wait()
+
+    real_sleep = asyncio.sleep
+
+    async def next_tick(_delay):
+        # Yield to both SQL clients. Source time advances only as each local sample is accepted.
+        await real_sleep(0.001)
+
+    monkeypatch.setattr(ingestor, "datetime", Clock)
+    monkeypatch.setattr(asyncio, "sleep", next_tick)
+    monkeypatch.setattr(ingestor, "_drain_observations", hold_observation)
+    monkeypatch.setattr(ingestor, "_report_spool_health", lambda: None)
+    monkeypatch.setattr(spool, "put", put)
+    monkeypatch.setenv("VERDIFY_OBSERVATION_SPOOL_ENABLED", "1")
+
+    pool = BlockedPool()
+    worker = asyncio.create_task(ingestor.flush_loop(pool))
+    try:
+        async with asyncio.timeout(3):
+            await active_observation.wait()
+            sample_ids = []
+            sample_times = []
+            for minute in range(1, 6):
+                now = start + timedelta(minutes=minute)
+                assert ingestor._record_climate_sensor("avg_temp___f_", 60 + minute)
+                sample_ids.append(await stored.get())
+                sample_times.append(now.isoformat())
+                await active_replay.wait()
+
+            accepted = spool.rows()
+            assert [identity for _, identity, _ in accepted] == sample_ids
+            assert [event["row"]["temp_avg"] for _, _, event in accepted] == [61, 62, 63, 64, 65]
+            assert [event["row"]["ts"] for _, _, event in accepted] == sample_times
+            assert [event["sample_provenance"]["temp_avg"]["received_at"] for _, _, event in accepted] == sample_times
+
+            release_replay.set()
+            while spool.rows():
+                await real_sleep(0)
+            assert list(pool.events) == sample_ids
+            assert stored.empty()
+    finally:
+        worker.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await worker

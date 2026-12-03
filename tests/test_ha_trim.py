@@ -361,7 +361,7 @@ def test_every_mapped_equipment_stream_is_admitted_by_its_write_path():
     assert streams - ingestor._ORDINARY_EQUIPMENT_STREAMS <= admitted
     # The intent rows reach the database only through this flush, on the
     # ordinary pool: the equipment-source collector login cannot insert them.
-    assert "await write_ordinary_equipment_events(pool)" in inspect.getsource(ingestor.flush_loop)
+    assert "await write_ordinary_equipment_events(pool)" in inspect.getsource(ingestor._flush_loop)
 
 
 # ── Source guards ───────────────────────────────────────────────────────────
