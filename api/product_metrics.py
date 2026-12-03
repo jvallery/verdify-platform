@@ -792,7 +792,10 @@ def flow_samples(
 
 
 def delivery_samples(rows: Sequence[Mapping[str, Any]], oldest_s: Any) -> list[Sample]:
-    counts: dict[tuple[str, str], float] = {}
+    # A day without setting changes is zero activity, not a missing metric family.
+    counts: dict[tuple[str, str], float] = {
+        (status, source): 0.0 for status in sorted(DELIVERY_STATUSES) for source in sorted(SETPOINT_SOURCES)
+    }
     for row in rows:
         key = (bounded(row["status"], DELIVERY_STATUSES), bounded(row["source"], SETPOINT_SOURCES))
         counts[key] = counts.get(key, 0.0) + float(row["n"])

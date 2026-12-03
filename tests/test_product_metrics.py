@@ -365,6 +365,22 @@ def test_a_clean_counter_map_exports_zero_rejected_rows_for_every_table():
     assert got['verdify_ingestor_rows_rejected_total{table="diagnostics"}'] == 0
 
 
+def test_a_day_without_setting_changes_exports_zero_delivery_counts():
+    got = lines(pm.render(pm.delivery_samples([], None)))
+    assert got == {
+        **{
+            f'verdify_setpoint_rows_24h{{source="{source}",status="{status}"}}': 0
+            for status in pm.DELIVERY_STATUSES
+            for source in pm.SETPOINT_SOURCES
+        },
+        "verdify_setpoint_oldest_unconfirmed_seconds": 0,
+    }
+    got = lines(pm.render(pm.delivery_samples([{"status": "confirmed", "source": "band", "n": 3}], 12)))
+    assert got['verdify_setpoint_rows_24h{source="band",status="confirmed"}'] == 3
+    assert got['verdify_setpoint_rows_24h{source="manual",status="failed"}'] == 0
+    assert got["verdify_setpoint_oldest_unconfirmed_seconds"] == 12
+
+
 def test_unknown_values_map_to_other_and_cardinality_is_bounded():
     garbage = [
         {"entity": "greenhouse_state", "age_s": 1.0, "value": "HACKED\nstate"},
