@@ -332,6 +332,8 @@ def _diagnostic(key: str, column: str, label: str, unit: str, note: str | None =
 # daily_band_compliance (migration 290, #1358): 5-minute house-average buckets graded against the band the controller
 # served (band_house_* audit rows; fn_band_setpoints where one is missing).
 _SERVED_BAND = "Share of graded 5-minute buckets against the band the controller served"
+# daily_band_compliance_probe (migration 326, #1979): the same buckets and band, read from one zone probe's columns.
+_PROBE_BAND = _SERVED_BAND + ", read from one zone probe instead of the house average, whole day"
 
 
 def _scorecard(
@@ -630,6 +632,54 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         "Too hot with full cooling",
         "min",
         note="Minutes above the served band with the vent and both fans on: a count beside the grade, not a score",
+    ),
+    _scorecard(
+        "temp_in_band_north_pct",
+        "Temperature time in band, north probe",
+        "%",
+        note=_PROBE_BAND,
+    ),
+    _scorecard(
+        "temp_in_band_south_pct",
+        "Temperature time in band, south probe",
+        "%",
+        note=_PROBE_BAND,
+    ),
+    _scorecard(
+        "temp_in_band_east_pct",
+        "Temperature time in band, east probe",
+        "%",
+        note=_PROBE_BAND,
+    ),
+    _scorecard(
+        "temp_in_band_west_pct",
+        "Temperature time in band, west probe",
+        "%",
+        note=_PROBE_BAND,
+    ),
+    _scorecard(
+        "vpd_in_band_north_pct",
+        "VPD time in band, north probe",
+        "%",
+        note=_PROBE_BAND,
+    ),
+    _scorecard(
+        "vpd_in_band_south_pct",
+        "VPD time in band, south probe",
+        "%",
+        note=_PROBE_BAND,
+    ),
+    _scorecard(
+        "vpd_in_band_east_pct",
+        "VPD time in band, east probe",
+        "%",
+        note=_PROBE_BAND,
+    ),
+    _scorecard(
+        "vpd_in_band_west_pct",
+        "VPD time in band, west probe",
+        "%",
+        note=_PROBE_BAND,
     ),
     _scorecard("water_gal", "Water used", "gal", reason="water_reason", provenance="MEASURED"),
     _scorecard("alerts_critical", "Critical alerts raised", "count"),

@@ -427,6 +427,14 @@ def test_registry_bindings_follow_the_issue():
         "daily.vpd_in_band_night_pct": None,
         "daily.night_dryout_min": None,
         "daily.temp_above_full_cooling_min": None,
+        "daily.temp_in_band_north_pct": None,
+        "daily.temp_in_band_south_pct": None,
+        "daily.temp_in_band_east_pct": None,
+        "daily.temp_in_band_west_pct": None,
+        "daily.vpd_in_band_north_pct": None,
+        "daily.vpd_in_band_south_pct": None,
+        "daily.vpd_in_band_east_pct": None,
+        "daily.vpd_in_band_west_pct": None,
         "daily.water_gal": "water_reason",
         "daily.alerts_critical": None,
         "daily.alerts_warning": None,
@@ -447,14 +455,15 @@ def test_registry_bindings_follow_the_issue():
 
 
 def test_the_scorecard_view_has_every_bound_column():
-    # The newest definition of the view: 290 replaced 285's (#1358), 311 appended two columns (#1667).
-    sql = (ROOT / "db/migrations/311-one-compliance-definition.sql").read_text()
+    # The newest definition of the view: 290 replaced 285's (#1358), 311 appended two columns (#1667), 326 the
+    # per-probe shares (#1979).
+    sql = (ROOT / "db/migrations/326-per-probe-band-compliance.sql").read_text()
     body = sql.split("CREATE OR REPLACE VIEW public.v_daily_scorecard AS", 1)[1].split(";\n", 1)[0]
     for binding in s.METRICS.values():
         if binding.daily is not None and binding.daily.view == s.SCORECARD_VIEW:
             for column in (binding.daily.avg, binding.daily.reason, binding.daily.stamp):
                 if column:
-                    assert re.search(rf"(?: AS {column}|[db]\.{column}),?\n", body), column
+                    assert re.search(rf"(?: AS {column}|(?:[db]|pr)\.{column}),?\n", body), column
 
 
 # ─────────────────────────────────────────────────────────────── the forecast keys (API-04)

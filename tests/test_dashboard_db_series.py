@@ -91,12 +91,20 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS public.mv_zone_band_grade AS SELECT now()
 
 
 def band_compliance_sql() -> str:
-    """Migrations 290, 305 and 311 between their predecessor and successor blocks, which compare production digests.
+    """Migrations 290, 305, 311, 324 and 326 between their predecessor and successor blocks, which compare production
+    digests.
 
     305 adds the night dry-out minutes and 311 the capacity-limited minutes; 311 appends both to the scorecard view.
+    324 leaves frozen rows out of the grade, and 326 appends each zone probe's time in band to the scorecard view.
     """
     bodies = []
-    for name in ("290-band-compliance.sql", "305-band-nightly-dryout.sql", "311-one-compliance-definition.sql"):
+    for name in (
+        "290-band-compliance.sql",
+        "305-band-nightly-dryout.sql",
+        "311-one-compliance-definition.sql",
+        "324-frozen-climate-rows-not-graded.sql",
+        "326-per-probe-band-compliance.sql",
+    ):
         migration = (ROOT / "db/migrations" / name).read_text()
         bodies.append(migration.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0])
     return BAND_PREREQUISITES + "\n".join(bodies)

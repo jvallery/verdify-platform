@@ -414,6 +414,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "324-frozen-climate-rows-not-graded.sql",
         # The bloom sparse-index grants and the MCP reseal run forward only.
         "325-bloom-sparse-index-readers.sql",
+        # The per-probe time in band runs forward only.
+        "326-per-probe-band-compliance.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

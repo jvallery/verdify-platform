@@ -1,0 +1,42 @@
+{
+  "migration": "326-per-probe-band-compliance.sql",
+  "measured_at": "2026-12-04T08:22:39Z",
+  "before": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "qualified_successor": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "after_rollback": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "exact_final_migration_sha256": "8221f5ffbbbfc444e49f37a16c293e93648b2cd775a3141c48ea10436cf631ce",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "fc6787b46c281851e7f3dade3f1796751f9ef163a99d4ac3f2099f741116dfb8",
+  "qualification_source_sha256": "fa68477ed47f4c30915e5be7fd324b0f53d82d457ab78f6256a33b4d0459f83e",
+  "native_fixture": {
+    "checks": [
+      "refresh_login_attests",
+      "refresh_under_120_s",
+      "finished_house_days_unchanged",
+      "probe_backfill_at_most_7_days",
+      "today_and_yesterday_have_probes",
+      "check_day_has_no_frozen_rows",
+      "check_day_bands_audited",
+      "probe_vpd_minutes_match_independent_read",
+      "probes_graded"
+    ],
+    "refreshed_days": 9,
+    "refresh_ms": 11009,
+    "all_passed": true
+  },
+  "native_fixture_sha256": "8c83cc7c0f22a041ce14034163aacb055e7fa0e2521a153ce00a77af5cecb4ee"
+}
