@@ -354,6 +354,33 @@ def test_lifetime_counters_never_count_a_restart_step_back():
     assert acc.advance("starts", "heat1", 1006) == 12
 
 
+def test_a_clean_counter_map_exports_zero_rejected_rows_for_every_table():
+    for rj in ({}, None):
+        counters = {"v": 1, "rc": 0, "pr": 0, "rj": rj, "gr": 0}
+        got = lines(pm.render(pm._ingestor_samples(counters, 1.0)))
+        rejected = {k: v for k, v in got.items() if k.startswith("verdify_ingestor_rows_rejected_total")}
+        assert rejected == {f'verdify_ingestor_rows_rejected_total{{table="{t}"}}': 0 for t in pm.REJECTED_TABLES}
+    got = lines(pm.render(pm._ingestor_samples({"rj": {"climate": 2}}, 1.0)))
+    assert got['verdify_ingestor_rows_rejected_total{table="climate"}'] == 2
+    assert got['verdify_ingestor_rows_rejected_total{table="diagnostics"}'] == 0
+
+
+def test_a_day_without_setting_changes_exports_zero_delivery_counts():
+    got = lines(pm.render(pm.delivery_samples([], None)))
+    assert got == {
+        **{
+            f'verdify_setpoint_rows_24h{{source="{source}",status="{status}"}}': 0
+            for status in pm.DELIVERY_STATUSES
+            for source in pm.SETPOINT_SOURCES
+        },
+        "verdify_setpoint_oldest_unconfirmed_seconds": 0,
+    }
+    got = lines(pm.render(pm.delivery_samples([{"status": "confirmed", "source": "band", "n": 3}], 12)))
+    assert got['verdify_setpoint_rows_24h{source="band",status="confirmed"}'] == 3
+    assert got['verdify_setpoint_rows_24h{source="manual",status="failed"}'] == 0
+    assert got["verdify_setpoint_oldest_unconfirmed_seconds"] == 12
+
+
 def test_unknown_values_map_to_other_and_cardinality_is_bounded():
     garbage = [
         {"entity": "greenhouse_state", "age_s": 1.0, "value": "HACKED\nstate"},

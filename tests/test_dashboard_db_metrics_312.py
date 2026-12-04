@@ -126,7 +126,8 @@ def test_the_duty_reads_both_groups_through_312s_grants_and_never_energy():
     assert got[("verdify_utility_yesterday", (("utility", "water_gal"),))] == 140.0
     assert got[("verdify_meter_coverage_ratio", ())] == pytest.approx(0.96)
     assert got[("verdify_daily_record_complete", ())] == 1.0
-    assert got[("verdify_utility_today", (("utility", "electric_kwh"),))] == 7.25
+    # kwh_today is NULL by design (no verified daily-reset counter), so no family reads it.
+    assert not any(name == "verdify_utility_today" for name, _ in got)
     assert 30 <= got[("verdify_meter_age_seconds", (("meter", "ch0"),))] < 120
     assert 1150 <= got[("verdify_meter_age_seconds", (("meter", "ch1"),))] < 1300
     assert got[("verdify_meter_quality", (("meter", "ch0"), ("quality", "ok")))] == 1

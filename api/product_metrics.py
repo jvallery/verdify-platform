@@ -216,6 +216,9 @@ FAMILIES: dict[str, Family] = {
     "verdify_controller_sample_age_seconds": Family(
         "gauge", "Seconds since the newest diagnostics row (15 min window)."
     ),
+    "verdify_controller_field_observed_timestamp_seconds": Family(
+        "gauge", "Unix timestamp of the diagnostics receipt for the reported controller field."
+    ),
     "verdify_controller_heap_free_bytes": Family(
         "gauge", "Controller free heap (diagnostics.heap_bytes, stored in KB)."
     ),
@@ -330,7 +333,6 @@ FAMILIES: dict[str, Family] = {
     ),
     "verdify_band_compliance_graded_minutes": Family("gauge", "Graded minutes behind the ratio, per day and axis."),
     # utilities (daily_record, 310; v_dashboard_energy, 312)
-    "verdify_utility_today": Family("gauge", "Use today so far: metered electricity (kWh today on the meter)."),
     "verdify_utility_yesterday": Family(
         "gauge", "Use yesterday from the daily record: metered kWh, estimated furnace therms, metered gallons."
     ),
@@ -499,7 +501,7 @@ SELECT complete, kwh_metered, therms_est, water_gal, meter_coverage_pct
 
 # energy (ts DESC) through 312's projection: the newest row in the last hour.
 METER_SQL = """
-SELECT extract(epoch FROM now() - ts)::float8 AS row_age_s, kwh_today,
+SELECT extract(epoch FROM now() - ts)::float8 AS row_age_s,
        extract(epoch FROM now() - ch0_source_ts)::float8 AS ch0_age_s, ch0_quality,
        extract(epoch FROM now() - ch1_source_ts)::float8 AS ch1_age_s, ch1_quality
   FROM public.v_dashboard_energy
@@ -522,6 +524,12 @@ def _num(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _append_controller_field_timestamp(out: list[Sample], row: Mapping[str, Any], field: str) -> None:
+    observed_epoch = _num(row.get(f"{field}_observed_epoch"))
+    if observed_epoch is not None:
+        out.append(sample("verdify_controller_field_observed_timestamp_seconds", observed_epoch, field=field))
+
+
 def controller_samples(row: Mapping[str, Any] | None) -> list[Sample]:
     if row is None:
         return []
@@ -538,6 +546,8 @@ def controller_samples(row: Mapping[str, Any] | None) -> list[Sample]:
     put("verdify_controller_heap_largest_free_block_bytes", row["heap_largest_free_block_kb"], 1024.0)
     put("verdify_controller_wifi_rssi_dbm", row["wifi_rssi"])
     put("verdify_controller_uptime_seconds", row["uptime_s"])
+    if _num(row["uptime_s"]) is not None:
+        _append_controller_field_timestamp(out, row, "uptime_s")
     put("verdify_controller_sntp_valid", row["sntp_valid"])
     put("verdify_controller_sntp_sync_age_seconds", row["last_sntp_sync_age_s"])
     put("verdify_controller_sntp_misses", row["sntp_miss_count"])
@@ -546,6 +556,7 @@ def controller_samples(row: Mapping[str, Any] | None) -> list[Sample]:
         out.append(sample("verdify_controller_reset_reason", 1, reason=RESET_REASONS.get(row["reset_reason"], OTHER)))
     if row["firmware_version"]:
         out.append(sample("verdify_controller_firmware_info", 1, version=firmware_label(row["firmware_version"])))
+        _append_controller_field_timestamp(out, row, "firmware_version")
     if row["band_source"]:
         out.append(sample("verdify_controller_band_source", 1, source=bounded(row["band_source"], BAND_SOURCES)))
     return out
@@ -618,6 +629,9 @@ def health_samples(row: Mapping[str, Any] | None) -> list[Sample]:
     put("verdify_controller_heap_largest_free_block_window_bytes", row["heap_largest_block_minute_low_kb"], 1024.0)
     put("verdify_controller_loop_worst_seconds", row["loop_worst_ms"], 0.001)
     put("verdify_controller_restarts_total", row["restart_count"])
+    for source_field in ("heap_min_free_minute_kb", "heap_largest_block_minute_low_kb", "restart_count"):
+        if _num(row[source_field]) is not None:
+            _append_controller_field_timestamp(out, row, source_field)
     put("verdify_controller_nvs_entries", row["nvs_used_entries"], state="used")
     put("verdify_controller_nvs_entries", row["nvs_free_entries"], state="free")
     put("verdify_controller_nvs_write_worst_seconds", row["nvs_write_worst_ms"], 0.001)
@@ -704,7 +718,8 @@ def _ingestor_samples(counters: Mapping[str, Any], age_s: float) -> list[Sample]
         out.append(sample("verdify_ingestor_payloads_rejected_total", payloads))
     if (replay_failures := _num(counters.get("gr"))) is not None:
         out.append(sample("verdify_ingestor_gap_replay_failures_total", replay_failures))
-    rejected: dict[str, float] = {}
+    # Born at zero: a clean ingestor still exports one series per known table, so a rule over it never reads empty.
+    rejected: dict[str, float] = dict.fromkeys(sorted(REJECTED_TABLES), 0.0)
     for table, count in (counters.get("rj") or {}).items():
         if (number := _num(count)) is not None:
             label = bounded(table, REJECTED_TABLES)
@@ -777,7 +792,10 @@ def flow_samples(
 
 
 def delivery_samples(rows: Sequence[Mapping[str, Any]], oldest_s: Any) -> list[Sample]:
-    counts: dict[tuple[str, str], float] = {}
+    # A day without setting changes is zero activity, not a missing metric family.
+    counts: dict[tuple[str, str], float] = {
+        (status, source): 0.0 for status in sorted(DELIVERY_STATUSES) for source in sorted(SETPOINT_SOURCES)
+    }
     for row in rows:
         key = (bounded(row["status"], DELIVERY_STATUSES), bounded(row["source"], SETPOINT_SOURCES))
         counts[key] = counts.get(key, 0.0) + float(row["n"])
@@ -817,8 +835,6 @@ def utility_samples(record: Mapping[str, Any] | None, meter: Mapping[str, Any] |
         if (coverage := _num(record["meter_coverage_pct"])) is not None:
             out.append(sample("verdify_meter_coverage_ratio", coverage / 100.0))
     if meter is not None:
-        if (kwh := _num(meter["kwh_today"])) is not None:
-            out.append(sample("verdify_utility_today", kwh, utility="electric_kwh"))
         for channel in METER_CHANNELS:
             age = _num(meter[f"{channel}_age_s"])
             out.append(sample("verdify_meter_age_seconds", 3600.0 if age is None else age, meter=channel))
