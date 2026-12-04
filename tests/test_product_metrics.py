@@ -111,6 +111,10 @@ class Conn:
         await self._maybe(sql)
         if sql == pm.UNREPLAYED_SQL:
             return 2  # 2026-11-17: gaps 424 and 425, with an empty gap_replay_quarters ledger
+        if sql == pm.FROZEN_ROWS_SQL:
+            start, end = args
+            assert end - start == pm.FROZEN_WINDOW
+            return 0
         assert sql == pm.OLDEST_UNCONFIRMED_SQL
         return 125.0
 
@@ -243,6 +247,7 @@ def test_every_group_serves_and_reports_its_age():
     assert got['verdify_data_gaps_7d{status="replayed"}'] == 2
     assert got["verdify_data_gaps_unreplayed"] == 2
     assert got['verdify_table_rows_5m{table="climate"}'] == 5
+    assert got["verdify_climate_frozen_rows_1h"] == 0
     assert got['verdify_ingestor_rows_rejected_total{table="climate"}'] == 3
     assert got["verdify_ingestor_reconnects_total"] == 2
     assert got['verdify_firmware_pin_info{version="2026.11.7.0133.9517acb6"}'] == 1
@@ -591,3 +596,10 @@ def test_device_and_table_families():
     text = cache.render()
     assert 'verdify_table_bytes{table="climate"} 90456064' in text
     assert 'verdify_lead_fan{fan="fan2"} 1' in text
+
+
+def test_1981_frozen_rows_gauge_reads_the_count_and_serves_nothing_without_one():
+    # 20 identical rows: the first is the last real reading, the 19 repeats are frozen (migration 324).
+    assert lines(pm.render(pm.frozen_samples(19))) == {"verdify_climate_frozen_rows_1h": 19}
+    assert lines(pm.render(pm.frozen_samples(0))) == {"verdify_climate_frozen_rows_1h": 0}
+    assert pm.frozen_samples(None) == []

@@ -408,3 +408,27 @@ async def test_af1_a_confirmation_after_a_later_boot_observation_restores_the_he
     connection.newest_rows = [dict(connection.newest_rows[0], confirmed_value=1e9)]
     await ingestor._publish_setpoint_snapshot(pool, day.replace(hour=19, minute=51, second=35))
     assert connection.restored == []
+
+
+@pytest.mark.asyncio
+async def test_1980_out_of_range_site_pressure_readback_is_refused_logged_and_not_stored(context, monkeypatch, caplog):
+    values, connection, pool = context
+    values["site_pressure_hpa"] = 412.5696670673099  # the value stored from 2026-09-03 to 2026-11-02 (range 700-1100)
+    monkeypatch.setattr(shared, "rows_rejected", {})
+    shared.register_setpoint_snapshot_publisher()
+    with caplog.at_level("ERROR", logger=ingestor.log.name):
+        await ingestor._publish_setpoint_snapshot(pool, datetime.now(UTC))
+    stored = {name for _ts, name, _value in connection.rows}
+    assert "site_pressure_hpa" not in stored
+    assert "fallback_window_s" in stored  # the rest of the batch is stored
+    assert "site_pressure_hpa" not in {name for name, _value, _tolerance in connection.confirmations}
+    assert shared.rows_rejected == {"setpoint_snapshot": 1}
+    assert any("setpoint_snapshot refused" in r.message and "site_pressure_hpa" in r.message for r in caplog.records)
+
+
+def test_1980_in_range_site_pressure_readback_and_unguarded_settings_pass():
+    assert ingestor.readback_range_error("site_pressure_hpa", 840.0) is None
+    assert ingestor.readback_range_error("site_pressure_hpa", 700.0) is None
+    assert ingestor.readback_range_error("site_pressure_hpa", 1100.5) is not None
+    # Other settings keep their existing behaviour: the guard applies to site_pressure_hpa only.
+    assert ingestor.readback_range_error("fallback_window_s", -5.0) is None

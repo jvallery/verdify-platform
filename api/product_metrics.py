@@ -51,6 +51,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -296,6 +297,9 @@ FAMILIES: dict[str, Family] = {
     "verdify_house_vpd_kpa": Family("gauge", "House VPD (climate.vpd_avg)."),
     "verdify_house_rh_percent": Family("gauge", "House relative humidity (climate.rh_avg)."),
     "verdify_house_sample_age_seconds": Family("gauge", "Seconds since the newest climate row with temp and VPD."),
+    "verdify_climate_frozen_rows_1h": Family(
+        "gauge", "Frozen climate rows in the last hour (324's definition; they are left out of the band grade)."
+    ),
     # sensors
     "verdify_sensor_age_seconds": Family("gauge", "Seconds since a probe's last non-null reading (7200 = not in 2 h)."),
     # data flow
@@ -479,6 +483,53 @@ SELECT extract(epoch FROM now() - ts)::float8 AS age_s, temp_avg, vpd_avg, rh_av
  ORDER BY ts DESC
  LIMIT 1
 """
+
+# #1981: the frozen climate rows in [$1, $2), counted. This is the body of fn_climate_frozen_rows (migration 324) with
+# p_start and p_end as $1 and $2. The operator API's role reads climate but may not call that function, so it runs
+# the same read itself; tests/test_dashboard_db_frozen_climate_324.py checks both give the same rows. A row is frozen
+# when its averages and every zone probe repeat the row before it, in a run of more than 15 identical rows; the
+# run's first row is not frozen. Up to 15 rows either side of the window size a run that crosses its edge.
+FROZEN_ROWS_SQL = """
+WITH scope AS (
+    (SELECT c.ts, c.temp_avg, c.vpd_avg, c.temp_north, c.temp_south, c.temp_east, c.temp_west,
+            c.rh_north, c.rh_south, c.rh_east, c.rh_west
+       FROM public.climate c
+      WHERE c.greenhouse_id = 'vallery' AND c.ts < $1::timestamptz
+      ORDER BY c.ts DESC LIMIT 15)
+    UNION ALL
+    SELECT c.ts, c.temp_avg, c.vpd_avg, c.temp_north, c.temp_south, c.temp_east, c.temp_west,
+           c.rh_north, c.rh_south, c.rh_east, c.rh_west
+      FROM public.climate c
+     WHERE c.greenhouse_id = 'vallery' AND c.ts >= $1::timestamptz AND c.ts < $2::timestamptz
+    UNION ALL
+    (SELECT c.ts, c.temp_avg, c.vpd_avg, c.temp_north, c.temp_south, c.temp_east, c.temp_west,
+            c.rh_north, c.rh_south, c.rh_east, c.rh_west
+       FROM public.climate c
+      WHERE c.greenhouse_id = 'vallery' AND c.ts >= $2::timestamptz
+      ORDER BY c.ts LIMIT 15)
+), marked AS (
+    SELECT s.ts,
+           CASE WHEN s.temp_avg IS NULL AND s.vpd_avg IS NULL THEN 1
+                WHEN (s.temp_avg, s.vpd_avg, s.temp_north, s.temp_south, s.temp_east, s.temp_west,
+                      s.rh_north, s.rh_south, s.rh_east, s.rh_west)
+                     IS NOT DISTINCT FROM
+                     lag((s.temp_avg, s.vpd_avg, s.temp_north, s.temp_south, s.temp_east, s.temp_west,
+                          s.rh_north, s.rh_south, s.rh_east, s.rh_west)) OVER (ORDER BY s.ts)
+                THEN 0
+                ELSE 1 END AS starts
+      FROM scope s
+), runs AS (
+    SELECT m.ts, m.starts, sum(m.starts) OVER (ORDER BY m.ts ROWS UNBOUNDED PRECEDING) AS run
+      FROM marked m
+), sized AS (
+    SELECT r.ts, r.starts, count(*) OVER (PARTITION BY r.run) AS run_rows
+      FROM runs r
+)
+SELECT count(*)::int AS n
+  FROM sized z
+ WHERE z.starts = 0 AND z.run_rows > 15 AND z.ts >= $1::timestamptz AND z.ts < $2::timestamptz
+"""
+FROZEN_WINDOW = timedelta(hours=1)
 
 # PROBES_SQL, FRESHNESS_SQL, FLOW_SQL, GAPS_SQL, UNREPLAYED_SQL, DELIVERY_SQL and OLDEST_UNCONFIRMED_SQL are
 # verdify_services.system_health's (the dashboard's API-36 and API-37 run them too).
@@ -755,6 +806,13 @@ def house_samples(row: Mapping[str, Any] | None) -> list[Sample]:
     return out
 
 
+def frozen_samples(count: Any) -> list[Sample]:
+    """verdify_climate_frozen_rows_1h; no sample when the read returned nothing (#1981)."""
+    if (value := _num(count)) is None:
+        return []
+    return [sample("verdify_climate_frozen_rows_1h", value)]
+
+
 def probe_samples(row: Mapping[str, Any] | None) -> list[Sample]:
     out: list[Sample] = []
     for probe in PROBES:
@@ -911,6 +969,11 @@ async def _collect_house(conn: Any, metrics: ProductMetrics) -> list[Sample]:
     return house_samples(await conn.fetchrow(HOUSE_SQL))
 
 
+async def _collect_frozen(conn: Any, metrics: ProductMetrics) -> list[Sample]:
+    end = datetime.now(UTC)
+    return frozen_samples(await conn.fetchval(FROZEN_ROWS_SQL, end - FROZEN_WINDOW, end))
+
+
 async def _collect_freshness(conn: Any, metrics: ProductMetrics) -> list[Sample]:
     return freshness_samples(await conn.fetchrow(FRESHNESS_SQL))
 
@@ -955,6 +1018,7 @@ GROUPS: tuple[Group, ...] = (
     Group("state", 60, _collect_state),
     Group("relays", 60, _collect_relays),
     Group("house", 60, _collect_house),
+    Group("frozen", 300, _collect_frozen),
     Group("freshness", 60, _collect_freshness),
     Group("delivery", 60, _collect_delivery),
     Group("probes", 300, _collect_probes),
