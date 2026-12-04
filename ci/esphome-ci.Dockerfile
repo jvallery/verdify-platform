@@ -45,15 +45,19 @@ RUN set -eux; \
 # 2026.6.5's ==6.5.7 and ==1.1.0 pins; drop both overrides when the ESPHome bump
 # brings those versions or later. starlette stays at 0.52.1: platformio 6.1.19
 # (ESPHome's pin) requires starlette<0.53.
-# cryptography is ESPHome's own pin (==48.0.1); the check keeps it there. pillow is
+# cryptography is forced to 50.0.2 (the pin of ESPHome 2026.11.1) over 2026.6.5's
+# ==48.0.1: in ESPHome only the wpa2_eap validator imports it (x509 and
+# serialization loaders, present in 50) and no firmware config uses eap;
+# aioesphomeapi declares cryptography>=48.0.0 and esptool >=43.0.0. pillow is
 # forced to 13.0.0 over ESPHome 2026.6.5's ==12.2.0 pin: this image only
 # compiles, and no firmware config uses a pillow-backed component (image, font,
 # animation, display, online_image, qr_code, lvgl). Drop the pillow override
 # when the ESPHome bump brings a pin of 13 or later.
 RUN set -eux; \
     pip install --no-cache-dir uv==0.13.4; \
-    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0 aiohttp==3.14.4 urllib3==2.8.0 tornado==6.5.9 py7zr==1.1.3; \
-    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0', 'aiohttp': '3.14.4', 'cryptography': '48.0.1', 'urllib3': '2.8.0', 'tornado': '6.5.9', 'py7zr': '1.1.3'}; got = {p: m.version(p) for p in want}; assert got == want, got"
+    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0 aiohttp==3.14.4 urllib3==2.8.0 tornado==6.5.9 py7zr==1.1.3 cryptography==50.0.2; \
+    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0', 'aiohttp': '3.14.4', 'cryptography': '50.0.2', 'urllib3': '2.8.0', 'tornado': '6.5.9', 'py7zr': '1.1.3'}; got = {p: m.version(p) for p in want}; assert got == want, got"; \
+    python3 -c "import esphome.components.wifi.wpa2_eap; from cryptography import x509; from cryptography.hazmat.backends import default_backend; from cryptography.hazmat.primitives.serialization import load_pem_private_key; from cryptography.hazmat.primitives.asymmetric import ec, rsa, ed448, ed25519"
 
 # A minimal config with the firmware's esp32 block installs the same platform,
 # framework and toolchain packages; retried because the downloads are flaky.
