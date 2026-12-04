@@ -326,7 +326,7 @@ images:
     digest: sha256:1081febddf25d063b4ba244f498b4ca652329511d1a2b7308838d26c983792ae
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:753ae9eb6c7f4361bda1ad56fbf430fe6a69c4cc7d28f5d823b2bd36b13987b2
+    digest: sha256:35494f349f02281105af737d23363cb1cae6d66f4531872098effd809778cfec
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
     digest: sha256:b3c2bf9804d876324c2fc78c40d2ab8a1d01ba6be484d3c12233b6504a930754
