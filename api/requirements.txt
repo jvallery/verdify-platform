@@ -10,6 +10,9 @@
 # upper bounds match the majors currently installed in the live /srv venv
 # (python3.13) so image==live-runtime behaviour holds.
 fastapi>=0.115,<1
+# fastapi 0.165 telemetry calls the pre-1.46 opentelemetry._logs.get_logger signature;
+# opentelemetry-api 1.46.0 breaks every request. Drop the cap when fastapi supports 1.46.
+opentelemetry-api<1.46
 uvicorn[standard]>=0.34,<1
 asyncpg>=0.29,<1
 pydantic>=2.8,<3
