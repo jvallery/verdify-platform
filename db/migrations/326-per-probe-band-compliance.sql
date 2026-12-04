@@ -9,9 +9,15 @@
 --   daily_band_compliance_probe              the persisted rollup per day and probe, shares generated;
 --   fn_band_compliance_probe_store(date)     upserts one day's four probe rows;
 --   verdify_matview_refresh_runtime.fn_refresh_band_compliance()
---                                            replaced in place: each day it stores is also stored per probe, and
---                                            the bounded backfill (31 days a run, back to 2026-09-01) also takes
---                                            days that have a house row but no probe rows.
+--                                            replaced in place. The house part is 290's, unchanged: today,
+--                                            yesterday and up to 31 days with no house row are stored, and each
+--                                            of those days is also stored per probe. A day that already has a
+--                                            house row is never stored again by the house store. Then a separate
+--                                            probe backfill stores the probes alone for at most 7 days a run,
+--                                            oldest first, that have a house row but no probe rows. It starts at
+--                                            the first day the band audit rows still cover fully (and not before
+--                                            2026-09-01), so a probe is never graded on a reconstructed band where
+--                                            its house day was graded on the audit band.
 -- v_daily_scorecard appends temp_in_band_<probe>_pct and vpd_in_band_<probe>_pct (verdify_services/series.py daily
 -- keys). Existing columns keep their names, order and types. Nothing is backfilled here: the band-curve CronJob
 -- fills the probe rows on its next runs.
@@ -207,32 +213,52 @@ COMMENT ON FUNCTION public.fn_band_compliance_probe_store(date) IS
     'daily_band_compliance_probe (326, #1979). Operator backfill, as verdify: '
     'SELECT public.fn_band_compliance_probe_store(d::date) FROM generate_series(...) d.';
 
--- 290's refresh, replaced in place (its owner, SECURITY DEFINER and its one grant stay): each day it stores is also
--- stored per probe, and the backfill also takes days with a house row but no probe rows.
+-- 290's refresh, replaced in place (its owner, SECURITY DEFINER and its one grant stay). The house loop is 290's and
+-- stores each of its days per probe too; the probe backfill then stores the probes alone, without the house store,
+-- so no finished house day is graded again.
 CREATE OR REPLACE FUNCTION verdify_matview_refresh_runtime.fn_refresh_band_compliance() RETURNS integer
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $refresh$
  DECLARE
   v_today date := (now() AT TIME ZONE 'America/Denver')::date;
   v_day date;
   v_refreshed integer := 0;
+  v_first_audit timestamptz;
+  v_probe_floor date;
  BEGIN
   IF session_user <> 'verdify_matview_refresh_runtime_login' THEN
    RAISE EXCEPTION 'refresh caller outside duty' USING ERRCODE='42501';
   END IF;
   -- Today and yesterday every run, so yesterday closes complete after midnight; then the newest 31
-  -- days since 2026-09-01 that have no house row or no probe rows, the bounded backfill.
+  -- days since 2026-09-01 that have no row, the bounded backfill.
   FOR v_day IN
    SELECT recent.d FROM (VALUES (v_today), (v_today - 1)) AS recent(d)
    UNION ALL
    (SELECT missing.d::date FROM generate_series(DATE '2026-09-01', v_today - 2, interval '1 day') AS missing(d)
      WHERE NOT EXISTS (SELECT 1 FROM public.daily_band_compliance b WHERE b.date = missing.d::date)
-        OR NOT EXISTS (SELECT 1 FROM public.daily_band_compliance_probe p WHERE p.date = missing.d::date)
      ORDER BY missing.d DESC LIMIT 31)
   LOOP
    PERFORM public.fn_band_compliance_store(v_day);
    PERFORM public.fn_band_compliance_probe_store(v_day);
    v_refreshed := v_refreshed + 1;
   END LOOP;
+  -- The probe backfill: days that have a house row but no probe rows, oldest first, at most 7 a run, from the
+  -- first local day the band audit rows still cover fully. The house row of those days is not touched.
+  v_first_audit := (SELECT min(s.ts) FROM public.setpoint_snapshot s
+                     WHERE s.parameter = 'band_house_temp_low' AND s.zone = 'house'
+                       AND s.ts >= (v_today - 120)::timestamp AT TIME ZONE 'America/Denver');
+  IF v_first_audit IS NOT NULL THEN
+   v_probe_floor := GREATEST(DATE '2026-09-01',
+                             ((v_first_audit + interval '600 seconds') AT TIME ZONE 'America/Denver')::date + 1);
+   FOR v_day IN
+    SELECT b.date FROM public.daily_band_compliance b
+     WHERE b.date >= v_probe_floor AND b.date < v_today - 1
+       AND NOT EXISTS (SELECT 1 FROM public.daily_band_compliance_probe p WHERE p.date = b.date)
+     ORDER BY b.date LIMIT 7
+   LOOP
+    PERFORM public.fn_band_compliance_probe_store(v_day);
+    v_refreshed := v_refreshed + 1;
+   END LOOP;
+  END IF;
   RETURN v_refreshed;
  END $refresh$;
 REVOKE ALL ON FUNCTION public.fn_band_compliance_probe_5m(timestamptz, timestamptz) FROM PUBLIC;

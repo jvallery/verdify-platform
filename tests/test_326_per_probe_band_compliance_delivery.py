@@ -175,19 +175,35 @@ def test_the_probe_grade_reuses_the_house_bucket_band_and_frozen_rule():
         )
 
 
-def test_the_refresh_is_290s_plus_the_probe_store():
+def test_the_refresh_keeps_290s_house_loop_and_backfills_the_probes_alone():
     def lines(text):
         return [line.strip() for line in uncommented(text).splitlines() if line.strip()]
 
     def refresh(text):
         return text.split("fn_refresh_band_compliance() RETURNS integer", 1)[1].split("END $refresh$;", 1)[0]
 
-    new, old = lines(refresh(SOURCE)), lines(refresh(M290))
-    assert [line for line in new if line not in old] == [
-        "OR NOT EXISTS (SELECT 1 FROM public.daily_band_compliance_probe p WHERE p.date = missing.d::date)",
+    def house_loop(text):
+        body = refresh(text)
+        return body[body.index("FOR v_day IN") : body.index("END LOOP;") + len("END LOOP;")]
+
+    # The house loop is 290's, word for word, with one probe store added after the house store.
+    new_loop, old_loop = lines(house_loop(SOURCE)), lines(house_loop(M290))
+    store = "PERFORM public.fn_band_compliance_store(v_day);"
+    assert new_loop == [
+        *old_loop[: old_loop.index(store) + 1],
         "PERFORM public.fn_band_compliance_probe_store(v_day);",
+        *old_loop[old_loop.index(store) + 1 :],
     ]
-    assert [line for line in old if line not in new] == []
+    # The probe backfill comes after it, calls the probe store only, and is bounded: oldest first, 7 days a run,
+    # days with a house row and no probe rows, from the first day the band audit rows still cover.
+    backfill = " ".join(refresh(SOURCE).split("END LOOP;", 1)[1].split())
+    assert "fn_band_compliance_store(" not in backfill
+    assert backfill.count("PERFORM public.fn_band_compliance_probe_store(v_day);") == 1
+    assert "SELECT b.date FROM public.daily_band_compliance b" in backfill
+    assert "ORDER BY b.date LIMIT 7" in backfill
+    assert "b.date >= v_probe_floor AND b.date < v_today - 1" in backfill
+    assert "s.parameter = 'band_house_temp_low' AND s.zone = 'house'" in backfill
+    assert "GREATEST(DATE '2026-09-01'," in backfill
 
 
 def test_the_scorecard_keeps_311s_columns_and_appends_the_probes():
@@ -209,6 +225,12 @@ def test_native_fixture_reads_a_stored_day_independently_and_writes_nothing():
     qualifier.native_checks(NATIVE)
     assert not re.search(r"\b(INSERT|UPDATE|DELETE|GRANT|REVOKE)\b", re.sub(r"'[^']*'", "''", uncommented(text)))
     assert "fn_band_compliance_probe_5m" not in text  # the independent read does not use the function it checks
+    # The CronJob's call runs as its own login, timed against the CronJob's deadline, and leaves finished house days
+    # byte-identical.
+    assert "SET SESSION AUTHORIZATION verdify_matview_refresh_runtime_login;" in text
+    assert "verdify_matview_refresh_runtime.fn_refresh_band_compliance()" in text
+    assert "current_setting('probe326.ms')::numeric >= 120000" in text
+    assert "WHERE b::text IS DISTINCT FROM h.house" in text
     for probe in PROBES:
         assert f"('{probe}', r.vpd_{probe})" in text, probe
     assert text.strip().splitlines()[-1].endswith("'all_passed', true)::text;")
@@ -234,3 +256,5 @@ def test_native_qualification_is_recorded():
     assert evidence["inside_transaction_receipts_match"] is True
     assert evidence["native_fixture_sha256"] == hashlib.sha256(NATIVE.read_bytes()).hexdigest()
     assert evidence["native_fixture"]["all_passed"] is True
+    # The refresh finished well inside the CronJob's 300 s deadline on production data.
+    assert evidence["native_fixture"]["refresh_ms"] < 120000

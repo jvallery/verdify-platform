@@ -1524,7 +1524,7 @@ def sealed_sql_325():
 PROBE_BAND_MIGRATION = (
     326,
     "326-per-probe-band-compliance.sql",
-    "facf30154e381f4544354f1ab579549864fb3d69e46eedb3c8ff0a42438a737a",
+    "8221f5ffbbbfc444e49f37a16c293e93648b2cd775a3141c48ea10436cf631ce",
 )
 # #1979: time in band per zone probe (daily_band_compliance_probe and its functions, verdify's with no grant; the
 # band-compliance refresh replaced in place; v_daily_scorecard appends the probe shares). No seal moves.

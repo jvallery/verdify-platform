@@ -592,7 +592,7 @@ SUCCESSOR_325_MCP_DIGEST = "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7
 # with no grant; the refresh replaced in place; v_daily_scorecard appends the probe shares). No seal moves. It follows
 # 325.
 SUCCESSOR_326 = "326-per-probe-band-compliance.sql"
-SUCCESSOR_326_SHA256 = "facf30154e381f4544354f1ab579549864fb3d69e46eedb3c8ff0a42438a737a"
+SUCCESSOR_326_SHA256 = "8221f5ffbbbfc444e49f37a16c293e93648b2cd775a3141c48ea10436cf631ce"
 SUCCESSOR_326_DIGESTS = SUCCESSOR_325_DIGESTS
 SUCCESSOR_326_MCP_DIGEST = SUCCESSOR_325_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"

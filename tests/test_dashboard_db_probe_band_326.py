@@ -2,22 +2,28 @@
 
 The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
 VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The test builds 290, 305, 311 and 324 as their own tests do,
-then runs the statements between 326's $predecessor$ and $successor$ blocks. It writes two hours of one-minute climate
-rows (2026-11-04, 15:00Z to 17:00Z) in which the probes read differently, against a served band whose temperature top
-moves from 75 F to 85 F at 16:00Z:
+then runs the statements between 326's $predecessor$ and $successor$ blocks. The test day is five local days before
+today, so the refresh's probe backfill reaches it whatever day CI runs. It writes two hours of one-minute climate rows
+(08:00 to 10:00 local) in which the probes read differently, against a served band whose temperature top moves from
+75 F to 85 F at 09:00 local:
 
-  north  80 F until minute 75, then 70 F; VPD 0.9 kPa   -> above the band until 16:00, in band after it
+  north  80 F until minute 75, then 70 F; VPD 0.9 kPa   -> above the band until 09:00, in band after it
   south  70 F; VPD 0.9 kPa, then 1.5 kPa from minute 90  -> VPD above the band for the last 30 minutes
   east   70.0 to 70.4 F; VPD 0.3 kPa for minutes 30-59  -> VPD below the band for 30 minutes
   west   no reading                                       -> nothing graded, shares null
 
 Each probe's minutes are checked against an independent reading of its own columns under the same rules: 5-minute
 buckets from the local midnight, the bucket mean against the band in force for that bucket, edges inclusive.
+
+The house rows of the test day and of an earlier day are stored first, then the refresh duty's call runs. It must store
+the test day's probes through the probe backfill and leave both house rows, and their daily_summary copies,
+byte-identical. The earlier day is before the first day the band audit rows cover, so it gets no probe rows.
 """
 
 import asyncio
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import asyncpg
 import pytest
@@ -35,9 +41,12 @@ from test_dashboard_db_band_compliance import (
 from test_dashboard_db_band_compliance import migration_body as body_290
 
 ROOT = Path(__file__).resolve().parents[1]
-DAY = date(2026, 11, 4)
-MIDNIGHT = datetime(2026, 11, 4, 7, tzinfo=UTC)  # America/Denver midnight (MST)
-W0 = datetime(2026, 11, 4, 15, tzinfo=UTC)
+DENVER = ZoneInfo("America/Denver")
+DAY = datetime.now(DENVER).date() - timedelta(days=5)
+EARLY_DAY = DAY - timedelta(days=3)  # stored, but before the first day the band audit rows cover
+MIDNIGHT = datetime(DAY.year, DAY.month, DAY.day, tzinfo=DENVER).astimezone(UTC)
+AUDIT_FROM = MIDNIGHT - timedelta(days=1, minutes=10)  # covers DAY fully, so DAY is the probe backfill's first day
+W0 = MIDNIGHT + timedelta(hours=8)
 SWITCH = W0 + timedelta(hours=1)  # the band's temperature top moves from 75 F to 85 F
 MINUTES = 120
 PROBES = ("north", "south", "east", "west")
@@ -84,7 +93,7 @@ def climate_rows() -> list[tuple]:
 
 
 def band_rows() -> list[tuple]:
-    rows, ts = [], W0 - timedelta(minutes=10)
+    rows, ts = [], AUDIT_FROM
     while ts <= W0 + timedelta(minutes=MINUTES):
         stamp = ts + timedelta(seconds=17)
         rows.extend((stamp, role, band_at(stamp)[role]) for role in ROLES)
@@ -158,14 +167,27 @@ async def install(dsn: str) -> None:
             "VALUES ($1, 'band_house_' || $2, $3, 'vallery', 'house', $2)",
             band_rows(),
         )
-        await owner.execute("INSERT INTO public.daily_summary (date, greenhouse_id) VALUES ($1, 'vallery')", DAY)
+        await owner.executemany(
+            "INSERT INTO public.daily_summary (date, greenhouse_id) VALUES ($1, 'vallery')", [(DAY,), (EARLY_DAY,)]
+        )
         await owner.execute(
             "SET search_path = pg_catalog, public, pg_temp;\n" + body("326-per-probe-band-compliance.sql")
         )
-        await owner.execute("SELECT public.fn_band_compliance_store($1)", DAY)
-        await owner.execute("SELECT public.fn_band_compliance_probe_store($1)", DAY)
+        # Both house days are stored before the refresh, as production's are; their rows are kept to compare.
+        for day in (DAY, EARLY_DAY):
+            await owner.execute("SELECT public.fn_band_compliance_store($1)", day)
+        await owner.execute(
+            "CREATE TABLE public.test_326_house_before AS "
+            "SELECT b.date, b::text AS house, (SELECT s::text FROM public.daily_summary s WHERE s.date = b.date) "
+            "AS summary FROM public.daily_band_compliance b"
+        )
     finally:
         await owner.close()
+    login = await connect(dsn, LOGIN)
+    try:
+        await login.fetchval("SELECT verdify_matview_refresh_runtime.fn_refresh_band_compliance()")
+    finally:
+        await login.close()
 
 
 @pytest.fixture(scope="module")
@@ -196,7 +218,7 @@ def test_each_probe_matches_an_independent_reading_of_its_columns(dsn):
 def test_the_probes_differ_as_written(dsn):
     rows = stored(dsn)
     north, south, east, west = (rows[p] for p in PROBES)
-    # north is above the 75 F top until 16:00 and inside the 85 F top after it.
+    # north is above the 75 F top until 09:00 local and inside the 85 F top after it.
     assert (north["temp_in_min"], north["temp_above_min"], north["temp_in_band_pct"]) == (60, 60, 50.0)
     assert north["vpd_in_band_pct"] == 100.0
     assert (south["vpd_in_min"], south["vpd_above_min"], south["vpd_in_band_pct"]) == (90, 30, 75.0)
@@ -222,6 +244,39 @@ def test_a_probe_is_graded_on_the_house_buckets_and_band(dsn):
         for column in ("is_day", "band_source", "temp_low", "temp_high", "vpd_low", "vpd_high"):
             assert r[column] == h[column], (r["bucket"], r["probe"], column)
     assert len(probe) == 3 * MINUTES // 5
+
+
+def test_the_refresh_leaves_every_stored_house_day_byte_identical(dsn):
+    before = {r["date"]: r for r in run(fetch(dsn, "SELECT * FROM public.test_326_house_before"))}
+    assert set(before) == {DAY, EARLY_DAY}
+    after = {
+        r["date"]: r
+        for r in run(
+            fetch(
+                dsn,
+                "SELECT b.date, b::text AS house, "
+                "(SELECT s::text FROM public.daily_summary s WHERE s.date = b.date) AS summary "
+                "FROM public.daily_band_compliance b WHERE b.date = ANY($1::date[])",
+                [DAY, EARLY_DAY],
+            )
+        )
+    }
+    for day in (DAY, EARLY_DAY):
+        assert after[day]["house"] == before[day]["house"], day
+        assert after[day]["summary"] == before[day]["summary"], day
+
+
+def test_the_probe_backfill_starts_at_the_first_day_the_audit_rows_cover(dsn):
+    [row] = run(
+        fetch(
+            dsn,
+            "SELECT count(*) FILTER (WHERE date = $1) AS day, count(*) FILTER (WHERE date = $2) AS early "
+            "FROM public.daily_band_compliance_probe",
+            DAY,
+            EARLY_DAY,
+        )
+    )
+    assert (row["day"], row["early"]) == (4, 0)
 
 
 def test_the_house_rollup_is_unchanged_beside_the_probes(dsn):
