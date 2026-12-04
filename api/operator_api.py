@@ -444,14 +444,25 @@ def _label(value: str) -> str:
     return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
 
+# The critical rows are always present after a successful read, 0 when no such alert is open, so the paging rule
+# reads a live series in a calm week and "no critical alert" is a measured value, not an absence (#2040).
+PAGED_SEVERITY = "critical"
+PAGED_ALERT_TYPES = (*sorted(product_metrics.KNOWN_ALERT_TYPES), product_metrics.OTHER)
+
+
 def render_alert_metrics(open_by_type: Mapping[tuple[str, str], int] | None) -> str:
     """The Prometheus text for OPS-04. ``None`` is a failed read: ``verdify_alert_metrics_up`` 0 and no gauge rows, so
-    a blind exporter is visible and never reads as "no alerts"."""
+    a blind exporter is visible and never reads as "no alerts". A successful read always carries one critical row per
+    known alert type and ``other``; warning and info rows appear only while open."""
     lines = [
         "# HELP verdify_alert_open Open (unacknowledged) Verdify alerts, merged as the dashboard shows them.",
         "# TYPE verdify_alert_open gauge",
     ]
-    for (severity, alert_type), count in sorted((open_by_type or {}).items()):
+    rows: dict[tuple[str, str], int] = {}
+    if open_by_type is not None:
+        rows = {(PAGED_SEVERITY, alert_type): 0 for alert_type in PAGED_ALERT_TYPES}
+        rows.update(open_by_type)
+    for (severity, alert_type), count in sorted(rows.items()):
         lines.append(f'verdify_alert_open{{severity="{_label(severity)}",alert_type="{_label(alert_type)}"}} {count}')
     lines += [
         "# HELP verdify_alert_metrics_up 1 when the open-alert read succeeded.",

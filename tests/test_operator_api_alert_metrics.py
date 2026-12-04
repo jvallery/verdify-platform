@@ -121,6 +121,12 @@ def scrape(pool: Pool):
         return client.get("/metrics")  # no bearer, no session
 
 
+CRITICAL_ZEROS = {
+    f'verdify_alert_open{{severity="critical",alert_type="{alert_type}"}}': 0
+    for alert_type in (*product_metrics.KNOWN_ALERT_TYPES, product_metrics.OTHER)
+}
+
+
 def samples(text: str) -> dict[str, float]:
     """The alert lines only; the product metrics are tests/test_product_metrics.py's."""
     return {
@@ -135,6 +141,7 @@ def test_the_gauge_counts_the_open_merged_rows_by_severity_and_type_without_the_
     assert response.status_code == 200
     assert response.headers["content-type"] == operator_api.METRICS_MEDIA_TYPE
     assert samples(response.text) == {
+        **CRITICAL_ZEROS,
         'verdify_alert_open{severity="critical",alert_type="leak_detected"}': 1,
         'verdify_alert_open{severity="critical",alert_type="soil_dryout"}': 2,
         'verdify_alert_open{severity="warning",alert_type="forecast_action_alert"}': 1,
@@ -156,8 +163,14 @@ async def test_the_gauge_and_the_dashboard_count_are_one_definition():
         assert sum(n for (level, _), n in by_type.items() if level == severity) == getattr(count, severity)
 
 
-def test_no_open_alert_is_an_empty_gauge_and_up():
-    assert samples(scrape(Pool([])).text) == {"verdify_alert_metrics_up": 1}
+def test_no_open_alert_is_a_zero_row_per_critical_type_and_up():
+    """#2040: with nothing open, every known alert type and ``other`` has a critical row at 0, so the paging rule reads
+    a live series; warning and info rows stay open-only."""
+    got = samples(scrape(Pool([])).text)
+    assert got == {**CRITICAL_ZEROS, "verdify_alert_metrics_up": 1}
+    assert len(CRITICAL_ZEROS) == len(product_metrics.KNOWN_ALERT_TYPES) + 1
+    assert 'verdify_alert_open{severity="critical",alert_type="other"}' in got
+    assert not any('severity="warning"' in key or 'severity="info"' in key for key in got)
 
 
 def test_a_failed_read_answers_up_zero_not_no_alerts():

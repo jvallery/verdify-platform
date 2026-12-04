@@ -125,8 +125,10 @@ export interface paths {
         /**
          * Open-alert gauge for Alertmanager paging (#1352)
          * @description Prometheus text. `verdify_alert_open{severity, alert_type}` counts the merged alerts with status `open`, the
-         *     rows the Now count shows; Alertmanager pages the critical ones. `verdify_alert_metrics_up` is 0 when the read
-         *     failed. No alert text, session or token.
+         *     rows the Now count shows; Alertmanager pages the critical ones. After a successful read there is one critical
+         *     row for every known alert type and `other`, 0 when none is open; warning and info rows appear only while open.
+         *     `verdify_alert_metrics_up` is 0 when the read failed, and then there are no gauge rows. No alert text, session
+         *     or token.
          */
         readonly get: operations["OPS-04"];
         readonly put?: never;
