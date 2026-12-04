@@ -217,3 +217,30 @@ def test_the_refresh_duty_still_grades_and_cannot_read_the_frozen_rows(dsn):
     assert row["n"] >= 2
     with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError):
         run(fetch(dsn, "SELECT * FROM public.fn_climate_frozen_rows($1, $2)", W0, minute(120), user=LOGIN))
+
+
+def operator_frozen_count(dsn: str, start: datetime, end: datetime) -> int:
+    """#1981: the operator API's frozen-row read (api/product_metrics.py), run as written."""
+    import sys
+
+    api = str(ROOT / "api")
+    if api not in sys.path:
+        sys.path.insert(0, api)
+    import product_metrics
+
+    [row] = run(fetch(dsn, product_metrics.FROZEN_ROWS_SQL, start, end))
+    return row["n"]
+
+
+def test_1981_operator_read_counts_19_of_20_identical_rows_and_matches_the_function(dsn):
+    # Run A is 20 identical rows: 19 are frozen, so the gauge reads 19 for a window holding the run.
+    assert operator_frozen_count(dsn, W0, W0 + timedelta(hours=1)) == 19
+    # The same rows as fn_climate_frozen_rows for every window, including windows that cut a run.
+    for start, end in (
+        (W0, W0 + timedelta(hours=2)),
+        (minute(45), minute(50)),
+        (minute(30), minute(35)),
+        (minute(60), minute(120)),
+        (OTHER_W0, OTHER_W0 + timedelta(hours=2)),
+    ):
+        assert operator_frozen_count(dsn, start, end) == len(frozen(dsn, start, end)), (start, end)
