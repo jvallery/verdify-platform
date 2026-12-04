@@ -379,9 +379,10 @@ as the core settles them:
   fertilizer journal that did not save) end nothing. A fertilizer run-now during SAFETY_COOL is
   `manifold_busy`.
 - **`degraded_only`.** Outside daylight such an occurrence ends `skipped` with no reason, and a
-  fallback window still running at sunset ends there, `short` with no reason. One that never fires ends
-  `skipped` with its last waiting reason: `vok` while VPD sensing stayed healthy or was out for under
-  300 s, `sf` in SENSOR_FAULT.
+  fallback window still running at sunset ends there, `short` with no reason. One that never fires
+  because VPD sensing stayed healthy or was out for under 300 s (`vok`) is claimed and publishes no
+  outcome, so it takes no `irr_events` entry and no ledger row (#1658). One that never fires for another
+  reason ends `skipped` with its last waiting reason, such as `sf` in SENSOR_FAULT.
 - **Drip yield.** A clean drip, and the clean flush tail of a fertilizer drip run, yields as D-IRP-03
   says. A yield ends after one VPD pulse, after 120 s of fog, or after 60 s in which no climate relay
   turned on. A fertilizer prewet or feed never yields, because it is never paused: it holds climate mist
@@ -595,11 +596,15 @@ wake and every 60 s:
 
 - **Wake and cadence.** Every irrigation write sends `NOTIFY irrigation_changed` (empty payload) in its
   transaction. The ingestor's existing listener (`setpoint_listener`) also listens on that channel and
-  sets `irrigation_sync_requested`, and it sets the same flag on `desired_state_changed` (site values).
-  The task loop runs `irrigation_sync` every 5 s, which bounds command latency, and never force-launches
-  it (`_FORCED_TASK_RETRY_MIN_S` would allow that once per 30 s): the pass reads the flag itself, clearing
-  it before it reads, and runs steps 2-4 then or 60 s after its last full pass. A lost NOTIFY costs at
-  most 60 s for the program and 5 s for a command. The task's timeout is 150 s, above
+  sets `irrigation_sync_requested` and `irrigation_commands_requested` (both also after it reconnects),
+  and only the first on `desired_state_changed` (site values). The task loop runs `irrigation_sync` every 5 s and never
+  force-launches it (`_FORCED_TASK_RETRY_MIN_S` would allow that once per 30 s): the pass reads the flags
+  itself, clearing each before it reads. Every pass reads the pending Stops, and re-sends a Stop while
+  one sent in the last 2 min is outstanding; the other command reads run on `irrigation_commands_requested`,
+  on a new connection, after a pass that left commands waiting, or 30 s after the last; steps 2-4 run on
+  `irrigation_sync_requested` or 60 s after the last full pass. An idle pass makes one command query
+  (#1658). A lost NOTIFY costs at most 60 s for the program, 30 s for a run, clear-fault or override,
+  and 5 s for a Stop. The task's timeout is 150 s, above
   `push_policy_transaction`'s 120 s budget, so it never cancels a push between begin and commit.
 - **Same writer, same fences.** The step uses the same fences as every device write: writer lease,
   transport fence, the `push_policy_transaction` pattern (`ingestor/esp32_push.py:1307-1392`) and
