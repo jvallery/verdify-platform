@@ -126,6 +126,7 @@ from verdify_schemas.policy_transport import POLICY_IDENTITY_SENSOR
 from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
 from verdify_schemas.tunable_registry import get as get_tunable
+from verdify_schemas.tunable_registry import registry_value_error
 
 # ──────────────────────────────────────────────────────────────
 # Config
@@ -3763,6 +3764,19 @@ def light_state_keyframe_due(entity: str, now: float) -> bool:
 
 READBACK_PASS_ENTITY = "setpoint_snapshot_pass"
 _READBACK_REL_TOLERANCE = 1e-6  # float32 carries about 7 significant digits
+# #1980: the pass refuses a readback outside the setting's registry range, so no row stores it. From 2026-09-03 to
+# 2026-11-02, site_pressure_hpa rows held 412.5696670673099 (range 700-1100) on whole minutes while the controller was
+# away. The controller clamps this setting to its range and reports float32 values; that value is neither. Only this
+# setting is guarded here, so no other setting's readbacks change.
+_READBACK_RANGE_GUARDED = frozenset({"site_pressure_hpa"})
+
+
+def readback_range_error(param: str, value: float) -> str | None:
+    """Why a guarded setting's readback is outside its registry range, or None to store it (#1980)."""
+    if param not in _READBACK_RANGE_GUARDED:
+        return None
+    return registry_value_error(param, value)
+
 
 _READBACK_WRITES_SQL = """
 SELECT parameter, max(at) AS at FROM (
@@ -3943,6 +3957,10 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
     frozen = dict(state.cfg_readback)
     snapshot_rows: list[tuple[datetime, str, float]] = []
     for param, val in frozen.items():
+        if (range_error := readback_range_error(param, val)) is not None:
+            log.error("setpoint_snapshot refused (%s): param=%s value=%r", range_error, param, val)
+            shared.note_row_rejected("setpoint_snapshot")
+            continue
         try:
             SetpointSnapshot(ts=ts, parameter=param, value=val, greenhouse_id=GREENHOUSE_ID)
         except ValidationError as error:
