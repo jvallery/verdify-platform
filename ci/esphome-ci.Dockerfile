@@ -39,19 +39,23 @@ RUN set -eux; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.117-1
 
 # #1965: the fixed releases of the ESPHome environment's packages (anyio,
-# certifi and brotli are unpinned transitive dependencies; uv is pinned only by
-# the base image's build). Installed the way the base installs them. pillow is
+# certifi, brotli and aiohttp are unpinned transitive dependencies; uv is pinned
+# only by the base image's build). Installed the way the base installs them.
+# cryptography is ESPHome's own pin (==48.0.1); the check keeps it there. pillow is
 # forced to 13.0.0 over ESPHome 2026.6.5's ==12.2.0 pin: this image only
 # compiles, and no firmware config uses a pillow-backed component (image, font,
 # animation, display, online_image, qr_code, lvgl). Drop the pillow override
 # when the ESPHome bump brings a pin of 13 or later.
 RUN set -eux; \
     pip install --no-cache-dir uv==0.13.4; \
-    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0; \
-    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0'}; got = {p: m.version(p) for p in want}; assert got == want, got"
+    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0 aiohttp==3.14.4; \
+    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0', 'aiohttp': '3.14.4', 'cryptography': '48.0.1'}; got = {p: m.version(p) for p in want}; assert got == want, got"
 
 # A minimal config with the firmware's esp32 block installs the same platform,
 # framework and toolchain packages; retried because the downloads are flaky.
+# The ESP-IDF environment it creates (penv/.espidf-<version>) keeps the
+# platform's own cryptography pin (~=44.0.0 in platform 55.3.39): the platform
+# reinstalls any other version on every compile, so it is not overridden here.
 RUN set -eux; \
     mkdir -p /tmp/toolchain-bake; \
     printf '%s\n' \
