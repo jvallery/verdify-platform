@@ -28,7 +28,7 @@ spec:
           resources:
             requests:
               cpu: 25m
-              memory: 32Mi
+              memory: 128Mi  # 14d p99 57Mi x 1.15, 64Mi steps (#2059)
             limits:
               cpu: 250m      # static nginx; cap runaway only
               memory: 128Mi
