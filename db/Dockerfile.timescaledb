@@ -20,6 +20,11 @@
 #     Highs from the 2026-11-07 estate scan, #1458). PostgreSQL and TimescaleDB are
 #     built from source under /usr/local and are not apk packages, so their
 #     versions are unchanged (asserted below).
+#   * The upgrade must reach OpenSSL 3.5.10-r0 (CVE-2026-107494, CVE-2026-124709;
+#     #2042), which the base's Alpine 3.23 main repository carries; the build fails
+#     rather than ship an older libssl3 or libcrypto3. A rebuild must not move
+#     PostgreSQL (16.15) or the default TimescaleDB extension version (2.29.2):
+#     both are asserted, so an upgrade of either is a separate, deliberate change.
 #   * Add barman-cloud (barman 3.20.1, #1548) for point-in-time recovery:
 #     verdify-db runs barman-cloud-wal-archive as its archive_command, the
 #     verdify-db-base-backup CronJob runs barman-cloud-backup, and the PITR drill
@@ -41,11 +46,12 @@ RUN set -eux; \
     if command -v gosu; then exit 1; fi; \
     test -e /usr/local/lib/postgresql/timescaledb-2.29.2.so; \
     test -e /usr/local/lib/postgresql/timescaledb-2.25.2.so; \
-    postgres --version | grep -q ' 16\.15'; \
+    grep -qxF "default_version = '2.29.2'" /usr/local/share/postgresql/extension/timescaledb.control; \
+    postgres --version | grep -qxF 'postgres (PostgreSQL) 16.15'; \
     for pkg in libssl3 libcrypto3; do \
         v="$(apk list --installed "$pkg" | awk '{print $1}' | sed "s/^$pkg-//")"; \
         test -n "$v"; \
-        apk version -t "$v" 3.3.7-r0 | grep -q '[=>]'; \
+        apk version -t "$v" 3.5.10-r0 | grep -q '[=>]'; \
     done
 
 # barman-cloud for WAL archiving, base backups and point-in-time restore (#1548).
@@ -68,6 +74,7 @@ RUN set -eux; \
         "$tool" --version | grep -qx "$tool $BARMAN_VERSION"; \
     done; \
     python3 -c 'import boto3, psycopg2, dateutil, barman.clients.cloud_backup, barman.clients.cloud_restore'; \
-    postgres --version | grep -q ' 16\.15'
+    postgres --version | grep -qxF 'postgres (PostgreSQL) 16.15'; \
+    grep -qxF "default_version = '2.29.2'" /usr/local/share/postgresql/extension/timescaledb.control
 
 ENV NO_TS_TUNE=true
