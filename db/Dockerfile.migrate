@@ -21,13 +21,20 @@ FROM postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95
 # The base ships /usr/local/bin/gosu, a Go binary (stdlib go1.24.6: CVE-2025-68121, Critical), which the CVE
 # gate blocks. docker-entrypoint.sh is not this image's entrypoint and it runs as uid 1000, so gosu is never
 # executed: remove it and apply the Alpine security updates, as Dockerfile.timescaledb does (#1458, #1830).
+# The upgrade must reach OpenSSL 3.5.10-r0 (CVE-2026-107494, CVE-2026-124709; #2042), which the base's
+# Alpine 3.24 main repository carries; the build fails rather than ship an older libssl3 or libcrypto3.
 RUN set -eux; \
     apk add --no-cache python3 py3-asyncpg; \
     apk upgrade --no-cache; \
     rm -f /usr/local/bin/gosu; \
     test ! -e /usr/local/bin/gosu; \
     if command -v gosu; then exit 1; fi; \
-    psql --version | grep -q ' 16\.'
+    psql --version | grep -q ' 16\.'; \
+    for pkg in libssl3 libcrypto3; do \
+        v="$(apk list --installed "$pkg" | awk '{print $1}' | sed "s/^$pkg-//")"; \
+        test -n "$v"; \
+        apk version -t "$v" 3.5.10-r0 | grep -q '[=>]'; \
+    done
 COPY db/schema.sql /db/schema.sql
 COPY db/migrations/000-fresh-schema-hypertable-repair.sql /db/000-fresh-schema-hypertable-repair.sql
 # Ledgered populated-DB delivery path (#583, audit §8.7): the full numbered
