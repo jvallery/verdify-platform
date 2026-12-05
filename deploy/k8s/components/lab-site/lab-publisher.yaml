@@ -206,10 +206,10 @@ spec:
               # runs were OOMKilled in that step between 10-29 21:05Z and
               # 11-01 04:05Z (node memory 61% available; not a leak: every run
               # is a fresh process back at about 50Mi after the build). The
-              # request stays 512Mi for now: its class peak target (2496Mi,
-              # #2012) did not fit on the node the RWO cache affinity pins every
-              # run to, and a Pending run blocks publishing (Forbid). Deferred
-              # with the other placement-bound rows of #2012.
+              # request is its peak class target, 2496Mi (14-day peak x 1.15, #2059).
+              # The RWO cache affinity pins every run to one node and a Pending
+              # run blocks publishing (Forbid): before releasing a raise, check
+              # that node has the request free (#2012 reverted the first try).
               # CPU request 250m -> 1 (2026-11-30, #1947): a healthy run uses
               # 0.5-1.5 cores for about 10 minutes. When CI jobs saturated the
               # node, a 250m share gave the 17:05Z run about 0.5 core, Quartz
@@ -218,7 +218,7 @@ spec:
               resources:
                 requests:
                   cpu: "1"
-                  memory: "512Mi"  # class target 2496Mi deferred for placement (#2012)
+                  memory: "2496Mi"
                 limits:
                   cpu: "2"
                   memory: "3Gi"
