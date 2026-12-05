@@ -168,7 +168,7 @@ spec:
           resources:
             requests:
               cpu: "25m"
-              memory: "32Mi"
+              memory: "128Mi"  # 14d p99 57Mi x 1.15, 64Mi steps (#2059)
             limits:
               memory: "128Mi"
           # nginx-unprivileged needs writable scratch under a read-only root FS.
