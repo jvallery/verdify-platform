@@ -67,7 +67,7 @@ spec:
           containers:
             - name: base-backup
               # The verdify-db image: the same PostgreSQL and the barman-cloud tools.
-              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a1cedcf80db6770df39b75ee215831ba2c2dee04bc1ccee5a3673c3c22f051e1
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:e5b8983cb0dfb595ef502e159fcfea81306bb170888a59c4bda8e0beb97fff4f
               command:
                 - /bin/bash
                 - -c
