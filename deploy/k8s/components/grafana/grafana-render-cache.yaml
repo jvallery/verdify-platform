@@ -92,7 +92,7 @@ spec:
           resources:
             requests:
               cpu: "10m"
-              memory: "32Mi"
+              memory: "64Mi"  # 14d p99 42Mi x 1.15, 64Mi steps (#2059)
             limits:
               memory: "128Mi"
           volumeMounts:
