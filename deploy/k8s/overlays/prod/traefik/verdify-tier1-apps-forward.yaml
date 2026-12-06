@@ -17,20 +17,12 @@
 #   It uses entryPoints web/websecure (which the apps Traefik defines and the tier-2
 #   Traefik does NOT), so ONLY the apps Traefik claims this route.
 #
-# HOST SET: a catch-all HostRegexp for product subdomains, EXCEPT the hosts that
-# have their own non-verdify-prod backends or are deliberately off-edge
-# (www/www-dev/auth/mqtt/proposals-hello/dashboard) plus crm.verdify.ai, which is
-# reserved for the separate Verdify CRM/Twenty rollout. Apex and www are owned
-# by the standalone jvallery/verdify-www repo; www-dev is owned there too.
-# dashboard.verdify.ai is served by its own IngressRoute in namespace verdify-dashboard
-# (deploy/k8s/dashboard/ingressroute.yaml), whose plain Host rule would lose to this priority-50 match.
-# mta-sts.verdify.ai serves the shared MTA-STS policy (RFC 8461) from an edge route outside verdify-prod.
-# analytics/logs/botauth/traefik.verdify.ai are retired (DNS, tunnel,
-# CoreDNS and probes removed in jvallery/network-infra#602, 2026-11-11), so their
-# exclusions were dropped (#1582); they now reach tier-2, which has no route for
-# them and answers 404.
-# Every single-label host routed outside verdify-prod must be excluded here.
-# Route priority is not an ownership mechanism.
+# HOST SET: explicit Host() names only (#2019). Each listed name must be one the
+# shared ingress admits for verdify-prod, and each reaches the tier-2 verdify-traefik.
+# There is no catch-all: a single-label verdify.ai name that no route lists gets
+# the shared ingress's default 404, so a name served from another namespace needs
+# no exclusion here, and a new product host is added here by name (with its DNS,
+# probe and alert outside this repository).
 #
 # CUTOVER ORDER (so there is never a double-claim of verdify.ai on the apps Traefik):
 #   This route and the network-infra `verdify-sites` route both match verdify.ai on
@@ -53,21 +45,11 @@ spec:
     - websecure
     - web
   routes:
+    # The fallback origin name: verdify-traefik has no router for it and answers
+    # 404, with HSTS only (no framing, CSP or Referrer-Policy change).
     - kind: Rule
-      match: >-
-        HostRegexp(`^[a-z0-9-]+\.verdify\.ai$`)
-        && !Host(`www.verdify.ai`)
-        && !Host(`www-dev.verdify.ai`)
-        && !Host(`proposals-hello.verdify.ai`)
-        && !Host(`auth.verdify.ai`)
-        && !Host(`crm.verdify.ai`)
-        && !Host(`mqtt.verdify.ai`)
-        && !Host(`dashboard.verdify.ai`)
-        && !Host(`mta-sts.verdify.ai`)
+      match: Host(`ingress.verdify.ai`)
       priority: 50
-      # network-infra#1104: every catch-all response,
-      # including verdify-traefik's 404 for hosts with no router (e.g. ingress.verdify.ai),
-      # carries HSTS. HSTS only: no framing, CSP or Referrer-Policy change for these hosts.
       middlewares:
         - name: hsts-only
           namespace: network-infra
@@ -78,7 +60,7 @@ spec:
     # frame/referrer baseline. graphs.verdify.ai is deliberately NOT listed: its
     # /d-solo panels are iframed cross-origin by lab.verdify.ai, which the
     # baseline's X-Frame-Options SAMEORIGIN would break. Same backend as the
-    # catch-all; only the response headers differ.
+    # other routes; only the response headers differ.
     - kind: Rule
       match: >-
         Host(`api.verdify.ai`)
@@ -94,7 +76,7 @@ spec:
           port: 80
     # network-infra#1104: graphs.verdify.ai gets HSTS only (network-infra
     # Middleware hsts-only: no X-Frame-Options, CSP or Referrer-Policy), so lab's
-    # cross-origin /d-solo iframes keep working. Same backend as the catch-all.
+    # cross-origin /d-solo iframes keep working. Same backend as the other routes.
     - kind: Rule
       match: Host(`graphs.verdify.ai`)
       priority: 60

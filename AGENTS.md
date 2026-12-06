@@ -7,7 +7,7 @@ This repository is public. Everything in it, and in its issues and pull requests
 ## This repository
 
 - Its manifests render three namespaces: `verdify-prod` (the only environment; `verdify-db` is the only database), `verdify-dashboard` (the dashboard web tier) and `verdify-descheduler`.
-- It holds the routes for `lab`, `labs`, `api`, `mcp`, `graphs` and `dashboard.verdify.ai`, and the catch-all for every other single-label `*.verdify.ai` host, which forwards to this repository's own Traefik (`verdify-traefik`) in `verdify-prod`.
+- It holds the routes for `lab`, `labs`, `api`, `mcp`, `graphs` and `dashboard.verdify.ai`, and the fallback origin name `ingress.verdify.ai`, each listed by name in `verdify-tier1-forward`, which forwards them to this repository's own Traefik (`verdify-traefik`) in `verdify-prod`.
 - It holds the images that `.github/workflows/build.yml` builds, the scheduled jobs in `verdify-prod` and the Secret name and key contract in `deploy/k8s/SECRETS.md`. Secret values are not here, and the Argo CD Application definitions, DNS, the tunnel, storage and alert rules are kept by the maintainer outside this repository.
 - It uses the greenhouse controller, its probes and two Shelly power meters.
 
@@ -76,7 +76,7 @@ These workloads run a single replica by design; do not scale them up:
 - **A stricter schema silently drops data.** The ingestor logs and discards any row that fails its `verdify_schemas` model. Check live data before tightening a write model.
 - **The production render must contain no Secret.** `kustomize build deploy/k8s/overlays/prod` must emit zero `kind: Secret`. Each placeholder Secret carries `config.kubernetes.io/local-config: "true"` as an annotation; as a label it would render, and the Argo CD project would reject the whole sync.
 - **A new Kubernetes kind needs its Argo CD project first.** The project of each Application lists the kinds it may sync and refuses the whole sync for any other. The `rest` part of `scripts/ci-local.sh` runs `project-fit.py` from the estate-ci runner and fails a pull request that renders such a kind; the maintainer admits the kind in the project before that pull request merges.
-- **The catch-all route swallows new hostnames.** `verdify-tier1-forward` sends every single-label `*.verdify.ai` host that it does not exclude to this repository's Traefik. A host served from another namespace must be added to its exclusion list; Traefik priority does not separate them. A new hostname also needs DNS, a probe and an alert outside this repository: say so in its issue.
+- **A new hostname is listed by name.** `verdify-tier1-forward` claims only the hosts its `Host()` rules name; the shared ingress admits a name for `verdify-prod` only after the maintainer registers it, and refuses the route (and so the whole sync) before that. A new hostname also needs DNS, a probe and an alert outside this repository: say so in its issue.
 - **Exclusive-lock migrations need a quiet database.** Pause the API, MCP and the operator API for the hook and avoid the scheduled compression and refresh jobs, as "Exclusive-lock windows" in `docs/runbooks/laptop-operator.md` describes; otherwise the migration deadlocks with them and the ingestor restarts.
 - **Keep private details out.** Credentials, internal addresses, host and node names, device serial numbers and household details stay out of Git, issues and logs. `make firmware-deploy` reads the OTA password from the cluster; never print it.
 
