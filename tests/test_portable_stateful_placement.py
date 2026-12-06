@@ -77,7 +77,24 @@ def test_lab_writer_keeps_the_cache_claim_without_following_the_origin(workloads
 def test_lab_origin_serves_only_the_verified_public_generation(workloads):
     origin = workloads["Deployment", "verdify-lab-cache-origin"]["spec"]
     pod = origin["template"]["spec"]
-    assert origin["replicas"] == 1
+    # #2098 (STD-HA-08): two origins on different nodes and Proxmox hosts, one disruption at a time.
+    assert origin["replicas"] == 2
+    anti = pod["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+    assert anti == [
+        {
+            "labelSelector": {"matchLabels": {"app.kubernetes.io/component": "lab-cache-origin"}},
+            "topologyKey": "kubernetes.io/hostname",
+        }
+    ]
+    spread = {t["topologyKey"]: t for t in pod["topologySpreadConstraints"]}
+    for key in ("kubernetes.io/hostname", "topology.vallery.net/proxmox-host"):
+        assert spread[key]["whenUnsatisfiable"] == "DoNotSchedule"
+        assert spread[key]["labelSelector"] == {"matchLabels": {"app.kubernetes.io/component": "lab-cache-origin"}}
+    budget = workloads["PodDisruptionBudget", "verdify-lab-cache-origin"]["spec"]
+    assert budget["maxUnavailable"] == 1 and budget["unhealthyPodEvictionPolicy"] == "AlwaysAllow"
+    assert budget["selector"] == {"matchLabels": {"app.kubernetes.io/component": "lab-cache-origin"}}
+    # A serving pod reads manifest, files and receipt from one origin while the two may differ briefly.
+    assert workloads["Service", "verdify-lab-cache-origin"]["spec"]["sessionAffinity"] == "ClientIP"
     # A replacement fills its own cache before the old origin goes; the serving pods keep their last tree.
     assert origin["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}}
     assert "verdify.ai/lab-cache-cohort" not in origin["template"]["metadata"]["labels"]

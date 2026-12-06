@@ -79,6 +79,45 @@ spec:
             matchLabels:
               app.kubernetes.io/component: lab-site
 ---
+# #2098 (STD-HA-08): the private lab origin rebuilds its cache from the verified public
+# generation in the object store (#1959), so it is stateless serving. Two replicas on
+# different nodes and Proxmox hosts keep an origin endpoint when one pod is evicted or its
+# node drained; each fills on its own and turns Ready only after its first verified fill.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verdify-lab-cache-origin
+spec:
+  replicas: 2
+  template:
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: lab-cache-origin
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: lab-cache-origin
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: topology.vallery.net/proxmox-host
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: lab-cache-origin
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:

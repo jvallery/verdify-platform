@@ -159,6 +159,10 @@ metadata:
     app.kubernetes.io/component: lab-cache-origin
 spec:
   type: ClusterIP
+  # #2098: two origins each install a new generation on their own two-minute poll, so for a
+  # short time they can serve different generations. A serving pod sticks to one origin, so
+  # its manifest, files and receipt all come from the same one.
+  sessionAffinity: ClientIP
   selector:
     app.kubernetes.io/component: lab-cache-origin
   ports:

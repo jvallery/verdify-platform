@@ -17,3 +17,7 @@ Rollback changes serving templates and the private origin through reviewed sourc
 ## Origin cutover (#1959)
 
 The cutover is two releases. The first pins the publisher image that contains `lab-public-transfer.py` and sets `LAB_PUBLIC_BUCKET`, so scheduled runs start uploading `publication.tar` while the origin still reads the claim. The second, released only after a scheduled run has committed the object, moves the origin to the store and drops the publisher's affinity to it. If the second release meets an empty or unreadable store, the new origin stays unready and the old one keeps serving, holding its read-only attachment; the publisher can then start only on the old origin's node until the new origin is Ready. Rollback: revert the second release's commit and sync; the claim and its contents are unchanged throughout.
+
+## Two origins (#2098)
+
+The origin runs two replicas on different nodes and Proxmox hosts, with a PodDisruptionBudget of `maxUnavailable: 1`, so an eviction or a node drain leaves one filled origin endpoint (STD-HA-08). Each replica fills from the store on its own and turns Ready only after its first verified fill. The two may serve different generations for up to one poll interval after a publication, so the origin Service uses `sessionAffinity: ClientIP`: a serving pod reads its manifest, files and receipt from the same origin.

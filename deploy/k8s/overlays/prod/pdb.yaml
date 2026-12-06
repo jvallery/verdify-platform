@@ -36,6 +36,21 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
+  name: verdify-lab-cache-origin
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: lab-cache-origin
+spec:
+  # #2098: a drain or eviction takes at most one of the two origins at a time.
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: lab-cache-origin
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
   name: verdify-api
   labels:
     app.kubernetes.io/part-of: verdify
