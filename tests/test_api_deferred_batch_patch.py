@@ -392,6 +392,10 @@ def test_2026_11_1_fixtures_are_the_bound_upstream_sources():
         "RAMAllocator<uint8_t>().reallocate" in upstream_buffer
         and "if (grown == nullptr)\n    return false;" in upstream_buffer
     )
+    # A refused backlog message fails that peer in the upstream frame helper.
+    helper = (FIXTURE_2026_11_1 / "api_frame_helper.cpp").read_text()
+    refused = helper.index("if (!this->overflow_buf_.enqueue_iov(")
+    assert "this->state_ = State::FAILED;" in helper[refused : refused + 300]
     # The batch itself is still std::vector there, hence the fallible replacement.
     assert "this->items.push_back(" in (FIXTURE_2026_11_1 / "api_deferred_batch.h").read_text()
 
