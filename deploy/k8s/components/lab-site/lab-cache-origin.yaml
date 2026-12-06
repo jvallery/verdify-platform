@@ -6,12 +6,19 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: lab-cache-origin
 data:
-  default.conf: "server {\n  listen 8080;\n  server_name _;\n  absolute_redirect off;\n\
-    \  add_header Cache-Control \"no-store\" always;\n  location = /manifest.json\
-    \ { alias /origin/publisher/manifests/public.json; default_type application/json;\
-    \ }\n  location = /publication-status.json { alias /origin/publisher/state/publish-status.json;\
-    \ default_type application/json; }\n  location /public/ { alias /origin/publisher/public/;\
-    \ autoindex off; }\n  location / { return 404; }\n}\n"
+  # #1959: serve the generation the refresh container verified and installed, not the publisher's claim.
+  # A running pod's subPath copy does not change, so the previous origin keeps its own file until it goes.
+  default.conf: |
+    server {
+      listen 8080;
+      server_name _;
+      absolute_redirect off;
+      add_header Cache-Control "no-store" always;
+      location = /manifest.json { alias /origin/private/current/manifest.json; default_type application/json; }
+      location = /publication-status.json { alias /origin/private/current/publication-status.json; default_type application/json; }
+      location /public/ { alias /origin/private/current/public/; autoindex off; }
+      location / { return 404; }
+    }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -25,17 +32,19 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/component: lab-cache-origin
+  # #1959: the origin holds no claim. A replacement fills its own cache from the
+  # public-generation store and turns Ready only then; the old pod serves meanwhile.
+  progressDeadlineSeconds: 1800
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   template:
     metadata:
-      annotations:
-        verdify.ai/storage-contract: portable-rwo-recreate-v1
-        verdify.ai/placement-verification: issue-1076-20261025
       labels:
         app.kubernetes.io/part-of: verdify
         app.kubernetes.io/component: lab-cache-origin
-        verdify.ai/lab-cache-cohort: portable-rwo
     spec:
       # #1363: the zot origin denies anonymous reads.
       imagePullSecrets:
@@ -49,13 +58,6 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      affinity:
-        podAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - labelSelector:
-              matchLabels:
-                verdify.ai/lab-cache-cohort: portable-rwo
-            topologyKey: kubernetes.io/hostname
       containers:
       - name: origin
         image: registry.vallery.net/jvallery/mirror-docker-io-library-nginx:1.30.7-alpine-slim-8c950211a641@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55
@@ -94,11 +96,50 @@ spec:
           mountPath: /etc/nginx/conf.d/default.conf
           subPath: default.conf
           readOnly: true
+      # Polls the one public object every two minutes. On a change it fetches that
+      # version, checks length, digest, manifest and receipt, runs the public-output
+      # scanner and only then switches /origin/private/current. A failure keeps the
+      # installed generation.
+      - name: refresh-public-generation
+        image: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
+        imagePullPolicy: IfNotPresent
+        command: [python3, /app/scripts/lab-public-transfer.py, receive, --root, /origin/private]
+        envFrom:
+        - configMapRef:
+            name: verdify-lab-public-store
+        env:
+        - name: HOME
+          value: /tmp
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef: {name: verdify-lab-public-reader, key: AWS_ACCESS_KEY_ID}
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef: {name: verdify-lab-public-reader, key: AWS_SECRET_ACCESS_KEY}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        # Sized like the serving pods' cache-refresh, which runs the same scanner:
+        # idle between changes, up to about 0.5 GiB while it scans a new tree.
+        resources:
+          requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 4Gi}
+          limits: {cpu: "1", memory: 768Mi, ephemeral-storage: 4Gi}
+        volumeMounts:
+        - name: origin
+          mountPath: /origin
+        - name: reader-tmp
+          mountPath: /tmp
       volumes:
+      # The current and previous generations plus one incoming archive and candidate.
       - name: origin
-        persistentVolumeClaim:
-          claimName: verdify-lab-site-cache
-          readOnly: true
+        emptyDir:
+          sizeLimit: 4Gi
+      - name: reader-tmp
+        emptyDir:
+          sizeLimit: 64Mi
       - name: tmp
         emptyDir: {}
       - name: nginx-cache
@@ -147,7 +188,21 @@ spec:
     ports:
     - port: 8080
       protocol: TCP
-  egress: []
+  # Cluster DNS only. The store owner's NetworkPolicy adds the one route to the
+  # object-store endpoint for the refresh container.
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
