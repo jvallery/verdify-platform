@@ -91,14 +91,6 @@ data:
             r"^MCP server 'verdify_greenhouse' failed initial connection after "
             r"\d+ attempts, giving up: .*$"
         ),
-        # v0.23.6 parks the server where v0.23.5 gave up; a restart reconnects it as before.
-        re.compile(
-            r"^MCP server 'verdify_greenhouse' failed after \d+ reconnection "
-            r"attempts, parking; .*$"
-        ),
-        re.compile(
-            r"^MCP server 'verdify_greenhouse' failed initial .*\(state: connecting → parked\): .*$"
-        ),
     )
 
     def configured_tool_names(config):
