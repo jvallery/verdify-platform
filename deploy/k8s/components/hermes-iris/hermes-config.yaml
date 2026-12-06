@@ -63,12 +63,14 @@ data:
         r"^(?P<stamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) "
         r"(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)(?: \[[^]\r\n]+\])? "
         # v0.23.5 logs the MCP client as tools.mcp_tool; v0.23.6 moved it into the tools.mcp package.
-        r"tools\.mcp(?:_tool|\.client): (?P<message>.*)$"
+        r"(?P<logger>tools\.mcp(?:_tool|\.client)): (?P<message>.*)$"
     )
     FULL_DISCOVERY = re.compile(
         r"^MCP server 'verdify_greenhouse' \(HTTP\): registered \d+ tool\(s\): .*$"
     )
-    DISCONNECTED = (
+    # v0.23.5 (logger tools.mcp_tool): its background reconnect is silent, so any of these lines
+    # stays latched until a full rediscovery or a restart.
+    LEGACY_DISCONNECTED = (
         re.compile(
             r"^MCP server 'verdify_greenhouse': reconnect requested — "
             r"tearing down (?:SSE|HTTP|legacy HTTP) session$"
@@ -81,13 +83,13 @@ data:
             r"^Failed to connect to MCP server 'verdify_greenhouse'"
             r"(?: \(command=.*\))?: .*$"
         ),
-        # v0.23.6 logs a failed keepalive at WARNING and its retry chatter at DEBUG, then parks the
-        # server (tools deregistered) instead of giving up. A park is not fatal: the client self-probes
-        # and logs "revived" once a new session proves healthy (#1740).
-        re.compile(
-            r"^MCP server 'verdify_greenhouse' keepalive failed, triggering reconnect"
-            r"(?: \(state: connected → degraded\))?: .*$"
-        ),
+    )
+    # v0.23.6 (both loggers): a failed keepalive or a torn-down session is followed by up to five
+    # silent reconnects (about 31 s of backoff); only when they all fail does the client park, deregister
+    # its tools and log one of these lines. A park is not fatal: the client self-probes and logs
+    # "revived" once a new session proves healthy. A keepalive failure or a teardown alone must not
+    # latch, or a client that reconnected silently would be restarted (#1740).
+    PARKED = (
         re.compile(
             r"^MCP server 'verdify_greenhouse' failed after \d+ reconnection attempts, parking; "
             r"will self-probe after \d+s, backing off to 1h, until it recovers "
@@ -181,7 +183,11 @@ data:
             return event_at, "full_discovery", message
         if REVIVED.fullmatch(message):
             return event_at, "revived", message
-        if any(pattern.fullmatch(message) for pattern in DISCONNECTED):
+        if any(pattern.fullmatch(message) for pattern in PARKED):
+            return event_at, "disconnect", message
+        if match.group("logger") == "tools.mcp_tool" and any(
+            pattern.fullmatch(message) for pattern in LEGACY_DISCONNECTED
+        ):
             return event_at, "disconnect", message
         return None
 

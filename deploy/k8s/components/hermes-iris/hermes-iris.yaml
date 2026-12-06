@@ -175,15 +175,15 @@ spec:
               value: http://verdify-mcp.verdify-prod.svc:8000/readyz
             - name: HERMES_MCP_PROBE_STATE_PATH
               value: /tmp/verdify-hermes-mcp-probe-state.json
-            # The pinned client emits no positive marker after a reconnect inside
-            # its retry budget (5 attempts, about 31 s of backoff), and after a
-            # park it self-probes only every 300 s (doubling) plus a 180 s
-            # keepalive proof. Latch any post-start disconnect or park that lacks
-            # a later full-discovery or revival marker; after 120 s, once MCP's
-            # /readyz answers, two failed 15 s liveness probes replace the
-            # process for a truthful fresh registration (#1740: 600 -> 120 so
-            # the planner is Ready within 5 minutes of MCP's return). This may
-            # replace a client that recovered silently.
+            # The pinned client (v0.23.6) reconnects silently inside its retry
+            # budget (5 attempts, about 31 s of backoff); only when all fail does
+            # it park with its tools deregistered and log it, and it then
+            # self-probes every 300 s (doubling) plus a 180 s keepalive proof
+            # before logging "revived". The probe latches only that park, never
+            # a keepalive failure or teardown alone. After 120 s unacknowledged,
+            # once MCP's /readyz answers, two failed 15 s liveness probes replace
+            # the process for a fresh registration (#1740: 600 -> 120 so the
+            # planner is Ready within 5 minutes of MCP's return).
             - name: HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS
               value: "120"
           securityContext:

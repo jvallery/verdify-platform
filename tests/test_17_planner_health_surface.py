@@ -912,11 +912,15 @@ def test_hermes_client_state_fatal_reconnect_exhaustion(tmp_path):
     assert state["fatal"] is True
 
 
-V0236_PARK_LINES = [
+V0236_RECONNECT_LINES = [
     (
         "MCP server 'verdify_greenhouse' keepalive failed, triggering reconnect (state: connected → degraded): "
         "ReadTimeout: timed out"
     ),
+    "MCP server 'verdify_greenhouse': reconnect requested — tearing down HTTP session",
+    "MCP server 'verdify_greenhouse' connection lost (attempt 1/5), reconnecting in 1s: reset",
+]
+V0236_PARK_LINES = [
     (
         "MCP server 'verdify_greenhouse' failed after 5 reconnection attempts, parking; will self-probe after 300s, "
         "backing off to 1h, until it recovers (state: degraded → parked): ConnectError: All connection attempts failed"
@@ -964,6 +968,28 @@ def test_hermes_v0236_park_latches_a_non_fatal_disconnect(tmp_path, message):
     assert state["unacknowledged_disconnect_since"] == datetime(2026, 12, 6, 10, 19, 10, 104000, tzinfo=UTC).timestamp()
 
 
+def test_hermes_v0236_keepalive_failure_or_teardown_alone_does_not_latch(tmp_path):
+    """#1740 review: v0.23.6 reconnects silently inside its retry budget, so only a park may latch. A keepalive
+    failure followed by a silent reconnect must not restart a healthy planner."""
+    _manifest, _profile, source = _hermes_config_documents()
+    client_state = _hermes_probe_namespace(source)["hermes_client_state"]
+    started_at = datetime(2026, 12, 6, 9, tzinfo=UTC).timestamp()
+    log_path = tmp_path / "agent.log"
+    lines = _hermes_mcp_log(
+        "2026-12-06 09:00:37,402",
+        "MCP server 'verdify_greenhouse' (HTTP): registered 28 tool(s): climate",
+        logger="tools.mcp.client",
+    )
+    for second, message in enumerate(V0236_RECONNECT_LINES, start=10):
+        lines += _hermes_mcp_log(f"2026-12-06 10:00:{second},000", message, "WARNING", logger="tools.mcp.client")
+    log_path.write_text(lines)
+
+    state = client_state([str(log_path)], started_at)
+
+    assert (state["state"], state["fatal"], state["signal_source"]) == ("connected", False, "full_discovery_log")
+    assert state["unacknowledged_disconnect_since"] is None
+
+
 def test_hermes_v0236_revival_acknowledges_the_park(tmp_path):
     _manifest, _profile, source = _hermes_config_documents()
     client_state = _hermes_probe_namespace(source)["hermes_client_state"]
@@ -976,7 +1002,7 @@ def test_hermes_v0236_revival_acknowledges_the_park(tmp_path):
             "MCP server 'verdify_greenhouse' (HTTP): registered 28 tool(s): climate",
             logger="tools.mcp.client",
         )
-        + _hermes_mcp_log("2026-12-06 10:19:10,104", V0236_PARK_LINES[1], "WARNING", logger="tools.mcp.client")
+        + _hermes_mcp_log("2026-12-06 10:19:10,104", V0236_PARK_LINES[0], "WARNING", logger="tools.mcp.client")
     )
     parked = client_state([str(log_path)], started_at, state_path=state_path)
     with log_path.open("a") as stream:
