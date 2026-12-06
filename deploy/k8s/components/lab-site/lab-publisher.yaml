@@ -73,13 +73,22 @@ spec:
           labels:
             app.kubernetes.io/part-of: verdify
             app.kubernetes.io/component: lab-publisher
+            verdify.ai/lab-cache-cohort: portable-rwo
         spec:
           restartPolicy: Never
           imagePullSecrets:
             - name: zot-origin-cluster-pull  # zot origin (ADR-0021)
-          # #1959: the publisher is the only pod that mounts its RWO cache claim, so it
-          # schedules on any worker with room for its request; the origin reads the
-          # public generation from the object store instead of sharing this node.
+          # The publisher and origin share one RWO attachment cohort. Each
+          # carries the matching label, so an origin replacement remains with
+          # an active publisher; the first cohort pod can bootstrap on an
+          # eligible worker when the previous cohort has fully stopped.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      verdify.ai/lab-cache-cohort: portable-rwo
+                  topologyKey: kubernetes.io/hostname
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -211,9 +220,9 @@ spec:
               # 11-01 04:05Z (node memory 61% available; not a leak: every run
               # is a fresh process back at about 50Mi after the build). The
               # request is its peak class target, 2496Mi (14-day peak x 1.15, #2059).
-              # A Pending run blocks publishing (Forbid): before releasing a raise,
-              # check that the workers have the request free (#2012 reverted the
-              # first try while the origin's affinity pinned every run to one node).
+              # The RWO cache affinity pins every run to one node and a Pending
+              # run blocks publishing (Forbid): before releasing a raise, check
+              # that node has the request free (#2012 reverted the first try).
               # CPU request 250m -> 1 (2026-11-30, #1947): a healthy run uses
               # 0.5-1.5 cores for about 10 minutes. When CI jobs saturated the
               # node, a 250m share gave the 17:05Z run about 0.5 core, Quartz
