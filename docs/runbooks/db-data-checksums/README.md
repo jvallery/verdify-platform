@@ -35,7 +35,10 @@ directory that was not shut down cleanly and changes nothing then.
 
 **Two writers rule.** The Job and PostgreSQL must never run on one data directory together. Start the database again
 only when the Job is `Complete` or `Failed` and `kubectl -n verdify-prod get pods -l job-name=<job>` lists no pod still
-running. If a wait times out, keep waiting, or `kubectl -n verdify-prod delete job <job> --cascade=foreground` and
+running. The Job's pod also refuses to share a node with a database pod (a required pod anti-affinity, which the
+scheduler applies to a database pod that arrives later), and the claim is ReadWriteOnce, so a database pod started by
+mistake while the Job runs cannot mount the directory: it waits on another node until the Job's pod is gone. No sync of
+any kind runs on the Application from step 4 until the Job's pod is gone. If a wait times out, keep waiting, or `kubectl -n verdify-prod delete job <job> --cascade=foreground` and
 confirm its pod is gone, before the database starts.
 
 ## The rehearsal
@@ -51,10 +54,14 @@ snapshot afterwards by exact name. Measured on 2026-12-06 on a copy of productio
 - The database is down from step 4 to step 6, about 10 to 12 minutes at this size: the shutdown (seconds), the Job
   (about 8 minutes in the rehearsal, more as the data grows), and the restart (the last planned restart was Ready
   about 70 s after its pod was created).
-- The greenhouse controller keeps running on its own climate law and last settings; nothing here restarts the
-  ingestor or changes what it commands. While the database is down the ingestor cannot store telemetry or read the
-  settings it converges the controller to: it queues source observations in its durable spool and drains them when
-  the database returns. The API, MCP, the dashboard, the operator API, Grafana panels and the lab site's live panels
+- The greenhouse controller keeps running on its own climate law, its last settings and its own safety limits
+  (`docs/CONTROL-ARCHITECTURE.md`, "Running alone": the ingestor down has no effect on climate). Every device write
+  the ingestor makes starts from the database (the dispatcher's desired state, the occupancy record, the irrigation
+  command rows), so with the database down it sends nothing. It queues observations in its durable spools on its own
+  claim and drains them when the database returns; the controller's gap log also keeps 24 hours of climate records
+  and replays what the ingestor missed. The one way the ingestor exits is a device write already in flight when the
+  database stops, whose delivery record then cannot be stored (it fails closed and restarts); step 4 stops the
+  database only when no write is in flight, and a restart would lose nothing durable. The API, MCP, the dashboard, the operator API, Grafana panels and the lab site's live panels
   answer errors or stale data until then. Scheduled jobs that run in the window fail once; run any that matter again
   by hand afterwards.
 - A database pod that does not come back is the same recovery as a planned restart that fails: the StatefulSet's
@@ -68,26 +75,32 @@ snapshot afterwards by exact name. Measured on 2026-12-06 on a copy of productio
    node that holds `verdify-db-0` (the planned-maintenance Lease and `kubectl get nodes`); no CronJob in the namespace
    is running (`k get jobs` shows none active), and none is due during the window (the nightly backup at 02:17 and the
    base backup at 03:07 local time, the restore drill on Mondays at 02:47).
-2. **The restorable copy, and the gate.** All three must hold before you go on:
+2. **The restorable copy, and the gate.** The restorable copy is the logical backup pair below, verified and restored
+   by the drill. All three must hold before you go on:
    - a fresh logical backup: `k create job verdify-db-backup-pre-checksums --from=cronjob/verdify-db-backup` is
      `Complete`, and its pair verifies (`docs/runbooks/db-backup-pair-restore.md`);
    - a restore drill passed within the last day: `k create job verdify-db-restore-drill-pre-checksums
      --from=cronjob/verdify-db-restore-drill` is `Complete` and its receipt reads a pass for that pair;
    - the rehearsal above passed on a copy made within the last day.
    Then take a VolumeSnapshot of `db-data-verdify-db-0` (class `longhorn-v1-snapshot`, named
-   `verdify-db-pre-checksums`) and wait for `readyToUse`: it is the physical copy of the directory before the change.
-   Keep it until step 7 has passed.
+   `verdify-db-pre-checksums`) and wait for `readyToUse`. It lives inside the same volume, so it is not an
+   independent copy: it is a fast way back from a failed conversion while the volume itself is sound, and nothing
+   more. Keep it until step 7 has passed.
 3. **Merge** the pull request that adds `POSTGRES_INITDB_ARGS`. Merging changes Git only.
-4. **Stop the database cleanly.** `k scale sts verdify-db --replicas=0` and wait until `verdify-db-0` is gone
+4. **Stop the database cleanly.** First run a checkpoint, so the shutdown checkpoint has little to write and fits the
+   pod's 30 s grace period: `scripts/verdify-db.sh prod -XAtc 'CHECKPOINT'`. Then wait until the ingestor is quiet:
+   its log shows a `writer_dispatch` line with `command_count=0` and no `writer_delivery` line in the last 30 s
+   (`k logs deploy/verdify-ingestor -c ingestor --since=1m`); its occupancy pushes and dispatch passes come every
+   few minutes. Within 30 s of that, `k scale sts verdify-db --replicas=0` and wait until `verdify-db-0` is gone
    (`k wait --for=delete pod/verdify-db-0 --timeout=5m`). The image stops PostgreSQL with a fast shutdown, which
-   leaves the directory clean.
+   leaves the directory clean; the Job checks that (`Database cluster state: shut down`).
 5. **Convert.** Create the Job with `enable` on `db-data-verdify-db-0` (above) and wait, repeating
    `k wait --for=condition=complete job/verdify-db-checksums-enable --timeout=8m` until it is `Complete` or `Failed`.
    The log shows `Database cluster state: shut down` before, `Checksums enabled in cluster`, `Bad checksums: 0` and
    `Data page checksum version: 1`.
-6. **Start it again** under the two writers rule: sync `StatefulSet/verdify-db` by name at the merge commit (the
-   guide's "Sync named objects"). It carries `replicas: 1` and the new environment. Wait until `verdify-db-0` is
-   Ready.
+6. **Start it again** under the two writers rule: sync only the object `StatefulSet/verdify-db` of the Application,
+   at the merge commit, with prune off (an Argo CD sync limited to that one resource). It carries `replicas: 1` and the
+   new environment. Wait until `verdify-db-0` is Ready.
 7. **Prove.** `show data_checksums` is `on`; the ingestor's log shows its spool draining and no
    `ValidationError`; `scripts/k3s-smoke.sh smoke` and `device-monitor` pass (one controller connection);
    `k create job verdify-db-backup-post-checksums --from=cronjob/verdify-db-backup` is `Complete`; and
@@ -103,11 +116,10 @@ snapshot afterwards by exact name. Measured on 2026-12-06 on a copy of productio
 - **`pg_checksums` refuses: the directory was not shut down cleanly.** Go to step 6 so PostgreSQL recovers, wait
   until it is Ready, then repeat steps 4 and 5.
 - **The check fails after `enable`.** The directory is marked on and a page is not: run `disable`, start the
-  database (step 6), and restore nothing until the cause is understood; the pre-change snapshot and the step 2 pair
-  are the copies.
+  database (step 6), and restore nothing until the cause is understood; the step 2 pair is the restorable copy.
 - **The database does not come back after step 6.** Read its log. If checksums are the cause (checksum failures on
-  read), stop it, run `disable` and start it again. If the directory itself is damaged, restore: the pre-change
-  snapshot to a new claim, or the step 2 pair by `docs/runbooks/db-backup-pair-restore.md`. Never delete the
-  production claim or its volume.
+  read), stop it, run `disable` and start it again. If the directory itself is damaged, restore the step 2 pair by
+  `docs/runbooks/db-backup-pair-restore.md` (the pre-change snapshot may serve first, to a new claim, only if the
+  volume itself is sound). Never delete the production claim or its volume.
 - **Stopping early.** Never leave the StatefulSet at 0: whatever happened, end the window with step 6 and the
   database Ready.

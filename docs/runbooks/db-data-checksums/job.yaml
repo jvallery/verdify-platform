@@ -29,6 +29,16 @@ spec:
         app.kubernetes.io/part-of: verdify
     spec:
       restartPolicy: Never
+      # Two writers rule: never on a node with a database pod, and (the scheduler applies a required anti-affinity
+      # both ways) no database pod is placed on this pod's node while it runs. The ReadWriteOnce claim keeps a
+      # database pod on any other node from mounting the directory until this pod is gone.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: db
+              topologyKey: kubernetes.io/hostname
       # The database is down while this runs: it waits behind nothing.
       priorityClassName: estate-production
       automountServiceAccountToken: false
