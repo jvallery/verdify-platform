@@ -149,6 +149,31 @@ def sync_once(root: Path, base: str) -> bool:
             shutil.rmtree(candidate)
 
 
+# A new pod's first requests can be refused until the cluster's network policy admits its
+# address (#1959: two init restarts per pod on 2026-12-06). Only a refused connection is
+# retried, with backoff, for at most this long; every other failure ends the attempt at once.
+REFUSED_RETRY_SECONDS = 60
+
+
+def refused(error: BaseException) -> bool:
+    reason = getattr(error, "reason", error)
+    return isinstance(reason, ConnectionRefusedError)
+
+
+def sync_with_admission_retry(root: Path, base: str, budget: float = REFUSED_RETRY_SECONDS) -> bool:
+    deadline = time.monotonic() + budget
+    delay = 1.0
+    while True:
+        try:
+            return sync_once(root, base)
+        except OSError as error:
+            if not refused(error) or time.monotonic() + delay > deadline:
+                raise
+        print(f"lab serving cache origin refused the connection; retrying in {delay:.0f}s", flush=True)
+        time.sleep(delay)
+        delay = min(delay * 2, 16.0)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("/work/publisher"))
@@ -157,7 +182,7 @@ def main() -> int:
     args = parser.parse_args()
     while True:
         try:
-            changed = sync_once(args.root, args.origin)
+            changed = sync_with_admission_retry(args.root, args.origin)
             print("lab serving cache ready generation=" + ("updated" if changed else "unchanged"), flush=True)
             if args.once:
                 return 0
