@@ -55,7 +55,7 @@ These workloads run a single replica by design; do not scale them up:
 - `verdify-hermes-iris` runs a single replica: it is the sole planner gateway, with its run state on a ReadWriteOnce claim.
 - `verdify-grafana` runs a single replica: its SQLite state is on a ReadWriteOnce claim; the replicated render cache serves public panels while it restarts.
 - `verdify-operator-api` runs a single replica: it is the operator-only path behind the dashboard backend, and a restart is acceptable.
-- `verdify-lab-cache-origin` runs a single replica: it is the origin for the two `verdify-lab` replicas on a ReadWriteOnce cache claim, and they serve during its restart.
+- `verdify-lab-cache-origin` runs a single replica: it is the private origin for the two `verdify-lab` replicas, filled from the published public generation, and they serve during its restart.
 - `verdify-db-exporter` runs a single replica: it exports metrics only, one scraper per database.
 - `verdify-dashboard-web` (in `verdify-dashboard`) runs a single replica: it is the operator's web control surface, it rolls with a surge pod so a rollout keeps it serving, and its restart is short and acceptable.
 
