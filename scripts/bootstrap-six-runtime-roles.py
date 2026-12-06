@@ -1595,6 +1595,30 @@ def sealed_sql_328():
     )
 
 
+GRAFANA_WATER_FACADE_MIGRATION = (
+    329,
+    "329-grafana-water-attribution-facade.sql",
+    "11982ccd5d1a096f321d151fbcd4273aee1c2a842be45328b70c6da9324e52d1",
+)
+# #2065: Grafana's v_water_attribution_daily facade reads public.v_water_attribution_daily directly, not through the
+# 268 wrapper function. Same columns, owner, security barrier and grant. No seal moves.
+SUCCESSOR_329 = SUCCESSOR_328
+
+
+def sealed_sql_329():
+    # Keep every 328 predicate and bind the exact 329 runner stamp with its seals.
+    predecessor = sealed_sql_328()
+    current = seal_profile_sql(328, SUCCESSOR_328)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(329, SUCCESSOR_329), 1)
+        + " AND "
+        + ledger_row_sql(*GRAFANA_WATER_FACADE_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1695,6 +1719,8 @@ def sealed_sql():
         + sealed_sql_327()
         + " OR "
         + sealed_sql_328()
+        + " OR "
+        + sealed_sql_329()
         + ")"
     )
 
