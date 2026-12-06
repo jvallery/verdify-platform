@@ -18,6 +18,13 @@ ACCEPTED_TOOLCHAINS = {
     "2026.6.5": "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
     VERSION: IMAGE,
 }
+# ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default, which runs no
+# PlatformIO extra_scripts (so no API correction patch) and ignores platform_version. Select the
+# PlatformIO toolchain on the command line (2026.6.5 has no such option and always uses it).
+TOOLCHAIN_ARGS = {VERSION: ["--toolchain", "platformio"]}
+# Printed by firmware/build_api_batch_patch.py when PlatformIO runs it; a compile without it
+# built without the reviewed API correction.
+PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome{version}"
 TARGETS = ("greenhouse", "greenhouse-recovery")
 COMPILERS = frozenset(
     prefix + "-" + suffix
@@ -214,7 +221,7 @@ def main():
             firmware = tree / "firmware"
             (firmware / "secrets.yaml").write_text(DUMMY)
             config = firmware / (target + ".yaml")
-            cmd = ["esphome", "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
+            cmd = ["esphome", *TOOLCHAIN_ARGS.get(installed, []), "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
             subprocess.run(cmd + ["config", str(config)], cwd=tree, env=env, check=True)
             compiled = subprocess.run(
                 cmd + ["compile", str(config)], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
@@ -223,6 +230,8 @@ def main():
             sys.stdout.flush()
             if compiled.returncode != 0:
                 raise subprocess.CalledProcessError(compiled.returncode, compiled.args)
+            if PATCH_LINE.format(version=installed).encode() not in (compiled.stdout or b""):
+                raise RuntimeError("compiled without the verified API correction patch")
             static_dram = static_dram_gate(target, compiled.stdout)
             binary = firmware / ".esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin"
             if not binary.is_file() or not binary.stat().st_size:

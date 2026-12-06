@@ -97,12 +97,17 @@ class FirmwareProfileTest(unittest.TestCase):
                 for suffix in ("as", "g++", "gcc", "ld"):
                     (pkg / "bin" / f"{prefix}-{suffix}").write_bytes(b"NONDEPLOYABLE compiler fixture")
             ram = self.ram_used.get(config.stem, 113000)
+            patch_line = "" if self.omit_patch_line else MODULE.PATCH_LINE.format(version=self.version) + "\n"
             return subprocess.CompletedProcess(
-                cmd, 0, f"RAM:   [=         ]  34.5% (used {ram} bytes from 327680 bytes)\n".encode()
+                cmd, 0, f"{patch_line}RAM:   [=         ]  34.5% (used {ram} bytes from 327680 bytes)\n".encode()
             )
         return subprocess.CompletedProcess(cmd, 0)
 
+    version = "2026.6.5"
+    omit_patch_line = False
+
     def invoke(self, runner=None, version="2026.6.5", bound=None, target=""):
+        self.version = version
         env = {
             "FLEET_CI_HEAD_REVISION": bound or self.source,
             "FIRMWARE_TARGET": target,
@@ -203,9 +208,24 @@ class FirmwareProfileTest(unittest.TestCase):
         }
         self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, expected)
         for version, image in expected.items():
+            self.commands = []
             receipt = self.invoke(version=version)
             self.assertEqual(receipt["esphome_version"], version)
             self.assertEqual(receipt["toolchain_image"], image)
+            # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain, which would skip the
+            # PlatformIO extra_script that applies the API correction; PlatformIO is selected.
+            esphome = [c for c, _ in self.commands if c[0] == "esphome"]
+            self.assertTrue(esphome)
+            for c in esphome:
+                if version == "2026.11.1":
+                    self.assertEqual(c[1:3], ["--toolchain", "platformio"])
+                else:
+                    self.assertNotIn("--toolchain", c)
+
+    def test_compile_without_the_verified_api_patch_is_refused(self):
+        self.omit_patch_line = True
+        with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
+            self.invoke(version="2026.11.1")
 
     def test_patch_script_must_cover_every_accepted_toolchain(self):
         (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.6.5'\n")
@@ -386,13 +406,13 @@ class EsphomeCiImageTest(unittest.TestCase):
         self.assertLess(dockerfile.index("apt-get update;"), upgrade)
         self.assertLess(upgrade, dockerfile.index("rm -rf /var/lib/apt/lists/*"))
         floor = dockerfile.index('linux-libc-dev)" ge 6.12.117-1')
-        self.assertLess(floor, dockerfile.index("esphome compile"))
+        self.assertLess(floor, dockerfile.index("esphome --toolchain platformio compile"))
         self.assertNotIn("\nUSER ", dockerfile)
-        python_fixes = dockerfile.index(
-            "uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0"
-        )
+        python_fixes = dockerfile.index("floor = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18'")
+        self.assertIn("'pillow': '13.0.0'", dockerfile)
+        self.assertIn("esphome --toolchain platformio compile", dockerfile)
         self.assertLess(dockerfile.index("pip install --no-cache-dir uv==0.13.4"), python_fixes)
-        self.assertLess(python_fixes, dockerfile.index("esphome compile"))
+        self.assertLess(python_fixes, dockerfile.index("esphome --toolchain platformio compile"))
 
     def test_pillow_override_is_safe_only_while_no_firmware_uses_pillow(self):
         # #1965: pillow 13.0.0 is forced over ESPHome's pin in the compile-only
