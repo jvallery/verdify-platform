@@ -56,3 +56,12 @@ SHA256:
 - component_iterator.cpp:fda240e0dcdf738659fe68b649604375529c71d6c61b0e2d8f09691f1e209c55
 - list_entities.cpp:95c878fbc2d5c2d38fb6fc08c720da3c1840bee665c60ba0db1f363f10ddfa5f
 - list_entities.h:2fb630a026b9683d71a6efca17dd2bbe3c86677fb27bcb07e1fd5e0b52500e5b
+
+# Licence
+
+Every source file in this directory and in `2026.11.1/` (the `.h` and `.cpp`
+files) is an unmodified copy of ESPHome C++ runtime code, which ESPHome publishes
+under the GNU General Public License version 3; ESPHome's Python code is MIT.
+`LICENSE-ESPHOME` is the exact upstream ESPHome licence file (identical at the
+2026.6.5 and 2026.11.1 tags), carrying both licence texts. Upstream:
+https://github.com/esphome/esphome/blob/2026.11.1/LICENSE

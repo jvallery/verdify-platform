@@ -140,4 +140,23 @@ regexes = [
   '''^b37744a7416c1a79835f5876fd3357b1e18c1f3ca91b721005c740c1b6debf42$''',
   # Migration 322's verified API catalog seal, a SHA-256 digest.
   '''^100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e$''',
+  # ESPHome 2026.11.1 API patch (firmware/build_api_batch_patch.py, verdify-platform#1988):
+  # SHA-256 digests of exact upstream ESPHome 2026.11.1 source files and of their patched
+  # bytes, as listed in tests/fixtures/esphome_api_batch/README.md. Content hashes, not credentials.
+  '''^54e979d754ae848de30b8924f1ba8b8fd023ebc45429af03fb8ceab922700dbe$''',  # upstream api_server.h
+  '''^51478e7a3614cda45779fcf4fe2e27de5bf70197e394199bcc7d99e74d643a8e$''',  # patched api_server.h
+  '''^5d82b60e19a8b0f9417baaec4f5234172466df2588e6e27a90f5f23f995155ba$''',  # upstream api_frame_helper.h
+  '''^2982d5ff4b76d7b85d63c17161c3e9edbd76688bf2c5a4ecb363e956b7d6f668$''',  # patched api_frame_helper.h
+  '''^23b5eb69fe3047643d4636000fd7bfba28714704215c59c96f0f3fc770fd580e$''',  # upstream api_frame_helper.cpp
+  '''^9394e09cf1d6c48656d5729fb4230f6bf84c8c83b47b751d6c3e4344854a1f22$''',  # upstream api_buffer.h
+  '''^95cd13117c3b8936762223f91830196e5e6013f2f92a5ec4e4df3026b92edc68$''',  # upstream api_buffer.cpp
+  '''^30af5c1e7a2f05a2065a838bdf5eed6fefb14bb629294f8da4b3289755d107f9$''',  # upstream api_overflow_buffer.h
+  '''^dae5514c3cc728030d859b19c311c502378663d002039b451db6e857fbdec31c$''',  # patched api_overflow_buffer.h
+  '''^e815698e8070e831b3730efef9522415fb25b4c1dd3899bf4e191226a1dbd75c$''',  # upstream api_overflow_buffer.cpp
+  '''^3be63b8dd40be9655139865c8bda6235521e02da2ed0e5e5361c06fcb1ec0933$''',  # upstream api_deferred_batch.h
+  '''^1175829f739c55a33c50ff53ee380274b701d9e3827e2ba07c1a6a676cc94427$''',  # patched api_deferred_batch.h
+  '''^5d870d40e9873faab826484c94da6304e92c73985c453bc85e1b38720f721bb2$''',  # upstream api_connection.h
+  '''^f6d21ebcc0d4448f24370ec739a2e452582349508dd74f7a98b0519941045256$''',  # patched api_connection.h
+  '''^4b52da2f3481ac5902c4a5d6af70c32ba7e8367f1c84dbf2885a9f36d10ea1a5$''',  # upstream api_connection.cpp
+  '''^f74148ed9b21e62844ae97eee3701b813ef3fc1d974f5813a89a2090ae76ec6e$''',  # patched api_connection.cpp
 ]

@@ -223,10 +223,11 @@ def transform(name: str, text: str) -> str:
 # - Send backlog allocation: APIOverflowBuffer is one contiguous APIBuffer whose
 #   reserve()/append() allocate through RAMAllocator (nullptr on exhaustion, never
 #   new/abort); enqueue_iov() returns false before any queued message changes, and the
-#   frame helper fails that peer. api_overflow_buffer.cpp is verified, not changed;
+#   frame helper fails that peer. api_overflow_buffer.cpp, api_buffer.cpp and
+#   api_frame_helper.cpp are verified, not changed;
 #   api_overflow_buffer.h gains only the snapshot readback.
 # - Iterator progress: ComponentIterator::try_advance() stops at a refused step and
-#   retries it on the next pass, so component_iterator.h is verified, not changed.
+#   retries it on the next pass, so component_iterator.h/.cpp are verified, not changed.
 # - APIBuffer exposes capacity(), so api_buffer.h is verified, not changed.
 # DeferredBatch moved to api_deferred_batch.h (still std::vector push_back), which
 # joins the guarded set and gets the fallible POD batch.
@@ -241,6 +242,10 @@ UPSTREAM_HASHES_2026_11_1 = {
     "components/api/api_connection.h": "5d870d40e9873faab826484c94da6304e92c73985c453bc85e1b38720f721bb2",
     "components/api/api_connection.cpp": "4b52da2f3481ac5902c4a5d6af70c32ba7e8367f1c84dbf2885a9f36d10ea1a5",
     "core/component_iterator.h": "79177bb2ae03abe60604f9b6885bb235147bd86423a499fdbe072fad1cdcde4e",
+    # Verified only: the definitions behind the two upstream guarantees above.
+    "components/api/api_buffer.cpp": "95cd13117c3b8936762223f91830196e5e6013f2f92a5ec4e4df3026b92edc68",
+    "components/api/api_frame_helper.cpp": "23b5eb69fe3047643d4636000fd7bfba28714704215c59c96f0f3fc770fd580e",
+    "core/component_iterator.cpp": "fda240e0dcdf738659fe68b649604375529c71d6c61b0e2d8f09691f1e209c55",
 }
 
 
@@ -251,8 +256,11 @@ def replacement_batch_2026_11_1() -> str:
 def transform_2026_11_1(name: str, text: str) -> str:
     if name in (
         "components/api/api_buffer.h",
+        "components/api/api_buffer.cpp",
+        "components/api/api_frame_helper.cpp",
         "components/api/api_overflow_buffer.cpp",
         "core/component_iterator.h",
+        "core/component_iterator.cpp",
     ):
         return text  # Guarantee provided upstream; verified by hash only.
     if name == "components/api/api_frame_helper.h":
@@ -441,6 +449,9 @@ PATCHED_HASHES_2026_11_1 = {
     "components/api/api_connection.h": "f6d21ebcc0d4448f24370ec739a2e452582349508dd74f7a98b0519941045256",
     "components/api/api_connection.cpp": "f74148ed9b21e62844ae97eee3701b813ef3fc1d974f5813a89a2090ae76ec6e",
     "core/component_iterator.h": UPSTREAM_HASHES_2026_11_1["core/component_iterator.h"],
+    "components/api/api_buffer.cpp": UPSTREAM_HASHES_2026_11_1["components/api/api_buffer.cpp"],
+    "components/api/api_frame_helper.cpp": UPSTREAM_HASHES_2026_11_1["components/api/api_frame_helper.cpp"],
+    "core/component_iterator.cpp": UPSTREAM_HASHES_2026_11_1["core/component_iterator.cpp"],
 }
 
 if "Import" in globals():

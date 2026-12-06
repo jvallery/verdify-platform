@@ -383,7 +383,14 @@ def test_2026_11_1_fixtures_are_the_bound_upstream_sources():
     assert PATCH.UPSTREAM_VERSION == "2026.6.5" and PATCH.UPSTREAM_VERSION_2026_11_1 == "2026.11.1"
     assert not set(PATCH.UPSTREAM_HASHES.values()) & set(PATCH.UPSTREAM_HASHES_2026_11_1.values())
     # Guarantees upstream 2026.11.1 already provides are verified, not transformed.
-    for name in ["components/api/api_buffer.h", "components/api/api_overflow_buffer.cpp", "core/component_iterator.h"]:
+    for name in [
+        "components/api/api_buffer.h",
+        "components/api/api_buffer.cpp",
+        "components/api/api_frame_helper.cpp",
+        "components/api/api_overflow_buffer.cpp",
+        "core/component_iterator.h",
+        "core/component_iterator.cpp",
+    ]:
         assert PATCH.PATCHED_HASHES_2026_11_1[name] == PATCH.UPSTREAM_HASHES_2026_11_1[name]
     upstream_iterator = (FIXTURE_2026_11_1 / "component_iterator.h").read_text()
     assert "if (!this->advance_step_())\n        break;" in upstream_iterator
@@ -802,7 +809,7 @@ def test_exact_upstream_2026_11_1_patch_and_repeat_build(tmp_path, capsys):
 
 def test_2026_11_1_unknown_upstream_is_rejected_before_any_write(tmp_path):
     root = _tree_2026_11_1(tmp_path)
-    # One reviewed file differs (the iterator, last in the table): nothing may be written.
+    # One reviewed file differs (the iterator header): nothing may be written.
     (root / "core/component_iterator.h").write_text("unreviewed iterator")
     before = _snapshot(tmp_path)
     try:
