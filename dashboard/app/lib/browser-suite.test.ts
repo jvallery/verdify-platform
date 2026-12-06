@@ -9,7 +9,7 @@ import { Writable } from "node:stream";
 import { afterAll, expect, test } from "vitest";
 import { failureLines } from "../../e2e/failure-reporter";
 import { BASE_PORTS, SHARD_PORT_STEP, suitePorts } from "../../e2e/ports.mjs";
-import { SHARDS, runShards, shardJob } from "../../e2e/run-shards.mjs";
+import { SHARDS, runShards, shardGroup, shardJob } from "../../e2e/run-shards.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "verdify-shards-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -36,6 +36,25 @@ test("shard i of N runs Playwright's --shard=i/N with its own PW_SHARD and ports
     args: ["test", "--shard=2/3", "--grep", "@webkit"],
     env: { KEEP: "1", PW_SHARD: "2", PW_PORT_OFFSET: String(SHARD_PORT_STEP) },
   });
+});
+
+test("PW_SHARD_GROUP g/G runs this job's SHARDS of SHARDS × G shards on the ungrouped ports; a bad group refuses", () => {
+  expect(shardGroup(undefined)).toEqual({ total: SHARDS, first: 1 });
+  expect(shardGroup("")).toEqual({ total: SHARDS, first: 1 });
+  expect(shardGroup("1/2")).toEqual({ total: SHARDS * 2, first: 1 });
+  expect(shardGroup("2/2")).toEqual({ total: SHARDS * 2, first: SHARDS + 1 });
+  for (const bad of ["0/2", "3/2", "1/0", "1/11", "x", "1/2/3"]) expect(() => shardGroup(bad), bad).toThrow("PW_SHARD_GROUP");
+  // Shard 5 of 6 is the second shard of the second job: Playwright's 5/6, the second slot's ports.
+  expect(shardJob(5, 6, [], {}, 2)).toEqual({ args: ["test", "--shard=5/6"], env: { PW_SHARD: "5", PW_PORT_OFFSET: String(SHARD_PORT_STEP) } });
+});
+
+test("a grouped run starts only its own shards, from the first of its group", async () => {
+  const cli = join(dir, "group-cli.mjs");
+  writeFileSync(cli, "process.stdout.write(`ran ${process.argv.slice(2).join(' ')} on ${process.env.PW_PORT_OFFSET}\\n`);");
+  const out = sink();
+  const results = await runShards({ cli, total: 6, first: 4, count: 3, env: { PATH: process.env.PATH }, out: out.stream, err: sink().stream });
+  expect(results).toEqual([{ index: 4, code: 0 }, { index: 5, code: 0 }, { index: 6, code: 0 }]);
+  expect(out.lines.sort()).toEqual(["[4/6] ran test --shard=4/6 on 0", "[5/6] ran test --shard=5/6 on 10", "[6/6] ran test --shard=6/6 on 20"]);
 });
 
 test("the shards run at once, every line carries its shard, and each exit is kept: a failed or killed shard is non-zero", async () => {

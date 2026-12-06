@@ -3,8 +3,8 @@
 # Argo app verdify-dashboard syncs this directory: automated with self-heal, prune off,
 # CreateNamespace=false and ServerSideApply=true. The Application and its AppProject are declared in
 # jvallery/estate-platform; this repository owns what renders here. It never touches verdify-prod or
-# the ingestor; the one dashboard line in overlays/prod is the tier-1 exclusion in
-# traefik/verdify-tier1-apps-forward.yaml, which rides the verdify-prod-dark sync.
+# the ingestor. The tier-1 forward in overlays/prod (traefik/verdify-tier1-apps-forward.yaml)
+# lists its hosts by name and does not claim dashboard.verdify.ai.
 #
 # The AppProject admits Namespace verdify-dashboard, Deployment, Service, ServiceAccount, ConfigMap,
 # NetworkPolicy and IngressRoute, and denies Secret. Secret verdify-dashboard-web comes from

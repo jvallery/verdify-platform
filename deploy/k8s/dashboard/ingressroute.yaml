@@ -4,8 +4,8 @@
 # headers except HSTS; the shared Middleware hsts-only (namespace network-infra) adds only
 # Strict-Transport-Security, so no other header is duplicated (STD-EXP-05).
 #
-# verdify-tier1-forward (overlays/prod, HostRegexp at priority 50) would win over this plain Host
-# rule, so it excludes dashboard.verdify.ai; route priority is not an ownership mechanism. Never
+# verdify-tier1-forward (overlays/prod) lists its hosts by name and does not claim
+# dashboard.verdify.ai; route priority is not an ownership mechanism. Never
 # label this route traefik-tier=verdify: traefik-apps reads only IngressRoutes without that label.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute

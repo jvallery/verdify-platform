@@ -6,6 +6,9 @@
  * (PW_SHARD). One worker each, three at once, fits the dashboard step: about a third of the suite's twenty-odd minutes on
  * one worker, on the step's 6 CPUs after vitest's 13 minutes. Every line a shard prints carries `[i/N]`, and the run
  * fails when any shard fails or dies. Arguments after the script go to every shard (`-- --grep @webkit`).
+ *
+ * PW_SHARD_GROUP=g/G splits the suite across G CI jobs (#1984): the suite becomes SHARDS × G shards and this job runs
+ * its SHARDS of them, (g-1)·SHARDS+1 to g·SHARDS, on the same ports as an ungrouped run. Unset runs all SHARDS here.
  */
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -21,26 +24,44 @@ export const SHARDS = 3;
  * @param {readonly string[]} args
  * @param {Record<string, string | undefined>} env
  */
-export function shardJob(index, total, args, env) {
+export function shardJob(index, total, args, env, slot = index) {
   return {
     args: ["test", `--shard=${index}/${total}`, ...args],
-    env: { ...env, PW_SHARD: String(index), PW_PORT_OFFSET: String((index - 1) * SHARD_PORT_STEP) },
+    env: { ...env, PW_SHARD: String(index), PW_PORT_OFFSET: String((slot - 1) * SHARD_PORT_STEP) },
   };
 }
 
 /**
+ * This job's part of the suite from PW_SHARD_GROUP (`g/G`, 1 ≤ g ≤ G ≤ 10): the total shard count and the first shard
+ * index it runs. Unset or empty is the whole suite here.
+ * @param {string | undefined} raw
+ * @param {number} [perJob]
+ * @returns {{ total: number, first: number }}
+ */
+export function shardGroup(raw, perJob = SHARDS) {
+  if (raw === undefined || raw === "") return { total: perJob, first: 1 };
+  const match = /^(\d{1,2})\/(\d{1,2})$/.exec(raw);
+  const [group, groups] = match ? [Number(match[1]), Number(match[2])] : [0, 0];
+  if (!(groups >= 1 && groups <= 10 && group >= 1 && group <= groups)) {
+    throw new Error(`PW_SHARD_GROUP must be g/G with 1 <= g <= G <= 10, not ${JSON.stringify(raw)}`);
+  }
+  return { total: perJob * groups, first: (group - 1) * perJob + 1 };
+}
+
+/**
  * Runs the shards at once and resolves with each one's exit: its code, or 1 when a signal or a failed start ended it.
- * @param {{ cli: string, total?: number, args?: readonly string[], env?: Record<string, string | undefined>, out?: NodeJS.WritableStream, err?: NodeJS.WritableStream }} options
+ * `first` and `count` select which of the `total` shards run here (all by default).
+ * @param {{ cli: string, total?: number, first?: number, count?: number, args?: readonly string[], env?: Record<string, string | undefined>, out?: NodeJS.WritableStream, err?: NodeJS.WritableStream }} options
  * @returns {Promise<{ index: number, code: number }[]>}
  */
-export async function runShards({ cli, total = SHARDS, args = [], env = process.env, out = process.stdout, err = process.stderr }) {
+export async function runShards({ cli, total = SHARDS, first = 1, count = total - first + 1, args = [], env = process.env, out = process.stdout, err = process.stderr }) {
   const children = [];
   const stop = (signal) => { for (const child of children) child.kill(signal); };
   process.once("SIGTERM", stop).once("SIGINT", stop);
   try {
-    return await Promise.all(Array.from({ length: total }, (_, offset) => new Promise((resolve) => {
-      const index = offset + 1;
-      const job = shardJob(index, total, args, env);
+    return await Promise.all(Array.from({ length: count }, (_, offset) => new Promise((resolve) => {
+      const index = first + offset;
+      const job = shardJob(index, total, args, env, offset + 1);
       const child = spawn(process.execPath, [cli, ...job.args], { env: job.env, stdio: ["ignore", "pipe", "pipe"] });
       children.push(child);
       const prefix = `[${index}/${total}] `;
@@ -64,8 +85,9 @@ export async function runShards({ cli, total = SHARDS, args = [], env = process.
 
 if (import.meta.main) {
   const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
-  const results = await runShards({ cli, args: process.argv.slice(2) });
+  const { total, first } = shardGroup(process.env.PW_SHARD_GROUP);
+  const results = await runShards({ cli, total, first, count: SHARDS, args: process.argv.slice(2) });
   const failed = results.filter((result) => result.code !== 0);
-  process.stdout.write(`browser shards: ${results.length - failed.length} of ${results.length} passed${failed.length ? `; failed: ${failed.map((result) => `${result.index}/${results.length} (exit ${result.code})`).join(", ")}` : ""}\n`);
+  process.stdout.write(`browser shards: ${results.length - failed.length} of ${results.length} passed (${first} to ${first + results.length - 1} of ${total})${failed.length ? `; failed: ${failed.map((result) => `${result.index}/${total} (exit ${result.code})`).join(", ")}` : ""}\n`);
   process.exitCode = failed.length ? 1 : 0;
 }

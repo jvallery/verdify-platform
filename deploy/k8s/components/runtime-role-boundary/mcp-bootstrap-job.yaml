@@ -11,7 +11,8 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 180
+  # Counts image-pull time: 600 s covers a cold pull of the migrate image plus the bootstrap (#1907).
+  activeDeadlineSeconds: 600
   ttlSecondsAfterFinished: 600
   template:
     metadata:

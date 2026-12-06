@@ -211,3 +211,18 @@ def test_build_context_admits_only_the_copy_inputs():
         "scripts/qualify-component-containment.py",
     ):
         assert _kaniko_excludes(path, rules), path
+
+
+PIP_PIN = "pip==26.3 --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
+
+
+def test_pip_is_upgraded_from_one_hash_pinned_wheel_after_the_packages():
+    # pip's vendored msgpack and urllib3 carried fixable High findings until pip 26.3 (#2005).
+    upgrade = _final_run("pip-upgrade.txt")
+    assert f"printf '%s\\n' '{PIP_PIN}' > /tmp/pip-upgrade.txt" in upgrade
+    install = upgrade[upgrade.index("python3 -m pip install") :]
+    for flag in ("--require-hashes", "--only-binary=:all:", "--no-cache-dir", "-r /tmp/pip-upgrade.txt"):
+        assert flag in install.split(";")[0], flag
+    assert "grep -q '^pip 26\\.3 '" in upgrade
+    lines = _stages(_text())[-1]["lines"]
+    assert lines.index(upgrade) > lines.index(_final_run("postgresql-16"))
