@@ -58,11 +58,15 @@
 #   - Needs the agent's key in Secret verdify-prod/verdify-mcp-agents (read by key name only). Without it the leg is a
 #     FAIL that says so, and no Job runs.
 #   - A one-shot Job in verdify-prod, label verdify.ai/mcp-agent "true", the live verdify-mcp digest, no ServiceAccount
-#     token, restricted, backoffLimit 0, activeDeadlineSeconds 120, with that key as an env var. It retries its first
+#     token, restricted, backoffLimit 0, activeDeadlineSeconds 780, with that key as an env var. It retries its first
 #     connect for up to 30 s, reads the setting through MCP settings, refuses unless the newest desired row is absent or
-#     released, then calls set_setting and set_setting(release=true), and prints only the returned state and codes (this leg
-#     waits for no readback). A SIGTERM still runs the release. A Job that ended Complete with no write in its
-#     log is a FAIL, because nothing then shows what it did.
+#     released, then calls set_setting and set_setting(release=true), and prints only the returned state and codes. A
+#     SIGTERM still runs the release. A Job that ended Complete with no write in its log is a FAIL, because nothing then
+#     shows what it did.
+#   - After the release, the Job reads the switch's device readback through MCP settings every 5 s until it equals the
+#     switch's registry default (0 for both out-of-service switches), and FAILs after two dispatch passes (600 s). The
+#     PASS or FAIL line names the readback value and the time the device reported it, so a dispatcher that kept the
+#     device at 1 after the release is a FAIL, not a green run.
 #   - Since climate refactor 4.2 an agent may write only the three operator switches. The leg writes only
 #     sw_gl_grow_out_of_service (default) or sw_gl_main_out_of_service, and only from 0 to 1: that light is out of
 #     service for the seconds until the release returns it to 0, and the light only stays off. sw_occupancy_inhibit
@@ -121,8 +125,10 @@ DEFAULT_PARAM="mister_engage_delay_s"
 # have a safe step (0 to 1: the light stays off), so --agent-write takes one of them.
 AGENT_DEFAULT_PARAM="sw_gl_grow_out_of_service"
 AGENT_SAFE_PARAMS="sw_gl_grow_out_of_service sw_gl_main_out_of_service"
-# How long the MCP Job may take: its own activeDeadlineSeconds and a margin for the Job to read Failed.
-AGENT_JOB_WAIT_S=150
+# How long the MCP Job may take: its own activeDeadlineSeconds (120 s for the writes, 600 s for the readback after the
+# release, and a margin) and a margin for the Job to read Failed.
+AGENT_JOB_DEADLINE_S=780
+AGENT_JOB_WAIT_S=810
 # Parity: the seconds both reads wait so that they start together, and how often a difference is read.
 PARITY_LEAD_S=4
 PARITY_DEADLINE_S=60
@@ -930,6 +936,11 @@ PROTOCOL = "2025-11-25"
 CONNECT_RETRY_S = 30
 CALL_TIMEOUT_S = 15
 TRIES = 3
+# A release returns the switch to its registry default (verdify_schemas/tunable_registry.py); the device must read it
+# again within two dispatch passes, read every 5 s.
+REGISTRY_DEFAULT = {"sw_gl_grow_out_of_service": 0.0, "sw_gl_main_out_of_service": 0.0}
+BACK_WAIT_S = float(os.environ.get("SMOKE_BACK_WAIT_S", "600"))
+BACK_POLL_S = 5
 # A release does not undo a crop-band write, and an irrigation-site write cannot confirm before the engine firmware.
 NOT_CHECKABLE = {"crop_band", "irrigation_site"}
 TRANSPORT = (OSError, http.client.HTTPException, ValueError, StopIteration)
@@ -1075,6 +1086,40 @@ def release():
     return False
 
 
+def number_text(value):
+    return f"{value:g}" if isinstance(value, (int, float)) and not isinstance(value, bool) else "none"
+
+
+def when_text(reading):
+    return re.sub(r"[^0-9TZ:.+-]", "", str(reading.get("observed_at") or ""))[:40] or "no time"
+
+
+def back_to_default():
+    """After the release: the device readback equals the registry default within BACK_WAIT_S, read every 5 s."""
+    default = REGISTRY_DEFAULT.get(PARAM)
+    if default is None:
+        say("FAIL", f"{PARAM} has no registry default in this check, so its readback after the release was not read")
+        return False
+    begun = time.monotonic()
+    last = "no answer"
+    while True:
+        answered, row = read_row()
+        if answered and row:
+            reading = row.get("readback") or {}
+            value = reading.get("value")
+            seen = f"{number_text(value)} observed at {when_text(reading)}"
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value == default:
+                waited = round(time.monotonic() - begun)
+                say("PASS", f"{PARAM} reads its registry default {number_text(default)} on the device again: readback {seen}, read {waited} s after the release")
+                return True
+            last = f"readback {seen}"
+        remaining = BACK_WAIT_S - (time.monotonic() - begun)
+        if remaining <= 0:
+            say("FAIL", f"{PARAM} did not read its registry default {number_text(default)} on the device within {BACK_WAIT_S:g} s of the release: last {last}")
+            return False
+        time.sleep(min(BACK_POLL_S, remaining))
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     if not connect():
@@ -1104,6 +1149,8 @@ def main():
     finally:
         if stored and not release():
             failed = True
+        elif stored and not back_to_default():
+            failed = True
     return 1 if failed else 0
 
 
@@ -1125,7 +1172,7 @@ metadata:
     app.kubernetes.io/component: dashboard-smoke
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 120
+  activeDeadlineSeconds: ${AGENT_JOB_DEADLINE_S}
   ttlSecondsAfterFinished: 600
   template:
     metadata:
