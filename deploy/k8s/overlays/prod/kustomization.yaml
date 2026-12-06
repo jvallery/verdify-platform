@@ -333,14 +333,14 @@ images:
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
     digest: sha256:b9d260b28432bc22891f8c4ab4d74dda85050ffeac03bbb317947a2258221fc9
-  # Hand-pinned grow-light writer: source 3feb9d893082 (#2051 security rebuild: OpenSSL 3.5.10-1~deb13u1 for
-  # CVE-2026-107494 and CVE-2026-124709), GHA build run 47443397149. Rollback: b04a7050ba5e. The #399 HA call allowlist confines
+  # Hand-pinned grow-light writer: source 6a5dd53c24ca (#2007 read-only light-state retries after start), GHA build
+  # run 47629878186. Rollback: c96843dacf6c (source 3feb9d893082, #2051). The #399 HA call allowlist confines
   # this prod-only writer to the declared main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream
   # @sha256 (zot custody copy, #1363) is pinned inline in the component.
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
-    digest: sha256:c96843dacf6c4da556b5f72d8fb2c2615fca759d372ce297c71c67f8e3cbd99b
+    digest: sha256:b31e5ca92c4425adcc4a5dad465ba2d881d6d75912102888e2ff815c26108d5a
   # Lab publisher: source 3a88e9ea1ed4 (#1931 rebuild; apt-get upgrade brings zlib1g
   # 1:1.2.13.dfsg-1+deb12u1 for CVE-2026-85091), GHA build run 46436842196.
   # Rollback: 3949c90dabf0 (source 20ca3ea5e2d8, run 46110047225).
