@@ -602,6 +602,12 @@ SUCCESSOR_327 = "327-compressed-chunk-readers-and-forecast-facade.sql"
 SUCCESSOR_327_SHA256 = "a9b88c0f3cf2c2fef1eada713d54abf6304ca3c43c83b26d6d487c1edf3796f7"
 SUCCESSOR_327_DIGESTS = SUCCESSOR_326_DIGESTS
 SUCCESSOR_327_MCP_DIGEST = SUCCESSOR_326_MCP_DIGEST
+# Exact328 (#1543): the two retired runtime logins (writer watchdog, HA backfill) lose their password verifiers and
+# expire; they keep LOGIN for the bootstrap contracts. No seal moves. It follows 327.
+SUCCESSOR_328 = "328-retired-runtime-logins-lose-their-credentials.sql"
+SUCCESSOR_328_SHA256 = "393ac4cf92a9c566c5b4624ad3a427e2d8e9f046b5ccc0839724e7735a962e01"
+SUCCESSOR_328_DIGESTS = SUCCESSOR_327_DIGESTS
+SUCCESSOR_328_MCP_DIGEST = SUCCESSOR_327_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -690,6 +696,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_325,
         SUCCESSOR_326,
         SUCCESSOR_327,
+        SUCCESSOR_328,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -765,6 +772,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_325_SHA256,
                 SUCCESSOR_326_SHA256,
                 SUCCESSOR_327_SHA256,
+                SUCCESSOR_328_SHA256,
             ),
             strict=True,
         ):
@@ -1088,6 +1096,7 @@ COMMIT;"""
         (SUCCESSOR_325, SUCCESSOR_325_DIGESTS),
         (SUCCESSOR_326, SUCCESSOR_326_DIGESTS),
         (SUCCESSOR_327, SUCCESSOR_327_DIGESTS),
+        (SUCCESSOR_328, SUCCESSOR_328_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1243,6 +1252,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_326_MCP_DIGEST
         if SUCCESSOR_327 in later:
             expected_mcp = SUCCESSOR_327_MCP_DIGEST
+        if SUCCESSOR_328 in later:
+            expected_mcp = SUCCESSOR_328_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

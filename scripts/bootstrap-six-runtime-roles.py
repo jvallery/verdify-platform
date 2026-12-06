@@ -1570,6 +1570,31 @@ def sealed_sql_327():
     )
 
 
+RETIRED_CREDENTIALS_MIGRATION = (
+    328,
+    "328-retired-runtime-logins-lose-their-credentials.sql",
+    "393ac4cf92a9c566c5b4624ad3a427e2d8e9f046b5ccc0839724e7735a962e01",
+)
+# #1543: the two retired runtime logins (writer watchdog, HA backfill) lose their password verifiers and expire. They
+# keep LOGIN and their memberships, which admin_role_contract_sql() and the maintenance duty checks require of every
+# duty login. No seal moves.
+SUCCESSOR_328 = SUCCESSOR_327
+
+
+def sealed_sql_328():
+    # Keep every 327 predicate and bind the exact 328 runner stamp with its seals.
+    predecessor = sealed_sql_327()
+    current = seal_profile_sql(327, SUCCESSOR_327)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(328, SUCCESSOR_328), 1)
+        + " AND "
+        + ledger_row_sql(*RETIRED_CREDENTIALS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1668,6 +1693,8 @@ def sealed_sql():
         + sealed_sql_326()
         + " OR "
         + sealed_sql_327()
+        + " OR "
+        + sealed_sql_328()
         + ")"
     )
 
