@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -459,3 +460,45 @@ def test_campaign_shard_refuses_a_tool_whose_selection_lacks_dashboard_db_files(
         [sys.executable, str(GHA / "campaign_shard.py"), str(tool)], cwd=tmp_path, capture_output=True, text=True
     )
     assert result.returncode == code, result.stdout + result.stderr
+
+
+def _campaign_shard_module():
+    spec = importlib.util.spec_from_file_location("campaign_shard", GHA / "campaign_shard.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_campaign_shards_partition_the_selection_by_measured_time():
+    """#1984: every file runs in exactly one shard and the shards are near-equal in measured seconds."""
+    module = _campaign_shard_module()
+    weights = json.loads((GHA / "campaign-shard-weights.json").read_text())
+    files = sorted(weights["seconds"]) + ["tests/test_dashboard_db_new_file.py"]
+    count = int(re.search(r"CAMPAIGN_SHARD=\$\{\{ matrix.shard \}\}/(\d+)", (ROOT / ".github/workflows/ci.yml").read_text()).group(1))
+    assert _workflow_jobs()["campaign-qualification-shard"]["strategy"]["matrix"]["shard"] == list(range(1, count + 1))
+    shards = module.partition(files, count, weights)
+    assert sorted(f for shard in shards for f in shard) == sorted(files)
+    assert module.partition(files, count, weights) == shards  # deterministic
+    loads = [sum(weights["seconds"].get(f, weights["default_seconds"]) for f in shard) for shard in shards]
+    assert max(loads) - min(loads) <= max(weights["seconds"].values())
+    # About 8 minutes of tests a shard leaves room for setup and slower runs inside 15 minutes (STD-CI-03).
+    assert max(loads) <= 600, loads
+
+
+def test_dashboard_is_the_aggregate_of_its_parts():
+    """#1984: "ci / dashboard" aggregates the checks part and the browser shard groups."""
+    jobs = _workflow_jobs()
+    parts = jobs["dashboard-part"]["strategy"]["matrix"]["part"]
+    assert parts == ["checks", "browser-1of2", "browser-2of2"]
+    assert "DASHBOARD_PART=${{ matrix.part }}" in jobs["dashboard-part"]["with"]["run"]
+    aggregate = jobs["dashboard"]
+    assert aggregate["needs"] == ["trusted-precheck", "path-impact", "dashboard-part"]
+    assert aggregate["with"]["run"] == (
+        "bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} "
+        "dashboard-parts=${{ needs.dashboard-part.result }}"
+    )
+    assert aggregate["with"]["runner"] == "verdify-platform-ci-gate"
+    assert "DASHBOARD_PART" in (GHA / "dashboard.sh").read_text()
+    checks = (GHA / "dashboard-checks.sh").read_text()
+    for part in parts:
+        assert part.split("-")[0] in checks

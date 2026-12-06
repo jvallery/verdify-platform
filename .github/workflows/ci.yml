@@ -170,9 +170,10 @@ jobs:
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
-  # campaign-qualification runs the tool's default selection (38 files, among them
-  # every tests/test_dashboard_db_*.py, about 40 min serially) as four parallel
-  # shards (CAMPAIGN_SHARD, #1535). Two required contexts aggregate the
+  # campaign-qualification runs the tool's default selection (48 files, among them
+  # every tests/test_dashboard_db_*.py, about 46 min serially) as six parallel
+  # shards balanced by measured file time (CAMPAIGN_SHARD, #1535, #1984;
+  # ci/gha/campaign-shard-weights.json), about 8 min each. Two required contexts aggregate the
   # same shards: "ci / campaign-qualification" and "ci / campaign" (the old campaign
   # job ran the dashboard-db subset of this selection a second time; CI audit
   # 2026-11-16). A light (docs or pins) change runs no shard.
@@ -183,11 +184,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     uses: ./.github/workflows/estate-checks.yml
     with:
-      name: campaign-qualification-${{ matrix.shard }}of4
-      run: CAMPAIGN_SHARD=${{ matrix.shard }}/4 ci/gha/registry-step.sh campaign-qualification
+      name: campaign-qualification-${{ matrix.shard }}of6
+      run: CAMPAIGN_SHARD=${{ matrix.shard }}/6 ci/gha/registry-step.sh campaign-qualification
       runner: verdify-platform-ci-tools
       in-job-image: true
       timeout-minutes: 30
@@ -248,16 +249,35 @@ jobs:
       timeout-minutes: 5
 
   # Native `dashboard`: classification in the runner container, checks in the
-  # set's job image (ci/gha/dashboard.sh).
-  dashboard:
+  # set's job image (ci/gha/dashboard.sh), as three parallel parts so each job
+  # stays inside the 15-minute budget (#1984): "checks" (lint, types, unit tests,
+  # contract) and two groups of the browser shards (DASHBOARD_PART,
+  # ci/gha/dashboard-checks.sh). Each part classifies the change itself and passes
+  # as "not impacted" when the dashboard is not; "ci / dashboard" is the aggregate.
+  dashboard-part:
     name: ci
     needs: [trusted-precheck, path-impact]
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, browser-1of2, browser-2of2]
+    uses: ./.github/workflows/estate-checks.yml
+    with:
+      name: dashboard-${{ matrix.part }}
+      run: DASHBOARD_PART=${{ matrix.part }} VERDIFY_LIGHT=${{ needs.path-impact.outputs.light }} ci/gha/dashboard.sh
+      runner: verdify-platform-ci-dashboard
+      timeout-minutes: 30
+
+  dashboard:
+    name: ci
+    needs: [trusted-precheck, path-impact, dashboard-part]
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: dashboard
-      run: VERDIFY_LIGHT=${{ needs.path-impact.outputs.light }} ci/gha/dashboard.sh
-      runner: verdify-platform-ci-dashboard
-      timeout-minutes: 50
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} dashboard-parts=${{ needs.dashboard-part.result }}
+      runner: verdify-platform-ci-gate
+      timeout-minutes: 5
 
   # "ci / campaign" (required): the tests/test_dashboard_db_*.py files, each on its
   # own private TimescaleDB. They are part of the campaign-qualification selection,

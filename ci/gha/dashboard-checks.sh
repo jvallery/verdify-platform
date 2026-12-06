@@ -18,11 +18,28 @@ check() {
   echo "== dashboard: $* =="
   "$@" || { echo "::error::dashboard: $* failed"; failed+=("$*"); }
 }
-check pnpm lint
-check pnpm typecheck
-check pnpm test
-check pnpm run --if-present contract:check
-check pnpm run --if-present test:browser
+# DASHBOARD_PART (ci.yml's dashboard-part matrix, #1984) splits the work so each job
+# stays inside the 15-minute budget: "checks" runs lint, types, unit tests and the
+# contract check; "browser-<g>of<G>" runs browser shard group g of G
+# (PW_SHARD_GROUP, e2e/run-shards.mjs). Unset runs everything, as before.
+part="${DASHBOARD_PART:-all}"
+case "$part" in
+  all|checks)
+    check pnpm lint
+    check pnpm typecheck
+    check pnpm test
+    check pnpm run --if-present contract:check
+    ;;
+esac
+case "$part" in
+  all) check pnpm run --if-present test:browser ;;
+  browser-[0-9]of[0-9]|browser-[0-9]of[0-9][0-9]|browser-[0-9][0-9]of[0-9][0-9])
+    group="${part#browser-}"
+    PW_SHARD_GROUP="${group%%of*}/${group#*of}" check pnpm run --if-present test:browser
+    ;;
+  checks) ;;
+  *) echo "::error::unknown DASHBOARD_PART=${part}" >&2; exit 2 ;;
+esac
 if [ "${#failed[@]}" -gt 0 ]; then
   printf '== dashboard FAILED: %s check(s) ==\n' "${#failed[@]}"
   printf '  %s\n' "${failed[@]}"

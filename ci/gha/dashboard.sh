@@ -21,5 +21,5 @@ if [ "$(cat "$impact/dashboard-check")" != true ]; then
   echo "path impact: dashboard-check=false; dashboard checks not required"
   exit 0
 fi
-ENV_NAMES="CI GITHUB_SHA GITHUB_REF GITHUB_REPOSITORY GITHUB_EVENT_NAME" TIMEOUT_MINUTES=45 \
+ENV_NAMES="CI GITHUB_SHA GITHUB_REF GITHUB_REPOSITORY GITHUB_EVENT_NAME DASHBOARD_PART" TIMEOUT_MINUTES=25 \
   "$ESTATE_CI/sidecar-run.sh" job <<< "bash ci/gha/dashboard-checks.sh"

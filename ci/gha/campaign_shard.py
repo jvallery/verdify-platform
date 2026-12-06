@@ -2,48 +2,75 @@
 """Run verdify-campaign-ci unchanged, optionally on one shard of its selection.
 
 usage: campaign_shard.py /usr/local/bin/verdify-campaign-ci
-CAMPAIGN_SHARD=i/n keeps every n-th file (from i, 1-based) of the tool's sorted
-selection; unset or empty runs the tool's full selection exactly as before.
+CAMPAIGN_SHARD=i/n keeps shard i (1-based) of n: the selection is split by the
+measured seconds in ci/gha/campaign-shard-weights.json, heaviest file first onto
+the lightest shard (ties: file name, then the lower shard), so the n shards are
+near-equal in time and together run every file exactly once (#1984). Unset or
+empty runs the tool's full selection exactly as before.
 """
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
 
-tool = sys.argv[1]
-loader = importlib.machinery.SourceFileLoader("verdify_campaign_ci", tool)
-spec = importlib.util.spec_from_loader(loader.name, loader)
-module = importlib.util.module_from_spec(spec)
-loader.exec_module(module)
+WEIGHTS = Path(__file__).with_name("campaign-shard-weights.json")
 
-# "ci / campaign" aggregates these shards (CI audit 2026-11-16), so the tool's
-# selection must hold every dashboard-db file. A tools image that predates the
-# dashboard glob would silently run the legacy set; refuse it.
-dashboard_db = {str(path) for path in Path("tests").glob("test_dashboard_db_*.py")}
-selected_files, _missing = module.selection()
-absent = sorted(dashboard_db - set(selected_files))
-if not dashboard_db or absent:
-    raise SystemExit(
-        "campaign selection lacks dashboard-db files (move the agents-ci-tools digest): " + ", ".join(absent)
-    )
 
-shard = os.environ.get("CAMPAIGN_SHARD", "")
-if shard:
-    index, count = (int(part) for part in shard.split("/"))
-    if not 1 <= index <= count:
-        raise SystemExit(f"invalid CAMPAIGN_SHARD={shard}")
-    full_selection = module.selection
+def partition(files, count, weights=None):
+    """The files of each of `count` shards, balanced by measured seconds (deterministic)."""
+    if weights is None:
+        weights = json.loads(WEIGHTS.read_text())
+    seconds, default = weights["seconds"], weights["default_seconds"]
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for name in sorted(files, key=lambda f: (-seconds.get(f, default), f)):
+        target = min(range(count), key=lambda i: (loads[i], i))
+        shards[target].append(name)
+        loads[target] += seconds.get(name, default)
+    # Keep the tool's order inside a shard.
+    order = {name: position for position, name in enumerate(files)}
+    return [sorted(shard, key=order.__getitem__) for shard in shards]
 
-    def selection(select=None):
-        selected, missing = full_selection(select)
-        kept = selected[index - 1 :: count]
-        print(f"campaign shard {index}/{count}: {len(kept)} of {len(selected)} files: " + ", ".join(kept), flush=True)
-        if not kept:
-            raise ValueError(f"campaign shard {shard} selected no files")
-        return kept, missing
 
-    module.selection = selection
+def main(tool):
+    loader = importlib.machinery.SourceFileLoader("verdify_campaign_ci", tool)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
 
-raise SystemExit(module.main())
+    # "ci / campaign" aggregates these shards (CI audit 2026-11-16), so the tool's
+    # selection must hold every dashboard-db file. A tools image that predates the
+    # dashboard glob would silently run the legacy set; refuse it.
+    dashboard_db = {str(path) for path in Path("tests").glob("test_dashboard_db_*.py")}
+    selected_files, _missing = module.selection()
+    absent = sorted(dashboard_db - set(selected_files))
+    if not dashboard_db or absent:
+        raise SystemExit(
+            "campaign selection lacks dashboard-db files (move the agents-ci-tools digest): " + ", ".join(absent)
+        )
+
+    shard = os.environ.get("CAMPAIGN_SHARD", "")
+    if shard:
+        index, count = (int(part) for part in shard.split("/"))
+        if not 1 <= index <= count:
+            raise SystemExit(f"invalid CAMPAIGN_SHARD={shard}")
+        full_selection = module.selection
+
+        def selection(select=None):
+            selected, missing = full_selection(select)
+            kept = partition(selected, count)[index - 1]
+            print(f"campaign shard {index}/{count}: {len(kept)} of {len(selected)} files: " + ", ".join(kept), flush=True)
+            if not kept:
+                raise ValueError(f"campaign shard {shard} selected no files")
+            return kept, missing
+
+        module.selection = selection
+
+    return module.main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1]))
