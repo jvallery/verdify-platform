@@ -47,7 +47,11 @@ def save():
 
 if args[:2] == ["get", "application"]:
     save()
-    app = {"metadata": {"resourceVersion": str(state["rv"])}, "operation": None, "status": state["app_status"]}
+    app = {
+        "metadata": {"resourceVersion": str(state["rv"])},
+        "operation": state["operation"],
+        "status": state["app_status"],
+    }
     print(json.dumps(app))
 elif args[:2] == ["patch", "application"]:
     patch = json.loads(args[args.index("-p") + 1])
@@ -61,6 +65,10 @@ elif args[:2] == ["patch", "application"]:
     state["app_status"] = state["after_submit"]
     state["submitted"] = patch
     state["rv"] += 1
+    if state["lose_patch_reply"]:
+        state["operation"] = patch[2]["value"]  # applied, but the reply never reached the caller
+        save()
+        sys.exit("Unable to connect to the server: net/http: request canceled")
     save()
 elif args[:3] == ["-n", "verdify-prod", "scale"]:
     replicas = int(args[-1].split("=", 1)[1])
@@ -71,6 +79,8 @@ elif args[:3] == ["-n", "verdify-prod", "scale"]:
         state["replicas"][name] = replicas
     state["rv"] += 1  # the Deployments go OutOfSync and Argo CD rewrites the Application's status
     save()
+    if replicas == 0 and state["hang_scale_zero"]:
+        time.sleep(600)
 elif args[:4] == ["-n", "verdify-prod", "get", "deploy"] and "-o" in args:
     name = args[4]
     save()
@@ -81,6 +91,8 @@ elif args[:4] == ["-n", "verdify-prod", "get", "deploy"] and "-o" in args:
     print(state["replicas"][name], end="")
 elif args[:4] == ["-n", "verdify-prod", "get", "deploy"]:
     save()
+    if state["hang_table"]:
+        time.sleep(600)
     for name in args[4:]:
         print(name, state["replicas"][name])
 else:
@@ -140,6 +152,10 @@ def stub(tmp_path, checkout, git_counts):
             "fail_get": faults.get("fail_get", []),
             "hang_get": faults.get("hang_get", []),
             "fail_scale": [],
+            "operation": None,
+            "lose_patch_reply": faults.get("lose_patch_reply", False),
+            "hang_scale_zero": faults.get("hang_scale_zero", False),
+            "hang_table": faults.get("hang_table", False),
         }
         (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
         command = [
@@ -307,3 +323,33 @@ def test_a_checkout_with_changes_under_deploy_is_refused_before_any_call(stub, c
     assert proc.returncode == 2
     assert "changes under deploy/k8s" in proc.stderr
     assert read(path)["calls"] == []
+
+
+def test_a_submit_whose_reply_was_lost_is_recognised_as_ours(stub, git_counts):
+    path, command = stub(FAILED, lose_patch_reply=True)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    state = read(path)
+    assert len([call for call in state["calls"] if call[:2] == ["patch", "application"]]) == 1
+    assert "operation ended Failed" in proc.stderr
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_a_hung_scale_to_zero_restores_without_submitting(stub, git_counts):
+    path, command = stub(FAILED, hang_scale_zero=True, call_timeout="2")
+    started = time.monotonic()
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    assert time.monotonic() - started < 30
+    assert proc.returncode == 1
+    assert "did not answer" in proc.stderr
+    state = read(path)
+    assert "submitted" not in state
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_a_hung_summary_still_ends_with_not_restored(stub, git_counts):
+    path, command = stub(FAILED, fail_get=["verdify-api"], hang_table=True, call_timeout="2")
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    assert proc.returncode == 1
+    assert "Traceback" not in proc.stderr
+    assert proc.stderr.rstrip().splitlines()[-1].startswith("NOT RESTORED: verdify-api")
