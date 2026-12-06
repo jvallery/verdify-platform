@@ -100,7 +100,7 @@ def test_active_cutover_bootstraps_and_attests_both_actual_logins_before_sync():
 
     spec = bootstrap["spec"]
     assert spec["backoffLimit"] == 0
-    assert spec["activeDeadlineSeconds"] == 180
+    assert spec["activeDeadlineSeconds"] == 600
     assert spec["ttlSecondsAfterFinished"] == 600
     pod = spec["template"]["spec"]
     assert pod["restartPolicy"] == "Never"
