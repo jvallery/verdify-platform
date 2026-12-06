@@ -8,7 +8,7 @@ only the production catalog, or a physical copy of it, can measure them.
 Where it runs (#1739). By default (``--target copy``) nothing runs on production
 but one read-only session. The tool snapshots the database volume
 (VolumeSnapshot, class ``longhorn-v1-snapshot``), restores the snapshot to a new
-claim and starts a disposable PostgreSQL Job on it with the production image:
+claim on a class for rebuildable scratch data and starts a disposable PostgreSQL Job on it with the production image:
 socket only, WAL archiving off, TimescaleDB background workers off, no Service,
 no service-account token, no Secret. Its pod carries the restore drill's
 component label, so the drill's deny-all NetworkPolicy isolates it and the
@@ -745,6 +745,9 @@ COPY_LABELS = {
 SOURCE_STATEFULSET = "verdify-db"
 SOURCE_CLAIM = "db-data-verdify-db-0"
 SNAPSHOT_CLASS = "longhorn-v1-snapshot"
+# The copy's claim: a class for rebuildable scratch data (deleted with its claim, no backup schedule), never the
+# database's own class. A copy is rebuilt from production by the next run.
+COPY_STORAGE_CLASS = "longhorn-v1-rebuildable-rwo"
 COPY_PGDATA = "/var/lib/postgresql/data/pgdata"
 READBACK_APPLICATION = "verdify-qualify-readback"
 READBACK_HOLD_SECONDS = 2
@@ -871,7 +874,7 @@ def copy_objects(run_id: str, source: dict) -> dict[str, dict]:
         "metadata": metadata,
         "spec": {
             "accessModes": ["ReadWriteOnce"],
-            "storageClassName": source["storage_class"],
+            "storageClassName": COPY_STORAGE_CLASS,
             "resources": {"requests": {"storage": source["size"]}},
             "dataSource": {"apiGroup": "snapshot.storage.k8s.io", "kind": "VolumeSnapshot", "name": name},
         },
@@ -1050,7 +1053,7 @@ class DisposableCopy:
             return claim["spec"].get("volumeName") if claim.get("status", {}).get("phase") == "Bound" else None
 
         volume = self._wait("claim", COPY_START_SECONDS, bound_volume)
-        # The storage class retains its volumes; this one is the copy's own, so it goes with its claim.
+        # The copy's volume is its own and goes with its claim, whatever the class's default.
         _kubectl(
             self.kubectl,
             self.namespace,

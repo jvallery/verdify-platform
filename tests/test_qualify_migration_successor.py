@@ -734,7 +734,9 @@ def test_the_copy_is_a_snapshot_restored_to_its_own_claim_under_an_isolated_job(
     }
     claim = objects["pvc"]["spec"]
     assert claim["dataSource"] == {"apiGroup": "snapshot.storage.k8s.io", "kind": "VolumeSnapshot", "name": name}
-    assert claim["storageClassName"] == SOURCE["storage_class"] and claim["resources"]["requests"]["storage"] == "50Gi"
+    # The copy never takes the database's own class: it is rebuildable scratch, deleted with its claim.
+    assert claim["storageClassName"] == "longhorn-v1-rebuildable-rwo" != SOURCE["storage_class"]
+    assert claim["resources"]["requests"]["storage"] == "50Gi"
     job = objects["job"]["spec"]
     pod = job["template"]["spec"]
     assert job["backoffLimit"] == 0 and job["ttlSecondsAfterFinished"] and job["activeDeadlineSeconds"]

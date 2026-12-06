@@ -1,6 +1,6 @@
 {
   "migration": "327-compressed-chunk-readers-and-forecast-facade.sql",
-  "measured_at": "2026-12-06T07:27:55Z",
+  "measured_at": "2026-12-06T07:50:51Z",
   "before": {
     "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
     "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
@@ -21,7 +21,7 @@
   "inside_transaction_receipts_match": true,
   "final_migration_rollback_verified": true,
   "native_probe_source_sha256": "2b36547389a3481f94a50b795fada7ae2dc28c0a32ee8137ed622cee95bc13e9",
-  "qualification_source_sha256": "2acd3cef3323783cdafdc7c37c197207272e56c193d3385bb8c4a76e46f2a807",
+  "qualification_source_sha256": "0ab72afb3ce7ffbfc8fe515cf032151e8b84c264ced1d4d4adde87f643e3eb0f",
   "compressed_readers": {
     "reads": 21,
     "checked": 56,
