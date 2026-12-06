@@ -147,9 +147,13 @@ spec:
                 capabilities:
                   drop: ["ALL"]
               resources:
+                # #2089: the run of 2026-12-06 peaked at a 4020Mi working set, almost all page
+                # cache (RSS near 110Mi), so the working set is bound by the limit. The request
+                # equals the limit: the working set can never exceed it, so the request covers
+                # the measured peak of every run. (Earlier: 3392Mi from a 2900Mi peak, #2012.)
                 requests:
                   cpu: 500m
-                  memory: 3392Mi  # class peak: 2900Mi x 1.15, 64Mi steps (#2012)
+                  memory: 4Gi
                 limits:
                   cpu: "2"
                   memory: 4Gi
