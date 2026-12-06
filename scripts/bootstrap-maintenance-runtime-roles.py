@@ -209,6 +209,8 @@ def contract_sql():
         + _ordinary.sealed_sql_326()
         + " OR "
         + _ordinary.sealed_sql_327()
+        + " OR "
+        + _ordinary.sealed_sql_328()
         + ")"
     ]
     for duty in DUTIES:
