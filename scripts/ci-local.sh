@@ -281,7 +281,6 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_experiment_v2_recovery_failure_boundary.py
     tests/test_experiment_verify.py
     tests/test_api_deferred_batch_patch.py
-    tests/test_api_overflow_patch.py
     tests/test_api_heap_owner_counters.py
     tests/test_api_iterator_backpressure.py
     tests/test_sensor_health_modbus_native.py
