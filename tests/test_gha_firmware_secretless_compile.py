@@ -44,7 +44,7 @@ class FirmwareProfileTest(unittest.TestCase):
         f.mkdir()
         (f / "greenhouse.yaml").write_text("api:\n  services:\n    - service: example\n      then: []\n")
         (f / "greenhouse-recovery.yaml").write_text("packages:\n  base: !include greenhouse.yaml\n")
-        (f / "build_api_batch_patch.py").write_text("VERSION='2026.6.5'\n")
+        (f / "build_api_batch_patch.py").write_text("VERSIONS=('2026.6.5', '2026.11.1')\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         self.commands = []
@@ -188,6 +188,32 @@ class FirmwareProfileTest(unittest.TestCase):
 
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke(failing)
+
+    def test_both_transition_toolchains_compile_and_are_recorded(self):
+        # #1989: the job image moves after this merges, so 2026.6.5 and 2026.11.1
+        # both compile; the receipt names the one installed and its upstream index.
+        self.assertEqual(MODULE.VERSION, "2026.11.1")
+        self.assertEqual(
+            MODULE.IMAGE,
+            "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
+        )
+        expected = {
+            "2026.6.5": "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
+            "2026.11.1": MODULE.IMAGE,
+        }
+        self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, expected)
+        for version, image in expected.items():
+            receipt = self.invoke(version=version)
+            self.assertEqual(receipt["esphome_version"], version)
+            self.assertEqual(receipt["toolchain_image"], image)
+
+    def test_patch_script_must_cover_every_accepted_toolchain(self):
+        (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.6.5'\n")
+        self.commit()
+        self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        with self.assertRaisesRegex(RuntimeError, "toolchain contract mismatch"):
+            self.invoke()
+        self.assertFalse(self.commands)
 
     def test_wrong_toolchain_refuses_before_compilation(self):
         with self.assertRaisesRegex(RuntimeError, "wrong ESPHome"):

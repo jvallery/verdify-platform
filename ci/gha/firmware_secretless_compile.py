@@ -8,8 +8,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "2026.6.5"
-IMAGE = "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c"
+VERSION = "2026.11.1"
+IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
+# Transition (#1989): the ci-esphome job image moves from 2026.6.5 to 2026.11.1 only after this
+# change merges and its image is built, so both toolchains compile until #1990 narrows this to
+# VERSION. Each maps to the upstream index its job image is built on; the report records the one
+# actually installed.
+ACCEPTED_TOOLCHAINS = {
+    "2026.6.5": "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
+    VERSION: IMAGE,
+}
 TARGETS = ("greenhouse", "greenhouse-recovery")
 COMPILERS = frozenset(
     prefix + "-" + suffix
@@ -148,7 +156,8 @@ def source_files(root):
         if "firmware/" + target + ".yaml" not in result:
             raise RuntimeError("declared firmware target missing")
     # The original script applies a guarded correction to exactly this ESPHome.
-    if b"2026.6.5" not in result.get("firmware/build_api_batch_patch.py", b""):
+    patch_script = result.get("firmware/build_api_batch_patch.py", b"")
+    if not all(version.encode() in patch_script for version in ACCEPTED_TOOLCHAINS):
         raise RuntimeError("firmware/toolchain contract mismatch")
     return result
 
@@ -164,8 +173,8 @@ def main():
     report = {
         "schema": "verdify.secretless-firmware/v1",
         "source": source,
-        "toolchain_image": IMAGE,
-        "esphome_version": VERSION,
+        "toolchain_image": None,
+        "esphome_version": None,
         "deployable": False,
         "physical_qualification": False,
         "credentials": "public compile-only dummy values",
@@ -191,8 +200,11 @@ def main():
         }
         import importlib.metadata
 
-        if importlib.metadata.version("esphome") != VERSION:
+        installed = importlib.metadata.version("esphome")
+        if installed not in ACCEPTED_TOOLCHAINS:
             raise RuntimeError("wrong ESPHome version; no compile performed")
+        report["esphome_version"] = installed
+        report["toolchain_image"] = ACCEPTED_TOOLCHAINS[installed]
         for target in targets:
             tree = work / target
             for name, content in files.items():

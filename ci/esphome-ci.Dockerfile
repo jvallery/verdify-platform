@@ -21,10 +21,10 @@
 # change, build.yml builds verdifyconsultancy/verdify-esphome-ci (path impact,
 # profile esphome-ci); repin the ci-esphome job_image in estate-ci runners.yaml.
 #
-# Base: ESPHome 2026.6.5, the zot mirror of the same index digest the set ran
+# Base: ESPHome 2026.11.1 (#1989), the zot mirror of the upstream index digest
 # (estate-ci mirrors.txt). Copies nothing from the repository.
 # ============================================================================
-FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c
+FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f
 
 ENV PLATFORMIO_CORE_DIR=/opt/verdify-platformio
 
@@ -41,22 +41,16 @@ RUN set -eux; \
 # #1965: the fixed releases of the ESPHome environment's packages (anyio,
 # certifi, brotli, aiohttp and urllib3 are unpinned transitive dependencies; uv is
 # pinned only by the base image's build). Installed the way the base installs them.
-# tornado and py7zr are forced to their patch fixes (6.5.9, 1.1.3) over ESPHome
-# 2026.6.5's ==6.5.7 and ==1.1.0 pins; drop both overrides when the ESPHome bump
-# brings those versions or later. starlette stays at 0.52.1: platformio 6.1.19
-# (ESPHome's pin) requires starlette<0.53.
-# cryptography is forced to 50.0.2 (the pin of ESPHome 2026.11.1) over 2026.6.5's
-# ==48.0.1: in ESPHome only the wpa2_eap validator imports it (x509 and
-# serialization loaders, present in 50) and no firmware config uses eap;
-# aioesphomeapi declares cryptography>=48.0.0 and esptool >=43.0.0. pillow is
-# forced to 13.0.0 over ESPHome 2026.6.5's ==12.2.0 pin: this image only
-# compiles, and no firmware config uses a pillow-backed component (image, font,
-# animation, display, online_image, qr_code, lvgl). Drop the pillow override
-# when the ESPHome bump brings a pin of 13 or later.
+# tornado is kept at its patch fix 6.5.9 (ESPHome 2026.11.1 no longer pins it).
+# ESPHome 2026.11.1 pins py7zr==1.1.4, so the former 1.1.3 override is dropped.
+# cryptography 50.0.2 and pillow 13.0.0 are now ESPHome 2026.11.1's own pins;
+# they stay listed so the version check below holds them (no firmware config
+# uses a pillow-backed component: image, font, animation, display,
+# online_image, qr_code, lvgl).
 RUN set -eux; \
     pip install --no-cache-dir uv==0.13.4; \
-    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0 aiohttp==3.14.4 urllib3==2.8.0 tornado==6.5.9 py7zr==1.1.3 cryptography==50.0.2; \
-    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0', 'aiohttp': '3.14.4', 'cryptography': '50.0.2', 'urllib3': '2.8.0', 'tornado': '6.5.9', 'py7zr': '1.1.3'}; got = {p: m.version(p) for p in want}; assert got == want, got"; \
+    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0 aiohttp==3.14.4 urllib3==2.8.0 tornado==6.5.9 cryptography==50.0.2; \
+    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0', 'aiohttp': '3.14.4', 'cryptography': '50.0.2', 'urllib3': '2.8.0', 'tornado': '6.5.9', 'py7zr': '1.1.4'}; got = {p: m.version(p) for p in want}; assert got == want, got"; \
     python3 -c "import esphome.components.wifi.wpa2_eap; from cryptography import x509; from cryptography.hazmat.backends import default_backend; from cryptography.hazmat.primitives.serialization import load_pem_private_key; from cryptography.hazmat.primitives.asymmetric import ec, rsa, ed448, ed25519"
 
 # A minimal config with the firmware's esp32 block installs the same platform,
