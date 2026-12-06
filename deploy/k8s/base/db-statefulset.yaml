@@ -82,6 +82,11 @@ spec:
               value: verdify
             - name: POSTGRES_DB
               value: verdify
+            # #1949: a data directory this image initialises starts with page checksums. The image's entrypoint
+            # reads it only when it runs initdb on an empty volume; the live directory was switched in place
+            # (docs/runbooks/db-data-checksums/README.md).
+            - name: POSTGRES_INITDB_ARGS
+              value: --data-checksums
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
