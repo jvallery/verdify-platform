@@ -149,7 +149,7 @@ def test_durable_sqlite_identity_has_one_writer_and_ready_dwell():
     data = next(volume for volume in volumes if volume["name"] == "data")
     assert data["persistentVolumeClaim"]["claimName"] == "verdify-grafana-data"
     claim = yaml.safe_load((ROOT / "deploy/k8s/components/grafana/grafana-data.yaml").read_text())
-    assert claim["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "Prune=false"
+    assert claim["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "Prune=false,Delete=false"
     assert claim["spec"]["accessModes"] == ["ReadWriteOnce"]
 
 

@@ -1,0 +1,2 @@
+download failed: s3://fixture-bucket/lab/content/plans/2026-12-03.md to ../work/publisher/content/plans/2026-12-03.md Connection was closed before we received a valid response from endpoint URL: "https://objects.example.invalid/fixture-bucket/lab/content/plans/2026-12-03.md".
+download failed: s3://fixture-bucket/lab/content/data/forecast/index.md to ../work/publisher/content/data/forecast/index.md Connection was closed before we received a valid response from endpoint URL: "https://objects.example.invalid/fixture-bucket/lab/content/data/forecast/index.md".

@@ -141,27 +141,73 @@ under the qualifier with `--target production`, stalls production while it waits
 - The ingestor refreshes its materialized views every 300 s (`fn_runtime_refresh_materialized_views()`), and its
   lifecycle persistence gives up after about 15 s of blocked writes, which restarts the ingestor.
 
+**When the pause is used.** Only when the release's migrations take ACCESS EXCLUSIVE locks on relations that the
+login attestation above reads (a drop, or an `ALTER` of an existing table or view the runtimes read), or when the
+hook is armed for a first-command migration (its guard requires the three Deployments at 0). A release whose
+migrations only add objects, or only replace functions and views, runs without the pause: every migration runs under
+`lock_timeout=30s` (`db/apply-migrations.sh`), so a collision fails the hook, and the sync, while the services keep
+serving. Do not pause otherwise: a paused API also fails any scheduled job that reads it during the window (on
+2026-12-04 a lab publisher run did, and its failed run stopped the sync that was meant to restore the API, #2038).
+
+**How the counts come back.** The sync is not what restores them. The operator's shell restores each of the three to
+its replica count in Git as soon as the PreSync hooks are done, or when the operation ends, whichever comes first, and
+again on any exit of that shell. A sync that fails or stops in any wave, or an operator who interrupts it, therefore
+leaves the three at their Git counts; the later waves only re-apply the same counts.
+
 The procedure for a full sync whose hook takes such locks:
 
 1. Check live state before you scale a Deployment to zero: no sync operation is running on `verdify-prod-dark`,
-   and no node is being drained (`kubectl get nodes` shows no worker cordoned).
+   no node is being drained (`kubectl get nodes` shows no worker cordoned), and no CronJob of the Application has a
+   failed last run.
 2. Pre-check `pg_stat_activity`: no transaction open longer than 20 s and no lock wait. Start at least 15 minutes
    clear of the 02:29Z and 14:29Z compression jobs, off the ingestor's 5-minute view refresh and the :02/:32
    band-curve and daily-record refresh, outside 14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly
    backup at 02:17 local, `verdify-db-backup`: its whole-database dump holds every table for about 4 minutes, longer
    than a migration's lock retry; in daylight time it runs an hour earlier, 08:10-08:30Z), and not during another
    sync.
-3. Note the replica counts, then scale `verdify-mcp`, `verdify-api` and `verdify-operator-api` to 0 about 15 s after
-   an ingestor view refresh, so that the hook does not meet the next one:
+3. In the shell that will submit the sync, from a checkout at the release commit, read the Git counts and arm the
+   restore before anything is scaled (bash 3.2 compatible):
    ```bash
-   kubectl -n verdify-prod get deploy verdify-mcp verdify-api verdify-operator-api -o custom-columns=NAME:.metadata.name,REPLICAS:.spec.replicas
+   GIT_REPLICAS="$(kustomize build deploy/k8s/overlays/prod | yq -r '
+     select(.kind == "Deployment" and (.metadata.name == "verdify-api" or .metadata.name == "verdify-mcp" or
+       .metadata.name == "verdify-operator-api")) | .metadata.name + " " + ((.spec.replicas // 1) | tostring)')"
+   [[ "$(printf '%s\n' "$GIT_REPLICAS" | grep -c .)" -eq 3 ]]
+   restore_paused() {
+     local name want live
+     while read -r name want; do
+       live="$(kubectl -n verdify-prod get deploy "$name" -o jsonpath='{.spec.replicas}')"
+       if [[ -z "$live" ]] || (( live < want )); then
+         kubectl -n verdify-prod scale deploy "$name" --replicas="$want"
+       fi
+     done <<<"$GIT_REPLICAS"
+     kubectl -n verdify-prod get deploy verdify-api verdify-mcp verdify-operator-api
+   }
+   trap restore_paused EXIT
+   ```
+   Then scale `verdify-mcp`, `verdify-api` and `verdify-operator-api` to 0 about 15 s after an ingestor view
+   refresh, so that the hook does not meet the next one:
+   ```bash
    kubectl -n verdify-prod scale deploy verdify-mcp verdify-api verdify-operator-api --replicas=0
    ```
-4. Submit the full sync. It restores the replica counts in Git when it applies the Deployments after its PreSync
-   hooks. If a hook fails and the sync stops, scale the three back by hand first (to the counts noted in step 3),
-   then investigate. A first-command migration (an extension update) is qualified only armed, with an explicit
-   `--kubectl` context and a backup pair the restore drill has restored and whose offsite copy exists: the exact
-   command is in the docstring of `scripts/qualify-migration-successor.py`.
+4. Submit the full sync (section 2) in the same shell, then wait for the PreSync hooks and restore the counts at
+   once, whatever the operation's outcome:
+   ```bash
+   for _ in $(seq 1 180); do
+     ARGO_STATE="$(kubectl get application verdify-prod-dark -n argocd -o json)"
+     ARGO_PHASE="$(jq -r '.status.operationState.phase // ""' <<<"$ARGO_STATE")"
+     PAST_PRESYNC="$(jq '[.status.operationState.syncResult.resources[]? | select((.hookType // "") == "")] | length' <<<"$ARGO_STATE")"
+     if [[ "$ARGO_PHASE" =~ ^(Succeeded|Failed|Error)$ ]] || (( PAST_PRESYNC > 0 )); then break; fi
+     sleep 10
+   done
+   restore_paused
+   ```
+   The loop ends when the first non-hook object has been applied (every PreSync hook is done) or the operation has
+   ended, and after 30 minutes at most; the restore runs in every case, and the trap runs it again if the shell
+   exits early. If the operation then ends Failed or Error, the three are already serving: read the failed object
+   from `.status.operationState.syncResult.resources` and fix it before another sync. A first-command migration (an
+   extension update) is qualified only armed, with an explicit `--kubectl` context and a backup pair the restore
+   drill has restored and whose offsite copy exists: the exact command is in the docstring of
+   `scripts/qualify-migration-successor.py`.
 5. Health check right after: ingestor, API and MCP pods Ready with no new restarts, and
    `scripts/k3s-smoke.sh smoke` and `device-monitor` passing.
 6. Do not recreate the planner pod. Its probe latches the MCP client's disconnect or park and, once MCP's

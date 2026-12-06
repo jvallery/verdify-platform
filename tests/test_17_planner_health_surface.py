@@ -1336,7 +1336,7 @@ def test_rendered_prod_hermes_supervision_preserves_singleton_exact_pin_and_both
         "verdify-hermes-iris-data-portable-20260801"
     )
     portable_pvc = pvc_by_name["verdify-hermes-iris-data-portable-20260801"]
-    assert portable_pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "Prune=false"
+    assert portable_pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "Prune=false,Delete=false"
     assert portable_pvc["spec"] == {
         "accessModes": ["ReadWriteOnce"],
         "resources": {"requests": {"storage": "5Gi"}},

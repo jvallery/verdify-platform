@@ -11,7 +11,7 @@ metadata:
   annotations:
     # This is the active data-bearing claim. Never couple its deletion to an
     # Application manifest reshuffle or selective workload reconciliation.
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: hermes-iris
