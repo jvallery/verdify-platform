@@ -1285,9 +1285,21 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
     # caches and must not inherit its co-location or credentials.
     assert deployment["spec"]["replicas"] == 1
     assert deployment["spec"]["strategy"]["rollingUpdate"] == {"maxUnavailable": 0, "maxSurge": 1}
-    # #1959: the publisher no longer follows the origin; it schedules wherever its request fits.
-    assert "podAffinity" not in publisher_spec.get("affinity", {})
-    assert "verdify.ai/lab-cache-cohort" not in cronjob["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
+    expected_co_location = {
+        "podAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": [
+                {
+                    "labelSelector": {
+                        "matchLabels": {
+                            "verdify.ai/lab-cache-cohort": "portable-rwo",
+                        },
+                    },
+                    "topologyKey": "kubernetes.io/hostname",
+                },
+            ],
+        },
+    }
+    assert publisher_spec["affinity"] == expected_co_location
     publisher_cache = next(v for v in publisher_spec["volumes"] if v["name"] == "lab-cache")
     assert publisher_cache["persistentVolumeClaim"]["claimName"] == "verdify-lab-site-cache"
     assert "podAffinity" not in site_spec.get("affinity", {})
@@ -1398,6 +1410,19 @@ def test_rendered_prod_uses_only_the_cache_backed_quartz_runtime():
     deployment_pod = deployment["spec"]["template"]["spec"]
     publisher_pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     site_container = next(item for item in deployment_pod["containers"] if item["name"] == "lab-site")
+    expected_affinity = {
+        "podAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": [
+                {
+                    "labelSelector": {
+                        "matchLabels": {"verdify.ai/lab-cache-cohort": "portable-rwo"},
+                    },
+                    "topologyKey": "kubernetes.io/hostname",
+                },
+            ],
+        },
+    }
+
     assert deployment["spec"]["replicas"] == 2
     assert "nodeSelector" not in deployment_pod
     assert "podAffinity" not in deployment_pod["affinity"]
@@ -1434,7 +1459,7 @@ def test_rendered_prod_uses_only_the_cache_backed_quartz_runtime():
     )
 
     assert "nodeSelector" not in publisher_pod
-    assert "podAffinity" not in publisher_pod.get("affinity", {})
+    assert publisher_pod["affinity"] == expected_affinity
     assert cronjob["spec"]["startingDeadlineSeconds"] == 30
     assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert pvc["spec"]["storageClassName"] == "longhorn-v1-rebuildable-rwo"

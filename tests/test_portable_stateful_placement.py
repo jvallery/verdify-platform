@@ -60,79 +60,22 @@ def test_portability_keeps_singleton_storage_and_recreate_boundaries(workloads):
         assert workloads["Deployment", name]["spec"]["strategy"]["type"] == "Recreate"
 
 
-def test_lab_writer_keeps_the_cache_claim_without_following_the_origin(workloads):
-    """#1959: the publisher schedules wherever its request fits; nothing else mounts its RWO claim."""
-    pod = workloads["CronJob", "verdify-lab-publisher"]["spec"]["jobTemplate"]["spec"]["template"]
-    assert "verdify.ai/lab-cache-cohort" not in pod["metadata"]["labels"]
-    assert "podAffinity" not in pod["spec"].get("affinity", {}) and "nodeSelector" not in pod["spec"]
-    assert pod["spec"]["priorityClassName"] == "estate-batch"
-    assert [v["persistentVolumeClaim"] for v in pod["spec"]["volumes"] if "persistentVolumeClaim" in v] == [
-        {"claimName": "verdify-lab-site-cache"}
-    ]
-    for (kind, name), item in workloads.items():
-        if kind in {"Deployment", "StatefulSet", "CronJob"} and name != "verdify-lab-publisher":
-            assert "verdify-lab-site-cache" not in str(item), name
-
-
-def test_lab_origin_serves_only_the_verified_public_generation(workloads):
-    origin = workloads["Deployment", "verdify-lab-cache-origin"]["spec"]
-    pod = origin["template"]["spec"]
-    assert origin["replicas"] == 1
-    # A replacement fills its own cache before the old origin goes; the serving pods keep their last tree.
-    assert origin["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}}
-    assert "verdify.ai/lab-cache-cohort" not in origin["template"]["metadata"]["labels"]
-    assert "podAffinity" not in pod.get("affinity", {}) and "nodeSelector" not in pod
-    assert pod["automountServiceAccountToken"] is False
-    assert all("persistentVolumeClaim" not in volume for volume in pod["volumes"])
-    volumes = {v["name"]: v for v in pod["volumes"]}
-    assert volumes["origin"]["emptyDir"] == {"sizeLimit": "4Gi"}
-    containers = {c["name"]: c for c in pod["containers"]}
-    nginx, reader = containers["origin"], containers["refresh-public-generation"]
-    assert reader["command"] == [
-        "python3",
-        "/app/scripts/lab-public-transfer.py",
-        "receive",
-        "--root",
-        "/origin/private",
-    ]
-    publisher = workloads["CronJob", "verdify-lab-publisher"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    assert reader["image"] == publisher["containers"][0]["image"] and "@sha256:" in reader["image"]
-    assert reader["envFrom"] == [{"configMapRef": {"name": "verdify-lab-public-store"}}]
-    keys = {e["name"]: e["valueFrom"]["secretKeyRef"] for e in reader["env"] if "valueFrom" in e}
-    assert keys == {
-        k: {"name": "verdify-lab-public-reader", "key": k} for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
-    }
-    assert reader["securityContext"]["readOnlyRootFilesystem"] is True
-    assert reader["resources"]["requests"] == {"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "4Gi"}
-    # nginx gets no store setting or credential and reads the cache read-only.
-    assert not nginx.get("env") and not nginx.get("envFrom")
-    assert nginx["readinessProbe"]["httpGet"]["path"] == "/manifest.json"
-    mounts = {m["name"]: m for m in nginx["volumeMounts"]}
-    assert mounts["origin"] == {"name": "origin", "mountPath": "/origin", "readOnly": True}
-    config = workloads["ConfigMap", "verdify-lab-cache-origin-config"]["data"][mounts["config"]["subPath"]]
-    assert "alias /origin/private/current/manifest.json;" in config
-    assert "alias /origin/private/current/publication-status.json;" in config
-    assert "alias /origin/private/current/public/;" in config
-    assert config.count("alias ") == 3 and "location / { return 404; }" in config
-    net = workloads["NetworkPolicy", "verdify-lab-cache-origin"]["spec"]
-    assert net["ingress"] == [
-        {
-            "from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/component": "lab-site"}}}],
-            "ports": [{"port": 8080, "protocol": "TCP"}],
-        }
-    ]
-    # Only DNS here; the store owner's policy adds the one route to the object store.
-    assert net["egress"] == [
-        {
-            "to": [
-                {
-                    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
-                    "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
-                }
-            ],
-            "ports": [{"port": 53, "protocol": "UDP"}, {"port": 53, "protocol": "TCP"}],
-        }
-    ]
+def test_lab_origin_recreates_without_losing_publisher_attachment_cohort(workloads):
+    origin = workloads["Deployment", "verdify-lab-cache-origin"]
+    assert origin["spec"]["replicas"] == 1
+    assert origin["spec"]["strategy"] == {"type": "Recreate"}
+    claim = next(v for v in origin["spec"]["template"]["spec"]["volumes"] if v["name"] == "origin")
+    assert claim["persistentVolumeClaim"] == {"claimName": "verdify-lab-site-cache", "readOnly": True}
+    publisher = workloads["CronJob", "verdify-lab-publisher"]["spec"]["jobTemplate"]["spec"]["template"]
+    for template in (origin["spec"]["template"], publisher):
+        assert template["metadata"]["labels"]["verdify.ai/lab-cache-cohort"] == "portable-rwo"
+        affinity = template["spec"]["affinity"]["podAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        assert affinity == [
+            {
+                "labelSelector": {"matchLabels": {"verdify.ai/lab-cache-cohort": "portable-rwo"}},
+                "topologyKey": "kubernetes.io/hostname",
+            }
+        ]
 
 
 def test_lab_publisher_uploads_the_public_generation_with_its_own_key(workloads):
