@@ -341,13 +341,13 @@ images:
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
     digest: sha256:b31e5ca92c4425adcc4a5dad465ba2d881d6d75912102888e2ff815c26108d5a
-  # Lab publisher: source 6a5dd53c24ca, GHA build run 47629878186; the first pin with
-  # scripts/lab-public-transfer.py (#2023, #1959), which uploads one validated public
-  # generation once LAB_PUBLIC_BUCKET is set.
-  # Rollback: b615b89e0987 (source 3a88e9ea1ed4, #1931, run 46436842196).
+  # Lab publisher: source 8a17f3644083, GHA build run 47674639982. Carries the public
+  # generation transfer (#2023), the serving cache fill's retry of a refused origin
+  # connection (#2088) and the origin reader's case-insensitive sha256 metadata key (#2093).
+  # Rollback: fce836a2601c (source 6a5dd53c24ca, run 47629878186).
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:fce836a2601cc69c0e77190b54104c693252c8c820093b4361e7ec941e414877
+    digest: sha256:a61923a45fda8fe4f576121264578209aaea3feb4a852ffaef3a3d597d40b558
 
 # Release pins: the digests production runs for the four actuator-managed
 # images. kustomize applies `transformers:` after `images:`, so these replace
