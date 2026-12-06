@@ -45,10 +45,11 @@ spec:
     - websecure
     - web
   routes:
-    # The fallback origin name: verdify-traefik has no router for it and answers
-    # 404, with HSTS only (no framing, CSP or Referrer-Policy change).
+    # Two names with no application: verdify-traefik has
+    # no router for them and answers a text/plain 404, with HSTS only (no framing,
+    # CSP or Referrer-Policy change). Their monitors expect that 404.
     - kind: Rule
-      match: Host(`ingress.verdify.ai`)
+      match: Host(`ingress.verdify.ai`) || Host(`gateway.verdify.ai`)
       priority: 50
       middlewares:
         - name: hsts-only

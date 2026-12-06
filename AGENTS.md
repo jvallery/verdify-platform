@@ -7,7 +7,7 @@ This repository is public. Everything in it, and in its issues and pull requests
 ## This repository
 
 - Its manifests render three namespaces: `verdify-prod` (the only environment; `verdify-db` is the only database), `verdify-dashboard` (the dashboard web tier) and `verdify-descheduler`.
-- It holds the routes for `lab`, `labs`, `api`, `mcp`, `graphs` and `dashboard.verdify.ai`, and the fallback origin name `ingress.verdify.ai`, each listed by name in `verdify-tier1-forward`, which forwards them to this repository's own Traefik (`verdify-traefik`) in `verdify-prod`.
+- It holds the routes for `lab`, `labs`, `api`, `mcp`, `graphs` and `dashboard.verdify.ai`, and the names `ingress.verdify.ai` and `gateway.verdify.ai` (both answered with a 404), each listed by name in `verdify-tier1-forward`, which forwards them to this repository's own Traefik (`verdify-traefik`) in `verdify-prod`.
 - It holds the images that `.github/workflows/build.yml` builds, the scheduled jobs in `verdify-prod` and the Secret name and key contract in `deploy/k8s/SECRETS.md`. Secret values are not here, and the Argo CD Application definitions, DNS, the tunnel, storage and alert rules are kept by the maintainer outside this repository.
 - It uses the greenhouse controller, its probes and two Shelly power meters.
 

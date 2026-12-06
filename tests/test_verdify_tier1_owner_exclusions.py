@@ -8,7 +8,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "deploy/k8s/overlays/prod/traefik/verdify-tier1-apps-forward.yaml"
 # Every name the forwarder claims; each must be admitted for verdify-prod by the shared ingress.
-CLAIMED = {name + ".verdify.ai" for name in ("ingress", "api", "lab", "labs", "mcp", "graphs")}
+CLAIMED = {name + ".verdify.ai" for name in ("ingress", "gateway", "api", "lab", "labs", "mcp", "graphs")}
 HOST_GROUP = re.compile(r"^\s*Host\(`[^`]+`\)(\s*\|\|\s*Host\(`[^`]+`\))*\s*$")
 
 
@@ -34,11 +34,11 @@ def test_hosts_served_outside_verdify_prod_are_not_claimed():
     assert "verdify.ai" not in claimed
 
 
-def test_fallback_origin_name_forwards_with_hsts_only():
+def test_fallback_origin_and_anchor_names_forward_with_hsts_only():
     route = yaml.safe_load(SOURCE.read_text())
     spec = route["spec"]
     fallback = spec["routes"][0]
-    assert fallback["match"] == "Host(`ingress.verdify.ai`)"
+    assert fallback["match"] == "Host(`ingress.verdify.ai`) || Host(`gateway.verdify.ai`)"
     assert spec["entryPoints"] == ["websecure", "web"]
     assert fallback["priority"] == 50
     assert fallback["services"] == [{"name": "verdify-traefik", "port": 80}]
