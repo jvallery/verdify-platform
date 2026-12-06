@@ -1,9 +1,12 @@
 """scripts/prod-sync-paused.py restores the paused Deployments whatever the sync does (#2038).
 
-Each case runs the script against the real production render with a stub kubectl that keeps the three
-Deployments' replica counts and the Application's operation state in a JSON file: a sync that fails at its
-first wave, a sync that stalls, Ctrl-C during the wait, SIGTERM during the wait, and a Deployment whose read
-fails. In every case the three end at their counts in Git, or the script names the one it could not restore.
+Each case runs the script against the production render, from a disposable Git checkout of deploy/k8s, with a
+stub kubectl that keeps the three Deployments' replica counts and the Application in a JSON file. Like the API
+server, the stub moves the Application's resourceVersion when a Deployment is scaled (Argo CD rewrites the
+status) and rejects a patch whose `test` names an older version. Cases: a sync that fails at its first wave, a
+stalled sync, Ctrl-C and SIGTERM during the wait, a Deployment whose read fails or hangs, a conflict on submit,
+and a checkout that is not the release. The three end at their Git counts, or the script names the one it could
+not restore.
 """
 
 from __future__ import annotations
@@ -22,33 +25,42 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "prod-sync-paused.py"
-PROD = ROOT / "deploy/k8s/overlays/prod"
 PAUSED = ("verdify-api", "verdify-mcp", "verdify-operator-api")
-REVISION = "0123456789abcdef0123456789abcdef01234567"
 
-pytestmark = pytest.mark.skipif(shutil.which("kustomize") is None, reason="kustomize renders the production overlay")
+pytestmark = pytest.mark.skipif(
+    shutil.which("kustomize") is None or shutil.which("git") is None,
+    reason="kustomize renders the production overlay from a Git checkout",
+)
 
 STUB = r"""
-import json, sys
+import json, sys, time
 from pathlib import Path
 
 state_path = Path(__file__).with_name("state.json")
 state = json.loads(state_path.read_text())
-args = sys.argv[1:]
+args = [arg for arg in sys.argv[1:] if not arg.startswith("--request-timeout=")]
+assert len(args) == len(sys.argv) - 2, "every kubectl call carries --request-timeout"
 state["calls"].append(args)
 
 def save():
     state_path.write_text(json.dumps(state))
 
-def application():
-    return {"metadata": {"resourceVersion": "7"}, "operation": None, "status": state["app_status"]}
-
 if args[:2] == ["get", "application"]:
     save()
-    print(json.dumps(application()))
+    app = {"metadata": {"resourceVersion": str(state["rv"])}, "operation": None, "status": state["app_status"]}
+    print(json.dumps(app))
 elif args[:2] == ["patch", "application"]:
+    patch = json.loads(args[args.index("-p") + 1])
+    if state["conflicts"] > 0:
+        state["conflicts"] -= 1
+        state["rv"] += 1
+    if patch[0] != {"op": "test", "path": "/metadata/resourceVersion", "value": str(state["rv"])}:
+        state["rejected"] += 1
+        save()
+        sys.exit("The request is invalid: testing value /metadata/resourceVersion failed")
     state["app_status"] = state["after_submit"]
-    state["submitted"] = json.loads(args[args.index("-p") + 1])
+    state["submitted"] = patch
+    state["rv"] += 1
     save()
 elif args[:3] == ["-n", "verdify-prod", "scale"]:
     replicas = int(args[-1].split("=", 1)[1])
@@ -57,10 +69,13 @@ elif args[:3] == ["-n", "verdify-prod", "scale"]:
             save()
             sys.exit("scale refused")
         state["replicas"][name] = replicas
+    state["rv"] += 1  # the Deployments go OutOfSync and Argo CD rewrites the Application's status
     save()
 elif args[:4] == ["-n", "verdify-prod", "get", "deploy"] and "-o" in args:
     name = args[4]
     save()
+    if name in state["hang_get"]:
+        time.sleep(600)
     if name in state["fail_get"]:
         sys.exit("get refused")
     print(state["replicas"][name], end="")
@@ -74,11 +89,31 @@ else:
 """
 
 HOOKS_ONLY = [{"kind": "Job", "name": "verdify-migrate", "hookType": "PreSync", "hookPhase": "Succeeded"}]
+FAILED = {"operationState": {"phase": "Failed", "syncResult": {"resources": HOOKS_ONLY}}}
+STALLED = {"operationState": {"phase": "Running", "syncResult": {"resources": HOOKS_ONLY}}}
+
+
+def git(checkout: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(checkout), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
 
 
 @pytest.fixture(scope="module")
-def git_counts() -> dict[str, int]:
-    render = subprocess.run(["kustomize", "build", str(PROD)], check=True, capture_output=True, text=True).stdout
+def checkout(tmp_path_factory) -> tuple[Path, str]:
+    """A disposable Git checkout holding this tree's deploy/k8s, and its commit."""
+    root = tmp_path_factory.mktemp("checkout")
+    shutil.copytree(ROOT / "deploy/k8s", root / "deploy/k8s")
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    git(root, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "release")
+    return root, git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture(scope="module")
+def git_counts(checkout) -> dict[str, int]:
+    overlay = checkout[0] / "deploy/k8s/overlays/prod"
+    render = subprocess.run(["kustomize", "build", str(overlay)], check=True, capture_output=True, text=True).stdout
     counts = {
         doc["metadata"]["name"]: doc["spec"].get("replicas", 1)
         for doc in yaml.safe_load_all(render)
@@ -88,32 +123,46 @@ def git_counts() -> dict[str, int]:
     return counts
 
 
-def stub(tmp_path: Path, git_counts: dict[str, int], after_submit: dict, **faults) -> tuple[Path, list[str]]:
-    (tmp_path / "kubectl.py").write_text(STUB, encoding="utf-8")
-    state = {
-        "calls": [],
-        "replicas": dict(git_counts),
-        "app_status": {"operationState": {"phase": "Succeeded"}},
-        "after_submit": after_submit,
-        "fail_get": faults.get("fail_get", []),
-        "fail_scale": faults.get("fail_scale", []),
-    }
-    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    command = [
-        sys.executable,
-        str(SCRIPT),
-        "--revision",
-        REVISION,
-        "--operator",
-        "test",
-        "--kubectl",
-        f"{sys.executable} {tmp_path / 'kubectl.py'}",
-        "--poll",
-        "0.1",
-        "--max-wait",
-        faults.get("max_wait", "5"),
-    ]
-    return tmp_path / "state.json", command
+@pytest.fixture
+def stub(tmp_path, checkout, git_counts):
+    root, revision = checkout
+
+    def make(after_submit: dict, **faults) -> tuple[Path, list[str]]:
+        (tmp_path / "kubectl.py").write_text(STUB, encoding="utf-8")
+        state = {
+            "calls": [],
+            "rv": 7,
+            "rejected": 0,
+            "conflicts": faults.get("conflicts", 0),
+            "replicas": dict(git_counts),
+            "app_status": {"operationState": {"phase": "Succeeded"}},
+            "after_submit": after_submit,
+            "fail_get": faults.get("fail_get", []),
+            "hang_get": faults.get("hang_get", []),
+            "fail_scale": [],
+        }
+        (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        command = [
+            sys.executable,
+            str(SCRIPT),
+            "--revision",
+            faults.get("revision", revision),
+            "--operator",
+            "test",
+            "--overlay",
+            str(root / "deploy/k8s/overlays/prod"),
+            "--kubectl",
+            f"{sys.executable} {tmp_path / 'kubectl.py'}",
+            "--poll",
+            "0.1",
+            "--max-wait",
+            faults.get("max_wait", "5"),
+            "--call-timeout",
+            faults.get("call_timeout", "20"),
+        ]
+        return tmp_path / "state.json", command
+
+    return make
 
 
 def read(path: Path) -> dict:
@@ -125,34 +174,62 @@ def assert_paused_then_restored(state: dict, git_counts: dict[str, int]) -> None
     assert state["replicas"] == git_counts
 
 
-def test_a_sync_that_fails_at_its_first_wave_leaves_the_git_counts(tmp_path, git_counts):
-    failed = {"operationState": {"phase": "Failed", "syncResult": {"resources": HOOKS_ONLY}}}
-    path, command = stub(tmp_path, git_counts, failed)
+def test_a_sync_that_fails_at_its_first_wave_leaves_the_git_counts(stub, git_counts, checkout):
+    path, command = stub(FAILED)
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert "operation ended Failed" in proc.stderr
     state = read(path)
     assert_paused_then_restored(state, git_counts)
-    assert state["submitted"][2]["value"]["sync"] == {"revision": REVISION, "prune": False}
+    assert state["submitted"][2]["value"]["sync"] == {"revision": checkout[1], "prune": False}
 
 
-def test_a_stalled_sync_is_restored_at_the_wait_limit(tmp_path, git_counts):
-    stalled = {"operationState": {"phase": "Running", "syncResult": {"resources": HOOKS_ONLY}}}
-    path, command = stub(tmp_path, git_counts, stalled, max_wait="1")
+def test_the_submit_tests_the_version_read_after_the_scale(stub, git_counts):
+    # The scale moves the resourceVersion; a version read before it would be rejected and nothing submitted.
+    path, command = stub(FAILED)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    state = read(path)
+    assert state["rejected"] == 0
+    assert state["submitted"][0]["value"] == "8"
+
+
+def test_a_conflict_on_submit_is_retried_with_a_fresh_read(stub, git_counts):
+    path, command = stub(FAILED, conflicts=2)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    state = read(path)
+    assert state["rejected"] == 2
+    assert "submitted" in state
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_a_submit_that_keeps_conflicting_restores_without_a_sync(stub, git_counts):
+    path, command = stub(FAILED, conflicts=99)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 1
+    assert "not submitted after 5 attempts" in proc.stderr
+    state = read(path)
+    assert "submitted" not in state
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_a_stalled_sync_is_restored_at_the_wait_limit(stub, git_counts):
+    path, command = stub(STALLED, max_wait="1")
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert "wait limit" in proc.stderr
     assert_paused_then_restored(read(path), git_counts)
 
 
-def test_restore_happens_once_presync_is_done_while_the_sync_still_runs(tmp_path, git_counts):
+def test_restore_happens_once_presync_is_done_while_the_sync_still_runs(stub, git_counts):
     running = {
         "operationState": {
             "phase": "Running",
             "syncResult": {"resources": [*HOOKS_ONLY, {"kind": "Deployment", "name": "verdify-api"}]},
         }
     }
-    path, command = stub(tmp_path, git_counts, running, max_wait="60")
+    path, command = stub(running, max_wait="60")
     started = time.monotonic()
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
@@ -162,11 +239,10 @@ def test_restore_happens_once_presync_is_done_while_the_sync_still_runs(tmp_path
 
 
 @pytest.mark.parametrize(("signum", "code"), [(signal.SIGINT, 130), (signal.SIGTERM, 128 + signal.SIGTERM)])
-def test_an_interrupted_wait_restores_before_it_stops(tmp_path, git_counts, signum, code):
-    stalled = {"operationState": {"phase": "Running", "syncResult": {"resources": HOOKS_ONLY}}}
-    path, command = stub(tmp_path, git_counts, stalled, max_wait="60")
+def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, code):
+    path, command = stub(STALLED, max_wait="60")
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 60
     while "submitted" not in read(path):
         assert time.monotonic() < deadline and proc.poll() is None
         time.sleep(0.05)
@@ -177,9 +253,8 @@ def test_an_interrupted_wait_restores_before_it_stops(tmp_path, git_counts, sign
     assert_paused_then_restored(read(path), git_counts)
 
 
-def test_one_failing_deployment_does_not_stop_the_others(tmp_path, git_counts):
-    failed = {"operationState": {"phase": "Failed", "syncResult": {"resources": HOOKS_ONLY}}}
-    path, command = stub(tmp_path, git_counts, failed, fail_get=["verdify-api"])
+def test_one_failing_deployment_does_not_stop_the_others(stub, git_counts):
+    path, command = stub(FAILED, fail_get=["verdify-api"])
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 1
     assert "NOT RESTORED: verdify-api" in proc.stderr
@@ -188,8 +263,20 @@ def test_one_failing_deployment_does_not_stop_the_others(tmp_path, git_counts):
     assert {name: state["replicas"][name] for name in PAUSED[1:]} == {name: git_counts[name] for name in PAUSED[1:]}
 
 
-def test_a_running_operation_is_refused_before_anything_is_scaled(tmp_path, git_counts):
-    path, command = stub(tmp_path, git_counts, {})
+def test_a_hung_kubectl_in_the_restore_is_a_miss_and_the_others_are_restored(stub, git_counts):
+    path, command = stub(FAILED, hang_get=["verdify-api"], call_timeout="2")
+    started = time.monotonic()
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    assert time.monotonic() - started < 30
+    assert proc.returncode == 1
+    assert "NOT RESTORED: verdify-api" in proc.stderr
+    state = read(path)
+    assert state["replicas"]["verdify-api"] == 0
+    assert {name: state["replicas"][name] for name in PAUSED[1:]} == {name: git_counts[name] for name in PAUSED[1:]}
+
+
+def test_a_running_operation_is_refused_before_anything_is_scaled(stub, git_counts):
+    path, command = stub({})
     state = read(path)
     state["app_status"] = {"operationState": {"phase": "Running"}}
     path.write_text(json.dumps(state), encoding="utf-8")
@@ -197,3 +284,26 @@ def test_a_running_operation_is_refused_before_anything_is_scaled(tmp_path, git_
     assert proc.returncode == 1
     assert not any("scale" in call for call in read(path)["calls"])
     assert read(path)["replicas"] == git_counts
+
+
+def test_a_checkout_that_is_not_the_revision_is_refused_before_any_call(stub):
+    path, command = stub(FAILED, revision="0" * 40)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 2
+    assert "not --revision" in proc.stderr
+    assert read(path)["calls"] == []
+
+
+def test_a_checkout_with_changes_under_deploy_is_refused_before_any_call(stub, checkout):
+    root, _ = checkout
+    changed = root / "deploy/k8s/overlays/prod/kustomization.yaml"
+    original = changed.read_text(encoding="utf-8")
+    changed.write_text(original + "# local edit\n", encoding="utf-8")
+    try:
+        path, command = stub(FAILED)
+        proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    finally:
+        changed.write_text(original, encoding="utf-8")
+    assert proc.returncode == 2
+    assert "changes under deploy/k8s" in proc.stderr
+    assert read(path)["calls"] == []

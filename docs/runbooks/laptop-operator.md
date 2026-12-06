@@ -174,8 +174,10 @@ The procedure for a full sync whose hook takes such locks:
    .venv/bin/python scripts/prod-sync-paused.py --revision '<exact-main-sha>' --operator '<operator>' \
      --kubectl 'kubectl --context <context>'
    ```
-   It refuses before any change when an operation is running on `verdify-prod-dark` or the render lacks one of the
-   three. It replaces the scale command and the section 2 submission for this case; the section 2 checks of the new
+   It refuses before any change when the checkout is not at `--revision` or has changes under `deploy/k8s` (the
+   counts must be the release's), when an operation is running on `verdify-prod-dark`, or when the render lacks one
+   of the three. Every kubectl call it makes is time-bounded (`--call-timeout`, 20 s). Never run two at once, from
+   any host: the script takes no lock, and a second run would scale the three while the first waits. It replaces the scale command and the section 2 submission for this case; the section 2 checks of the new
    operation (no `resources` selector, hook provenance, running digests) still follow.
 4. Read the script's last lines: the reason it stopped waiting and the three Deployments at their Git counts. If the
    operation then ends Failed or Error, the three are already serving: read the failed object from
