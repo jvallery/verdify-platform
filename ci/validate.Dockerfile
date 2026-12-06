@@ -8,8 +8,9 @@
 # installed /usr/lib/postgresql/16 toolchain when one is present. Otherwise it
 # downloads and unpacks the PGDG packages on every validate run, which takes
 # about 170 s per PR. The upgrade picks up bookworm-security fixes that the
-# upstream python:3.13-bookworm index has not been rebuilt with yet, so the
-# image passes the CVE gate without an exception row.
+# upstream python:3.13-bookworm index has not been rebuilt with yet, and pip is
+# upgraded from a hash-pinned wheel, so the image passes the CVE gate without
+# an exception row.
 #
 # Base: python:3.13-bookworm (Debian 12 bookworm; it already ships g++, make,
 # git, curl and tar), the estate-ci mirrors.txt copy of the same index digest
@@ -71,6 +72,16 @@ RUN set -eux; \
     test -f /usr/share/postgresql/16/extension/pgcrypto.control; \
     /usr/lib/postgresql/16/bin/postgres --version; \
     test -z "$(pg_lsclusters --no-header)"
+
+# Upgrade pip from one hash-pinned wheel: the base's pip vendors msgpack and
+# urllib3 releases with fixable High findings, which pip 26.3 replaces. The
+# --require-hashes install refuses any other file. Bump the version and the
+# hash together (tests/test_ci_validate_dockerfile.py pins both).
+RUN set -eux; \
+    printf '%s\n' 'pip==26.3 --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13' > /tmp/pip-upgrade.txt; \
+    python3 -m pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore --only-binary=:all: --require-hashes -r /tmp/pip-upgrade.txt; \
+    rm -f /tmp/pip-upgrade.txt; \
+    python3 -m pip --version | grep -q '^pip 26\.3 '
 
 # No kustomize here: the estate-ci runner image provides kustomize on PATH
 # (ci_require_runner_tools in ci/gha/lib.sh), built with a current Go. The
