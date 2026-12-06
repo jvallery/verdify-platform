@@ -78,10 +78,11 @@ def test_secrets_are_escaped_and_checked_before_the_archive_and_the_signature():
     assert "<<SECRETS" not in script
     assert "${WIFI_PASSWORD}" not in script and "${OTA_PASSWORD}" not in script
     write = script.index("firmware_release.py secrets-yaml --output /work/firmware/secrets.yaml")
-    compile_step = script.index("esphome -s fw_version")
+    compile_step = script.index("esphome --toolchain platformio -s fw_version")
+    patch_line = script.index('grep -qF "Verified Verdify fallible DeferredBatch/overflow patch')
     check = script.index("firmware_release.py check-credentials")
     archive = script.index("scripts/archive-firmware-artifacts.sh")
     manifest = script.index("firmware_release.py manifest")
-    assert write < compile_step < check < archive < manifest
+    assert write < compile_step < patch_line < check < archive < manifest
     assert '--main-cpp "${ESPHOME_DATA_DIR}/build/greenhouse/src/main.cpp"' in script
     assert '--binary "${BUILD_DIR}/firmware.ota.bin"' in script

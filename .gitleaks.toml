@@ -140,6 +140,9 @@ regexes = [
   '''^b37744a7416c1a79835f5876fd3357b1e18c1f3ca91b721005c740c1b6debf42$''',
   # Migration 322's verified API catalog seal, a SHA-256 digest.
   '''^100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e$''',
+  # firmware/secrets.example.yaml's labelled example API key (verdify-platform#1990): the base64 of the
+  # ASCII text EXAMPLE-ONLY-NOT-A-REAL-API-KEY!, which protects nothing. Reviewed 2026-12-06.
+  '''^RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtQVBJLUtFWSE=$''',
   # ESPHome 2026.11.1 API patch (firmware/build_api_batch_patch.py, verdify-platform#1988):
   # SHA-256 digests of exact upstream ESPHome 2026.11.1 source files and of their patched
   # bytes, as listed in tests/fixtures/esphome_api_batch/README.md. Content hashes, not credentials.

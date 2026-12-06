@@ -32,7 +32,7 @@ def deployment(image):
     "image",
     [
         f"docker.io/library/traefik:v3@{DIGEST}",
-        f"ghcr.io/esphome/esphome:2026.6.5@{DIGEST}",
+        f"ghcr.io/esphome/esphome:2026.11.1@{DIGEST}",
         f"nginxinc/nginx-unprivileged:stable@{DIGEST}",
         "registry.vallery.net/jvallery/mirror-docker-io-library-traefik:v3.7.16",  # tag only
         "registry.vallery.net/jvallery/x@sha256:abc",  # short digest
