@@ -69,6 +69,14 @@ _ha_token = None
 _main_loop: asyncio.AbstractEventLoop | None = None
 _light_state = {"main": None, "grow": None}  # True=on, False=off, None=unknown
 
+# A new pod's first outbound requests can time out for several seconds. The start-up read of each light's state is
+# retried while it is unknown, every LIGHT_READ_RETRY_S for LIGHT_READ_WINDOW_S, then both lights are read again
+# LIGHT_RECHECK_AFTER_S after start, and the keep-alive loop keeps refreshing a light that is still unknown.
+# All of these are state reads; none sends a command.
+LIGHT_READ_RETRY_S = 5.0
+LIGHT_READ_WINDOW_S = 60.0
+LIGHT_RECHECK_AFTER_S = 90.0
+
 
 def load_token() -> str:
     with open(HA_TOKEN_FILE) as f:
@@ -132,6 +140,29 @@ def ha_get_state(entity_id: str) -> str | None:
     except Exception as e:
         log.error("HA state fetch failed: %s → %s", entity_id, e)
         return None
+
+
+def read_light_states(only_unknown: bool) -> bool:
+    """Read the lights from HA (GET only) and cache what answers; True when both are known."""
+    for name, cfg in LIGHTS.items():
+        if only_unknown and _light_state[name] is not None:
+            continue
+        state = ha_get_state(cfg["ha_entity"])
+        if state in ("on", "off"):
+            if not only_unknown or _light_state[name] is None:
+                _light_state[name] = state == "on"
+            log.info("Light state: %s = %s", name, state)
+    return all(value is not None for value in _light_state.values())
+
+
+async def settle_light_states(sleep=asyncio.sleep, clock=time.monotonic) -> None:
+    """Fill unknown light states after start without delaying the HTTP server, then read both again."""
+    started = clock()
+    while not await asyncio.to_thread(read_light_states, True) and clock() - started < LIGHT_READ_WINDOW_S:
+        await sleep(LIGHT_READ_RETRY_S)
+    await sleep(max(0.0, LIGHT_RECHECK_AFTER_S - (clock() - started)))
+    await asyncio.to_thread(read_light_states, False)
+    log.info("Light states after start: %s", dict(_light_state))
 
 
 async def record_state_change(equipment: str, is_on: bool) -> None:
@@ -294,17 +325,14 @@ async def main():
     _db_pool = await asyncpg.create_pool(get_db_url(), min_size=1, max_size=3)
     log.info("DB pool ready")
 
-    # Fetch initial light state
-    for name, cfg in LIGHTS.items():
-        state = ha_get_state(cfg["ha_entity"])
-        _light_state[name] = state == "on" if state else None
-        log.info("Initial state: %s = %s", name, state)
-
     # Run HTTP server in a thread
     server = HTTPServer((LISTEN_HOST, LISTEN_PORT), LutronHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     log.info("HTTP server listening on %s:%d", LISTEN_HOST, LISTEN_PORT)
+
+    # Read the initial light states in the background (reads only).
+    settling = asyncio.create_task(settle_light_states())
 
     # Keep alive
     try:
@@ -316,6 +344,8 @@ async def main():
                 _ha_token = load_token()
             except Exception:
                 pass
+            if settling.done() and None in _light_state.values():
+                await asyncio.to_thread(read_light_states, True)
     except KeyboardInterrupt:
         server.shutdown()
 
