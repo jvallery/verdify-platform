@@ -3,7 +3,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: verdify-grafana-data
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: grafana

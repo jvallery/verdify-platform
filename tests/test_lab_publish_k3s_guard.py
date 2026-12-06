@@ -165,6 +165,10 @@ if [[ "$1 $2" == "s3 ls" ]]; then
   exit 0
 fi
 if [[ "$1 $2" == "s3 sync" ]]; then
+  if [[ -n "${FIXTURE_SYNC_STDERR:-}" ]]; then
+    cat "$FIXTURE_SYNC_STDERR" >&2
+    exit 1
+  fi
   if [[ "${FIXTURE_BLOCK_SYNC:-0}" == '1' ]]; then
     touch "$FIXTURE_BLOCK_SIGNAL"
     while [[ ! -f "$FIXTURE_BLOCK_RELEASE" ]]; do sleep 0.02; done
@@ -248,6 +252,7 @@ exit "${FIXTURE_PUBLISH_RC:-0}"
         fail_ls: str = "",
         fail_public_upload: bool = False,
         public_content: str = "",
+        sync_stderr: str = "",
     ) -> dict[str, str]:
         env = dict(os.environ)
         env.update(
@@ -273,6 +278,7 @@ exit "${FIXTURE_PUBLISH_RC:-0}"
                 "FIXTURE_FAIL_LS": fail_ls,
                 "FIXTURE_FAIL_PUBLIC_UPLOAD": "1" if fail_public_upload else "0",
                 "FIXTURE_PUBLIC_CONTENT": public_content,
+                "FIXTURE_SYNC_STDERR": sync_stderr,
                 "LAB_PUBLISH_REASON": reason,
                 "VERDIFY_SCRIPT_ROOT": str(REPO_ROOT / "scripts"),
             }
@@ -288,6 +294,7 @@ exit "${FIXTURE_PUBLISH_RC:-0}"
         fail_ls: str = "",
         fail_public_upload: bool = False,
         public_content: str = "",
+        sync_stderr: str = "",
     ):
         env = make_env(
             publish_rc=publish_rc,
@@ -297,6 +304,7 @@ exit "${FIXTURE_PUBLISH_RC:-0}"
             fail_ls=fail_ls,
             fail_public_upload=fail_public_upload,
             public_content=public_content,
+            sync_stderr=sync_stderr,
         )
         proc = subprocess.run(
             ["bash", str(SCRIPT), "2026-07-11"],
@@ -392,6 +400,32 @@ def test_source_failure_is_classified_and_does_not_fall_back_to_cached_content(
     status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
     assert status["last_attempt"]["failure_class"] == expected_class
     assert status["last_success"] is None
+
+
+PARTIAL_DOWNLOAD_STDERR = REPO_ROOT / "tests" / "fixtures" / "lab-publisher-partial-download.stderr"
+
+
+def test_partial_download_names_failed_objects_without_endpoint_or_bucket(harness):
+    """#2034: stored `aws s3 sync` error output with two `download failed:` lines."""
+    proc, deltas, aws_calls = harness(sync_stderr=str(PARTIAL_DOWNLOAD_STDERR))
+
+    assert proc.returncode == 1
+    assert "class=source_sync_partial_transfer" in proc.stderr
+    lines = [line for line in proc.stderr.splitlines() if "partial transfer" in line]
+    assert len(lines) == 2  # one per bounded attempt
+    for line in lines:
+        assert "failed_objects=2 " in line
+        assert line.endswith("keys=plans/2026-12-03.md,data/forecast/index.md")
+        assert "https://" not in line
+        assert "s3://" not in line
+        assert "fixture-bucket" not in line
+        assert "example.invalid" not in line
+    assert "Connection was closed" not in proc.stderr
+    assert "fixture-bucket" not in proc.stderr
+    assert len([call for call in aws_calls if "s3 sync" in call]) == 2
+    assert deltas == ["state"]
+    status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
+    assert status["last_attempt"]["failure_class"] == "source_sync_partial_transfer"
 
 
 def test_upload_failure_then_success_clears_failure_and_updates_identity(harness):

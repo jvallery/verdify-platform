@@ -236,12 +236,16 @@ def test_in_prod_it_runs_the_verdify_api_release_digest(prod):
 
 def test_in_prod_the_operator_api_syncs_after_everything_else_with_no_pod_template_churn(prod):
     # Argo stops at a wave that does not turn Healthy: an operator API that cannot start must hold nothing else.
+    # The one exception is the lab publisher CronJob (#2034), which follows every workload so that its failed last
+    # run cannot stop a sync before a workload is applied (tests/test_prod_sync_order_and_claims.py).
     annotation = "argocd.argoproj.io/sync-wave"
     operator = one(prod, "Deployment", NAME)
+    publisher = one(prod, "CronJob", "verdify-lab-publisher")
     others = [
         int(annotations.get(annotation, "0"))
         for doc in prod
         if doc is not operator
+        and doc is not publisher
         and "argocd.argoproj.io/hook" not in (annotations := doc["metadata"].get("annotations") or {})
     ]
     assert int(operator["metadata"]["annotations"][annotation]) > max(others)

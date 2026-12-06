@@ -141,27 +141,51 @@ under the qualifier with `--target production`, stalls production while it waits
 - The ingestor refreshes its materialized views every 300 s (`fn_runtime_refresh_materialized_views()`), and its
   lifecycle persistence gives up after about 15 s of blocked writes, which restarts the ingestor.
 
+**When the pause is used.** Only when the release's migrations take ACCESS EXCLUSIVE locks on relations that the
+login attestation above reads (a drop, or an `ALTER` of an existing table or view the runtimes read), or when the
+hook is armed for a first-command migration (its guard requires the three Deployments at 0). A release whose
+migrations only add objects, or only replace functions and views, runs without the pause: every migration runs under
+`lock_timeout=30s` (`db/apply-migrations.sh`), so a collision fails the hook, and the sync, while the services keep
+serving. Do not pause otherwise: a paused API also fails any scheduled job that reads it during the window (on
+2026-12-04 a lab publisher run did, and its failed run stopped the sync that was meant to restore the API, #2038).
+
+**How the counts come back.** The sync is not what restores them. `scripts/prod-sync-paused.py` reads the three
+replica counts from the render, scales the three to 0, submits the full sync and restores each to its Git count as
+soon as the PreSync hooks are done or the operation ends (30 minutes at most), whatever the outcome. The restore also
+runs when the script stops on an error, on Ctrl-C or on SIGTERM; it tries all three even when one fails, and exits
+non-zero naming any it could not restore. A sync that fails or stops in any wave therefore leaves the three at their
+Git counts; the later waves only re-apply the same counts. `tests/test_prod_sync_paused.py` runs it against the
+production render for a failed sync, a stalled sync, Ctrl-C, SIGTERM and a failing Deployment.
+
 The procedure for a full sync whose hook takes such locks:
 
 1. Check live state before you scale a Deployment to zero: no sync operation is running on `verdify-prod-dark`,
-   and no node is being drained (`kubectl get nodes` shows no worker cordoned).
+   no node is being drained (`kubectl get nodes` shows no worker cordoned), and no CronJob of the Application has a
+   failed last run.
 2. Pre-check `pg_stat_activity`: no transaction open longer than 20 s and no lock wait. Start at least 15 minutes
    clear of the 02:29Z and 14:29Z compression jobs, off the ingestor's 5-minute view refresh and the :02/:32
    band-curve and daily-record refresh, outside 14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly
    backup at 02:17 local, `verdify-db-backup`: its whole-database dump holds every table for about 4 minutes, longer
    than a migration's lock retry; in daylight time it runs an hour earlier, 08:10-08:30Z), and not during another
    sync.
-3. Note the replica counts, then scale `verdify-mcp`, `verdify-api` and `verdify-operator-api` to 0 about 15 s after
-   an ingestor view refresh, so that the hook does not meet the next one:
+3. About 15 s after an ingestor view refresh, so that the hook does not meet the next one, run from a checkout at
+   the release commit, with the repository's `.venv` (`make setup`):
    ```bash
-   kubectl -n verdify-prod get deploy verdify-mcp verdify-api verdify-operator-api -o custom-columns=NAME:.metadata.name,REPLICAS:.spec.replicas
-   kubectl -n verdify-prod scale deploy verdify-mcp verdify-api verdify-operator-api --replicas=0
+   .venv/bin/python scripts/prod-sync-paused.py --revision '<exact-main-sha>' --operator '<operator>' \
+     --kubectl 'kubectl --context <context>'
    ```
-4. Submit the full sync. It restores the replica counts in Git when it applies the Deployments after its PreSync
-   hooks. If a hook fails and the sync stops, scale the three back by hand first (to the counts noted in step 3),
-   then investigate. A first-command migration (an extension update) is qualified only armed, with an explicit
-   `--kubectl` context and a backup pair the restore drill has restored and whose offsite copy exists: the exact
-   command is in the docstring of `scripts/qualify-migration-successor.py`.
+   It refuses before any change when the checkout is not at `--revision` or has changes under `deploy/k8s` (the
+   counts must be the release's), when an operation is running on `verdify-prod-dark`, or when the render lacks one
+   of the three. Every kubectl call it makes is time-bounded (`--call-timeout`, 20 s). Never run two at once, from
+   any host: the script takes no lock, and a second run would scale the three while the first waits. It replaces the scale command and the section 2 submission for this case; the section 2 checks of the new
+   operation (no `resources` selector, hook provenance, running digests) still follow.
+4. Read the script's last lines: the reason it stopped waiting and the three Deployments at their Git counts. If the
+   operation then ends Failed or Error, the three are already serving: read the failed object from
+   `.status.operationState.syncResult.resources` and fix it before another sync. If the script reports `NOT
+   RESTORED`, scale the named Deployments to the printed counts by hand first. A first-command migration (an
+   extension update) is qualified only armed, with an explicit `--kubectl` context and a backup pair the restore
+   drill has restored and whose offsite copy exists: the exact command is in the docstring of
+   `scripts/qualify-migration-successor.py`.
 5. Health check right after: ingestor, API and MCP pods Ready with no new restarts, and
    `scripts/k3s-smoke.sh smoke` and `device-monitor` passing.
 6. Do not recreate the planner pod. Its probe latches the MCP client's disconnect or park and, once MCP's

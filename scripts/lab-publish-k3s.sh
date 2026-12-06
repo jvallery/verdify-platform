@@ -126,7 +126,12 @@ aws_s3() {
 classify_s3_error() {
   local report="$1"
   local rc="$2"
-  if [[ "$rc" -eq 124 || "$rc" -eq 137 ]] || grep -Eqi 'timed? ?out|timeout' "$report"; then
+  if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
+    printf 'timeout'
+  elif grep -Eq '(download|upload) failed: ' "$report"; then
+    # The tool finished but some objects failed (#2034): name them, whatever each object's own error was.
+    printf 'partial_transfer'
+  elif grep -Eqi 'timed? ?out|timeout' "$report"; then
     printf 'timeout'
   elif grep -Eqi 'AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch|Forbidden|(^|[^0-9])(401|403)([^0-9]|$)|permission' "$report"; then
     printf 'credentials_permission'
@@ -135,6 +140,38 @@ classify_s3_error() {
   else
     printf 'unavailable'
   fi
+}
+
+# A failed object's key relative to its tree (content/, public/, state/ or manifests/), or a fixed placeholder
+# when the URI is not under one of them. Everything before the tree prefix (endpoint, bucket) is dropped.
+lab_relative_key() {
+  local uri="$1" root key=''
+  for root in "$CONTENT_URI" "$PUBLIC_URI" "$STATE_URI" "$MANIFEST_URI"; do
+    if [[ "$uri" == "$root/"* ]]; then
+      key="${uri#"$root/"}"
+      break
+    fi
+  done
+  if [[ -z "$key" || "$key" == *"://"* || "$key" == *"$LAB_S3_BUCKET"* ]]; then
+    printf '<outside-prefix>'
+    return 0
+  fi
+  printf '%s' "${key//[^A-Za-z0-9._\/@+=-]/?}"
+}
+
+# One line for a partial transfer: how many objects failed and up to 20 of their keys. The tool's own error
+# text (endpoint, bucket, reason) never reaches the log.
+PARTIAL_TRANSFER_KEY_LIMIT=20
+log_partial_transfer() {
+  local report="$1" line uri count=0 keys=''
+  while IFS= read -r line; do
+    count=$((count + 1))
+    if ((count > PARTIAL_TRANSFER_KEY_LIMIT)); then continue; fi
+    uri=''
+    if [[ "$line" =~ (s3://[^[:space:]]+) ]]; then uri="${BASH_REMATCH[1]}"; fi
+    keys+="${keys:+,}$(lab_relative_key "$uri")"
+  done < <(grep -Eo '(download|upload) failed: .*' "$report" || true)
+  echo "Lab object-store partial transfer failed_objects=${count} keys_shown=$((count < PARTIAL_TRANSFER_KEY_LIMIT ? count : PARTIAL_TRANSFER_KEY_LIMIT)) keys=${keys}" >&2
 }
 
 S3_ATTEMPTS="${LAB_S3_ATTEMPTS:-2}"
@@ -158,6 +195,7 @@ bounded_s3() {
     fi
     S3_ERROR_CLASS="$(classify_s3_error "$report" "$rc")"
     echo "Lab object-store attempt ${attempt}/${S3_ATTEMPTS} failed class=${S3_ERROR_CLASS}" >&2
+    if [[ "$S3_ERROR_CLASS" == partial_transfer ]]; then log_partial_transfer "$report"; fi
     if (( attempt < S3_ATTEMPTS )); then sleep 2; fi
   done
   rm -f -- "$report"

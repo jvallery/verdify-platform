@@ -11,6 +11,9 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: verdify-ingestor-state
+  annotations:
+    # STD-IAC-23 (#2062): neither a prune nor an Application delete removes this claim or its data.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: ingestor

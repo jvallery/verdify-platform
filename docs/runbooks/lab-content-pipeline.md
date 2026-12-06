@@ -26,8 +26,10 @@ A healthy completion includes `rebuild complete`, a non-zero Quartz page count,
 `/_publication-status.json` is an uncached, redacted PVC receipt. `last_attempt`
 distinguishes a running, failed, and successful publisher; failures use fixed
 classes such as `source_list_credentials_permission`, `source_list_dns`,
-`source_sync_timeout`, `generator_or_build_failure`, and
-`public_upload_unavailable`. `last_success` records UTC completion and freshness
+`source_sync_timeout`, `source_sync_partial_transfer`, `generator_or_build_failure`, and
+`public_upload_unavailable`. A `partial_transfer` class means the tool finished but some objects
+failed; the Job log then has one `Lab object-store partial transfer` line with the number of failed
+objects and up to 20 of their keys, relative to their tree and without endpoint or bucket. `last_success` records UTC completion and freshness
 deadline, source-prefix identity hash, source-content hash, and published-tree
 hash. `served_public_sha256` identifies the complete tree currently served even
 when a later S3 mirror step fails. Missing or expired `last_success` is stale,
