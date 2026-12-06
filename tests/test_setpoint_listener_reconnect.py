@@ -30,6 +30,7 @@ def listener(connect, reconcile, irrigation=None):
         "shared": SimpleNamespace(
             setpoint_dispatch_requested=reconcile,
             irrigation_sync_requested=irrigation if irrigation is not None else asyncio.Event(),
+            irrigation_commands_requested=asyncio.Event(),
         ),
         "log": Mock(),
     }

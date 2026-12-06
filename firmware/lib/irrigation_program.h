@@ -2230,9 +2230,15 @@ inline void scan_and_start(IrrEngine& e, uint32_t now_ms) {
       continue;
     }
     if (irr_reached(now_ms, p.deadline_ms)) {
-      // degraded_only slots that never fired end skipped: VPD sensing stayed healthy (vok).
+      // degraded_only slots that never fired end skipped with their last waiting reason. One that
+      // waited only because VPD sensing stayed healthy (vok) is claimed but neither ringed nor
+      // published (#1658): it is the expected case, and the 8-entry ring is kept for real outcomes.
       if (s->degraded_only()) {
-        settle(e, p, s->line, IrrOutcome::kSkipped, p.reason == IrrReason::kNone ? IrrReason::kVok : p.reason);
+        if (p.reason == IrrReason::kNone || p.reason == IrrReason::kVok) {
+          if (commit_claim(e, p.slot_id, p.occ_day)) p = IrrPending{};
+          continue;
+        }
+        settle(e, p, s->line, IrrOutcome::kSkipped, p.reason);
       } else {
         settle(e, p, s->line, IrrOutcome::kMissed, p.reason);
       }
