@@ -62,7 +62,9 @@ def main(tool):
         def selection(select=None):
             selected, missing = full_selection(select)
             kept = partition(selected, count)[index - 1]
-            print(f"campaign shard {index}/{count}: {len(kept)} of {len(selected)} files: " + ", ".join(kept), flush=True)
+            print(
+                f"campaign shard {index}/{count}: {len(kept)} of {len(selected)} files: " + ", ".join(kept), flush=True
+            )
             if not kept:
                 raise ValueError(f"campaign shard {shard} selected no files")
             return kept, missing

@@ -474,7 +474,11 @@ def test_campaign_shards_partition_the_selection_by_measured_time():
     module = _campaign_shard_module()
     weights = json.loads((GHA / "campaign-shard-weights.json").read_text())
     files = sorted(weights["seconds"]) + ["tests/test_dashboard_db_new_file.py"]
-    count = int(re.search(r"CAMPAIGN_SHARD=\$\{\{ matrix.shard \}\}/(\d+)", (ROOT / ".github/workflows/ci.yml").read_text()).group(1))
+    count = int(
+        re.search(
+            r"CAMPAIGN_SHARD=\$\{\{ matrix.shard \}\}/(\d+)", (ROOT / ".github/workflows/ci.yml").read_text()
+        ).group(1)
+    )
     assert _workflow_jobs()["campaign-qualification-shard"]["strategy"]["matrix"]["shard"] == list(range(1, count + 1))
     shards = module.partition(files, count, weights)
     assert sorted(f for shard in shards for f in shard) == sorted(files)
