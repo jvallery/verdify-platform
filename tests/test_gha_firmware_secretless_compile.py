@@ -7,6 +7,7 @@ load it from here. The compiler is faked; simulated compiles are never actual
 compile credit.
 """
 
+import base64
 import contextlib
 import hashlib
 import importlib.metadata
@@ -97,7 +98,8 @@ class FirmwareProfileTest(unittest.TestCase):
                 for suffix in ("as", "g++", "gcc", "ld"):
                     (pkg / "bin" / f"{prefix}-{suffix}").write_bytes(b"NONDEPLOYABLE compiler fixture")
             ram = self.ram_used.get(config.stem, 113000)
-            patch_line = "" if self.omit_patch_line else MODULE.PATCH_LINE.format(version=self.version) + "\n"
+            shown = self.version_override or self.version
+            patch_line = "" if self.omit_patch_line else MODULE.PATCH_LINE.format(version=shown) + "\n"
             return subprocess.CompletedProcess(
                 cmd, 0, f"{patch_line}RAM:   [=         ]  34.5% (used {ram} bytes from 327680 bytes)\n".encode()
             )
@@ -105,6 +107,7 @@ class FirmwareProfileTest(unittest.TestCase):
 
     version = "2026.6.5"
     omit_patch_line = False
+    version_override = None
 
     def invoke(self, runner=None, version="2026.6.5", bound=None, target=""):
         self.version = version
@@ -224,8 +227,27 @@ class FirmwareProfileTest(unittest.TestCase):
 
     def test_compile_without_the_verified_api_patch_is_refused(self):
         self.omit_patch_line = True
+        for version in ("2026.6.5", "2026.11.1"):
+            with self.subTest(version=version):
+                self.commands = []
+                with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
+                    self.invoke(version=version)
+
+    def test_patch_line_of_another_release_is_refused(self):
+        # The line must name the installed release: a 2026.6.5 line on a 2026.11.1 compile is refused.
+        self.version_override = "2026.6.5"
         with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
             self.invoke(version="2026.11.1")
+
+    def test_dummy_api_key_is_a_labelled_32_byte_non_zero_key(self):
+        # ESPHome 2026.11.1 rejects the all-zeros key; the dummy must decode to 32 bytes and say what it is.
+        line = [x for x in MODULE.DUMMY.splitlines() if x.startswith("api_encryption_key: ")]
+        self.assertEqual(len(line), 1)
+        raw = base64.b64decode(line[0].split(": ", 1)[1], validate=True)
+        self.assertEqual(len(raw), 32)
+        self.assertNotEqual(raw, bytes(32))
+        self.assertEqual(raw, MODULE.DUMMY_API_KEY_TEXT)
+        self.assertIn(b"CI-NONDEPLOYABLE", raw)
 
     def test_patch_script_must_cover_every_accepted_toolchain(self):
         (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.6.5'\n")

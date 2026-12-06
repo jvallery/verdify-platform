@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -85,7 +86,15 @@ def image_size_gate(target, image_bytes):
     return image_bytes
 
 
-DUMMY = "wifi_ssid: CI-NONDEPLOYABLE\nwifi_password: CI-NONDEPLOYABLE-NOT-A-WLAN-PASSWORD\nota_password: CI-NONDEPLOYABLE-NOT-AN-OTA-PASSWORD\napi_encryption_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+# CI dummy API key: it protects nothing and is never flashed (this check builds non-deployable
+# firmware only). It is the base64 of the 32 ASCII bytes below, so anyone can see what it is.
+# ESPHome 2026.11.1 rejects the all-zeros key as reserved, which the old dummy was (#1989).
+DUMMY_API_KEY_TEXT = b"CI-NONDEPLOYABLE-DUMMY-API-KEY!!"
+DUMMY_API_KEY = base64.b64encode(DUMMY_API_KEY_TEXT).decode()
+DUMMY = (
+    "wifi_ssid: CI-NONDEPLOYABLE\nwifi_password: CI-NONDEPLOYABLE-NOT-A-WLAN-PASSWORD\n"
+    "ota_password: CI-NONDEPLOYABLE-NOT-AN-OTA-PASSWORD\napi_encryption_key: " + DUMMY_API_KEY + "\n"
+)
 
 
 def digest(path):
