@@ -25,7 +25,9 @@ def mirror(tmp_path, monkeypatch):
         calls.append((op, args))
         digest = hashlib.sha256(data["body"]).hexdigest()
         if op == "head-object":
-            return {"ETag": data["etag"], "Metadata": {"sha256": digest}, "ContentLength": len(data["body"])}
+            # The object store answers the publisher's `sha256` user metadata as `Sha256` (#1959).
+            metadata = data.get("metadata", {"Sha256": digest})
+            return {"ETag": data["etag"], "Metadata": metadata, "ContentLength": len(data["body"])}
         assert op == "get-object" and args[:2] == ("--if-match", data["etag"])
         Path(args[-1]).write_bytes(data.get("delivered", data["body"]))
         return {"ETag": data["etag"]}
@@ -133,3 +135,31 @@ def test_local_metadata_refuses_oversize_and_link(tmp_path):
     link.symlink_to(data)
     with pytest.raises(OSError):
         transfer.read_metadata(link, 5)
+
+
+def test_store_metadata_key_case_is_accepted(mirror):
+    """#1959: the store returns the publisher's `sha256` user metadata as `Sha256`."""
+    root, data, _ = mirror
+    digest = hashlib.sha256(data["body"]).hexdigest()
+    for metadata in ({"Sha256": digest}, {"sha256": digest}, {"SHA256": digest}):
+        assert transfer.object_digest({"Metadata": metadata}) == digest
+    assert transfer.receive(root)
+    assert (root / "current/public/index.html").read_bytes() == data["body"]
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"Sha-256": "0" * 64},
+        {"Sha256": "not-a-digest"},
+        {"Sha256": "a" * 64, "sha256": "b" * 64},
+    ],
+)
+def test_missing_malformed_or_ambiguous_digest_fails_closed(mirror, metadata):
+    root, data, calls = mirror
+    data["metadata"] = metadata
+    with pytest.raises(ValueError, match="invalid public object metadata"):
+        transfer.receive(root)
+    assert [op for op, _ in calls] == ["head-object"]
+    assert not (root / "current").exists()
