@@ -7,6 +7,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -140,3 +141,66 @@ def test_valid_generation_promotes_through_the_actual_public_guard(prepared):
     assert (root / "state/serving-manifest.json").read_bytes() == raw
     assert (root / "state/publish-status.json").read_bytes() == status
     assert not list(root.glob(".candidate-*"))
+
+
+def _refused():
+    return urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+
+def test_refused_connection_is_retried_with_backoff_then_succeeds(tmp_path, monkeypatch):
+    """#1959: a new pod's first requests are refused until the network policy admits its address."""
+    calls = []
+    sleeps = []
+
+    def flaky(root, base):
+        calls.append(base)
+        if len(calls) < 3:
+            raise _refused()
+        return True
+
+    monkeypatch.setattr(cache, "sync_once", flaky)
+    monkeypatch.setattr(cache.time, "sleep", sleeps.append)
+
+    assert cache.sync_with_admission_retry(tmp_path, "http://origin") is True
+    assert len(calls) == 3
+    assert sleeps == [1.0, 2.0]
+
+
+def test_refused_connection_retry_is_bounded(tmp_path, monkeypatch):
+    clock = {"now": 0.0}
+    monkeypatch.setattr(cache.time, "monotonic", lambda: clock["now"])
+
+    def advance(seconds):
+        clock["now"] += seconds
+
+    monkeypatch.setattr(cache.time, "sleep", advance)
+
+    def always_refused(root, base):
+        raise _refused()
+
+    monkeypatch.setattr(cache, "sync_once", always_refused)
+    with pytest.raises(urllib.error.URLError):
+        cache.sync_with_admission_retry(tmp_path, "http://origin", budget=60)
+    assert clock["now"] <= 60
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        urllib.error.URLError(TimeoutError("timed out")),
+        ValueError("generation hash mismatch"),
+        OSError("disk full"),
+    ],
+)
+def test_other_failures_are_not_retried(tmp_path, monkeypatch, error):
+    calls = []
+
+    def failing(root, base):
+        calls.append(1)
+        raise error
+
+    monkeypatch.setattr(cache, "sync_once", failing)
+    monkeypatch.setattr(cache.time, "sleep", lambda _s: pytest.fail("slept on a non-refused failure"))
+    with pytest.raises(type(error)):
+        cache.sync_with_admission_retry(tmp_path, "http://origin")
+    assert calls == [1]
