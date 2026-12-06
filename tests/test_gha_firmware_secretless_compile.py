@@ -45,7 +45,7 @@ class FirmwareProfileTest(unittest.TestCase):
         f.mkdir()
         (f / "greenhouse.yaml").write_text("api:\n  services:\n    - service: example\n      then: []\n")
         (f / "greenhouse-recovery.yaml").write_text("packages:\n  base: !include greenhouse.yaml\n")
-        (f / "build_api_batch_patch.py").write_text("VERSIONS=('2026.6.5', '2026.11.1')\n")
+        (f / "build_api_batch_patch.py").write_text("VERSION='2026.11.1'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         self.commands = []
@@ -105,11 +105,11 @@ class FirmwareProfileTest(unittest.TestCase):
             )
         return subprocess.CompletedProcess(cmd, 0)
 
-    version = "2026.6.5"
+    version = "2026.11.1"
     omit_patch_line = False
     version_override = None
 
-    def invoke(self, runner=None, version="2026.6.5", bound=None, target=""):
+    def invoke(self, runner=None, version="2026.11.1", bound=None, target=""):
         self.version = version
         env = {
             "FLEET_CI_HEAD_REVISION": bound or self.source,
@@ -197,41 +197,33 @@ class FirmwareProfileTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke(failing)
 
-    def test_both_transition_toolchains_compile_and_are_recorded(self):
-        # #1989: the job image moves after this merges, so 2026.6.5 and 2026.11.1
-        # both compile; the receipt names the one installed and its upstream index.
+    def test_only_2026_11_1_compiles_on_platformio_and_is_recorded(self):
+        # #1990: 2026.6.5 is no longer accepted; the receipt names 2026.11.1 and its upstream index.
         self.assertEqual(MODULE.VERSION, "2026.11.1")
         self.assertEqual(
             MODULE.IMAGE,
             "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
         )
-        expected = {
-            "2026.6.5": "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
-            "2026.11.1": MODULE.IMAGE,
-        }
-        self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, expected)
-        for version, image in expected.items():
-            self.commands = []
-            receipt = self.invoke(version=version)
-            self.assertEqual(receipt["esphome_version"], version)
-            self.assertEqual(receipt["toolchain_image"], image)
-            # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain, which would skip the
-            # PlatformIO extra_script that applies the API correction; PlatformIO is selected.
-            esphome = [c for c, _ in self.commands if c[0] == "esphome"]
-            self.assertTrue(esphome)
-            for c in esphome:
-                if version == "2026.11.1":
-                    self.assertEqual(c[1:3], ["--toolchain", "platformio"])
-                else:
-                    self.assertNotIn("--toolchain", c)
+        self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, {"2026.11.1": MODULE.IMAGE})
+        receipt = self.invoke(version="2026.11.1")
+        self.assertEqual(receipt["esphome_version"], "2026.11.1")
+        self.assertEqual(receipt["toolchain_image"], MODULE.IMAGE)
+        # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain, which would skip the
+        # PlatformIO extra_script that applies the API correction; PlatformIO is selected.
+        esphome = [c for c, _ in self.commands if c[0] == "esphome"]
+        self.assertTrue(esphome)
+        for c in esphome:
+            self.assertEqual(c[1:3], ["--toolchain", "platformio"])
+
+    def test_2026_6_5_is_refused_before_compilation(self):
+        with self.assertRaisesRegex(RuntimeError, "wrong ESPHome"):
+            self.invoke(version="2026.6.5")
+        self.assertFalse(self.commands)
 
     def test_compile_without_the_verified_api_patch_is_refused(self):
         self.omit_patch_line = True
-        for version in ("2026.6.5", "2026.11.1"):
-            with self.subTest(version=version):
-                self.commands = []
-                with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
-                    self.invoke(version=version)
+        with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
+            self.invoke(version="2026.11.1")
 
     def test_patch_line_of_another_release_is_refused(self):
         # The line must name the installed release: a 2026.6.5 line on a 2026.11.1 compile is refused.
@@ -250,7 +242,7 @@ class FirmwareProfileTest(unittest.TestCase):
         self.assertIn(b"CI-NONDEPLOYABLE", raw)
 
     def test_patch_script_must_cover_every_accepted_toolchain(self):
-        (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.6.5'\n")
+        (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.10.0'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         with self.assertRaisesRegex(RuntimeError, "toolchain contract mismatch"):

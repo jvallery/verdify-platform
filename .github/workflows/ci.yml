@@ -34,8 +34,9 @@
 #   verdify-platform-ci            job image verdify-ci-validate (python:3.13-bookworm plus
 #                                  PostgreSQL 16, ci/validate.Dockerfile)
 #   verdify-platform-ci-tools      job image agents-ci-tools (uv, verdify-campaign-ci)
-#   verdify-platform-ci-esphome    job image ESPHome 2026.6.5; next verdify-esphome-ci, the
-#                                  same plus the PlatformIO toolchain (ci/esphome-ci.Dockerfile)
+#   verdify-platform-ci-esphome    job image verdify-esphome-ci: ESPHome 2026.11.1 plus the baked
+#                                  PlatformIO toolchain (ci/esphome-ci.Dockerfile); the firmware
+#                                  builder and flasher CronJobs run the same image (#1990)
 #   verdify-platform-ci-dashboard  job image weather-ci (node, pnpm, Playwright)
 #   verdify-platform-buildcheck    Kaniko, no push credential (PR image build-check)
 #   verdify-platform-ci-gate       runner container only (estate-ci#229 C3): trusted-precheck,

@@ -23,7 +23,8 @@ esphome:
   min_version: 2026.1.4
   platformio_options:
     extra_scripts:
-      # Exact source/hash guard, one table per reviewed ESPHome (2026.6.5, 2026.11.1); no device/control change.
+      # Exact source/hash guard for the reviewed ESPHome (2026.11.1); no device/control change. It runs only
+      # on the PlatformIO toolchain (esp32: toolchain below); the native ESP-IDF build skips it (#2084).
       - pre:../../../build_api_batch_patch.py
   includes:
     - lib/heap_diagnostics.h
@@ -129,10 +130,15 @@ esphome:
 
 esp32:
   board: esp32dev
+  # ESPHome 2026.11.1 builds ESP32 natively by default, which runs no PlatformIO extra_scripts (so no
+  # API correction above) and ignores platform_version. Keep PlatformIO until #2084 (deprecated; removed
+  # in ESPHome 2027.2.0). The compile check and the firmware builder also pass --toolchain platformio.
+  toolchain: platformio
   framework:
     type: esp-idf
-    # Exact defaults of the qualified ESPHome 2026.6.5 builder image (#1009).
-    # Do not resolve a moving recommended alias during an attended build.
+    # The pinned pair, unchanged from the ESPHome 2026.6.5 builder (#1009); ESPHome 2026.11.1 still
+    # maps ESP-IDF 5.5.4 to platform 55.3.39. Do not resolve a moving recommended alias during an
+    # attended build.
     version: 5.5.4
     platform_version: 55.3.39
     sdkconfig_options:

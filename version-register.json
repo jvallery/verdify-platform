@@ -375,16 +375,16 @@
       "component": "esphome",
       "kind": "tool",
       "installed": {
-        "version": "2026.6.5",
-        "digest": "sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
-        "image": "registry.vallery.net/jvallery/mirror-ghcr-io-esphome-esphome",
-        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml (suspended firmware builder and flasher CronJobs)",
-        "read_at": "2026-11-18"
+        "version": "2026.11.1",
+        "digest": "sha256:7d0fa7b1c411d7ee6e064968775fe22c8cd65d893060fde5e14929a918621906",
+        "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
+        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended firmware builder and flasher CronJobs; the compile check's job image, ci/esphome-ci.Dockerfile, on the upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
+        "read_at": "2026-12-06"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
-        "latest": "2026.10.2",
-        "checked": "2026-11-18"
+        "latest": "2026.11.2",
+        "checked": "2026-12-06"
       },
       "support": {
         "policy": "rolling",

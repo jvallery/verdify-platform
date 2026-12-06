@@ -11,17 +11,12 @@ from pathlib import Path
 
 VERSION = "2026.11.1"
 IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
-# Transition (#1989): the ci-esphome job image moves from 2026.6.5 to 2026.11.1 only after this
-# change merges and its image is built, so both toolchains compile until #1990 narrows this to
-# VERSION. Each maps to the upstream index its job image is built on; the report records the one
-# actually installed.
-ACCEPTED_TOOLCHAINS = {
-    "2026.6.5": "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
-    VERSION: IMAGE,
-}
+# The one accepted toolchain (#1990): the upstream index the job image is built on. The report
+# records it with the installed version.
+ACCEPTED_TOOLCHAINS = {VERSION: IMAGE}
 # ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default, which runs no
 # PlatformIO extra_scripts (so no API correction patch) and ignores platform_version. Select the
-# PlatformIO toolchain on the command line (2026.6.5 has no such option and always uses it).
+# PlatformIO toolchain on the command line until the native build applies the patch (#2084).
 TOOLCHAIN_ARGS = {VERSION: ["--toolchain", "platformio"]}
 # Printed by firmware/build_api_batch_patch.py when PlatformIO runs it; a compile without it
 # built without the reviewed API correction.

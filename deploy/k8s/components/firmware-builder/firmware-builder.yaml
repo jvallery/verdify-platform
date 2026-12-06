@@ -129,7 +129,11 @@ spec:
           automountServiceAccountToken: false
           initContainers:
           - name: builder
-            image: registry.vallery.net/jvallery/mirror-ghcr-io-esphome-esphome:2026.6.5-ffe23402d169@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c
+            # ESPHome 2026.11.1 (#1990): the compile check's job image (ci/esphome-ci.Dockerfile), built on the
+            # upstream index eb1a5383 with PlatformIO 6.1.19 and the firmware's platform baked in
+            # /opt/verdify-platformio, so a release compiles in the image CI compiles in. Move it with that
+            # job image.
+            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:7d0fa7b1c411d7ee6e064968775fe22c8cd65d893060fde5e14929a918621906
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -161,7 +165,7 @@ spec:
                   name: verdify-firmware-wifi
                   key: wifi_password
             - name: PLATFORMIO_CORE_DIR
-              value: /cache/platformio
+              value: /opt/verdify-platformio
             - name: ESPHOME_DATA_DIR
               value: /work/firmware/.esphome
             - name: ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT
@@ -199,9 +203,16 @@ spec:
               umask 077
               python3 /release-tools/firmware_release.py secrets-yaml --output /work/firmware/secrets.yaml
 
+              ESPHOME_VERSION="$(python3 -c 'import importlib.metadata as m; print(m.version("esphome"))')"
+              test "${ESPHOME_VERSION}" = "2026.11.1" || { echo "[builder] unreviewed ESPHome ${ESPHOME_VERSION}" >&2; exit 64; }
               cd /work/firmware
-              echo "[builder] compiling (downloads the xtensa toolchain into the per-Job cache)"
-              esphome -s fw_version "${FW_VERSION}" compile greenhouse.yaml
+              echo "[builder] compiling with ESPHome ${ESPHOME_VERSION} on the PlatformIO toolchain (baked platform)"
+              # The PlatformIO toolchain runs the API correction (an extra_script); the native ESP-IDF build
+              # would skip it (#2084). Its verified line is required, as in the compile check.
+              esphome --toolchain platformio -s fw_version "${FW_VERSION}" compile greenhouse.yaml 2>&1 | tee /tmp/compile.log
+              grep -qF "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome${ESPHOME_VERSION}" /tmp/compile.log \
+                || { echo "[builder] compiled without the verified API correction patch" >&2; exit 65; }
+              echo "[builder] verified API correction patch for ESPHome${ESPHOME_VERSION}"
 
               BUILD_DIR="${ESPHOME_DATA_DIR}/build/greenhouse/.pioenvs/greenhouse"
               echo "[builder] build dir: ${BUILD_DIR}"
@@ -219,7 +230,7 @@ spec:
                 bash scripts/archive-firmware-artifacts.sh "${FW_VERSION}"
               (cd "/artifacts/${FW_REVISION}" && sha256sum -c SHA256SUMS)
               python3 /release-tools/firmware_release.py manifest --revision "${FW_REVISION}" \
-                --firmware-version "${FW_VERSION}" --toolchain "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c"
+                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:7d0fa7b1c411d7ee6e064968775fe22c8cd65d893060fde5e14929a918621906"
 
               echo "[builder] compile and archive complete; no device contact"
             volumeMounts:
