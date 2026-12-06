@@ -353,6 +353,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_runtime_role_cutover_manifests.py
     tests/test_service_restart_drift_guard.py
     tests/test_setpoint_server_db_backend.py
+    tests/test_setpoint_server_light_state.py
     tests/test_site_content_refresh.py
     tests/test_soil_dryout_alert.py
     tests/test_soil_saturation.py

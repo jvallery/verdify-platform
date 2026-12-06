@@ -62,7 +62,8 @@ data:
     MCP_LOG_LINE = re.compile(
         r"^(?P<stamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) "
         r"(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)(?: \[[^]\r\n]+\])? "
-        r"tools\.mcp_tool: (?P<message>.*)$"
+        # v0.23.5 logs the MCP client as tools.mcp_tool; v0.23.6 moved it into the tools.mcp package.
+        r"tools\.mcp(?:_tool|\.client): (?P<message>.*)$"
     )
     FULL_DISCOVERY = re.compile(
         r"^MCP server 'verdify_greenhouse' \(HTTP\): registered \d+ tool\(s\): .*$"

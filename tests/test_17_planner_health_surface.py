@@ -26,11 +26,11 @@ _MCP_STUB_MODULES = ("mcp", "mcp.server", "mcp.server.fastmcp")
 ACTIVE_PLANNER_MODEL_LABEL = "hermes-iris/custom:gpt-6-luna/xhigh"
 
 
-# #1458, #1910: the zot custody copy of official upstream hermes-agent v0.23.5
-# (amd64 manifest of index bc79a80f), no derived re-base.
+# #1458, #1910, #1939: the zot custody copy of official upstream hermes-agent v0.23.6
+# (amd64 manifest of index 0baca7f8), no derived re-base.
 HERMES_IMAGE = (
     "registry.vallery.net/jvallery/mirror-docker-io-nousresearch-hermes-agent"
-    "@sha256:e02c561e146cb9189ffaea3d6e9ff545abec6659400e96d6edf9e4d3897f26e9"
+    "@sha256:1baa7699ef3578af3292b740558f413459adb486b546192367da782877e7d547"
 )
 # v0.23.3's s6 /init and wrappers refuse UID 1000, so the pod exec's the venv binary.
 HERMES_COMMAND = ["/opt/hermes/.venv/bin/hermes"]
@@ -538,6 +538,26 @@ def test_hermes_client_state_ignores_persistent_prestart_history(tmp_path):
     assert state["state"] == "connected"
     assert state["fatal"] is False
     assert state["signal_source"] == "full_discovery_log"
+
+
+@pytest.mark.parametrize("logger", ["tools.mcp_tool", "tools.mcp.client"])
+def test_hermes_client_state_reads_the_mcp_client_logger_of_either_pinned_release(tmp_path, logger):
+    """v0.23.5 logs the MCP client as tools.mcp_tool; v0.23.6 moved it to tools.mcp.client (#1939)."""
+    _manifest, _profile, source = _hermes_config_documents()
+    client_state = _hermes_probe_namespace(source)["hermes_client_state"]
+    started_at = datetime(2026, 12, 6, 12, tzinfo=UTC).timestamp()
+    log_path = tmp_path / "agent.log"
+    log_path.write_text(
+        _hermes_mcp_log(
+            "2026-12-06 12:00:01,000",
+            "MCP server 'verdify_greenhouse' (HTTP): registered 28 tool(s): climate",
+            logger=logger,
+        )
+    )
+
+    state = client_state([str(log_path)], started_at)
+
+    assert (state["state"], state["fatal"], state["signal_source"]) == ("connected", False, "full_discovery_log")
 
 
 def test_hermes_persisted_state_does_not_inherit_immediate_prior_process_disconnect(tmp_path):

@@ -459,6 +459,129 @@ def test_a_first_run_writes_an_ok_row_from_content_only(monkeypatch, tmp_path):
     assert conn.executed[0][0] == job.RETENTION_SQL and conn.executed[0][1] == (AT - timedelta(days=30),)
 
 
+class FakeClock:
+    """Stands in for the job's ``time`` module: ``asyncio.sleep`` advances it, nothing really waits."""
+
+    def __init__(self, monkeypatch):
+        self.now = 1000.0
+        self.delays: list[float] = []
+        monkeypatch.setattr(job, "time", self)
+
+        async def sleep(seconds):
+            self.delays.append(seconds)
+            self.now += seconds
+
+        monkeypatch.setattr(job.asyncio, "sleep", sleep)
+
+    def monotonic(self):
+        return self.now
+
+
+@pytest.mark.parametrize("connect_error", [httpx.ConnectTimeout, httpx.ConnectError])
+def test_cortex_connects_that_fail_for_12_s_are_retried_and_the_brief_completes(monkeypatch, tmp_path, connect_error):
+    conn = FakeConn()
+    clock = FakeClock(monkeypatch)
+
+    def respond(request):
+        assert request.extensions["timeout"]["connect"] == 5
+        if clock.now - 1000.0 >= 12:
+            return completion("The greenhouse is at 78.0 °F, inside its band. One warning is open.")
+        raise connect_error("synthetic first-connect failure", request=request)
+
+    code, calls = run(monkeypatch, tmp_path, conn, respond)
+    assert code == 0 and len(calls) == 7
+    assert clock.delays == [job.CONNECT_RETRY_DELAY_S] * 6
+    assert len(conn.inserted) == 1
+    assert (inserted(conn)["status"], inserted(conn)["error"]) == ("ok", None)
+
+
+@pytest.mark.parametrize("connect_error", [httpx.ConnectTimeout, httpx.ConnectError])
+def test_cortex_connects_stop_after_the_retry_window(monkeypatch, tmp_path, connect_error):
+    conn = FakeConn()
+    clock = FakeClock(monkeypatch)
+
+    def respond(request):
+        raise connect_error("synthetic connect failure", request=request)
+
+    code, calls = run(monkeypatch, tmp_path, conn, respond)
+    assert code == 0 and len(calls) == len(clock.delays) + 1
+    assert 15 <= sum(clock.delays) < job.CONNECT_RETRY_WINDOW_S
+    assert (inserted(conn)["status"], inserted(conn)["error"]) == ("error", f"transport: {connect_error.__name__}")
+
+
+def database_env():
+    return {"DB_HOST": "db", "DB_NAME": "verdify", "DB_USER": job.DASHBOARD_LOGIN, "DB_PASS": "x"}
+
+
+class AttestingConn(FakeConn):
+    closed = False
+
+    async def fetchval(self, _sql):
+        return True
+
+    async def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("refusal", [ConnectionRefusedError, TimeoutError, OSError])
+def test_the_first_database_connect_is_retried_through_a_12_s_refusal(monkeypatch, refusal):
+    clock = FakeClock(monkeypatch)
+    attempts = []
+    conn = AttestingConn()
+
+    async def connect(**kwargs):
+        attempts.append(kwargs["timeout"])
+        if clock.now - 1000.0 < 12:
+            raise refusal("synthetic start-up refusal")
+        return conn
+
+    async def run_once(_conn, _base_url, _key_file):
+        return 0
+
+    monkeypatch.setattr(job.asyncpg, "connect", connect)
+    monkeypatch.setattr(job, "run_once", run_once)
+    assert asyncio.run(job.main(database_env())) == 0
+    assert len(attempts) == 7 and set(attempts) == {job.DB_CONNECT_TIMEOUT_S}
+    assert conn.closed
+
+
+def test_a_database_that_stays_unreachable_fails_the_run_after_the_window(monkeypatch):
+    clock = FakeClock(monkeypatch)
+
+    async def connect(**_kwargs):
+        raise ConnectionRefusedError("synthetic refusal")
+
+    monkeypatch.setattr(job.asyncpg, "connect", connect)
+    assert asyncio.run(job.main(database_env())) == 1
+    assert 15 <= sum(clock.delays) < job.CONNECT_RETRY_WINDOW_S
+
+
+def test_a_refused_database_login_is_not_retried(monkeypatch):
+    clock = FakeClock(monkeypatch)
+    attempts = []
+
+    async def connect(**_kwargs):
+        attempts.append(1)
+        raise job.asyncpg.InvalidPasswordError("synthetic refused login")
+
+    monkeypatch.setattr(job.asyncpg, "connect", connect)
+    assert asyncio.run(job.main(database_env())) == 1
+    assert attempts == [1] and clock.delays == []
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.WriteTimeout, httpx.RemoteProtocolError])
+def test_an_ambiguous_request_failure_is_never_retried(monkeypatch, tmp_path, error):
+    conn = FakeConn()
+
+    def respond(request):
+        raise error("synthetic ambiguous request failure", request=request)
+
+    code, calls = run(monkeypatch, tmp_path, conn, respond)
+    assert code == 0 and len(calls) == len(conn.inserted) == 1
+    row = inserted(conn)
+    assert (row["status"], row["error"]) == ("error", f"transport: {error.__name__}")
+
+
 def test_an_answer_with_a_number_not_in_the_facts_is_rejected_and_stored(monkeypatch, tmp_path):
     conn = FakeConn()
     code, _ = run(monkeypatch, tmp_path, conn, lambda request: completion("It is 91.5 °F. The band is in force."))
@@ -468,7 +591,8 @@ def test_an_answer_with_a_number_not_in_the_facts_is_rejected_and_stored(monkeyp
 
 def test_transport_failure_and_a_cut_answer_are_errors_or_rejections(monkeypatch, tmp_path):
     conn = FakeConn()
-    run(monkeypatch, tmp_path, conn, lambda request: httpx.Response(503))
+    _, calls = run(monkeypatch, tmp_path, conn, lambda request: httpx.Response(503))
+    assert len(calls) == 1
     assert (inserted(conn)["status"], inserted(conn)["error"]) == ("error", "HTTP 503")
     run(monkeypatch, tmp_path, conn, lambda request: completion("It is 78.0 °F and", finish="length"))
     assert (inserted(conn)["status"], inserted(conn)["error"]) == ("rejected", "cut at max_tokens")
