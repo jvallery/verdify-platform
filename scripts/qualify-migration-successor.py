@@ -3,8 +3,40 @@
 
 A migration that changes runtime grants carries the api, ingestor and MCP seal
 digests its grants produce, and those hash production role OIDs and grants, so
-only the production catalog can measure them. This runs three psql sessions on
-that database, each one transaction that ends in ROLLBACK:
+only the production catalog, or a physical copy of it, can measure them.
+
+Where it runs (#1739). By default (``--target copy``) nothing runs on production
+but one read-only session. The tool snapshots the database volume
+(VolumeSnapshot, class ``longhorn-v1-snapshot``), restores the snapshot to a new
+claim and starts a disposable PostgreSQL Job on it with the production image:
+socket only, WAL archiving off, TimescaleDB background workers off, no Service,
+no service-account token, no Secret. Its pod carries the restore drill's
+component label, so the drill's deny-all NetworkPolicy isolates it and the
+namespace's local-egress policy leaves it out; the tool refuses to start the pod
+unless every NetworkPolicy that selects it allows nothing and one of them covers
+both directions. Its objects are labelled
+``app.kubernetes.io/name=verdify-qualify-copy`` and deleted at the end, pass or
+fail. The copy's crash recovery replays the WAL it was snapshotted with, so it is
+production at the snapshot point, with the same OIDs (a logical restore gives
+new OIDs and cannot measure the seals). Then one read-only session on production
+(``application_name`` ``verdify-qualify-readback``, which takes only
+AccessShareLock on relations and reports its own) reads the migration ledger and
+the seal digests, and the copy's must equal them; otherwise production changed
+after the snapshot and the run refuses. The probe, final and after sessions
+below then run on the copy. A watchdog ends a session within 10 s of its inner
+psql (the one in the copy's pod) exiting, so a stalled exec stream cannot hold a
+run. ``--target production`` runs the sessions on production as before; it takes
+exclusive locks there and needs the quiet window in
+docs/runbooks/laptop-operator.md, so use it only when no copy can be made.
+
+The final session also runs db/qualification/compressed-chunk-readers.sql after
+the migration (#1994): every runtime login that may SELECT a hypertable with
+compressed chunks reads its newest compressed window with bound parameters, and
+every login that reaches a bloom-indexed hypertable, directly or through views,
+holds EXECUTE on the bloom sparse-index functions. A failure refuses the run and
+names the login and the function.
+
+The sessions, each one transaction that ends in ROLLBACK:
 
   probe   the file up to its ``DO $successor$`` block, then the live digests:
           the successor literals the file must carry.
@@ -71,11 +103,15 @@ the extension back at the expected version. This tool checks only the pair's
 checksums and age: before an armed run the restore drill must also have restored
 that pair, and its offsite copy must exist.
 
-scripts/verdify-db.sh runs psql in the database pod and passes no environment,
-so the timeouts go in the connection string of ``--psql``. An armed run, under
-the "Exclusive-lock windows" procedure in docs/runbooks/laptop-operator.md::
+On the copy the tool sets these timeouts in the copy's connection string itself
+(``--first-command-lock-timeout``, ``--first-command-statement-timeout``). On
+production, scripts/verdify-db.sh runs psql in the database pod and passes no
+environment, so the timeouts go in the connection string of ``--psql``. An armed
+run on production, under the "Exclusive-lock windows" procedure in
+docs/runbooks/laptop-operator.md::
 
     python3 scripts/qualify-migration-successor.py db/migrations/NNN-....sql \\
+        --target production \\
         --psql "bash scripts/verdify-db.sh prod -d \\"dbname=verdify options='-c lock_timeout=8s -c statement_timeout=120s'\\"" \\
         --kubectl "kubectl --context <cluster>" \\
         --arm-extension-update X.Y.Z --expect-extension-version X.Y.Z \\
@@ -122,13 +158,22 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "db/migrations"
 DEFAULT_PSQL = "bash scripts/verdify-db.sh prod"
+# The compressed-chunk reader check (#1994), appended to the final session.
+READER_CHECK = ROOT / "db/qualification/compressed-chunk-readers.sql"
+# A session ends within this many seconds of its inner psql exiting (#1739): the copy's psql runs under a wrapper that
+# reports its exit on stderr, and a kubectl exec stream that stays open after it is ended.
+INNER_EXIT = "verdify-qualify-inner-exit"
+WATCHDOG_GRACE_SECONDS = 5.0
+SESSION_TIMEOUT_SECONDS = 300
 PSQL_FLAGS = ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"]
 BOUNDS = "SET LOCAL statement_timeout = '120s';\nSET LOCAL lock_timeout = '10s';\n"
 STATE = """SELECT 'QUALIFY {label} ' || pg_catalog.json_build_object(
@@ -182,6 +227,8 @@ BACKUP_CHECK_SECONDS = 600
 # Evidence only a run with --apply-first or --native-fixture records. A fixture
 # keeps its projection across runs but never this evidence from an earlier one.
 OPTION_EVIDENCE = ("applied_first", "applied_first_seals", "native_fixture", "native_fixture_sha256", "prelock")
+# Evidence of the reader check and of a run on the copy (#1739, #1994); dropped the same way when a run lacks it.
+RUN_EVIDENCE = ("compressed_readers", "target", "readback")
 # Evidence only a first-command file's run records; dropped the same way.
 FIRST_COMMAND_EVIDENCE = (
     "first_command",
@@ -360,6 +407,29 @@ def applied_first(path: Path) -> tuple[dict, str]:
     return {"migration": path.name, "seq": seq, "sha256": sha}, block
 
 
+def reader_checks(path: Path = READER_CHECK) -> str:
+    """The compressed-chunk reader check (#1994) for the end of the final session; it reports compressed_readers."""
+    refuse_self_committing(path)
+    sql = path.read_text()
+    refuse_transaction_control(sql)
+    if sql.count("'QUALIFY compressed_readers '") != 1:
+        raise QualificationError("the reader check must report exactly one 'QUALIFY compressed_readers {json}' line")
+    return sql
+
+
+def reader_refusal(readers: dict | None) -> str | None:
+    """None when the reader check passed, else the refusal naming each login and function."""
+    if not readers:
+        return "the final session did not report the compressed-chunk reader check"
+    if readers.get("all_passed") is True and not readers.get("failures"):
+        return None
+    named = "; ".join(
+        f"{f.get('login')} cannot execute {f.get('function')} reading {f.get('relation')} (via {f.get('via')})"
+        for f in readers.get("failures") or []
+    )
+    return "compressed-chunk reader check refused: " + (named or "no failure named")
+
+
 def native_checks(path: Path) -> str:
     """A check file for the final session, after the successor; it reports one QUALIFY native_fixture line."""
     refuse_self_committing(path)
@@ -402,15 +472,76 @@ def sessions(
     }
 
 
+def _session(command: list[str], sql: str, timeout: float = SESSION_TIMEOUT_SECONDS) -> subprocess.CompletedProcess:
+    """Run one psql session: ``sql`` on stdin, its output collected, with a watchdog (#1739).
+
+    A psql that runs under the copy's wrapper reports ``verdify-qualify-inner-exit <code>`` on stderr when it exits.
+    The outer command (kubectl exec) should end with it; if it is still running WATCHDOG_GRACE_SECONDS later, it is
+    killed and the session refused, so a killed inner psql ends the run within 10 s instead of at ``timeout``.
+    """
+    proc = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT
+    )
+    out: list[str] = []
+    err: list[str] = []
+    inner: dict[str, object] = {}
+
+    def feed() -> None:
+        try:
+            proc.stdin.write(sql)
+            proc.stdin.close()
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+
+    def drain(stream, sink: list[str], watch: bool) -> None:
+        for line in iter(stream.readline, ""):
+            if watch and line.startswith(INNER_EXIT + " "):
+                inner.setdefault("code", line.split()[1] if len(line.split()) > 1 else "?")
+                inner.setdefault("at", time.monotonic())
+                continue
+            sink.append(line)
+
+    threads = [
+        threading.Thread(target=feed, daemon=True),
+        threading.Thread(target=drain, args=(proc.stdout, out, False), daemon=True),
+        threading.Thread(target=drain, args=(proc.stderr, err, True), daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + timeout
+    try:
+        while proc.poll() is None:
+            now = time.monotonic()
+            if "at" in inner and now - float(inner["at"]) > WATCHDOG_GRACE_SECONDS:
+                raise QualificationError(
+                    f"the inner psql exited (code {inner['code']}) but its session did not end within "
+                    f"{WATCHDOG_GRACE_SECONDS:.0f} s: refused"
+                )
+            if now > deadline:
+                raise subprocess.TimeoutExpired(command, timeout)
+            time.sleep(0.1)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+    for thread in threads[1:]:
+        thread.join(timeout=5)
+    returncode = proc.returncode
+    if inner.get("code") not in (None, "0") and returncode == 0:
+        returncode = 1  # the inner psql failed; never read that as a clean session
+    return subprocess.CompletedProcess(command, returncode, "".join(out), "".join(err))
+
+
 def run(psql: list[str], sql: str) -> dict[str, dict]:
     """One psql session; a session that ends on a lock timeout or deadlock runs again, LOCK_ATTEMPTS in all.
 
     Each session is one transaction that rolls back, so running it again repeats nothing.
     """
     for attempt in range(1, LOCK_ATTEMPTS + 1):
-        result = subprocess.run(
-            psql + PSQL_FLAGS, input=sql, text=True, capture_output=True, cwd=ROOT, timeout=300, check=False
-        )
+        result = _session(psql + PSQL_FLAGS, sql)
         if result.returncode == 0:
             break
         # The database error names the failed statement; it carries no secret. Classify on the whole
@@ -438,9 +569,7 @@ def run(psql: list[str], sql: str) -> dict[str, dict]:
 
 def read_json(psql: list[str], sql: str) -> dict:
     """One read-only session that prints one JSON object (the first-command preconditions)."""
-    result = subprocess.run(
-        psql + PSQL_FLAGS, input=sql, text=True, capture_output=True, cwd=ROOT, timeout=120, check=False
-    )
+    result = _session(psql + PSQL_FLAGS, sql, timeout=120)
     if result.returncode != 0:
         raise QualificationError(f"read-only session failed: {result.stderr.strip()[-1000:]}")
     lines = [line for line in result.stdout.splitlines() if line.strip()]
@@ -599,6 +728,443 @@ def verify_backup_in_cluster(
     except guard.GuardError as exc:
         raise QualificationError(str(exc)) from None
     return {"stem": stem, "dump_sha256": dump_sha256, "age_seconds": int(age), "verified_on_backup_volume": True}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The disposable physical copy (#1739). Everything below talks to Kubernetes through ``kubectl``; nothing writes to the
+# production database. The copy's objects carry COPY_LABELS and are deleted at the end of every run.
+COPY_NAME = "verdify-qualify-copy"
+# The drill's deny-all NetworkPolicy (components/db-restore-drill) selects this component, and the namespace's
+# egress-local-only policy leaves it out, so the copy's isolation is in force before its pod exists.
+COPY_COMPONENT = "db-restore-drill"
+COPY_LABELS = {
+    "app.kubernetes.io/name": COPY_NAME,
+    "app.kubernetes.io/component": COPY_COMPONENT,
+    "app.kubernetes.io/part-of": "verdify",
+}
+SOURCE_STATEFULSET = "verdify-db"
+SOURCE_CLAIM = "db-data-verdify-db-0"
+SNAPSHOT_CLASS = "longhorn-v1-snapshot"
+COPY_PGDATA = "/var/lib/postgresql/data/pgdata"
+READBACK_APPLICATION = "verdify-qualify-readback"
+READBACK_HOLD_SECONDS = 2
+COPY_SNAPSHOT_SECONDS = 600
+COPY_START_SECONDS = 1800
+COPY_DELETE_SECONDS = 300
+COPY_DEADLINE_SECONDS = 7200
+# The ledger and the seals, read the same way on production (the readback) and on the copy.
+COPY_STATE_SQL = """SELECT pg_catalog.json_build_object(
+    'ledger_rows', (SELECT count(*) FROM public.schema_migrations),
+    'ledger_max_seq', (SELECT max(seq) FROM public.schema_migrations WHERE source = 'db/migrations'),
+    'ledger_sha256', (SELECT encode(pg_catalog.sha256(pg_catalog.convert_to(
+                          coalesce(string_agg(m::text, E'\\n' ORDER BY m::text), ''), 'UTF8')), 'hex')
+                        FROM public.schema_migrations m),
+    'api', encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'), 'hex'),
+    'ingestor', encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'), 'hex'),
+    'mcp', encode(public.fn_mcp_runtime_boundary_digest(), 'hex'),
+    'api_receipt', (SELECT encode(boundary_sha256, 'hex') FROM public.runtime_ordinary_login_attestation_receipts
+                     WHERE login_name = 'verdify_api_runtime_login'),
+    'ingestor_receipt', (SELECT encode(boundary_sha256, 'hex') FROM public.runtime_ordinary_login_attestation_receipts
+                          WHERE login_name = 'verdify_ingestor_runtime_login'),
+    'mcp_receipt', (SELECT encode(boundary_sha256, 'hex') FROM public.mcp_runtime_boundary_receipt WHERE singleton),
+    'application_name', pg_catalog.current_setting('application_name'),
+    'relation_locks', (SELECT coalesce(json_agg(DISTINCT l.mode ORDER BY l.mode), '[]'::json)
+                         FROM pg_catalog.pg_locks l
+                        WHERE l.pid = pg_catalog.pg_backend_pid() AND l.locktype = 'relation'))::text;
+"""
+COMPARED = ("ledger_rows", "ledger_max_seq", "ledger_sha256", *SEALS, *(seal + "_receipt" for seal in SEALS))
+
+
+def readback_sql(hold_seconds: float = READBACK_HOLD_SECONDS) -> str:
+    """The one production session: read only, named, its own relation locks reported, then held ``hold_seconds``.
+
+    The hold keeps it visible to a pg_locks sample; it holds AccessShareLock only.
+    """
+    return (
+        f"SET application_name = '{READBACK_APPLICATION}';\n"
+        "BEGIN READ ONLY;\n"
+        "SET LOCAL statement_timeout = '60s';\n"
+        "SET LOCAL lock_timeout = '5s';\n"
+        + COPY_STATE_SQL
+        + f"SELECT pg_catalog.pg_sleep({float(hold_seconds)});\n"
+        + "ROLLBACK;\n"
+    )
+
+
+def copy_state_sql() -> str:
+    return "BEGIN READ ONLY;\nSET LOCAL statement_timeout = '120s';\n" + COPY_STATE_SQL + "ROLLBACK;\n"
+
+
+def compare_readback(production: dict, copy: dict) -> dict:
+    """The copy must be production at the snapshot point: the same ledger and seals; the readback only shared locks."""
+    locks = production.get("relation_locks")
+    if production.get("application_name") != READBACK_APPLICATION:
+        raise QualificationError("the production readback did not run as " + READBACK_APPLICATION)
+    if not isinstance(locks, list) or any(mode != "AccessShareLock" for mode in locks):
+        raise QualificationError(f"the production readback held relation locks other than AccessShareLock: {locks}")
+    differ = [key for key in COMPARED if production.get(key) != copy.get(key)]
+    if differ:
+        raise QualificationError(
+            "the copy is not production at the snapshot point (production changed after the snapshot, or the copy is "
+            "not physical): " + ", ".join(differ) + " differ. Run again."
+        )
+    return {
+        "application_name": READBACK_APPLICATION,
+        "relation_locks": locks,
+        "ledger_and_digests_equal": True,
+        **{key: production[key] for key in ("ledger_rows", "ledger_max_seq", "ledger_sha256")},
+    }
+
+
+def selects(selector: dict | None, labels: dict[str, str]) -> bool:
+    """Whether a Kubernetes label selector selects ``labels`` (an empty selector selects every pod)."""
+    selector = selector or {}
+    if any(labels.get(key) != value for key, value in (selector.get("matchLabels") or {}).items()):
+        return False
+    for expression in selector.get("matchExpressions") or []:
+        key, operator, values = expression.get("key"), expression.get("operator"), expression.get("values") or []
+        present = key in labels
+        if operator == "In" and not (present and labels[key] in values):
+            return False
+        if operator == "NotIn" and present and labels[key] in values:
+            return False
+        if operator == "Exists" and not present:
+            return False
+        if operator == "DoesNotExist" and present:
+            return False
+        if operator not in ("In", "NotIn", "Exists", "DoesNotExist"):
+            return False
+    return True
+
+
+def require_isolated(policies: Sequence[dict], labels: dict[str, str]) -> list[str]:
+    """Every NetworkPolicy that selects the copy's pod allows nothing, and one covers Ingress and Egress."""
+    selecting = [policy for policy in policies if selects((policy.get("spec") or {}).get("podSelector"), labels)]
+    names = sorted(policy["metadata"]["name"] for policy in selecting)
+    allowing = sorted(
+        policy["metadata"]["name"]
+        for policy in selecting
+        if (policy.get("spec") or {}).get("ingress") or (policy.get("spec") or {}).get("egress")
+    )
+    if allowing:
+        raise QualificationError("a NetworkPolicy that selects the copy allows traffic: " + ", ".join(allowing))
+    if not any(
+        {"Ingress", "Egress"} <= set((policy.get("spec") or {}).get("policyTypes") or []) for policy in selecting
+    ):
+        raise QualificationError("no deny-all NetworkPolicy covering Ingress and Egress selects the copy's pod")
+    return names
+
+
+def copy_objects(run_id: str, source: dict) -> dict[str, dict]:
+    """The VolumeSnapshot, the claim restored from it and the PostgreSQL Job, named ``verdify-qualify-copy-<run_id>``."""
+    name = f"{COPY_NAME}-{run_id}"
+    metadata = {"name": name, "labels": dict(COPY_LABELS)}
+    snapshot = {
+        "apiVersion": "snapshot.storage.k8s.io/v1",
+        "kind": "VolumeSnapshot",
+        "metadata": metadata,
+        "spec": {"volumeSnapshotClassName": SNAPSHOT_CLASS, "source": {"persistentVolumeClaimName": SOURCE_CLAIM}},
+    }
+    claim = {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": metadata,
+        "spec": {
+            "accessModes": ["ReadWriteOnce"],
+            "storageClassName": source["storage_class"],
+            "resources": {"requests": {"storage": source["size"]}},
+            "dataSource": {"apiGroup": "snapshot.storage.k8s.io", "kind": "VolumeSnapshot", "name": name},
+        },
+    }
+    secure = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
+    ready = {
+        "exec": {"command": ["pg_isready", "-U", "verdify", "-d", "verdify"]},
+        "periodSeconds": 5,
+        "timeoutSeconds": 5,
+    }
+    command = [
+        # The volume's group ownership (fsGroup) widens the directory's mode, which PostgreSQL refuses; the image's
+        # entrypoint narrows it the same way before the production server starts.
+        "sh",
+        "-c",
+        'chmod 0700 "$PGDATA" && exec postgres "$@"',
+        "postgres",
+        "-D",
+        COPY_PGDATA,
+        # Socket only, no WAL archive (the copy must never write to production's archive), no TimescaleDB jobs
+        # (compression and refresh would change the copy and contend with the sessions).
+        "-c",
+        "listen_addresses=",
+        "-c",
+        "archive_mode=off",
+        "-c",
+        "shared_preload_libraries=timescaledb,pg_stat_statements",
+        "-c",
+        "timescaledb.max_background_workers=0",
+        "-c",
+        "shared_buffers=256MB",
+        "-c",
+        "max_connections=20",
+    ]
+    job = {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": metadata,
+        "spec": {
+            "backoffLimit": 0,
+            "activeDeadlineSeconds": COPY_DEADLINE_SECONDS,
+            "ttlSecondsAfterFinished": 600,
+            "template": {
+                "metadata": {"labels": dict(COPY_LABELS)},
+                "spec": {
+                    "restartPolicy": "Never",
+                    "automountServiceAccountToken": False,
+                    "enableServiceLinks": False,
+                    "priorityClassName": "estate-batch",
+                    "imagePullSecrets": source["image_pull_secrets"],
+                    "securityContext": source["security_context"],
+                    "containers": [
+                        {
+                            "name": "postgres",
+                            "image": source["image"],
+                            "command": command,
+                            "env": [{"name": "PGDATA", "value": COPY_PGDATA}],
+                            "securityContext": secure,
+                            "readinessProbe": ready,
+                            "resources": {
+                                "requests": {"cpu": "250m", "memory": "1Gi"},
+                                "limits": {"memory": "2Gi"},
+                            },
+                            "volumeMounts": [{"name": "db-data", "mountPath": "/var/lib/postgresql/data"}],
+                        }
+                    ],
+                    "volumes": [{"name": "db-data", "persistentVolumeClaim": {"claimName": name}}],
+                },
+            },
+        },
+    }
+    return {"volumesnapshot": snapshot, "pvc": claim, "job": job}
+
+
+def copy_psql(kubectl: Sequence[str], namespace: str, pod: str, bounds: tuple[str, str]) -> list[str]:
+    """psql in the copy's pod, under the wrapper that reports its exit to the watchdog."""
+    wrapper = f'psql "$@"; code=$?; echo "{INNER_EXIT} $code" >&2; exit $code'
+    conninfo = f"dbname=verdify user=verdify options='-c lock_timeout={bounds[0]} -c statement_timeout={bounds[1]}'"
+    return [*kubectl, "-n", namespace, "exec", "-i", pod, "-c", "postgres", "--"] + [
+        "sh",
+        "-c",
+        wrapper,
+        "verdify-qualify-psql",
+        "-d",
+        conninfo,
+    ]
+
+
+class DisposableCopy:
+    """A physical copy of verdify-db for one run: snapshot, restored claim and PostgreSQL Job, deleted on exit."""
+
+    def __init__(
+        self,
+        kubectl: Sequence[str],
+        namespace: str,
+        bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
+        run_id: str | None = None,
+        sleep=time.sleep,
+        clock=time.monotonic,
+    ):
+        self.kubectl = list(kubectl)
+        self.namespace = namespace
+        self.bounds = bounds
+        self.run_id = run_id or f"{dt.datetime.now(dt.UTC):%Y%m%d%H%M%S}-{uuid.uuid4().hex[:6]}"
+        self.name = f"{COPY_NAME}-{self.run_id}"
+        self.sleep, self.clock = sleep, clock
+        self.created: list[str] = []
+        self.evidence: dict = {"name": self.name}
+
+    def _get(self, *args: str) -> dict:
+        return json.loads(_kubectl(self.kubectl, self.namespace, "get", *args, "-o", "json"))
+
+    def _wait(self, what: str, seconds: float, probe) -> dict:
+        deadline = self.clock() + seconds
+        while True:
+            found = probe()
+            if found:
+                return found
+            if self.clock() > deadline:
+                raise QualificationError(f"the copy's {what} was not ready within {seconds:.0f} s")
+            self.sleep(5)
+
+    def source(self) -> dict:
+        statefulset = self._get("statefulset", SOURCE_STATEFULSET)
+        template = statefulset["spec"]["template"]["spec"]
+        container = next(c for c in template["containers"] if c["name"] == "postgres")
+        if "@sha256:" not in container["image"]:
+            raise QualificationError("the database image is not pinned by digest")
+        claim = self._get("pvc", SOURCE_CLAIM)
+        if claim.get("status", {}).get("phase") != "Bound":
+            raise QualificationError(f"the database claim {SOURCE_CLAIM} is not Bound")
+        return {
+            "image": container["image"],
+            "image_pull_secrets": template.get("imagePullSecrets") or [],
+            "security_context": template.get("securityContext") or {},
+            "storage_class": claim["spec"]["storageClassName"],
+            "size": claim["status"].get("capacity", {}).get("storage")
+            or claim["spec"]["resources"]["requests"]["storage"],
+        }
+
+    def __enter__(self) -> list[str]:
+        try:
+            return self._start()
+        except BaseException:
+            self.cleanup()
+            raise
+
+    def _start(self) -> list[str]:
+        source = self.source()
+        objects = copy_objects(self.run_id, source)
+        policies = self._get("networkpolicy").get("items", [])
+        self.evidence["isolation"] = require_isolated(
+            policies, objects["job"]["spec"]["template"]["metadata"]["labels"]
+        )
+        self.evidence["image"] = source["image"]
+
+        self.created.append("volumesnapshot")
+        _kubectl(self.kubectl, self.namespace, "create", "-f", "-", stdin=json.dumps(objects["volumesnapshot"]))
+
+        def snapshot_ready():
+            status = self._get("volumesnapshot", self.name).get("status") or {}
+            if (status.get("error") or {}).get("message"):
+                raise QualificationError("the snapshot failed: " + status["error"]["message"][:300])
+            return status if status.get("readyToUse") else None
+
+        snapshot = self._wait("snapshot", COPY_SNAPSHOT_SECONDS, snapshot_ready)
+        self.evidence["snapshot_time"] = snapshot.get("creationTime")
+
+        self.created.append("pvc")
+        _kubectl(self.kubectl, self.namespace, "create", "-f", "-", stdin=json.dumps(objects["pvc"]))
+        self.created.append("job")
+        _kubectl(self.kubectl, self.namespace, "create", "-f", "-", stdin=json.dumps(objects["job"]))
+
+        def bound_volume():
+            claim = self._get("pvc", self.name)
+            return claim["spec"].get("volumeName") if claim.get("status", {}).get("phase") == "Bound" else None
+
+        volume = self._wait("claim", COPY_START_SECONDS, bound_volume)
+        # The storage class retains its volumes; this one is the copy's own, so it goes with its claim.
+        _kubectl(
+            self.kubectl,
+            self.namespace,
+            "patch",
+            "pv",
+            volume,
+            "--type",
+            "merge",
+            "-p",
+            json.dumps({"spec": {"persistentVolumeReclaimPolicy": "Delete"}}),
+        )
+        self.evidence["volume"] = volume
+
+        def ready_pod():
+            pods = self._get("pods", "-l", f"job-name={self.name}").get("items", [])
+            for pod in pods:
+                phase = pod.get("status", {}).get("phase")
+                if phase in ("Failed", "Succeeded"):
+                    raise QualificationError(f"the copy's PostgreSQL pod ended ({phase}) before it was ready")
+                statuses = pod.get("status", {}).get("containerStatuses") or []
+                if phase == "Running" and statuses and all(status.get("ready") for status in statuses):
+                    return pod["metadata"]["name"]
+            return None
+
+        pod = self._wait("PostgreSQL pod", COPY_START_SECONDS, ready_pod)
+        self.evidence["pod"] = pod
+        return copy_psql(self.kubectl, self.namespace, pod, self.bounds)
+
+    def __exit__(self, *exc) -> None:
+        self.cleanup()
+
+    def cleanup(self) -> None:
+        """Delete the Job (and its pod), the claim (and its volume) and the snapshot; then none may remain."""
+        failures = []
+        for kind in ("job", "pvc", "volumesnapshot"):
+            if kind not in self.created:
+                continue
+            args = ["delete", kind, self.name, "--ignore-not-found", "--wait=true", f"--timeout={COPY_DELETE_SECONDS}s"]
+            if kind == "job":
+                args.append("--cascade=foreground")
+            result = subprocess.run(
+                [*self.kubectl, "-n", self.namespace, *args],
+                capture_output=True,
+                text=True,
+                timeout=COPY_DELETE_SECONDS + 60,
+                check=False,
+            )
+            if result.returncode != 0:
+                failures.append(f"{kind}/{self.name}: {result.stderr.strip()[-300:]}")
+        self.created.clear()
+        left = subprocess.run(
+            [
+                *self.kubectl,
+                "-n",
+                self.namespace,
+                "get",
+                "job,pvc,volumesnapshot",
+                "-l",
+                f"app.kubernetes.io/name={COPY_NAME}",
+                "-o",
+                "name",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        remaining = [line for line in left.stdout.split() if line.endswith("/" + self.name)]
+        if remaining or failures:
+            self.evidence["cleanup"] = {"remaining": remaining, "failures": failures}
+            raise QualificationError(
+                "the copy was not fully deleted; delete by exact name: " + ", ".join(remaining + failures)
+            )
+        self.evidence["cleanup"] = "deleted"
+
+
+def qualify_on_copy(
+    migration: Path,
+    fixture: Path | None,
+    production_psql: list[str],
+    *,
+    kubectl: Sequence[str] = ("kubectl",),
+    namespace: str = "verdify-prod",
+    first_command_bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
+    copy_factory=None,
+    **options,
+) -> dict:
+    """``qualify`` on a disposable physical copy, after the one read-only production readback (#1739)."""
+    copy = (copy_factory or DisposableCopy)(kubectl, namespace, first_command_bounds)
+    with copy as psql:
+        on_copy = read_json(psql, copy_state_sql())
+        production = read_json(production_psql, readback_sql())
+        readback = compare_readback(production, on_copy)
+        print("readback: " + json.dumps(readback, sort_keys=True), file=sys.stderr)
+        report = qualify(
+            migration,
+            None,
+            psql,
+            kubectl=kubectl,
+            namespace=namespace,
+            first_command_bounds=first_command_bounds,
+            **options,
+        )
+    report.update(target="copy", readback=readback, copy=copy.evidence)
+    if fixture is not None and not report.get("dry_run") and "migration" in report:
+        existing = json.loads(fixture.read_text()) if fixture.exists() else {}
+        kept = {
+            key: value
+            for key, value in existing.items()
+            if key not in OPTION_EVIDENCE and key not in FIRST_COMMAND_EVIDENCE and key not in RUN_EVIDENCE
+        }
+        recorded = {key: value for key, value in report.items() if key != "copy"}
+        fixture.write_text(json.dumps({**kept, **recorded}, indent=2) + "\n")
+    return report
 
 
 def seals(state: dict) -> dict[str, str]:
@@ -799,6 +1365,7 @@ def qualify(
     first_command_bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
     kubectl: Sequence[str] = ("kubectl",),
     namespace: str = "verdify-prod",
+    reader_check: bool = False,
 ) -> dict:
     if _safety().classify(migration).self_committing:
         raise QualificationError("a self-committing migration cannot be qualified inside a rolled-back transaction")
@@ -810,6 +1377,9 @@ def qualify(
         raise QualificationError("--apply-first names each unapplied predecessor once, in filename order")
     first = [applied_first(path) for path in apply_first]
     checks = None if native_fixture is None else native_checks(native_fixture)
+    if reader_check:
+        readers_sql = reader_checks()
+        checks = readers_sql if checks is None else checks + ("" if checks.endswith("\n") else "\n") + readers_sql
     chained = bool(first or prelock)
     # A predecessor's DROP of what the successor recreates is still locked first: it exists now.
     locks = prelock_plan([path.read_text() for path in apply_first] + [sql], prelock) if chained else []
@@ -929,6 +1499,11 @@ def qualify(
         report["native_before_source_sha256"] = hashlib.sha256(plan["before"].encode()).hexdigest()
         report.update(evidence)
     passed = report["inside_transaction_receipts_match"] and report["final_migration_rollback_verified"]
+    if reader_check:
+        report["compressed_readers"] = final.get("compressed_readers")
+        refusal = reader_refusal(report["compressed_readers"])
+        if refusal is not None:
+            raise QualificationError(refusal)
     if native_fixture is not None:
         report["native_fixture"] = final.get("native_fixture")
         report["native_fixture_sha256"] = hashlib.sha256(native_fixture.read_bytes()).hexdigest()
@@ -940,7 +1515,7 @@ def qualify(
         kept = {
             key: value
             for key, value in existing.items()
-            if key not in OPTION_EVIDENCE and key not in FIRST_COMMAND_EVIDENCE
+            if key not in OPTION_EVIDENCE and key not in FIRST_COMMAND_EVIDENCE and key not in RUN_EVIDENCE
         }
         fixture.write_text(json.dumps({**kept, **report}, indent=2) + "\n")
     return report
@@ -980,12 +1555,27 @@ def main(argv: list[str] | None = None) -> int:
     first.add_argument("--paused-login", action="append", default=[], help="a login that must have no session")
     first.add_argument("--first-command-lock-timeout", default=FIRST_COMMAND_LOCK_TIMEOUT)
     first.add_argument("--first-command-statement-timeout", default=FIRST_COMMAND_STATEMENT_TIMEOUT)
-    first.add_argument("--kubectl", default="kubectl", help="command prefix for the backup check Job")
-    first.add_argument("--namespace", default="verdify-prod")
-    parser.add_argument("--psql", default=DEFAULT_PSQL, help=f"command prefix that runs psql (default: {DEFAULT_PSQL})")
+    parser.add_argument(
+        "--target",
+        choices=("copy", "production"),
+        default="copy",
+        help="copy (default): the sessions run on a disposable physical copy and production gets one read-only "
+        "readback; production: the sessions run on production itself (exclusive locks; the quiet window applies)",
+    )
+    parser.add_argument(
+        "--kubectl", default="kubectl", help="command prefix for the copy and the backup check Job (default: kubectl)"
+    )
+    parser.add_argument("--namespace", default="verdify-prod")
+    parser.add_argument(
+        "--psql",
+        default=DEFAULT_PSQL,
+        help=f"command prefix that runs psql on production (default: {DEFAULT_PSQL}); with --target copy only the "
+        "readback uses it",
+    )
     args = parser.parse_args(argv)
     try:
-        report = qualify(
+        run_on = qualify if args.target == "production" else qualify_on_copy
+        report = run_on(
             args.migration,
             args.fixture,
             shlex.split(args.psql),
@@ -1008,6 +1598,7 @@ def main(argv: list[str] | None = None) -> int:
             first_command_bounds=(args.first_command_lock_timeout, args.first_command_statement_timeout),
             kubectl=shlex.split(args.kubectl),
             namespace=args.namespace,
+            reader_check=True,
         )
     except (OSError, ValueError, KeyError, QualificationError, subprocess.TimeoutExpired) as exc:
         print(f"qualification refused: {exc}", file=sys.stderr)

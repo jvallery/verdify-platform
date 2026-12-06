@@ -1545,6 +1545,31 @@ def sealed_sql_326():
     )
 
 
+COMPRESSED_READERS_MIGRATION = (
+    327,
+    "327-compressed-chunk-readers-and-forecast-facade.sql",
+    "a9b88c0f3cf2c2fef1eada713d54abf6304ca3c43c83b26d6d487c1edf3796f7",
+)
+# #1994, #2002: EXECUTE on the two bloom sparse-index functions for the Grafana, HA backfill, lab publisher and planner
+# runtime roles (each reads a bloom-indexed hypertable through its own facade), and Grafana's v_forecast_accuracy
+# facade. No seal moves.
+SUCCESSOR_327 = SUCCESSOR_326
+
+
+def sealed_sql_327():
+    # Keep every 326 predicate and bind the exact 327 runner stamp with its seals.
+    predecessor = sealed_sql_326()
+    current = seal_profile_sql(326, SUCCESSOR_326)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(327, SUCCESSOR_327), 1)
+        + " AND "
+        + ledger_row_sql(*COMPRESSED_READERS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1641,6 +1666,8 @@ def sealed_sql():
         + sealed_sql_325()
         + " OR "
         + sealed_sql_326()
+        + " OR "
+        + sealed_sql_327()
         + ")"
     )
 

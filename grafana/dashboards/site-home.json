@@ -875,6 +875,7 @@
       "targets": [
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -883,6 +884,7 @@
         },
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -904,6 +906,10 @@
           "mode": "multi",
           "sort": "none"
         }
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
       }
     },
     {
@@ -3972,6 +3978,7 @@
       "targets": [
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -3980,6 +3987,7 @@
         },
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -5166,6 +5174,7 @@
       "targets": [
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -5174,6 +5183,7 @@
         },
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -5195,6 +5205,10 @@
           "mode": "multi",
           "sort": "none"
         }
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
       }
     },
     {
@@ -5309,6 +5323,7 @@
       "targets": [
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -5317,6 +5332,7 @@
         },
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -5338,6 +5354,10 @@
           "mode": "multi",
           "sort": "none"
         }
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
       }
     },
     {

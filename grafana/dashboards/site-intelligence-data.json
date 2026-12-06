@@ -283,7 +283,11 @@
       ],
       "title": "Write Rate + Oscillations",
       "type": "timeseries",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "description": "Current ESP32 controller state rendered through numeric value mappings so Grafana static images do not drop string-only stats.",
@@ -460,7 +464,11 @@
       ],
       "title": "Current Controller State",
       "type": "stat",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "id": 202,
@@ -473,6 +481,7 @@
         "h": 4
       },
       "datasource": {
+        "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
       "fieldConfig": {
@@ -531,6 +540,7 @@
         "h": 4
       },
       "datasource": {
+        "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
       "fieldConfig": {

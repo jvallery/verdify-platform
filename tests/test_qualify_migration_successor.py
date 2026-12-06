@@ -33,6 +33,16 @@ def load(name, filename):
 qualifier = load("qualify_successor_options", "qualify-migration-successor.py")
 
 
+@pytest.fixture(autouse=True)
+def no_cluster(monkeypatch):
+    """No test here may make a copy in a cluster: the copy refuses unless a test passes its own."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test reached the cluster")
+
+    monkeypatch.setattr(qualifier, "DisposableCopy", refuse)
+
+
 def seals(tag):
     return {seal: hashlib.sha256(f"{tag}:{seal}".encode()).hexdigest() for seal in SEALS}
 
@@ -312,7 +322,7 @@ def test_native_fixture_obeys_the_session_guards(tmp_path, text, match):
 def test_run_refuses_a_label_reported_twice(monkeypatch):
     line = 'QUALIFY before {"api": "a"}'
     result = subprocess.CompletedProcess([], 0, stdout=f"{line}\n{line}\n", stderr="")
-    monkeypatch.setattr(qualifier.subprocess, "run", lambda *args, **kwargs: result)
+    monkeypatch.setattr(qualifier, "_session", lambda *args, **kwargs: result)
     with pytest.raises(qualifier.QualificationError, match="reported before twice"):
         qualifier.run(["psql"], "SELECT 1;")
 
@@ -324,7 +334,7 @@ def test_main_passes_repeated_apply_first_in_the_order_given(monkeypatch, capsys
         seen.update(options, migration=migration, psql=psql)
         return {"ok": True}
 
-    monkeypatch.setattr(qualifier, "qualify", fake)
+    monkeypatch.setattr(qualifier, "qualify_on_copy", fake)
     argv = [
         "db/migrations/281-x.sql",
         "--apply-first",
@@ -484,7 +494,7 @@ def test_unarmed_is_a_read_only_dry_run_that_sends_no_statement(target, monkeypa
 
 def test_main_without_arming_never_reaches_the_database_with_the_statement(target, monkeypatch, capsys):
     sent, _, _ = database(monkeypatch)
-    assert qualifier.main([str(target)]) == 0
+    assert qualifier.main([str(target), "--target", "production"]) == 0
     assert sent == [] and '"dry_run": true' in capsys.readouterr().out
 
 
@@ -643,3 +653,336 @@ def test_the_documented_armed_transport_carries_the_bounds_as_startup_options():
         + qualifier.FIRST_COMMAND_STATEMENT_TIMEOUT
         + "'"
     )
+
+
+# --- #1739: the disposable physical copy, its readback and the watchdog; #1994: the reader check -------------------
+
+REAL_COPY = qualifier.DisposableCopy  # the class itself; the autouse guard replaces the module's name in each test
+
+OUTER = """
+import subprocess, sys, time
+pidfile = sys.argv[1]
+inner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+open(pidfile, "w").write(str(inner.pid))
+code = inner.wait()
+sys.stderr.write(f"verdify-qualify-inner-exit {code}\\n")
+sys.stderr.flush()
+time.sleep(600)  # the exec stream that does not end with its inner psql
+"""
+
+
+def test_a_killed_inner_psql_makes_the_tool_refuse_within_ten_seconds(tmp_path):
+    import os
+    import signal
+    import threading
+    import time
+
+    outer, pidfile = tmp_path / "outer.py", tmp_path / "inner.pid"
+    outer.write_text(OUTER)
+    killed = {}
+
+    def kill_inner():
+        deadline = time.monotonic() + 30
+        while not pidfile.exists() or not pidfile.read_text():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        os.kill(int(pidfile.read_text()), signal.SIGKILL)
+        killed["at"] = time.monotonic()
+
+    threading.Thread(target=kill_inner, daemon=True).start()
+    with pytest.raises(qualifier.QualificationError, match="inner psql exited .* did not end"):
+        qualifier.run([sys.executable, str(outer), str(pidfile)], "SELECT 1;\n")
+    assert time.monotonic() - killed["at"] < 10
+
+
+def test_a_session_whose_inner_psql_exits_cleanly_reads_as_before(tmp_path):
+    script = tmp_path / "psql.py"
+    script.write_text(
+        "import sys\nsys.stdin.read()\nprint('QUALIFY after {\"a\": 1}')\n"
+        "sys.stderr.write('verdify-qualify-inner-exit 0\\n')\n"
+    )
+    assert qualifier.run([sys.executable, str(script)], "SELECT 1;\n") == {"after": {"a": 1}}
+    result = qualifier._session([sys.executable, str(script)], "SELECT 1;\n")
+    assert result.returncode == 0 and "verdify-qualify-inner-exit" not in result.stderr
+
+
+def test_a_failed_inner_psql_is_never_read_as_a_clean_session(tmp_path):
+    script = tmp_path / "psql.py"
+    script.write_text("import sys\nsys.stdin.read()\nsys.stderr.write('verdify-qualify-inner-exit 3\\n')\n")
+    assert qualifier._session([sys.executable, str(script)], "SELECT 1;\n").returncode != 0
+
+
+SOURCE = {
+    "image": "registry.example/verdify-timescaledb@sha256:" + "a" * 64,
+    "image_pull_secrets": [{"name": "pull"}],
+    "security_context": {"runAsUser": 999, "runAsGroup": 999, "fsGroup": 999, "runAsNonRoot": True},
+    "storage_class": "longhorn-v1-workspace-rwo",
+    "size": "50Gi",
+}
+
+
+def test_the_copy_is_a_snapshot_restored_to_its_own_claim_under_an_isolated_job():
+    objects = qualifier.copy_objects("r1", SOURCE)
+    name = "verdify-qualify-copy-r1"
+    for kind in ("volumesnapshot", "pvc", "job"):
+        assert objects[kind]["metadata"] == {"name": name, "labels": qualifier.COPY_LABELS}
+    assert qualifier.COPY_LABELS["app.kubernetes.io/name"] == "verdify-qualify-copy"
+    snapshot = objects["volumesnapshot"]["spec"]
+    assert snapshot == {
+        "volumeSnapshotClassName": "longhorn-v1-snapshot",
+        "source": {"persistentVolumeClaimName": "db-data-verdify-db-0"},
+    }
+    claim = objects["pvc"]["spec"]
+    assert claim["dataSource"] == {"apiGroup": "snapshot.storage.k8s.io", "kind": "VolumeSnapshot", "name": name}
+    assert claim["storageClassName"] == SOURCE["storage_class"] and claim["resources"]["requests"]["storage"] == "50Gi"
+    job = objects["job"]["spec"]
+    pod = job["template"]["spec"]
+    assert job["backoffLimit"] == 0 and job["ttlSecondsAfterFinished"] and job["activeDeadlineSeconds"]
+    assert pod["automountServiceAccountToken"] is False and pod["enableServiceLinks"] is False
+    assert "serviceAccountName" not in pod and pod["restartPolicy"] == "Never"
+    assert job["template"]["metadata"]["labels"]["app.kubernetes.io/component"] == "db-restore-drill"
+    assert job["template"]["metadata"]["labels"]["app.kubernetes.io/component"] != "db"  # no production db policy
+    container = pod["containers"][0]
+    assert container["image"] == SOURCE["image"] and pod["securityContext"] == SOURCE["security_context"]
+    command = " ".join(container["command"])
+    for setting in ("listen_addresses= ", "archive_mode=off", "timescaledb.max_background_workers=0"):
+        assert setting in command + " "
+    assert "archive_command" not in command
+    assert all("valueFrom" not in env and "SECRET" not in env["name"] for env in container["env"])
+    assert "envFrom" not in container
+    assert pod["volumes"] == [{"name": "db-data", "persistentVolumeClaim": {"claimName": name}}]
+
+
+def policy(name, selector, types, **rules):
+    return {"metadata": {"name": name}, "spec": {"podSelector": selector, "policyTypes": types, **rules}}
+
+
+DRILL_DENY = policy(
+    "verdify-db-restore-drill-deny-all",
+    {"matchLabels": {"app.kubernetes.io/component": "db-restore-drill"}},
+    ["Ingress", "Egress"],
+)
+LOCAL_ONLY = policy(
+    "egress-local-only",
+    {"matchExpressions": [{"key": "app.kubernetes.io/component", "operator": "NotIn", "values": ["db-restore-drill"]}]},
+    ["Egress"],
+    egress=[{"to": [{"ipBlock": {"cidr": "10.0.0.0/8"}}]}],
+)
+DEFAULT_DENY = policy("default-deny-ingress", {}, ["Ingress"])
+DB_INGRESS = policy(
+    "allow-db-from-app", {"matchLabels": {"app.kubernetes.io/component": "db"}}, ["Ingress"], ingress=[{"from": []}]
+)
+
+
+def test_the_copy_starts_only_where_every_policy_that_selects_it_allows_nothing():
+    labels = qualifier.COPY_LABELS
+    assert qualifier.require_isolated([DRILL_DENY, LOCAL_ONLY, DEFAULT_DENY, DB_INGRESS], labels) == [
+        "default-deny-ingress",
+        "verdify-db-restore-drill-deny-all",
+    ]
+    widened = policy("egress-local-only", {}, ["Egress"], egress=[{"to": []}])
+    with pytest.raises(qualifier.QualificationError, match="allows traffic: egress-local-only"):
+        qualifier.require_isolated([DRILL_DENY, widened], labels)
+    with pytest.raises(qualifier.QualificationError, match="no deny-all NetworkPolicy"):
+        qualifier.require_isolated([DEFAULT_DENY, LOCAL_ONLY], labels)
+
+
+@pytest.mark.parametrize(
+    "selector,selected",
+    [
+        ({}, True),
+        ({"matchLabels": {"app.kubernetes.io/name": "verdify-qualify-copy"}}, True),
+        ({"matchLabels": {"app.kubernetes.io/name": "other"}}, False),
+        ({"matchExpressions": [{"key": "app.kubernetes.io/component", "operator": "In", "values": ["db"]}]}, False),
+        ({"matchExpressions": [{"key": "tier", "operator": "DoesNotExist"}]}, True),
+        ({"matchExpressions": [{"key": "tier", "operator": "Exists"}]}, False),
+    ],
+)
+def test_label_selectors_are_read_as_kubernetes_reads_them(selector, selected):
+    assert qualifier.selects(selector, qualifier.COPY_LABELS) is selected
+
+
+def copy_state(**changes):
+    state = {
+        "ledger_rows": 400,
+        "ledger_max_seq": 326,
+        "ledger_sha256": "l" * 64,
+        **seals("live"),
+        **{seal + "_receipt": seals("live")[seal] for seal in SEALS},
+        "application_name": "psql",
+        "relation_locks": ["AccessShareLock"],
+    }
+    return {**state, **changes}
+
+
+def test_the_readback_must_find_production_equal_to_the_copy_under_shared_locks_only():
+    production = copy_state(application_name="verdify-qualify-readback")
+    result = qualifier.compare_readback(production, copy_state())
+    assert result["ledger_and_digests_equal"] is True and result["relation_locks"] == ["AccessShareLock"]
+    with pytest.raises(
+        qualifier.QualificationError, match="not production at the snapshot point .*: ledger_sha256 differ"
+    ):
+        qualifier.compare_readback(production, copy_state(ledger_sha256="m" * 64))
+    with pytest.raises(qualifier.QualificationError, match="mcp differ"):
+        qualifier.compare_readback(production, copy_state(mcp="0" * 64))
+    with pytest.raises(qualifier.QualificationError, match="other than AccessShareLock"):
+        qualifier.compare_readback({**production, "relation_locks": ["RowExclusiveLock"]}, copy_state())
+    with pytest.raises(qualifier.QualificationError, match="did not run as verdify-qualify-readback"):
+        qualifier.compare_readback(copy_state(), copy_state())
+
+
+def test_the_readback_is_one_named_read_only_session():
+    sql = qualifier.readback_sql()
+    assert sql.startswith("SET application_name = 'verdify-qualify-readback';\nBEGIN READ ONLY;\n")
+    assert sql.rstrip().endswith("ROLLBACK;") and sql.count("BEGIN") == 1
+    assert "locktype = 'relation'" in sql and "pg_sleep" in sql
+    for word in ("INSERT", "UPDATE", "DELETE", "LOCK TABLE", "GRANT", "CREATE"):
+        assert word not in sql
+
+
+class FakeCopy:
+    def __init__(self, kubectl, namespace, bounds):
+        self.evidence = {"name": "verdify-qualify-copy-test"}
+        self.events = []
+        FakeCopy.last = self
+
+    def __enter__(self):
+        self.events.append("enter")
+        return ["copy-psql"]
+
+    def __exit__(self, *exc):
+        self.events.append("exit")
+
+
+def test_on_the_copy_the_sessions_run_there_and_production_gets_only_the_readback(monkeypatch, tmp_path):
+    reads = []
+
+    def read_json(psql, sql):
+        reads.append((psql, sql))
+        return copy_state(application_name="verdify-qualify-readback") if psql == ["prod-psql"] else copy_state()
+
+    seen = {}
+
+    def qualify(migration, fixture, psql, **options):
+        seen.update(psql=psql, fixture=fixture, **options)
+        return {"migration": migration.name, "inside_transaction_receipts_match": True}
+
+    monkeypatch.setattr(qualifier, "read_json", read_json)
+    monkeypatch.setattr(qualifier, "qualify", qualify)
+    fixture = tmp_path / "f.json"
+    fixture.write_text(json.dumps({"projection": 1, "readback": "stale", "target": "production"}))
+    report = qualifier.qualify_on_copy(
+        Path("327-x.sql"), fixture, ["prod-psql"], copy_factory=FakeCopy, reader_check=True
+    )
+    assert [psql for psql, _ in reads] == [["copy-psql"], ["prod-psql"]]
+    assert reads[1][1] == qualifier.readback_sql()
+    assert seen["psql"] == ["copy-psql"] and seen["fixture"] is None and seen["reader_check"] is True
+    assert FakeCopy.last.events == ["enter", "exit"]
+    assert report["target"] == "copy" and report["readback"]["ledger_and_digests_equal"] is True
+    written = json.loads(fixture.read_text())
+    assert written["projection"] == 1 and written["target"] == "copy" and "copy" not in written
+
+
+def test_a_failed_run_on_the_copy_still_deletes_it(monkeypatch):
+    monkeypatch.setattr(
+        qualifier, "read_json", lambda psql, sql: copy_state(application_name="verdify-qualify-readback")
+    )
+
+    def qualify(*args, **options):
+        raise qualifier.QualificationError("native qualification failed")
+
+    monkeypatch.setattr(qualifier, "qualify", qualify)
+    with pytest.raises(qualifier.QualificationError, match="native qualification failed"):
+        qualifier.qualify_on_copy(Path("327-x.sql"), None, ["prod-psql"], copy_factory=FakeCopy)
+    assert FakeCopy.last.events == ["enter", "exit"]
+
+
+def test_a_copy_that_fails_to_start_deletes_what_it_created(monkeypatch):
+    created, deleted = [], []
+    statefulset = {
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [{"name": "postgres", "image": SOURCE["image"]}],
+                    "imagePullSecrets": SOURCE["image_pull_secrets"],
+                    "securityContext": SOURCE["security_context"],
+                }
+            }
+        }
+    }
+    claim = {
+        "spec": {"storageClassName": "sc", "resources": {"requests": {"storage": "50Gi"}}},
+        "status": {"phase": "Bound"},
+    }
+
+    def kubectl(prefix, namespace, verb, *args, stdin=None):
+        if verb == "get":
+            kind = args[0]
+            return json.dumps(
+                {
+                    "statefulset": statefulset,
+                    "pvc": claim,
+                    "networkpolicy": {"items": [DRILL_DENY, LOCAL_ONLY]},
+                    "volumesnapshot": {"status": {"readyToUse": True, "creationTime": "t"}},
+                }[kind]
+            )
+        if verb == "create":
+            kind = json.loads(stdin)["kind"]
+            if kind == "Job":
+                raise qualifier.QualificationError("kubectl create failed: quota")
+            created.append(kind)
+            return ""
+        raise AssertionError(verb)
+
+    def run(args, **kwargs):
+        if "delete" in args:
+            deleted.append(args[args.index("delete") + 1])
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(qualifier, "_kubectl", kubectl)
+    monkeypatch.setattr(qualifier.subprocess, "run", run)
+    copy = REAL_COPY(["kubectl"], "verdify-prod", run_id="r2", sleep=lambda s: None)
+    with pytest.raises(qualifier.QualificationError, match="quota"):
+        copy.__enter__()
+    assert created == ["VolumeSnapshot", "PersistentVolumeClaim"]
+    assert deleted == ["job", "pvc", "volumesnapshot"] and copy.evidence["cleanup"] == "deleted"
+
+
+def test_the_reader_check_ends_the_final_session_and_refuses_naming_login_and_function(migrations, monkeypatch):
+    failure = {
+        "login": "verdify_mcp_runtime_login",
+        "relation": "setpoint_snapshot",
+        "function": "_timescaledb_functions.bloom1_hash(anyelement)",
+        "via": "read by greenhouse_id",
+    }
+    sent = replay(monkeypatch)
+    replies_final = {"compressed_readers": {"all_passed": False, "failures": [failure]}}
+    original = qualifier.run
+
+    def run(psql, sql):
+        result = original(psql, sql)
+        return {**result, **replies_final} if "QUALIFY inside" in sql else result
+
+    monkeypatch.setattr(qualifier, "run", run)
+    target = migrations / "502-target.sql"
+    first = [migrations / "500-first.sql", migrations / "501-second.sql"]
+    with pytest.raises(
+        qualifier.QualificationError,
+        match=r"verdify_mcp_runtime_login cannot execute _timescaledb_functions\.bloom1_hash\(anyelement\)",
+    ):
+        qualifier.qualify(target, None, ["psql"], apply_first=first, reader_check=True)
+    readers = qualifier.READER_CHECK.read_text()
+    assert sent["final"].rstrip().endswith(readers.rstrip() + "\nROLLBACK;")
+    assert readers not in sent["probe"] and readers not in sent["after"]
+    replies_final["compressed_readers"] = {"all_passed": True, "failures": [], "reads": 3, "checked": 8}
+    report = qualifier.qualify(target, None, ["psql"], apply_first=first, reader_check=True)
+    assert report["compressed_readers"]["all_passed"] is True
+
+
+def test_the_reader_check_reads_as_each_login_and_writes_nothing():
+    sql = re.sub(r"--[^\n]*", "", qualifier.reader_checks())
+    assert "SET LOCAL ROLE %I" in sql and "insufficient_privilege" in sql and "USING" in sql
+    assert "has_function_privilege" in sql and "bloom1\\_%" in sql
+    for word in ("INSERT ", "UPDATE ", "DELETE ", "GRANT ", "REVOKE ", "CREATE ", "ALTER ", "DROP "):
+        assert word not in sql.upper()
+    assert sql.count("'QUALIFY compressed_readers '") == 1

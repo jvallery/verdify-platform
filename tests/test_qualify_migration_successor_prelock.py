@@ -22,6 +22,17 @@ qualifier = importlib.util.module_from_spec(spec)
 sys.modules["qualify_successor_prelock"] = qualifier
 spec.loader.exec_module(qualifier)
 
+
+@pytest.fixture(autouse=True)
+def no_cluster(monkeypatch):
+    """No test here may make a copy in a cluster: the copy refuses unless a test passes its own."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test reached the cluster")
+
+    monkeypatch.setattr(qualifier, "DisposableCopy", refuse)
+
+
 AE = qualifier.ACCESS_EXCLUSIVE
 
 
@@ -212,7 +223,7 @@ def results(*codes_and_errors):
 )
 def test_a_lost_lock_wait_runs_the_session_again_with_backoff(monkeypatch, error):
     replies = results((3, error), (3, error), (0, ""))
-    monkeypatch.setattr(qualifier.subprocess, "run", lambda *a, **k: next(replies))
+    monkeypatch.setattr(qualifier, "_session", lambda *a, **k: next(replies))
     slept = []
     monkeypatch.setattr(qualifier.time, "sleep", slept.append)
     assert qualifier.run(["psql"], "SELECT 1;") == {"after": {"a": 1}}
@@ -226,7 +237,7 @@ def test_lock_retries_stop_after_three_attempts(monkeypatch):
         calls.append(1)
         return subprocess.CompletedProcess([], 3, stdout="", stderr="ERROR:  deadlock detected")
 
-    monkeypatch.setattr(qualifier.subprocess, "run", fake)
+    monkeypatch.setattr(qualifier, "_session", fake)
     monkeypatch.setattr(qualifier.time, "sleep", lambda seconds: None)
     with pytest.raises(qualifier.QualificationError, match="attempt 3 of 3"):
         qualifier.run(["psql"], "SELECT 1;")
@@ -235,7 +246,7 @@ def test_lock_retries_stop_after_three_attempts(monkeypatch):
 
 def test_other_failures_are_not_retried(monkeypatch):
     replies = results((3, 'ERROR:  relation "public.x" does not exist'))
-    monkeypatch.setattr(qualifier.subprocess, "run", lambda *a, **k: next(replies))
+    monkeypatch.setattr(qualifier, "_session", lambda *a, **k: next(replies))
     monkeypatch.setattr(qualifier.time, "sleep", lambda seconds: pytest.fail("no retry"))
     with pytest.raises(qualifier.QualificationError, match="attempt 1 of 3"):
         qualifier.run(["psql"], "SELECT 1;")
@@ -243,7 +254,7 @@ def test_other_failures_are_not_retried(monkeypatch):
 
 def test_main_passes_repeated_prelock(monkeypatch, capsys):
     seen = {}
-    monkeypatch.setattr(qualifier, "qualify", lambda *a, **options: seen.update(options) or {"ok": True})
+    monkeypatch.setattr(qualifier, "qualify_on_copy", lambda *a, **options: seen.update(options) or {"ok": True})
     argv = ["db/migrations/293-x.sql", "--prelock", "public.a", "--prelock", "public.b"]
     assert qualifier.main(argv) == 0
     assert seen["prelock"] == ["public.a", "public.b"]

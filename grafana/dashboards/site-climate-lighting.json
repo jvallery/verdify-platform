@@ -1143,6 +1143,7 @@
       "targets": [
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -1151,6 +1152,7 @@
         },
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
@@ -1171,7 +1173,11 @@
           "showLegend": true
         }
       },
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "datasource": {
