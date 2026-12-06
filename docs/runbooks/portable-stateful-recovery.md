@@ -57,30 +57,18 @@ zero RPO, a full disaster restore, or physical controller qualification.
 
 ## Lab cache origin and host-loss boundaries (#1076)
 
-The private lab-cache origin uses Recreate on the existing
-`verdify-lab-site-cache` RWO claim. Both origin and publisher carry
-`verdify.ai/lab-cache-cohort=portable-rwo` and required same-host cohort
-affinity. This prevents a surge replacement from waiting indefinitely beside
-an origin on a cordoned node, and keeps a replacement with an active publisher
-that still holds the attachment. Public serving caches retain their last
-validated generation during origin interruption; a new serving replica needs
-an origin refresh before becoming Ready.
+The publisher is the only pod that mounts the `verdify-lab-site-cache` RWO
+claim (#1959). The private lab-cache origin holds no claim: it rebuilds its
+emptyDir cache from the verified public generation in the object store, rolls
+with one surge pod and none unavailable, and turns Ready only after that
+generation passes validation. It can start on any eligible worker, so a node
+hold needs no relocation step for it. Public serving caches retain their last
+validated generation during an origin interruption; a new serving replica needs
+an origin refresh before becoming Ready. If a scheduled publisher is running on
+a node about to be held, let it finish rather than force the volume to detach.
 
-Qualify the normal template rollout first. Any further node hold requires Jason's approval for that window and runs
-through the maintenance queue under the Lease. For an attended relocation, wait for every active publisher to
-finish, record the origin/claim UID and current node, and once the queue reports that node held, replace only the origin
-Pod with a UID precondition. Do not touch another workload.
-Require a Ready origin on another eligible worker within ten minutes, no
-attach failure lasting over two minutes, and successful serving-cache refresh.
-Hand the node back to the maintenance queue even if verification fails.
-If a scheduled publisher joins the cohort, let it finish rather than force
-volume detach or interrupt its export.
-
-On 2026-10-25, DB/Grafana/Hermes are eligible on node4 (oro) and node5 (opal);
-control-plane nodes remain cordoned and GPU reservations are unchanged. The
-lab cohort has no general-worker selector and can use untainted eligible
-workers with its RWO/affinity constraints. Read current node labels, taints,
-requests, working sets and volume replicas before every operation.
+Read current node labels, taints, requests, working sets and volume replicas
+before every operation.
 
 `verdify-db` is a single-writer database by design (a recorded singleton). The
 reason: one TimescaleDB primary owns one ReadWriteOnce volume. Longhorn replicas
