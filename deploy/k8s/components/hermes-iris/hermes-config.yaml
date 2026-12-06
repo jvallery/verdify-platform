@@ -81,6 +81,37 @@ data:
             r"^Failed to connect to MCP server 'verdify_greenhouse'"
             r"(?: \(command=.*\))?: .*$"
         ),
+        # v0.23.6 logs a failed keepalive at WARNING and its retry chatter at DEBUG, then parks the
+        # server (tools deregistered) instead of giving up. A park is not fatal: the client self-probes
+        # and logs "revived" once a new session proves healthy (#1740).
+        re.compile(
+            r"^MCP server 'verdify_greenhouse' keepalive failed, triggering reconnect"
+            r"(?: \(state: connected → degraded\))?: .*$"
+        ),
+        re.compile(
+            r"^MCP server 'verdify_greenhouse' failed after \d+ reconnection attempts, parking; "
+            r"will self-probe after \d+s, backing off to 1h, until it recovers "
+            r"\(state: degraded → parked\): .*$"
+        ),
+        re.compile(
+            r"^MCP server 'verdify_greenhouse': \d+ consecutive reconnects without a healthy session "
+            r"\(rapid-drop budget exhausted\), parking; will self-probe after \d+s, backing off to 1h, "
+            r"until it recovers \(state: degraded → parked\)$"
+        ),
+        re.compile(
+            r"^MCP server 'verdify_greenhouse' failed initial [a-z0-9_ :,;`-]{1,160} "
+            r"\(state: connecting → parked\): .*$"
+        ),
+        re.compile(
+            r"^MCP server 'verdify_greenhouse' hit a permanent error, parking [a-z0-9 ,;-]{1,120} "
+            r"\(state: connected → parked\): .*$"
+        ),
+    )
+    # v0.23.6 writes this line when a session that replaced a parked one proves healthy. A
+    # reconnect inside the retry budget stays silent in both releases.
+    REVIVED = re.compile(
+        r"^MCP server 'verdify_greenhouse': revived — session healthy again after parking "
+        r"\(state: parked → connected\)$"
     )
     FATAL = (
         re.compile(
@@ -148,6 +179,8 @@ data:
             return event_at, "fatal", message
         if FULL_DISCOVERY.fullmatch(message):
             return event_at, "full_discovery", message
+        if REVIVED.fullmatch(message):
+            return event_at, "revived", message
         if any(pattern.fullmatch(message) for pattern in DISCONNECTED):
             return event_at, "disconnect", message
         return None
@@ -243,6 +276,12 @@ data:
                 state["fatal"] = False
                 state["unacknowledged_disconnect_since"] = None
                 state["signal_source"] = "full_discovery_log"
+            elif kind == "revived":
+                # The parked session was replaced and proved healthy; its tools are registered again.
+                state["state"] = "connected"
+                state["fatal"] = False
+                state["unacknowledged_disconnect_since"] = None
+                state["signal_source"] = "revived_log"
             elif kind == "disconnect":
                 if state.get("state") not in {"disconnected", "fatal"}:
                     state["unacknowledged_disconnect_since"] = event_at
@@ -256,9 +295,10 @@ data:
         """Persist the first post-start negative event across Hermes log rotation.
 
         The pinned client logs full discovery only at initial registration; a
-        successful automatic background reconnect is silent. Therefore a
-        disconnect remains unacknowledged until a real later full-discovery log
-        or process replacement. This is a negative latch, not a live socket test.
+        successful automatic background reconnect is silent, and v0.23.6 logs
+        only the revival of a parked session. Therefore a disconnect remains
+        unacknowledged until a later full-discovery or revival log or process
+        replacement. This is a negative latch, not a live socket test.
         """
         if state_path is None:
             return _reduce_client_events(
@@ -294,13 +334,13 @@ data:
             return None, "outside_60_86400_seconds"
         return seconds, None
 
-    def mcp_server_ready():
+    def mcp_server_ready(timeout=4):
         url = os.environ.get(
             "HERMES_MCP_READINESS_URL",
             "http://verdify-mcp.verdify-prod.svc:8000/readyz",
         )
         try:
-            with urllib.request.urlopen(url, timeout=4) as response:
+            with urllib.request.urlopen(url, timeout=timeout) as response:
                 payload = json.load(response)
                 status = response.status
         except Exception as exc:
@@ -347,6 +387,7 @@ data:
             )
             unacknowledged_for = unacknowledged_disconnect_for_seconds(client)
             restart_reason = None
+            mcp_ready_for_restart = None
             if client["fatal"]:
                 restart_reason = "fatal_reconnect_exhaustion"
             elif (
@@ -354,11 +395,16 @@ data:
                 and unacknowledged_for is not None
                 and unacknowledged_for >= unacknowledged_restart_seconds
             ):
-                restart_reason = "mcp_client_unacknowledged_disconnect_timeout"
+                # #1740: replace the process only once MCP serves again. A restart while MCP is still
+                # away would start a client that parks at once, and repeated liveness kills back off.
+                mcp_ready_for_restart = mcp_server_ready(timeout=3)[0]
+                if mcp_ready_for_restart:
+                    restart_reason = "mcp_client_unacknowledged_disconnect_timeout"
             alive = restart_reason is None
             print(json.dumps({
                 "alive": alive,
                 "client": client,
+                "mcp_server_ready_for_restart": mcp_ready_for_restart,
                 "unacknowledged_disconnect_for_seconds": unacknowledged_for,
                 "unacknowledged_disconnect_restart_seconds": unacknowledged_restart_seconds,
                 "timeout_config_error": timeout_config_error,

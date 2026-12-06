@@ -799,6 +799,14 @@ def test_hermes_liveness_replaces_only_prolonged_unacknowledged_disconnect_or_fa
     monkeypatch.setenv("HERMES_PROCESS_START_EPOCH", "0")
     monkeypatch.setenv("HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS", "600")
     namespace["time"] = SimpleNamespace(time=lambda: 1_000.0)
+    mcp_checks = []
+    mcp_ready = {"value": True}
+
+    def mcp_server_ready(timeout=4):
+        mcp_checks.append(timeout)
+        return mcp_ready["value"], [], None if mcp_ready["value"] else "URLError"
+
+    namespace["mcp_server_ready"] = mcp_server_ready
 
     client = {
         "state": "disconnected",
@@ -811,6 +819,8 @@ def test_hermes_liveness_replaces_only_prolonged_unacknowledged_disconnect_or_fa
     recent = json.loads(capsys.readouterr().out)
     assert recent["alive"] is True
     assert recent["restart_reason"] is None
+    # A recent disconnect never reaches MCP from the liveness probe.
+    assert mcp_checks == []
 
     client["unacknowledged_disconnect_since"] = 400.0
     assert namespace["main"](["--mode", "liveness"]) == 1
@@ -818,6 +828,17 @@ def test_hermes_liveness_replaces_only_prolonged_unacknowledged_disconnect_or_fa
     assert stale["alive"] is False
     assert stale["unacknowledged_disconnect_for_seconds"] == 600
     assert stale["restart_reason"] == "mcp_client_unacknowledged_disconnect_timeout"
+    assert stale["mcp_server_ready_for_restart"] is True
+    assert mcp_checks == [3]
+
+    # #1740: while MCP is still away a restart would only park a fresh client, so the process stays.
+    mcp_ready["value"] = False
+    assert namespace["main"](["--mode", "liveness"]) == 0
+    waiting = json.loads(capsys.readouterr().out)
+    assert waiting["alive"] is True
+    assert waiting["restart_reason"] is None
+    assert waiting["mcp_server_ready_for_restart"] is False
+    mcp_ready["value"] = True
 
     client.update({"state": "unknown", "unacknowledged_disconnect_since": None})
     assert namespace["main"](["--mode", "liveness"]) == 0
@@ -889,6 +910,104 @@ def test_hermes_client_state_fatal_reconnect_exhaustion(tmp_path):
 
     assert state["state"] == "fatal"
     assert state["fatal"] is True
+
+
+V0236_PARK_LINES = [
+    (
+        "MCP server 'verdify_greenhouse' keepalive failed, triggering reconnect (state: connected → degraded): "
+        "ReadTimeout: timed out"
+    ),
+    (
+        "MCP server 'verdify_greenhouse' failed after 5 reconnection attempts, parking; will self-probe after 300s, "
+        "backing off to 1h, until it recovers (state: degraded → parked): ConnectError: All connection attempts failed"
+    ),
+    (
+        "MCP server 'verdify_greenhouse': 5 consecutive reconnects without a healthy session (rapid-drop budget "
+        "exhausted), parking; will self-probe after 300s, backing off to 1h, until it recovers "
+        "(state: degraded → parked)"
+    ),
+    (
+        "MCP server 'verdify_greenhouse' failed initial connection after 3 attempts, parking until a reconnect is "
+        "requested (state: connecting → parked): ConnectError: All connection attempts failed"
+    ),
+    (
+        "MCP server 'verdify_greenhouse' hit a permanent error, parking without retries; will self-probe after 300s, "
+        "backing off to 1h (state: connected → parked): McpError: gone"
+    ),
+]
+V0236_REVIVED = (
+    "MCP server 'verdify_greenhouse': revived — session healthy again after parking (state: parked → connected)"
+)
+
+
+@pytest.mark.parametrize("message", V0236_PARK_LINES)
+def test_hermes_v0236_park_latches_a_non_fatal_disconnect(tmp_path, message):
+    """#1740: v0.23.6 parks instead of giving up and logs its retries at DEBUG. On 2026-12-06 a park at 10:19:10Z
+    left the probe at "connected" and the pod Ready from MCP's return at 10:24:41Z until the client revived at
+    10:37:10Z with its tools deregistered in between."""
+    _manifest, _profile, source = _hermes_config_documents()
+    client_state = _hermes_probe_namespace(source)["hermes_client_state"]
+    started_at = datetime(2026, 12, 6, 9, tzinfo=UTC).timestamp()
+    log_path = tmp_path / "agent.log"
+    log_path.write_text(
+        _hermes_mcp_log(
+            "2026-12-06 09:00:37,402",
+            "MCP server 'verdify_greenhouse' (HTTP): registered 28 tool(s): climate",
+            logger="tools.mcp.client",
+        )
+        + _hermes_mcp_log("2026-12-06 10:19:10,104", message, "WARNING", logger="tools.mcp.client")
+    )
+
+    state = client_state([str(log_path)], started_at)
+
+    assert (state["state"], state["fatal"], state["signal_source"]) == ("disconnected", False, "disconnect_log")
+    assert state["unacknowledged_disconnect_since"] == datetime(2026, 12, 6, 10, 19, 10, 104000, tzinfo=UTC).timestamp()
+
+
+def test_hermes_v0236_revival_acknowledges_the_park(tmp_path):
+    _manifest, _profile, source = _hermes_config_documents()
+    client_state = _hermes_probe_namespace(source)["hermes_client_state"]
+    started_at = datetime(2026, 12, 6, 9, tzinfo=UTC).timestamp()
+    log_path = tmp_path / "agent.log"
+    state_path = tmp_path / "probe-state.json"
+    log_path.write_text(
+        _hermes_mcp_log(
+            "2026-12-06 09:00:37,402",
+            "MCP server 'verdify_greenhouse' (HTTP): registered 28 tool(s): climate",
+            logger="tools.mcp.client",
+        )
+        + _hermes_mcp_log("2026-12-06 10:19:10,104", V0236_PARK_LINES[1], "WARNING", logger="tools.mcp.client")
+    )
+    parked = client_state([str(log_path)], started_at, state_path=state_path)
+    with log_path.open("a") as stream:
+        stream.write(_hermes_mcp_log("2026-12-06 10:37:10,618", V0236_REVIVED, "WARNING", logger="tools.mcp.client"))
+    revived = client_state([str(log_path)], started_at, state_path=state_path)
+
+    assert parked["state"] == "disconnected"
+    assert (revived["state"], revived["fatal"], revived["signal_source"]) == ("connected", False, "revived_log")
+    assert revived["unacknowledged_disconnect_since"] is None
+
+
+def test_hermes_revival_text_inside_another_line_does_not_acknowledge(tmp_path):
+    _manifest, _profile, source = _hermes_config_documents()
+    client_state = _hermes_probe_namespace(source)["hermes_client_state"]
+    started_at = datetime(2026, 12, 6, 9, tzinfo=UTC).timestamp()
+    log_path = tmp_path / "agent.log"
+    log_path.write_text(
+        _hermes_mcp_log("2026-12-06 10:19:10,104", V0236_PARK_LINES[1], "WARNING", logger="tools.mcp.client")
+        + _hermes_mcp_log(
+            "2026-12-06 10:20:00,000",
+            "MCP server 'verdify_greenhouse': malformed tool_calls arguments from LLM: " + V0236_REVIVED,
+            "WARNING",
+            logger="tools.mcp.client",
+        )
+        + _hermes_mcp_log("2026-12-06 10:21:00,000", V0236_REVIVED, "WARNING", logger="agent.runner")
+    )
+
+    state = client_state([str(log_path)], started_at)
+
+    assert state["state"] == "disconnected"
+    assert state["signal_source"] == "disconnect_log"
 
 
 def test_hermes_readiness_main_fails_closed_across_client_server_and_config_matrix(monkeypatch, capsys):
@@ -1019,7 +1138,37 @@ def test_an_mcp_image_from_before_the_irrigation_and_settings_tools_does_not_blo
     assert namespace["mcp_server_ready"]() == (False, ["scorecard"], None)
 
 
-def test_actual_python3_liveness_probe_replaces_unacknowledged_disconnect_or_fatal(tmp_path):
+@pytest.fixture
+def ready_mcp_url():
+    """A local stand-in for MCP's /readyz that reports every required tool."""
+    import http.server
+    import threading
+
+    _manifest, _profile, source = _hermes_config_documents()
+    body = json.dumps({"ready": True, "required_tools": sorted(_readiness_required_tools(source))}).encode()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server interface
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/readyz"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_actual_python3_liveness_probe_replaces_unacknowledged_disconnect_or_fatal(tmp_path, ready_mcp_url):
     manifest, _profile, source = _hermes_config_documents()
     probe_path = tmp_path / "tool-readiness.py"
     log_path = tmp_path / "agent.log"
@@ -1038,6 +1187,7 @@ def test_actual_python3_liveness_probe_replaces_unacknowledged_disconnect_or_fat
         "HERMES_CLIENT_LOG_PATHS": str(log_path),
         "HERMES_MCP_PROBE_STATE_PATH": str(tmp_path / "probe-state.json"),
         "HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS": "600",
+        "HERMES_MCP_READINESS_URL": ready_mcp_url,
     }
     live = subprocess.run(
         ["python3", str(probe_path), "--mode", "liveness"],
@@ -1091,7 +1241,7 @@ def test_actual_python3_liveness_probe_replaces_unacknowledged_disconnect_or_fat
     assert probes["livenessProbe"]["exec"]["command"][-1] == "liveness"
     assert probes["livenessProbe"]["failureThreshold"] == 2
     env_by_name = {item["name"]: item["value"] for item in probes["env"]}
-    assert env_by_name["HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS"] == "600"
+    assert env_by_name["HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS"] == "120"
     assert workload["spec"]["replicas"] == 1
     assert workload["spec"]["strategy"]["type"] == "Recreate"
     expected_digest = HERMES_IMAGE
@@ -1171,7 +1321,7 @@ def test_rendered_prod_hermes_supervision_preserves_singleton_exact_pin_and_both
     assert portable_pvc["metadata"]["labels"]["storage.vallery.net/policy"] == "rebuildable-replicated-r2"
     assert "verdify-hermes-iris-data" not in pvc_by_name
     assert mount_by_name["tmp"]["mountPath"] == "/tmp"  # noqa: S108 - asserted ephemeral emptyDir mount
-    assert env_by_name["HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS"] == "600"
+    assert env_by_name["HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS"] == "120"
     assert env_by_name["HERMES_MCP_PROBE_STATE_PATH"] == (
         "/tmp/verdify-hermes-mcp-probe-state.json"  # noqa: S108 - non-secret per-process probe state
     )

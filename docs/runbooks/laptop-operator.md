@@ -162,12 +162,17 @@ The procedure for a full sync whose hook takes such locks:
    then investigate. A first-command migration (an extension update) is qualified only armed, with an explicit
    `--kubectl` context and a backup pair the restore drill has restored and whose offsite copy exists: the exact
    command is in the docstring of `scripts/qualify-migration-successor.py`.
-5. Health check right after: ingestor, planner, API and MCP pods Ready with no new restarts, and
+5. Health check right after: ingestor, API and MCP pods Ready with no new restarts, and
    `scripts/k3s-smoke.sh smoke` and `device-monitor` passing.
-6. Recreate the planner pod once MCP is back: its MCP client does not reconnect after MCP was away.
+6. Do not recreate the planner pod. Its probe latches the MCP client's disconnect or park and, once MCP's
+   `/readyz` answers, either sees the client's own revival or restarts the container 120 s after the
+   disconnect (#1740). Check that the planner pod is Ready within 5 minutes of MCP becoming Available, with
+   its restart count up by 0 or 1:
    ```bash
-   kubectl -n verdify-prod delete pod -l app.kubernetes.io/component=hermes-iris
+   kubectl -n verdify-prod get pods -l app.kubernetes.io/component=hermes-iris -o jsonpath='{range .items[*]}{.metadata.creationTimestamp} {.status.containerStatuses[0].restartCount} {.status.conditions[?(@.type=="Ready")].status} {.status.conditions[?(@.type=="Ready")].lastTransitionTime}{"\n"}{end}'
    ```
+   If it is not, recreate it (`kubectl -n verdify-prod delete pod -l app.kubernetes.io/component=hermes-iris`)
+   and report the probe output on #1740.
 
 #### Arming the migrate hook for a first-command migration
 

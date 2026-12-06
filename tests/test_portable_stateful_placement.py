@@ -76,3 +76,25 @@ def test_lab_origin_recreates_without_losing_publisher_attachment_cohort(workloa
                 "topologyKey": "kubernetes.io/hostname",
             }
         ]
+
+
+def test_lab_publisher_uploads_the_public_generation_with_its_own_key(workloads):
+    """#1959: the publisher writes one publication.tar to the separate public-generation bucket."""
+    cron = workloads["CronJob", "verdify-lab-publisher"]["spec"]
+    pod = cron["jobTemplate"]["spec"]["template"]["spec"]
+    assert cron["concurrencyPolicy"] == "Forbid"
+    assert pod["priorityClassName"] == "estate-batch"
+    writer = pod["containers"][0]
+    assert "@sha256:" in writer["image"]
+    env = {item["name"]: item for item in writer["env"]}
+    for key in ("LAB_PUBLIC_BUCKET", "LAB_PUBLIC_S3_ENDPOINT_URL"):
+        assert env[key]["valueFrom"]["configMapKeyRef"] == {"name": "verdify-lab-public-store", "key": key}
+    assert env["LAB_PUBLIC_SCRATCH"]["value"] == "/transfer"
+    # Writes use the publisher's existing key; the origin's read-only key never reaches the writer.
+    assert writer["envFrom"][-1] == {"secretRef": {"name": "verdify-lab-publisher-s3"}}
+    assert "verdify-lab-public-reader" not in str(writer)
+    assert writer["resources"]["requests"] == {"cpu": "1", "memory": "2496Mi", "ephemeral-storage": "2Gi"}
+    mounts = {item["name"]: item["mountPath"] for item in writer["volumeMounts"]}
+    assert mounts["public-transfer"] == "/transfer"
+    volumes = {item["name"]: item for item in pod["volumes"]}
+    assert volumes["public-transfer"]["emptyDir"] == {"sizeLimit": "2Gi"}

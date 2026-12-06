@@ -40,7 +40,7 @@ build path; add a `build.yml` profile before you promote it.
    `verdify-migrate` PreSync hook applies the release's migrations in ledger order. The app reads an in-cluster Git
    mirror, which carries a merge within about 2 minutes; if Argo still compares against the old revision after
    that, a hard refresh makes it read the mirror again. When a migration in the release takes exclusive locks,
-   pause MCP, the API and the operator API for the hook and recreate the planner pod afterwards, as
+   pause MCP, the API and the operator API for the hook and check that the planner recovers on its own, as
    `laptop-operator.md` section 2 (Exclusive-lock windows) describes.
 6. Delete, by kind and exact name, the live objects that the release's pull request lists as removed: the app
    syncs with prune off, so a removed manifest leaves its object behind.

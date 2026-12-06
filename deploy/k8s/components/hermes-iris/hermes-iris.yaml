@@ -175,13 +175,17 @@ spec:
               value: http://verdify-mcp.verdify-prod.svc:8000/readyz
             - name: HERMES_MCP_PROBE_STATE_PATH
               value: /tmp/verdify-hermes-mcp-probe-state.json
-            # The pinned client emits no positive marker after automatic
-            # background reconnect. Latch any post-start disconnect that lacks a
-            # later full-discovery marker; after 10 minutes, two failed 15s
-            # liveness probes replace the process to obtain a truthful fresh
-            # registration. This may replace a client that recovered silently.
+            # The pinned client emits no positive marker after a reconnect inside
+            # its retry budget (5 attempts, about 31 s of backoff), and after a
+            # park it self-probes only every 300 s (doubling) plus a 180 s
+            # keepalive proof. Latch any post-start disconnect or park that lacks
+            # a later full-discovery or revival marker; after 120 s, once MCP's
+            # /readyz answers, two failed 15 s liveness probes replace the
+            # process for a truthful fresh registration (#1740: 600 -> 120 so
+            # the planner is Ready within 5 minutes of MCP's return). This may
+            # replace a client that recovered silently.
             - name: HERMES_MCP_UNACKNOWLEDGED_DISCONNECT_RESTART_SECONDS
-              value: "600"
+              value: "120"
           securityContext:
             allowPrivilegeEscalation: false
             # hermes writes run state under /opt/data (PVC); root FS can stay RO.
