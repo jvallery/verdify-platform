@@ -23,7 +23,7 @@ esphome:
   min_version: 2026.1.4
   platformio_options:
     extra_scripts:
-      # Exact ESPHome2026.6.5 source/hash guard; no device/control change.
+      # Exact source/hash guard, one table per reviewed ESPHome (2026.6.5, 2026.11.1); no device/control change.
       - pre:../../../build_api_batch_patch.py
   includes:
     - lib/heap_diagnostics.h
