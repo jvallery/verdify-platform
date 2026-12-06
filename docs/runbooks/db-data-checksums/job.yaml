@@ -1,0 +1,92 @@
+# #1949: turn PostgreSQL data checksums on in a stopped verdify-db data directory.
+# A template, not delivered by Argo CD: README.md beside it renders one Job and creates it only while no PostgreSQL
+# runs on the claim (the StatefulSet at 0 replicas, or a disposable copy's server stopped). Placeholders:
+#   __CLAIM__   the PersistentVolumeClaim (db-data-verdify-db-0 in production; a copy's claim in the rehearsal)
+#   __ACTION__  enable  (turn checksums on in a directory that has them off; one already marked on is only checked)
+#               check   (verify a directory already marked on; changes nothing)
+#               disable (mark checksums off: the rollback, which rewrites only the control file)
+#   __IMAGE__   the StatefulSet's own image, by digest (the same pg_checksums and pg_controldata as the server)
+# pg_checksums refuses a data directory that was not shut down cleanly and then changes nothing; an --enable that
+# stops part-way leaves the directory marked off and can be run again. The pod carries the restore drill's component
+# label, so the drill's deny-all NetworkPolicy isolates it; it needs no network, no token and no Secret.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdify-db-checksums-__ACTION__
+  labels:
+    app.kubernetes.io/name: verdify-db-checksums
+    app.kubernetes.io/component: db-restore-drill
+    app.kubernetes.io/part-of: verdify
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: verdify-db-checksums
+        app.kubernetes.io/component: db-restore-drill
+        app.kubernetes.io/part-of: verdify
+    spec:
+      restartPolicy: Never
+      # The database is down while this runs: it waits behind nothing.
+      priorityClassName: estate-production
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: zot-origin-cluster-pull
+      # The data files are owned by postgres (999); no fsGroup, so nothing is re-owned on mount.
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pg-checksums
+          image: __IMAGE__
+          command:
+            - /bin/bash
+            - -euo
+            - pipefail
+            - -c
+            - |
+              D=/var/lib/postgresql/data/pgdata
+              ACTION=__ACTION__
+              pg_controldata "$D" | grep -E '^(Database cluster state|Data page checksum version):'
+              marked_on() { pg_controldata "$D" | grep -Eq '^Data page checksum version: +1$'; }
+              started=$(date +%s)
+              case "$ACTION" in
+                enable)
+                  if marked_on; then echo "checksums already marked on: checking only"
+                  else pg_checksums --enable --progress -D "$D"; fi
+                  pg_checksums --check -D "$D" ;;
+                check)
+                  pg_checksums --check -D "$D" ;;
+                disable)
+                  if marked_on; then pg_checksums --disable -D "$D"
+                  else echo "checksums already marked off"; fi ;;
+                *) echo "unknown action $ACTION" >&2; exit 2 ;;
+              esac
+              pg_controldata "$D" | grep -E '^Data page checksum version:'
+              echo "checksums_job action=$ACTION seconds=$(( $(date +%s) - started ))"
+          resources:
+            requests:
+              cpu: "1"
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: __CLAIM__
