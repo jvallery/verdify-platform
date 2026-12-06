@@ -94,6 +94,19 @@ def publish(root: Path, scratch: Path) -> None:
         print(f"public transfer committed sha256={digest} bytes={body.stat().st_size}", flush=True)
 
 
+def object_digest(head: dict) -> str:
+    """The publisher's sha256 user metadata, whatever case the store returns its key in.
+
+    S3 user metadata keys are case-insensitive; the store answers this one as `Sha256`
+    (#1959). Two keys that differ only in case and carry different values are refused.
+    """
+    metadata = head.get("Metadata") or {}
+    if not isinstance(metadata, dict):
+        return ""
+    values = {value for key, value in metadata.items() if isinstance(key, str) and key.lower() == "sha256"}
+    return values.pop() if len(values) == 1 else ""
+
+
 def verify_private(path: Path) -> None:
     if path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
         raise ValueError("unsafe origin directory")
@@ -108,7 +121,7 @@ def receive(root: Path) -> bool:
         shutil.rmtree(stale)
     head = object_store("head-object")
     etag = head.get("ETag")
-    digest = head.get("Metadata", {}).get("sha256", "")
+    digest = object_digest(head)
     size = head.get("ContentLength")
     if not etag or not re.fullmatch(r"[0-9a-f]{64}", digest) or type(size) is not int or not 0 < size <= MAX_BUNDLE:
         raise ValueError("invalid public object metadata")
