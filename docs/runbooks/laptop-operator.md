@@ -149,10 +149,13 @@ migrations only add objects, or only replace functions and views, runs without t
 serving. Do not pause otherwise: a paused API also fails any scheduled job that reads it during the window (on
 2026-12-04 a lab publisher run did, and its failed run stopped the sync that was meant to restore the API, #2038).
 
-**How the counts come back.** The sync is not what restores them. The operator's shell restores each of the three to
-its replica count in Git as soon as the PreSync hooks are done, or when the operation ends, whichever comes first, and
-again on any exit of that shell. A sync that fails or stops in any wave, or an operator who interrupts it, therefore
-leaves the three at their Git counts; the later waves only re-apply the same counts.
+**How the counts come back.** The sync is not what restores them. `scripts/prod-sync-paused.py` reads the three
+replica counts from the render, scales the three to 0, submits the full sync and restores each to its Git count as
+soon as the PreSync hooks are done or the operation ends (30 minutes at most), whatever the outcome. The restore also
+runs when the script stops on an error, on Ctrl-C or on SIGTERM; it tries all three even when one fails, and exits
+non-zero naming any it could not restore. A sync that fails or stops in any wave therefore leaves the three at their
+Git counts; the later waves only re-apply the same counts. `tests/test_prod_sync_paused.py` runs it against the
+production render for a failed sync, a stalled sync, Ctrl-C, SIGTERM and a failing Deployment.
 
 The procedure for a full sync whose hook takes such locks:
 
@@ -165,46 +168,19 @@ The procedure for a full sync whose hook takes such locks:
    backup at 02:17 local, `verdify-db-backup`: its whole-database dump holds every table for about 4 minutes, longer
    than a migration's lock retry; in daylight time it runs an hour earlier, 08:10-08:30Z), and not during another
    sync.
-3. In the shell that will submit the sync, from a checkout at the release commit, read the Git counts and arm the
-   restore before anything is scaled (bash 3.2 compatible):
+3. About 15 s after an ingestor view refresh, so that the hook does not meet the next one, run from a checkout at
+   the release commit, with the repository's `.venv` (`make setup`):
    ```bash
-   GIT_REPLICAS="$(kustomize build deploy/k8s/overlays/prod | yq -r '
-     select(.kind == "Deployment" and (.metadata.name == "verdify-api" or .metadata.name == "verdify-mcp" or
-       .metadata.name == "verdify-operator-api")) | .metadata.name + " " + ((.spec.replicas // 1) | tostring)')"
-   [[ "$(printf '%s\n' "$GIT_REPLICAS" | grep -c .)" -eq 3 ]]
-   restore_paused() {
-     local name want live
-     while read -r name want; do
-       live="$(kubectl -n verdify-prod get deploy "$name" -o jsonpath='{.spec.replicas}')"
-       if [[ -z "$live" ]] || (( live < want )); then
-         kubectl -n verdify-prod scale deploy "$name" --replicas="$want"
-       fi
-     done <<<"$GIT_REPLICAS"
-     kubectl -n verdify-prod get deploy verdify-api verdify-mcp verdify-operator-api
-   }
-   trap restore_paused EXIT
+   .venv/bin/python scripts/prod-sync-paused.py --revision '<exact-main-sha>' --operator '<operator>' \
+     --kubectl 'kubectl --context <context>'
    ```
-   Then scale `verdify-mcp`, `verdify-api` and `verdify-operator-api` to 0 about 15 s after an ingestor view
-   refresh, so that the hook does not meet the next one:
-   ```bash
-   kubectl -n verdify-prod scale deploy verdify-mcp verdify-api verdify-operator-api --replicas=0
-   ```
-4. Submit the full sync (section 2) in the same shell, then wait for the PreSync hooks and restore the counts at
-   once, whatever the operation's outcome:
-   ```bash
-   for _ in $(seq 1 180); do
-     ARGO_STATE="$(kubectl get application verdify-prod-dark -n argocd -o json)"
-     ARGO_PHASE="$(jq -r '.status.operationState.phase // ""' <<<"$ARGO_STATE")"
-     PAST_PRESYNC="$(jq '[.status.operationState.syncResult.resources[]? | select((.hookType // "") == "")] | length' <<<"$ARGO_STATE")"
-     if [[ "$ARGO_PHASE" =~ ^(Succeeded|Failed|Error)$ ]] || (( PAST_PRESYNC > 0 )); then break; fi
-     sleep 10
-   done
-   restore_paused
-   ```
-   The loop ends when the first non-hook object has been applied (every PreSync hook is done) or the operation has
-   ended, and after 30 minutes at most; the restore runs in every case, and the trap runs it again if the shell
-   exits early. If the operation then ends Failed or Error, the three are already serving: read the failed object
-   from `.status.operationState.syncResult.resources` and fix it before another sync. A first-command migration (an
+   It refuses before any change when an operation is running on `verdify-prod-dark` or the render lacks one of the
+   three. It replaces the scale command and the section 2 submission for this case; the section 2 checks of the new
+   operation (no `resources` selector, hook provenance, running digests) still follow.
+4. Read the script's last lines: the reason it stopped waiting and the three Deployments at their Git counts. If the
+   operation then ends Failed or Error, the three are already serving: read the failed object from
+   `.status.operationState.syncResult.resources` and fix it before another sync. If the script reports `NOT
+   RESTORED`, scale the named Deployments to the printed counts by hand first. A first-command migration (an
    extension update) is qualified only armed, with an explicit `--kubectl` context and a backup pair the restore
    drill has restored and whose offsite copy exists: the exact command is in the docstring of
    `scripts/qualify-migration-successor.py`.
