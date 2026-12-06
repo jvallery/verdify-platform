@@ -7,14 +7,11 @@ metadata:
     app.kubernetes.io/component: vision
 spec:
   schedule: "0 15,18,21,0 * * *"
-  # Suspended 2026-11-27 (#1885): the model behind the Cortex route
-  # `llm.primary.longctx.mm` has been paused by its owner (jvallery/cortex-ai-compute)
-  # since 2026-11-18, when a GPU on its host failed; the repair is physical work.
-  # Until the model serves again every analysis call returns HTTP 503, so each
-  # run fails and marks the Application Degraded. There is no second image route
-  # and no cloud fallback (#1351). Set this back to false in the change that
-  # follows the model's return, then run one canary (README, "Operations").
-  suspend: true
+  # Resumed (#1885) after a one-shot canary analysed both cameras through
+  # `llm.primary.longctx.mm`; it was suspended from 2026-11-27 while the model was
+  # paused. If the route stops serving again, suspend here with the reason and
+  # resume with a canary (README, "Operations").
+  suspend: false
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   # Keep bounded incident evidence across repeated provider failures. Individual
