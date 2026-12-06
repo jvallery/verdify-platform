@@ -420,6 +420,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "327-compressed-chunk-readers-and-forecast-facade.sql",
         # The retired runtime logins lose their credentials forward only.
         "328-retired-runtime-logins-lose-their-credentials.sql",
+        # Grafana's water attribution facade reads the public view directly, forward only.
+        "329-grafana-water-attribution-facade.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

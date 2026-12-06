@@ -1,0 +1,81 @@
+{
+  "migration": "329-grafana-water-attribution-facade.sql",
+  "measured_at": "2026-12-06T11:09:51Z",
+  "before": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "qualified_successor": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "after_rollback": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "exact_final_migration_sha256": "11982ccd5d1a096f321d151fbcd4273aee1c2a842be45328b70c6da9324e52d1",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "8ffd8d870243d28a2738a362871d10000c2708b31a55eaef00966204b66f8624",
+  "qualification_source_sha256": "0ab72afb3ce7ffbfc8fe515cf032151e8b84c264ced1d4d4adde87f643e3eb0f",
+  "applied_first": [
+    {
+      "migration": "328-retired-runtime-logins-lose-their-credentials.sql",
+      "seq": 328,
+      "sha256": "393ac4cf92a9c566c5b4624ad3a427e2d8e9f046b5ccc0839724e7735a962e01"
+    }
+  ],
+  "applied_first_seals": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "prelock": [
+    [
+      "public.mcp_runtime_boundary_receipt",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.runtime_ordinary_login_attestation_receipts",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.schema_migrations",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_water_attribution_daily",
+      "ACCESS EXCLUSIVE"
+    ]
+  ],
+  "compressed_readers": {
+    "reads": 21,
+    "checked": 56,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "checks": [
+      "grafana_water_panels_under_5s",
+      "water_facade_all_columns",
+      "water_facade_grafana_only"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "4e9a1f65383864c2a7affe92472d78188fb9b7d14cc83a05c5c78a0f66c7c4c6",
+  "target": "copy",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "ledger_rows": 329,
+    "ledger_max_seq": 327,
+    "ledger_sha256": "98270e13aa55d64edab93695d5590f98b4638c4d409586b868c0ceb82801ea19"
+  }
+}

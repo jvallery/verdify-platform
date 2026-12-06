@@ -608,6 +608,13 @@ SUCCESSOR_328 = "328-retired-runtime-logins-lose-their-credentials.sql"
 SUCCESSOR_328_SHA256 = "393ac4cf92a9c566c5b4624ad3a427e2d8e9f046b5ccc0839724e7735a962e01"
 SUCCESSOR_328_DIGESTS = SUCCESSOR_327_DIGESTS
 SUCCESSOR_328_MCP_DIGEST = SUCCESSOR_327_MCP_DIGEST
+# Exact329 (#2065): Grafana's v_water_attribution_daily facade reads public.v_water_attribution_daily directly instead
+# of the 268 wrapper function, so a shared water panel computes only the columns it selects. No seal moves. It follows
+# 328.
+SUCCESSOR_329 = "329-grafana-water-attribution-facade.sql"
+SUCCESSOR_329_SHA256 = "11982ccd5d1a096f321d151fbcd4273aee1c2a842be45328b70c6da9324e52d1"
+SUCCESSOR_329_DIGESTS = SUCCESSOR_328_DIGESTS
+SUCCESSOR_329_MCP_DIGEST = SUCCESSOR_328_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -697,6 +704,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_326,
         SUCCESSOR_327,
         SUCCESSOR_328,
+        SUCCESSOR_329,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -773,6 +781,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_326_SHA256,
                 SUCCESSOR_327_SHA256,
                 SUCCESSOR_328_SHA256,
+                SUCCESSOR_329_SHA256,
             ),
             strict=True,
         ):
@@ -1097,6 +1106,7 @@ COMMIT;"""
         (SUCCESSOR_326, SUCCESSOR_326_DIGESTS),
         (SUCCESSOR_327, SUCCESSOR_327_DIGESTS),
         (SUCCESSOR_328, SUCCESSOR_328_DIGESTS),
+        (SUCCESSOR_329, SUCCESSOR_329_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1254,6 +1264,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_327_MCP_DIGEST
         if SUCCESSOR_328 in later:
             expected_mcp = SUCCESSOR_328_MCP_DIGEST
+        if SUCCESSOR_329 in later:
+            expected_mcp = SUCCESSOR_329_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")
