@@ -134,8 +134,11 @@ class Guard:
         if not self.armed:
             return 0
         failed = self.restore()
-        table = self.run("-n", NAMESPACE, "get", "deploy", *PAUSED, check=False)
-        print(table.stdout.rstrip() or table.stderr.rstrip(), file=sys.stderr)
+        try:
+            table = self.run("-n", NAMESPACE, "get", "deploy", *PAUSED, check=False)
+            print(table.stdout.rstrip() or table.stderr.rstrip(), file=sys.stderr)
+        except GuardError as error:
+            print(f"could not print the Deployments: {error}", file=sys.stderr)
         if failed:
             print(f"NOT RESTORED: {', '.join(failed)}; scale them by hand to {self.counts}", file=sys.stderr)
             return 1
@@ -148,7 +151,9 @@ class Guard:
 
     @staticmethod
     def ours(app: dict, revision: str, operator: str) -> bool:
-        operation = app.get("operation") or (app.get("status") or {}).get("operationState", {}).get("operation") or {}
+        operation = (
+            app.get("operation") or ((app.get("status") or {}).get("operationState") or {}).get("operation") or {}
+        )
         return (operation.get("sync") or {}).get("revision") == revision and (operation.get("initiatedBy") or {}).get(
             "username"
         ) == operator
