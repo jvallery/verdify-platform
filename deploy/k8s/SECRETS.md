@@ -81,7 +81,8 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 | `verdify-hydro-probe` | `device-id`, `local-key` | ingestor, optional volume mount (`/etc/verdify/hydro-probe`; read-only YINMIK hydro reader, VD-70) |
 | `verdify-db-archive-s3-writer` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the point-in-time recovery archive's writer key (#1548): `verdify-db` (`barman-cloud-wal-archive`, its `archive_command`) and `verdify-db-base-backup` (`secretKeyRef`, req). Issued and delivered by the storage owner, not sealed here. |
 | `verdify-db-archive-s3-reader` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the archive's read-only key (#1548): the `verdify-db-pitr-drill` Jobs (`secretKeyRef`, req). Issued and delivered by the storage owner. |
-| `verdify-lab-publisher-s3` | `LAB_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, optional `LAB_S3_ENDPOINT_URL` | lab-publisher (`envFrom.secretRef`) |
+| `verdify-lab-publisher-s3` | `LAB_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, optional `LAB_S3_ENDPOINT_URL` | lab-publisher (`envFrom.secretRef`); the same key also writes `publication.tar` to the public-generation bucket (#1959) |
+| `verdify-lab-public-reader` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the private lab origin's `refresh-public-generation` container (`secretKeyRef`, req): read-only on the public-generation bucket (#1959). Issued and delivered by the storage owner, not sealed here. |
 | `verdify-grafana-secrets` | `GRAFANA_ADMIN_PASSWORD` | grafana (`secretKeyRef`, req; pod fails closed when absent) |
 | `verdify-grafana-secrets` | `GRAFANA_RENDERER_TOKEN` | grafana and image-renderer (`secretKeyRef`, req, shared token); API saved-public-panel PNG adapter (`secretKeyRef`, opt; fails closed when absent) |
 | `verdify-grafana-oauth` | `GRAFANA_OAUTH_CLIENT_SECRET` | grafana (`secretKeyRef`, req); [Grafana SSO](#grafana-sso-174) |
@@ -112,6 +113,14 @@ name is historical) installs and attests only the equipment-source collector log
 from `VERDIFY_EXPERIMENT_EQUIPMENT_SOURCE_COLLECTOR_DB_USER` / `..._DB_PASSWORD` in
 `verdify-app-secrets` (64 lowercase hex, distinct from the owner and both ordinary
 runtime passwords).
+
+The public-generation store (#1959) is one bucket that holds only `publication.tar`: the
+validated public tree, its manifest and the redacted publication receipt. The storage owner
+delivers the ConfigMap `verdify-lab-public-store` (keys `LAB_PUBLIC_BUCKET`,
+`LAB_PUBLIC_S3_ENDPOINT_URL`, `AWS_DEFAULT_REGION`; no secret values) and the egress that
+lets the lab origin reach the store. The publisher reads the two `LAB_PUBLIC_*` keys and
+writes with its existing key, which holds a write-only grant on that bucket; the origin
+reads with `verdify-lab-public-reader`. Neither public serving pod receives either.
 
 `verdify-lab-publisher-s3` is non-device but required before enabling the
 `verdify-lab-publisher` CronJob. The durable prod prefixes are

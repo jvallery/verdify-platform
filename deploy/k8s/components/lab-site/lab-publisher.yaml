@@ -146,6 +146,19 @@ spec:
               env:
                 - name: LAB_WORK_ROOT
                   value: /work/publisher
+                # #1959: after each successful publication, upload the validated public
+                # tree, its manifest and the redacted receipt as one publication.tar to
+                # the separate public-generation bucket, under the writer's lock and with
+                # its existing key (write-only there). The store settings are the storage
+                # owner's ConfigMap (deploy/k8s/SECRETS.md).
+                - name: LAB_PUBLIC_BUCKET
+                  valueFrom:
+                    configMapKeyRef: {name: verdify-lab-public-store, key: LAB_PUBLIC_BUCKET}
+                - name: LAB_PUBLIC_S3_ENDPOINT_URL
+                  valueFrom:
+                    configMapKeyRef: {name: verdify-lab-public-store, key: LAB_PUBLIC_S3_ENDPOINT_URL}
+                - name: LAB_PUBLIC_SCRATCH
+                  value: /transfer
                 # #1351 (Jason 2026-11-05): the npm CLI's update notifier asks
                 # registry.npmjs.org for the latest npm on every run. Nothing
                 # needs it, and egress-local-only blocks it.
@@ -219,13 +232,20 @@ spec:
                 requests:
                   cpu: "1"
                   memory: "2496Mi"
+                  # The packed public generation (about 0.5 GiB) in /transfer.
+                  ephemeral-storage: 2Gi
                 limits:
                   cpu: "2"
                   memory: "3Gi"
               volumeMounts:
                 - name: lab-cache
                   mountPath: /work
+                - name: public-transfer
+                  mountPath: /transfer
           volumes:
             - name: lab-cache
               persistentVolumeClaim:
                 claimName: verdify-lab-site-cache
+            - name: public-transfer
+              emptyDir:
+                sizeLimit: 2Gi
