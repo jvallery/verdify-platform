@@ -41,6 +41,13 @@ cache. A leftover lock *file* with no holder does not block publication. S3
 errors do not fall back to cached source as though the refresh succeeded; the
 validated served site remains available while the failure is reported.
 
+Measured on 2026-12-06: with the publisher's object-store key denied on its
+bucket, one publisher Job ended with `source_list_credentials_permission` (its
+state mirror then failed with `unavailable`), while the lab site answered 200 on
+every request made every 3 s through the run. With access restored, the next
+scheduled run that was placed in time completed. The site serves its last validated tree
+without the bucket; only publication waits for it.
+
 Upload staging must use independent files, not hardlinks to the validated public
 tree. A killed uploader cannot run its cleanup; a surviving hardlink makes the
 next warm-cache scan correctly reject that shared inode. The delta uploader
