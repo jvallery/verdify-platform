@@ -44,7 +44,7 @@ class FirmwareProfileTest(unittest.TestCase):
         f.mkdir()
         (f / "greenhouse.yaml").write_text("api:\n  services:\n    - service: example\n      then: []\n")
         (f / "greenhouse-recovery.yaml").write_text("packages:\n  base: !include greenhouse.yaml\n")
-        (f / "build_api_batch_patch.py").write_text("VERSION='2026.6.5'\n")
+        (f / "build_api_batch_patch.py").write_text("VERSIONS=('2026.6.5', '2026.11.1')\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         self.commands = []
@@ -97,12 +97,17 @@ class FirmwareProfileTest(unittest.TestCase):
                 for suffix in ("as", "g++", "gcc", "ld"):
                     (pkg / "bin" / f"{prefix}-{suffix}").write_bytes(b"NONDEPLOYABLE compiler fixture")
             ram = self.ram_used.get(config.stem, 113000)
+            patch_line = "" if self.omit_patch_line else MODULE.PATCH_LINE.format(version=self.version) + "\n"
             return subprocess.CompletedProcess(
-                cmd, 0, f"RAM:   [=         ]  34.5% (used {ram} bytes from 327680 bytes)\n".encode()
+                cmd, 0, f"{patch_line}RAM:   [=         ]  34.5% (used {ram} bytes from 327680 bytes)\n".encode()
             )
         return subprocess.CompletedProcess(cmd, 0)
 
+    version = "2026.6.5"
+    omit_patch_line = False
+
     def invoke(self, runner=None, version="2026.6.5", bound=None, target=""):
+        self.version = version
         env = {
             "FLEET_CI_HEAD_REVISION": bound or self.source,
             "FIRMWARE_TARGET": target,
@@ -188,6 +193,47 @@ class FirmwareProfileTest(unittest.TestCase):
 
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke(failing)
+
+    def test_both_transition_toolchains_compile_and_are_recorded(self):
+        # #1989: the job image moves after this merges, so 2026.6.5 and 2026.11.1
+        # both compile; the receipt names the one installed and its upstream index.
+        self.assertEqual(MODULE.VERSION, "2026.11.1")
+        self.assertEqual(
+            MODULE.IMAGE,
+            "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
+        )
+        expected = {
+            "2026.6.5": "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
+            "2026.11.1": MODULE.IMAGE,
+        }
+        self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, expected)
+        for version, image in expected.items():
+            self.commands = []
+            receipt = self.invoke(version=version)
+            self.assertEqual(receipt["esphome_version"], version)
+            self.assertEqual(receipt["toolchain_image"], image)
+            # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain, which would skip the
+            # PlatformIO extra_script that applies the API correction; PlatformIO is selected.
+            esphome = [c for c, _ in self.commands if c[0] == "esphome"]
+            self.assertTrue(esphome)
+            for c in esphome:
+                if version == "2026.11.1":
+                    self.assertEqual(c[1:3], ["--toolchain", "platformio"])
+                else:
+                    self.assertNotIn("--toolchain", c)
+
+    def test_compile_without_the_verified_api_patch_is_refused(self):
+        self.omit_patch_line = True
+        with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
+            self.invoke(version="2026.11.1")
+
+    def test_patch_script_must_cover_every_accepted_toolchain(self):
+        (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.6.5'\n")
+        self.commit()
+        self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        with self.assertRaisesRegex(RuntimeError, "toolchain contract mismatch"):
+            self.invoke()
+        self.assertFalse(self.commands)
 
     def test_wrong_toolchain_refuses_before_compilation(self):
         with self.assertRaisesRegex(RuntimeError, "wrong ESPHome"):
@@ -360,13 +406,13 @@ class EsphomeCiImageTest(unittest.TestCase):
         self.assertLess(dockerfile.index("apt-get update;"), upgrade)
         self.assertLess(upgrade, dockerfile.index("rm -rf /var/lib/apt/lists/*"))
         floor = dockerfile.index('linux-libc-dev)" ge 6.12.117-1')
-        self.assertLess(floor, dockerfile.index("esphome compile"))
+        self.assertLess(floor, dockerfile.index("esphome --toolchain platformio compile"))
         self.assertNotIn("\nUSER ", dockerfile)
-        python_fixes = dockerfile.index(
-            "uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0"
-        )
+        python_fixes = dockerfile.index("floor = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18'")
+        self.assertIn("'pillow': '13.0.0'", dockerfile)
+        self.assertIn("esphome --toolchain platformio compile", dockerfile)
         self.assertLess(dockerfile.index("pip install --no-cache-dir uv==0.13.4"), python_fixes)
-        self.assertLess(python_fixes, dockerfile.index("esphome compile"))
+        self.assertLess(python_fixes, dockerfile.index("esphome --toolchain platformio compile"))
 
     def test_pillow_override_is_safe_only_while_no_firmware_uses_pillow(self):
         # #1965: pillow 13.0.0 is forced over ESPHome's pin in the compile-only

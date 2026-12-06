@@ -8,8 +8,23 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "2026.6.5"
-IMAGE = "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c"
+VERSION = "2026.11.1"
+IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
+# Transition (#1989): the ci-esphome job image moves from 2026.6.5 to 2026.11.1 only after this
+# change merges and its image is built, so both toolchains compile until #1990 narrows this to
+# VERSION. Each maps to the upstream index its job image is built on; the report records the one
+# actually installed.
+ACCEPTED_TOOLCHAINS = {
+    "2026.6.5": "ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c",
+    VERSION: IMAGE,
+}
+# ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default, which runs no
+# PlatformIO extra_scripts (so no API correction patch) and ignores platform_version. Select the
+# PlatformIO toolchain on the command line (2026.6.5 has no such option and always uses it).
+TOOLCHAIN_ARGS = {VERSION: ["--toolchain", "platformio"]}
+# Printed by firmware/build_api_batch_patch.py when PlatformIO runs it; a compile without it
+# built without the reviewed API correction.
+PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome{version}"
 TARGETS = ("greenhouse", "greenhouse-recovery")
 COMPILERS = frozenset(
     prefix + "-" + suffix
@@ -148,7 +163,8 @@ def source_files(root):
         if "firmware/" + target + ".yaml" not in result:
             raise RuntimeError("declared firmware target missing")
     # The original script applies a guarded correction to exactly this ESPHome.
-    if b"2026.6.5" not in result.get("firmware/build_api_batch_patch.py", b""):
+    patch_script = result.get("firmware/build_api_batch_patch.py", b"")
+    if not all(version.encode() in patch_script for version in ACCEPTED_TOOLCHAINS):
         raise RuntimeError("firmware/toolchain contract mismatch")
     return result
 
@@ -164,8 +180,8 @@ def main():
     report = {
         "schema": "verdify.secretless-firmware/v1",
         "source": source,
-        "toolchain_image": IMAGE,
-        "esphome_version": VERSION,
+        "toolchain_image": None,
+        "esphome_version": None,
         "deployable": False,
         "physical_qualification": False,
         "credentials": "public compile-only dummy values",
@@ -191,8 +207,11 @@ def main():
         }
         import importlib.metadata
 
-        if importlib.metadata.version("esphome") != VERSION:
+        installed = importlib.metadata.version("esphome")
+        if installed not in ACCEPTED_TOOLCHAINS:
             raise RuntimeError("wrong ESPHome version; no compile performed")
+        report["esphome_version"] = installed
+        report["toolchain_image"] = ACCEPTED_TOOLCHAINS[installed]
         for target in targets:
             tree = work / target
             for name, content in files.items():
@@ -202,7 +221,7 @@ def main():
             firmware = tree / "firmware"
             (firmware / "secrets.yaml").write_text(DUMMY)
             config = firmware / (target + ".yaml")
-            cmd = ["esphome", "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
+            cmd = ["esphome", *TOOLCHAIN_ARGS.get(installed, []), "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
             subprocess.run(cmd + ["config", str(config)], cwd=tree, env=env, check=True)
             compiled = subprocess.run(
                 cmd + ["compile", str(config)], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
@@ -211,6 +230,8 @@ def main():
             sys.stdout.flush()
             if compiled.returncode != 0:
                 raise subprocess.CalledProcessError(compiled.returncode, compiled.args)
+            if PATCH_LINE.format(version=installed).encode() not in (compiled.stdout or b""):
+                raise RuntimeError("compiled without the verified API correction patch")
             static_dram = static_dram_gate(target, compiled.stdout)
             binary = firmware / ".esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin"
             if not binary.is_file() or not binary.stat().st_size:

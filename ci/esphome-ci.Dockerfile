@@ -21,10 +21,10 @@
 # change, build.yml builds verdifyconsultancy/verdify-esphome-ci (path impact,
 # profile esphome-ci); repin the ci-esphome job_image in estate-ci runners.yaml.
 #
-# Base: ESPHome 2026.6.5, the zot mirror of the same index digest the set ran
+# Base: ESPHome 2026.11.1 (#1989), the zot mirror of the upstream index digest
 # (estate-ci mirrors.txt). Copies nothing from the repository.
 # ============================================================================
-FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:ffe23402d169fc9b8ff29fc3c9fc13b3c47e8a53726fce4569e2280bd534c84c
+FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f
 
 ENV PLATFORMIO_CORE_DIR=/opt/verdify-platformio
 
@@ -38,29 +38,31 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.117-1
 
-# #1965: the fixed releases of the ESPHome environment's packages (anyio,
-# certifi, brotli, aiohttp and urllib3 are unpinned transitive dependencies; uv is
-# pinned only by the base image's build). Installed the way the base installs them.
-# tornado and py7zr are forced to their patch fixes (6.5.9, 1.1.3) over ESPHome
-# 2026.6.5's ==6.5.7 and ==1.1.0 pins; drop both overrides when the ESPHome bump
-# brings those versions or later. starlette stays at 0.52.1: platformio 6.1.19
-# (ESPHome's pin) requires starlette<0.53.
-# cryptography is forced to 50.0.2 (the pin of ESPHome 2026.11.1) over 2026.6.5's
-# ==48.0.1: in ESPHome only the wpa2_eap validator imports it (x509 and
-# serialization loaders, present in 50) and no firmware config uses eap;
-# aioesphomeapi declares cryptography>=48.0.0 and esptool >=43.0.0. pillow is
-# forced to 13.0.0 over ESPHome 2026.6.5's ==12.2.0 pin: this image only
-# compiles, and no firmware config uses a pillow-backed component (image, font,
-# animation, display, online_image, qr_code, lvgl). Drop the pillow override
-# when the ESPHome bump brings a pin of 13 or later.
+# #1965: the fixed releases of the ESPHome environment's packages. The 2026.11.1
+# base already ships them or later (its build read anyio 4.16.0, certifi
+# 2026.11.20, aiohttp 3.14.5), so forcing the #1965 versions would downgrade them:
+# the image now checks them as floors and installs only uv, which the base pins
+# at 0.10.1. pillow 13.0.0, cryptography 50.0.2 and py7zr 1.1.4 are ESPHome
+# 2026.11.1's own pins. tornado is no longer part of ESPHome (the dashboard moved
+# out), so it is not installed. No firmware config uses a pillow-backed component
+# (image, font, animation, display, online_image, qr_code, lvgl).
+# PlatformIO stays at 6.1.19 (ESPHome 2026.6.5's pin) over 2026.11.1's 6.2.0: the
+# SCons in 6.2.0 no longer has SCons.Tool.FortranCommon, which the builder of
+# platform 55.3.39 (ESP-IDF 5.5.4, the firmware's pinned pair) imports, so the
+# bake failed there (#1989). Keeping the firmware's ESP-IDF unchanged through the
+# transition; drop this when the firmware moves to a platform that supports 6.2.
 RUN set -eux; \
     pip install --no-cache-dir uv==0.13.4; \
-    uv pip install --no-cache-dir anyio==4.14.2 certifi==2026.10.18 brotli==1.2.1 pillow==13.0.0 aiohttp==3.14.4 urllib3==2.8.0 tornado==6.5.9 py7zr==1.1.3 cryptography==50.0.2; \
-    python3 -c "import importlib.metadata as m; want = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0', 'aiohttp': '3.14.4', 'cryptography': '50.0.2', 'urllib3': '2.8.0', 'tornado': '6.5.9', 'py7zr': '1.1.3'}; got = {p: m.version(p) for p in want}; assert got == want, got"; \
+    uv pip install --no-cache-dir platformio==6.1.19; \
+    python3 -c "import importlib.metadata as m; assert m.version('platformio') == '6.1.19', m.version('platformio')"; \
+    python3 -c "import importlib.metadata as m; v = lambda s: tuple(int(x) for x in s.split('.')[:3]); floor = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18', 'brotli': '1.2.1', 'pillow': '13.0.0', 'aiohttp': '3.14.4', 'cryptography': '50.0.2', 'urllib3': '2.8.0', 'py7zr': '1.1.4'}; low = {p: m.version(p) for p in floor if v(m.version(p)) < v(floor[p])}; assert not low, low"; \
     python3 -c "import esphome.components.wifi.wpa2_eap; from cryptography import x509; from cryptography.hazmat.backends import default_backend; from cryptography.hazmat.primitives.serialization import load_pem_private_key; from cryptography.hazmat.primitives.asymmetric import ec, rsa, ed448, ed25519"
 
 # A minimal config with the firmware's esp32 block installs the same platform,
 # framework and toolchain packages; retried because the downloads are flaky.
+# It uses the PlatformIO toolchain, as the compile job does: ESPHome 2026.11.1
+# defaults ESP32 to its native ESP-IDF toolchain, which uses neither this core
+# nor the API patch's PlatformIO extra_script.
 # The ESP-IDF environment it creates (penv/.espidf-<version>) keeps the
 # platform's own cryptography pin (~=44.0.0 in platform 55.3.39): the platform
 # reinstalls any other version on every compile, so it is not overridden here.
@@ -77,7 +79,7 @@ RUN set -eux; \
       '    platform_version: 55.3.39' \
       > /tmp/toolchain-bake/bake.yaml; \
     for attempt in 1 2 3; do \
-      esphome compile /tmp/toolchain-bake/bake.yaml && break; \
+      esphome --toolchain platformio compile /tmp/toolchain-bake/bake.yaml && break; \
       [ "$attempt" -lt 3 ]; \
       sleep 30; \
     done; \
