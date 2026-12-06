@@ -1,0 +1,56 @@
+{
+  "migration": "327-compressed-chunk-readers-and-forecast-facade.sql",
+  "measured_at": "2026-12-06T07:50:51Z",
+  "before": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "qualified_successor": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "after_rollback": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "exact_final_migration_sha256": "a9b88c0f3cf2c2fef1eada713d54abf6304ca3c43c83b26d6d487c1edf3796f7",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "2b36547389a3481f94a50b795fada7ae2dc28c0a32ee8137ed622cee95bc13e9",
+  "qualification_source_sha256": "0ab72afb3ce7ffbfc8fe515cf032151e8b84c264ced1d4d4adde87f643e3eb0f",
+  "compressed_readers": {
+    "reads": 21,
+    "checked": 56,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "checks": [
+      "setpoint_snapshot_compressed",
+      "grafana_reads",
+      "ha_backfill_reads",
+      "lab_publisher_reads",
+      "planner_reads",
+      "grafana_forecast_facade",
+      "forecast_facade_grafana_only",
+      "public_not_granted"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "5a8b6507cf25d44f0cbcb04942d7954581d31a088e280db2a8d20ea330a20c81",
+  "target": "copy",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "ledger_rows": 328,
+    "ledger_max_seq": 326,
+    "ledger_sha256": "3bc9c9d2884db29c985cfb4f3be12e7d73207cd4635812ddc41aa4386fde1211"
+  }
+}

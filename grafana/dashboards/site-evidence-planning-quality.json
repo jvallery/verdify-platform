@@ -911,8 +911,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1731,8 +1731,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",

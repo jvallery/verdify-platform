@@ -416,6 +416,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "325-bloom-sparse-index-readers.sql",
         # The per-probe time in band runs forward only.
         "326-per-probe-band-compliance.sql",
+        # The compressed-chunk reader grants and the Grafana forecast facade run forward only.
+        "327-compressed-chunk-readers-and-forecast-facade.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

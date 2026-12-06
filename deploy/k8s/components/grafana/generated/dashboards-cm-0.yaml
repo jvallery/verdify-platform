@@ -955,8 +955,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -983,8 +983,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1011,8 +1011,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1039,8 +1039,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1067,8 +1067,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1423,8 +1423,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1451,8 +1451,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1479,8 +1479,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1507,8 +1507,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -1535,8 +1535,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -2122,7 +2122,11 @@ data:
             }
           },
           "description": "Green fill: database reconstruction of the current house-anchor band at each timestamp (fn_band_timeline projected_*; temperature in \u00b0F, VPD in kPa). Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. Cfg database snapshots cannot establish consumption; source-authenticated six-series qualification remains required. Indoor/outdoor observations and forecasts are separate series.",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "id": 938,
@@ -2283,7 +2287,11 @@ data:
               "sort": "desc"
             }
           },
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "id": 939,
@@ -2443,7 +2451,11 @@ data:
               "sort": "desc"
             }
           },
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         }
       ],
       "annotations": {
@@ -3008,8 +3020,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -3036,8 +3048,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -3064,8 +3076,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -3092,8 +3104,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -3120,8 +3132,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -3707,7 +3719,11 @@ data:
             }
           },
           "description": "Green fill: database reconstruction of the current house-anchor band at each timestamp (fn_band_timeline projected_*; temperature in \u00b0F, VPD in kPa). Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. Cfg database snapshots cannot establish consumption; source-authenticated six-series qualification remains required. Indoor/outdoor observations and forecasts are separate series.",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "datasource": {
@@ -4611,8 +4627,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -4639,8 +4655,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -4667,8 +4683,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -4695,8 +4711,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -4724,7 +4740,11 @@ data:
           ],
           "title": "VPD Reconstructed House Band",
           "type": "timeseries",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "datasource": {
@@ -5267,8 +5287,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -5295,8 +5315,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -5323,8 +5343,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -5351,8 +5371,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -5514,22 +5534,38 @@ data:
             {
               "format": "time_series",
               "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time, on_minutes AS \"South (min)\" FROM mv_equipment_runtime_daily WHERE equipment='mister_south' AND $__timeFilter((day::date + time '12:00')::timestamptz) ORDER BY day",
-              "refId": "A"
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              }
             },
             {
               "format": "time_series",
               "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time, on_minutes AS \"West (min)\" FROM mv_equipment_runtime_daily WHERE equipment='mister_west' AND $__timeFilter((day::date + time '12:00')::timestamptz) ORDER BY day",
-              "refId": "B"
+              "refId": "B",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              }
             },
             {
               "format": "time_series",
               "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time, on_minutes AS \"Center (min)\" FROM mv_equipment_runtime_daily WHERE equipment='mister_center' AND $__timeFilter((day::date + time '12:00')::timestamptz) ORDER BY day",
-              "refId": "C"
+              "refId": "C",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              }
             }
           ],
           "title": "Mister Zone Runtimes",
           "type": "timeseries",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         }
       ],
       "annotations": {
@@ -6293,7 +6329,7 @@ data:
             },
             "showValue": "always",
             "text": {},
-            "xField": "time"
+            "xField": "action"
           },
           "targets": [
             {
@@ -6304,7 +6340,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "\nSELECT time, value FROM (\n  SELECT 'Electric heat (1 hr)'::text AS time, 0.167::double precision AS value\n  UNION ALL SELECT 'Gas heat (1 hr)', 0.623\n  UNION ALL SELECT 'Fog (1 hr)', 0.182\n  UNION ALL SELECT 'Lights (1 hr)', 0.161\n  UNION ALL SELECT 'Hot day total', 2.52\n) s\n",
+              "rawSql": "\nSELECT action, value FROM (\n  SELECT 'Electric heat (1 hr)'::text AS action, 0.167::double precision AS value\n  UNION ALL SELECT 'Gas heat (1 hr)', 0.623\n  UNION ALL SELECT 'Fog (1 hr)', 0.182\n  UNION ALL SELECT 'Lights (1 hr)', 0.161\n  UNION ALL SELECT 'Hot day total', 2.52\n) s\n",
               "refId": "A",
               "sql": {
                 "columns": [
@@ -6758,6 +6794,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -6766,6 +6803,7 @@ data:
             },
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -6787,7 +6825,11 @@ data:
               "calcs": []
             }
           },
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "description": "Percent of runtime-modeled electrical load consumed during solar hours across the last 30 completed days.",
@@ -6824,6 +6866,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "table",
@@ -6836,6 +6879,10 @@ data:
           "options": {
             "colorMode": "value",
             "graphMode": "none"
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -6877,6 +6924,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "table",
@@ -6889,6 +6937,10 @@ data:
           "options": {
             "colorMode": "value",
             "graphMode": "none"
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -6927,6 +6979,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "table",
@@ -6939,6 +6992,10 @@ data:
           "options": {
             "colorMode": "value",
             "graphMode": "none"
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -6977,6 +7034,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "table",
@@ -6989,6 +7047,10 @@ data:
           "options": {
             "colorMode": "value",
             "graphMode": "none"
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -7027,6 +7089,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "table",
@@ -7039,6 +7102,10 @@ data:
           "options": {
             "colorMode": "value",
             "graphMode": "none"
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -7077,6 +7144,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "table",
@@ -7089,6 +7157,10 @@ data:
           "options": {
             "colorMode": "value",
             "graphMode": "none"
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -7164,6 +7236,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -7183,7 +7256,11 @@ data:
               "showLegend": true
             }
           },
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "fieldConfig": {
@@ -7280,6 +7357,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -7300,7 +7378,11 @@ data:
               "calcs": []
             }
           },
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "id": 201,
@@ -8413,8 +8495,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -9233,8 +9315,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -12227,8 +12309,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -12341,17 +12423,29 @@ data:
             {
               "format": "time_series",
               "rawSql": "SELECT $__time(hour), botrytis_risk_pct AS \"Botrytis Risk %\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
-              "refId": "A"
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              }
             },
             {
               "format": "time_series",
               "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Consecutive Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
-              "refId": "B"
+              "refId": "B",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              }
             }
           ],
           "title": "Botrytis Risk",
           "type": "timeseries",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "description": "Shows current soil moisture conditions across the monitored greenhouse zones.",
@@ -12446,7 +12540,11 @@ data:
           ],
           "title": "Soil Moisture by Zone",
           "type": "timeseries",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "description": "Electrical conductivity measured by both wall soil probes.",
@@ -12515,7 +12613,11 @@ data:
           ],
           "title": "Soil EC by Wall",
           "type": "timeseries",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "description": "Shows soil moisture from the first south-zone probe.",
@@ -12560,6 +12662,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "table",
@@ -12568,7 +12671,11 @@ data:
           ],
           "title": "South Wall Soil Moisture",
           "type": "stat",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "datasource": {
@@ -13866,8 +13973,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -14851,8 +14958,8 @@ data:
             },
             {
               "datasource": {
-                "type": "postgres",
-                "uid": "P44368ADAD746BC27"
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
               },
               "editorMode": "code",
               "format": "time_series",
@@ -15769,6 +15876,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -15777,6 +15885,7 @@ data:
             },
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -15798,6 +15907,10 @@ data:
               "mode": "multi",
               "sort": "none"
             }
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -18866,6 +18979,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -18874,6 +18988,7 @@ data:
             },
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -20060,6 +20175,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -20068,6 +20184,7 @@ data:
             },
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -20089,6 +20206,10 @@ data:
               "mode": "multi",
               "sort": "none"
             }
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -20203,6 +20324,7 @@ data:
           "targets": [
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -20211,6 +20333,7 @@ data:
             },
             {
               "datasource": {
+                "type": "grafana-postgresql-datasource",
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
@@ -20232,6 +20355,10 @@ data:
               "mode": "multi",
               "sort": "none"
             }
+          },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           }
         },
         {
@@ -22513,7 +22640,11 @@ data:
           ],
           "title": "Write Rate + Oscillations",
           "type": "timeseries",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "description": "Current ESP32 controller state rendered through numeric value mappings so Grafana static images do not drop string-only stats.",
@@ -22690,7 +22821,11 @@ data:
           ],
           "title": "Current Controller State",
           "type": "stat",
-          "transparent": true
+          "transparent": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "id": 202,
@@ -22703,6 +22838,7 @@ data:
             "h": 4
           },
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "fieldConfig": {
@@ -22761,6 +22897,7 @@ data:
             "h": 4
           },
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "fieldConfig": {

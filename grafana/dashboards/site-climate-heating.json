@@ -550,8 +550,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -578,8 +578,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -606,8 +606,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -634,8 +634,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -662,8 +662,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1249,7 +1249,11 @@
         }
       },
       "description": "Green fill: database reconstruction of the current house-anchor band at each timestamp (fn_band_timeline projected_*; temperature in \u00b0F, VPD in kPa). Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. Cfg database snapshots cannot establish consumption; source-authenticated six-series qualification remains required. Indoor/outdoor observations and forecasts are separate series.",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "datasource": {

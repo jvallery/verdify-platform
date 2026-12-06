@@ -367,6 +367,30 @@ def test_share_manifest_uids_and_panels_are_provisioned():
     assert missing == [], missing
 
 
+PROVISIONED_DATASOURCE = {"type": "grafana-postgresql-datasource", "uid": "verdify-tsdb"}
+
+
+def test_every_shared_panel_target_names_the_provisioned_data_source():
+    """#2002: the public dashboard query route resolves a target's data source by its uid and type, and it cannot
+    resolve a target with none (``query.invalidDatasourceId``) or a panel that mixes the legacy ``postgres`` type
+    with the provisioned one (``data source not found``). Every target of a shared panel names the provisioned
+    data source, and so does the panel."""
+    found = dashboards()
+    catalog = json.loads(CATALOG.read_text())
+    wrong = []
+    for uid, entry in catalog.items():
+        shared = {panel.get("id"): panel for panel in panels(found[uid]["panels"])}
+        for panel_id in entry["panels"]:
+            panel = shared[panel_id]
+            targets = panel.get("targets") or []
+            for target in targets:
+                if target.get("datasource") != PROVISIONED_DATASOURCE:
+                    wrong.append(f"{uid}/{panel_id} target {target.get('refId')}: {target.get('datasource')}")
+            if targets and panel.get("datasource") != PROVISIONED_DATASOURCE:
+                wrong.append(f"{uid}/{panel_id} panel: {panel.get('datasource')}")
+    assert wrong == [], wrong
+
+
 @pytest.mark.parametrize(
     ("predicate", "reject"),
     [

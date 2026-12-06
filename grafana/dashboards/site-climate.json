@@ -630,8 +630,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -658,8 +658,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -686,8 +686,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -714,8 +714,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -742,8 +742,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1285,8 +1285,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1313,8 +1313,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1341,8 +1341,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1369,8 +1369,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1864,7 +1864,11 @@
       ],
       "title": "Controller State Table (24h)",
       "type": "table",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "datasource": {
@@ -2792,7 +2796,11 @@
           "refId": "A"
         }
       ],
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "datasource": {

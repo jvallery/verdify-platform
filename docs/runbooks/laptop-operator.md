@@ -115,19 +115,33 @@ It dry-runs by default; a production apply requires its explicit apply flag and 
   [`attended-convergence.md`](./attended-convergence.md)) is a fallback only: Argo CD skips every hook on a
   selective sync, including the `verdify-migrate` PreSync, and does not record it in history.
 
-### Exclusive-lock windows: a migrate hook or a migration qualification
+### Qualifying a migration: on a disposable copy
 
-A migration that takes ACCESS EXCLUSIVE locks (view redefinitions, drops), whether it runs in the `verdify-migrate`
-PreSync hook or under `scripts/qualify-migration-successor.py`, stalls production while it waits. The qualifier holds
-its prelocks for 15 to 30 s on each run. Two things collide with it:
+`scripts/qualify-migration-successor.py` runs its rolled-back probe, final and after sessions on a disposable physical
+copy of `verdify-db` by default (`--target copy`): a VolumeSnapshot of the database volume restored to a new claim,
+under a PostgreSQL Job isolated by the restore drill's deny-all NetworkPolicy, deleted at the end of the run whether it
+passes or fails. Production sees one read-only session (`application_name` `verdify-qualify-readback`) that confirms
+the copy's migration ledger and seal digests equal production's. A qualification needs no quiet window and no
+Deployment scaled down; it takes 5 to 10 minutes, most of it the volume clone. Afterwards,
+`kubectl -n verdify-prod get job,pvc,volumesnapshot -l app.kubernetes.io/name=verdify-qualify-copy` lists nothing;
+if a run was killed before its own clean-up, delete the objects it names, by exact name. The final session also runs
+the compressed-chunk reader check (`db/qualification/compressed-chunk-readers.sql`) and refuses a migration that
+leaves a runtime login unable to read a compressed hypertable. `--target production` runs the sessions on production
+itself, as before; it takes exclusive locks there, so use it only when no copy can be made, and only inside the
+window below.
+
+### Exclusive-lock windows: a migrate hook
+
+A migration that takes ACCESS EXCLUSIVE locks (view redefinitions, drops) in the `verdify-migrate` PreSync hook, or
+under the qualifier with `--target production`, stalls production while it waits. Two things collide with it:
 
 - The login attestation of MCP (`fn_mcp_runtime_attest_ordinary_login()`) and of the API
   (`fn_runtime_attest_ordinary_login()`; the operator API attests through its own login) reads the relations the
-  prelocks hold and deadlocks with them, so the run loses its locks or a runtime loses its session.
+  hook's locks hold and deadlocks with them, so the hook loses its locks or a runtime loses its session.
 - The ingestor refreshes its materialized views every 300 s (`fn_runtime_refresh_materialized_views()`), and its
   lifecycle persistence gives up after about 15 s of blocked writes, which restarts the ingestor.
 
-The procedure:
+The procedure for a full sync whose hook takes such locks:
 
 1. Check live state before you scale a Deployment to zero: no sync operation is running on `verdify-prod-dark`,
    and no node is being drained (`kubectl get nodes` shows no worker cordoned).
@@ -138,15 +152,14 @@ The procedure:
    than a migration's lock retry; in daylight time it runs an hour earlier, 08:10-08:30Z), and not during another
    sync.
 3. Note the replica counts, then scale `verdify-mcp`, `verdify-api` and `verdify-operator-api` to 0 about 15 s after
-   an ingestor view refresh, so that the run does not meet the next one:
+   an ingestor view refresh, so that the hook does not meet the next one:
    ```bash
    kubectl -n verdify-prod get deploy verdify-mcp verdify-api verdify-operator-api -o custom-columns=NAME:.metadata.name,REPLICAS:.spec.replicas
    kubectl -n verdify-prod scale deploy verdify-mcp verdify-api verdify-operator-api --replicas=0
    ```
-4. Run the qualification, or submit the full sync. A full sync restores the replica counts in Git when it applies
-   the Deployments after its PreSync hooks. After a qualification, or if a hook fails and the sync stops, scale the
-   three back by hand first (to the counts noted in step 3), then investigate. A first-command migration (an
-   extension update) is qualified only armed, with its timeouts in the `--psql` connection string, an explicit
+4. Submit the full sync. It restores the replica counts in Git when it applies the Deployments after its PreSync
+   hooks. If a hook fails and the sync stops, scale the three back by hand first (to the counts noted in step 3),
+   then investigate. A first-command migration (an extension update) is qualified only armed, with an explicit
    `--kubectl` context and a backup pair the restore drill has restored and whose offsite copy exists: the exact
    command is in the docstring of `scripts/qualify-migration-successor.py`.
 5. Health check right after: ingestor, planner, API and MCP pods Ready with no new restarts, and

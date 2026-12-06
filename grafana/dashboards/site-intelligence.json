@@ -155,7 +155,11 @@
       ],
       "title": "Latest Review",
       "type": "table",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "description": "The newest daily review by the planner, which reviews the day before once a day and writes no climate value (climate refactor 5.1). No plan applies to the controller. Amber after 30 h, red after 48 h: a daily review is due each morning.",
@@ -207,7 +211,11 @@
       ],
       "title": "Review Age",
       "type": "stat",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "datasource": {
@@ -953,8 +961,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -981,8 +989,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1009,8 +1017,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1037,8 +1045,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1065,8 +1073,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1608,8 +1616,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1636,8 +1644,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1664,8 +1672,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1692,8 +1700,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",

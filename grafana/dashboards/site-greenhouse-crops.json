@@ -1238,8 +1238,8 @@
         },
         {
           "datasource": {
-            "type": "postgres",
-            "uid": "P44368ADAD746BC27"
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -1352,17 +1352,29 @@
         {
           "format": "time_series",
           "rawSql": "SELECT $__time(hour), botrytis_risk_pct AS \"Botrytis Risk %\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
-          "refId": "A"
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         },
         {
           "format": "time_series",
           "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Consecutive Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
-          "refId": "B"
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          }
         }
       ],
       "title": "Botrytis Risk",
       "type": "timeseries",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "description": "Shows current soil moisture conditions across the monitored greenhouse zones.",
@@ -1457,7 +1469,11 @@
       ],
       "title": "Soil Moisture by Zone",
       "type": "timeseries",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "description": "Electrical conductivity measured by both wall soil probes.",
@@ -1526,7 +1542,11 @@
       ],
       "title": "Soil EC by Wall",
       "type": "timeseries",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "description": "Shows soil moisture from the first south-zone probe.",
@@ -1571,6 +1591,7 @@
       "targets": [
         {
           "datasource": {
+            "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
           "format": "table",
@@ -1579,7 +1600,11 @@
       ],
       "title": "South Wall Soil Moisture",
       "type": "stat",
-      "transparent": true
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "verdify-tsdb"
+      }
     },
     {
       "datasource": {
