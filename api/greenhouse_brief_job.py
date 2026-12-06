@@ -27,7 +27,7 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -49,7 +49,11 @@ ATTEST_SQL = "SELECT current_user = session_user AND verdify_dashboard_runtime.f
 DEFAULT_KEY_FILE = "/vcortex-brief/api_key.txt"
 DEADLINE_S = 90.0
 CONNECT_TIMEOUT_S = 5.0
-CONNECT_RETRY_DELAY_S = 15.0
+DB_CONNECT_TIMEOUT_S = 10.0
+# A new pod's first outbound connections can be refused or dropped for about 12 s after it starts. A connect that
+# fails before anything is sent is retried every CONNECT_RETRY_DELAY_S until CONNECT_RETRY_WINDOW_S has passed.
+CONNECT_RETRY_WINDOW_S = 20.0
+CONNECT_RETRY_DELAY_S = 2.0
 MAX_TOKENS = 300
 SEED = 1346
 FORECAST_HOURS = 12
@@ -400,28 +404,42 @@ class Answer:
     error: str | None
 
 
+async def retry_connect[T](
+    what: str, attempt: Callable[[], Awaitable[T]], retryable: tuple[type[BaseException], ...]
+) -> T:
+    """Run ``attempt`` and retry only a ``retryable`` connect failure, for CONNECT_RETRY_WINDOW_S after the first try."""
+    deadline = time.monotonic() + CONNECT_RETRY_WINDOW_S
+    tries = 1
+    while True:
+        try:
+            return await attempt()
+        except retryable as exc:
+            if time.monotonic() + CONNECT_RETRY_DELAY_S >= deadline:
+                raise
+            LOG.info(
+                "%s connect failed (%s); try %d in %.0f s", what, type(exc).__name__, tries + 1, CONNECT_RETRY_DELAY_S
+            )
+            await asyncio.sleep(CONNECT_RETRY_DELAY_S)
+            tries += 1
+
+
 async def call_cortex(
     base_url: str, key: str, body: Mapping[str, Any], http: httpx.AsyncClient | None = None
 ) -> Answer:
     client = http or httpx.AsyncClient()
     started = time.monotonic()
+
+    async def post() -> httpx.Response:
+        return await client.post(
+            f"{base_url.rstrip('/')}/chat/completions",
+            json=body,
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            timeout=httpx.Timeout(DEADLINE_S, connect=CONNECT_TIMEOUT_S),
+        )
+
     try:
-        for attempt in range(2):
-            try:
-                response = await client.post(
-                    f"{base_url.rstrip('/')}/chat/completions",
-                    json=body,
-                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                    timeout=httpx.Timeout(DEADLINE_S, connect=CONNECT_TIMEOUT_S),
-                )
-                break
-            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-                if attempt == 1:
-                    raise
-                # HTTPX reports these before sending the request. The delay spans the 12 s pod-start dwell
-                # even if the first connect fails immediately.
-                LOG.info("retrying Cortex connect after %s", type(exc).__name__)
-                await asyncio.sleep(CONNECT_RETRY_DELAY_S)
+        # HTTPX raises these two before the request is sent, so a retry cannot ask Cortex twice.
+        response = await retry_connect("Cortex", post, (httpx.ConnectError, httpx.ConnectTimeout))
     except httpx.HTTPError as exc:
         return Answer(None, int((time.monotonic() - started) * 1000), None, None, f"transport: {type(exc).__name__}")
     finally:
@@ -574,15 +592,21 @@ async def run_once(
 async def connect(env: Mapping[str, str]) -> asyncpg.Connection:
     if env.get("DB_USER") != DASHBOARD_LOGIN:
         raise RuntimeError(f"DB_USER must be {DASHBOARD_LOGIN}")
-    conn = await asyncpg.connect(
-        host=env["DB_HOST"],
-        port=5432,
-        database=env["DB_NAME"],
-        user=env["DB_USER"],
-        password=env["DB_PASS"],
-        server_settings={"application_name": "verdify-greenhouse-brief", "jit": "off"},
-        timeout=15,
-    )
+
+    async def attempt() -> asyncpg.Connection:
+        return await asyncpg.connect(
+            host=env["DB_HOST"],
+            port=5432,
+            database=env["DB_NAME"],
+            user=env["DB_USER"],
+            password=env["DB_PASS"],
+            server_settings={"application_name": "verdify-greenhouse-brief", "jit": "off"},
+            timeout=DB_CONNECT_TIMEOUT_S,
+        )
+
+    # The run's first outbound connection. OSError covers a refused or unreachable socket, a failed name lookup
+    # and a connect timeout; a refused login is a PostgresError and is not retried.
+    conn = await retry_connect("database", attempt, (OSError, asyncpg.CannotConnectNowError))
     if await conn.fetchval(ATTEST_SQL) is not True:
         await conn.close()
         raise RuntimeError(f"the database connection did not attest as {DASHBOARD_LOGIN}")
