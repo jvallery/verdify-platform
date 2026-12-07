@@ -18,11 +18,13 @@ _spec.loader.exec_module(_ordinary)
 BootstrapError = _ordinary.BootstrapError
 psql = _ordinary.psql
 DUTIES = ("writer_watchdog", "matview_refresh")
-# The writer watchdog retired (#998) and its login has no consumer (RULINGS R2): the contract still covers it
-# unchanged, but the hook no longer receives, installs or attests its credential.
+# The writer watchdog retired (#998) and its login has no consumer (RULINGS R2): the hook neither receives, installs
+# nor attests its credential. As in the six-role contract (#2073), a retired duty's login is checked only for absence,
+# or for no verifier and no session, and its functions are no longer bound, so a migration can drop its roles (#1543).
 RETIRED_DUTIES = ("writer_watchdog",)
 ACTIVE_DUTIES = tuple(d for d in DUTIES if d not in RETIRED_DUTIES)
-# Exact bodies are bound from migration276. No arbitrary role/function argument.
+# Exact bodies are bound from migration276. No arbitrary role/function argument. A retired duty's entries stay listed,
+# for the record of what 276 created, but contract_sql() skips them (retired_function).
 FUNCTIONS = {
     "verdify_writer_watchdog_runtime.fn_attest_login()": (
         "0e9f2537fcd731c1fcb590499ac68b9ef766bd2f82f9f4c01e495c4dbc731715",
@@ -91,6 +93,10 @@ def duty_checks(duty):
         + login
         + "')))",
     ]
+
+
+def retired_function(signature):
+    return any(signature.startswith("verdify_" + duty + "_runtime.") for duty in RETIRED_DUTIES)
 
 
 def function_check(signature, body_sha, definer):
@@ -215,7 +221,8 @@ def contract_sql():
         + _ordinary.sealed_sql_329()
         + ")"
     ]
-    for duty in DUTIES:
+    checks.extend(_ordinary.retired_login_sql(duty) for duty in RETIRED_DUTIES)
+    for duty in ACTIVE_DUTIES:
         login = "verdify_" + duty + "_runtime_login"
         checks.extend(duty_checks(duty))
         for table in (
@@ -241,7 +248,8 @@ def contract_sql():
                 ]
             )
     for signature, (body_sha, definer) in FUNCTIONS.items():
-        checks.append(function_check(signature, body_sha, definer))
+        if not retired_function(signature):
+            checks.append(function_check(signature, body_sha, definer))
     return "(" + " AND ".join(checks) + ")"
 
 

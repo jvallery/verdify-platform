@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 
 DUTIES = ("grafana", "planner", "setpoint_server", "ha_backfill", "lab_publisher", "vision")
-# Duties whose login has no consumer (RULINGS R2): the role contract and seals still cover them unchanged, but the
-# hook no longer receives, installs or attests their credential, so their Secret can be removed after this sync.
+# Duties whose login has no consumer (RULINGS R2). The hook neither receives, installs nor attests their credential.
+# A retired duty retires in two steps (#2073): its login first loses its credential (328), then a migration drops its
+# roles (#1543). So the role contract checks a retired login only for absence, or for no verifier and no session, and
+# every seal predicate that names it holds while the role does not exist (retired_guard_sql).
 RETIRED_DUTIES = ("ha_backfill",)
 ACTIVE_DUTIES = tuple(d for d in DUTIES if d not in RETIRED_DUTIES)
 PREDECESSORS = {
@@ -133,12 +135,36 @@ def ledger_row_sql(seq, filename, sha256):
     )
 
 
+def retired_guard_sql(duty, expression):
+    """A predicate on a retired duty's login, true while that role does not exist: a privilege function raises on a
+    role name it cannot resolve, and CASE fixes the evaluation order. An active duty's predicate is returned as is."""
+    if duty not in RETIRED_DUTIES:
+        return expression
+    login = "verdify_" + duty + "_runtime_login"
+    return "(CASE WHEN to_regrole('" + login + "') IS NULL THEN TRUE ELSE (" + expression + ") END)"
+
+
+def retired_login_sql(duty):
+    """A retired duty's login holds no credential and no session, or does not exist."""
+    login = "verdify_" + duty + "_runtime_login"
+    return (
+        "NOT EXISTS(SELECT 1 FROM pg_authid a WHERE a.rolname='"
+        + login
+        + "' AND a.rolpassword IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM pg_stat_activity s WHERE s.usename='"
+        + login
+        + "')"
+    )
+
+
 def native_reader_scope_sql():
     # The protected catalog seals also bind this definition. Explicit capability
     # checks prevent a grant or raw-table shortcut from becoming bootstrap authority.
     reader = "to_regprocedure('public.fn_fixed_panel_native_route_measurement(date,text)')"
     permissions = [
-        f"has_function_privilege('verdify_{d}_runtime_login',{reader},'EXECUTE') IS NOT DISTINCT FROM {str(allowed).upper()}"
+        retired_guard_sql(
+            d,
+            f"has_function_privilege('verdify_{d}_runtime_login',{reader},'EXECUTE') IS NOT DISTINCT FROM {str(allowed).upper()}",
+        )
         for d, allowed in (
             ("api", True),
             ("mcp", True),
@@ -152,7 +178,9 @@ def native_reader_scope_sql():
         )
     ]
     no_raw_reads = [
-        f"NOT has_table_privilege('verdify_{d}_runtime_login','public.fixed_panel_native_events','SELECT')"
+        retired_guard_sql(
+            d, f"NOT has_table_privilege('verdify_{d}_runtime_login','public.fixed_panel_native_events','SELECT')"
+        )
         for d in ("api", "mcp", "ingestor", *DUTIES)
     ]
     properties = (
@@ -240,34 +268,35 @@ def physical_reader_scope_sql():
         )
     for duty in ("api", "mcp", "ingestor", *DUTIES):
         login = "verdify_" + duty + "_runtime_login"
-        checks.append(
+        duty_checks = [
             "has_function_privilege('"
             + login
             + "',"
             + reader
             + ",'EXECUTE') IS NOT DISTINCT FROM "
             + str(duty in ("api", "mcp")).upper()
-        )
+        ]
         for signature in private_functions:
-            checks.append(
+            duty_checks.append(
                 "has_function_privilege('"
                 + login
                 + "',to_regprocedure('public."
                 + signature
                 + "'),'EXECUTE') IS NOT DISTINCT FROM FALSE"
             )
-        checks.append(
+        duty_checks.append(
             "has_table_privilege('"
             + login
             + "',to_regclass('public.physical_crop_band_revisions'),"
             + "'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') IS NOT DISTINCT FROM FALSE"
         )
-        checks.append(
+        duty_checks.append(
             "has_sequence_privilege('"
             + login
             + "',to_regclass('public.physical_crop_band_revisions_revision_id_seq'),"
             + "'USAGE,SELECT,UPDATE') IS NOT DISTINCT FROM FALSE"
         )
+        checks.extend(retired_guard_sql(duty, check) for check in duty_checks)
     checks.append(
         "EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=to_regclass('public.physical_crop_band_revisions')"
         + " AND pg_get_userbyid(c.relowner)='verdify'"
@@ -1740,21 +1769,27 @@ def identity_sql(login, duty):
 
 
 def admin_role_contract_sql():
+    # Every active duty login exists with its exact identity; a retired one holds no credential and no session, or is
+    # gone (retired_login_sql).
     checks = []
-    for duty in DUTIES:
+    for duty in ACTIVE_DUTIES:
         role = "verdify_" + duty + "_runtime"
         login = role + "_login"
         common = identity_sql(login, role).split("AND NOT r.rolsuper", 1)[1]
         common = "NOT r.rolsuper" + common.replace("current_user", "r.rolname")
         config = "search_path=" + role + ", pg_catalog, public, pg_temp"
         checks.append("(r.rolname='" + login + "' AND '" + config + "'=ANY(r.rolconfig) AND " + common + ")")
-    names = ",".join("'verdify_" + d + "_runtime_login'" for d in DUTIES)
+    names = ",".join("'verdify_" + d + "_runtime_login'" for d in ACTIVE_DUTIES)
     return (
-        "(SELECT count(*)=6 AND bool_and(COALESCE(("
+        "((SELECT count(*)="
+        + str(len(ACTIVE_DUTIES))
+        + " AND bool_and(COALESCE(("
         + " OR ".join(checks)
         + "),FALSE)) FROM pg_roles r WHERE r.rolname IN ("
         + names
         + "))"
+        + "".join(" AND " + retired_login_sql(d) for d in RETIRED_DUTIES)
+        + ")"
     )
 
 
@@ -1769,7 +1804,7 @@ def bootstrap():
     admin = os.environ["DB_ADMIN_PASSWORD"]
     if psql("verdify", admin, ["SELECT " + sealed_sql() + " AND " + admin_role_contract_sql()]) != "t":
         raise BootstrapError("immutable migration/seal prerequisite mismatch")
-    names = ",".join("'verdify_" + d + "_runtime_login'" for d in DUTIES)
+    names = ",".join("'verdify_" + d + "_runtime_login'" for d in ACTIVE_DUTIES)
     state = json.loads(
         psql(
             "verdify",
@@ -1777,9 +1812,9 @@ def bootstrap():
             [f"SELECT json_object_agg(rolname,rolpassword IS NULL) FROM pg_authid WHERE rolname IN ({names})"],
         )
     )
-    expected = {"verdify_" + d + "_runtime_login" for d in DUTIES}
+    expected = {"verdify_" + d + "_runtime_login" for d in ACTIVE_DUTIES}
     if set(state) != expected or any(type(v) is not bool for v in state.values()):
-        raise BootstrapError("six exact runtime roles required")
+        raise BootstrapError("exact active runtime roles required")
 
     # Existing verifiers must authenticate the supplied custody value before
     # anything is installed; a mismatch grants no password-change authority.

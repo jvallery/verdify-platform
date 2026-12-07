@@ -11,6 +11,14 @@ spec = importlib.util.spec_from_file_location(
 )
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+# The helper as the receipts below qualified it, before #2073 guarded the retired duties' predicates. Its SQL is bound to
+# the current helper by test_retired_duty_guards_are_the_only_change_to_the_qualified_seal_chain.
+_qualified_spec = importlib.util.spec_from_file_location(
+    "six_bootstrap_qualified_329",
+    Path(__file__).resolve().parents[1] / "tests/fixtures/runtime-bootstrap-329/bootstrap-six-runtime-roles.py",
+)
+qualified = importlib.util.module_from_spec(_qualified_spec)
+_qualified_spec.loader.exec_module(qualified)
 
 
 @pytest.fixture
@@ -24,7 +32,7 @@ def configured(monkeypatch):
 
 def executor(monkeypatch, *, absent=True, denied=None):
     calls = []
-    state = {"verdify_" + d + "_runtime_login": absent for d in module.DUTIES}
+    state = {"verdify_" + d + "_runtime_login": absent for d in module.ACTIVE_DUTIES}
 
     def run(user, password, commands, **kwargs):
         calls.append((user, commands, kwargs))
@@ -146,7 +154,7 @@ def test_mixed_existing_and_missing_never_reinstalls_existing(configured):
 
     def partial(user, password, commands, **kwargs):
         if "json_object_agg" in commands[0]:
-            return json.dumps({"verdify_" + d + "_runtime_login": d != "grafana" for d in module.DUTIES})
+            return json.dumps({"verdify_" + d + "_runtime_login": d != "grafana" for d in module.ACTIVE_DUTIES})
         return original(user, password, commands, **kwargs)
 
     configured.setattr(module, "psql", partial)
@@ -236,9 +244,9 @@ def test_successor_bootstrap_matches_actual_rollback_qualification():
     successor = json.loads((root / "tests/fixtures/six-runtime-bootstrap-274-receipt.json").read_text())
     # Preserve the original independently qualified 270/273 predicate/receipt.
     assert receipt["helper_sha256"] == successor["predecessor_helper_sha256"]
-    assert receipt["sealed_sql_sha256"] == digest(module.sealed_sql_270_273().encode())
+    assert receipt["sealed_sql_sha256"] == digest(qualified.sealed_sql_270_273().encode())
     assert successor["helper_sha256"] == "b10f191509b7a5cbbfaf7354965ad8725e85ca4de5b0d254b01cce242ed79bfe"
-    assert receipt["role_contract_sql_sha256"] == digest(module.admin_role_contract_sql().encode())
+    assert receipt["role_contract_sql_sha256"] == digest(qualified.admin_role_contract_sql().encode())
     assert receipt["mutations_committed"] is False
     assert receipt["password_commands_executed"] is False
     for seq, filename, expected in module.SUCCESSOR_MIGRATIONS:
@@ -290,8 +298,8 @@ def test_physical_successor_bootstrap_matches_actual_rollback_qualification():
         return hashlib.sha256(value).hexdigest()
 
     assert receipt["helper_sha256"] == "b10f191509b7a5cbbfaf7354965ad8725e85ca4de5b0d254b01cce242ed79bfe"
-    assert receipt["sealed_sql_sha256"] == digest(module.sealed_sql_270_274().encode())
-    assert receipt["role_contract_sql_sha256"] == digest(module.admin_role_contract_sql().encode())
+    assert receipt["sealed_sql_sha256"] == digest(qualified.sealed_sql_270_274().encode())
+    assert receipt["role_contract_sql_sha256"] == digest(qualified.admin_role_contract_sql().encode())
     seq, filename, expected = module.PHYSICAL_MIGRATION
     assert seq == 274 and receipt["migration_sha256"] == expected
     assert digest((root / "db/migrations" / filename).read_bytes()) == expected
@@ -337,13 +345,13 @@ def test_lighting_successor_bootstrap_matches_actual_rollback_qualification():
     # This retained receipt qualifies the original whole275 helper. The genuine
     # successor test below binds every byte of the current whole helper instead.
     assert receipt["helper_sha256"] == current["retained_275_helper_sha256"]
-    retained_whole = "(" + module.sealed_sql_270_274() + " OR " + module.sealed_sql_275() + ")"
+    retained_whole = "(" + qualified.sealed_sql_270_274() + " OR " + qualified.sealed_sql_275() + ")"
     assert receipt["sealed_sql_sha256"] == current["retained_275_whole_sealed_sql_sha256"]
     assert receipt["sealed_sql_sha256"] == digest(retained_whole.encode())
     assert receipt["legacy_sealed_sql_sha256"] == predecessor["sealed_sql_sha256"]
-    assert receipt["legacy_sealed_sql_sha256"] == digest(module.sealed_sql_270_274().encode())
+    assert receipt["legacy_sealed_sql_sha256"] == digest(qualified.sealed_sql_270_274().encode())
     assert receipt["role_contract_sql_sha256"] == predecessor["role_contract_sql_sha256"]
-    assert receipt["role_contract_sql_sha256"] == digest(module.admin_role_contract_sql().encode())
+    assert receipt["role_contract_sql_sha256"] == digest(qualified.admin_role_contract_sql().encode())
     seq, filename, expected = module.LIGHTING_MIGRATION
     assert seq == 275 and receipt["migration_sha256"] == expected
     assert digest((root / "db/migrations" / filename).read_bytes()) == expected
@@ -486,9 +494,113 @@ def test_maintenance_successor_whole_helper_matches_genuine_projected_native_rec
 
 def test_retired_ha_backfill_duty_stays_in_the_contract_without_custody(configured):
     assert module.RETIRED_DUTIES == ("ha_backfill",) and "ha_backfill" in module.DUTIES
-    assert "verdify_ha_backfill_runtime_login" in module.admin_role_contract_sql()  # sealed contract unchanged
+    # Checked only for no verifier and no session, or absence (#2073).
+    assert module.retired_login_sql("ha_backfill") in module.admin_role_contract_sql()
     configured.setenv("HA_BACKFILL_DB_PASSWORD", "retired_fixture_".ljust(64, "h"))
     calls = executor(configured)
     module.bootstrap()
     assert not any(c[0] == "verdify_ha_backfill_runtime_login" for c in calls)
     assert "\\password verdify_ha_backfill_runtime_login" not in str(calls)
+
+
+# ── #2073: a retired duty's roles can be dropped without failing this hook ──────────────────────────────────────────
+
+QUALIFIED_HELPERS = {
+    "bootstrap-six-runtime-roles.py": "00f526626252729daa7eca4e0438aabbede6a8aa4f95eafa92f0908791fd6815",
+    "bootstrap-maintenance-runtime-roles.py": "3fc68dfb93fddbcb838d7f071015834d05cc28a1d819a5674ad6df8ca02f814a",
+}
+RETIRED_LOGINS = tuple("verdify_" + d + "_runtime_login" for d in module.RETIRED_DUTIES)
+
+
+def guarded(login, expression):
+    return "(CASE WHEN to_regrole('" + login + "') IS NULL THEN TRUE ELSE (" + expression + ") END)"
+
+
+def guard_retired_conjuncts(helper_sql):
+    """The qualified helper with each conjunct that names a retired login guarded. Such a conjunct holds no AND, so
+    splitting the whole on " AND " and joining it again leaves every other conjunct byte for byte."""
+    parts = helper_sql.split(" AND ")
+    for index, part in enumerate(parts):
+        logins = [login for login in RETIRED_LOGINS if "'" + login + "'" in part]
+        if logins:
+            (login,) = logins
+            head = "(" if part.startswith("(") else ""
+            tail = ")" if part.endswith(")") and part.count(")") > part.count("(") else ""
+            parts[index] = head + guarded(login, part[len(head) : len(part) - len(tail)]) + tail
+    return " AND ".join(parts)
+
+
+def without_retired_paths(sql):
+    """The SQL with every guarded predicate and every retired-login check removed: what a catalog without the retired
+    roles still evaluates by name."""
+    for duty in module.RETIRED_DUTIES:
+        sql = sql.replace(module.retired_login_sql(duty), "TRUE")
+    for login in RETIRED_LOGINS:
+        prefix = "(CASE WHEN to_regrole('" + login + "') IS NULL THEN TRUE ELSE ("
+        while prefix in sql:
+            start = sql.index(prefix)
+            end = sql.index(") END)", start) + len(") END)")
+            sql = sql[:start] + "TRUE" + sql[end:]
+    return sql
+
+
+def test_the_qualified_helpers_are_kept_byte_for_byte():
+    import hashlib
+
+    historical = Path(__file__).resolve().parents[1] / "tests/fixtures/runtime-bootstrap-329"
+    for name, sha in QUALIFIED_HELPERS.items():
+        assert hashlib.sha256((historical / name).read_bytes()).hexdigest() == sha, name
+
+
+def test_retired_duty_guards_are_the_only_change_to_the_qualified_seal_chain():
+    expected = qualified.sealed_sql()
+    for helper in ("native_reader_scope_sql", "physical_reader_scope_sql"):
+        before, after = getattr(qualified, helper)(), getattr(module, helper)()
+        assert after != before and after == guard_retired_conjuncts(before), helper
+        assert expected.count(before) > 0, helper
+        expected = expected.replace(before, after)
+    assert module.sealed_sql() == expected
+    # Every active login keeps every predicate: only the retired ones are guarded.
+    for login in ("api", "mcp", "ingestor", *module.ACTIVE_DUTIES):
+        name = "verdify_" + login + "_runtime_login"
+        assert "to_regrole('" + name + "')" not in module.sealed_sql(), name
+
+
+def test_the_role_contract_keeps_every_active_duty_and_checks_the_retired_one_for_no_credential():
+    before = qualified.admin_role_contract_sql()
+    after = module.admin_role_contract_sql()
+    expected = before
+    for duty in module.RETIRED_DUTIES:
+        login = "verdify_" + duty + "_runtime_login"
+        start = expected.index("(r.rolname='" + login + "'")
+        end = expected.index(" OR (r.rolname='", start) + len(" OR ")
+        expected = expected[:start] + expected[end:]
+        expected = expected.replace("'" + login + "',", "", 1)
+    expected = expected.replace("count(*)=6", "count(*)=" + str(len(module.ACTIVE_DUTIES)), 1)
+    expected = "(" + expected + "".join(" AND " + module.retired_login_sql(d) for d in module.RETIRED_DUTIES) + ")"
+    assert after == expected
+    assert "count(*)=5" in after
+    for login in RETIRED_LOGINS:
+        clause = module.retired_login_sql(login.removeprefix("verdify_").removesuffix("_runtime_login"))
+        assert "a.rolpassword IS NOT NULL" in clause and "pg_stat_activity" in clause and login in clause
+
+
+def test_a_catalog_without_the_retired_roles_reaches_no_privilege_function_on_them():
+    """Acceptance (#2073): with verdify_ha_backfill_runtime(_login) dropped, nothing the hook evaluates names them
+    outside a guard that reads true for a missing role, or a pg_authid / pg_stat_activity comparison that reads true."""
+    for sql in (module.sealed_sql(), module.admin_role_contract_sql()):
+        rest = without_retired_paths(sql)
+        for duty in module.RETIRED_DUTIES:
+            assert "verdify_" + duty + "_runtime" not in rest, duty
+    for duty in module.RETIRED_DUTIES:
+        clause = module.retired_login_sql(duty)
+        # Only catalog comparisons by name: a missing role is no row, so both NOT EXISTS read true.
+        assert "has_" not in clause and "::regrole" not in clause and "to_regrole" not in clause
+
+
+def test_the_hook_runs_with_the_retired_roles_absent(configured):
+    # The role state the hook reads names only the active logins, so a catalog with no retired login answers it.
+    calls = executor(configured)
+    module.bootstrap()
+    state_reads = [c for c in calls if "json_object_agg" in c[1][0]]
+    assert state_reads and all(login not in state_reads[0][1][0] for login in RETIRED_LOGINS)
