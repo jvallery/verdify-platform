@@ -11,7 +11,8 @@
 -- with them.
 -- The predecessor block refuses, before anything is dropped, if either schema holds any other object or any object
 -- with storage, if any of the four roles owns an object, has a session, is a member or grantor of anything but the
--- two login memberships, holds any privilege but the listed ones, or is referenced from another database.
+-- two login memberships, holds any privilege but the listed ones, or is referenced from another database, and if any
+-- other role (PUBLIC included) holds a privilege on the two schemas or their objects.
 -- No runtime seal moves: both blocks pin 329's seals (the same as 328's).
 -- Rollback: db/rollback/330-recreate-retired-runtime-roles.sql, as a forward migration (no credential is restored).
 SET LOCAL search_path = pg_catalog, public, pg_temp;
@@ -121,6 +122,31 @@ BEGIN
          WHERE r.rolname = ANY(v_roles)) g;
     IF v_grants IS DISTINCT FROM v_expected_grants
     THEN RAISE EXCEPTION '330 refuses: the retired roles hold privileges other than the listed ones'; END IF;
+
+    -- No role but the owner and the four holds a privilege on the two schemas or on anything in them: not PUBLIC, not a
+    -- role a hand grant reached (Git grants none). Schemas, relations, columns and functions name only verdify and the
+    -- four; a type carries no grant of its own (its default, USAGE for PUBLIC, is every type's).
+    IF EXISTS(SELECT 1 FROM (
+                SELECT a.grantee FROM pg_catalog.pg_namespace n
+                  CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(n.nspacl, pg_catalog.acldefault('n', n.nspowner))) a
+                 WHERE n.nspname = ANY(v_schemas)
+                UNION ALL
+                SELECT a.grantee FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                  CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) a
+                 WHERE n.nspname = ANY(v_schemas)
+                UNION ALL
+                SELECT a.grantee FROM pg_catalog.pg_attribute t JOIN pg_catalog.pg_class c ON c.oid = t.attrelid
+                  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                  CROSS JOIN LATERAL pg_catalog.aclexplode(t.attacl) a
+                 WHERE n.nspname = ANY(v_schemas) AND t.attacl IS NOT NULL
+                UNION ALL
+                SELECT a.grantee FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+                  CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+                 WHERE n.nspname = ANY(v_schemas)) g
+             WHERE g.grantee NOT IN (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'verdify' OR rolname = ANY(v_roles)))
+        OR EXISTS(SELECT 1 FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+             WHERE n.nspname = ANY(v_schemas) AND t.typacl IS NOT NULL)
+    THEN RAISE EXCEPTION '330 refuses: another role holds a privilege on a retired duty schema or its objects'; END IF;
 
     -- Both schemas are verdify's and hold exactly the listed code: no table, sequence, materialized view, foreign
     -- table, hypertable or continuous aggregate, no other object of any kind, and nothing outside depends on them.

@@ -1651,7 +1651,7 @@ def sealed_sql_329():
 RETIRED_ROLES_DROPPED_MIGRATION = (
     330,
     "330-retired-runtime-roles-dropped.sql",
-    "3f7f676c78ea91efa227732f4f2902113d65f8638b3f179381f6b1d87474063e",
+    "828e9de8c602f7e93b985abf8e5f3dd9ee4817897cc8f57c0d5c57eda31f70ac",
 )
 # #1543: the four retired runtime roles (writer watchdog, HA backfill) and the code-only schemas of their duties are
 # dropped; the retired-login predicates read true for a missing role (#2073). No seal moves.

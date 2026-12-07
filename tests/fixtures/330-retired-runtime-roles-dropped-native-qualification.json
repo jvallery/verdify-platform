@@ -1,6 +1,6 @@
 {
   "migration": "330-retired-runtime-roles-dropped.sql",
-  "measured_at": "2026-12-07T00:36:00Z",
+  "measured_at": "2026-12-07T01:57:47Z",
   "before": {
     "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
     "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
@@ -16,11 +16,11 @@
     "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
     "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
   },
-  "exact_final_migration_sha256": "3f7f676c78ea91efa227732f4f2902113d65f8638b3f179381f6b1d87474063e",
+  "exact_final_migration_sha256": "828e9de8c602f7e93b985abf8e5f3dd9ee4817897cc8f57c0d5c57eda31f70ac",
   "final_migration_qualification_pending": false,
   "inside_transaction_receipts_match": true,
   "final_migration_rollback_verified": true,
-  "native_probe_source_sha256": "32976bf3cfef93cf35d077048dba1949115709a8fb462161877f1ef7f5932493",
+  "native_probe_source_sha256": "bc58664ff1298fafa55e262b1ec7be54e69979c2c931145c1b83d3d7284c33b6",
   "qualification_source_sha256": "0ab72afb3ce7ffbfc8fe515cf032151e8b84c264ced1d4d4adde87f643e3eb0f",
   "compressed_readers": {
     "reads": 21,
@@ -35,11 +35,13 @@
       "other_bloom_grants_unchanged",
       "other_runtime_logins_unchanged",
       "other_duty_memberships_unchanged",
-      "no_dangling_role_dependency"
+      "no_dangling_role_dependency",
+      "six_role_bootstrap_contract_true",
+      "maintenance_bootstrap_contract_true"
     ],
     "all_passed": true
   },
-  "native_fixture_sha256": "2c77e9012affedd24f999aeedcbeb569575cdca7d42264edc0d0875408aa86cf",
+  "native_fixture_sha256": "b3fcdc238345b869ef5b6e455d69b2e736df3cfc81786f4983626eadcc4eb665",
   "target": "copy",
   "readback": {
     "application_name": "verdify-qualify-readback",

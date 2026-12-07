@@ -618,7 +618,7 @@ SUCCESSOR_329_MCP_DIGEST = SUCCESSOR_328_MCP_DIGEST
 # Exact330 (#1543): the four retired runtime roles and the code-only schemas of their duties are dropped, each object
 # by name, RESTRICT; the HA backfill role's two bloom-function grants are revoked. No seal moves. It follows 329.
 SUCCESSOR_330 = "330-retired-runtime-roles-dropped.sql"
-SUCCESSOR_330_SHA256 = "3f7f676c78ea91efa227732f4f2902113d65f8638b3f179381f6b1d87474063e"
+SUCCESSOR_330_SHA256 = "828e9de8c602f7e93b985abf8e5f3dd9ee4817897cc8f57c0d5c57eda31f70ac"
 SUCCESSOR_330_DIGESTS = SUCCESSOR_329_DIGESTS
 SUCCESSOR_330_MCP_DIGEST = SUCCESSOR_329_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
