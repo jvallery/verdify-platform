@@ -1,0 +1,31 @@
+# The namespace's one LimitRange and one ResourceQuota (the estate namespace baseline). Sizing: the
+# larger of the 14-day maximum and the worst case now (running pods, one of each CronJob and the
+# largest rollout surge), times 1.5, rounded up. Read 2026-12-06: worst case cpu 0.10, requests
+# 256Mi, limits 768Mi, 2 pods. Every container here sets its own request and memory limit, so the
+# defaults below change no running pod.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: verdify-dashboard-container-defaults
+spec:
+  limits:
+    - type: Container
+      # Applied only to a container that sets none. Never a default CPU limit; the default memory
+      # limit is the namespace's largest container limit (the web, 384Mi).
+      defaultRequest:
+        cpu: 50m
+        memory: 128Mi
+      default:
+        memory: 384Mi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: verdify-dashboard-budget
+spec:
+  hard:
+    # No limits.cpu: a container without a CPU limit must still be admitted.
+    requests.cpu: 200m
+    requests.memory: 1Gi
+    limits.memory: 2Gi
+    pods: "4"

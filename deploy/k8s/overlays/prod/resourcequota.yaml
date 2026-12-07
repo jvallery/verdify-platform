@@ -1,0 +1,19 @@
+# The namespace's one ResourceQuota, beside its one LimitRange (limitrange.yaml; the estate namespace
+# baseline). Sizing: the larger of the 14-day maximum and the worst case now (running pods, one run
+# of each CronJob and the largest rollout surge), times 1.5, rounded up. Read 2026-12-06: worst case
+# cpu 8.71, requests 19360Mi, limits 49536Mi, 34 pods (14-day maximum of running pods: requests
+# 10752Mi, cpu 5.28, limits 25088Mi). Re-size it when a raise or a new CronJob moves the worst case.
+# No limits.cpu: the gated device writer runs without a CPU limit (see limitrange.yaml).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: verdify-prod-budget
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/managed-by: verdify-ha
+spec:
+  hard:
+    requests.cpu: "14"
+    requests.memory: 29Gi
+    limits.memory: 73Gi
+    pods: "51"

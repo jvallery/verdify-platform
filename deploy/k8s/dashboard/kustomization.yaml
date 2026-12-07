@@ -7,7 +7,7 @@
 # lists its hosts by name and does not claim dashboard.verdify.ai.
 #
 # The AppProject admits Namespace verdify-dashboard, Deployment, Service, ServiceAccount, ConfigMap,
-# NetworkPolicy and IngressRoute, and denies Secret. Secret verdify-dashboard-web comes from
+# NetworkPolicy, IngressRoute, LimitRange and ResourceQuota, and denies Secret. Secret verdify-dashboard-web comes from
 # secrets/verdify-dashboard in jvallery/estate-platform (Application verdify-dashboard-secrets), and
 # deploy/k8s/SECRETS.md names its keys. tests/test_dashboard_manifests.py checks this render, and
 # docs/runbooks/dashboard.md covers operations.
@@ -28,6 +28,8 @@ resources:
   # #1351/#1363: the namespace's egress is local-only. The vendored deny keeps public egress, so the
   # patch below points it at a label no pod carries.
   - egress-local-only.yaml
+  # The namespace baseline: one LimitRange and one ResourceQuota.
+  - namespace-budget.yaml
 
 patches:
   - target:
