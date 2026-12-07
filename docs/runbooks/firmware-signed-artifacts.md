@@ -27,7 +27,14 @@ python3 scripts/firmware-release-job.py build --revision FULL_SHA --name JOB_NAM
 python3 scripts/firmware-release-job.py verify --revision FULL_SHA --expected MANIFEST_SHA256 --name JOB_NAME
 ```
 
-Without `--submit` the helper creates nothing; add `--submit` to run the Job. The helper binds the same full revision in
+Without `--submit` the helper creates nothing; add `--submit` to run the Job. With `--submit`, `build` and `flash`
+first run `scripts/climate-law-sim-receipt.py FULL_SHA` and refuse the Job unless a `ci` run logged a **full**
+climate law simulation receipt for the revision's exact tree (#1984). CI runs the simulation's full weather year only
+when one of its inputs changes, on the nightly run and on a `full-run` dispatch; any other run is quick and does not
+count. The refusal prints how to get one: push the revision to a `sim-receipt/<sha12>` branch, run
+`gh workflow run ci.yml --ref sim-receipt/<sha12> -f full-run=true`, wait for it to pass and delete the branch.
+`make firmware-deploy` runs the same check on a clean `HEAD`. Only a rollback flash to an already released build
+passes `--rollback` and skips it; its Job carries the annotation `verdify.io/climate-law-sim-receipt: rollback-exempt`. The helper binds the same full revision in
 both build containers. Archives use the full source revision as their directory
 name and cannot overwrite an existing directory. A failed partial archive stays
 preserved for diagnosis; do not remove or overwrite it to manufacture a receipt.

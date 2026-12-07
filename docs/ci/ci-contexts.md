@@ -40,6 +40,18 @@ still reports; a check that the class does not need passes as "not impacted":
 | `verified` | push to `main` only (#1716 C1): the commit is a merged pull request's merge commit, a successful `pull_request` run of `ci` for that pull request's head logged `VERDIFY_TESTED_TREE` equal to this commit's tree (`ci/gha/verified_on_pr.py`; any API error or mismatch is full) | secret-scan, lint, the aggregates (each passes as "not impacted") |
 | full | anything else, every classifier fallback, and the nightly `schedule` run (09:17 UTC, no base) | everything, as before |
 
+Independently, `climate-law-sim` (#1984) picks the mode of the climate law closed-loop
+simulation in `validate-containment-firmware`: its full weather year (about 9 to 10 minutes)
+when a path it reads changes (the firmware tree, the reference simulator and its published
+figures, `verdify_schemas/**`, `pyproject.toml`, the validate job image and the plumbing that
+picks the mode; `tests/test_climate_law_sim_mode.py` derives the set from the code), and the
+two-week quick mode of the same comparison otherwise. The nightly run, a `full-run` dispatch
+and every classifier fallback run the full year. The part fails unless the simulation's receipt
+names the mode it was asked for, and logs `CLIMATE_LAW_SIM_RECEIPT tree=<tree> mode=<mode>`;
+a firmware build or flash needs a full one for its exact tree (`scripts/climate-law-sim-receipt.py`).
+No context changes: `ci / validate`, `ci / firmware-logic` and the platform contexts report as before.
+A failed nightly run raises the estate's scheduled-workflow alert.
+
 Independently, `firmware-check` (the firmware tree, `ci/esphome-ci.Dockerfile`,
 `ci/gha/**` or `.github/workflows/**` changed) selects the two
 `firmware-secretless-compile` shards. The firmware native tests,

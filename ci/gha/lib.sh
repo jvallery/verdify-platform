@@ -41,6 +41,11 @@ ci_fetch_history() {
 ci_base() {
   local head base
   head="$(git rev-parse HEAD)"
+  # A full-run dispatch of ci.yml (input full-run, #1984) has no base, as the nightly
+  # run: every check runs, the climate law simulation its full weather year.
+  if [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [ "${VERDIFY_FULL_RUN:-}" = true ]; then
+    return 0
+  fi
   # A manual build dispatch may name an older base on main (build.yml input).
   if [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [ -n "${VERDIFY_IMPACT_BASE:-}" ]; then
     [[ "$VERDIFY_IMPACT_BASE" =~ ^[0-9a-f]{40}$ ]] || { echo "VERDIFY_IMPACT_BASE must be a full SHA" >&2; return 1; }

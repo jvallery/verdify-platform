@@ -16,6 +16,8 @@ import copy
 import json
 import re
 import subprocess
+import sys
+from pathlib import Path
 
 PIN_PATH = "/srv/verdify/state/expected-firmware-version"
 PIN_TMP = "/srv/verdify/state/.expected-firmware-version.tmp"
@@ -88,6 +90,18 @@ def pin_expected_version(kube: list[str], version: str, submit: bool) -> dict:
 
 
 OTA_KEYS = ("ota_password", "ota_password_next", "ota_password_previous")
+# A build or flash Job is submitted only for a revision whose exact tree passed the climate law simulation's full
+# weather year in CI (#1984): CI runs the two-week quick mode when no simulation input changed, and a quick receipt
+# is refused. scripts/climate-law-sim-receipt.py reads the receipt back and says how to get a full one. A rollback
+# flash (--rollback) returns the controller to a build that was already released, whose CI logs may have expired, so
+# it is exempt and its Job is annotated as such; nothing new can be built under that flag.
+SIM_RECEIPT_ACTIONS = ("build", "flash")
+SIM_RECEIPT = Path(__file__).resolve().with_name("climate-law-sim-receipt.py")
+
+
+def require_full_sim_receipt(revision: str) -> None:
+    if subprocess.run([sys.executable, str(SIM_RECEIPT), revision]).returncode != 0:
+        raise SystemExit(f"refused: {revision} has no full climate law simulation receipt (see above)")
 
 
 def make_job(
@@ -150,6 +164,11 @@ def main() -> None:
         default="ota_password",
         help="build/flash: the verdify-firmware-ota key (#1009 rotation: build with ota_password_next)",
     )
+    p.add_argument(
+        "--rollback",
+        action="store_true",
+        help="flash: return to an already released build; exempt from the full simulation receipt (#1984)",
+    )
     p.add_argument("--submit", action="store_true")
     args = p.parse_args()
     kube = ["kubectl", "--context", "vallery", "--server=https://192.168.30.240:6443", "--request-timeout=15s"]
@@ -164,7 +183,15 @@ def main() -> None:
         job = make_inspect_pod(template, args.name)
     else:
         job = make_job(template, args.action, args.revision, args.expected, args.name, args.ota_key)
+    if args.rollback and args.action != "flash":
+        p.error("--rollback applies to flash only")
+    if args.action in SIM_RECEIPT_ACTIONS:
+        job["metadata"]["annotations"]["verdify.io/climate-law-sim-receipt"] = (
+            "rollback-exempt" if args.rollback else "full"
+        )
     if args.submit:
+        if args.action in SIM_RECEIPT_ACTIONS and not args.rollback:
+            require_full_sim_receipt(args.revision)
         subprocess.run(kube + ["create", "-f", "-"], input=json.dumps(job), text=True, check=True)
     else:
         print(json.dumps(job, indent=2))

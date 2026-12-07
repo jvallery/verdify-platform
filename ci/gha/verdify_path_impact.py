@@ -108,6 +108,29 @@ CHECKS = {
         "ci/gha/**",
         ".github/workflows/**",
     ),
+    # The full weather year of the climate law closed-loop simulation (#1671, #1984):
+    # validate-containment-firmware runs it when one of its inputs changes and the
+    # two-week quick mode of the same comparison otherwise; every fallback, the nightly
+    # run and a full-run dispatch run it whole. Inputs: the firmware tree (the law and
+    # every header it includes, the harness, its forcing file), the reference simulator
+    # and the published figures it is checked against, the climate law parameters and
+    # the package the harness imports, the Python dependencies, the job image (compiler
+    # and Python), and the plumbing that picks the mode.
+    # tests/test_climate_law_sim_mode.py derives the harness's imports, C++ includes and
+    # file reads and fails when one is outside this set.
+    "climate-law-sim": (
+        "firmware/**",
+        "docs/reviews/control-review-2026-11-15/sim/**",
+        "docs/reviews/control-review-2026-11-15/results/plan_scenarios.csv",
+        "verdify_schemas/**",
+        "pyproject.toml",
+        "ci/validate.Dockerfile",
+        "ci/gha/validate.sh",
+        "ci/gha/lib.sh",
+        "ci/gha/path-impact.sh",
+        "ci/gha/verdify_path_impact.py",
+        ".github/workflows/ci.yml",
+    ),
 }
 # Carried inputs: files an image copies but never runs. A main push whose only
 # changes to an image are carried inputs publishes no candidate for it, so a

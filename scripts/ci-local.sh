@@ -240,6 +240,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_gha_ci_light_paths.py
     tests/test_gha_firmware_secretless_compile.py
     tests/test_gha_verified_on_pr.py
+    tests/test_climate_law_sim_mode.py
     tests/test_ingestor_image_scripts.py
     tests/test_backup_role_settings_allowlist.py
     tests/test_db_backup_retry_classifier.py
@@ -545,15 +546,17 @@ if in_part containment-firmware; then
   fi
 
   step "climate law closed-loop simulation: the firmware's law reproduces the reference over the weather year (#1671)"
-  # The full weather year (about 80 simulated years, 3 to 6 minutes of one core) runs only when the caller asks
-  # for it with CLIMATE_LAW_SIM=full (ci/gha/validate.sh does, and checks the receipt); a workstation `make ci`
-  # runs the two-week smoke of the same comparison. The mode is never inferred from the environment (G10).
+  # The full weather year (about 80 simulated years, 9 to 10 minutes of one CI core) runs only when the caller asks
+  # for it with CLIMATE_LAW_SIM=full; a workstation `make ci` runs the two-week smoke of the same comparison. The
+  # mode is never inferred from the environment (G10). ci/gha/validate.sh picks the mode from path impact (#1984),
+  # passes a receipt path and fails unless the receipt names the mode it asked for. One invocation serves both
+  # modes, so a quick run exercises this exact line.
   if command -v g++ >/dev/null; then
-    if [ "${CLIMATE_LAW_SIM:-quick}" = full ]; then
-      $PY firmware/test/climate_law_sim.py --full ${CLIMATE_LAW_SIM_RECEIPT:+--receipt "$CLIMATE_LAW_SIM_RECEIPT"}
-    else
-      $PY firmware/test/climate_law_sim.py --quick
-    fi
+    case "${CLIMATE_LAW_SIM:-quick}" in
+      full | quick) ;;
+      *) echo "CLIMATE_LAW_SIM must be full or quick, not ${CLIMATE_LAW_SIM}" >&2; false ;;
+    esac
+    $PY firmware/test/climate_law_sim.py "--${CLIMATE_LAW_SIM:-quick}" ${CLIMATE_LAW_SIM_RECEIPT:+--receipt "$CLIMATE_LAW_SIM_RECEIPT"}
   else
     echo "SKIP: g++ not available on this host (required in the CI image)"
   fi
