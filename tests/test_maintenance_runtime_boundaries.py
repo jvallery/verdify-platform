@@ -287,7 +287,13 @@ def test_exact_new_profile_retains_275_body_and_bounds_function_drift():
         found[signature] = (hashlib.sha256(body.encode()).hexdigest(), "SECURITY DEFINER" in attrs)
     assert found == module.FUNCTIONS and len(found) == 6
     for signature, (sha, _) in found.items():
-        assert signature in module.contract_sql() and sha in module.contract_sql()
+        # A retired duty's functions are no longer bound (#2073), so a migration can drop them with its roles.
+        bound = not module.retired_function(signature)
+        assert (signature in module.contract_sql()) is bound and (sha in module.contract_sql()) is bound, signature
+    assert sorted(s for s in found if module.retired_function(s)) == [
+        "verdify_writer_watchdog_runtime.fn_attest_login()",
+        "verdify_writer_watchdog_runtime.fn_sweep(text,bigint)",
+    ]
     assert "a.grantee NOT IN (p.proowner" in module.contract_sql()
     assert "count(*)=0 FROM pg_auth_members WHERE member=" in module.contract_sql()
 
@@ -449,9 +455,67 @@ def test_retired_product_watchdog_objects_cannot_reenter_the_production_render()
 
 def test_retired_watchdog_duty_stays_in_the_contract_without_custody(configured):
     assert module.RETIRED_DUTIES == ("writer_watchdog",) and module.ACTIVE_DUTIES == ("matview_refresh",)
-    assert "verdify_writer_watchdog_runtime_login" in module.contract_sql()  # sealed contract unchanged
+    # Checked only for no verifier and no session, or absence (#2073).
+    assert module._ordinary.retired_login_sql("writer_watchdog") in module.contract_sql()
     configured.setenv("WRITER_WATCHDOG_DB_PASSWORD", "retired_fixture_".ljust(64, "w"))
     calls = fake_psql(configured)
     module.bootstrap()
     assert not any(c[0] == "verdify_writer_watchdog_runtime_login" for c in calls)
     assert "\\password verdify_writer_watchdog_runtime_login" not in str(calls)
+
+
+# ── #2073: the retired writer watchdog's roles can be dropped without failing this hook ─────────────────────────────
+
+QUALIFIED = ROOT / "tests/fixtures/runtime-bootstrap-329/bootstrap-maintenance-runtime-roles.py"
+
+
+def qualified_module():
+    spec = importlib.util.spec_from_file_location("maintenance_bootstrap_qualified_329", QUALIFIED)
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+def test_the_contract_drops_only_the_retired_duty_and_keeps_every_active_predicate():
+    before = qualified_module().contract_sql()
+    after = module.contract_sql()
+    ordinary = module._ordinary
+    # The seal chain moves only by the guarded retired-login predicates of the six-role helper.
+    old_chain, new_chain = qualified_module()._ordinary, ordinary
+    for helper in ("native_reader_scope_sql", "physical_reader_scope_sql"):
+        before = before.replace(getattr(old_chain, helper)(), getattr(new_chain, helper)())
+    # Every active duty's checks and every active function binding are unchanged and present.
+    for duty in module.ACTIVE_DUTIES:
+        for check in module.duty_checks(duty):
+            assert check in before and check in after, duty
+    for signature, (sha, definer) in module.FUNCTIONS.items():
+        check = module.function_check(signature, sha, definer)
+        assert check in before
+        assert (check in after) is (not module.retired_function(signature)), signature
+    for duty in module.RETIRED_DUTIES:
+        for check in module.duty_checks(duty):
+            assert check in before and check not in after, duty
+        assert ordinary.retired_login_sql(duty) in after
+
+
+def test_a_catalog_without_the_watchdog_roles_reaches_nothing_by_their_names():
+    """Acceptance (#2073): with verdify_writer_watchdog_runtime(_login) and the HA backfill roles dropped, the contract
+    names them only in guards that read true for a missing role and in pg_authid / pg_stat_activity comparisons."""
+    sql = module.contract_sql()
+    ordinary = module._ordinary
+    for duty in (*module.RETIRED_DUTIES, *ordinary.RETIRED_DUTIES):
+        sql = sql.replace(ordinary.retired_login_sql(duty), "TRUE")
+        login = "verdify_" + duty + "_runtime_login"
+        prefix = "(CASE WHEN to_regrole('" + login + "') IS NULL THEN TRUE ELSE ("
+        while prefix in sql:
+            start = sql.index(prefix)
+            sql = sql[:start] + "TRUE" + sql[sql.index(") END)", start) + len(") END)") :]
+    for duty in (*module.RETIRED_DUTIES, *ordinary.RETIRED_DUTIES):
+        assert "verdify_" + duty + "_runtime" not in sql, duty
+
+
+def test_the_hook_runs_with_the_watchdog_roles_absent(configured):
+    calls = fake_psql(configured)
+    module.bootstrap()
+    reads = [c for c in calls if "json_object_agg" in c[1][0]]
+    assert reads and "writer_watchdog" not in reads[0][1][0]
