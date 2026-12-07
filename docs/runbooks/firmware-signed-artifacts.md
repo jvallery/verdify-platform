@@ -29,12 +29,16 @@ python3 scripts/firmware-release-job.py verify --revision FULL_SHA --expected MA
 
 Without `--submit` the helper creates nothing; add `--submit` to run the Job. With `--submit`, `build` and `flash`
 first run `scripts/climate-law-sim-receipt.py FULL_SHA` and refuse the Job unless a `ci` run logged a **full**
-climate law simulation receipt for the revision's exact tree (#1984). CI runs the simulation's full weather year only
+climate law simulation receipt for the revision's exact tree, on the toolchain of the newest full receipt CI
+produced within 48 hours (#1984). CI runs the simulation's full weather year only
 when one of its inputs changes, on the nightly run and on a `full-run` dispatch; any other run is quick and does not
 count. The refusal prints how to get one: push the revision to a `sim-receipt/<sha12>` branch, run
 `gh workflow run ci.yml --ref sim-receipt/<sha12> -f full-run=true`, wait for it to pass and delete the branch.
-`make firmware-deploy` runs the same check on a clean `HEAD`. Only a rollback flash to an already released build
-passes `--rollback` and skips it; its Job carries the annotation `verdify.io/climate-law-sim-receipt: rollback-exempt`. The helper binds the same full revision in
+`make firmware-deploy` runs the same check on a clean `HEAD`. A rollback flash passes `--rollback` instead: the
+helper then reads the controller's own record (`diagnostics.firmware_version`, whose signed-build versions end in the
+source revision's short SHA) and accepts only a revision whose build the controller reported for at least 24 hours.
+The Job carries the annotation `verdify.io/climate-law-sim-receipt: rollback:<version>`. Any other revision needs a
+full receipt. The helper binds the same full revision in
 both build containers. Archives use the full source revision as their directory
 name and cannot overwrite an existing directory. A failed partial archive stays
 preserved for diagnosis; do not remove or overwrite it to manufacture a receipt.

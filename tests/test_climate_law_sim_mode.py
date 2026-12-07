@@ -11,6 +11,7 @@ receipt validate.sh requires, and the release gate that refuses anything but a f
 from __future__ import annotations
 
 import ast
+import datetime
 import importlib.util
 import re
 import subprocess
@@ -122,10 +123,16 @@ def test_the_compiled_include_closure_selects_the_full_run():
         "pyproject.toml",
         "ci/validate.Dockerfile",
         "ci/gha/validate.sh",
+        "ci/gha/climate_law_sim_toolchain.py",
+        "scripts/ci-local.sh",
         ".github/workflows/ci.yml",
+        ".github/workflows/estate-checks.yml",
     ],
 )
 def test_an_input_change_selects_the_full_year(path):
+    """Includes the plumbing: ci-local.sh turns the mode into --full or --quick and starts the harness, and the
+    reusable checks workflow checks out, starts the job image and decides which environment (CXX among it) reaches
+    the harness."""
     assert selected(path)
 
 
@@ -135,8 +142,8 @@ def test_an_input_change_selects_the_full_year(path):
         "deploy/k8s/overlays/prod/kustomization.yaml",
         "tests/test_portable_stateful_placement.py",
         "scripts/prod-sync-paused.py",
-        "scripts/ci-local.sh",
         "api/main.py",
+        ".github/workflows/build.yml",
         "docs/runbooks/dashboard.md",
         "docs/reviews/control-review-2026-11-15/README.md",
     ],
@@ -185,9 +192,9 @@ def test_validate_runs_the_full_year_unless_asked_for_quick_and_requires_the_mat
     text = (ROOT / "ci" / "gha" / "validate.sh").read_text()
     assert 'if [ "${CLIMATE_LAW_SIM:-}" != quick ]; then\n      CLIMATE_LAW_SIM=full' in text
     assert 'grep -q "^mode=${CLIMATE_LAW_SIM} " "$CLIMATE_LAW_SIM_RECEIPT"' in text
-    assert (
-        'echo "CLIMATE_LAW_SIM_RECEIPT tree=$(git rev-parse \'HEAD^{tree}\') $(cat "$CLIMATE_LAW_SIM_RECEIPT")"' in text
-    )
+    assert 'toolchain="$(.venv/bin/python ci/gha/climate_law_sim_toolchain.py)"' in text
+    assert "echo \"CLIMATE_LAW_SIM_RECEIPT tree=$(git rev-parse 'HEAD^{tree}') " in text
+    assert '${toolchain%% *}"' in text
     local = (ROOT / "scripts" / "ci-local.sh").read_text()
     calls = [line for line in local.splitlines() if "firmware/test/climate_law_sim.py" in line and "$PY" in line]
     assert calls == [
@@ -215,34 +222,44 @@ spec = importlib.util.spec_from_file_location(
 GATE = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(GATE)
 SHA, HEAD, TREE, OTHER = "a" * 40, "b" * 40, "c" * 40, "d" * 40
+T1, T2 = "1" * 16, "2" * 16
+NOW = datetime.datetime(2026, 12, 8, 12, 0, tzinfo=datetime.UTC)
+
+
+def receipt(tree: str, mode: str, toolchain: str = T1) -> str:
+    return (
+        f"2026-12-07T00:30:13Z CLIMATE_LAW_SIM_RECEIPT tree={tree} mode={mode} runs=36 months_checked=26 "
+        f"toolchain={toolchain}\n"
+    )
 
 
 class FakeApi:
-    def __init__(self, logs: dict[int, str], conclusion: str = "success", pulls=None, pr_runs=(), own_runs=(1,)):
-        self.logs, self.conclusion, self.pulls, self.pr_runs, self.own_runs = (
-            logs,
-            conclusion,
-            pulls or [],
-            pr_runs,
-            own_runs,
-        )
+    """Runs by id: 1.. are the commit's own runs, 7 the merged pull request's, 9 the latest nightly."""
+
+    def __init__(self, logs, *, done=None, conclusion="success", pulls=None, pr_runs=(), own_runs=(1,), nightly=()):
+        self.logs, self.done, self.conclusion = logs, done or {}, conclusion
+        self.pulls, self.pr_runs, self.own_runs, self.nightly = pulls or [], pr_runs, own_runs, nightly
 
     def json(self, path: str):
         if path.startswith("actions/workflows/ci.yml/runs?event=pull_request"):
             return {"workflow_runs": [{"id": i} for i in self.pr_runs]}
+        if path.startswith("actions/workflows/ci.yml/runs?event=schedule"):
+            return {"workflow_runs": [{"id": i} for i in self.nightly]}
         if path.startswith("actions/workflows/ci.yml/runs?head_sha="):
             return {"workflow_runs": [{"id": i} for i in self.own_runs]}
         if path.startswith("commits/"):
             return self.pulls
         run = int(path.split("/")[2])
+        done = self.done.get(run, "2026-12-08T09:30:00Z")
         return {
             "jobs": [
-                {"id": run * 10, "name": "ci (rest) / validate-rest", "conclusion": "success"},
+                {"id": run * 10, "name": "ci (rest) / validate-rest", "conclusion": "success", "completed_at": done},
                 {
                     "id": run * 10 + 1,
                     "name": "ci (containment-firmware) / validate-containment-firmware",
-                    "conclusion": self.conclusion,
+                    "conclusion": self.conclusion if run != 9 else "success",
                     "html_url": f"job/{run}",
+                    "completed_at": done,
                 },
             ]
         }
@@ -251,12 +268,10 @@ class FakeApi:
         return self.logs.get(int(path.split("/")[2]) // 10, "")
 
 
-def receipt(tree: str, mode: str) -> str:
-    return f"2026-12-07T00:30:13Z CLIMATE_LAW_SIM_RECEIPT tree={tree} mode={mode} runs=36 months_checked=26\n"
-
-
-def test_a_full_receipt_for_the_exact_tree_passes():
-    assert GATE.check(FakeApi({1: receipt(TREE, "full")}), SHA, TREE)[0] is True
+def test_a_full_receipt_for_the_exact_tree_on_the_current_toolchain_passes():
+    assert GATE.check(FakeApi({1: receipt(TREE, "full")}), SHA, TREE, NOW)[0] is True
+    nightly = FakeApi({1: receipt(TREE, "full"), 9: receipt(OTHER, "full")}, nightly=(9,))
+    assert GATE.check(nightly, SHA, TREE, NOW)[0] is True
 
 
 @pytest.mark.parametrize(
@@ -266,23 +281,48 @@ def test_a_full_receipt_for_the_exact_tree_passes():
         FakeApi({1: receipt(OTHER, "full")}),
         FakeApi({1: receipt(TREE, "full")}, conclusion="failure"),
         FakeApi({1: "no receipt line\n"}),
+        FakeApi({1: receipt(TREE, "full").replace(f" toolchain={T1}", "")}),
         FakeApi({}, own_runs=()),
     ],
-    ids=["quick", "other-tree", "failed-job", "no-line", "no-run"],
+    ids=["quick", "other-tree", "failed-job", "no-line", "no-toolchain", "no-run"],
 )
 def test_anything_but_a_full_receipt_for_the_exact_tree_is_refused(api):
-    assert GATE.check(api, SHA, TREE)[0] is False
+    assert GATE.check(api, SHA, TREE, NOW)[0] is False
+
+
+def test_a_receipt_on_a_toolchain_ci_no_longer_runs_is_refused():
+    """The nightly run saw a newer compiler or package set: the tree must pass the full year again on it."""
+    api = FakeApi(
+        {1: receipt(TREE, "full", T1), 9: receipt(OTHER, "full", T2)},
+        done={1: "2026-12-07T09:30:00Z", 9: "2026-12-08T09:30:00Z"},
+        nightly=(9,),
+    )
+    ok, message = GATE.check(api, SHA, TREE, NOW)
+    assert ok is False and T2 in message
+    rerun = FakeApi(
+        {1: receipt(TREE, "full", T1), 2: receipt(TREE, "full", T2), 9: receipt(OTHER, "full", T2)},
+        done={1: "2026-12-07T09:30:00Z", 2: "2026-12-08T10:00:00Z", 9: "2026-12-08T09:30:00Z"},
+        own_runs=(1, 2),
+        nightly=(9,),
+    )
+    assert GATE.check(rerun, SHA, TREE, NOW)[0] is True
+
+
+def test_a_stale_observation_of_the_toolchain_is_refused():
+    """With no full run for MAX_AGE_HOURS (the nightly run is daily) the toolchain CI uses now is unknown."""
+    api = FakeApi({1: receipt(TREE, "full")}, done={1: "2026-12-06T09:00:00Z"})
+    ok, message = GATE.check(api, SHA, TREE, NOW)
+    assert ok is False and "stale" in message
+    assert GATE.MAX_AGE_HOURS == 48
 
 
 def test_the_merged_pull_requests_run_counts_when_it_tested_the_same_tree():
     pulls = [{"merge_commit_sha": SHA, "merged_at": "2026-12-07T00:00:00Z", "head": {"sha": HEAD}}]
     api = FakeApi({7: receipt(TREE, "full")}, pulls=pulls, pr_runs=(7,), own_runs=())
-    assert GATE.check(api, SHA, TREE)[0] is True
+    assert GATE.check(api, SHA, TREE, NOW)[0] is True
     unmerged = [{"merge_commit_sha": OTHER, "merged_at": None, "head": {"sha": HEAD}}]
-    assert (
-        GATE.check(FakeApi({7: receipt(TREE, "full")}, pulls=unmerged, pr_runs=(7,), own_runs=()), SHA, TREE)[0]
-        is False
-    )
+    api = FakeApi({7: receipt(TREE, "full")}, pulls=unmerged, pr_runs=(7,), own_runs=())
+    assert GATE.check(api, SHA, TREE, NOW)[0] is False
 
 
 def test_the_gate_refuses_when_the_api_fails(monkeypatch):
@@ -294,12 +334,58 @@ def test_the_gate_refuses_when_the_api_fails(monkeypatch):
     assert GATE.main([SHA], api=Broken()) == 1
 
 
+def test_the_toolchain_receipt_names_the_compiler_python_and_imported_packages():
+    spec = importlib.util.spec_from_file_location("toolchain", ROOT / "ci" / "gha" / "climate_law_sim_toolchain.py")
+    toolchain = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(toolchain)
+    modules = toolchain.third_party_modules()
+    assert "pydantic" in modules and "verdify_schemas" not in modules and "json" not in modules
+    text = toolchain.describe()
+    assert text.startswith("cxx=") and "; python=" in text and "pydantic==" in text
+    line = subprocess.run(
+        [sys.executable, str(ROOT / "ci" / "gha" / "climate_law_sim_toolchain.py")], capture_output=True, text=True
+    ).stdout
+    assert re.fullmatch(r"toolchain=[0-9a-f]{16} cxx=.+\n", line)
+    assert GATE.RECEIPT.search(receipt(TREE, "full")).groups() == (TREE, "full", T1)
+
+
+# The rollback exemption (scripts/firmware-release-job.py --rollback) rests on the controller's own record.
+spec = importlib.util.spec_from_file_location("firmware_release_job_gate", ROOT / "scripts" / "firmware-release-job.py")
+JOBS = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(JOBS)
+REVISION = "ddeb6d5a05c8364b37842b41e1cb3aafaa327307"
+
+
+@pytest.mark.parametrize(
+    ("rows", "version"),
+    [
+        ("2026.11.25.2228.ddeb6d5a|962386\n", "2026.11.25.2228.ddeb6d5a"),
+        ("2026.10.2.0637.ddeb6d5a-wifi-bound|90000\n", "2026.10.2.0637.ddeb6d5a-wifi-bound"),
+        ("2026.11.16.1847.ddeb6d5a|3600\n", None),  # flashed, then rolled back within the hour
+        ("2026.11.25.2228.ddeb6d5f|962386\n", None),  # another revision with the same 7-character prefix
+        ("", None),
+    ],
+)
+def test_a_rollback_is_accepted_only_to_a_build_the_controller_ran_for_a_day(rows, version):
+    assert JOBS.rollback_record(rows, REVISION) == version
+
+
+def test_the_rollback_record_is_read_from_diagnostics_and_a_missing_one_refuses(monkeypatch):
+    sql = JOBS.rollback_versions_sql(REVISION)
+    assert "FROM diagnostics" in sql and "LIKE '%.ddeb6d5%'" in sql
+    with pytest.raises(ValueError):
+        JOBS.rollback_versions_sql("ddeb6d5a'; DROP TABLE diagnostics; --")
+    calls = []
+    monkeypatch.setattr(JOBS.subprocess, "check_output", lambda cmd, **k: calls.append(cmd) or "")
+    with pytest.raises(SystemExit, match="refused: no build of"):
+        JOBS.require_rollback_record(["kubectl"], REVISION)
+    assert calls and calls[0][-1] == sql
+    monkeypatch.setattr(JOBS.subprocess, "check_output", lambda cmd, **k: "2026.11.25.2228.ddeb6d5a|962386\n")
+    assert JOBS.require_rollback_record(["kubectl"], REVISION) == "2026.11.25.2228.ddeb6d5a"
+
+
 def test_release_jobs_and_the_local_deploy_require_the_gate(monkeypatch):
-    spec = importlib.util.spec_from_file_location(
-        "firmware_release_job_gate", ROOT / "scripts" / "firmware-release-job.py"
-    )
-    jobs = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(jobs)
+    jobs = JOBS
     assert jobs.SIM_RECEIPT_ACTIONS == ("build", "flash")
     monkeypatch.setattr(jobs.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1))
     with pytest.raises(SystemExit, match="no full climate law simulation receipt"):
@@ -312,6 +398,7 @@ def test_release_jobs_and_the_local_deploy_require_the_gate(monkeypatch):
         in source
     )
     assert 'p.error("--rollback applies to flash only")' in source
+    assert "ran = require_rollback_record(kube, args.revision) if args.rollback else" in source
     makefile = (ROOT / "Makefile").read_text()
     recipe = makefile.split("\nfirmware-deploy:", 1)[1]
     gate = recipe.index('python3 scripts/climate-law-sim-receipt.py "$$(git rev-parse HEAD)"')

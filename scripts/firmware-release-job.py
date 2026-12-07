@@ -91,17 +91,56 @@ def pin_expected_version(kube: list[str], version: str, submit: bool) -> dict:
 
 OTA_KEYS = ("ota_password", "ota_password_next", "ota_password_previous")
 # A build or flash Job is submitted only for a revision whose exact tree passed the climate law simulation's full
-# weather year in CI (#1984): CI runs the two-week quick mode when no simulation input changed, and a quick receipt
-# is refused. scripts/climate-law-sim-receipt.py reads the receipt back and says how to get a full one. A rollback
-# flash (--rollback) returns the controller to a build that was already released, whose CI logs may have expired, so
-# it is exempt and its Job is annotated as such; nothing new can be built under that flag.
+# weather year in CI on the toolchain CI uses now (#1984): CI runs the two-week quick mode when no simulation input
+# changed, and a quick receipt is refused. scripts/climate-law-sim-receipt.py reads the receipt back and says how to
+# get a full one. A rollback flash (--rollback) is accepted without one only for a revision whose build the
+# controller itself ran: the diagnostics table holds the firmware version every connected controller reports, and a
+# signed build's version ends in the short SHA of its source revision (the builder's FW_VERSION). The controller must
+# have reported that version over at least ROLLBACK_MIN_HOURS, so a build that was flashed and at once rolled back
+# does not qualify. Anything else under --rollback is refused; nothing new can be built under the flag.
 SIM_RECEIPT_ACTIONS = ("build", "flash")
 SIM_RECEIPT = Path(__file__).resolve().with_name("climate-law-sim-receipt.py")
+ROLLBACK_MIN_HOURS = 24
+VERSION_SOURCE = re.compile(r"\.([0-9a-f]{7,40})(?:-[a-z0-9-]+)?$")
 
 
 def require_full_sim_receipt(revision: str) -> None:
     if subprocess.run([sys.executable, str(SIM_RECEIPT), revision]).returncode != 0:
         raise SystemExit(f"refused: {revision} has no full climate law simulation receipt (see above)")
+
+
+def rollback_versions_sql(revision: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("full source revision required")
+    return (
+        "SELECT firmware_version, extract(epoch FROM max(ts) - min(ts))::bigint FROM diagnostics "
+        f"WHERE ts >= now() - interval '400 days' AND firmware_version LIKE '%.{revision[:7]}%' GROUP BY 1"
+    )
+
+
+def rollback_record(rows: str, revision: str) -> str | None:
+    """The version of `revision` the controller reported over at least ROLLBACK_MIN_HOURS, from diagnostics rows."""
+    for line in rows.splitlines():
+        version, _, seconds = line.rpartition("|")
+        match = VERSION_SOURCE.search(version)
+        if match and revision.startswith(match.group(1)) and seconds.isdigit():
+            if int(seconds) >= ROLLBACK_MIN_HOURS * 3600:
+                return version
+    return None
+
+
+def require_rollback_record(kube: list[str], revision: str) -> str:
+    psql = ["psql", "-U", "verdify", "-d", "verdify", "-XAtc", rollback_versions_sql(revision)]
+    rows = subprocess.check_output(
+        kube + ["-n", "verdify-prod", "exec", "verdify-db-0", "-c", "postgres", "--"] + psql, text=True
+    )
+    version = rollback_record(rows, revision)
+    if version is None:
+        raise SystemExit(
+            f"refused: no build of {revision} ran on the controller for {ROLLBACK_MIN_HOURS} h (diagnostics); "
+            "a rollback goes only to a build the controller ran, anything else needs a full simulation receipt"
+        )
+    return version
 
 
 def make_job(
@@ -167,7 +206,7 @@ def main() -> None:
     p.add_argument(
         "--rollback",
         action="store_true",
-        help="flash: return to an already released build; exempt from the full simulation receipt (#1984)",
+        help="flash: return to a build the controller ran for 24 h (diagnostics); no simulation receipt needed (#1984)",
     )
     p.add_argument("--submit", action="store_true")
     args = p.parse_args()
@@ -186,9 +225,9 @@ def main() -> None:
     if args.rollback and args.action != "flash":
         p.error("--rollback applies to flash only")
     if args.action in SIM_RECEIPT_ACTIONS:
-        job["metadata"]["annotations"]["verdify.io/climate-law-sim-receipt"] = (
-            "rollback-exempt" if args.rollback else "full"
-        )
+        # A rollback is checked against the controller's own record before the Job is even printed.
+        ran = require_rollback_record(kube, args.revision) if args.rollback else ""
+        job["metadata"]["annotations"]["verdify.io/climate-law-sim-receipt"] = f"rollback:{ran}" if ran else "full"
     if args.submit:
         if args.action in SIM_RECEIPT_ACTIONS and not args.rollback:
             require_full_sim_receipt(args.revision)

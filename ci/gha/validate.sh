@@ -76,7 +76,10 @@ else
   if [ "$sim_part" = 1 ]; then
     grep -q "^mode=${CLIMATE_LAW_SIM} " "$CLIMATE_LAW_SIM_RECEIPT" 2>/dev/null \
       || { echo "climate law simulation: the ${CLIMATE_LAW_SIM} run did not pass (no ${CLIMATE_LAW_SIM} receipt)" >&2; exit 1; }
-    # The line scripts/climate-law-sim-receipt.py reads back: the mode, bound to the exact tree this job tested.
-    echo "CLIMATE_LAW_SIM_RECEIPT tree=$(git rev-parse 'HEAD^{tree}') $(cat "$CLIMATE_LAW_SIM_RECEIPT")"
+    # The line scripts/climate-law-sim-receipt.py reads back: the mode, bound to the exact tree this job tested, and
+    # the toolchain it ran on (compiler, Python, the resolved packages the harness imports), which no path here pins.
+    toolchain="$(.venv/bin/python ci/gha/climate_law_sim_toolchain.py)"
+    echo "CLIMATE_LAW_SIM_RECEIPT tree=$(git rev-parse 'HEAD^{tree}') $(cat "$CLIMATE_LAW_SIM_RECEIPT" | tr -d '\n') ${toolchain%% *}"
+    echo "CLIMATE_LAW_SIM_TOOLCHAIN ${toolchain}"
   fi
 fi

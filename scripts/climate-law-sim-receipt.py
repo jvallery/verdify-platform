@@ -9,12 +9,16 @@ release must not rest on a quick run, so the release paths call this first: `scr
 and `flash` with --submit, and `make firmware-deploy`. It exits 0 only when a `ci` run's validate-containment-firmware
 job succeeded and logged
 
-    CLIMATE_LAW_SIM_RECEIPT tree=<tree> mode=full ...
+    CLIMATE_LAW_SIM_RECEIPT tree=<tree> mode=full ... toolchain=<digest>
 
-with <tree> equal to `git rev-parse <sha>^{tree}`, so the simulation ran on byte for byte the tree that is released.
-It looks at the runs of the commit itself (push, nightly, dispatch) and, when the commit is the merge commit of a pull
-request, at that pull request's runs (whose tested tree equals the commit's only if main did not move in between).
-A quick receipt, a receipt for another tree, a failed job or any API error is a refusal (exit 1), never a pass.
+with <tree> equal to `git rev-parse <sha>^{tree}`, so the simulation ran on byte for byte the tree that is released,
+and <digest> equal to the toolchain of the newest full receipt CI has produced (ci/gha/climate_law_sim_toolchain.py:
+the compiler, Python and the resolved packages the harness imports), observed within the last MAX_AGE_HOURS. Those
+are not paths of this repository, so path impact cannot see them change; the nightly full run (daily) observes them,
+and 48 hours allow one missed night, whose failure raises the scheduled-workflow alert.
+It looks at the runs of the commit itself (push, nightly, dispatch), at the pull request it merged (whose tested tree
+equals the commit's only if main did not move in between), and at the latest successful nightly runs. A quick
+receipt, another tree, another toolchain, a stale observation, a failed job or any API error is a refusal (exit 1).
 
 To get a full receipt for a commit that has none, run ci with full-run on a branch whose head is that commit:
 
@@ -27,14 +31,18 @@ then delete the branch when the run has passed. Reads GitHub through the authent
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import re
 import subprocess
 import sys
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
-RECEIPT = re.compile(r"CLIMATE_LAW_SIM_RECEIPT tree=([0-9a-f]{40}) mode=(full|quick)\b")
+RECEIPT = re.compile(
+    r"CLIMATE_LAW_SIM_RECEIPT tree=([0-9a-f]{40}) mode=(full|quick)\b[^\n]*? toolchain=([0-9a-f]{16})\b"
+)
 JOB_SUFFIX = "validate-containment-firmware"
+MAX_AGE_HOURS = 48
 
 
 class GhApi:
@@ -70,28 +78,62 @@ def candidate_runs(api, sha: str) -> list[dict]:
     return runs
 
 
-def receipts(api, runs: list[dict]) -> list[tuple[str, str, str]]:
-    """(tree, mode, job URL) of every successful containment job's receipt line in these runs."""
+def receipts(api, runs: list[dict]) -> list[dict]:
+    """Every successful containment job's receipt line in these runs, with the job's completion time."""
     found = []
     for run in runs:
         jobs = api.json(f"actions/runs/{int(run['id'])}/jobs?filter=all&per_page=100")["jobs"]
         for job in jobs:
             if not str(job.get("name", "")).endswith(JOB_SUFFIX) or job.get("conclusion") != "success":
                 continue
-            for tree, mode in RECEIPT.findall(api.text(f"actions/jobs/{int(job['id'])}/logs")):
-                found.append((tree, mode, str(job.get("html_url", ""))))
+            completed = datetime.datetime.fromisoformat(str(job["completed_at"]).replace("Z", "+00:00"))
+            for tree, mode, toolchain in RECEIPT.findall(api.text(f"actions/jobs/{int(job['id'])}/logs")):
+                found.append(
+                    {
+                        "tree": tree,
+                        "mode": mode,
+                        "toolchain": toolchain,
+                        "completed": completed,
+                        "url": job.get("html_url"),
+                    }
+                )
     return found
 
 
-def check(api, sha: str, tree: str) -> tuple[bool, str]:
+def nightly_runs(api) -> list[dict]:
+    return api.json("actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=3")["workflow_runs"]
+
+
+def check(api, sha: str, tree: str, now: datetime.datetime | None = None) -> tuple[bool, str]:
+    now = now or datetime.datetime.now(datetime.UTC)
     found = receipts(api, candidate_runs(api, sha))
-    full = [url for t, mode, url in found if t == tree and mode == "full"]
-    if full:
-        return True, f"full climate law simulation receipt for tree {tree}: {full[0]}"
-    quick = [url for t, mode, url in found if t == tree and mode == "quick"]
-    if quick:
-        return False, f"only a quick climate law simulation ran on tree {tree} ({quick[0]}); a release needs a full one"
-    return False, f"no climate law simulation receipt for tree {tree} of {sha}"
+    exact = [r for r in found if r["tree"] == tree and r["mode"] == "full"]
+    if not exact:
+        quick = [r for r in found if r["tree"] == tree and r["mode"] == "quick"]
+        if quick:
+            return (
+                False,
+                f"only a quick climate law simulation ran on tree {tree} ({quick[0]['url']}); a release needs a full one",
+            )
+        return False, f"no full climate law simulation receipt for tree {tree} of {sha}"
+    observed = exact + [r for r in receipts(api, nightly_runs(api)) if r["mode"] == "full"]
+    newest = max(observed, key=lambda r: r["completed"])
+    age = (now - newest["completed"]).total_seconds() / 3600
+    if age > MAX_AGE_HOURS:
+        return False, (
+            f"the newest full simulation receipt is {age:.0f} h old (limit {MAX_AGE_HOURS} h), so the toolchain CI uses "
+            "now is unobserved; the nightly run is stale"
+        )
+    current = [r for r in exact if r["toolchain"] == newest["toolchain"]]
+    if not current:
+        return False, (
+            f"tree {tree} passed the full year only on toolchain {exact[0]['toolchain']}; CI now runs "
+            f"{newest['toolchain']} ({newest['url']})"
+        )
+    return (
+        True,
+        f"full climate law simulation receipt for tree {tree} on toolchain {newest['toolchain']}: {current[0]['url']}",
+    )
 
 
 def repo_from_remote() -> str:

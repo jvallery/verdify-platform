@@ -114,10 +114,15 @@ CHECKS = {
     # run and a full-run dispatch run it whole. Inputs: the firmware tree (the law and
     # every header it includes, the harness, its forcing file), the reference simulator
     # and the published figures it is checked against, the climate law parameters and
-    # the package the harness imports, the Python dependencies, the job image (compiler
-    # and Python), and the plumbing that picks the mode.
+    # the package the harness imports, the Python dependency ranges, the job image's
+    # Dockerfile, and the plumbing that picks the mode and starts the harness (the
+    # workflow, the reusable checks workflow that checks out and passes the job image its
+    # environment, validate.sh, ci-local.sh, the toolchain receipt).
     # tests/test_climate_law_sim_mode.py derives the harness's imports, C++ includes and
-    # file reads and fails when one is outside this set.
+    # file reads and fails when one is outside this set. The image the runner set pins
+    # and the dependency versions resolved on the day are not paths here: the receipt
+    # records them (ci/gha/climate_law_sim_toolchain.py) and a firmware release accepts
+    # only a full receipt on the toolchain CI uses now (scripts/climate-law-sim-receipt.py).
     "climate-law-sim": (
         "firmware/**",
         "docs/reviews/control-review-2026-11-15/sim/**",
@@ -126,10 +131,13 @@ CHECKS = {
         "pyproject.toml",
         "ci/validate.Dockerfile",
         "ci/gha/validate.sh",
+        "ci/gha/climate_law_sim_toolchain.py",
         "ci/gha/lib.sh",
         "ci/gha/path-impact.sh",
         "ci/gha/verdify_path_impact.py",
+        "scripts/ci-local.sh",
         ".github/workflows/ci.yml",
+        ".github/workflows/estate-checks.yml",
     ),
 }
 # Carried inputs: files an image copies but never runs. A main push whose only
