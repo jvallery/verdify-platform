@@ -1,0 +1,54 @@
+{
+  "migration": "330-retired-runtime-roles-dropped.sql",
+  "measured_at": "2026-12-07T00:36:00Z",
+  "before": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "qualified_successor": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "after_rollback": {
+    "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+    "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "exact_final_migration_sha256": "3f7f676c78ea91efa227732f4f2902113d65f8638b3f179381f6b1d87474063e",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "32976bf3cfef93cf35d077048dba1949115709a8fb462161877f1ef7f5932493",
+  "qualification_source_sha256": "0ab72afb3ce7ffbfc8fe515cf032151e8b84c264ced1d4d4adde87f643e3eb0f",
+  "compressed_readers": {
+    "reads": 21,
+    "checked": 48,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "checks": [
+      "retired_roles_gone",
+      "retired_schemas_gone",
+      "other_bloom_grants_unchanged",
+      "other_runtime_logins_unchanged",
+      "other_duty_memberships_unchanged",
+      "no_dangling_role_dependency"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "2c77e9012affedd24f999aeedcbeb569575cdca7d42264edc0d0875408aa86cf",
+  "target": "copy",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "ledger_rows": 331,
+    "ledger_max_seq": 329,
+    "ledger_sha256": "13e8e3d52f2f522857b03c9cae28764f222980b72a19312ecb09dfe6cf29c257"
+  }
+}

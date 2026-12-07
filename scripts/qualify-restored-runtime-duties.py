@@ -15,7 +15,8 @@ import os
 import re
 from pathlib import Path
 
-DUTIES = {"planner", "setpoint_server", "ha_backfill", "vision", "lab_publisher", "grafana"}
+# The HA backfill duty retired and migration 330 drops its roles (#1543), so it is no longer replayed.
+DUTIES = {"planner", "setpoint_server", "vision", "lab_publisher", "grafana"}
 TARGET_CLUSTER = "verdify-cnpg-s2"
 
 

@@ -1648,6 +1648,30 @@ def sealed_sql_329():
     )
 
 
+RETIRED_ROLES_DROPPED_MIGRATION = (
+    330,
+    "330-retired-runtime-roles-dropped.sql",
+    "3f7f676c78ea91efa227732f4f2902113d65f8638b3f179381f6b1d87474063e",
+)
+# #1543: the four retired runtime roles (writer watchdog, HA backfill) and the code-only schemas of their duties are
+# dropped; the retired-login predicates read true for a missing role (#2073). No seal moves.
+SUCCESSOR_330 = SUCCESSOR_329
+
+
+def sealed_sql_330():
+    # Keep every 329 predicate and bind the exact 330 runner stamp with its seals.
+    predecessor = sealed_sql_329()
+    current = seal_profile_sql(329, SUCCESSOR_329)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(330, SUCCESSOR_330), 1)
+        + " AND "
+        + ledger_row_sql(*RETIRED_ROLES_DROPPED_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1750,6 +1774,8 @@ def sealed_sql():
         + sealed_sql_328()
         + " OR "
         + sealed_sql_329()
+        + " OR "
+        + sealed_sql_330()
         + ")"
     )
 
