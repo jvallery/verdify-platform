@@ -9,8 +9,10 @@ MCP. Those need node for the web pod's program and skip without it, as in the Py
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -27,7 +29,7 @@ import pytest
 import yaml
 
 from verdify_schemas.component_executor import CANONICAL_FIELD_ORDER
-from verdify_schemas.tunable_registry import LIVE_WIRE_FIELDS
+from verdify_schemas.tunable_registry import LIVE_WIRE_FIELDS, REGISTRY
 
 # Step 3 expects the canonical fields the controller still reads back (review F1). Release 4 (shape B) keeps the
 # 48-slot layout frozen with five live settings; the other 43 slots are reserved and never read back.
@@ -675,10 +677,12 @@ class _Serve:
         self.server.server_close()
 
 
-def fake_mcp(calls, status=None, row=None, set_setting=None, stream=False, row_after_write=None):
+def fake_mcp(
+    calls, status=None, row=None, set_setting=None, stream=False, row_after_write=None, row_after_release=None
+):
     """The MCP tools the smoke calls. Each tool answer carries a value that must never be printed. With ``stream``
     it answers as an event stream with a notification first, as the live MCP may. ``row_after_write`` is what the
-    settings tool reads once a set_setting has run."""
+    settings tool reads once a set_setting has run, and ``row_after_release`` once a release has run."""
     wrote = []
 
     def answer(method, _path, headers, body):
@@ -691,7 +695,10 @@ def fake_mcp(calls, status=None, row=None, set_setting=None, stream=False, row_a
         if name == "irrigation_status":
             content = status if status is not None else irrigation_status()
         elif name == "settings":
+            released = any(written.get("release") for written in wrote)
             current = row_after_write if wrote and row_after_write else row
+            if released and row_after_release:
+                current = row_after_release
             content = {"items": [current] if current else [], "secret_body": "BODY-VALUE"}
         elif set_setting is not None:
             wrote.append(arguments)
@@ -1205,7 +1212,7 @@ def test_agent_leg_creates_the_labelled_job_deletes_it_and_reads_api_17(tmp_path
     pod = spec["template"]["spec"]
     container = pod["containers"][0]
     assert (job["kind"], job["metadata"]["namespace"]) == ("Job", "verdify-prod")
-    assert (spec["backoffLimit"], spec["activeDeadlineSeconds"]) == (0, 120)
+    assert (spec["backoffLimit"], spec["activeDeadlineSeconds"]) == (0, 780)
     assert spec["template"]["metadata"]["labels"]["verdify.ai/mcp-agent"] == "true"
     assert pod["automountServiceAccountToken"] is False
     assert pod["imagePullSecrets"] == [{"name": "zot-origin-cluster-pull"}]
@@ -1320,7 +1327,7 @@ AGENT_ROW = {
     "writable": True,
     "step": 1.0,
     "max": 1.0,
-    "readback": {"value": 0.0},
+    "readback": {"value": 0.0, "observed_at": "2026-12-06T18:00:00Z"},
     "desired": None,
 }
 
@@ -1340,10 +1347,14 @@ def agent_env(url):
     return env
 
 
-def run_agent_program(answer):
+def run_agent_program(answer, **env):
     with _Serve(answer) as mcp:
         return subprocess.run(
-            [sys.executable, "-c", agent_program()], env=agent_env(mcp.url), capture_output=True, text=True, timeout=30
+            [sys.executable, "-c", agent_program()],
+            env={**agent_env(mcp.url), **env},
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
 
 
@@ -1357,10 +1368,12 @@ def test_agent_program_writes_one_step_releases_and_prints_only_states_and_codes
         "WRITING",
         "PASS set_setting answers state requested",
         "PASS set_setting(release=true) answers state released",
+        "PASS sw_gl_grow_out_of_service reads its registry default 0 on the device again: "
+        "readback 0 observed at 2026-12-06T18:00:00Z, read 0 s after the release",
     ]
     tools = [call["params"] for call in calls if call["method"] == "tools/call"]
-    # The second settings read is the check before the release.
-    assert [tool["name"] for tool in tools] == ["settings", "set_setting", "settings", "set_setting"]
+    # The second settings read is the check before the release, the third the readback after it.
+    assert [tool["name"] for tool in tools] == ["settings", "set_setting", "settings", "set_setting", "settings"]
     write, release = tools[1]["arguments"], tools[3]["arguments"]
     assert (write["param"], write["value"], write["reason"]) == ("sw_gl_grow_out_of_service", 1.0, "R2 live check")
     assert "manual" not in write
@@ -1482,3 +1495,73 @@ def test_agent_program_releases_on_sigterm_after_the_write():
     assert process.returncode == 143
     assert "PASS set_setting(release=true) answers state released" in stdout
     assert len(agent_released(calls)) == 1
+
+
+# ── After the release: the device reads the switch's registry default again (#2077) ──────────
+
+OWN_ROW = {
+    **AGENT_ROW,
+    "desired": {"id": 1, "value": 1.0, "manual": False, "actor": {"source": "agent:orbit", "name": "orbit"}},
+}
+AT_ONE = {"value": 1.0, "observed_at": "2026-12-06T18:00:05Z"}
+
+
+def test_agent_program_fails_naming_the_value_when_the_device_stays_at_1_after_the_release():
+    calls = []
+    stuck = {**AGENT_ROW, "readback": AT_ONE}
+    result = run_agent_program(
+        fake_mcp(calls, row=AGENT_ROW, row_after_write={**OWN_ROW, "readback": AT_ONE}, row_after_release=stuck),
+        SMOKE_BACK_WAIT_S="1",
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "PASS set_setting(release=true) answers state released" in result.stdout
+    assert (
+        "FAIL sw_gl_grow_out_of_service did not read its registry default 0 on the device within 1 s of the release: "
+        "last readback 1 observed at 2026-12-06T18:00:05Z"
+    ) in result.stdout
+    assert "BODY-VALUE" not in result.stdout + result.stderr
+    assert len(agent_released(calls)) == 1
+
+
+def test_agent_program_passes_naming_the_value_once_the_device_reads_0_again():
+    calls = []
+    back = {**AGENT_ROW, "readback": {"value": 0.0, "observed_at": "2026-12-06T18:00:35Z"}}
+    result = run_agent_program(
+        fake_mcp(calls, row=AGENT_ROW, row_after_write={**OWN_ROW, "readback": AT_ONE}, row_after_release=back)
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1].startswith(
+        "PASS sw_gl_grow_out_of_service reads its registry default 0 on the device again: "
+        "readback 0 observed at 2026-12-06T18:00:35Z, read "
+    )
+
+
+def test_agent_program_waits_through_a_readback_still_at_1_until_it_reads_0():
+    calls = []
+    back = {**AGENT_ROW, "readback": {"value": 0.0, "observed_at": "2026-12-06T18:00:40Z"}}
+    after_release = iter([{**AGENT_ROW, "readback": AT_ONE}])
+    inner = fake_mcp(calls, row=AGENT_ROW, row_after_write={**OWN_ROW, "readback": AT_ONE}, row_after_release=back)
+
+    def first_read_still_at_1(method, path, headers, body):
+        status, message = inner(method, path, headers, body)
+        released = agent_released(calls)
+        if released and body.get("method") == "tools/call" and body["params"]["name"] == "settings":
+            current = next(after_release, None)
+            if current is not None:
+                message["result"]["content"][0]["text"] = json.dumps({"items": [current]})
+        return status, message
+
+    result = run_agent_program(first_read_still_at_1, SMOKE_BACK_WAIT_S="20")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "FAIL" not in result.stdout
+    assert "readback 0 observed at 2026-12-06T18:00:40Z, read 5 s after the release" in result.stdout
+    names = [call["params"]["name"] for call in calls if call["method"] == "tools/call"]
+    assert names == ["settings", "set_setting", "settings", "set_setting", "settings", "settings"]
+
+
+def test_agent_program_registry_defaults_match_the_tunable_registry():
+    script = DASHBOARD_SMOKE.read_text()
+    safe = re.search(r'^AGENT_SAFE_PARAMS="([^"]+)"$', script, re.M).group(1).split()
+    defaults = ast.literal_eval(re.search(r"^REGISTRY_DEFAULT = (\{.*\})$", agent_program(), re.M).group(1))
+    assert sorted(defaults) == sorted(safe)
+    assert defaults == {param: float(REGISTRY[param].default) for param in safe}

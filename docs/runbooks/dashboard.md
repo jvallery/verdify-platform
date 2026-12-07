@@ -58,7 +58,7 @@ nothing below runs unless it is named. All of them take `--expected-web-sha`.
 | Run | As | What it writes | Needs | Release |
 |---|---|---|---|---|
 | `scripts/dashboard-smoke.sh --sweep` | viewer | its session rows, deleted | | #1181, #1186 |
-| `scripts/dashboard-smoke.sh --agent-write <name> [--param <switch>]` | agent `<name>` | `sw_gl_grow_out_of_service` (default) or `sw_gl_main_out_of_service` from 0 to 1 only (an agent sets only operator switches), released at once; one Job, deleted | key `<name>` in Secret `verdify-mcp-agents` | #1144 |
+| `scripts/dashboard-smoke.sh --agent-write <name> [--param <switch>]` | agent `<name>` | `sw_gl_grow_out_of_service` (default) or `sw_gl_main_out_of_service` from 0 to 1 only (an agent sets only operator switches), released at once, then read back at its default; one Job, deleted | key `<name>` in Secret `verdify-mcp-agents` | #1144 |
 | `scripts/dashboard-smoke.sh --role operator [--param <setting>]` | `dashboard-smoke` operator | one grid step, manual, released | `writes_enabled: true` | #1144 |
 | `scripts/dashboard-smoke.sh --role operator --revert [--param <setting>]` | `dashboard-smoke` operator | three writes within one grid step, manual, released | `writes_enabled: true` | #1186 |
 | `scripts/dashboard-smoke.sh --role operator --lights` | `dashboard-smoke` operator | **switches the main light once each way**; `sw_gl_main_auto_mode` 1, released | `writes_enabled: true` | #1186 |
@@ -100,8 +100,10 @@ asks. Each moves a setting by one grid step at most, and they keep these rules:
 - `--agent-write` without the key fails with that message and creates nothing. The owner seals the key in the
   bundle `secrets/verdify-prod` in jvallery/estate-platform (`secret-verdify-mcp-agents.enc.yaml`), and MCP admits it
   within 3 minutes. The host reads the Secret's key names
-  only, with `kubectl describe secret`. The Job prints the state `set_setting` answers (`requested`) and waits for no
-  readback. An agent reaches only the operator switches: any other setting answers `forbidden`.
+  only, with `kubectl describe secret`. The Job prints the state `set_setting` answers (`requested`). After the release
+  it reads the switch's device readback through MCP `settings` every 5 s until it equals the registry default (0), and
+  FAILs after 600 s, two dispatch passes; the line names the readback value and when the device reported it. An agent
+  reaches only the operator switches: any other setting answers `forbidden`.
 
 **If a write leg did not finish** (the run prints "did not finish", or its host died): the program in the pod keeps
 running on its own deadlines and releases what it wrote, within 25 minutes at most, unless the web pod itself restarted.
