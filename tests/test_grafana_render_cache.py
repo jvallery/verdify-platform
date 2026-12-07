@@ -52,6 +52,8 @@ def test_public_render_path_uses_cache_without_becoming_a_second_grafana_front_d
     assert "location /render/" in config
     assert "location / {\n        return 404;" in config
     assert "proxy_pass http://verdify-api:8080;" in config
+    # The renderer is reached only through the loopback limit server.
+    assert config.count("proxy_pass http://verdify-api:8080;") == 1
 
 
 def test_render_cache_coalesces_cold_renders_without_unbounded_server_stale():
@@ -76,6 +78,61 @@ def test_render_cache_coalesces_cold_renders_without_unbounded_server_stale():
     assert 'Cache-Control "public, max-age=60, stale-while-revalidate=300" always' not in config
     assert "proxy_cache_use_stale" not in config
     assert "proxy_cache_background_update" not in config
+
+
+def _server_blocks(config: str) -> list[str]:
+    return ["server {" + block for block in config.split("server {")[1:]]
+
+
+def test_render_cache_limits_uncached_renders_with_429():
+    config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
+    public, limiter = _server_blocks(config)
+
+    assert "limit_req_zone $http_x_render_client zone=render_misses:1m rate=60r/m;" in config
+
+    # Public server: cache first; only misses go to the limiter, which receives
+    # its key from this server and never from the caller.
+    assert "listen 8080;" in public
+    assert "limit_req " not in public
+    assert "proxy_cache render_cache;" in public
+    assert "proxy_cache_valid 200 5m;" in public
+    assert "proxy_pass http://127.0.0.1:8081;" in public
+    assert "proxy_no_cache $upstream_http_x_render_limited;" in public
+    assert "proxy_pass http://verdify-api:8080;" not in public
+
+    # Limiter: loopback only, rejects excess with 429 before the API is called.
+    assert "listen 127.0.0.1:8081;" in limiter
+    assert "listen 8081" not in limiter
+    assert "limit_req zone=render_misses burst=30 nodelay;" in limiter
+    assert "limit_req_status 429;" in limiter
+    assert "error_page 429 = @render_limited;" in limiter
+    assert "proxy_intercept_errors" not in limiter  # the API's own 429 passes through
+    assert "proxy_pass http://verdify-api:8080;" in limiter
+    assert 'proxy_set_header X-Render-Client "";' in limiter
+    refusal = limiter.split("location @render_limited {", 1)[1].split("}", 1)[0]
+    assert "add_header Retry-After 2 always;" in refusal
+    assert "add_header X-Render-Limited 1 always;" in refusal
+    assert "return 429" in refusal
+    assert "proxy_pass" not in refusal
+
+
+def test_render_limit_key_ignores_caller_supplied_headers():
+    # Requests reach the cache through a listener where any caller can send any
+    # header (CF-Connecting-IP included), so a caller-supplied header must never
+    # pick the bucket: the key is one constant the public server sets itself.
+    config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
+    public, _ = _server_blocks(config)
+    zone_line = next(line for line in config.splitlines() if line.startswith("limit_req_zone "))
+    assert zone_line.split()[1] == "$http_x_render_client"
+    key_lines = [
+        line.strip() for line in public.splitlines() if "X-Render-Client" in line and "proxy_set_header" in line
+    ]
+    assert key_lines == ['proxy_set_header X-Render-Client "shared";']
+    # No client-supplied value feeds the key anywhere in the file.
+    for header_variable in ("$http_cf_connecting_ip", "$http_x_forwarded_for", "$http_x_real_ip", "$remote_addr"):
+        assert header_variable not in zone_line
+        assert not any(header_variable in line for line in key_lines)
+    assert "map $http_cf_connecting_ip" not in config
 
 
 def test_render_cache_runtime_is_pinned_unprivileged_and_credential_free():
