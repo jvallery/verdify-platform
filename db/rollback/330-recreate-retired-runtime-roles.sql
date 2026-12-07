@@ -10,6 +10,8 @@
 -- tests/test_330_retired_runtime_roles_dropped_delivery.py proves each statement is in its source migration. The
 -- views read public relations that may have changed since 268: a qualification of the rollback migration is what
 -- proves the text still applies. Nothing 330 dropped held rows, so nothing else needs restoring.
+-- The objects as they were before 330 are also archived in archive/phase4-drops-330-20261207 on the dump volume
+-- (docs/runbooks/drop-archives.md, manifest 86d079c69406d6661b56d2ae5b0205ad0047c701b8ad1bd44216da21b8e8c0ad).
 
 -- From 268.
 CREATE ROLE verdify_ha_backfill_runtime NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
