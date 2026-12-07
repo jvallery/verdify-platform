@@ -1,0 +1,32 @@
+# The namespace's one LimitRange and one ResourceQuota (the estate namespace baseline). Sizing: the
+# larger of the 14-day maximum and the worst case now (one CronJob run), times 1.5, rounded up.
+# Read 2026-12-06: worst case cpu 0.05, requests 64Mi, limits 256Mi, 2 pods. Both containers of the
+# CronJob set their own request and memory limit, so the defaults below change no run.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: verdify-descheduler-container-defaults
+  namespace: verdify-descheduler
+spec:
+  limits:
+    - type: Container
+      # Applied only to a container that sets none. Never a default CPU limit; the default memory
+      # limit is the namespace's largest container limit (the descheduler, 256Mi).
+      defaultRequest:
+        cpu: 50m
+        memory: 128Mi
+      default:
+        memory: 256Mi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: verdify-descheduler-budget
+  namespace: verdify-descheduler
+spec:
+  hard:
+    # No limits.cpu: a container without a CPU limit must still be admitted.
+    requests.cpu: 500m
+    requests.memory: 1Gi
+    limits.memory: 3Gi
+    pods: "9"
