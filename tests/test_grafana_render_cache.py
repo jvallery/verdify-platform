@@ -84,31 +84,26 @@ def _server_blocks(config: str) -> list[str]:
     return ["server {" + block for block in config.split("server {")[1:]]
 
 
-def test_render_cache_limits_uncached_renders_per_client_with_429():
+def test_render_cache_limits_uncached_renders_with_429():
     config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
     public, limiter = _server_blocks(config)
 
-    # The client key is the CDN's visitor address, falling back to the peer.
-    assert "map $http_cf_connecting_ip $render_client {" in config
-    assert '""      $remote_addr;' in config
-    assert "default $http_cf_connecting_ip;" in config
-    assert "limit_req_zone $http_x_render_client zone=render_per_client:2m rate=30r/m;" in config
+    assert "limit_req_zone $http_x_render_client zone=render_misses:1m rate=60r/m;" in config
 
     # Public server: cache first; only misses go to the limiter, which receives
-    # the client key from this server and never from the caller.
+    # its key from this server and never from the caller.
     assert "listen 8080;" in public
     assert "limit_req " not in public
     assert "proxy_cache render_cache;" in public
     assert "proxy_cache_valid 200 5m;" in public
     assert "proxy_pass http://127.0.0.1:8081;" in public
-    assert "proxy_set_header X-Render-Client $render_client;" in public
     assert "proxy_no_cache $upstream_http_x_render_limited;" in public
     assert "proxy_pass http://verdify-api:8080;" not in public
 
     # Limiter: loopback only, rejects excess with 429 before the API is called.
     assert "listen 127.0.0.1:8081;" in limiter
     assert "listen 8081" not in limiter
-    assert "limit_req zone=render_per_client burst=10 nodelay;" in limiter
+    assert "limit_req zone=render_misses burst=30 nodelay;" in limiter
     assert "limit_req_status 429;" in limiter
     assert "error_page 429 = @render_limited;" in limiter
     assert "proxy_intercept_errors" not in limiter  # the API's own 429 passes through
@@ -119,6 +114,25 @@ def test_render_cache_limits_uncached_renders_per_client_with_429():
     assert "add_header X-Render-Limited 1 always;" in refusal
     assert "return 429" in refusal
     assert "proxy_pass" not in refusal
+
+
+def test_render_limit_key_ignores_caller_supplied_headers():
+    # Requests reach the cache through a listener where any caller can send any
+    # header (CF-Connecting-IP included), so a caller-supplied header must never
+    # pick the bucket: the key is one constant the public server sets itself.
+    config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
+    public, _ = _server_blocks(config)
+    zone_line = next(line for line in config.splitlines() if line.startswith("limit_req_zone "))
+    assert zone_line.split()[1] == "$http_x_render_client"
+    key_lines = [
+        line.strip() for line in public.splitlines() if "X-Render-Client" in line and "proxy_set_header" in line
+    ]
+    assert key_lines == ['proxy_set_header X-Render-Client "shared";']
+    # No client-supplied value feeds the key anywhere in the file.
+    for header_variable in ("$http_cf_connecting_ip", "$http_x_forwarded_for", "$http_x_real_ip", "$remote_addr"):
+        assert header_variable not in zone_line
+        assert not any(header_variable in line for line in key_lines)
+    assert "map $http_cf_connecting_ip" not in config
 
 
 def test_render_cache_runtime_is_pinned_unprivileged_and_credential_free():
