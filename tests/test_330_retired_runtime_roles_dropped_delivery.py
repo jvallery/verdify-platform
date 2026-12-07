@@ -279,6 +279,10 @@ def test_native_fixture_evaluates_both_bootstrap_contracts_after_the_drop():
     assert contracts.count("IS DISTINCT FROM TRUE THEN") == 2
 
 
+def test_native_fixture_is_its_generators_output():
+    assert NATIVE.read_text() == load("dropped330_fixture_gen", "gen-330-qualification-fixture.py").render()
+
+
 def test_native_fixture_reads_the_catalog_only():
     text = NATIVE.read_text()
     qualifier.native_checks(NATIVE)
