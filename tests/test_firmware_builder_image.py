@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import posixpath
 import re
 from pathlib import Path
@@ -15,7 +16,11 @@ FLASHER = ROOT / "deploy/k8s/components/firmware-builder/firmware-flasher.yaml"
 # index below, with PlatformIO 6.1.19 and the firmware's platform baked in.
 ESPHOME_IMAGE = (
     "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci"
-    "@sha256:7d0fa7b1c411d7ee6e064968775fe22c8cd65d893060fde5e14929a918621906"
+    "@sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65"
+)
+COSIGN_IMAGE = (
+    "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.6-513fd126c428"
+    "@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e"
 )
 UPSTREAM_INDEX = "eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
 PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome${ESPHOME_VERSION}"
@@ -83,3 +88,20 @@ def test_every_esphome_container_runs_the_one_toolchain_image() -> None:
             c["image"] for c in spec.get("initContainers", []) + spec["containers"] if "cosign" not in c["image"]
         ]
     assert images == [ESPHOME_IMAGE] * 3
+
+
+def test_suspended_jobs_sign_and_verify_with_the_same_pinned_cosign() -> None:
+    for path, group, name in ((MANIFEST, "containers", "signer"), (FLASHER, "initContainers", "verify-signature")):
+        job = cronjob(path)["spec"]
+        assert job["suspend"] is True
+        containers = job["jobTemplate"]["spec"]["template"]["spec"][group]
+        assert [c["image"] for c in containers if c["name"] == name] == [COSIGN_IMAGE]
+
+
+def test_firmware_register_matches_pinned_images() -> None:
+    register = json.loads((ROOT / "version-register.json").read_text())
+    installed = {row["component"]: row["installed"] for row in register["components"] if "installed" in row}
+    for component in ("esphome", "verdify-esphome-ci"):
+        assert installed[component]["digest"] == ESPHOME_IMAGE.split("@")[1]
+    assert installed["cosign"]["version"] == "v3.1.6"
+    assert installed["cosign"]["digest"] == COSIGN_IMAGE.split("@")[1]
