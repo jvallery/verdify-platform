@@ -23,6 +23,10 @@
 #   full=true   anything else: every check, as before
 #   firmware-check  the ESPHome compile runs only when the firmware tree or the
 #               CI plumbing changes
+#   climate-law-sim  validate-containment-firmware runs the climate law simulation's
+#               full weather year only when one of its inputs changes, and its two-week
+#               quick mode otherwise (#1984); the nightly run and a full-run dispatch
+#               (input full-run) always run the full year
 # A nightly scheduled run is always full (no base). secret-scan, lint, dashboard
 # (its own impact flag) and buildcheck run as before.
 #
@@ -53,6 +57,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:   # estate-ci pin-bump dispatches this on its pin branch
+    inputs:
+      full-run:
+        description: >-
+          Run every check with no base, as the nightly run does: the climate law
+          simulation runs its full weather year, so the commit gets the full receipt
+          a firmware release requires (scripts/climate-law-sim-receipt.py, #1984).
+        type: boolean
+        default: false
   schedule:
     - cron: "17 9 * * *"   # one full run of main per night (#1716 C1)
 
@@ -102,6 +114,7 @@ jobs:
       full: ${{ steps.impact.outputs.full }}
       validate-parts: ${{ steps.impact.outputs.validate-parts }}
       firmware-check: ${{ steps.impact.outputs.firmware-check }}
+      climate-law-sim: ${{ steps.impact.outputs.climate-law-sim }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -111,6 +124,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERDIFY_VERIFY_ON_PR: "true"
+          VERDIFY_FULL_RUN: ${{ inputs.full-run == true && 'true' || '' }}
         run: ci/gha/trusted-precheck.sh && ci/gha/path-impact.sh
 
   # Native `validate`: scripts/ci-local.sh with the diff gates, run as four
@@ -131,7 +145,7 @@ jobs:
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: validate-${{ matrix.part }}
-      run: VALIDATE_PART=${{ matrix.part }} ci/gha/validate.sh
+      run: VALIDATE_PART=${{ matrix.part }} CLIMATE_LAW_SIM=${{ needs.path-impact.outputs.climate-law-sim == 'false' && 'quick' || 'full' }} VERDIFY_FULL_RUN=${{ inputs.full-run == true && 'true' || '' }} ci/gha/validate.sh
       runner: verdify-platform-ci
       in-job-image: true
       timeout-minutes: 45
@@ -265,7 +279,7 @@ jobs:
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: dashboard-${{ matrix.part }}
-      run: DASHBOARD_PART=${{ matrix.part }} VERDIFY_LIGHT=${{ needs.path-impact.outputs.light }} ci/gha/dashboard.sh
+      run: DASHBOARD_PART=${{ matrix.part }} VERDIFY_LIGHT=${{ needs.path-impact.outputs.light }} VERDIFY_FULL_RUN=${{ inputs.full-run == true && 'true' || '' }} ci/gha/dashboard.sh
       runner: verdify-platform-ci-dashboard
       timeout-minutes: 30
 

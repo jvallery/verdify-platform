@@ -53,12 +53,17 @@ python3 -m venv .venv
 if [ "${VALIDATE_PART:-}" = pins ]; then
   bash ci/gha/pins-check.sh
 else
-  # G10: the closed-loop climate law simulation runs its full weather year here, asked for explicitly, and the
-  # job fails unless the full run wrote its receipt.
-  sim_full=0
-  case "${VALIDATE_PART:-all}" in all | containment-firmware) sim_full=1 ;; esac
-  if [ "$sim_full" = 1 ]; then
-    export CLIMATE_LAW_SIM=full CLIMATE_LAW_SIM_RECEIPT="$impact/climate_law_sim.receipt"
+  # G10: the closed-loop climate law simulation runs in the mode asked for here, and the job fails unless the run
+  # wrote a receipt naming that mode. ci.yml passes CLIMATE_LAW_SIM from path impact (#1984): "quick" only when no
+  # input of the simulation changed on a pull request or push; the nightly run, a full-run dispatch, every
+  # classifier fallback and any other value run the full weather year.
+  sim_part=0
+  case "${VALIDATE_PART:-all}" in all | containment-firmware) sim_part=1 ;; esac
+  if [ "$sim_part" = 1 ]; then
+    if [ "${CLIMATE_LAW_SIM:-}" != quick ]; then
+      CLIMATE_LAW_SIM=full
+    fi
+    export CLIMATE_LAW_SIM CLIMATE_LAW_SIM_RECEIPT="$impact/climate_law_sim.receipt"
   fi
   case "${VALIDATE_PART:-all}" in
     all | rest)
@@ -68,9 +73,13 @@ else
       ;;
   esac
   bash scripts/ci-local.sh
-  if [ "$sim_full" = 1 ]; then
-    grep -q '^mode=full ' "$CLIMATE_LAW_SIM_RECEIPT" 2>/dev/null \
-      || { echo "climate law simulation: the full-year run did not execute (no receipt)" >&2; exit 1; }
-    cat "$CLIMATE_LAW_SIM_RECEIPT"
+  if [ "$sim_part" = 1 ]; then
+    grep -q "^mode=${CLIMATE_LAW_SIM} " "$CLIMATE_LAW_SIM_RECEIPT" 2>/dev/null \
+      || { echo "climate law simulation: the ${CLIMATE_LAW_SIM} run did not pass (no ${CLIMATE_LAW_SIM} receipt)" >&2; exit 1; }
+    # The line scripts/climate-law-sim-receipt.py reads back: the mode, bound to the exact tree this job tested, and
+    # the toolchain it ran on (compiler, Python, the resolved packages the harness imports), which no path here pins.
+    toolchain="$(.venv/bin/python ci/gha/climate_law_sim_toolchain.py)"
+    echo "CLIMATE_LAW_SIM_RECEIPT tree=$(git rev-parse 'HEAD^{tree}') $(cat "$CLIMATE_LAW_SIM_RECEIPT" | tr -d '\n') ${toolchain%% *}"
+    echo "CLIMATE_LAW_SIM_TOOLCHAIN ${toolchain}"
   fi
 fi

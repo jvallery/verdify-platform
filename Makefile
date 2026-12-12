@@ -425,6 +425,8 @@ irrigation-post-deploy-acceptance-plan: ## Print non-mutating post-deploy accept
 irrigation-post-deploy-acceptance: irrigation-full-acceptance ## Post-deploy production proof after merge/restart/site publish
 
 firmware-deploy: ## Compile + OTA deploy to ESP32 + post-deploy sensor-health sweep + auto-rollback on failure
+	@git diff --quiet HEAD -- . || { echo "✗ Firmware OTA refused: tracked changes are not covered by a climate law simulation receipt (#1984). Commit them and get a full receipt first."; exit 1; }
+	python3 scripts/climate-law-sim-receipt.py "$$(git rev-parse HEAD)"
 	VERDIFY_DB_BACKEND=$(FIRMWARE_DB_BACKEND) FIRMWARE_ROLLBACK_BIN="$(FIRMWARE_ROLLBACK_BIN)" FIRMWARE_ROLLBACK_SHA256="$(FIRMWARE_ROLLBACK_SHA256)" bash scripts/firmware-deploy-preflight.sh
 	@mkdir -p firmware/artifacts
 	@DIRTY="$$(git diff --quiet -- . && git diff --cached --quiet -- . || echo .dirty)"; \

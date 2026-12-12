@@ -32,7 +32,7 @@ if [ "${VERDIFY_VERIFY_ON_PR:-}" = true ] && [ "${GITHUB_EVENT_NAME:-}" = push ]
   printf '[]' > "$out/validate-parts"
   for flag in full firmware-check dashboard-check; do printf false > "$out/$flag"; done
 fi
-for flag in dashboard-check firmware-check full; do
+for flag in dashboard-check firmware-check climate-law-sim full; do
   case "$(cat "$out/$flag")" in
     true|false) ;;
     *) echo "path impact wrote no boolean ${flag}" >&2; exit 1 ;;
