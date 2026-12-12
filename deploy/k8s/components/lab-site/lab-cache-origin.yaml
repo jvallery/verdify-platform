@@ -125,18 +125,18 @@ spec:
         # Sized like the serving pods' cache-refresh, which runs the same scanner:
         # idle between changes, up to about 0.5 GiB while it scans a new tree.
         resources:
-          requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 4Gi}
-          limits: {cpu: "1", memory: 768Mi, ephemeral-storage: 4Gi}
+          requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 6656Mi}
+          limits: {cpu: "1", memory: 768Mi, ephemeral-storage: 6656Mi}
         volumeMounts:
         - name: origin
           mountPath: /origin
         - name: reader-tmp
           mountPath: /tmp
       volumes:
-      # The current and previous generations plus one incoming archive and candidate.
+      # Current and previous trees, incoming archive and unpacked candidate (4 x 1536 MiB), plus 512 MiB.
       - name: origin
         emptyDir:
-          sizeLimit: 4Gi
+          sizeLimit: 6656Mi
       - name: reader-tmp
         emptyDir:
           sizeLimit: 64Mi
