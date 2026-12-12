@@ -45,21 +45,15 @@ def _manifest_hash(path: Path) -> str:
     return _digest_file_hashes(files)
 
 
-def _tree_hash(path: Path) -> str:
-    if not path.is_dir() or path.is_symlink():
-        raise ValueError("invalid publication tree")
-    files: dict[str, str] = {}
-    for root, _dirs, names in os.walk(path, followlinks=False):
-        for name in names:
-            file = Path(root) / name
-            if not file.is_file():
-                continue
-            digest = hashlib.sha256()
-            with file.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-            files[file.relative_to(path).as_posix()] = digest.hexdigest()
-    return _digest_file_hashes(files)
+def _fresh_until(attempt: dict, now: datetime, seconds: int) -> datetime:
+    if not attempt or attempt.get("outcome") != "running":
+        raise ValueError("publication requires a running attempt")
+    captured = datetime.strptime(attempt["at_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    deadline = captured + timedelta(seconds=seconds)
+    # A v1 public bundle requires at least 60 seconds between its two UTC stamps.
+    if captured > now or deadline < now.replace(microsecond=0) + timedelta(seconds=60):
+        raise ValueError("invalid or stale publication capture")
+    return deadline
 
 
 def _load(path: Path) -> dict:
@@ -100,24 +94,24 @@ def _store(path: Path, value: dict) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("event", choices=("start", "failure", "success", "contention"))
+    parser.add_argument("event", choices=("start", "failure", "success", "commit", "contention"))
     parser.add_argument("--state-dir", required=True, type=Path)
     parser.add_argument("--class", dest="failure_class")
-    parser.add_argument("--public-dir", type=Path)
+    parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--public-dir", type=Path, help="legacy option, unpublished files never set the served hash")
     parser.add_argument("--content-manifest", type=Path)
     parser.add_argument("--public-manifest", type=Path)
     parser.add_argument("--source-uri")
-    parser.add_argument("--freshness-seconds", type=int, default=1200)
+    parser.add_argument("--freshness-seconds", type=int, default=1800)
     args = parser.parse_args()
     if args.event == "failure" and (not args.failure_class or not _CLASS.fullmatch(args.failure_class)):
         parser.error("failure requires a fixed class label")
+    if args.event in ("success", "commit") and (args.candidate is None or not 60 <= args.freshness_seconds <= 1800):
+        parser.error("success and commit require a private candidate path and bounded freshness")
     if args.event == "success" and (
-        args.content_manifest is None
-        or args.public_manifest is None
-        or not args.source_uri
-        or not 60 <= args.freshness_seconds <= 86400
+        args.content_manifest is None or args.public_manifest is None or not args.source_uri
     ):
-        parser.error("success requires manifests, source identity and bounded freshness")
+        parser.error("success requires manifests and source identity")
 
     state_dir = args.state_dir
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -141,18 +135,33 @@ def main() -> int:
         elif args.event == "start":
             value["last_attempt"] = {"at_utc": _stamp(now), "outcome": "running", "failure_class": None}
         elif args.event == "failure":
-            if args.public_dir is not None and args.public_dir.is_dir() and not args.public_dir.is_symlink():
-                value["served_public_sha256"] = _tree_hash(args.public_dir)
+            # The local build tree may already contain an unpublished generation.
+            # Only the acknowledged receipt identifies the last publication.
+            value["served_public_sha256"] = (value["last_success"] or {}).get("public_sha256")
             value["last_attempt"] = {
                 "at_utc": _stamp(now),
                 "outcome": "failed",
                 "failure_class": args.failure_class,
             }
+        elif args.event == "commit":
+            # The wrapper still holds the exclusive writer lock. Preserve any
+            # contention recorded between sealing the bundle and its PUT.
+            candidate = _load(args.candidate)
+            success = candidate.get("last_success")
+            if not success or candidate["last_attempt"]["outcome"] != "succeeded":
+                raise ValueError("missing successful publication candidate")
+            sealed = datetime.strptime(success["at_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            deadline = _fresh_until(value["last_attempt"], sealed, args.freshness_seconds)
+            if sealed > now or now >= deadline or success["fresh_until_utc"] != _stamp(deadline):
+                raise ValueError("stale or mismatched publication candidate")
+            candidate["last_contention_at_utc"] = value.get("last_contention_at_utc")
+            value = candidate
         else:
+            deadline = _fresh_until(value["last_attempt"], now, args.freshness_seconds)
             public_hash = _manifest_hash(args.public_manifest)
             value["last_success"] = {
                 "at_utc": _stamp(now),
-                "fresh_until_utc": _stamp(now + timedelta(seconds=args.freshness_seconds)),
+                "fresh_until_utc": _stamp(deadline),
                 "content_sha256": _manifest_hash(args.content_manifest),
                 "public_sha256": public_hash,
                 "source": "s3_content_prefix",
@@ -160,7 +169,12 @@ def main() -> int:
             }
             value["served_public_sha256"] = public_hash
             value["last_attempt"] = {"at_utc": _stamp(now), "outcome": "succeeded", "failure_class": None}
+            if args.candidate.resolve().is_relative_to(state_dir.resolve()):
+                raise ValueError("receipt candidate must be outside mirrored state")
+            status_path = args.candidate
         _store(status_path, value)
+        if args.event == "start":
+            print(int(now.timestamp()))
     return 0
 
 

@@ -6,7 +6,7 @@ WHY THIS EXISTS
 `aws s3 sync` decides what to upload by comparing **size + mtime**. The Quartz
 rebuild in `publish-site-content.sh` regenerates the *entire* `public/` tree on
 every run, so every file gets a fresh mtime and `aws s3 sync` re-uploads the
-whole ~400 MiB site to the HDD-backed S3 endpoint every 10 minutes — even when
+whole ~400 MiB site to the HDD-backed S3 endpoint on every build, even when
 the rendered bytes are identical. On a saturated endpoint that is pure waste.
 
 WHAT THIS DOES
@@ -22,9 +22,8 @@ Drives uploads off a per-file SHA-256 manifest instead of mtime:
   6. persist the new manifest (PVC cache + S3) so the next run is a true delta
 
 The manifest lives OUTSIDE the synced trees (its own `manifests/` prefix), so it
-never feeds back into the walk. nginx serves the PVC directly; the S3 copy of
-`public/` is a durable mirror only, so delta/skip behaviour is invisible to the
-live site.
+never feeds back into the walk. The durable S3 mirror of `public/` is separate
+from the complete publication bundle delivered to serving caches.
 """
 
 from __future__ import annotations

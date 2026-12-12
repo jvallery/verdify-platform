@@ -1,11 +1,10 @@
 # Runbook: Quartz content -> lab.verdify.ai
 
 Quartz under `site/` is the only supported Lab generator. The production
-publisher runs every 30 minutes (:05 and :35), builds the newest S3-backed content, validates
-it, and atomically installs it on the `verdify-lab-site-cache` PVC. Independent
-serving caches then mirror the hash-committed, public-output-validated generation
-through a private origin; their last validated tree remains available during
-origin recovery. See [serving cache redundancy](lab-serving-cache-redundancy.md)
+publisher starts at :10, :25, :40 and :55. It builds the S3-backed content,
+validates it on the `verdify-lab-site-cache` PVC and commits one public bundle.
+Independent serving caches mirror the validated generation through a private
+origin. Their last validated tree remains available during origin recovery. See [serving cache redundancy](lab-serving-cache-redundancy.md)
 for delivery and failure verification.
 
 ## Fast status
@@ -23,20 +22,38 @@ A healthy completion includes `rebuild complete`, a non-zero Quartz page count,
 `public-output guard: clean`, S3 delta summaries, and
 `k3s lab publish complete`.
 
-`/_publication-status.json` is an uncached, redacted PVC receipt. `last_attempt`
-distinguishes a running, failed, and successful publisher; failures use fixed
-classes such as `source_list_credentials_permission`, `source_list_dns`,
-`source_sync_timeout`, `source_sync_partial_transfer`, `generator_or_build_failure`, and
-`public_upload_unavailable`. A `partial_transfer` class means the tool finished but some objects
-failed; the Job log then has one `Lab object-store partial transfer` line with the number of failed
-objects and up to 20 of their keys, relative to their tree and without endpoint or bucket. `last_success` records UTC completion and freshness
-deadline, source-prefix identity hash, source-content hash, and published-tree
-hash. `served_public_sha256` identifies the complete tree currently served even
-when a later S3 mirror step fails. Missing or expired `last_success` is stale,
-regardless of the CronJob's most recent Job condition.
+`/_publication-status.json` is the uncached receipt for the generation
+that answered the request. It can still show a successful attempt while a
+later attempt is running or has failed. Check the Job condition and logs
+alongside the public receipt. Each Job records `phase=source_capture epoch=`
+in UTC seconds immediately before listing and syncing source content.
+`last_success.at_utc` is when the publisher sealed the candidate receipt
+after all three delta uploads. `fresh_until_utc` is **source capture plus
+1,800 seconds**, including build time, upload and cache propagation.
+The receipt also carries the source identity and content hashes.
+`last_success.public_sha256` must match `served_public_sha256`. Missing,
+expired or mismatched receipts are stale even when the Job succeeded.
 
-The publisher retries object-store operations at most twice, with a five-minute
-limit per attempt. A cache initializer or another publisher holding the shared
+The local receipt records the latest attempt. The private state mirror
+captures the running attempt and previous success before the publisher
+packages the new receipt outside the mirrored tree. Only an acknowledged
+PUT of the whole bundle advances local success. A failed upload leaves
+the prior successful hash and expiry unchanged. The mirror may still say
+`running` after an interrupted attempt or successful PUT. If acknowledgment
+is lost or saving the local receipt fails after the PUT, publication may
+have reached the store. Check the generation actually served and let the
+next scheduled publisher reconcile. Never replay a staged receipt.
+
+Failures use fixed classes including `source_list_credentials_permission`,
+`source_sync_timeout`, `generator_or_build_failure`, `public_upload_unavailable`,
+`state_upload_unavailable`, `public_generation_upload` and `receipt_commit`.
+A `partial_transfer` class means the tool finished with failed objects.
+The Job logs their count and up to 20 keys relative to their tree, with
+endpoint and bucket omitted.
+
+Source and delta transfers get up to two five-minute attempts. The final
+bundle upload has one invocation and a six-minute limit. The Job deadline
+bounds the entire run. A cache initializer or another publisher holding the shared
 kernel lock yields `active_cache_contention` and exit 75; it records
 `last_contention_at_utc` without advancing `last_success` or declaring a corrupt
 cache. A leftover lock *file* with no holder does not block publication. S3
@@ -67,6 +84,51 @@ receipts. Rescan the complete public tree, then require a genuine scheduled
 publication and fresh hash-matching receipts on both serving caches. This
 bounded incident repair needs an exact reviewed target list; it is not a general
 permission to edit a running cache.
+
+## Schedule, verification and rollback
+
+The old half-hour cadence used the entire freshness budget before a new
+build could finish. A quarter-hour cadence leaves 15 minutes for delivery
+when captures are evenly spaced. It doubles the scheduled runs to 96 per
+day. Slow placement and cache refresh can still produce a gap. A missed
+or failed run must expire normally. Keep `Forbid`, the 30-second start
+deadline, zero Job retries and the exclusive publisher lock. The 835-second
+Job deadline includes startup and leaves time for termination before
+the next tick. A slow run can hit this limit. At the full 835 seconds
+plus a 30-second scheduling delay, a previous capture at the prior tick
+has just 35 seconds left for cache propagation. Origin polling alone can
+exceed that margin. Serving caches check for a changed receipt every 15
+seconds between successful refreshes. Validation and transfer still take
+time, so measure the full path.
+
+The database refresh starts at :02 and :32. Database generators can run
+from :10 until :31 and from :40 until :01. The cutoff stays fixed at
+source capture, even across a delayed sync. This leaves one minute for
+the client kill interval and a final 45-second database statement.
+Keep the server limit in both the Job's `PGOPTIONS` for psql and
+`scripts/lab_publisher_db.py` for asyncpg, which needs explicit startup
+settings. Local validation and rebuilding can continue through refresh.
+
+**Keep the new schedule and publisher image together.** After the source
+merge, wait for its Lab publisher build and verify the digest. Merge a
+digest-only update to the `verdify-lab-publisher-k3s` entry in the production
+kustomization. Only then run the manual sync. Review the full production
+diff and use the exact pin commit for the whole `verdify-prod-dark` sync,
+with pruning off and no resource list. Verify Synced and Healthy, run the
+[production smoke checks](prod-promotion.md) and confirm the new image on
+the publisher, both origins and the cache clients.
+
+For consecutive Jobs, compare both serving receipts and the public
+response with the committed hash and UTC stamps. Record the time
+each copy switches. Subtract the previous generation's capture time
+from the latest switch time and require at most 1,800 seconds. Check for
+missed ticks, publisher failures and overlap with the database refresh.
+A single fresh sample cannot prove continuous coverage.
+
+To roll back, restore the previous schedule, deadline and image pin in a
+single reviewed change. Repeat the whole manual sync and smoke checks.
+Keep both stores and the cache claim intact. Verify that the previous schedule resumes, check the next
+generation on both serving copies and expect the earlier freshness gap.
 
 ## Force a content refresh
 

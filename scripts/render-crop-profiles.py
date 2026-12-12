@@ -29,6 +29,7 @@ from pathlib import Path
 import asyncpg
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.lab_publisher_db import publisher_server_settings  # noqa: E402
 from verdify_public.output_policy import is_public_crop, is_public_crop_record  # noqa: E402
 
 DEFAULT_OUT = Path("/mnt/iris/verdify-vault/website/greenhouse/crops")
@@ -612,7 +613,7 @@ async def render_crop(
 
 
 async def run(args: argparse.Namespace) -> int:
-    conn = await asyncpg.connect(_database_dsn())
+    conn = await asyncpg.connect(_database_dsn(), server_settings=publisher_server_settings())
     try:
         if args.check_consistency:
             return await _check_crop_consistency(conn)

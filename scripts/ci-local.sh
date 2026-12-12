@@ -392,6 +392,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_live_path_alerts.py
     tests/test_climate_alerts_1_3.py
     tests/test_law_host_entities.py
+    tests/test_public_output_numeric_windows.py
   )
   case "$VALIDATE_PART" in
     pure-logic-1) shard=0 ;;

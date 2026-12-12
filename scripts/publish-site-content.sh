@@ -47,7 +47,7 @@ reason_class() {
   case "$1" in
     "") printf 'unspecified' ;;
     manual) printf 'manual' ;;
-    k3s-publisher|cron|scheduled*) printf 'scheduled' ;;
+    k3s-cron|k3s-publisher|cron|scheduled*) printf 'scheduled' ;;
     *planner*|plan-*) printf 'planner' ;;
     *forecast*) printf 'forecast' ;;
     *) printf 'custom' ;;
@@ -85,6 +85,18 @@ mkdir -p "$(dirname "$LOG")" "$(dirname "$LOCK")"
 
 FAILED_STEPS=()
 
+# In-cluster capture precedes the source sync. Anchor the deadline to that
+# timestamp so a slow sync cannot roll forward into another window. The
+# :02/:32 refresh can start 120s late and run 300s plus termination. Open
+# at :10/:40 and stop DB clients at :31/:01, leaving 10s for KILL and 45s
+# for the final server-side statement timeout before the next refresh.
+db_cutoff=""
+if [[ -n "${VERDIFY_PUBLISH_CAPTURE_EPOCH:-}" ]]; then
+  captured=$VERDIFY_PUBLISH_CAPTURE_EPOCH
+  [[ $captured =~ ^[1-9][0-9]{9}$ ]] || exit 1
+  db_cutoff=$((captured - (captured - 600) % 1800 + 1260))
+fi
+
 cleanup_future_generated_plans() {
   local plans_dir="/srv/verdify/verdify-site/content/plans"
   local page base page_date removed=0
@@ -107,18 +119,29 @@ cleanup_future_generated_plans() {
 # run_step COMMAND [ARGS...] — execute one generator with a bounded wall-clock
 # timeout and bounded retries. Records (does not abort on) terminal failures.
 run_step() {
-  local attempt rc
+  local attempt rc remaining timeout_s now
   for ((attempt = 1; attempt <= STEP_RETRIES; attempt++)); do
-    echo "[$(date -Is)] step (attempt ${attempt}/${STEP_RETRIES}, timeout=${STEP_TIMEOUT}s): $*" | tee -a "$LOG"
+    timeout_s=$STEP_TIMEOUT
+    if [[ -n "$db_cutoff" ]]; then
+      now=$(date -u +%s)
+      [[ $now =~ ^[1-9][0-9]{9}$ ]] || exit 1
+      remaining=$((db_cutoff - now))
+      if (( now < captured || remaining <= 0 )); then
+        echo "Publisher database window closed before refresh" | tee -a "$LOG" >&2
+        exit 1
+      fi
+      if (( timeout_s == 0 || timeout_s > remaining )); then timeout_s=$remaining; fi
+    fi
+    echo "[$(date -Is)] step (attempt ${attempt}/${STEP_RETRIES}, timeout=${timeout_s}s): $*" | tee -a "$LOG"
     rc=0
     # Run inside `if` so `set -e`/`pipefail` does not abort the function on a
     # non-zero step; then read PIPESTATUS[0] — the generator's real exit code,
     # not tee's — to classify the failure. (A trailing `|| true` would clobber
     # PIPESTATUS, so we must branch on the pipeline directly.)
-    if [[ "$STEP_TIMEOUT" -gt 0 ]]; then
+    if [[ "$timeout_s" -gt 0 ]]; then
       # --kill-after sends SIGKILL 10s after SIGTERM so a wedged HTTPS read that
       # ignores the term signal cannot hold the unit open indefinitely.
-      if timeout --kill-after=10s "${STEP_TIMEOUT}s" "$@" 2>&1 | tee -a "$LOG"; then
+      if timeout --kill-after=10s "${timeout_s}s" "$@" 2>&1 | tee -a "$LOG"; then
         rc=0
       else
         rc=${PIPESTATUS[0]}
@@ -134,7 +157,7 @@ run_step() {
       return 0
     fi
     if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
-      echo "[$(date -Is)] TIMEOUT after ${STEP_TIMEOUT}s (rc=${rc}) on attempt ${attempt}/${STEP_RETRIES}: $*" | tee -a "$LOG" >&2
+      echo "[$(date -Is)] TIMEOUT after ${timeout_s}s (rc=${rc}) on attempt ${attempt}/${STEP_RETRIES}: $*" | tee -a "$LOG" >&2
     else
       echo "[$(date -Is)] FAILED (rc=${rc}) on attempt ${attempt}/${STEP_RETRIES}: $*" | tee -a "$LOG" >&2
     fi
@@ -176,6 +199,8 @@ report_failed_steps() {
   run_step "$PYTHON" "$SCRIPT_ROOT/render-crop-profiles.py"
   run_step "$PYTHON" "$SCRIPT_ROOT/export-hourly-performance-dataset.py"
   run_step bash "$SCRIPT_ROOT/export-public-sample-dataset.sh"
+  # Only local context, privacy checks and the Quartz rebuild remain.
+  db_cutoff=""
   run_step bash "$SCRIPT_ROOT/gather-static-context.sh"
   run_step "$PYTHON" "$SCRIPT_ROOT/check-public-output.py" \
     --root "$PUBLIC_CONTENT_ROOT" \

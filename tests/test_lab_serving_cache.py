@@ -131,6 +131,68 @@ def test_unchanged_tree_refreshes_receipt_without_download_or_rescan(prepared, m
     assert (state / "publish-status.json").read_bytes() == status
 
 
+@pytest.mark.parametrize("response,elapsed,probes", [("unchanged", 120, 7), ("failed", 120, 1), ("changed", 15, 1)])
+def test_receipt_probes_only_wake_the_validated_refresh(prepared, monkeypatch, response, elapsed, probes):
+    root, raw, status = prepared
+    state = root / "state"
+    state.mkdir(mode=0o700)
+    (state / "serving-manifest.json").write_bytes(raw)
+    (state / "publish-status.json").write_bytes(status)
+    sleeps = []
+    reads = []
+
+    def probe(base, name, limit, *, timeout):
+        reads.append((name, limit, timeout))
+        if response == "failed":
+            raise OSError("unreachable")
+        return status if response == "unchanged" else b"untrusted hint"
+
+    monkeypatch.setattr(cache.time, "monotonic", lambda: sum(sleeps))
+    monkeypatch.setattr(cache.time, "sleep", sleeps.append)
+    monkeypatch.setattr(cache, "fetch", probe)
+    cache.wait_for_refresh(root, "http://fixture")
+    assert sum(sleeps) == elapsed
+    assert reads == [("publication-status.json", 65536, 5)] * probes
+    assert (state / "publish-status.json").read_bytes() == status
+    assert (state / "serving-manifest.json").read_bytes() == raw
+    assert (root / "public/index.html").read_bytes() == b"previous safe generation"
+
+
+def test_untrusted_hint_triggers_full_validation_and_failure_backoff(prepared, monkeypatch):
+    root, raw, status = prepared
+    state = root / "state"
+    state.mkdir(mode=0o700)
+    (state / "serving-manifest.json").write_bytes(raw)
+    monkeypatch.setattr(sys, "argv", ["cache-refresh", "--root", str(root)])
+    requests = []
+    sleeps = []
+
+    def read(base, name, limit, **kwargs):
+        requests.append(name)
+        if name == "manifest.json":
+            return raw
+        return status if len(requests) == 2 else b"{}"
+
+    def stop(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise StopIteration
+
+    monkeypatch.setattr(cache, "fetch", read)
+    monkeypatch.setattr(cache.time, "sleep", stop)
+    with pytest.raises(StopIteration):
+        cache.main()
+    assert sleeps == [15, 120]
+    assert requests == [
+        "manifest.json",
+        "publication-status.json",
+        "publication-status.json",
+        "manifest.json",
+        "publication-status.json",
+    ]
+    assert (state / "publish-status.json").read_bytes() == status
+
+
 @pytest.mark.skipif(
     sys.platform != "linux", reason="descriptor-bound renameat2 promotion is qualified by native Linux CI"
 )
