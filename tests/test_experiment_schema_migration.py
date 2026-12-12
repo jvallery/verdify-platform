@@ -422,6 +422,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "328-retired-runtime-logins-lose-their-credentials.sql",
         # Grafana's water attribution facade reads the public view directly, forward only.
         "329-grafana-water-attribution-facade.sql",
+        # The retired runtime roles and their duties' code are dropped forward only.
+        "330-retired-runtime-roles-dropped.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

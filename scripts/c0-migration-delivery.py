@@ -615,6 +615,12 @@ SUCCESSOR_329 = "329-grafana-water-attribution-facade.sql"
 SUCCESSOR_329_SHA256 = "11982ccd5d1a096f321d151fbcd4273aee1c2a842be45328b70c6da9324e52d1"
 SUCCESSOR_329_DIGESTS = SUCCESSOR_328_DIGESTS
 SUCCESSOR_329_MCP_DIGEST = SUCCESSOR_328_MCP_DIGEST
+# Exact330 (#1543): the four retired runtime roles and the code-only schemas of their duties are dropped, each object
+# by name, RESTRICT; the HA backfill role's two bloom-function grants are revoked. No seal moves. It follows 329.
+SUCCESSOR_330 = "330-retired-runtime-roles-dropped.sql"
+SUCCESSOR_330_SHA256 = "828e9de8c602f7e93b985abf8e5f3dd9ee4817897cc8f57c0d5c57eda31f70ac"
+SUCCESSOR_330_DIGESTS = SUCCESSOR_329_DIGESTS
+SUCCESSOR_330_MCP_DIGEST = SUCCESSOR_329_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -705,6 +711,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_327,
         SUCCESSOR_328,
         SUCCESSOR_329,
+        SUCCESSOR_330,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -782,6 +789,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_327_SHA256,
                 SUCCESSOR_328_SHA256,
                 SUCCESSOR_329_SHA256,
+                SUCCESSOR_330_SHA256,
             ),
             strict=True,
         ):
@@ -1107,6 +1115,7 @@ COMMIT;"""
         (SUCCESSOR_327, SUCCESSOR_327_DIGESTS),
         (SUCCESSOR_328, SUCCESSOR_328_DIGESTS),
         (SUCCESSOR_329, SUCCESSOR_329_DIGESTS),
+        (SUCCESSOR_330, SUCCESSOR_330_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1266,6 +1275,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_328_MCP_DIGEST
         if SUCCESSOR_329 in later:
             expected_mcp = SUCCESSOR_329_MCP_DIGEST
+        if SUCCESSOR_330 in later:
+            expected_mcp = SUCCESSOR_330_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

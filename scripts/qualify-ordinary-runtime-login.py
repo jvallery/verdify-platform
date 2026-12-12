@@ -126,13 +126,13 @@ async def qualify(duty, path):
             "base_delete": "DELETE FROM public.climate WHERE FALSE",
             "base_update": "UPDATE public.climate SET ts=ts WHERE FALSE",
         }
-        for other in ("setpoint_server", "ha_backfill", "vision", "lab_publisher", "grafana"):
+        # The HA backfill duty retired; migration 330 drops its schema with its roles (#1543).
+        for other in ("setpoint_server", "vision", "lab_publisher", "grafana"):
             if other != duty:
                 negatives[f"cross_schema_{other}"] = (
                     f"SELECT * FROM verdify_{other}_runtime."
                     + {
                         "setpoint_server": "v_runtime_equipment_state_write",
-                        "ha_backfill": "climate",
                         "vision": "image_observations",
                         "lab_publisher": "climate",
                         "grafana": "v_system_health_score",
