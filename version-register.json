@@ -335,11 +335,11 @@
       "component": "descheduler",
       "kind": "service",
       "installed": {
-        "version": "v0.36.0",
-        "digest": "sha256:7ca92c0a7b4f1c51d306409da6b832005fcadb224e384795646376726734c6e5",
+        "version": "v0.37.0",
+        "digest": "sha256:bacb4a3bddf0ca9f5b2cc3469f05292da38d4819bb3d7f1b66e485abae84efec",
         "image": "registry.vallery.net/jvallery/mirror-registry-k8s-io-descheduler-descheduler",
         "source": "deploy/k8s/descheduler/cronjob.yaml (CronJob descheduler, Application verdify-descheduler)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-12"
       },
       "upstream": {
         "project": "https://github.com/kubernetes-sigs/descheduler/releases",
@@ -355,11 +355,11 @@
       "component": "python-alpine (descheduler helper)",
       "kind": "runtime",
       "installed": {
-        "version": "3.13.5-alpine3.22",
-        "digest": "sha256:37b14db89f587f9eaa890e4a442a3fe55db452b69cca1403cc730bd0fbdc8aaf",
+        "version": "3.13.13-alpine3.22",
+        "digest": "sha256:7f7ee17311e0273954ffe76a7b84a2d8c8ecf16f9992e780e4d46c86175df431",
         "image": "registry.vallery.net/jvallery/mirror-docker-io-library-python",
         "source": "deploy/k8s/descheduler/cronjob.yaml (helper container)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-12"
       },
       "upstream": {
         "project": "https://www.python.org/downloads/",
