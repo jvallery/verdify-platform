@@ -76,13 +76,13 @@ def read_metadata(path: Path, limit: int) -> bytes:
         return data
 
 
-def publish(root: Path, scratch: Path) -> None:
+def publish(root: Path, scratch: Path, receipt: Path | None = None) -> None:
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
         body = Path(directory) / KEY
         pack(
             root / "public",
             read_metadata(root / "manifests/public.json", MAX_MANIFEST),
-            read_metadata(root / "state/publish-status.json", MAX_RECEIPT),
+            read_metadata(receipt or root / "state/publish-status.json", MAX_RECEIPT),
             body,
         )
         digest = sha256(body)
@@ -190,12 +190,13 @@ def main() -> int:
     parser.add_argument("mode", choices=("publish", "receive"))
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--scratch", type=Path)
+    parser.add_argument("--receipt", type=Path)
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     while True:
         try:
             if args.mode == "publish":
-                publish(args.root, args.scratch or Path(tempfile.gettempdir()))
+                publish(args.root, args.scratch or Path(tempfile.gettempdir()), args.receipt)
                 return 0
             receive(args.root)
             if args.once:

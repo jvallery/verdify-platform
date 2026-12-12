@@ -90,12 +90,16 @@ def test_failed_privacy_scan_never_switches_current(mirror, monkeypatch):
 
 
 @pytest.mark.parametrize("acknowledged", [True, False])
-def test_publish_requires_acknowledgement_of_one_verified_object(tmp_path, monkeypatch, acknowledged):
+@pytest.mark.parametrize("staged", [True, False])
+def test_publish_requires_acknowledgement_of_one_verified_object(tmp_path, monkeypatch, acknowledged, staged):
     root = tmp_path / "writer"
     (root / "manifests").mkdir(parents=True)
     (root / "state").mkdir()
     (root / "manifests/public.json").write_bytes(b"manifest")
-    (root / "state/publish-status.json").write_bytes(b"receipt")
+    (root / "state/publish-status.json").write_bytes(b"running" if staged else b"receipt")
+    candidate = root / "candidate" if staged else None
+    if candidate:
+        candidate.write_bytes(b"receipt")
 
     def pack(public, manifest, receipt, out):
         assert (public, manifest, receipt) == (root / "public", b"manifest", b"receipt")
@@ -117,10 +121,10 @@ def test_publish_requires_acknowledgement_of_one_verified_object(tmp_path, monke
     monkeypatch.setattr(transfer, "pack", pack)
     monkeypatch.setattr(transfer, "object_store", store)
     if acknowledged:
-        transfer.publish(root, tmp_path)
+        transfer.publish(root, tmp_path, candidate)
     else:
         with pytest.raises(ValueError, match="acknowledgement"):
-            transfer.publish(root, tmp_path)
+            transfer.publish(root, tmp_path, candidate)
     assert calls == ["put-object"]
     assert list(tmp_path.iterdir()) == [root]
 
