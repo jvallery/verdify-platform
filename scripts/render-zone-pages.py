@@ -26,6 +26,7 @@ from pathlib import Path
 import asyncpg
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.lab_publisher_db import publisher_server_settings  # noqa: E402
 from verdify_public.output_policy import (  # noqa: E402
     PUBLIC_CROP_EXCLUDE_SLUGS,
     PUBLIC_CROP_SQL_NAME_PATTERN,
@@ -434,7 +435,7 @@ async def render_zone(conn: asyncpg.Connection, zone_slug: str) -> tuple[str, st
 
 
 async def run(args: argparse.Namespace) -> int:
-    conn = await asyncpg.connect(_database_dsn())
+    conn = await asyncpg.connect(_database_dsn(), server_settings=publisher_server_settings())
     try:
         if args.zone:
             zones = [args.zone]

@@ -1905,7 +1905,8 @@ def test_publish_and_rebuild_scripts_guard_one_same_filesystem_candidate_before_
     assert publish.index("check-public-output.py") < publish.index('if [[ "$REBUILD" == true ]]')
     assert rebuild.count('"$PUBLIC_OUTPUT_GUARD"') == 1
     assert 'mktemp -d "$live_parent/.${live_name}.candidate.XXXXXXXX"' in rebuild
-    assert rebuild.index('npx quartz build --output "$staging"') < rebuild.index('"$PUBLIC_OUTPUT_GUARD"')
+    build = 'node ./quartz/bootstrap-cli.mjs build --output "$staging"'
+    assert rebuild.index(build) < rebuild.index('"$PUBLIC_OUTPUT_GUARD"')
     assert rebuild.index('"$PUBLIC_OUTPUT_GUARD"') < rebuild.index('--promote-to "$LIVE_PUBLIC"')
     assert "candidate staging rsync" not in rebuild
     assert "VERDIFY_PUBLIC_OUTPUT_GUARD_TIMEOUT:-300" in rebuild
@@ -1933,14 +1934,12 @@ def test_rebuild_promotion_is_complete_or_leaves_live_unchanged(tmp_path):
         sleep = bin_dir / "sleep"
         sleep.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         sleep.chmod(0o755)
-        npx = bin_dir / "npx"
-        npx.write_text(
+        node = bin_dir / "node"
+        node.write_text(
             """#!/usr/bin/env bash
 set -euo pipefail
-output=''
-while [[ $# -gt 0 ]]; do
-  if [[ "$1" == '--output' ]]; then output="$2"; shift 2; else shift; fi
-done
+[[ $# == 4 && "$1" == ./quartz/bootstrap-cli.mjs && "$2" == build && "$3" == --output ]]
+output="$4"
 mkdir -p "$output"
 printf 'new-index\n' > "$output/index.html"
 printf 'new-only\n' > "$output/new-only.html"
@@ -1948,7 +1947,7 @@ if [[ "${FIXTURE_REBUILD_FAILURE:-}" == 'generation' ]]; then exit 31; fi
 """,
             encoding="utf-8",
         )
-        npx.chmod(0o755)
+        node.chmod(0o755)
         rsync = bin_dir / "rsync"
         rsync.write_text(
             """#!/usr/bin/env bash

@@ -44,12 +44,11 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: lab-publisher
 spec:
-  # Every 30 minutes at :05/:35 (was */10; 2026-10-11 cluster CronJob cadence
-  # review). Each run is a full DB export + Quartz rebuild (median ~8 min), so
-  # */10 kept a 250m/512Mi publisher busy ~80% of the time on the Lab node. The
-  # public Lab site tolerates 30 min of staleness; :05/:35 stays clear of the
-  # :02/:32 matview refresh on the same DB.
-  schedule: "5,35 * * * *"
+  # Freshness starts at source capture. Leave the next run 15 minutes for
+  # generation, upload and both cache stages before that capture expires.
+  # Start after the :02/:32 refresh window. The wrapper cuts off database
+  # work at :01/:31 even if scheduling or the source transfer ran late.
+  schedule: "10,25,40,55 * * * *"
   # Do not replay a tick missed because the previous run was still active:
   # doing so creates a permanent catch-up chain when runtime nears the period.
   startingDeadlineSeconds: 30
@@ -64,13 +63,10 @@ spec:
     spec:
       # Keep finished Jobs (and their pods/logs) for an hour, then reap them.
       ttlSecondsAfterFinished: 3600
-      # Init validates the served cache locally (one canonical scan on a warm
-      # tree). S3 synchronization and the Quartz rebuild run in the publisher,
-      # not init. Allow cold synchronization/rebuild without letting a disconnected generator retain the
-      # DB or cache PVC indefinitely. Forbid concurrency still prevents overlap
-      # with the schedule while a run is active. The deadline stays below the
-      # 30 minute period so a wedged run is gone before the next tick fires.
-      activeDeadlineSeconds: 1500
+      # Include scheduling, initialization, build and uploads. Leave room
+      # for 30s of controller delay and 30s of termination before the next
+      # tick, with Forbid still protecting a delayed termination.
+      activeDeadlineSeconds: 835
       # A failed publisher can leave its canceled/disconnected PostgreSQL query
       # running until the backend reaches a send boundary. Retrying the pod in
       # the same Job then overlaps another full export despite Forbid at the
@@ -180,13 +176,8 @@ spec:
                 # Quartz crossed the generic 180-second generator ceiling as
                 # the public tree grew. Keep generators tightly bounded while
                 # allowing only the final local rebuild a longer bound.
-                # 300 -> 540 (2026-11-07): the 18:05Z and 19:05Z runs hit
-                # "TIMEOUT after 300s" (rc=124) in rebuild-site.sh; the full
-                # rebuild now takes about 2-5 min plus emit. 540 s keeps the
-                # script's 600 s ceiling, and with the 180 s generator bound
-                # still fits twice inside the Job's 1500-second deadline, the
-                # outer hard stop that ends a wedged run before the next
-                # 30-minute tick (Forbid also prevents overlap).
+                # Keep the per-step limits inside the single Job deadline.
+                # A slow start or transfer reduces the time left to build.
                 - name: VERDIFY_PUBLISH_REBUILD_TIMEOUT
                   value: "540"
                 # Bound report-generation queries so a public-site refresh can

@@ -22,6 +22,7 @@ SCRIPT_ROOT (so no live DB, no real HTTPS, no device) and assert the guard:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib.util
 import json
@@ -29,6 +30,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -175,6 +177,46 @@ def harness(tmp_path: Path):
         return proc.returncode, combined, state_dir
 
     return run
+
+
+@pytest.mark.parametrize(
+    ("captured", "now", "remaining"),
+    [
+        (9 * 60 + 59, 10 * 60, 0),  # capture during refresh, sync ended afterwards
+        (10 * 60, 10 * 60, 180),  # the usual per-step limit
+        (25 * 60, 30 * 60 + 59, 1),
+        (25 * 60, 31 * 60, 0),
+        (25 * 60, 40 * 60, 0),  # late source must not slip into the next window
+        (32 * 60, 32 * 60, 0),
+        (40 * 60, 40 * 60 - 1, 0),  # clock regression
+        (55 * 60, 60 * 60 + 55, 5),  # right before the next hour's :01
+        (55 * 60, 61 * 60, 0),
+    ],
+)
+def test_scheduled_database_window(harness, tmp_path, captured, now, remaining):
+    hour = 1_800_000_000
+    # Only the epoch clock is synthetic. Leave normal log timestamps and
+    # calendar calculations to date on the test host.
+    clock = tmp_path / "bin/date"
+    clock.write_text(
+        '#!/usr/bin/env bash\nif [[ "$*" == "-u +%s" ]]; then echo "$FIXTURE_NOW"; else exec /bin/date "$@"; fi\n'
+    )
+    clock.chmod(0o755)
+    rc, out, state = harness(
+        {
+            "VERDIFY_PUBLISH_CAPTURE_EPOCH": str(hour + captured),
+            "FIXTURE_NOW": str(hour + now),
+            "VERDIFY_PUBLISH_STEP_TIMEOUT": "180",
+        },
+        rebuild=True,
+    )
+    if not remaining:
+        assert rc != 0 and "database window closed" in out
+        assert not list(state.glob("*.attempts")) and not (state / "rebuild.called").exists()
+    else:
+        assert rc == 0 and f"timeout={remaining}s)" in out
+        assert (state / "rebuild.called").exists()
+        assert any("rebuild-site.sh" in line and "timeout=2s)" in line for line in out.splitlines())
 
 
 def test_clean_run_exits_zero_and_runs_every_step(harness):
@@ -343,3 +385,55 @@ def test_fixed_baseline_score_is_served_band_compliance_only():
     for query in (generator.PERIOD_SQL, generator.DAILY_SQL):
         assert "compliance_v2" not in query
         assert "graded" not in query
+
+
+@pytest.mark.parametrize(
+    ("generator", "entrypoint"),
+    [
+        ("generate-ai-tunables-page", "_load_evidence"),
+        ("generate-ai-tunables-page", "_load_summary"),
+        ("render-equipment-page", "main_async"),
+        ("render-zone-pages", "run"),
+        ("render-crop-profiles", "run"),
+    ],
+)
+def test_asyncpg_generator_uses_publisher_limits_only_in_job(generator, entrypoint, monkeypatch, tmp_path):
+    dsn = "postgresql://fixture.invalid/lab"
+    observed = []
+
+    class Intercepted(Exception):
+        pass
+
+    async def connect(url, *, server_settings=None):
+        assert url == dsn
+        observed.append(server_settings)
+        raise Intercepted
+
+    monkeypatch.setitem(sys.modules, "asyncpg", SimpleNamespace(connect=connect))
+    monkeypatch.setitem(sys.modules, "config", SimpleNamespace(DB_DSN=dsn))
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv("VERDIFY_DSN", dsn)
+    monkeypatch.delenv("VERDIFY_PUBLISH_CAPTURE_EPOCH", raising=False)
+    spec = importlib.util.spec_from_file_location(generator, SCRIPT.with_name(generator + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+
+    target = tmp_path / "fixture.md"
+    target.touch()
+    args = {"_load_summary": (), "_load_evidence": ([],)}.get(entrypoint, (SimpleNamespace(target=target),))
+    for scheduled in (False, True):
+        if scheduled:
+            monkeypatch.setenv("VERDIFY_PUBLISH_CAPTURE_EPOCH", "1800000000")
+        with pytest.raises(Intercepted):
+            asyncio.run(getattr(module, entrypoint)(*args))
+
+    assert observed == [
+        None,
+        {
+            "application_name": "verdify-lab-publisher",
+            "statement_timeout": "45000",
+            "work_mem": "4MB",
+            "max_parallel_workers_per_gather": "1",
+        },
+    ]

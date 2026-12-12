@@ -104,7 +104,7 @@ mkdir -p "$(dirname "$MARKER")"
             discard_staging
         fi
         staging="$(mktemp -d "$live_parent/.${live_name}.candidate.XXXXXXXX")"
-        if npx quartz build --output "$staging" 2>&1 | tail -5; then
+        if node ./quartz/bootstrap-cli.mjs build --output "$staging" 2>&1 | tail -5; then
             if [ -f "$staging/index.html" ]; then
                 build_ok=true
                 break

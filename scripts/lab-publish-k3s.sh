@@ -61,7 +61,7 @@ reason_class() {
   case "$1" in
     "") printf 'unspecified' ;;
     manual) printf 'manual' ;;
-    k3s-publisher|cron|scheduled*) printf 'scheduled' ;;
+    k3s-cron|k3s-publisher|cron|scheduled*) printf 'scheduled' ;;
     *planner*|plan-*) printf 'planner' ;;
     *forecast*) printf 'forecast' ;;
     *) printf 'custom' ;;
@@ -203,9 +203,10 @@ bounded_s3() {
 }
 
 PUBLISH_TERMINAL_RECORDED=0
+RECEIPT_STAGE=""
 record_failure() {
   local class="$1" rc="$2" mirror_state="${3:-yes}"
-  receipt failure --class "$class" --public-dir "$PUBLIC_DIR" || echo "Lab publisher failure receipt failed" >&2
+  receipt failure --class "$class" || echo "Lab publisher failure receipt failed" >&2
   PUBLISH_TERMINAL_RECORDED=1
   echo "Lab publish failed class=${class}; validated public tree remains served" >&2
   # Preserve the original error if the state mirror also fails.
@@ -218,14 +219,17 @@ record_failure() {
 
 on_exit() {
   local rc=$?
+  if [[ -n "$RECEIPT_STAGE" ]]; then
+    rm -f -- "$RECEIPT_STAGE/receipt.json" && rmdir -- "$RECEIPT_STAGE" || echo "Receipt cleanup failed" >&2
+  fi
   if [[ "$rc" -ne 0 && "$PUBLISH_TERMINAL_RECORDED" -eq 0 ]]; then
-    receipt failure --class unexpected_failure --public-dir "$PUBLIC_DIR" || true
+    receipt failure --class unexpected_failure || true
   fi
 }
 
 # delta_sync LABEL LOCAL_DIR REMOTE_URI — content-hash, snapshot-protected upload.
 # Uploads only files whose SHA-256 changed and skips entirely when nothing
-# changed, so the every-10-min rebuild no longer re-pushes the whole tree to the
+# changed, so the scheduled rebuild no longer re-pushes the whole tree to the
 # (HDD-backed) endpoint just because Quartz refreshed every mtime.
 delta_sync() {
   timeout --kill-after=5s "${S3_TIMEOUT}s" "$PYTHON" "${VERDIFY_SCRIPT_ROOT}/s3-delta-sync.py" \
@@ -239,8 +243,12 @@ delta_sync() {
 }
 
 mkdir -p "$CONTENT_DIR" "$PUBLIC_DIR" "$STATE_DIR" "$BUILD_ROOT" "$LOCK_DIR" "$MANIFEST_DIR"
-receipt start
+CAPTURE_EPOCH="$(receipt start)"
 trap on_exit EXIT
+[[ $CAPTURE_EPOCH =~ ^[1-9][0-9]{9}$ ]] || record_failure invalid_receipt 1
+echo "Lab publisher phase=source_capture epoch=$CAPTURE_EPOCH"
+[[ -n "${LAB_PUBLIC_BUCKET:-}" ]] || record_failure public_generation_configuration 1
+export VERDIFY_PUBLISH_CAPTURE_EPOCH="$CAPTURE_EPOCH"
 
 PUBLISH_STARTED=$SECONDS
 SOURCE_STARTED=$SECONDS
@@ -320,19 +328,19 @@ fi
 if ! bounded_s3 delta_sync public "$PUBLIC_DIR" "$PUBLIC_URI"; then
   record_failure "public_upload_${S3_ERROR_CLASS}" 1
 fi
-receipt success \
-  --content-manifest "$MANIFEST_DIR/content.json" \
-  --public-manifest "$MANIFEST_DIR/public.json" \
-  --source-uri "$CONTENT_URI"
+# Mirror running state and the previous success first. The new receipt is
+# private to this attempt until the complete public generation is committed.
 if ! bounded_s3 delta_sync state "$STATE_DIR" "$STATE_URI"; then
   record_failure "state_upload_${S3_ERROR_CLASS}" 1 no
 fi
-if [[ -n "${LAB_PUBLIC_BUCKET:-}" ]]; then
-  # The wrapper still holds the sole writer's lock. A single acknowledged PUT
-  # makes the validated files, manifest and receipt available as one generation.
-  "$PYTHON" "${VERDIFY_SCRIPT_ROOT}/lab-public-transfer.py" publish --root "$WORK_ROOT" \
-    --scratch "${LAB_PUBLIC_SCRATCH:-/tmp}" || record_failure public_generation_upload 1
-fi
+RECEIPT_STAGE="$(mktemp -d "${LAB_PUBLIC_SCRATCH:-/tmp}/.publish-receipt.XXXXXX")"
+receipt success \
+  --content-manifest "$MANIFEST_DIR/content.json" \
+  --public-manifest "$MANIFEST_DIR/public.json" \
+  --source-uri "$CONTENT_URI" --candidate "$RECEIPT_STAGE/receipt.json" || record_failure invalid_receipt 1
+"$PYTHON" "${VERDIFY_SCRIPT_ROOT}/lab-public-transfer.py" publish --root "$WORK_ROOT" \
+  --receipt "$RECEIPT_STAGE/receipt.json" --scratch "${LAB_PUBLIC_SCRATCH:-/tmp}" || record_failure public_generation_upload 1
+receipt commit --candidate "$RECEIPT_STAGE/receipt.json" || record_failure receipt_commit 1 no
 PUBLISH_TERMINAL_RECORDED=1
 echo "Lab publisher phase=upload seconds=$((SECONDS - UPLOAD_STARTED)) total_seconds=$((SECONDS - PUBLISH_STARTED))"
 

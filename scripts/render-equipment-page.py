@@ -7,10 +7,14 @@ import argparse
 import asyncio
 import os
 import re
+import sys
 from html import escape
 from pathlib import Path
 
 import asyncpg
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.lab_publisher_db import publisher_server_settings  # noqa: E402
 
 DEFAULT_TARGET = Path("/mnt/iris/verdify-vault/website/greenhouse/equipment.md")
 
@@ -197,7 +201,7 @@ def _relay_map(rows: list[asyncpg.Record]) -> str:
 async def main_async(args: argparse.Namespace) -> int:
     target = Path(args.target)
     existing = target.read_text()
-    conn = await asyncpg.connect(_database_dsn())
+    conn = await asyncpg.connect(_database_dsn(), server_settings=publisher_server_settings())
     try:
         equipment = await conn.fetch(
             """

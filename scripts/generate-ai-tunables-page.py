@@ -40,6 +40,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "ingestor"))
 
 from config import DB_DSN  # noqa: E402
+from scripts.lab_publisher_db import publisher_server_settings  # noqa: E402
 from verdify_schemas.climate_intent import CLIMATE_INTENT_FIELD_DOCS  # noqa: E402
 from verdify_schemas.setting_help import HELP  # noqa: E402
 from verdify_schemas.tunable_registry import (  # noqa: E402
@@ -390,7 +391,7 @@ def _static_firmware_hits() -> dict[str, dict[str, int]]:
 
 
 async def _load_evidence(params: list[str]) -> dict[str, Evidence]:
-    conn = await asyncpg.connect(DB_DSN)
+    conn = await asyncpg.connect(DB_DSN, server_settings=publisher_server_settings())
     try:
         evidence = {param: Evidence() for param in params}
 
@@ -566,7 +567,7 @@ async def _load_evidence(params: list[str]) -> dict[str, Evidence]:
 
 
 async def _load_summary() -> dict[str, Any]:
-    conn = await asyncpg.connect(DB_DSN)
+    conn = await asyncpg.connect(DB_DSN, server_settings=publisher_server_settings())
     try:
         row = await conn.fetchrow(
             """
