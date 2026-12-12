@@ -2,7 +2,7 @@
 """
 analyze-greenhouse-snapshot.py — Analyze greenhouse camera snapshots via Cortex Vision.
 
-Sends each snapshot to the local longctx.mm route with structured prompt including zone context,
+Sends each snapshot to the local longctx route with structured prompt including zone context,
 crop inventory, and current sensor readings. Inserts structured observations into
 image_observations table.
 
@@ -201,7 +201,7 @@ async def analyze_image(image_path: Path, conn, dry_run: bool = False) -> dict |
 
         # Legacy source='gemini-vision' is the existing least-privilege SQL duty
         # identifier (migration 268) and daily-plan selector, not provider identity.
-        # Preserve that contract; image_observations.model records longctx.mm.
+        # Preserve that contract; image_observations.model records longctx.
         # Auto-populate observations table per detected crop
         for obs in result.get("observations", []):
             crop_name = obs.get("crop", "")

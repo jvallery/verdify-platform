@@ -279,11 +279,11 @@ protocol version goes in `VERDIFY_HYDRO_PROBE_TUYA_VERSION`
 
 ## Verdify local vision (#1021)
 
-`verdify-vision-cortex` must contain `api_key.txt`, a dedicated inference-only Cortex identity limited to `llm.primary.longctx.mm`, owned and sealed in agents KSOPS. The vision CronJob mounts it at `/vcortex/api_key.txt`.
+`verdify-vision-cortex` must contain `api_key.txt`, a dedicated inference-only Cortex identity limited to `llm.primary.longctx`, delivered through the encrypted secret bundle. The vision CronJob mounts it at `/vcortex/api_key.txt`.
 
 ## Greenhouse snapshot (#1346)
 
-CronJob `verdify-greenhouse-brief` (`components/greenhouse-brief`) is the only reader of `verdify-planner-cortex` (the name is historical), key `api_key.txt`: an inference-only Cortex identity limited to the text routes `llm.primary.longctx` and `llm.qwen38u.longctx` (any image request belongs to `llm.primary.longctx.mm` under its own identity). It is delivered from `secrets/verdify-prod` in jvallery/estate-platform. It is mounted `optional` at `/vcortex-brief/api_key.txt`: without it the job calls nothing, records one `error` row (`FAIL CLOSED`) per run and exits 2. Its database login is the dashboard login (`verdify-dashboard-runtime-db` / `password`). Placeholder: `overlays/prod/planner-cortex-secret.placeholder.yaml`. A separate `verdify-brief-cortex` identity, so the snapshot's Cortex use can be attributed and revoked on its own, is a follow-up in jvallery/cortex-ai-compute and the agents KSOPS lane.
+CronJob `verdify-greenhouse-brief` (`components/greenhouse-brief`) is the only reader of `verdify-planner-cortex` (the name is historical), key `api_key.txt`: an inference-only Cortex identity limited to the text routes `llm.primary.longctx` and `llm.qwen38u.longctx` (any image request belongs to `llm.primary.longctx` under its own identity). It is delivered from `secrets/verdify-prod` in jvallery/estate-platform. It is mounted `optional` at `/vcortex-brief/api_key.txt`: without it the job calls nothing, records one `error` row (`FAIL CLOSED`) per run and exits 2. Its database login is the dashboard login (`verdify-dashboard-runtime-db` / `password`). Placeholder: `overlays/prod/planner-cortex-secret.placeholder.yaml`. A separate `verdify-brief-cortex` identity, so the snapshot's Cortex use can be attributed and revoked on its own, is a follow-up in jvallery/cortex-ai-compute and the agents KSOPS lane.
 
 ## Verdify knowledge embeddings (#1351)
 
