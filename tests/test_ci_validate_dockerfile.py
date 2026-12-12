@@ -100,13 +100,17 @@ def test_every_from_is_the_estate_registry_python_mirror():
     ]
 
 
-def test_base_packages_are_upgraded_before_postgresql_is_installed():
+def test_base_packages_are_upgraded_and_security_floors_checked_after_install():
     # The upgrade carries the bookworm-security fixes the upstream index lacks, so the image passes the CVE gate.
     install = _final_run("postgresql-16")
     order = [
+        "RUN set -eux;",
         "apt-get update",
         "apt-get -y upgrade",
         "apt-get install -y --no-install-recommends postgresql-common",
+        "postgresql-16 postgresql-client-16",
+        """dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.1.194-1;""",
+        """dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libfdisk1)" ge 2.38.1-5+deb12u4;""",
         "rm -rf /var/lib/apt/lists/*",
     ]
     assert [install.index(step) for step in order] == sorted(install.index(step) for step in order)
