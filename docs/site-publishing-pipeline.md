@@ -7,12 +7,13 @@ no second generator, canary site, or content-bearing serving image.
 
 ```text
 S3 lab/content
-  -> verdify-lab-publisher CronJob (every 10 minutes)
+  -> verdify-lab-publisher CronJob (every 15 minutes)
   -> generators + public-output guard
-  -> npx quartz build into a staged tree
+  -> Quartz build into a staged tree
   -> atomic install at PVC /work/publisher/public
   -> S3 lab/content + lab/public + lab/state delta sync
-  -> content-free nginx reads the PVC
+  -> single public bundle with validated manifest and receipt
+  -> private origin and independent nginx serving caches
   -> verdify-lab Service
   -> exact Traefik Host(lab.verdify.ai|labs.verdify.ai) route
   -> shared Traefik / Cloudflare tunnel
@@ -24,28 +25,26 @@ built from `scripts/Dockerfile.lab-publisher` and pinned by digest in the prod
 overlay. The workload and cache contract live in
 `deploy/k8s/components/lab-site/`.
 
-The serving Deployment uses a pinned generic nginx-unprivileged image. Its
-ConfigMap points nginx only at `/lab-cache/publisher/public`; the image contains
-no fallback Lab site. The `prepare-lab-cache` init container validates the
-private cache layout and refuses an empty/invalid public tree. This prevents an
-old frontend image from silently replacing the publisher output.
+The publisher init container checks the private cache layout and validates
+the existing tree. Each serving pod refills its own cache from the private
+origin. Its generic nginx image contains no fallback Lab site.
 
 ## Content freshness and safety
 
-Each publisher run:
+The publisher holds the shared cache lock throughout these steps.
 
-1. acquires the shared cache lock;
-2. syncs the S3 content prefix;
-3. regenerates plans, lessons, tunables, evidence, zone pages, and public data;
-4. scans the source tree with the public-output privacy guard;
-5. builds Quartz into a staged directory;
-6. validates the built tree and atomically exchanges the live directory;
-7. uploads only changed content/public/state objects back to S3.
+1. Sync source content from S3.
+2. Regenerate plans, lessons, tunables, evidence, zone pages and public data.
+3. Scan the source tree with the public-output privacy guard.
+4. Build Quartz into a staged directory.
+5. Validate the built tree and atomically exchange the local directory.
+6. Upload changed content, public and state objects to S3.
+7. Publish a single public bundle and commit local success after acknowledgment.
 
-The last known-good public directory stays in place when generation, scanning,
-building, or validation fails. nginx mounts the stable PVC parent rather than a
-Kubernetes `subPath`, so every request follows the latest atomic directory
-exchange without a restart.
+The publisher starts the 30-minute freshness clock before the source sync.
+Each serving cache keeps its last validated generation on failure. See the
+[Lab content runbook](runbooks/lab-content-pipeline.md) for timing,
+failure checks and rollback.
 
 ## Required validation
 
@@ -75,9 +74,8 @@ All durable Kubernetes changes are committed to the prod overlay and reconciled
 by `verdify-prod-dark`. Do not patch the Deployment, Service, PVC, CronJob, or
 IngressRoute directly.
 
-Rollback is a Git revert to the prior Quartz cache-backed manifest. The content
-rollback unit is the last known-good PVC generation/S3 public tree; never roll
-back by routing to an unrelated baked site image.
+Roll back the publisher image and matching schedule together in Git. Keep
+the last validated bundle and the retained claim intact.
 
 The alternate Astro implementation, its stage host, release runtime,
 occurrence-export path, candidate manifests, build profiles, and images were

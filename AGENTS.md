@@ -60,7 +60,7 @@ These workloads run a single replica by design; do not scale them up:
 
 **Firmware.** Firmware reaches the controller only through the signed release Jobs (`scripts/firmware-release-job.py`, runbook [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md)) or `make firmware-deploy`. Both run `scripts/firmware-deploy-preflight.sh`, which refuses to flash on an unresolved critical alert, stale telemetry or a missing rollback artifact. Verify the running version with the `diagnostics.firmware_version` query in `docs/runbooks/laptop-operator.md` section 3.
 
-**Lab content.** The CronJob `verdify-lab-publisher` publishes S3 content to the lab site every 30 minutes; see [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md).
+**Lab content.** The CronJob `verdify-lab-publisher` runs every 15 minutes. A publication expires 30 minutes after source capture. See [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md).
 
 **Secrets.** Secret values are delivered from outside this repository; `deploy/k8s/SECRETS.md` is the name and key contract the manifests rely on. Add no SOPS file here.
 

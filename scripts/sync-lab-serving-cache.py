@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import os
 import shutil
 import subprocess
@@ -17,6 +18,10 @@ import urllib.request
 from pathlib import Path
 
 from lab_cache_generation import MAX_FILE, MAX_MANIFEST, MAX_TREE, check_receipt, manifest
+
+RECEIPT_LIMIT = 65536
+RECEIPT_POLL_SECONDS = 15
+REFRESH_SECONDS = 120
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -32,10 +37,10 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch(base: str, name: str, limit: int) -> bytes:
+def fetch(base: str, name: str, limit: int, *, timeout: int = 30) -> bytes:
     url = base.rstrip("/") + "/" + urllib.parse.quote(name, safe="/")
     opener = urllib.request.build_opener(NoRedirect)
-    with opener.open(url, timeout=30) as response:
+    with opener.open(url, timeout=timeout) as response:
         if response.status != 200:
             raise ValueError("origin response")
         body = response.read(limit + 1)
@@ -80,7 +85,21 @@ def save_state(state: Path, name: str, body: bytes) -> None:
 
 
 def publication_status(base: str, files: dict[str, str]) -> bytes:
-    return check_receipt(fetch(base, "publication-status.json", 65536), files)
+    return check_receipt(fetch(base, "publication-status.json", RECEIPT_LIMIT), files)
+
+
+def wait_for_refresh(root: Path, base: str) -> None:
+    """A changed receipt only wakes the normal, fully validated sync early."""
+    deadline = time.monotonic() + REFRESH_SECONDS
+    try:
+        installed = (root / "state/publish-status.json").read_bytes()
+        while deadline - time.monotonic() > RECEIPT_POLL_SECONDS:
+            time.sleep(RECEIPT_POLL_SECONDS)
+            if fetch(base, "publication-status.json", RECEIPT_LIMIT, timeout=5) != installed:
+                return
+    except (OSError, ValueError, http.client.HTTPException):
+        print("lab serving cache receipt probe failed, waiting for scheduled refresh", flush=True)
+    time.sleep(max(0, deadline - time.monotonic()))
 
 
 def sync_once(root: Path, base: str) -> bool:
@@ -190,7 +209,9 @@ def main() -> int:
             print("lab serving cache refresh failed; prior validated generation retained", flush=True)
             if args.once:
                 return 1
-        time.sleep(120)
+            time.sleep(REFRESH_SECONDS)
+        else:
+            wait_for_refresh(args.root, args.origin)
 
 
 if __name__ == "__main__":

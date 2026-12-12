@@ -359,16 +359,48 @@ NONFINITE_ONLY_VALUE_RE = re.compile(
     flags=re.IGNORECASE | re.MULTILINE,
 )
 
+# Every numeric rule needs one of these literals, including signed and dotted
+# forms. Use the same case matching as the rules (notably for dotted/dotless I).
+_VALUE_LITERAL_RE = re.compile(r"(?P<nonfinite>nan|inf)|none", re.IGNORECASE)
+_VALUE_SEPARATORS = "<>,;{}"
+_VALUE_SEPARATOR_RE = re.compile(f"[{_VALUE_SEPARATORS}]")
+_MAX_VALUE_WINDOWS = 64
+
 
 def _has_invalid_value(text: str) -> bool:
-    return bool(
-        OTHER_INVALID_VALUE_RE.search(text)
-        or (NONFINITE_VALUE_TOKEN_RE.search(text) and NONFINITE_ONLY_VALUE_RE.search(text))
-    )
+    # The currency, measurement and null-field expressions cannot consume a
+    # separator. Search only the spans containing a literal. Keep the right
+    # separator inside endpos so '$' cannot match a fabricated end of input,
+    # and use pos on the original string so lookbehind sees the real prefix.
+    end = 0
+    windows = 0
+    nonfinite = False
+    for literal in _VALUE_LITERAL_RE.finditer(text):
+        if literal.lastgroup:
+            nonfinite = True
+        if literal.start() < end:
+            continue
+        if windows == _MAX_VALUE_WINDOWS:
+            # Dense input takes the original whole-text path. Never truncate.
+            if OTHER_INVALID_VALUE_RE.search(text):
+                return True
+            nonfinite = True
+            break
+        start = max(end, 1 + max(text.rfind(c, end, literal.start()) for c in _VALUE_SEPARATORS))
+        boundary = _VALUE_SEPARATOR_RE.search(text, literal.end())
+        end = boundary.end() if boundary else len(text)
+        if OTHER_INVALID_VALUE_RE.search(text, start, end):
+            return True
+        windows += 1
+
+    # Quoted keys may cross separators, and a delimited value can consume
+    # one as its prefix. Keep those matchers on the entire original text.
+    return bool(nonfinite and NONFINITE_VALUE_TOKEN_RE.search(text) and NONFINITE_ONLY_VALUE_RE.search(text))
 
 
 VALUE_SCAN_TRIGGER_RE = re.compile(r"[A-Za-z0-9%&\\+$]")
-INVALID_LITERAL_TOKENS = ("nan", "inf", "none", "usd", "us$", "$")
+# str.casefold() preserves dotless I and expands dotted I to two code points.
+INVALID_LITERAL_TOKENS = ("nan", "inf", "none", "usd", "us$", "$", "\u0131nf", "i\u0307nf")
 
 
 @dataclass(frozen=True, order=True)

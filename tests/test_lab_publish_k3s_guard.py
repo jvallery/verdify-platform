@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -187,8 +188,19 @@ exit 0
     fake_python.write_text(
         """#!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1" == */lab-public-transfer.py ]]; then
+  [[ "$2" == publish && "$3" == --root && "$4" == "$LAB_WORK_ROOT" && "$5" == --receipt ]]
+  cp "$6" "$LAB_WORK_ROOT/bundle.json"
+  cp "$LAB_WORK_ROOT/state/publish-status.json" "$LAB_WORK_ROOT/before-ack.json"
+  if [[ "${FIXTURE_FAIL_TRANSFER:-0}" == 1 ]]; then exit 1; fi
+  if [[ "${FIXTURE_LOSE_STAGE:-0}" == 1 ]]; then rm -- "$6"; fi
+  if [[ "${FIXTURE_CONTENTION:-0}" == 1 ]]; then
+    python3 "$VERDIFY_SCRIPT_ROOT/lab-publish-receipt.py" contention --state-dir "$LAB_WORK_ROOT/state"
+  fi
+  exit 0
+fi
 label=''
-local_dir=''
+local_dir=
 local_manifest=''
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -199,6 +211,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 printf '%s\n' "$label" >> "$FIXTURE_DELTA_LOG"
+if [[ "$label" == state ]]; then cp "$local_dir/publish-status.json" "$LAB_WORK_ROOT/mirror.json"; fi
 if [[ "${FIXTURE_FAIL_STATE_SYNC:-0}" == '1' && "$label" == 'state' ]]; then exit 9; fi
 if [[ "${FIXTURE_FAIL_PUBLIC_UPLOAD:-0}" == '1' && "$label" == 'public' ]]; then
   echo 'AccessDenied' >&2
@@ -226,6 +239,7 @@ fi
         """#!/usr/bin/env bash
 set -euo pipefail
 printf 'fixture publish\n' >> "$LAB_WORK_ROOT/state/publish.log"
+printf '%s' "$VERDIFY_PUBLISH_CAPTURE_EPOCH" > "$LAB_WORK_ROOT/generator-epoch"
 printf '%s\n' "$VERDIFY_PUBLIC_CONTENT_ROOT" > "$LAB_WORK_ROOT/state/public-content-root"
 if [[ "${FIXTURE_PUBLISH_RC:-0}" == '0' && -n "${FIXTURE_PUBLIC_CONTENT:-}" ]]; then
   mkdir -p "$VERDIFY_SITE_PUBLIC"
@@ -260,6 +274,8 @@ exit "${FIXTURE_PUBLISH_RC:-0}"
                 "PATH": f"{bin_dir}:{env['PATH']}",
                 "PYTHON": str(fake_python),
                 "LAB_S3_BUCKET": "fixture-bucket",
+                "LAB_PUBLIC_BUCKET": os.environ.get("FIXTURE_PUBLIC_BUCKET", "fixture"),
+                "LAB_PUBLIC_SCRATCH": str(tmp_path),
                 "LAB_WORK_ROOT": str(work),
                 "LAB_SITE_RUNTIME": str(site_runtime),
                 "LAB_PUBLISH_SCRIPT": str(publish),
@@ -460,7 +476,74 @@ def test_public_upload_failure_is_bounded_and_classified(harness):
     status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
     assert status["last_attempt"]["failure_class"] == "public_upload_credentials_permission"
     assert status["last_success"] is None
-    assert status["served_public_sha256"].startswith("sha256:")
+    assert status["served_public_sha256"] is None
+
+
+@pytest.mark.parametrize("reason", ["k3s-cron", "manual"])
+def test_missing_public_destination_never_claims_success(harness, monkeypatch, reason):
+    monkeypatch.setenv("FIXTURE_PUBLIC_BUCKET", "")
+    proc, deltas, aws_calls = harness(reason=reason)
+    assert proc.returncode == 1 and deltas == ["state"] and not aws_calls
+    status = json.loads((harness.work / "state/publish-status.json").read_bytes())
+    assert status["last_attempt"]["failure_class"] == "public_generation_configuration"
+    assert status["last_success"] is None and status["served_public_sha256"] is None
+
+
+def test_publication_commits_only_after_ack_and_preserves_contention(harness, monkeypatch):
+    monkeypatch.setenv("FIXTURE_CONTENTION", "1")
+    proc, deltas, _ = harness(public_content="complete page", reason="k3s-cron")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert deltas == ["content", "public", "state"]
+    mirrored = json.loads((harness.work / "mirror.json").read_bytes())
+    assert mirrored["last_success"] is None and mirrored["last_attempt"]["outcome"] == "running"
+    assert mirrored == json.loads((harness.work / "before-ack.json").read_bytes())
+    committed = json.loads((harness.work / "state/publish-status.json").read_bytes())
+    packed = json.loads((harness.work / "bundle.json").read_bytes())
+    assert committed["last_contention_at_utc"] and not packed["last_contention_at_utc"]
+    assert committed == {**packed, "last_contention_at_utc": committed["last_contention_at_utc"]}
+    captured = datetime.fromisoformat(mirrored["last_attempt"]["at_utc"])
+    assert f"phase=source_capture epoch={int(captured.timestamp())}" in proc.stdout
+    assert int((harness.work / "generator-epoch").read_text()) == int(captured.timestamp())
+    assert datetime.fromisoformat(packed["last_success"]["fresh_until_utc"]) == captured + timedelta(minutes=30)
+
+
+@pytest.mark.parametrize(
+    ("stage", "failure_class"),
+    [("state", "state_upload_unavailable"), ("transfer", "public_generation_upload"), ("commit", "receipt_commit")],
+)
+def test_failed_terminal_stage_never_promotes_local_candidate(harness, monkeypatch, stage, failure_class):
+    proc, _, _ = harness(public_content="prior generation")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    path = harness.work / "state/publish-status.json"
+    prior = json.loads(path.read_bytes())
+    monkeypatch.setenv("FIXTURE_FAIL_TRANSFER", str(int(stage == "transfer")))
+    monkeypatch.setenv("FIXTURE_LOSE_STAGE", str(int(stage == "commit")))
+    proc, _, _ = harness(public_content="new generation", fail_state_sync=stage == "state")
+    assert proc.returncode == 1 and "k3s lab publish complete" not in proc.stdout
+    status = json.loads(path.read_bytes())
+    assert status["last_attempt"]["failure_class"] == failure_class
+    assert status["last_success"] == prior["last_success"]
+    assert status["served_public_sha256"] == prior["served_public_sha256"]
+    assert json.loads((harness.work / "mirror.json").read_bytes())["last_success"] == prior["last_success"]
+    candidate = json.loads((harness.work / "bundle.json").read_bytes())
+    assert (candidate["served_public_sha256"] == prior["served_public_sha256"]) == (stage == "state")
+
+
+def test_capture_deadline_is_independent_of_build_time():
+    spec = importlib.util.spec_from_file_location("receipt", SCRIPT.with_name("lab-publish-receipt.py"))
+    receipt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(receipt)
+    captured = datetime(2026, 1, 1, 23, 55, tzinfo=UTC)
+    attempt = {"at_utc": "2026-01-01T23:55:00Z", "outcome": "running"}
+    for elapsed in (0, 480, 1740):
+        assert receipt._fresh_until(attempt, captured + timedelta(seconds=elapsed), 1800) == captured + timedelta(
+            seconds=1800
+        )
+    for elapsed in (-1, 1741, 1800):
+        with pytest.raises(ValueError):
+            receipt._fresh_until(attempt, captured + timedelta(seconds=elapsed), 1800)
+    with pytest.raises(ValueError):
+        receipt._fresh_until(None, captured, 1800)
 
 
 def test_delta_manifest_cache_advances_only_after_remote_commit(tmp_path: Path, monkeypatch):
@@ -1373,7 +1456,7 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
 
     publisher_container = publisher_spec["containers"][0]
     publisher_env = {item["name"]: item.get("value") for item in publisher_container["env"]}
-    assert cronjob["spec"]["schedule"] == "5,35 * * * *"
+    assert cronjob["spec"]["schedule"] == "10,25,40,55 * * * *"
     assert cronjob["spec"]["concurrencyPolicy"] == "Forbid"
     assert cronjob["spec"]["startingDeadlineSeconds"] == 30
     assert publisher_env["LAB_WORK_ROOT"] == "/work/publisher"
@@ -1382,12 +1465,20 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
     job_deadline = cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
     assert step_timeout == 180
     assert rebuild_timeout == 540
-    assert job_deadline == 1500
-    # A wedged run must end before the next 30-minute tick fires.
-    assert job_deadline < 30 * 60
+    assert job_deadline == 835
+    assert cronjob["spec"]["jobTemplate"]["spec"]["backoffLimit"] == 0
+    assert publisher_env["VERDIFY_PUBLISH_STEP_RETRIES"] == "1"
+    assert "statement_timeout=45000 " in publisher_env["PGOPTIONS"]
+    # Include both missed-tick tolerance and termination grace.
+    assert (
+        job_deadline
+        + cronjob["spec"]["startingDeadlineSeconds"]
+        + publisher_spec.get("terminationGracePeriodSeconds", 30)
+        < 15 * 60
+    )
     assert cronjob["spec"]["jobTemplate"]["spec"]["ttlSecondsAfterFinished"] == 3600
     assert step_timeout < rebuild_timeout < job_deadline
-    assert job_deadline >= 2 * (step_timeout + rebuild_timeout)
+    assert job_deadline >= step_timeout + rebuild_timeout
 
     for pod_spec in (publisher_spec, site_spec):
         pod_security = pod_spec["securityContext"]

@@ -251,17 +251,43 @@ def test_requires_private_candidate_and_external_output(sample):
         bundle.unpack(archive, fresh)
 
 
+@pytest.mark.parametrize("seconds", [59, 1801])
+def test_writer_refuses_out_of_range_capture_lifetime(tmp_path, seconds):
+    writer = Path(bundle.__file__).with_name("lab-publish-receipt.py")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(writer),
+            "success",
+            "--candidate",
+            str(tmp_path / "candidate.json"),
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--freshness-seconds",
+            str(seconds),
+        ],
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 2 and b"bounded freshness" in result.stderr
+    assert not list(tmp_path.iterdir())
+
+
 def test_release_writer_receipt_round_trip(sample):
     root, _, raw, _, archive, fresh = sample
     manifest_path = root.parent / "public-manifest.json"
     manifest_path.write_bytes(raw)
     state = root.parent / "state"
+    candidate = root.parent / "candidate.json"
     writer = Path(bundle.__file__).with_name("lab-publish-receipt.py")
+    subprocess.run([sys.executable, str(writer), "start", "--state-dir", str(state)], check=True)
     subprocess.run(
         [
             sys.executable,
             str(writer),
             "success",
+            "--candidate",
+            str(candidate),
             "--state-dir",
             str(state),
             "--content-manifest",
@@ -273,7 +299,8 @@ def test_release_writer_receipt_round_trip(sample):
         ],
         check=True,
     )
-    receipt = (state / "publish-status.json").read_bytes()
+    assert json.loads((state / "publish-status.json").read_bytes())["last_success"] is None
+    receipt = candidate.read_bytes()
     assert b"s3://" not in receipt
     bundle.pack(root, raw, receipt, archive)
     assert bundle.unpack(archive, fresh) == (raw, receipt)
