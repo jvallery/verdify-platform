@@ -75,7 +75,7 @@ spec:
               name: verdify-firmware-release-tools
           automountServiceAccountToken: false
           initContainers:
-          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:7d0fa7b1c411d7ee6e064968775fe22c8cd65d893060fde5e14929a918621906
+          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -117,7 +117,7 @@ spec:
             args:
             - stage
           - name: verify-signature
-            image: registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:pinned-0f06154836d2@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d
+            image: registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.6-513fd126c428@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -151,7 +151,7 @@ spec:
                 cpu: 500m
                 memory: 256Mi
           containers:
-          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:7d0fa7b1c411d7ee6e064968775fe22c8cd65d893060fde5e14929a918621906
+          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true

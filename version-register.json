@@ -209,18 +209,18 @@
     {
       "component": "verdify-esphome-ci",
       "kind": "tool",
-      "notes": "CI job image built here for the firmware compile; the digest pin lives in estate-ci runners.yaml.",
+      "notes": "Published toolchain image for firmware compilation. Runner configuration is managed separately.",
       "installed": {
-        "version": "ESPHome 2026.6.5 plus PlatformIO toolchain",
-        "digest": "sha256:288643bd5b25a534ba22205062c5c87b2acec6c8913806e6768f09111d54cc70",
+        "version": "ESPHome 2026.11.1 with PlatformIO 6.1.19",
+        "digest": "sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
-        "source": "jvallery/estate-ci runners.yaml (verdify-platform ci-esphome job_image); built from ci/esphome-ci.Dockerfile",
-        "read_at": "2026-11-18"
+        "source": "ci/esphome-ci.Dockerfile at 1e13443978e1b2b93bde0b3bcc887b816d034564 (build.yml run 48947819999)",
+        "read_at": "2026-12-12"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
-        "latest": "2026.10.2",
-        "checked": "2026-11-18"
+        "latest": "2026.11.3",
+        "checked": "2026-12-12"
       },
       "support": {
         "policy": "rolling",
@@ -376,15 +376,15 @@
       "kind": "tool",
       "installed": {
         "version": "2026.11.1",
-        "digest": "sha256:7d0fa7b1c411d7ee6e064968775fe22c8cd65d893060fde5e14929a918621906",
+        "digest": "sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
-        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended firmware builder and flasher CronJobs; the compile check's job image, ci/esphome-ci.Dockerfile, on the upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
-        "read_at": "2026-12-06"
+        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
+        "read_at": "2026-12-12"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
-        "latest": "2026.11.2",
-        "checked": "2026-12-06"
+        "latest": "2026.11.3",
+        "checked": "2026-12-12"
       },
       "support": {
         "policy": "rolling",
@@ -394,18 +394,17 @@
     {
       "component": "cosign",
       "kind": "tool",
-      "notes": "The mirror tag carries no release number, so the cosign version is not recorded in the repo.",
       "installed": {
-        "version": "unknown (mirror tag 'pinned', digest only)",
-        "digest": "sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d",
+        "version": "v3.1.6",
+        "digest": "sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e",
         "image": "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign",
-        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml (signing container)",
-        "read_at": "2026-11-18"
+        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (signer and signature verifier)",
+        "read_at": "2026-12-12"
       },
       "upstream": {
         "project": "https://github.com/sigstore/cosign/releases",
-        "latest": "v3.1.4",
-        "checked": "2026-11-18"
+        "latest": "v3.1.6",
+        "checked": "2026-12-12"
       },
       "support": {
         "policy": "rolling",
