@@ -343,13 +343,12 @@ images:
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
     digest: sha256:b31e5ca92c4425adcc4a5dad465ba2d881d6d75912102888e2ff815c26108d5a
-  # Lab publisher: source e3adc46bd956, GHA build run 47703186453. Adds the partial_transfer
-  # class that names the objects a failed download skips (#2034), on top of the public
-  # generation transfer (#2023), the cache fill's retry (#2088) and the origin reader's sha256 key (#2093).
-  # Rollback: a61923a45fda (source 8a17f3644083, run 47674639982).
+  # Lab publisher from 32d20c988969, GHA build run 48986565097. Freshness starts at source
+  # capture and the receipt commits only after publication succeeds (#2134).
+  # Roll back to 17e6762f6f17 (source e3adc46bd956, run 47703186453).
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:17e6762f6f178a5e4b155ea2031c7231a0ff6d9e2c4c42ed142d193b69d2eb5d
+    digest: sha256:5e67e507d18858129e63c84e19b33500571613d73f6190c70fa8023ff5695721
 
 # Release pins: the digests production runs for the four actuator-managed
 # images. kustomize applies `transformers:` after `images:`, so these replace
