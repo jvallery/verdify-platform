@@ -66,7 +66,9 @@ RUN cp -a /app/site/quartz /app/site/docs \
     && chown -R 1000:1000 /opt/verdify-site /app /srv/verdify /mnt/iris /work
 
 RUN npm test -- quartz/plugins/transformers/grafana-defer.test.ts \
-    && node --test quartz/components/contact-verification.test.mjs \
+      quartz/plugins/emitters/contentIndex.test.ts quartz/components/scripts/search.test.ts \
+      quartz/util/fileTrie.test.ts quartz/util/path.test.ts \
+    && node --test quartz/components/contact-verification.test.mjs quartz/publisher.test.mjs \
     && node --input-type=module -e "import toml from 'toml'; import sharp from 'sharp'; if (toml.parse('a = 1').a !== 1) process.exit(1); const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#000000' } }).png().toBuffer(); if (png.length < 8) process.exit(1); console.log('toml and sharp load')"
 
 USER 1000:1000
