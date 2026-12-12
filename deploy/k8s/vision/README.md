@@ -38,7 +38,7 @@ Edit the canonical file, then re-copy into `src/`.
 
 The following remain secret inputs and are never created by this manifest:
 
-- `Secret/verdify-vision-cortex`, containing dedicated inference-only `api_key.txt` for `llm.primary.longctx.mm` (agents KSOPS custody);
+- `Secret/verdify-vision-cortex`, containing dedicated inference-only `api_key.txt` for `llm.primary.longctx`;
 - `Secret/verdify-frigate-vision-auth`, containing the camera-scoped `token`;
 - `Secret/verdify-vision-runtime-db`, containing `password` for the existing
   `verdify_vision_runtime_login` (expanded into the in-Pod DSN).
@@ -60,8 +60,8 @@ observations while it is suspended.
 
 Known wedge (`concurrencyPolicy: Forbid`): a Job that goes active with no pod
 (observed live: `verdify-vision-29730060`, active since 2026-07-11T21:00Z with
-zero pods) blocks every subsequent scheduled run. At the gated sync window the
-operator deletes the wedged Job; the next scheduled tick reschedules normally:
+zero pods) blocks every subsequent scheduled run. After confirming the Job has no pod, delete only that Job so the next
+scheduled run can start.
 
 ```bash
 kubectl -n verdify-prod get jobs -l app.kubernetes.io/component=vision
@@ -103,11 +103,12 @@ Acceptance requires both real camera captures, a terminal successful container
 and fresh structured `image_observations` for both cameras with their linked
 `observations`, not only an advanced maximum timestamp. Independently recheck
 aggregate Argo health and retain old failures. A recovered provider and successful
-scheduled Job require no whole-application sync. Any explicit prohibition on a
-whole-application sync continues to apply.
+scheduled Job require no application sync.
 
-## Cortex route (#1021)
+## Vision route
 
-The image-input probe on Cortex #375 accepted fresh synthetic one/ten-image requests through `https://cortex.vallery.net/v1` / `llm.primary.longctx.mm`. Vision now uses the OpenAI-compatible client, one image/request, no automatic retries or cloud fallback, 90-second timeout and configured 4,096-token cap with thinking disabled. Truncated, empty or malformed JSON fails the run instead of inserting an accepted observation. The historical `observations.source=gemini-vision` remains the migration-268 SQL duty identifier and daily-plan selector; `image_observations.model` records the actual local route. This avoids silently broadening the runtime DB role. The old Gemini Secret is neither mounted nor deleted/revoked.
-
-Production activation requires a dedicated scoped Cortex identity delivered through agents KSOPS; never project the operator or Frigate key into Verdify. Verify current egress to the gateway, exact GitOps revision/digest, and one real camera capture/analysis run with fresh database outputs before closing #1021. The bounded synthetic probe does not satisfy actual workload acceptance.
+Use `llm.primary.longctx` with the dedicated vision identity. Both the analysis
+script and its configuration are mounted from the source ConfigMap. Verify the
+mounted configuration after deployment, then run the two-camera check above
+and confirm that both new rows record the primary model. To roll back, restore
+the previous permission before reverting the client and repeating the check.

@@ -31,7 +31,7 @@ def setup_client(monkeypatch, response):
         "ai",
         SimpleNamespace(
             get_client=lambda task: client,
-            model_name=lambda task: "llm.primary.longctx.mm",
+            model_name=lambda task: "llm.primary.longctx",
             temperature=lambda task: 0.2,
             max_tokens=lambda task: 4096,
         ),
@@ -50,7 +50,7 @@ def test_local_image_json_call_is_bounded_and_thinking_disabled(monkeypatch):
     module, sent = setup_client(monkeypatch, completion())
     assert module.cortex_vision_response(b"synthetic-jpeg-fixture", "Return crop observations as JSON") == ("{}", 455)
     payload = sent[0]
-    assert payload["model"] == "llm.primary.longctx.mm"
+    assert payload["model"] == "llm.primary.longctx"
     assert payload["max_tokens"] == 4096
     assert payload["response_format"] == {"type": "json_object"}
     assert payload["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}

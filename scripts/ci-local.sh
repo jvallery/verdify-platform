@@ -607,7 +607,7 @@ if in_part rest; then
   step "no new public hostnames in runtime source (#1351)"
   $PY scripts/check-external-hosts.py
 
-  step "vision and AI calls only via Cortex llm.primary.longctx.mm (#1351)"
+  step "vision and AI calls only via Cortex llm.primary.longctx (#1351)"
   $PY scripts/check-ai-routes.py
 
   step "every drop migration has its archive record (#1700)"

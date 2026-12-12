@@ -7,7 +7,7 @@
 # Paths can be overridden via environment variables. Keys without a default
 # (anthropic) have no mounted file and need their env var set.
 # #1351 (Jason 2026-11-05): every image or vision request goes to Cortex
-# llm.primary.longctx.mm; the Gemini and OpenAI keys are gone
+# llm.primary.longctx; the Gemini and OpenAI keys are gone
 # (scripts/check-ai-routes.py).
 keys:
   cortex:
@@ -33,7 +33,7 @@ models:
   vision:
     provider: cortex
     base_url: ${CORTEX_BASE_URL:-https://cortex.vallery.net/v1}
-    model: llm.primary.longctx.mm
+    model: llm.primary.longctx
     temperature: 0.2
     max_output_tokens: 4096
     purpose: "Camera snapshot crop health analysis"
@@ -72,7 +72,7 @@ schedules:
   vision:
     cron: "0 12,16,20,0 * * *"
     script: scripts/frigate-snapshot.py
-    description: "Camera snapshots + Cortex llm.primary.longctx.mm analysis"
+    description: "Camera snapshots + Cortex llm.primary.longctx analysis"
     depends_on: frigate  # Requires Frigate NVR accessible
 
   embedding:

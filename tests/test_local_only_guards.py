@@ -136,7 +136,7 @@ def test_ai_config_guard_requires_cortex_vision_and_no_cloud_keys():
         "models": {
             "vision": {
                 "provider": "cortex",
-                "model": "llm.primary.longctx.mm",
+                "model": "llm.primary.longctx",
                 "base_url": "${CORTEX_BASE_URL:-https://cortex.vallery.net/v1}",
             }
         },
@@ -158,6 +158,9 @@ def test_ai_source_guard_flags_unrouted_image_calls():
     gemini = 'from google import genai\nx = {"inline_data": b""}\n'
     assert ai_routes.source_errors({"a.py": routed}) == []
     assert ai_routes.source_errors({"b.py": direct})
+    primary = 'model = "llm.primary.longctx"\ncontent = [{"type": "image_url"}]\n'
+    assert ai_routes.source_errors({"d.py": primary}) == []
+    assert ai_routes.source_errors({"d.py": primary.replace("longctx", "longctx.mm")})
     assert ai_routes.source_errors({"c.py": gemini})
 
 

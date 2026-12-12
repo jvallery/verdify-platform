@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Every image or vision request goes to Cortex llm.primary.longctx.mm (Jason 2026-11-05 on #1351).
+"""Every image or vision request goes to Cortex llm.primary.longctx (Jason 2026-11-05 on #1351).
 
 1. config/ai.yaml (and its vision copy): the vision model is provider cortex, model
-   llm.primary.longctx.mm, base_url on cortex.vallery.net; every model base_url is on
+   llm.primary.longctx, base_url on cortex.vallery.net; every model base_url is on
    cortex.vallery.net; no Gemini or OpenAI key entry. PENDING names the non-Cortex models that
    remain with the issue that moves them.
 2. Runtime source: a file that builds image content for a model (image_url, input_image,
    inline_data, Part.from_bytes) must route through ai.get_client("vision") or name
-   llm.primary.longctx.mm, and must not import the Gemini or Anthropic SDKs.
+   llm.primary.longctx, and must not import the Gemini or Anthropic SDKs.
 3. deploy/external-hosts.yaml: no AI provider host other than cortex.vallery.net, except the
    ones PENDING_HOSTS lists for removal.
 """
@@ -24,7 +24,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = ("config/ai.yaml", "deploy/k8s/vision/src/ai.yaml")
-VISION_MODEL = "llm.primary.longctx.mm"
+VISION_MODEL = "llm.primary.longctx"
 CORTEX_HOST = "cortex.vallery.net"
 # Model -> the issue that moves it to Cortex. Shrink only.
 PENDING = {
@@ -42,7 +42,7 @@ SOURCE_PATHS = (
     "dashboard/server",
 )
 IMAGE_MARKERS = re.compile(r"""["'](?:image_url|input_image|inline_data)["']|Part\.from_bytes""")
-ROUTED = re.compile(r"""get_client\(\s*["']vision["']\s*\)|llm\.primary\.longctx\.mm""")
+ROUTED = re.compile(r"""get_client\(\s*["']vision["']\s*\)|llm\.primary\.longctx(?![\w.-])""")
 OTHER_SDKS = re.compile(
     r"^\s*(?:from google import genai|import google\.genai|from google\.genai|import anthropic|from anthropic)", re.M
 )
