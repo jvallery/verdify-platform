@@ -5,6 +5,8 @@ import subprocess
 import pytest
 import yaml
 
+from scripts.lab_cache_generation import MAX_TREE
+
 
 @pytest.fixture(scope="module")
 def workloads():
@@ -102,7 +104,11 @@ def test_lab_origin_serves_only_the_verified_public_generation(workloads):
     assert pod["automountServiceAccountToken"] is False
     assert all("persistentVolumeClaim" not in volume for volume in pod["volumes"])
     volumes = {v["name"]: v for v in pod["volumes"]}
-    assert volumes["origin"]["emptyDir"] == {"sizeLimit": "4Gi"}
+    # A refresh can hold the current and previous trees, the archive and the unpacked candidate.
+    cache_mib = 6656
+    assert cache_mib * 1024**2 >= 4 * MAX_TREE
+    cache_size = f"{cache_mib}Mi"
+    assert volumes["origin"]["emptyDir"] == {"sizeLimit": cache_size}
     containers = {c["name"]: c for c in pod["containers"]}
     nginx, reader = containers["origin"], containers["refresh-public-generation"]
     assert reader["command"] == [
@@ -120,7 +126,8 @@ def test_lab_origin_serves_only_the_verified_public_generation(workloads):
         k: {"name": "verdify-lab-public-reader", "key": k} for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
     }
     assert reader["securityContext"]["readOnlyRootFilesystem"] is True
-    assert reader["resources"]["requests"] == {"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "4Gi"}
+    assert reader["resources"]["requests"] == {"cpu": "100m", "memory": "128Mi", "ephemeral-storage": cache_size}
+    assert reader["resources"]["limits"]["ephemeral-storage"] == cache_size
     # nginx gets no store setting or credential and reads the cache read-only.
     assert not nginx.get("env") and not nginx.get("envFrom")
     assert nginx["readinessProbe"]["httpGet"]["path"] == "/manifest.json"
