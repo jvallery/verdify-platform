@@ -40,9 +40,16 @@ RUN set -eu; \
 # image lags behind, and no npm or corepack: the server runs `node server.mjs` and never installs, so the
 # copies bundled with the node image (undici, brace-expansion) only carried findings.
 FROM docker.io/library/node:24.22.1-trixie-slim@sha256:89c5244bc22a9bc3287d89ebc7e49b9cb5bb84cd40e6175ac3421d5a9f68b95a AS runtime-base
+# CVE-2026-136270: verify both installed packages in the upgrade layer so a new floor invalidates its cache.
 RUN set -eu; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get -y upgrade; \
+    for pkg in libc6 libc-bin; do \
+        test "$(dpkg-query -W -f='${db:Status-Status}' "$pkg")" = installed; \
+        version="$(dpkg-query -W -f='${Version}' "$pkg")"; \
+        echo "$pkg $version"; \
+        dpkg --compare-versions "$version" ge '2.41-12+deb13u6'; \
+    done; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*; \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack; \

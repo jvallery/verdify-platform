@@ -8,9 +8,14 @@ every image. ``_path_impact_sources`` applies the same reading to ``dashboard/Do
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
+import shutil
+import subprocess
 from pathlib import Path, PurePosixPath
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = REPO_ROOT / "dashboard"
@@ -117,6 +122,48 @@ def test_runtime_base_takes_security_updates_and_drops_npm():
     assert "apt-get -y upgrade" in runtime
     assert "rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack" in runtime
     assert _stages(_text())[-1]["base"] == "runtime-base"
+
+
+@pytest.mark.parametrize("package", ["libc6", "libc-bin"])
+@pytest.mark.parametrize(
+    ("version", "status", "accepted"),
+    [
+        (None, None, False),
+        ("2.41-12+deb13u6", "deinstall ok config-files", False),
+        ("2.41-12+deb13u5", "install ok installed", False),
+        ("2.41-12+deb13u6", "install ok installed", True),
+        ("2.41-12+deb13u10", "install ok installed", True),
+    ],
+)
+def test_runtime_requires_fixed_glibc(tmp_path, package, version, status, accepted):
+    """Run just the post-upgrade check against a disposable dpkg database."""
+    runtime = next(stage for stage in _stages(_text()) if stage["name"] == "runtime-base")
+    upgrade = next(line for line in runtime["lines"] if "apt-get -y upgrade;" in line)
+    assert upgrade.startswith("RUN set -eu;")
+    guard = re.search(r"for pkg in .*?done;", upgrade.split("apt-get -y upgrade;", 1)[1])
+    assert guard
+    if not (shutil.which("dpkg-query") and shutil.which("dpkg")):
+        if os.environ.get("CI"):
+            pytest.fail("The CI image must provide dpkg and dpkg-query")
+        pytest.skip("Requires Debian package tools")
+
+    packages = dict.fromkeys(("libc6", "libc-bin"), ("2.41-12+deb13u6", "install ok installed"))
+    packages[package] = (version, status)
+    (tmp_path / "status").write_text(
+        "".join(
+            f"Package: {name}\nStatus: {state}\nArchitecture: all\nVersion: {value}\n"
+            "Maintainer: Test <test@example.org>\nDescription: Fixture\n\n"
+            for name, (value, state) in packages.items()
+            if value is not None
+        )
+    )
+    result = subprocess.run(
+        ["/bin/sh", "-eu", "-c", guard.group()],
+        env={**os.environ, "DPKG_ADMINDIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) == accepted, result
 
 
 def test_final_stage_runs_as_a_numeric_non_root_user_from_build_outputs_only():
