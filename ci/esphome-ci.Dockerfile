@@ -36,7 +36,7 @@ RUN set -eux; \
     apt-get update; \
     apt-get -y upgrade; \
     rm -rf /var/lib/apt/lists/*; \
-    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.117-1
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.121-1
 
 # #1965: the fixed releases of the ESPHome environment's packages. The 2026.11.1
 # base already ships them or later (its build read anyio 4.16.0, certifi
