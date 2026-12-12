@@ -1150,8 +1150,11 @@ static void degraded_only_fallback() {
     s.run_until(st.solar_noon_min - 100);
     CHECK(has_wait(s.out, kL04, IrrReason::kVok), "waiting: w=3,vok");
     s.run_until(st.solar_noon_min - 59);
-    CHECK(event_is(s.find_event(1, kL04), IrrOutcome::kSkipped, IrrReason::kVok) && s.open_s[kL04] == 0,
-          "healthy VPD sensing through the window: skipped (vok)");
+    CHECK(s.find_event(1, kL04) == nullptr && s.rtc.ring_count == 0 && s.open_s[kL04] == 0,
+          "healthy VPD sensing through the window: no ring entry, no outcome (#1658)");
+    CHECK(irr_claimed(s.eng.claims, 1, kDayNum) && s.nvs.flash_has && irr_claimed(s.nvs.flash, 1, kDayNum),
+          "the quiet occurrence is claimed, so it is never due again");
+    CHECK(!has_wait(s.out, kL04, IrrReason::kVok), "and it no longer waits");
   }
   {
     // schedule_member does not apply to degraded_only, and a clean L04 window needs it.
@@ -1235,8 +1238,8 @@ static void degraded_sensing_grace() {
     CHECK(!(s.relays & irr_bit(kL04)) && s.open_s[kL04] == 0 && has_wait(s.out, kL04, IrrReason::kVok),
           "30 s out after the reset: L04 stays shut, w=3,vok");
     while (s.epoch < at(st.solar_noon_min - 59)) step(s, g, true);
-    CHECK(event_is(s.find_event(1, kL04), IrrOutcome::kSkipped, IrrReason::kVok) && s.open_s[kL04] == 0,
-          "the window passes: skipped (vok), no water");
+    CHECK(s.find_event(1, kL04) == nullptr && s.open_s[kL04] == 0,
+          "the window passes: no ring entry (#1658), no water");
   }
   {
     // A real outage from the reset on: L04 waits out the 300 s, then the window runs whole.

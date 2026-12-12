@@ -268,6 +268,10 @@ setpoint_dispatch_requested = asyncio.Event()
 # when this flag is set (clearing it before it reads) or 60 s after its last full pass (VD-42).
 irrigation_sync_requested = asyncio.Event()
 
+# Wake irrigation_sync's command reads (#1658): set wherever irrigation_sync_requested is set by the listener. The pass
+# reads pending Stops every 5 s regardless, and the other kinds on this flag, a new connection, or 30 s after the last.
+irrigation_commands_requested = asyncio.Event()
+
 # The irrigation engine's three text sensors (irrigation §5 F3), by object id. Each value for the current connection
 # is kept here, as policy_readback keeps its echo, so irrigation_sync's 5 s tick needs no query; note_transport_connected
 # clears them, so a key is present only once this connection has read it. "" is a reading (no token, no outcome).
