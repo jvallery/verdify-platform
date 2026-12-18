@@ -112,7 +112,7 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "@xmldom/xmldom": "0.8.15",
+    "@xmldom/xmldom": "0.9.12",
     "@isaacs/brace-expansion": "5.0.1",
     "brace-expansion@1": "1.1.22",
     "brace-expansion@2": "2.1.8",
