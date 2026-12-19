@@ -1,5 +1,6 @@
 # VENDORED from jvallery/network-infra network-policies/egress-deny-management/egress-deny-management.yaml
-# at 2ea7ad4d19e7494d226f9adb8d69b30aa2fa2f3b (network-infra#969, #839, #555, STD-EXP-03), byte-identical below.
+# at 966e6d36686fd7718bd975c32fed2fe95e159cb7 (network-infra#2133, #969, #839, #555, STD-EXP-03),
+# byte-identical below except the label app.kubernetes.io/part-of, which keeps agent-fleet from the first vendoring.
 # Do not edit here: re-vendor from network-infra when ipam/management-cidrs.yaml changes.
 # Effect: the descheduler pods (the only workload in verdify-descheduler) keep DNS, in-cluster and
 # public egress but cannot reach the management set. kustomization.yaml sets the namespace; the
@@ -49,6 +50,7 @@ spec:
         - 192.168.30.215/32
         - 192.168.30.216/32
         - 192.168.30.217/32
+        - 192.168.30.222/32
         - 192.168.30.240/32
         - 192.168.40.1/32
         - 192.168.40.5/32
