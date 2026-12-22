@@ -133,7 +133,7 @@ spec:
             # upstream index eb1a5383 with PlatformIO 6.1.19 and the firmware's platform baked in
             # /opt/verdify-platformio, so a release compiles in the image CI compiles in. Move it with that
             # job image.
-            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65
+            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -230,7 +230,7 @@ spec:
                 bash scripts/archive-firmware-artifacts.sh "${FW_VERSION}"
               (cd "/artifacts/${FW_REVISION}" && sha256sum -c SHA256SUMS)
               python3 /release-tools/firmware_release.py manifest --revision "${FW_REVISION}" \
-                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65"
+                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8"
 
               echo "[builder] compile and archive complete; no device contact"
             volumeMounts:

@@ -108,10 +108,10 @@
       "kind": "service",
       "notes": "First-party image for the lab content CronJob. Runtime support follows nodejs-22.",
       "installed": {
-        "digest": "sha256:b72f86de86a5db9f41d832cc6d6e4a3e6bd0830a9db6918762655e85b7667954",
+        "digest": "sha256:7cd41a4b84f1f541b787d62d9ce7703f0ae503cd68e5babd488a6f527f22f6f9",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from scripts/Dockerfile.lab-publisher)",
-        "read_at": "2026-12-21"
+        "read_at": "2026-12-22"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -212,10 +212,10 @@
       "notes": "Published toolchain image for firmware compilation. Runner configuration is managed separately.",
       "installed": {
         "version": "ESPHome 2026.11.1 with PlatformIO 6.1.19",
-        "digest": "sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65",
+        "digest": "sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
-        "source": "ci/esphome-ci.Dockerfile at 1e13443978e1b2b93bde0b3bcc887b816d034564 (build.yml run 48947819999)",
-        "read_at": "2026-12-12"
+        "source": "ci/esphome-ci.Dockerfile at ee7f55983c31e0acfd99a24b7d32851c7576b31a (build.yml run 50997712697)",
+        "read_at": "2026-12-22"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
@@ -376,10 +376,10 @@
       "kind": "tool",
       "installed": {
         "version": "2026.11.1",
-        "digest": "sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65",
+        "digest": "sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
         "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
-        "read_at": "2026-12-12"
+        "read_at": "2026-12-22"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
