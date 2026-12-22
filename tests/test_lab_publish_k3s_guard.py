@@ -1467,6 +1467,10 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
     assert rebuild_timeout == 540
     assert job_deadline == 835
     assert cronjob["spec"]["jobTemplate"]["spec"]["backoffLimit"] == 0
+    # Only a pod that was pushed off (drain, eviction, preemption) is replaced; every real error still ends the Job.
+    assert cronjob["spec"]["jobTemplate"]["spec"]["podFailurePolicy"] == {
+        "rules": [{"action": "Ignore", "onPodConditions": [{"type": "DisruptionTarget", "status": "True"}]}]
+    }
     assert publisher_env["VERDIFY_PUBLISH_STEP_RETRIES"] == "1"
     assert "statement_timeout=45000 " in publisher_env["PGOPTIONS"]
     # Include both missed-tick tolerance and termination grace.
