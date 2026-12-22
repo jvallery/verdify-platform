@@ -798,7 +798,7 @@ the audiences by [architecture](architecture.md) §5.6.
 #### US-PLAT-02 · dashboard.verdify.ai reaches the dashboard
 *P4 · MVP · platform.* As the platform maintainer, I want the hostname routed to the dashboard and nowhere else, so that it works from the internet and the LAN.
 - One PR adds ``!Host(`dashboard.verdify.ai`)`` to the tier-1 HostRegexp exclusions in `deploy/k8s/overlays/prod/traefik/verdify-tier1-apps-forward.yaml` and to `tests/test_verdify_tier1_owner_exclusions.py`; the dashboard's own IngressRoute on traefik-apps serves it with the `*.verdify.ai` wildcard.
-- jvallery/network-infra's verdify.ai zone carries `dashboard.verdify.ai` (proxied to the tunnel from the internet, 192.168.7.10 on the LAN), and the tunnel's `*.verdify.ai` rule covers it; from both, anonymous `GET /` answers 302 to `/auth/login?returnTo=%2F`.
+- jvallery/network-infra's verdify.ai zone carries `dashboard.verdify.ai` (proxied to the tunnel from the internet, the shared ingress on the LAN), and the tunnel's `*.verdify.ai` rule covers it; from both, anonymous `GET /` answers 302 to `/auth/login?returnTo=%2F`.
 
 #### US-PLAT-03 · A private operator API
 *P4 · MVP · platform.* As the platform maintainer, I want the dashboard's API on an internal-only listener, so that private endpoints never reach the public edge.

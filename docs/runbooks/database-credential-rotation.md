@@ -4,7 +4,7 @@ Status: **COMPLETE**. The `rotate-now` run completed on 2026-07-10.
 
 Scope: rotate only `verdify-app-secrets.POSTGRES_PASSWORD` and the existing PostgreSQL `verdify` role; preserve every unrelated key.
 
-Execution evidence: `docs/security/database-credential-rotation-closeout-2026-07-10.md`
+Execution evidence: [`docs/security/database-credential-rotation-closeout-2026-07-10.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/security/database-credential-rotation-closeout-2026-07-10.md)
 at controller evidence commit `ecb987f`. The replacement passed new-valid and
 old-invalid proof, all healthy consumers accepted it, and rollback was not used.
 This status records the completed execution; the hard stops and sequence below

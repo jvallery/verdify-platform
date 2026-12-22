@@ -4,7 +4,7 @@
 - **Date:** 2026-06-04
 - **Owner lane:** verdify-platform (Iris authors; firmware compatibility validation review on heap/protocol; execution safeguards any future scheduling).
 - **Refs:** #177 (M7 device-write API), #79 (`VERDIFY_DEVICE_WRITE_ENABLED` single-writer gate), #27/#87 (device-VLAN route + split-horizon), #73/#132 (M5.1 single-writer cutover), #113/#114 (MQTT fan-out publish/subscribe).
-- **Supersedes / extends:** the LAN-only, native-ESPHome-API device plane documented in `docs/networking/verdify-dns-tls-matrix.md` (§4, row D-1) and `docs/design/verdify-final-migration-2026-05-31.md` (§A.1). Those describe the *as-is* single greenhouse on the device VLAN; this ADR describes the *future* internet-reachable, multi-device shape and is explicitly out of scope until M7 is scheduled.
+- **Supersedes / extends:** the LAN-only, native-ESPHome-API device plane. Its *as-is* form is one greenhouse on the device VLAN: one writer opens the controller's native API, and neither that port nor the MQTT broker has a public route. This ADR describes the *future* internet-reachable, multi-device shape and is explicitly out of scope until M7 is scheduled.
 
 > [!IMPORTANT]
 > This is a documentation artifact. It contains NO secrets, tokens, API keys,
@@ -24,12 +24,12 @@
 
 The greenhouse control loop is **pull/connect-out from a single trusted writer on a trusted LAN**:
 
-- One process — the VM `verdify-ingestor` (today) / a single prod k3s ingestor pod (post-M5.1) — opens **one** ESPHome **native-API** session to `192.168.10.111:6053` (Noise PSK, `ESP32_API_KEY`) and is the **sole** setpoint/occupancy writer. The grow-light path is the inverse: the ESP32 **polls** `verdify-setpoint-server :8200` (`docs/design/verdify-final-migration-2026-05-31.md` §A.1).
+- One process — the VM `verdify-ingestor` (today) / a single prod k3s ingestor pod (post-M5.1) — opens **one** ESPHome **native-API** session to the controller on port `6053` (Noise PSK, `ESP32_API_KEY`) and is the **sole** setpoint/occupancy writer. The grow-light path is the inverse: the ESP32 **polls** `verdify-setpoint-server :8200`.
 - The single-writer guarantee is **defense-in-depth, three layers** (`docs/verdify-state-and-cutover-sprint-2026-06-03.md` §A4):
   1. **process/env gate** — `VERDIFY_DEVICE_WRITE_ENABLED == '1'`, exact-string, default-deny (`ingestor/esp32_push.py:30-32`);
-  2. **network-policy gate** — exactly one overlay (prod) carries `allow-ingestor-device-egress` to `192.168.10.0/24:6053`; every other overlay carries `deny-esp32-egress` (`deploy/k8s/overlays/prod/allow-ingestor-device-egress.yaml`, `overlays/staging/deny-esp32-egress.yaml`);
+  2. **network-policy gate** — exactly one overlay (prod) carries `allow-ingestor-device-egress` to the device VLAN on port `6053`; every other overlay carries `deny-esp32-egress` (`deploy/k8s/overlays/prod/allow-ingestor-device-egress.yaml`, `overlays/staging/deny-esp32-egress.yaml`);
   3. **replica pin** — non-prod ingestors are `replicas: 0` / SHADOW.
-- The device VLAN is **not internet-reachable** and the matrix is explicit that `mqtt.verdify.ai` and the `:6053` device route are *deliberately never on the WAN edge* (`docs/networking/verdify-dns-tls-matrix.md` §2.3, §4.1).
+- The device VLAN is **not internet-reachable**: the MQTT broker and the `:6053` device route are *deliberately never on the WAN edge*.
 
 That model is correct, safe, and **must remain the production path through the entire M0→M6 cutover.** This ADR changes nothing about it. It describes the *next* problem.
 
@@ -69,7 +69,7 @@ A small, append-only-friendly device contract under a distinct path prefix and (
 
 Rationale for **device-pulls-commands** as the default: it is the **migrate-as-is-shaped** generalization of the existing pull patterns (ESP32 already polls `:8200`), it traverses customer NAT without inbound holes, and it keeps the platform from ever holding a fan-out of long-lived outbound device sockets. The transport under this contract (HTTPS poll vs WS vs MQTT vs edge-gateway) is deliberately left to §4 — the *contract* (idempotent, sequence-keyed, ack'd) is transport-independent.
 
-Separation rationale: the device API has a different auth model (§3), a different threat surface, and a different scaling profile than the dashboard API; co-mingling them on one deployment couples a device-fleet DoS to the customer-facing dashboard. The edge already strips spoofed identity headers on the api route (`verdify-strip-identity-headers`, `docs/networking/verdify-dns-tls-matrix.md` §1) — the device path must NOT reuse that human-identity middleware; it authenticates devices, not users.
+Separation rationale: the device API has a different auth model (§3), a different threat surface, and a different scaling profile than the dashboard API; co-mingling them on one deployment couples a device-fleet DoS to the customer-facing dashboard. The edge already strips spoofed identity headers on the api route (`verdify-strip-identity-headers`) — the device path must NOT reuse that human-identity middleware; it authenticates devices, not users.
 
 ### D2. Per-device auth: mutual TLS with a per-device client certificate as the primary; per-device bearer credential as the constrained-device fallback.
 
@@ -106,7 +106,7 @@ This ADR adds a future contract; it removes nothing. The single greenhouse keeps
 | Network-layer single allow | one overlay carries `allow-ingestor-device-egress` (#80) | edge admits authenticated devices; **no platform-initiated device connect-out** in the default shape (devices pull) |
 | Misconfigured non-prod = no-op | staging `replicas:0` + `deny-esp32-egress` | a replica without a held lease, or with the fleet gate off, issues empty command sets |
 
-**Critical non-regression:** nothing in M7 may enable a *second* writer to the existing single greenhouse. During any transition, the device's command authority must be a single, explicit, lease-owned handoff — the same "stop the old writer in the same atomic window you start the new one" choreography as M5.1 (archived in `/Users/jason/Orbit/context_dump/verdify-platform/docs/handover/verdify-migration-lanes-2026-06-04.md` §M5.1), expressed per-device via the lease rather than per-host via systemd stop. The ESTAB-count proof generalizes to "exactly one current lease holder per device."
+**Critical non-regression:** nothing in M7 may enable a *second* writer to the existing single greenhouse. During any transition, the device's command authority must be a single, explicit, lease-owned handoff — the same "stop the old writer in the same atomic window you start the new one" choreography as M5.1, expressed per-device via the lease rather than per-host via systemd stop. The ESTAB-count proof generalizes to "exactly one current lease holder per device."
 
 ---
 

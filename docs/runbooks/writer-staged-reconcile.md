@@ -137,7 +137,7 @@ kubectl -n verdify-prod exec deploy/verdify-ingestor -c ingestor -- ls -R /srv/v
 
 ## Staging that remains: the C1 qualification overlay
 
-The C1 qualification overlay (`docs/runbooks/c1-qualification-overlay.md`) and
+The C1 qualification overlay ([`docs/runbooks/c1-qualification-overlay.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/runbooks/c1-qualification-overlay.md)) and
 its restore to the ordinary base still stage, through `c1_overlay.choose()`,
 `physical_fence()` and `finish()` with their own worksheet and state files
 (`c1-qualification-*.json`). Each of its stages stays at or below 12 commands

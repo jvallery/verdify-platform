@@ -28,12 +28,22 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [public-api-load-bounds.md](public-api-load-bounds.md) | The public API's request bounds |
 | [grafana-saved-public.md](grafana-saved-public.md) | Public sharing of the product Grafana dashboards |
 | [planner-semantic-dependency.md](planner-semantic-dependency.md) | The reviewer's search tools and their embedding provider |
+| [iris-reference-inventory.md](iris-reference-inventory.md) | Changing what Iris is told: its SOUL, the payload preflight and the playbook |
+| [database-credential-rotation.md](database-credential-rotation.md) | Rotating the application database password |
+| [mcp-call-audit.md](mcp-call-audit.md) | What the MCP audit log records of a call |
+| [mcp-network-boundary.md](mcp-network-boundary.md) | The MCP server's ServiceAccount and egress |
+| [mcp-observer-probe.md](mcp-observer-probe.md) | The `observer` identity that checks MCP from outside |
+| [shelly-source-clock-consumer.md](shelly-source-clock-consumer.md) | How a power-meter sample is accepted or refused |
+| [health-coverage-keys.md](health-coverage-keys.md) | Which metric shows that a workload, a job or a meter is up |
+| [irrigation-feedback-bringup.md](irrigation-feedback-bringup.md) | Bringing the south soil probe and the center feedback into service |
+| [derived-history-reconcile.md](derived-history-reconcile.md) | Recalculating derived history after a schema or scoring change |
 
 Alert coverage is mapped in [../observability/alert-coverage-matrix.md](../observability/alert-coverage-matrix.md);
 the rules themselves are kept outside this repository.
 
-The other files in this directory and in `cnpg/` record finished work (qualifications, cutovers,
-rehearsals, retired experiments). They are not procedures to follow. `ARGOCD.md`,
+`band-lineage-qualification.md` records a finished qualification. The other records of finished work
+(qualifications, cutovers, rehearsals, retired experiments) are at
+[0c957370](https://github.com/jvallery/verdify-platform/tree/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/runbooks). `ARGOCD.md`,
 `docs/RELEASE-CHECKLIST.md` and `docs/agents/validation-boundaries.md` were removed as second copies
 of the delivery description; their last version is at
 [b6c0247a](https://github.com/jvallery/verdify-platform/tree/b6c0247a5796cd74fdcac0b18207d72558f582c7).

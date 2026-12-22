@@ -259,7 +259,7 @@ The twin is read-only **by construction**, in independent layers, each individua
 
 - **L1 — no credentials, no client code.** The Tier-1 image has no `secrets.yaml`, no API encryption key, no OTA password, no aioesphomeapi/ESPHome at all. `replay_emit.cpp`/`replay_overrides.cpp` have **zero networking includes**; `resolve_equipment()` returns a `RelayOutputs` value struct that is only ever `printf`'d. The two actuation paths are uninvokable because the code and credentials don't exist. **This is the primary, structural guarantee.**
 - **L2 — read-only DB role.** `twin_ro`: `SELECT` on `climate, equipment_state, system_state, setpoint_snapshot, setpoint_changes, climate_action_log`; `INSERT` on **only** `twin_decisions`/`firmware_twin_divergence`; **no** UPDATE/DELETE anywhere, **no** write on any control-plane table. Container entrypoint asserts at startup that the role cannot write a control table (`BEGIN; INSERT INTO equipment_state …; ROLLBACK` must raise a permission error).
-- **L3 — network isolation.** `verdify-twin` is `internal: true` → no route off the Docker host, so even a smuggled key + client cannot reach the ESP32 at `192.168.10.111` (API `:6053` / OTA). Twins attach to `verdify-internal` only for TimescaleDB/Grafana; **never `verdify-proxy`** (no public surface).
+- **L3 — network isolation.** `verdify-twin` is `internal: true` → no route off the Docker host, so even a smuggled key + client cannot reach the ESP32 (API `:6053` / OTA). Twins attach to `verdify-internal` only for TimescaleDB/Grafana; **never `verdify-proxy`** (no public surface).
 - **L4 — MQTT.** Default: twins get **no broker credential** (DB-only); with `allow_anonymous false`, a credential-less connect is refused. If live occupancy is ever wanted, add a **subscribe-only ACL user** (`mqtt/acl`, new, coordinator-owned) with `topic read` only and no `write` on any topic — defense-in-depth so a future command topic can't be hit even by a misconfigured credential.
 - **L5 — container hardening.** `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, `user: nonroot`, `tmpfs: [/tmp]`, no shell/package manager in the image.
 
@@ -288,9 +288,8 @@ Add `twin-dev` + the CI summary-fetch step (corpus diff blocking; live summary i
 ## 7. Proposed backlog items
 
 *Listed here only - the shared historical `docs/BACKLOG.md` /
-`docs/backlog/*.md` files are archived in
-`/Users/jason/Orbit/context_dump/verdify-platform/` and are not edited by this
-design.*
+`docs/backlog/*.md` files are archived
+outside this repository and are not edited by this design.*
 
 | ID | Priority | Owner | Action |
 |---|---|---|---|
