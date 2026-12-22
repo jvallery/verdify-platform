@@ -343,12 +343,11 @@ images:
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
     digest: sha256:b31e5ca92c4425adcc4a5dad465ba2d881d6d75912102888e2ff815c26108d5a
-  # Lab publisher from 32d20c988969, GHA build run 48986565097. Freshness starts at source
-  # capture and the receipt commits only after publication succeeds (#2134).
-  # Roll back to 17e6762f6f17 (source e3adc46bd956, run 47703186453).
+  # Lab publisher from ffc7cb7edc30, GHA build run 50965111206: current security packages (#2152).
+  # Roll back to 5e67e507d188 (source 32d20c988969, run 48986565097).
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:5e67e507d18858129e63c84e19b33500571613d73f6190c70fa8023ff5695721
+    digest: sha256:b72f86de86a5db9f41d832cc6d6e4a3e6bd0830a9db6918762655e85b7667954
 
 # Release pins: the digests production runs for the four actuator-managed
 # images. kustomize applies `transformers:` after `images:`, so these replace
