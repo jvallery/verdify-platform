@@ -11,6 +11,13 @@ This repository is public. Everything in it, and in its issues and pull requests
 - It holds the images that `.github/workflows/build.yml` builds, the scheduled jobs in `verdify-prod` and the Secret name and key contract in `deploy/k8s/SECRETS.md`. Secret values are not here, and the Argo CD Application definitions, DNS, the tunnel, storage and alert rules are kept by the maintainer outside this repository.
 - It uses the greenhouse controller, its probes and two Shelly power meters.
 
+**Current crop and feeding context.** Read the owner-confirmed inventory and fertilizer equipment in
+[docs/planner/greenhouse-reference.md](docs/planner/greenhouse-reference.md#owner-confirmed-crops-and-feeding).
+As of December 22, 2026, the shared south/west wall drip serves potted canna lilies overwintering in the greenhouse; the center
+orchids receive weekly manual Orchid Love feeding. The reference records the FoxFarm Grow Big 6-4-4 liquid
+fertilizer and EZ-FLO 2020-HB injector, including what is still unmeasured. This newer owner report supersedes
+the older orchids-only inventory and camera guesses about the wall crops.
+
 Where things are:
 
 - `firmware/` is the controller (`firmware/lib/climate_law.h` is the climate law). `ingestor/`, `api/`, `mcp/`, `hermes/` (Iris), `dashboard/`, `grafana/` and `site/` are the services. `db/migrations/` and `verdify_schemas/` are the data contract.
