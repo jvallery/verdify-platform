@@ -426,6 +426,26 @@ def test_a_schedule_on_a_disabled_line_or_a_zone_off_schedule_is_stored():
 
 
 @pytest.mark.parametrize("login", LOGINS)
+def test_cross_line_reservations_warn_on_save_without_blocking_a_repair(login):
+    actor = ACTORS[login]
+    sql("UPDATE public.irrigation_line SET schedule_member = true WHERE line_id = 'L04'")
+    call(
+        login,
+        writes.schedule_create,
+        actor,
+        schedule_fields("L04", clock="09:00", on_s=20, count=60, gap_s=480),
+        manual=True,
+    )
+    saved = call(login, writes.schedule_create, actor, schedule_fields(clock="10:00"), manual=True).value
+    assert saved.warnings and "L01" in saved.warnings[0] and "L04" in saved.warnings[0]
+    assert "dates:" in saved.warnings[0]
+    repaired = call(
+        login, writes.schedule_update, actor, saved.slot_id, {"start": {"kind": "clock", "clock": "08:00"}}, manual=True
+    ).value
+    assert repaired.warnings == []
+
+
+@pytest.mark.parametrize("login", LOGINS)
 def test_an_edit_applies_only_the_fields_it_carries(login):
     actor = ACTORS[login]
     made = call(login, writes.schedule_create, actor, schedule_fields(label="wall"), manual=False).value

@@ -1327,6 +1327,12 @@ class IrrigationFenceBreachAlert(_AlertBase):
 _IrrigationLineId = Annotated[str, Field(pattern=r"^L(0[1-9]|1[01])$")]
 
 
+class IrrigationUnverifiedOccurrence(_DetailsBase):
+    slot_id: int
+    local_day: date
+    planned_start: AwareDatetime
+
+
 class IrrigationRunMissedDetails(_DetailsBase):
     # irrigation §6.3 (VD-42): the controller reported the occurrence missed, or it has
     # no outcome 2 h after its planned start, under a window the ingestor fully watched.
@@ -1337,6 +1343,7 @@ class IrrigationRunMissedDetails(_DetailsBase):
     rule: Literal["reported_missed", "no_outcome"]
     reason: str | None = None
     consecutive_misses: int = Field(default=1, ge=1)
+    inferred_misses: list[IrrigationUnverifiedOccurrence] = Field(default_factory=list)
 
 
 class IrrigationRunMissedAlert(_AlertBase):

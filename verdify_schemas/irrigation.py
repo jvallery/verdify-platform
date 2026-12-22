@@ -2030,7 +2030,11 @@ def validate_schedule(
                         old is not None
                         and closest[0] >= old[0]
                         and new_span <= old_span
-                        and (closest[0] > old[0] or new_span < old_span)
+                        and (
+                            closest[0] > old[0]
+                            or new_span < old_span
+                            or (candidate.start == before.start and set(candidate.days) < set(before.days))
+                        )
                     ):
                         continue
                 gap, mine, theirs = closest

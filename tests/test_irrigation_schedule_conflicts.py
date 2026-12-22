@@ -45,6 +45,8 @@ def test_reducing_an_existing_same_line_conflict_is_not_refused():
     assert validate_schedule(b, [a, b], [line("L01")], today=date(2027, 1, 1)).code == "too_close"
     improved = b.with_changes({"start": {"kind": "clock", "clock": "10:20"}})
     assert validate_schedule(improved, [a, b], [line("L01")], today=date(2027, 1, 1)) is None
+    fewer_days = b.with_changes({"days": ["mon"]})
+    assert validate_schedule(fewer_days, [a, b], [line("L01")], today=date(2027, 1, 1)) is None
 
 
 def test_disabled_line_and_nonmember_do_not_hold_water():

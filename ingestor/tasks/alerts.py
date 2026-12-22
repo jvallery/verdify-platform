@@ -962,13 +962,14 @@ SELECT equipment,
 _IRR_MISSED_ROWS_SQL = """
 SELECT l.line_id, l.slot_id, l.local_day, l.reason, l.recorded_at
   FROM irrigation_ledger l
-  JOIN irrigation_line line USING (greenhouse_id, line_id)
  WHERE l.outcome = 'missed' AND l.slot_id IS NOT NULL
    AND l.recorded_at <= $1
    AND NOT EXISTS (
        SELECT 1 FROM irrigation_ledger delivered
         WHERE delivered.greenhouse_id = l.greenhouse_id AND delivered.line_id = l.line_id
-          AND delivered.started_at > l.recorded_at AND delivered.open_s > 0
+          AND (delivered.local_day > l.local_day OR
+               (delivered.local_day = l.local_day AND delivered.started_at > l.recorded_at))
+          AND delivered.open_s > 0
           AND delivered.ended_at IS NOT NULL
           AND EXISTS (
               SELECT 1 FROM climate meter
@@ -996,6 +997,24 @@ _IRR_WATCH_SQL = """
 SELECT (SELECT array_agg(ts ORDER BY ts) FROM climate WHERE ts >= $1 AND ts <= $2) AS climate,
        (SELECT array_agg(ts) FROM system_state WHERE entity = 'irr_engine' AND ts >= $1 AND ts <= $2) AS reconnects
 """
+_IRR_PENDING_MISSES_SQL = """
+SELECT details FROM alert_log
+ WHERE source = 'system' AND alert_type = 'irrigation_run_missed'
+   AND resolved_at IS NULL
+"""
+_IRR_DELIVERED_SINCE_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM irrigation_ledger delivered
+     WHERE delivered.line_id = $1 AND delivered.local_day >= $2
+       AND delivered.started_at >= $3 AND delivered.open_s > 0
+       AND delivered.ended_at IS NOT NULL
+       AND EXISTS (
+           SELECT 1 FROM climate meter
+            WHERE meter.greenhouse_id = delivered.greenhouse_id
+              AND meter.ts >= delivered.started_at AND meter.ts <= delivered.ended_at
+              AND meter.flow_gpm > 0 AND meter.water_total_gal IS NOT NULL
+            ORDER BY meter.ts DESC LIMIT 1))
+"""
 
 
 @dataclass(frozen=True)
@@ -1019,6 +1038,7 @@ class _MissedOccurrence:
     watch_until: datetime
     rule: str
     reason: str | None = None
+    already_watched: bool = False
 
 
 async def _irrigation_view(conn) -> _IrrigationView:
@@ -1242,27 +1262,71 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
     through the existing critical-alert metric/Alertmanager path (#2162).
     """
     candidates = await _irrigation_reported_missed(conn, now)
+    # An inferred miss was established under continuous observation once. Keep
+    # that evidence in the existing alert row when its schedule changes or its
+    # discovery window expires; do not infer historical misses from today's slot.
+    for row in await conn.fetch(_IRR_PENDING_MISSES_SQL):
+        detail = row["details"]
+        if isinstance(detail, str):
+            detail = json.loads(detail)
+        if not isinstance(detail, Mapping):
+            continue
+        saved = detail.get("inferred_misses", [])
+        if not saved and detail.get("rule") == "no_outcome":
+            saved = [detail]  # rows created before this release
+        for item in saved:
+            start = datetime.fromisoformat(item["planned_start"])
+            candidates.append(
+                _MissedOccurrence(
+                    detail["line_id"],
+                    item["slot_id"],
+                    date.fromisoformat(item["local_day"]),
+                    start,
+                    start + _IRR_NO_OUTCOME_AFTER,
+                    "no_outcome",
+                    already_watched=True,
+                )
+            )
     if view.applied is not None:
         candidates += await _irrigation_no_outcome(conn, view.applied, now)
     if not candidates:
         return []
-    inferred = [item for item in candidates if item.rule == "no_outcome"]
+    inferred = [item for item in candidates if item.rule == "no_outcome" and not item.already_watched]
     watch = await conn.fetchrow(_IRR_WATCH_SQL, min(item.planned_start for item in inferred), now) if inferred else {}
     climate, reconnects = watch.get("climate") or [], watch.get("reconnects") or []
     newest: dict[str, _MissedOccurrence] = {}
     failures: dict[str, set[tuple[int, date]]] = {}
+    pending: dict[str, dict[tuple[int, date], dict]] = {}
     for item in candidates:
-        if item.rule == "reported_missed" or _irrigation_watched(
-            item.planned_start, item.watch_until, climate=climate, reconnects=reconnects
+        if item.rule == "no_outcome" and await conn.fetchval(
+            _IRR_DELIVERED_SINCE_SQL, item.line_id, item.local_day, item.planned_start
+        ):
+            continue
+        if (
+            item.rule == "reported_missed"
+            or item.already_watched
+            or _irrigation_watched(item.planned_start, item.watch_until, climate=climate, reconnects=reconnects)
         ):
             failures.setdefault(item.line_id, set()).add((item.slot_id, item.local_day))
+            if item.rule == "no_outcome":
+                pending.setdefault(item.line_id, {})[(item.slot_id, item.local_day)] = {
+                    "slot_id": item.slot_id,
+                    "local_day": item.local_day.isoformat(),
+                    "planned_start": item.planned_start.isoformat(),
+                }
             if item.line_id not in newest or item.planned_start > newest[item.line_id].planned_start:
                 newest[item.line_id] = item
     alerts = []
     for line_id, item in sorted(newest.items()):
         consecutive = len(failures[line_id])
         words = REASON_WORDS.get(item.reason or "")
-        when = item.planned_start.astimezone(local_tz()).strftime("%H:%M")
+        # A saved slot may have changed since this controller occurrence. Do not
+        # label an old missed run with today's edited schedule time.
+        when = (
+            "scheduled"
+            if item.rule == "reported_missed"
+            else item.planned_start.astimezone(local_tz()).strftime("%H:%M")
+        )
         what = (
             "did not happen (the controller reported it missed" + (f": {words}" if words else "") + ")"
             if item.rule == "reported_missed"
@@ -1285,6 +1349,7 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
                     "rule": item.rule,
                     "reason": item.reason,
                     "consecutive_misses": consecutive,
+                    "inferred_misses": list(pending.get(line_id, {}).values()),
                 },
                 "metric_value": None,
                 "threshold_value": None,
@@ -1328,9 +1393,9 @@ def _irrigation_line_faulted_alerts(view: _IrrigationView) -> list[dict]:
 
 async def _irrigation_engine_alerts(conn, view: _IrrigationView, now: datetime) -> list[dict]:
     """The alerts that need the engine: none until ``irr_program_id`` appears."""
-    if not view.engine or view.program_id is None:
-        return []
     alerts = await _irrigation_run_missed_alerts(conn, view, now)
+    if not view.engine or view.program_id is None:
+        return alerts
     alerts += _irrigation_line_faulted_alerts(view)
     if view.applied is not None:
         alerts += await _irrigation_fence_alerts(conn, view.applied, now)

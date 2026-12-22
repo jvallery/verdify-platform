@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import datetime as dt
+import json
 import logging
 import sys
 import types
@@ -55,10 +56,15 @@ VECTORS = support.REPO_ROOT / "verdify_schemas" / "tests" / "fixtures" / "irriga
 EPOCH_DAY = dt.date(1970, 1, 1)
 
 STAND_IN_GRANTS = """
+CREATE TABLE public.alert_log (
+    id bigserial PRIMARY KEY, source text, alert_type text, details jsonb, resolved_at timestamptz
+);
+GRANT SELECT ON public.alert_log TO verdify_ingestor_runtime;
 GRANT SELECT ON public.system_state, public.climate, public.equipment_state TO verdify_ingestor_runtime;
 """
 # The seed's three windows on L04 stay; L01 and L04 are enabled.
 RESET = """
+DELETE FROM public.alert_log;
 DELETE FROM public.irrigation_ledger;
 DELETE FROM public.irrigation_push;
 DELETE FROM public.irrigation_command;
@@ -183,6 +189,7 @@ def alerts(task):
         {
             "UTC": UTC,
             "date": dt.date,
+            "json": json,
             "datetime": datetime,
             "_td": timedelta,
             "log": logging.getLogger("irrigation-alerts-under-test"),
@@ -947,8 +954,8 @@ def test_confirmed_miss_clears_only_after_later_open_time_with_meter_flow(replay
     replay.events(f"82,0,{slot},{day_number(local_day(planned))},mi,man")
     replay.tick()
     execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
-    # A delayed outcome was received now. Put its receipt before the recovery run.
-    execute("UPDATE public.irrigation_ledger SET recorded_at = $1", planned + timedelta(hours=1))
+    # The old outcome was replayed now, after today's recovery. Compare controller
+    # occurrence days, not receipt order; a delayed ring must not undo recovery.
     start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
     execute(
         """INSERT INTO public.irrigation_ledger
@@ -978,6 +985,43 @@ def test_an_occurrence_with_no_outcome_2_h_after_its_planned_start_raises(task, 
     assert alert["details"]["rule"] == "no_outcome" and alert["details"]["slot_id"] == slot
     assert alert["sensor_id"] == "irrigation.L01"
     assert datetime.fromisoformat(alert["details"]["planned_start"]) == planned.replace(second=0)
+
+
+def test_inferred_misses_persist_and_escalate_without_recounting(task, alerts):
+    planned = whole(now() - timedelta(days=3))
+    slot = schedule("L01", planned)
+    applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
+    engine_on(applied, at=planned - timedelta(hours=1))
+    climate_rows(planned - timedelta(minutes=10), planned + timedelta(days=1, hours=3))
+    [first] = of_type(engine_alerts(alerts, planned + timedelta(hours=3)), "irrigation_run_missed")
+    assert first["severity"] == "warning"
+    execute(
+        "INSERT INTO public.alert_log (source,alert_type,details) VALUES ('system','irrigation_run_missed',$1::jsonb)",
+        json.dumps(first["details"]),
+    )
+    [second] = of_type(engine_alerts(alerts, planned + timedelta(days=1, hours=3)), "irrigation_run_missed")
+    assert second["severity"] == "critical" and second["details"]["consecutive_misses"] == 2
+    execute("UPDATE public.alert_log SET details=$1::jsonb", json.dumps(second["details"]))
+    [again] = of_type(engine_alerts(alerts, planned + timedelta(days=1, hours=3)), "irrigation_run_missed")
+    assert again["details"]["consecutive_misses"] == 2
+    execute("DELETE FROM public.irrigation_slot WHERE slot_id=$1", slot)
+    [aged] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert aged["severity"] == "critical"
+    start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
+    execute(
+        """INSERT INTO public.irrigation_ledger
+        (line_id,local_day,cause,started_at,ended_at,open_s,outcome)
+        VALUES ('L01',$1,'run_now',$2,$3,600,'ok')""",
+        local_day(start),
+        start,
+        end,
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")
+    execute(
+        "INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',3,103)",
+        start + timedelta(minutes=1),
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
 
 
 def test_nothing_raises_before_the_2_h_mark_or_while_a_run_is_open(replay, task, alerts):
