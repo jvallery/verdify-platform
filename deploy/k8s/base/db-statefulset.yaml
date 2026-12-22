@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgres
-          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:e5b8983cb0dfb595ef502e159fcfea81306bb170888a59c4bda8e0beb97fff4f
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348
           args:
             - postgres
             - -c
