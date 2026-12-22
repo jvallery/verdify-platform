@@ -23,8 +23,10 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Awaitable, Callable, Hashable
 from contextlib import asynccontextmanager
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
@@ -886,6 +888,9 @@ def get_db_dsn():
 
 pool: asyncpg.Pool = None
 API_DB_STATEMENT_TIMEOUT_MS = 15_000
+# Up to three are busy with background reads (the trust ledger, the resource rows, the band trace); the others are for
+# requests and the readiness probe.
+API_DB_POOL_MAX_SIZE = 5
 SCORECARD_DB_STATEMENT_TIMEOUT_MS = 6_000
 
 _ORDINARY_RUNTIME_ROLE_ATTESTATION_SQL = """
@@ -934,22 +939,146 @@ async def _fetch_planner_scorecard(
                 scorecard_date,
             )
     except asyncpg.QueryCanceledError:
+        log.warning("planner scorecard read cancelled after %d ms", SCORECARD_DB_STATEMENT_TIMEOUT_MS)
         return []
 
 
-async def _fetchrow_optional(
-    conn: asyncpg.Connection,
-    statement: str,
-    *args: object,
-    timeout_ms: int = 3_000,
-) -> asyncpg.Record | None:
-    """Fetch optional public evidence without blocking the whole response."""
-    try:
-        async with conn.transaction():
-            await conn.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
-            return await conn.fetchrow(statement, *args)
-    except asyncpg.QueryCanceledError:
+@dataclass
+class _SlowAnswer:
+    value: Any = None
+    read_at: float | None = None
+    next_read_at: float = 0.0
+    task: asyncio.Task[None] | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.task is not None and not self.task.done()
+
+
+class SlowRead:
+    """Answers of one read that takes longer than a public request may, by its arguments.
+
+    An answer younger than ``ttl_s`` is served as it is. An older one is still served up to ``max_age_s`` while a
+    refresh runs in the background; without one, a caller waits up to ``wait_s`` for the refresh. Refreshes run one
+    after another, so a SlowRead holds no more than the one connection its ``read`` takes, and ``read`` sets its own
+    statement timeout; ``limit_s`` ends a refresh whose database went away without closing the connection. A failed
+    refresh and a call without an answer are both logged: an empty public field leaves a line here.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        read: Callable[..., Awaitable[Any]],
+        *,
+        ttl_s: float,
+        max_age_s: float,
+        wait_s: float,
+        retry_s: float = 60.0,
+        limit_s: float = 120.0,
+        max_answers: int = 16,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.name = name
+        self.read = read
+        self.ttl_s = ttl_s
+        self.max_age_s = max_age_s
+        self.wait_s = wait_s
+        self.retry_s = retry_s
+        self.limit_s = limit_s
+        self.max_answers = max_answers
+        self.clock = clock
+        self._answers: dict[tuple[Hashable, ...], _SlowAnswer] = {}
+        self._one_at_a_time = asyncio.Lock()
+
+    async def get(self, *key: Hashable) -> Any:
+        """The answer for these arguments, or None when there is none in time."""
+        answer = self._answer(key)
+        if answer is not None:
+            if not answer.running and self.clock() >= answer.next_read_at:
+                answer.task = asyncio.create_task(self._refresh(key, answer))
+            if not self._servable(answer) and answer.running:
+                # A caller that gives up or disconnects leaves the refresh running for the next one.
+                await asyncio.wait({answer.task}, timeout=self.wait_s)
+            if self._servable(answer):
+                return answer.value
+        log.warning("slow public read has no answer: %s", self._label(key))
         return None
+
+    async def close(self) -> None:
+        """Cancel the running refreshes, so that closing the pool does not wait for them."""
+        tasks = [answer.task for answer in self._answers.values() if answer.running]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _label(self, key: tuple[Hashable, ...]) -> str:
+        # repr: an argument can come from the query string and must not start a new log line.
+        return f"{self.name} {' '.join(map(str, key))!r}"
+
+    def _servable(self, answer: _SlowAnswer) -> bool:
+        return answer.read_at is not None and self.clock() - answer.read_at <= self.max_age_s
+
+    def _answer(self, key: tuple[Hashable, ...]) -> _SlowAnswer | None:
+        """This key's answer, now the most recently used; None when max_answers other keys are being read."""
+        answer = self._answers.pop(key, None)
+        if answer is None:
+            if len(self._answers) >= self.max_answers:
+                idle = next((other for other, held in self._answers.items() if not held.running), None)
+                if idle is None:
+                    return None
+                del self._answers[idle]
+            answer = _SlowAnswer()
+        self._answers[key] = answer
+        return answer
+
+    async def _refresh(self, key: tuple[Hashable, ...], answer: _SlowAnswer) -> None:
+        async with self._one_at_a_time:
+            try:
+                answer.value = await asyncio.wait_for(self.read(*key), self.limit_s)
+            except Exception as exc:  # noqa: BLE001 - the last good answer stays until it is too old
+                answer.next_read_at = self.clock() + self.retry_s
+                log.warning("slow public read failed: %s: %s", self._label(key), type(exc).__name__)
+                return
+        answer.read_at = self.clock()
+        answer.next_read_at = answer.read_at + self.ttl_s
+
+
+# One day's water takes 2 to 4 s and its energy 5 to 6 s on production. The public routes used to give each 3 s, so they
+# answered without the energy of any day.
+RESOURCE_ROW_TIMEOUT_MS = 30_000
+RESOURCE_ROW_SQL = {
+    "water": (
+        f"SELECT {_sql_columns('w', PUBLIC_WATER_RESOURCE_FIELDS)} "
+        "FROM v_water_attribution_daily w WHERE w.date = $1 AND w.greenhouse_id = $2"
+    ),
+    "energy": (
+        f"SELECT {_sql_columns('e', PUBLIC_ENERGY_RESOURCE_FIELDS)} "
+        "FROM v_energy_estimate_reconciliation e WHERE e.date = $1 AND e.greenhouse_id = $2"
+    ),
+}
+
+
+async def _read_resource_row(resource: str, day: date, greenhouse_id: str) -> asyncpg.Record | None:
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(f"SET LOCAL statement_timeout = '{RESOURCE_ROW_TIMEOUT_MS}ms'")
+        return await conn.fetchrow(RESOURCE_ROW_SQL[resource], day, greenhouse_id)
+
+
+_resource_rows = SlowRead("resource row", _read_resource_row, ttl_s=300, max_age_s=1_800, wait_s=25)
+
+
+async def _resource_evidence(day: date, greenhouse_id: str) -> tuple[asyncpg.Record | None, asyncpg.Record | None]:
+    """One local day's water and energy rows, up to 30 minutes old. Await it before taking a pool connection: a caller
+    that waits here while holding one can leave none for the read it waits for."""
+    water, energy = await asyncio.gather(
+        _resource_rows.get("water", day, greenhouse_id),
+        _resource_rows.get("energy", day, greenhouse_id),
+    )
+    return water, energy
+
+
+def _greenhouse_today() -> date:
+    return datetime.now(ZoneInfo("America/Denver")).date()
 
 
 # v_data_trust_ledger takes about 23 s on production, longer than either public route may wait (#1633 release 4).
@@ -1003,7 +1132,7 @@ async def lifespan(app: FastAPI):
     pool = await asyncpg.create_pool(
         get_db_dsn(),
         min_size=1,
-        max_size=3,
+        max_size=API_DB_POOL_MAX_SIZE,
         max_inactive_connection_lifetime=60,
         init=_init_db_connection,
         setup=_setup_db_connection,
@@ -1012,6 +1141,8 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await _resource_rows.close()
+        await _band_traces.close()
         await pool.close()
 
 
@@ -1061,8 +1192,8 @@ WRITE_API_KEY_ENV = "VERDIFY_WRITE_API_KEY"
 ALLOW_UNAUTHENTICATED_WRITES_ENV = "VERDIFY_ALLOW_UNAUTHENTICATED_WRITES"
 PUBLIC_HOME_METRICS_CACHE_TTL_S = 30.0
 _PUBLIC_HOME_METRICS_CACHE: dict[str, tuple[float, PublicHomeMetrics]] = {}
-PUBLIC_BAND_TRACE_CACHE_TTL_S = 30.0
-_PUBLIC_BAND_TRACE_CACHE: dict[str, tuple[float, PublicBandTraceResponse]] = {}
+# fn_public_band_trace_v2 needs about 20 ms per climate sample, so the default 24 hours take 20 to 30 s.
+PUBLIC_BAND_TRACE_TIMEOUT_MS = 60_000
 CONTACT_ALLOWED_TOPICS = {"build", "control", "data", "press", "collaboration", "correction", "other"}
 CONTACT_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 CONTACT_URL_RE = re.compile(r"(https?://|www\.)", re.IGNORECASE)
@@ -2270,7 +2401,7 @@ async def crop_health(crop_id: int, days: Annotated[int, Query(ge=1, le=365)] = 
 async def health_summary(greenhouse_id: str = DEFAULT_GREENHOUSE):
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            """
+            f"""
             SELECT c.name, c.zone, c.position, c.stage,
                 cc.slug AS crop_catalog_slug,
                 ROUND(AVG(o.health_score)::numeric, 2) AS avg_health,
@@ -2526,27 +2657,17 @@ async def daily_resource_accounting(
     Shelly-measured energy retain independent scope, coverage, quality, and
     scoring-availability fields.
     """
-    async with pool.acquire() as conn:
-        target_date = resource_date or await conn.fetchval("SELECT (now() AT TIME ZONE 'America/Denver')::date")
-        water = await _fetchrow_optional(
-            conn,
-            f"SELECT {_sql_columns('w', PUBLIC_WATER_RESOURCE_FIELDS)} "
-            "FROM v_water_attribution_daily w WHERE w.date = $1 AND w.greenhouse_id = $2",
-            target_date,
-            greenhouse_id,
-        )
-        energy = await _fetchrow_optional(
-            conn,
-            f"SELECT {_sql_columns('e', PUBLIC_ENERGY_RESOURCE_FIELDS)} "
-            "FROM v_energy_estimate_reconciliation e WHERE e.date = $1 AND e.greenhouse_id = $2",
-            target_date,
-            greenhouse_id,
-        )
-        health = await conn.fetch(
-            f"SELECT {_sql_columns('h', PUBLIC_RESOURCE_HEALTH_FIELDS)} "
-            "FROM v_resource_accounting_health h WHERE h.greenhouse_id = $1 ORDER BY h.resource",
-            greenhouse_id,
-        )
+    target_date = resource_date or _greenhouse_today()
+
+    async def accounting_health() -> list[asyncpg.Record]:
+        async with pool.acquire() as conn:
+            return await conn.fetch(
+                f"SELECT {_sql_columns('h', PUBLIC_RESOURCE_HEALTH_FIELDS)} "
+                "FROM v_resource_accounting_health h WHERE h.greenhouse_id = $1 ORDER BY h.resource",
+                greenhouse_id,
+            )
+
+    (water, energy), health = await asyncio.gather(_resource_evidence(target_date, greenhouse_id), accounting_health())
     energy_payload = _project_energy_resource(energy) if energy else None
     health_payload = [_project_resource_health(row) for row in health]
     return redact_public_data(
@@ -2587,7 +2708,8 @@ async def _fetch_public_band_trace_latest(greenhouse_id: str) -> asyncpg.Record 
 
 
 async def _fetch_public_band_trace_summary(hours: int, greenhouse_id: str) -> asyncpg.Record | None:
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(f"SET LOCAL statement_timeout = '{PUBLIC_BAND_TRACE_TIMEOUT_MS}ms'")
         return await conn.fetchrow(
             """
             WITH rows AS (
@@ -2621,31 +2743,10 @@ async def _fetch_public_band_trace_summary(hours: int, greenhouse_id: str) -> as
         )
 
 
-@app.get("/api/v1/public/band-trace", response_model=PublicBandTraceResponse)
-async def public_band_trace(
-    greenhouse_id: str = DEFAULT_GREENHOUSE,
-    hours: Annotated[int, Query(ge=1, le=168)] = 24,
-):
-    """Public-safe reconstruction/desired/snapshot lineage, never consumed proof."""
-    if greenhouse_id != DEFAULT_GREENHOUSE:
-        raise HTTPException(status_code=422, detail="Band trace is only available for vallery")
-    cache_key = f"{greenhouse_id}:{hours}"
-    now_mono = time.monotonic()
-    cached = _PUBLIC_BAND_TRACE_CACHE.get(cache_key)
-    if cached and now_mono - cached[0] < PUBLIC_BAND_TRACE_CACHE_TTL_S:
-        return cached[1]
-
-    try:
-        generated_at, latest, summary = await asyncio.gather(
-            _fetch_public_band_trace_generated_at(),
-            _fetch_public_band_trace_latest(greenhouse_id),
-            _fetch_public_band_trace_summary(hours, greenhouse_id),
-        )
-    except asyncpg.exceptions.UndefinedFunctionError:
-        # An additive migration may lag the API image. Never fall back to the
-        # legacy function's misleading firmware labels or missing-as-failure rate.
-        raise HTTPException(status_code=503, detail="Band lineage contract is not installed") from None
-
+async def _read_public_band_trace(hours: int, greenhouse_id: str) -> PublicBandTraceResponse:
+    generated_at = await _fetch_public_band_trace_generated_at()
+    latest = await _fetch_public_band_trace_latest(greenhouse_id)
+    summary = await _fetch_public_band_trace_summary(hours, greenhouse_id)
     response = PublicBandTraceResponse(
         generated_at=generated_at,
         greenhouse_id=greenhouse_id,
@@ -2672,9 +2773,26 @@ async def public_band_trace(
             desired_both_compliance_pct=_to_float(summary["desired_both_compliance_pct"]) if summary else None,
         ),
     )
-    response = PublicBandTraceResponse.model_validate(redact_public_data(response.model_dump()))
-    _PUBLIC_BAND_TRACE_CACHE[cache_key] = (time.monotonic(), response)
-    return response
+    return PublicBandTraceResponse.model_validate(redact_public_data(response.model_dump()))
+
+
+_band_traces = SlowRead("band trace", _read_public_band_trace, ttl_s=300, max_age_s=3_600, wait_s=45)
+
+
+@app.get("/api/v1/public/band-trace", response_model=PublicBandTraceResponse)
+async def public_band_trace(
+    greenhouse_id: str = DEFAULT_GREENHOUSE,
+    hours: Annotated[int, Query(ge=1, le=168)] = 24,
+):
+    """Public-safe reconstruction/desired/snapshot lineage, never consumed proof. generated_at is the answer's age."""
+    if greenhouse_id != DEFAULT_GREENHOUSE:
+        raise HTTPException(status_code=422, detail="Band trace is only available for vallery")
+    trace = await _band_traces.get(hours, greenhouse_id)
+    if trace is None:
+        # Also while an additive migration lags the API image: never fall back to the
+        # legacy function's misleading firmware labels or missing-as-failure rate.
+        raise HTTPException(status_code=503, detail="Band trace is not available yet", headers={"Retry-After": "60"})
+    return trace
 
 
 @app.get("/api/v1/public/data-health", response_model=PublicDataHealthResponse)
@@ -3170,6 +3288,7 @@ async def public_home_metrics(greenhouse_id: str = DEFAULT_GREENHOUSE):
     if cached and now_mono - cached[0] < PUBLIC_HOME_METRICS_CACHE_TTL_S:
         return cached[1]
 
+    water_resource, energy_resource = await _resource_evidence(_greenhouse_today(), greenhouse_id)
     async with pool.acquire() as conn:
         generated_at = await conn.fetchval("SELECT now()")
         climate_summary = await conn.fetchrow(
@@ -3252,26 +3371,6 @@ async def public_home_metrics(greenhouse_id: str = DEFAULT_GREENHOUSE):
                 "native_fixed_panel_route_evidence": native_route,
             }
         ).climate_evidence()
-        water_resource = await _fetchrow_optional(
-            conn,
-            f"""
-            SELECT {_sql_columns("w", PUBLIC_WATER_RESOURCE_FIELDS)}
-            FROM v_water_attribution_daily w
-            WHERE w.date = (now() AT TIME ZONE 'America/Denver')::date
-              AND w.greenhouse_id = $1
-            """,
-            greenhouse_id,
-        )
-        energy_resource = await _fetchrow_optional(
-            conn,
-            f"""
-            SELECT {_sql_columns("e", PUBLIC_ENERGY_RESOURCE_FIELDS)}
-            FROM v_energy_estimate_reconciliation e
-            WHERE e.date = (now() AT TIME ZONE 'America/Denver')::date
-              AND e.greenhouse_id = $1
-            """,
-            greenhouse_id,
-        )
         water_ledger_health = await conn.fetchrow(
             f"SELECT {_sql_columns('h', PUBLIC_WATER_LEDGER_HEALTH_FIELDS)} "
             "FROM v_water_ledger_health h WHERE h.greenhouse_id = $1",
@@ -3481,6 +3580,7 @@ async def public_home_metrics(greenhouse_id: str = DEFAULT_GREENHOUSE):
 @app.get("/api/v1/public/evidence-snapshot")
 async def public_evidence_snapshot(greenhouse_id: str = DEFAULT_GREENHOUSE):
     """Crawler-friendly public proof snapshot for evidence subpages."""
+    water_resource, energy_resource = await _resource_evidence(_greenhouse_today(), greenhouse_id)
     async with pool.acquire() as conn:
         generated_at = await conn.fetchval("SELECT now()")
         score_day = generated_at.astimezone(ZoneInfo("America/Denver")).date()
@@ -3497,26 +3597,6 @@ async def public_evidence_snapshot(greenhouse_id: str = DEFAULT_GREENHOUSE):
                 "native_fixed_panel_route_evidence": native_route,
             }
         ).climate_evidence()
-        water_resource = await _fetchrow_optional(
-            conn,
-            f"""
-            SELECT {_sql_columns("w", PUBLIC_WATER_RESOURCE_FIELDS)}
-            FROM v_water_attribution_daily w
-            WHERE w.date = (now() AT TIME ZONE 'America/Denver')::date
-              AND w.greenhouse_id = $1
-            """,
-            greenhouse_id,
-        )
-        energy_resource = await _fetchrow_optional(
-            conn,
-            f"""
-            SELECT {_sql_columns("e", PUBLIC_ENERGY_RESOURCE_FIELDS)}
-            FROM v_energy_estimate_reconciliation e
-            WHERE e.date = (now() AT TIME ZONE 'America/Denver')::date
-              AND e.greenhouse_id = $1
-            """,
-            greenhouse_id,
-        )
         last_plan = await conn.fetchrow(
             """
             SELECT plan_id,

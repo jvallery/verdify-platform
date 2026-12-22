@@ -1,9 +1,12 @@
+import asyncio
 import time
+from datetime import date
 from importlib import util
 from pathlib import Path
 
 import asyncpg
 import pytest
+from fastapi import HTTPException
 
 _SPEC = util.spec_from_file_location("verdify_api_main", Path(__file__).parents[1] / "api" / "main.py")
 assert _SPEC and _SPEC.loader
@@ -54,23 +57,14 @@ async def test_api_pool_checkout_reapplies_query_safety_settings():
 
 
 @pytest.mark.asyncio
-async def test_scorecard_statement_timeout_degrades_to_empty_metrics():
+async def test_scorecard_statement_timeout_degrades_to_empty_metrics(caplog):
     conn = _Connection(cancel_fetch=True)
 
     rows = await main._fetch_planner_scorecard(conn)
 
     assert rows == []
     assert conn.executed == ["SET LOCAL statement_timeout = '6000ms'"]
-
-
-@pytest.mark.asyncio
-async def test_optional_public_evidence_timeout_degrades_to_none():
-    conn = _Connection(cancel_fetch=True)
-
-    row = await main._fetchrow_optional(conn, "SELECT * FROM slow_optional_view")
-
-    assert row is None
-    assert conn.executed == ["SET LOCAL statement_timeout = '3000ms'"]
+    assert caplog.messages == ["planner scorecard read cancelled after 6000 ms"]
 
 
 class _Pool:
@@ -158,3 +152,142 @@ def test_the_public_routes_never_query_the_trust_ledger_inline():
         body = source[source.index(route) :]
         body = body[: body.index("\n@app.")]
         assert "trust_ledger_rows()" in body, route
+
+
+DAY = date(2026, 12, 21)
+
+
+@pytest.fixture
+def resource_rows(monkeypatch):
+    # The routes' own object, with no answers yet and a lock of this test's event loop.
+    old = main._resource_rows
+    rows = main.SlowRead(old.name, old.read, ttl_s=old.ttl_s, max_age_s=old.max_age_s, wait_s=old.wait_s)
+    monkeypatch.setattr(main, "_resource_rows", rows)
+    return rows
+
+
+@pytest.mark.asyncio
+async def test_water_and_energy_are_read_once_with_their_own_timeout(monkeypatch, resource_rows):
+    """The energy of a day takes 5 to 6 s: the 3 s every route used to give it left the field empty on every day."""
+    conn = _Connection()
+    pool = _Pool(conn)
+    monkeypatch.setattr(main, "pool", pool)
+
+    assert await main._resource_evidence(DAY, "vallery") == ({"available_for_scoring": True},) * 2
+    assert await main._resource_evidence(DAY, "vallery") == ({"available_for_scoring": True},) * 2
+    assert pool.acquired == 2  # one for each row, none for the second call
+    assert conn.executed == ["SET LOCAL statement_timeout = '30000ms'"] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_resource_read_is_none_and_leaves_a_log_line(monkeypatch, resource_rows, caplog):
+    pool = _Pool(_Connection(cancel_fetch=True))
+    monkeypatch.setattr(main, "pool", pool)
+
+    assert await main._resource_evidence(DAY, "vallery\nfake") == (None, None)
+    assert (
+        "slow public read failed: resource row 'energy 2026-12-21 vallery\\nfake': QueryCanceledError"
+        in caplog.messages
+    )
+    assert "slow public read has no answer: resource row 'energy 2026-12-21 vallery\\nfake'" in caplog.messages
+    assert await main._resource_evidence(DAY, "vallery\nfake") == (None, None)
+    assert pool.acquired == 2  # the next try waits for retry_s
+
+
+class _Source:
+    """A slow read under the test's control: each call waits for ``release`` and gives the next number."""
+
+    def __init__(self):
+        self.calls = 0
+        self.error: Exception | None = None
+        self.release = asyncio.Event()
+
+    async def __call__(self, *key):
+        self.calls += 1
+        await self.release.wait()
+        if self.error:
+            raise self.error
+        return self.calls
+
+
+@pytest.mark.asyncio
+async def test_a_slow_read_serves_its_last_good_answer_until_it_is_too_old():
+    now = [1000.0]
+    source = _Source()
+    slow = main.SlowRead("test", source, ttl_s=300, max_age_s=900, wait_s=0.05, retry_s=60, clock=lambda: now[0])
+
+    assert await slow.get("a") is None  # nothing yet: the call waited wait_s, the read goes on
+    source.release.set()
+    assert await asyncio.gather(slow.get("a"), slow.get("a")) == [1, 1]
+    assert source.calls == 1
+
+    now[0] += 301  # past the TTL: the old answer at once, and one refresh in the background
+    source.release.clear()
+    assert [await slow.get("a"), await slow.get("a")] == [1, 1]
+    source.error = asyncpg.QueryCanceledError("canceling statement due to statement timeout")
+    source.release.set()
+    await slow._answers[("a",)].task
+    assert source.calls == 2 and await slow.get("a") == 1  # the refresh failed: still the last good answer
+
+    now[0] += 600  # 901 s after the last good read
+    assert await slow.get("a") is None and source.calls == 3
+    source.error = None
+    now[0] += 60
+    assert await slow.get("a") == 4
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_hangs_does_not_block_the_reads_after_it(caplog):
+    async def read(key):
+        if key == "hangs":  # a database that went away without closing the connection
+            await asyncio.Event().wait()
+        return key
+
+    slow = main.SlowRead("test", read, ttl_s=300, max_age_s=900, wait_s=1, limit_s=0.05)
+    assert await asyncio.gather(slow.get("hangs"), slow.get("next")) == [None, "next"]
+    assert "slow public read failed: test 'hangs': TimeoutError" in caplog.messages
+
+
+@pytest.mark.asyncio
+async def test_a_slow_read_holds_a_bounded_number_of_answers_and_stops_with_the_pod():
+    source = _Source()
+    slow = main.SlowRead("test", source, ttl_s=300, max_age_s=900, wait_s=0.01, max_answers=2)
+
+    assert [await slow.get(key) for key in ("a", "b", "c")] == [None] * 3
+    assert set(slow._answers) == {("a",), ("b",)}  # both are being read: no room for a third
+    source.release.set()
+    await asyncio.gather(*(answer.task for answer in slow._answers.values()))
+    assert await slow.get("a") is not None and await slow.get("c") is not None
+    assert set(slow._answers) == {("a",), ("c",)}  # the least recently used one left
+
+    source.release.clear()
+    await slow.get("d")
+    await slow.close()
+    assert not any(answer.running for answer in slow._answers.values())
+
+
+@pytest.mark.asyncio
+async def test_the_band_trace_answers_503_until_it_has_an_answer_and_then_keeps_the_last_good_one(monkeypatch):
+    now = [1000.0]
+    error: list[Exception | None] = [asyncpg.QueryCanceledError("canceling statement due to statement timeout")]
+
+    async def trace(hours, greenhouse_id):
+        if error[0]:
+            raise error[0]
+        return main.PublicBandTraceResponse.model_construct(generated_at=now[0], greenhouse_id=greenhouse_id)
+
+    slow = main.SlowRead("band trace", trace, ttl_s=300, max_age_s=3_600, wait_s=1, retry_s=60, clock=lambda: now[0])
+    monkeypatch.setattr(main, "_band_traces", slow)
+
+    with pytest.raises(HTTPException) as failure:
+        await main.public_band_trace(hours=24)
+    assert (failure.value.status_code, failure.value.headers) == (503, {"Retry-After": "60"})
+
+    now[0] += 60
+    error[0] = None
+    assert (await main.public_band_trace(hours=24)).generated_at == 1060.0
+    now[0] += 301
+    error[0] = asyncpg.QueryCanceledError("canceling statement due to statement timeout")
+    for _ in range(2):  # while the refresh runs, and after it failed: the last good answer with its own time
+        assert (await main.public_band_trace(hours=24)).generated_at == 1060.0
+        await slow._answers[(24, "vallery")].task
