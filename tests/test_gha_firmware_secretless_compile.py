@@ -419,7 +419,7 @@ class EsphomeCiImageTest(unittest.TestCase):
         upgrade = dockerfile.index("apt-get -y upgrade;")
         self.assertLess(dockerfile.index("apt-get update;"), upgrade)
         self.assertLess(upgrade, dockerfile.index("rm -rf /var/lib/apt/lists/*"))
-        floor = dockerfile.index('linux-libc-dev)" ge 6.12.121-1')
+        floor = dockerfile.index('linux-libc-dev)" ge 6.12.122-1')
         self.assertLess(upgrade, floor)
         self.assertLess(floor, dockerfile.index("esphome --toolchain platformio compile"))
         self.assertNotIn("\nUSER ", dockerfile)
@@ -428,6 +428,12 @@ class EsphomeCiImageTest(unittest.TestCase):
         self.assertIn("esphome --toolchain platformio compile", dockerfile)
         self.assertLess(dockerfile.index("pip install --no-cache-dir uv==0.13.4"), python_fixes)
         self.assertLess(python_fixes, dockerfile.index("esphome --toolchain platformio compile"))
+        # The raised cryptography survives a compile only with the platform's switch, and is proven by a second one.
+        raised = dockerfile.index('--python "$idf_python" cryptography==50.0.2;')
+        switch = dockerfile.index('touch "$framework/.pio_skip_pypackages";')
+        self.assertLess(dockerfile.index("esphome --toolchain platformio compile"), raised)
+        self.assertLess(raised, switch)
+        self.assertLess(switch, dockerfile.rindex("esphome --toolchain platformio compile"))
 
     def test_pillow_override_is_safe_only_while_no_firmware_uses_pillow(self):
         # #1965: pillow 13.0.0 is forced over ESPHome's pin in the compile-only

@@ -55,7 +55,8 @@ COPY db/qualification/pgdg-ACCC4CF8.asc /etc/apt/keyrings/pgdg-ACCC4CF8.asc
 # postgres_bin() checks. These are packages only: with create_main_cluster = false the package
 # scripts create no cluster, so no server can start. The containment fixture
 # initialises its own private cluster at test time.
-# Require at least linux-libc-dev 6.1.194-1 and libfdisk1 2.38.1-5+deb12u4 after installation.
+# Require at least linux-libc-dev 6.1.195-1, libfdisk1 2.38.1-5+deb12u4, libexpat1 2.5.0-1+deb12u6 and passwd
+# 1:4.13.1+dfsg1-0+deb12u1 after installation.
 RUN set -eux; \
     export DEBIAN_FRONTEND=noninteractive; \
     echo '0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76  /etc/apt/keyrings/pgdg-ACCC4CF8.asc' | sha256sum -c -; \
@@ -68,8 +69,10 @@ RUN set -eux; \
     sed -ri 's/#(create_main_cluster) .*$/\1 = false/' /etc/postgresql-common/createcluster.conf; \
     grep -qx 'create_main_cluster = false' /etc/postgresql-common/createcluster.conf; \
     apt-get install -y --no-install-recommends postgresql-16 postgresql-client-16; \
-    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.1.194-1; \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.1.195-1; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libfdisk1)" ge 2.38.1-5+deb12u4; \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge 2.5.0-1+deb12u6; \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.13.1+dfsg1-0+deb12u1; \
     rm -rf /var/lib/apt/lists/*; \
     test -x /usr/lib/postgresql/16/bin/initdb; \
     test -f /usr/share/postgresql/16/extension/pgcrypto.control; \

@@ -109,8 +109,10 @@ def test_base_packages_are_upgraded_and_security_floors_checked_after_install():
         "apt-get -y upgrade",
         "apt-get install -y --no-install-recommends postgresql-common",
         "postgresql-16 postgresql-client-16",
-        """dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.1.194-1;""",
+        """dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.1.195-1;""",
         """dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libfdisk1)" ge 2.38.1-5+deb12u4;""",
+        """dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge 2.5.0-1+deb12u6;""",
+        """dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.13.1+dfsg1-0+deb12u1;""",
         "rm -rf /var/lib/apt/lists/*",
     ]
     assert [install.index(step) for step in order] == sorted(install.index(step) for step in order)
