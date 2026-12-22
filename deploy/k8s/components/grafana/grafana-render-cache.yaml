@@ -57,6 +57,14 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: grafana-render-cache
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          matchLabelKeys: [pod-template-hash]
+          topologyKey: vallery.net/power-circuit
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: grafana-render-cache
       containers:
         - name: render-cache
           image: registry.vallery.net/jvallery/mirror-docker-io-library-nginx:1.30.9-alpine-slim-f8c02640176d@sha256:f8c02640176dd66d41b71105439a3cfd2de635700ffc8d82838f01b303325a64

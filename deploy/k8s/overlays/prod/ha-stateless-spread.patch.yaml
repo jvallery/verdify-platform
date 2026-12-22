@@ -78,6 +78,15 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: lab-site
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: vallery.net/power-circuit
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: lab-site
 ---
 # #2098 (STD-HA-08): the private lab origin rebuilds its cache from the verified public
 # generation in the object store (#1959), so it is stateless serving. Two replicas on
@@ -117,6 +126,15 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: lab-cache-origin
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: vallery.net/power-circuit
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: lab-cache-origin
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -146,6 +164,15 @@ spec:
           nodeTaintsPolicy: Honor
           topologyKey: topology.vallery.net/proxmox-host
           whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: api
+        - maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: vallery.net/power-circuit
+          whenUnsatisfiable: ScheduleAnyway
           matchLabelKeys:
             - pod-template-hash
           labelSelector:
