@@ -8,10 +8,10 @@
       "kind": "service",
       "notes": "First-party image built by build.yml; runs verdify-api, verdify-operator-api and the greenhouse-brief CronJob. Runtime support follows python-3.13.",
       "installed": {
-        "digest": "sha256:66d7fe5880366c799eae23efb0c004e8dc9ae2631ed04bc23edcea570472baf8",
+        "digest": "sha256:96dfab6bac8b6fa53849b8136bd0f30960254fb6867737765715aa6431e584fa",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-api",
         "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from api/Dockerfile)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -28,10 +28,10 @@
       "kind": "service",
       "notes": "First-party image built by build.yml. Runtime support follows python-3.13.",
       "installed": {
-        "digest": "sha256:848b4e2c872c617c9a5f9a05902b70536fcda54fb34d451d4d4c1f40e3c5dd52",
+        "digest": "sha256:3558b27112e3be71943489c374b6966577087fdd1fa5551bf6509b6a45de1241",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-mcp",
         "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from mcp/Dockerfile)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -48,10 +48,10 @@
       "kind": "service",
       "notes": "First-party image; runs verdify-ingestor and the vision and knowledge-embed CronJobs. The build candidate in kustomization.yaml (sha256:13919b64b1448d9476a3670ca2808149d9fd62bfc4debc6116e5352c8114db3e) awaits promotion; release-pins.yaml wins in the prod render.",
       "installed": {
-        "digest": "sha256:ee77f8ef4351771187d70dc1fa2ba4418e1315a249178390db9a62df1a59ddce",
+        "digest": "sha256:c88f3deee5602078ff8146c555d34b8236e44e9df061120a752e28222b0f1d2c",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-ingestor",
         "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from ingestor/Dockerfile)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -68,10 +68,10 @@
       "kind": "service",
       "notes": "First-party PreSync migration image on postgres:16-alpine (sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685).",
       "installed": {
-        "digest": "sha256:645fac0d167b09cfb94950da3bfe009a355f9af0bb8d32f8aae30b1b682de763",
+        "digest": "sha256:eb7a859337dc04f66a49131d8a2df49a0edd17f7411b5bd1ba477b072f4ea8a5",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-migrate",
         "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from db/Dockerfile.migrate)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -88,10 +88,10 @@
       "kind": "service",
       "notes": "First-party image, hand-pinned. Runtime support follows python-3.13.",
       "installed": {
-        "digest": "sha256:66e0b8ab0a01350e309a4faa873adb1e1f5acb1064e0d2e8e82c8f4b1c02458c",
+        "digest": "sha256:e969c1eaed8baeedb38c24e8f3f97e64433c3b86c509659278b82780e121c306",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-setpoint-server",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from scripts/Dockerfile.setpoint-server)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -108,10 +108,10 @@
       "kind": "service",
       "notes": "First-party image for the lab content CronJob. Runtime support follows nodejs-22.",
       "installed": {
-        "digest": "sha256:68b24a5f603c49f631f4a813730465b522b11ed16306eed93f0d19e96f950a45",
+        "digest": "sha256:b72f86de86a5db9f41d832cc6d6e4a3e6bd0830a9db6918762655e85b7667954",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from scripts/Dockerfile.lab-publisher)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -128,10 +128,10 @@
       "kind": "service",
       "notes": "First-party dashboard web tier (Application verdify-dashboard). Runtime support follows nodejs-24.",
       "installed": {
-        "digest": "sha256:a27bc3cc53b550421a1938a7636a86a8d638b65b487f74ad2ff29b65d54e8597",
+        "digest": "sha256:863a5b8d58b6fb1099b7b4099ce3e1ce8a6af7623c196bb84edd6bbc9b557d8b",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-dashboard-web",
         "source": "deploy/k8s/dashboard/kustomization.yaml images (built from dashboard/Dockerfile)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
@@ -146,13 +146,13 @@
     {
       "component": "verdify-timescaledb",
       "kind": "runtime",
-      "notes": "First-party build on timescale/timescaledb:2.29.2-pg16 (sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef). Support date is PostgreSQL 16's end of life. Rebuilt with barman-cloud and libxml2 2.13.9-r2 (#1548, #1932), then with OpenSSL 3.5.10-r0 (#2042). The experiment-v2 restore-rehearsal component still pins an older build (sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e).",
+      "notes": "First-party build on timescale/timescaledb:2.29.2-pg16 (sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef). Support date is PostgreSQL 16's end of life. Rebuilt with barman-cloud and libxml2 2.13.9-r2 (#1548, #1932), then with OpenSSL 3.5.10-r0 (#2042) and the Alpine security updates of 2026-12-21 (#2152). The experiment-v2 restore-rehearsal component still pins an older build (sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e).",
       "installed": {
         "version": "timescaledb 2.29.2-pg16",
-        "digest": "sha256:e5b8983cb0dfb595ef502e159fcfea81306bb170888a59c4bda8e0beb97fff4f",
+        "digest": "sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb",
         "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
-        "read_at": "2026-12-05"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/timescale/timescaledb/releases",
