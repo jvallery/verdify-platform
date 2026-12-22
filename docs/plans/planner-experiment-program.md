@@ -6,9 +6,9 @@
 > remains useful, but ADR-0010 removes the unfinished generalized policy-vector
 > platform from the first trial's critical path. Production remains feature-off
 > and no efficacy trial has started. Use
-> [`planner-experiment-fast-path-2026-08-23.md`](planner-experiment-fast-path-2026-08-23.md)
+> [`planner-experiment-fast-path-2026-08-23.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/plans/planner-experiment-fast-path-2026-08-23.md)
 > for the active implementation/launch plan and
-> [`planner-experiment-resumption-audit-2026-08-23.md`](../research/planner-experiment-resumption-audit-2026-08-23.md)
+> [`planner-experiment-resumption-audit-2026-08-23.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/research/planner-experiment-resumption-audit-2026-08-23.md)
 > for the audited gaps. The 7–14-day twin, 96-transition qualification,
 > seven-day A/A, public beacon and new experiment OTA below are historical
 > platform-design context, not fast-path prerequisites.

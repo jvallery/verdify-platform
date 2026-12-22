@@ -160,7 +160,7 @@ of receiving vallery's crop targets.
 
 For a standalone band-reader release, additive migration 243 can precede the new
 API image. The integrated C0 release must instead honor migration241's compatible
-consumer-first order in `scorecard-contract-2.md`: the migrate image can carry
+consumer-first order in [`scorecard-contract-2.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/runbooks/scorecard-contract-2.md): the migrate image can carry
 241/242/243/244/245/246 together, so do not move that whole image ahead of the
 compatible consumers just to install243. Until243 is installed, the new band
 endpoint returns503 without falling back to old semantics. That bounded

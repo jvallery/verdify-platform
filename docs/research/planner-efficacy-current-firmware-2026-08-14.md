@@ -11,13 +11,13 @@
   held-out closed-loop models, as-of forecast response audit, and a matched
   analysis of an unplanned stale-policy interval, followed by prospective
   switchback screening and full-stack experiment design
-- **First pass:** [planner efficacy audit](planner-efficacy-audit-2026-08-14.md)
+- **First pass:** [planner efficacy audit](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/research/planner-efficacy-audit-2026-08-14.md)
 - **Reproduction package:** `research/planner-efficacy/`, archived at the Git tag
   `research-package-archive-20261117` (removed from `main`)
 - **Core result:**
-  [`results-current-firmware-core-2026-08-14.json`](results-current-firmware-core-2026-08-14.json)
+  [`results-current-firmware-core-2026-08-14.json`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/research/results-current-firmware-core-2026-08-14.json)
 - **Mechanism/interruption result:**
-  [`results-current-firmware-supplement-2026-08-14.json`](results-current-firmware-supplement-2026-08-14.json)
+  [`results-current-firmware-supplement-2026-08-14.json`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/research/results-current-firmware-supplement-2026-08-14.json)
 
 ## Executive answer
 
@@ -841,7 +841,7 @@ a boundary—is inconclusive, not equivalence or safety proof.
 
 ### 8.5 What 30 days can detect
 
-The checked-in [supplement result](results-current-firmware-supplement-2026-08-14.json)
+The checked-in [supplement result](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/research/results-current-firmware-supplement-2026-08-14.json)
 now calculates a screening bound from the 34 exact-firmware days. It applies
 the proposed 02:00–24:00 window, evaluates both nonoverlapping pair origins
 (17 pairs from epoch day 1 and 16 after a one-day shift), and uses the

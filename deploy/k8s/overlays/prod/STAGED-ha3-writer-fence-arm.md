@@ -14,7 +14,7 @@ maintenance window with the single-writer interlock preserved end-to-end.
 ## 0. Pre-flight (all must be GREEN before any change)
 
 ```bash
-K="ssh jason@192.168.30.32 sudo k3s kubectl"
+K="kubectl"   # with production access
 # a) Exactly one writer right now (the oracle):
 $K -n observability exec deploy/prometheus -c prometheus -- \
   wget -qO- 'http://localhost:9090/api/v1/query?query=sum(verdify_esp32_writer_estab)'

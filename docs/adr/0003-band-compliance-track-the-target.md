@@ -15,7 +15,7 @@
   outdoor-air vent + electric heat1 reheat under a kWh cap; heat2 never for humidity). The rule and its limits are in
   [ADR-0004, "Amendment: the night dry-out is an energy-accepted floor"](0004-floating-corridor-control.md). §6.4's
   held-temp vent candidate is the closest earlier form of that lever.
-- **Owner lane:** verdify-platform (firmware + planner + data + web). **Epic:** band-compliance reconcile (see `docs/reviews/band-compliance-reconcile-sprint-2026-06-17.md`).
+- **Owner lane:** verdify-platform (firmware + planner + data + web). **Epic:** band-compliance reconcile (see [`docs/reviews/band-compliance-reconcile-sprint-2026-06-17.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/reviews/band-compliance-reconcile-sprint-2026-06-17.md)).
 - **Refs:** `firmware/lib/greenhouse_logic.h`, `firmware/lib/greenhouse_types.h`, `firmware/lib/greenhouse_solar.h`, `verdify_schemas/tunable_registry.py`, `db/migrations/{146,147,171,178}`, `docs/adr/0002-planner-hermes-vs-direct-gpt5.md`, the 2026-06-17 end-to-end control review.
 
 > Decision record. No secrets. Firmware = software; physical/hardware upgrades are out of scope (tracked separately).
@@ -63,7 +63,7 @@ The homepage band-trace shows **actual temperature and VPD tracking the device-t
 
 ## 6. Amendment — sprint-2 build decisions (2026-06-17, Jason)
 
-The 2026-06-17 Ultracode control-story technical audit (`docs/reviews/band-compliance-reconcile-sprint-2026-06-17.md`) found the architecture sound but the band-compliance regime **shipped disarmed** (the WIP added the easy half, the convergent half is undone). Jason resolved every open fork; these decisions are binding for the build sprint and **amend §2–§3** where noted.
+The 2026-06-17 Ultracode control-story technical audit ([`docs/reviews/band-compliance-reconcile-sprint-2026-06-17.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/reviews/band-compliance-reconcile-sprint-2026-06-17.md)) found the architecture sound but the band-compliance regime **shipped disarmed** (the WIP added the easy half, the convergent half is undone). Jason resolved every open fork; these decisions are binding for the build sprint and **amend §2–§3** where noted.
 
 1. **Pinch is the default; float is retired.** Convert to the target-tracking pinch (`apply_band_track_pinch`) as the **operating default** — `band_track_fraction` defaults to a **calibrated non-zero** value, fully plumbed (registry `planner_pushable=True` with bounds, ESPHome `number`, `cfg_*` readback, and set in the `controls.yaml` setpts initializer so it is the live device default). The float-envelope (fraction 0) is no longer reachable as a default. Because the control band is narrowed to the target, the **arbitration penalty now sees in-band drift** (`climate_band_error` is non-zero off-target inside the safety band). It stays a **bounded planner knob** (AI may modulate tracking tightness; it may not float to 0).
 

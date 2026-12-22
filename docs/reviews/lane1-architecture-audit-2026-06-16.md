@@ -145,8 +145,8 @@ out-of-date · `DEAD` = unused, delete candidate · `DARK` = built but not deplo
 
 | System | Used by | Authority | Verdict |
 |---|---|---|---|
-| ESP32 `192.168.10.111:6053` | ingestor, firmware validation | AUTHORITATIVE real-time controller | LIVE-OK |
-| Home Assistant `192.168.30.107:8123` | ingestor (telemetry + backfill), setpoint-server (grow-light service calls) | **FALLBACK** telemetry source (analytics-only); grow-light actuation path | LIVE-OK (but not independent of ESP32 upstream — §7) |
+| ESP32, port `6053` | ingestor, firmware validation | AUTHORITATIVE real-time controller | LIVE-OK |
+| Home Assistant, port `8123` | ingestor (telemetry + backfill), setpoint-server (grow-light service calls) | **FALLBACK** telemetry source (analytics-only); grow-light actuation path | LIVE-OK (but not independent of ESP32 upstream — §7) |
 | Tempest (via HA) | lighting decisions (outdoor lux) | authoritative outdoor lux (replaces dead indoor LDR) | LIVE-OK |
 | Open-Meteo | ingestor forecast sync | authoritative forecast | LIVE-OK (degrades planner only) |
 | MQTT/Mosquitto | ingestor fan-out | secondary telemetry | LIVE-OK |
