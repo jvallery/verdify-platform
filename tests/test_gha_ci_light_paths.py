@@ -495,11 +495,14 @@ def test_dashboard_is_the_aggregate_of_its_parts():
     parts = jobs["dashboard-part"]["strategy"]["matrix"]["part"]
     assert parts == ["checks", "browser-1of2", "browser-2of2"]
     assert "DASHBOARD_PART=${{ matrix.part }}" in jobs["dashboard-part"]["with"]["run"]
+    # The parts start only when the dashboard is affected; the aggregate then passes as "not impacted".
+    assert jobs["path-impact"]["outputs"]["dashboard-check"] == "${{ steps.impact.outputs.dashboard-check }}"
+    assert jobs["dashboard-part"]["if"] == "${{ needs.path-impact.outputs.dashboard-check == 'true' }}"
     aggregate = jobs["dashboard"]
     assert aggregate["needs"] == ["trusted-precheck", "path-impact", "dashboard-part"]
     assert aggregate["with"]["run"] == (
         "bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} "
-        "dashboard-parts=${{ needs.dashboard-part.result }}"
+        "dashboard-parts=${{ needs.path-impact.outputs.dashboard-check == 'false' && 'not-impacted' || needs.dashboard-part.result }}"
     )
     assert aggregate["with"]["runner"] == "verdify-platform-ci-gate"
     assert "DASHBOARD_PART" in (GHA / "dashboard.sh").read_text()
