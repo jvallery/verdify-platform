@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import datetime as dt
+import json
 import logging
 import sys
 import types
@@ -55,10 +56,16 @@ VECTORS = support.REPO_ROOT / "verdify_schemas" / "tests" / "fixtures" / "irriga
 EPOCH_DAY = dt.date(1970, 1, 1)
 
 STAND_IN_GRANTS = """
+CREATE TABLE public.alert_log (
+    id bigserial PRIMARY KEY, ts timestamptz DEFAULT now(), sensor_id text,
+    source text, alert_type text, details jsonb, resolved_at timestamptz
+);
+GRANT SELECT ON public.alert_log TO verdify_ingestor_runtime;
 GRANT SELECT ON public.system_state, public.climate, public.equipment_state TO verdify_ingestor_runtime;
 """
 # The seed's three windows on L04 stay; L01 and L04 are enabled.
 RESET = """
+DELETE FROM public.alert_log;
 DELETE FROM public.irrigation_ledger;
 DELETE FROM public.irrigation_push;
 DELETE FROM public.irrigation_command;
@@ -183,6 +190,7 @@ def alerts(task):
         {
             "UTC": UTC,
             "date": dt.date,
+            "json": json,
             "datetime": datetime,
             "_td": timedelta,
             "log": logging.getLogger("irrigation-alerts-under-test"),
@@ -430,13 +438,20 @@ def test_golden_replay_two_outcomes_in_one_tick_and_a_30_minute_disconnect(repla
     assert (missed_row["outcome"], missed_row["reason"]) == ("missed", "man")
     assert len(rows_of()) == 5
 
-    # An applied, confirmed program and climate rows with the disconnect's gap: the reported miss and the occurrence
-    # with no outcome both fall in a window the ingestor did not fully watch, so nothing is raised.
+    # The controller-confirmed miss survives the observer gap. The occurrence with
+    # no outcome cannot be inferred through that gap and must not count as a
+    # second miss (or escalate the one confirmed miss to critical).
     climate_rows(base - timedelta(hours=1), now(), gaps=[(start, back)])
     system_state("irr_engine", "true", base - timedelta(days=1))
     applied = push_applied(task, confirmed_at=base - timedelta(hours=2))
     system_state("irr_program_id", f"h={applied['sha256'][:16]} src=nvs", base - timedelta(hours=1))
-    assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert alert["severity"] == "warning"
+    assert alert["details"]["slot_id"] == missed
+    assert alert["details"]["rule"] == "reported_missed"
+    assert alert["details"]["reason"] == "man"
+    assert alert["details"]["consecutive_misses"] == 1
+    assert alert["details"]["inferred_misses"] == []
 
 
 def test_a_replayed_ring_after_a_restart_inserts_nothing(replay):
@@ -922,6 +937,52 @@ def test_an_occurrence_the_controller_reports_missed_raises_with_the_window_watc
     assert "waiting for the manifold" in alert["message"]
 
 
+def test_confirmed_miss_survives_reconnect_age_disable_and_delete(replay, task, alerts):
+    planned = whole(now() - timedelta(days=5))
+    slot = schedule("L01", planned)
+    applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
+    engine_on(applied, at=planned + timedelta(minutes=30))  # reconnect inside the due window
+    for seq, day in enumerate((local_day(planned), local_day(planned + timedelta(days=1))), 80):
+        replay.events(f"{seq},0,{slot},{day_number(day)},mi,man")
+        replay.tick()
+    execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert alert["severity"] == "critical"
+    assert alert["details"]["consecutive_misses"] == 2
+    execute("DELETE FROM public.irrigation_slot WHERE slot_id = $1", slot)
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert alert["severity"] == "critical"
+
+
+def test_confirmed_miss_clears_only_after_later_open_time_with_meter_flow(replay, task, alerts):
+    planned = whole(now() - timedelta(days=4))
+    slot = schedule("L01", planned)
+    applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
+    engine_on(applied)
+    replay.events(f"82,0,{slot},{day_number(local_day(planned))},mi,man")
+    replay.tick()
+    execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
+    # The old outcome was replayed now, after today's recovery. Compare controller
+    # occurrence days, not receipt order; a delayed ring must not undo recovery.
+    start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
+    execute(
+        """INSERT INTO public.irrigation_ledger
+        (line_id,local_day,cause,started_at,ended_at,open_s,outcome)
+        VALUES ('L01',$1,'run_now',$2,$3,600,'ok')""",
+        local_day(start),
+        start,
+        end,
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")  # valve evidence alone is insufficient
+    execute("INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',0,100)", start)
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")
+    execute(
+        "INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',3,103)",
+        start + timedelta(minutes=1),
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
+
+
 def test_an_occurrence_with_no_outcome_2_h_after_its_planned_start_raises(task, alerts):
     planned = whole(now() - timedelta(hours=3))
     slot = schedule("L01", planned)
@@ -932,6 +993,44 @@ def test_an_occurrence_with_no_outcome_2_h_after_its_planned_start_raises(task, 
     assert alert["details"]["rule"] == "no_outcome" and alert["details"]["slot_id"] == slot
     assert alert["sensor_id"] == "irrigation.L01"
     assert datetime.fromisoformat(alert["details"]["planned_start"]) == planned.replace(second=0)
+
+
+def test_inferred_misses_persist_and_escalate_without_recounting(task, alerts):
+    planned = whole(now() - timedelta(days=3))
+    slot = schedule("L01", planned)
+    applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
+    engine_on(applied, at=planned - timedelta(hours=1))
+    climate_rows(planned - timedelta(minutes=10), planned + timedelta(days=1, hours=3))
+    [first] = of_type(engine_alerts(alerts, planned + timedelta(hours=3)), "irrigation_run_missed")
+    assert first["severity"] == "warning"
+    execute(
+        "INSERT INTO public.alert_log (source,alert_type,details) VALUES ('system','irrigation_run_missed',$1::jsonb)",
+        json.dumps(first["details"]),
+    )
+    [second] = of_type(engine_alerts(alerts, planned + timedelta(days=1, hours=3)), "irrigation_run_missed")
+    assert second["severity"] == "critical" and second["details"]["consecutive_misses"] == 2
+    execute("UPDATE public.alert_log SET details=$1::jsonb", json.dumps(second["details"]))
+    [again] = of_type(engine_alerts(alerts, planned + timedelta(days=1, hours=3)), "irrigation_run_missed")
+    assert again["details"]["consecutive_misses"] == 2
+    execute("DELETE FROM public.irrigation_slot WHERE slot_id=$1", slot)
+    execute("UPDATE public.alert_log SET resolved_at = now()")
+    [aged] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert aged["severity"] == "critical"
+    start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
+    execute(
+        """INSERT INTO public.irrigation_ledger
+        (line_id,local_day,cause,started_at,ended_at,open_s,outcome)
+        VALUES ('L01',$1,'run_now',$2,$3,600,'ok')""",
+        local_day(start),
+        start,
+        end,
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")
+    execute(
+        "INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',3,103)",
+        start + timedelta(minutes=1),
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
 
 
 def test_nothing_raises_before_the_2_h_mark_or_while_a_run_is_open(replay, task, alerts):
@@ -1059,25 +1158,33 @@ def test_a_reconnect_or_a_climate_gap_in_the_window_raises_nothing(task, alerts)
     assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
 
 
-def test_before_the_engine_no_new_alert_appears(replay, task, alerts):
+def test_engine_absence_preserves_confirmed_misses_without_inferring_new_ones(replay, task, alerts):
     planned = whole(now() - timedelta(hours=3))
     day = local_day(planned)
     slot = schedule("L01", planned)
     applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
     climate_rows(planned - timedelta(minutes=10), now())
-    replay.events(f"61,0,{slot},{day_number(day)},mi")
-    replay.tick()
     system_state("irr_state", "f=3,l,1790000000 v=hhh", now() - timedelta(minutes=1))
     system_state("irr_program_id", f"h={applied['sha256'][:16]} src=nvs", planned - timedelta(hours=1))
     system_state("irr_engine", "false", planned - timedelta(hours=1))
     assert engine_alerts(alerts) == []
+    # No new miss or line-fault alert is inferred without the engine, but a
+    # recorded controller outcome is evidence even if engine metadata is lost.
+    replay.events(f"61,0,{slot},{day_number(day)},mi")
+    replay.tick()
+    [confirmed] = engine_alerts(alerts)
+    assert confirmed["alert_type"] == "irrigation_run_missed"
+    assert confirmed["severity"] == "warning"
+    assert confirmed["details"]["slot_id"] == slot
+    assert confirmed["details"]["rule"] == "reported_missed"
+    assert confirmed["details"]["consecutive_misses"] == 1
     # A rollback's false row is the newest: an old true row no longer counts.
     system_state("irr_engine", "true", planned - timedelta(hours=2))
-    assert engine_alerts(alerts) == []
-    # No irr_program_id yet: inert too.
+    assert engine_alerts(alerts) == [confirmed]
+    # Losing the program id must not erase the already-confirmed miss either.
     execute("DELETE FROM public.system_state WHERE entity = 'irr_program_id'")
     system_state("irr_engine", "true", now())
-    assert engine_alerts(alerts) == []
+    assert engine_alerts(alerts) == [confirmed]
 
 
 def fence_alerts(alerts) -> list[dict]:

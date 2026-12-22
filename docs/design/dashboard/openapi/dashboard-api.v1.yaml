@@ -2529,6 +2529,10 @@ components:
             sync: {$ref: '#/components/schemas/ReadbackState'}
             updated_by: {$ref: '#/components/schemas/Actor'}
             updated_at: {type: string, format: date-time}
+            warnings:
+              type: array
+              items: {type: string}
+              description: Advisory full-reservation conflicts across all lines over the next 366 days, with affected dates. The write is accepted.
     Occurrence:
       type: object
       required: [slot_id, line_id, planned_start, status]

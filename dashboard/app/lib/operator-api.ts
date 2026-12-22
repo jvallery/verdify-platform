@@ -427,6 +427,7 @@ const schedule = z.object({
   slot_id: int, line_id: text, label: text.optional(), enabled: flag, days: z.array(code), start: z.object({ kind: code, clock: text.optional(), offset_min: int.default(0) }),
   on_s: int, count: int, gap_s: int.default(0), prewet_s: int.default(0), flush_s: int.default(0), degraded_only: flag.default(false), manual: flag,
   reason: text.optional(), manual_before: maybe(flag), sync: code, updated_by: actor, updated_at: text,
+  warnings: z.array(text).default([]),
 });
 const occurrence = z.object({
   slot_id: int, line_id: text, planned_start: text, status: code, outcome: maybe(outcome), reason: maybe(text), run_id: maybe(text),

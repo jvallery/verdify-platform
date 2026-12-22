@@ -4185,7 +4185,70 @@ static void mister_refire_fence_by_origin_and_reset() {
   }
 }
 
+// #2162: replay the actual single-run engine, not just intersecting timestamps.
+// The repaired winter program retains 20 scheduled center-mist minutes. The
+// proposed annual timing anchors both wall variants 40 min before that window.
+// Feed is included here even while disabled live, so commissioning cannot re-add
+// the seasonal starvation. Healthy inputs isolate scheduling, not weather holds.
+static void annual_watering_recovery() {
+  int broken_missed = 0;
+  for (int variant = 0; variant < 4; ++variant) {
+    int clean_ok = 0, feed_ok = 0, mist_ok = 0, missed = 0;
+    for (int day = 0; day < 365; ++day) {
+      IrrProgram p = irr_rom_default();
+      p.slot_count = 0;
+      enable(p, kL01);
+      enable(p, kL02);
+      members(p, kL04, true, true);
+      const int16_t offset = variant == 0 ? 240 : (variant == 1 ? 180 : -100);
+      const uint8_t kind = variant >= 2 ? 2 : 1;  // solar noon vs sunrise
+      add_slot(p, 4, kL01, offset, 600, 1, 0, 0, 0, false, kind, 85);
+      if (variant != 3) add_slot(p, 5, kL02, offset, 600, 1, 0, 120, 240, false, kind, 42);
+      add_slot(p, 6, kL04, -60, 20, 60, 480, 0, 0, false, 2);
+      Sim s;
+      // 2027 local calendar, with the offset at midday (Mar 14 / Nov 7 DST).
+      // Each independent day starts at 04:00, after either clock transition.
+      s.offset = day >= 72 && day < 310 ? kMdt : kMst;
+      s.epoch = 1798761600u + uint32_t(day) * 86400u + uint32_t(240 - s.offset) * 60u;
+      s.boot(true, &p);
+      s.run_for(20 * 3600);
+      const bool clean_day = (85 & (1u << ((4 + day) % 7))) != 0;  // Jan 1 is Friday
+      const bool wall_due = clean_day || variant != 3;
+      const IrrEventEntry* wall = s.find_event(clean_day ? 4 : 5, clean_day ? kL01 : kL02);
+      if (wall && wall->outcome == uint8_t(IrrOutcome::kOk)) {
+        if (clean_day) ++clean_ok; else ++feed_ok;
+      } else if (wall_due) {
+        ++missed;
+      }
+      if (event_is(s.find_event(6, kL04), IrrOutcome::kOk, IrrReason::kNone)) ++mist_ok;
+      if (variant != 0) {
+        CHECK(!wall_due || (wall && wall->outcome == uint8_t(IrrOutcome::kOk)), "annual wall occurrence delivered");
+        CHECK(event_is(s.find_event(6, kL04), IrrOutcome::kOk, IrrReason::kNone), "annual mist window delivered");
+        CHECK(s.open_s[kL04] >= 1200, "annual program preserves scheduled orchid mist seconds");
+        CHECK(!s.drip_with_mist && !s.l03_with_clean, "annual shared-water invariants");
+      }
+    }
+    std::printf("Annual watering variant %d: clean_ok=%d feed_ok=%d mist_ok=%d wall_missed=%d\n",
+                variant, clean_ok, feed_ok, mist_ok, missed);
+    if (variant == 0) broken_missed = missed;
+    else CHECK(missed == 0 && clean_ok + feed_ok == (variant == 3 ? 209 : 365) && mist_ok == 365,
+               "all annual occurrences have outcomes");
+  }
+  CHECK(broken_missed > 0, "annual regression reproduces the old seasonal starvation");
+
+  IrrProgram p = irr_rom_default();
+  p.slot_count = 0;
+  p.lines[kL01].daily_cap_min = 60;
+  add_slot(p, 4, kL01, 600, 7200);
+  Sim s;
+  s.boot(true, &p);
+  s.run_for(14 * 3600);
+  CHECK(s.open_s[kL01] <= 3600, "60-minute daily cap stops a prolonged wall command");
+  CHECK(event_is(s.find_event(4, kL01), IrrOutcome::kCap, IrrReason::kCap), "daily cap ends the run explicitly");
+}
+
 int main() {
+  annual_watering_recovery();
   codes_match_python();
   decoder_accepts_the_golden_vectors();
   decoder_rejects_length_and_hash();

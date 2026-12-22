@@ -398,6 +398,7 @@ class Schedule(_Model):
     updated_by: ActorRef
     updated_at: AwareDatetime
     reason: str | None = None
+    warnings: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -414,7 +415,8 @@ class Schedule(_Model):
         return {
             key: value
             for key, value in handler(self).items()
-            if value is not None or key not in ("label", "reason", "circuit_id", "variant")
+            if (value is not None or key not in ("label", "reason", "circuit_id", "variant"))
+            and (key != "warnings" or value)
         }
 
 

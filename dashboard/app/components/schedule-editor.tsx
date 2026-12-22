@@ -272,7 +272,10 @@ export function ScheduleEditor({ slotId, schedule, agenda, status, today, now, o
       };
       const outcome = slotId === null ? await createWrite.send({}, body, keys.write) : await updateWrite.send({ slot_id: slotId }, body, keys.write);
       if (!outcome.ok) { said(outcome.error); return; }
-      toast.show({ message: `Requested ${label || "the schedule"} on ${lineDisplayName(form.lineId)}` });
+      toast.show({
+        message: `Requested ${label || "the schedule"} on ${lineDisplayName(form.lineId)}`,
+        detail: outcome.data.warnings?.length ? `Warning: ${outcome.data.warnings.join(" ")}` : undefined,
+      });
       onSaved(outcome.data.slot_id);
     } finally {
       busy.current = false;

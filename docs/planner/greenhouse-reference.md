@@ -16,11 +16,38 @@
 
 | Zone | Character | Crops | Mister | Notes |
 |------|-----------|-------|--------|-------|
-| South | Hottest, exhaust fans, hex taper | Canna lilies (floor) | 6 heads, 30 nozzles, strongest response | Climate mister line L07, rank 2 |
-| West | Longest wall (22'5"), afternoon sun | Shelves (herbs, starts) | 3 heads, 15 nozzles, moderate response | Climate mister line L09, rank 3 |
+| South | Hottest, exhaust fans, hex taper | Potted canna lilies overwintering | 6 heads, 30 nozzles, strongest response | Shared wall drip; south mister L07 remains off |
+| West | Longest wall (22'5"), afternoon sun | Potted canna lilies overwintering | 3 heads, 15 nozzles, moderate response | Shared wall drip; west mister L09 remains off |
 | East | Coolest, tree shade until 10:18 AM | Hydro NFT (lettuce, pepper, strawberry) | NONE | No mister; its probe is a peer in the zone VPD fallback |
 | Center | Mixing zone, fog machine location | Vanda orchids (hanging) | 5 heads, 25 nozzles, weakest mister response | Climate mister line L04, rank 1; ranked on the house VPD |
 | North | Equipment buffer, thermally stable | None | None | Manifold, sink, controller, heater |
+
+## Owner-confirmed crops and feeding
+
+Owner report, **December 22, 2026**, recorded for the irrigation work in
+[#2162](https://github.com/jvallery/verdify-platform/issues/2162):
+
+- **South and west walls:** potted **canna lilies**, seasonal outdoor container plants brought into the greenhouse
+  for winter. One wall-drip valve serves both walls, so they receive the same scheduled minutes. This report
+  supersedes the November 5 orchids-only crop inventory and December camera guesses that the wall-drip crops
+  were greens or unidentified plants. It does not establish the inventory of other shelves or the hydro system.
+- **Wall fertilizer:** **FoxFarm Grow Big Liquid Plant Food, 6-4-4**, the general-purpose liquid concentrate,
+  purchased in a **2.5-US-gallon package**. This is the product/package identification, not a measured tank dose.
+- **Injector:** **EZ-FLO 2020-HB**, **2-gallon / 7.5-liter Low Pressure Hose Bib and Drip Connection Fertilizer
+  Injector System**. The fertilizer tank was reported **relatively full** on that date; no exact volume was given.
+  The concentrate package size and injector tank capacity are different quantities.
+- **Center orchids:** fed **manually once a week using a hand sprayer with Orchid Love**. The wall fertilizer line
+  does not reach them. Treat this as their existing feeding regimen, rather than proposing an additional weekly
+  feed on top of it. Preserve their daily scheduled clean-water mist minutes.
+
+Still unconfirmed: canna count, pot sizes, media, emitter distribution, current growth versus dormancy, the amount
+of concentrate versus water in the injector tank, its actual dilution/setting at operating flow, source/outlet
+EC and pH, and the Orchid Love formulation and mixing rate. Do not infer that a relatively full tank contains
+undiluted concentrate, that the injector has a fixed 1:100 ratio, or that a liquid fertilizer can use the earlier
+illustrative 20%-N soluble-product recipe. Winter canna feeding depends on actual active growth; dormant plants
+do not need a vegetative feed. Automatic wall fertilizer stays disabled until attended commissioning verifies
+the mixing, delivery and clean flush. Read current schedule settings and the crop register from the live system;
+this dated owner report is context, not proof that their database records have been reconciled.
 
 ## Equipment
 
@@ -45,7 +72,8 @@ are fixed offsets from the served band (`low`, `high`, `vpd_low`, `vpd_high`).
   while the house is below `low`, and wait while the house is less than 8 F above its dew point.
 - Scheduled watering (drips, fertigation, scheduled mist) is the irrigation program's; there is no Vanda-specific
   firmware branch.
-- Fertigation day masks (`irrig_*_fert_days_mask`) are scheduler-style; when nonzero they supersede the older every-N fert counters.
+- Fertigation timing is stored in the irrigation program's schedule slots (`irrigation_slot`); read the current
+  enabled state and controller-confirmed program rather than relying on retired day-mask settings.
 
 ## Protection Limits
 
@@ -61,7 +89,8 @@ are fixed offsets from the served band (`low`, `high`, `vpd_low`, `vpd_high`).
 
 ## Water System
 
-- 1 GPM per zone (water pressure limits to one zone at a time)
+- Mister flow is approximately 1 GPM per zone; this is not the wall-drip flow or a fertilizer-injector calibration.
+  The irrigation engine runs one scheduled line at a time, including its pulse gaps, prewet and flush.
 - Warm water (86 F from Rinnai tankless) aids evaporation
 
 **Climate humidification order:** the fogger comes first, at `vpd_high` (AquaFog ~0.26 GPM, the lowest-water

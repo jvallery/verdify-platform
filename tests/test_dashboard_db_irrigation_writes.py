@@ -426,6 +426,30 @@ def test_a_schedule_on_a_disabled_line_or_a_zone_off_schedule_is_stored():
 
 
 @pytest.mark.parametrize("login", LOGINS)
+def test_cross_line_reservations_warn_on_save_without_blocking_a_repair(login):
+    actor = ACTORS[login]
+    sql("UPDATE public.irrigation_line SET schedule_member = true WHERE line_id = 'L04'")
+    call(
+        login,
+        writes.schedule_create,
+        actor,
+        schedule_fields("L04", clock="09:00", on_s=20, count=60, gap_s=480),
+        manual=True,
+    )
+    saved = call(login, writes.schedule_create, actor, schedule_fields(clock="10:00"), manual=True).value
+    wall_slot = f"L01 slot {saved.slot_id}"
+    assert any(wall_slot in warning and "L04" in warning and "dates:" in warning for warning in saved.warnings)
+    # This fixture also has three enabled conditional mist windows. Repairing
+    # the wall must remove its conflicts, not hide the mist-to-mist advisories.
+    unrelated = [warning for warning in saved.warnings if wall_slot not in warning]
+    assert unrelated and all("Conditional sensor-fault backup included." in warning for warning in unrelated)
+    repaired = call(
+        login, writes.schedule_update, actor, saved.slot_id, {"start": {"kind": "clock", "clock": "08:00"}}, manual=True
+    ).value
+    assert repaired.warnings == unrelated
+
+
+@pytest.mark.parametrize("login", LOGINS)
 def test_an_edit_applies_only_the_fields_it_carries(login):
     actor = ACTORS[login]
     made = call(login, writes.schedule_create, actor, schedule_fields(label="wall"), manual=False).value
