@@ -49,6 +49,27 @@ def test_replicated_tiers_honor_taints(workloads):
         assert constraints and all(c["nodeTaintsPolicy"] == "Honor" for c in constraints)
 
 
+def test_replicas_prefer_different_power_circuits(workloads):
+    replicated = {
+        name: item["spec"]
+        for (kind, name), item in workloads.items()
+        if kind == "Deployment" and item["spec"].get("replicas", 1) > 1
+    }
+    assert "verdify-lab-cache-origin" in replicated
+    for name, spec in replicated.items():
+        rules = spec["template"]["spec"]["topologySpreadConstraints"]
+        assert [rule for rule in rules if rule["topologyKey"] == "vallery.net/power-circuit"] == [
+            {
+                "maxSkew": 1,
+                "nodeTaintsPolicy": "Honor",
+                "topologyKey": "vallery.net/power-circuit",
+                "whenUnsatisfiable": "ScheduleAnyway",
+                "matchLabelKeys": ["pod-template-hash"],
+                "labelSelector": {"matchLabels": spec["selector"]["matchLabels"]},
+            }
+        ], name
+
+
 def test_portability_keeps_singleton_storage_and_recreate_boundaries(workloads):
     db = workloads["StatefulSet", "verdify-db"]
     assert db["spec"]["replicas"] == 1
