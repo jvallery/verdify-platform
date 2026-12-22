@@ -40,7 +40,7 @@ metadata:
   name: release-pin-verdify-ingestor
 imageTag:
   name: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-  digest: sha256:0d379d7632e10a46bad2a1f795105fccaa8d51790ab9a6206e31121127e32bfe
+  digest: sha256:c88f3deee5602078ff8146c555d34b8236e44e9df061120a752e28222b0f1d2c
 ---
 apiVersion: builtin
 kind: ImageTagTransformer
