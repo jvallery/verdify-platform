@@ -1,0 +1,27 @@
+# Rebuilds the images below from main every Sunday, so that fixed base packages reach a build whose own files did not change.
+# A build with fewer known flaws than the pinned one gets the registry tag "weekly"; a pull request then moves the pin.
+name: weekly-rebuild
+
+on:
+  schedule:
+    - cron: "0 16 * * 0" # 09:00 MST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weekly:
+    uses: ./.github/workflows/estate-weekly-rebuild.yml
+    with:
+      images: |
+        verdifyconsultancy/verdify-api --dockerfile api/Dockerfile --build-arg GIT_SHA=${{ github.sha }}
+        verdifyconsultancy/verdify-mcp --dockerfile mcp/Dockerfile --build-arg GIT_SHA=${{ github.sha }}
+        verdifyconsultancy/verdify-ingestor --dockerfile ingestor/Dockerfile --build-arg GIT_SHA=${{ github.sha }}
+        verdifyconsultancy/verdify-migrate --dockerfile db/Dockerfile.migrate
+        verdifyconsultancy/verdify-setpoint-server --dockerfile scripts/Dockerfile.setpoint-server
+        verdifyconsultancy/verdify-lab-publisher-k3s --dockerfile scripts/Dockerfile.lab-publisher
+        verdifyconsultancy/verdify-dashboard-web --dockerfile dashboard/Dockerfile --build-arg GIT_SHA=${{ github.sha }}
+        verdifyconsultancy/verdify-timescaledb --dockerfile db/Dockerfile.timescaledb
+        verdifyconsultancy/verdify-esphome-ci --dockerfile ci/esphome-ci.Dockerfile
+        verdifyconsultancy/verdify-ci-validate --dockerfile ci/validate.Dockerfile --build-arg GIT_SHA=${{ github.sha }}

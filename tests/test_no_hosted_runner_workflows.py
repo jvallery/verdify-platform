@@ -47,9 +47,9 @@ ALLOWED_USES = (
     re.compile(r"^\./\.github/workflows/estate-[a-z0-9-]+\.ya?ml$"),
 )
 # The vendored reusable workflows' runs-on: the caller's `runner` input (checked at
-# the call site) or this repository's own <repo>-ci / -build / -buildcheck set.
+# the call site, and optional) or this repository's own <repo>-ci / -build / -buildcheck set.
 REUSABLE_RUNS_ON = re.compile(
-    r"^\$\{\{ inputs\.runner != '' && inputs\.runner \|\| format\('\{0\}-(ci|\{1\})', "
+    r"^\$\{\{ (inputs\.runner != '' && inputs\.runner \|\| )?format\('\{0\}-(ci|build|\{1\})', "
     r"github\.event\.repository\.name(, inputs\.push && 'build' \|\| 'buildcheck')?\) \}\}$"
 )
 FORBIDDEN_TRIGGERS = {"pull_request_target", "workflow_run"}
