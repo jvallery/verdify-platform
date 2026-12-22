@@ -1536,8 +1536,8 @@ def test_rendered_prod_uses_only_the_cache_backed_quartz_runtime():
     assert deployment_pod["topologySpreadConstraints"][0]["whenUnsatisfiable"] == "DoNotSchedule"
     assert [item["name"] for item in deployment_pod["initContainers"]] == ["prepare-private-public-root"]
     assert site_container["image"] == (
-        "registry.vallery.net/jvallery/mirror-docker-io-library-nginx:1.30.7-alpine-slim-8c950211a641"
-        "@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55"
+        "registry.vallery.net/jvallery/mirror-docker-io-library-nginx:1.30.9-alpine-slim-f8c02640176d"
+        "@sha256:f8c02640176dd66d41b71105439a3cfd2de635700ffc8d82838f01b303325a64"
     )
     assert "verdify-lab-astro" not in site_container["image"]
     assert {item["name"] for item in site_container["volumeMounts"]} == {

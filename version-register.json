@@ -232,16 +232,16 @@
       "kind": "service",
       "notes": "Product Grafana pins its own version.",
       "installed": {
-        "version": "12.4.14",
-        "digest": "sha256:ae509d9ae8c1021ca32ec370a9ca975d40165eda9fccd1e1102d317ff8787cd7",
+        "version": "12.4.17",
+        "digest": "sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397",
         "image": "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana",
         "source": "deploy/k8s/components/grafana/grafana.yaml (Deployment verdify-grafana)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://github.com/grafana/grafana/releases",
-        "latest": "12.4.15 on 12.4; 13.3.1 newest",
-        "checked": "2026-11-18"
+        "latest": "12.4.17 on 12.4",
+        "checked": "2026-12-21"
       },
       "support": {
         "until": "2027-05-24",
@@ -249,20 +249,20 @@
       }
     },
     {
-      "component": "nginx-unprivileged",
+      "component": "nginx",
       "kind": "runtime",
-      "notes": "Floating stable tag, pinned by digest.",
+      "notes": "Official nginx stable release, linux/amd64 child of its index.",
       "installed": {
-        "version": "stable-alpine-slim",
-        "digest": "sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-nginxinc-nginx-unprivileged",
+        "version": "1.30.9-alpine-slim",
+        "digest": "sha256:f8c02640176dd66d41b71105439a3cfd2de635700ffc8d82838f01b303325a64",
+        "image": "registry.vallery.net/jvallery/mirror-docker-io-library-nginx",
         "source": "deploy/k8s/components/grafana/grafana-render-cache.yaml, components/lab-site/lab-site.yaml, components/lab-site/lab-cache-origin.yaml, overlays/prod/verdify-outbound.yaml",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-21"
       },
       "upstream": {
         "project": "https://endoflife.date/nginx",
-        "latest": "1.31.8 mainline; 1.30.6 stable",
-        "checked": "2026-11-18"
+        "latest": "1.30.9 stable",
+        "checked": "2026-12-21"
       },
       "support": {
         "policy": "rolling",

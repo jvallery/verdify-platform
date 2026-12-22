@@ -9,7 +9,7 @@
 # RUNTIME / PORT (load-bearing): the Quartz output is plain static HTML served by
 # nginx. To preserve the non-root posture used across the web tier (runAsNonRoot,
 # readOnlyRootFilesystem, drop ALL caps) nginx runs as a non-root UID (the
-# official nginx 1.30.7 image; pid in an emptyDir /run, temp paths in
+# official nginx 1.30.9 image; pid in an emptyDir /run, temp paths in
 # /var/cache/nginx) and must LISTEN ON 8080 — NOT the privileged :80 the in-repo site/nginx.conf currently
 # uses. The pinned generic nginx runtime is content-free; the ConfigMap below
 # owns the static-site location/try_files rules. The container :8080 + Service
@@ -156,7 +156,7 @@ spec:
           # Content-free runtime, pinned by digest. The validated cache and ConfigMap are
           # the only content/config authority; no Astro or baked Quartz payload
           # exists in this container to replace the published site accidentally.
-          image: registry.vallery.net/jvallery/mirror-docker-io-library-nginx:1.30.7-alpine-slim-8c950211a641@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55
+          image: registry.vallery.net/jvallery/mirror-docker-io-library-nginx:1.30.9-alpine-slim-f8c02640176d@sha256:f8c02640176dd66d41b71105439a3cfd2de635700ffc8d82838f01b303325a64
           ports:
             - name: http
               containerPort: 8080
