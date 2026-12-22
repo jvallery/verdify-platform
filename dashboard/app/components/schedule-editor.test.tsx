@@ -91,6 +91,29 @@ async function fillWallMwf() {
 }
 
 // ---------------------------------------------------------------------------------------------------- the acceptance's flows
+test("an accepted save keeps annual conflict lines and dates visible until dismissed", async () => {
+  const warning = "Shared water conflict: L01 slot 4 and L04 slot 6; 1 dates: 2026-12-23.";
+  const api = open(NEW, {}, (api) => {
+    const respond = api.respond.bind(api);
+    vi.spyOn(api, "respond").mockImplementation((request) => {
+      const response = respond(request);
+      if (request.method === "POST" && request.url.includes("/irrigation/schedules") && response.status < 300) {
+        return { ...response, body: { ...response.body, warnings: [warning] } };
+      }
+      return response;
+    });
+  });
+  await fillWallMwf();
+  await save();
+  expect(drawer()).toBeNull();
+  expect(writes(api).map((row) => row.operationId)).toEqual(["API-IRR-03"]);
+  expect(screen.getByText(`Warning: ${warning}`)).toBeTruthy();
+  await advance(6_000);
+  expect(screen.getByText(`Warning: ${warning}`)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(`Warning: ${warning}`)).toBeNull();
+});
+
 test("creating L01 Mon, Wed, Fri at sunrise + 60 for 12 min previews against the 60 min cap, then reads REQUESTED, then CONFIRMED on the hash, and Activity lists it", async () => {
   const api = open(NEW);
   await fillWallMwf();

@@ -998,9 +998,9 @@ SELECT (SELECT array_agg(ts ORDER BY ts) FROM climate WHERE ts >= $1 AND ts <= $
        (SELECT array_agg(ts) FROM system_state WHERE entity = 'irr_engine' AND ts >= $1 AND ts <= $2) AS reconnects
 """
 _IRR_PENDING_MISSES_SQL = """
-SELECT details FROM alert_log
+SELECT DISTINCT ON (sensor_id) details FROM alert_log
  WHERE source = 'system' AND alert_type = 'irrigation_run_missed'
-   AND resolved_at IS NULL
+ ORDER BY sensor_id, ts DESC, id DESC
 """
 _IRR_DELIVERED_SINCE_SQL = """
 SELECT EXISTS (

@@ -57,7 +57,8 @@ EPOCH_DAY = dt.date(1970, 1, 1)
 
 STAND_IN_GRANTS = """
 CREATE TABLE public.alert_log (
-    id bigserial PRIMARY KEY, source text, alert_type text, details jsonb, resolved_at timestamptz
+    id bigserial PRIMARY KEY, ts timestamptz DEFAULT now(), sensor_id text,
+    source text, alert_type text, details jsonb, resolved_at timestamptz
 );
 GRANT SELECT ON public.alert_log TO verdify_ingestor_runtime;
 GRANT SELECT ON public.system_state, public.climate, public.equipment_state TO verdify_ingestor_runtime;
@@ -1005,6 +1006,7 @@ def test_inferred_misses_persist_and_escalate_without_recounting(task, alerts):
     [again] = of_type(engine_alerts(alerts, planned + timedelta(days=1, hours=3)), "irrigation_run_missed")
     assert again["details"]["consecutive_misses"] == 2
     execute("DELETE FROM public.irrigation_slot WHERE slot_id=$1", slot)
+    execute("UPDATE public.alert_log SET resolved_at = now()")
     [aged] = of_type(engine_alerts(alerts), "irrigation_run_missed")
     assert aged["severity"] == "critical"
     start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
