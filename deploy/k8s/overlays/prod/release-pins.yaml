@@ -24,7 +24,7 @@ metadata:
   name: release-pin-verdify-api
 imageTag:
   name: registry.vallery.net/verdifyconsultancy/verdify-api
-  digest: sha256:96dfab6bac8b6fa53849b8136bd0f30960254fb6867737765715aa6431e584fa
+  digest: sha256:a1a14f41ef91bf713918a88a0b2321af5852178626bb4298f653e270c0c7f668
 ---
 apiVersion: builtin
 kind: ImageTagTransformer
