@@ -29,14 +29,15 @@ FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha2
 ENV PLATFORMIO_CORE_DIR=/opt/verdify-platformio
 
 # #1965: take the Debian security updates the base image lacks (it ships none
-# of its own), and fail the build if linux-libc-dev is older than the first
-# release that fixes its Critical findings, so a rebuild cannot regress.
+# of its own), and fail the build if linux-libc-dev or passwd is older than the
+# release that fixes its findings, so a rebuild cannot regress.
 RUN set -eux; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
     apt-get -y upgrade; \
     rm -rf /var/lib/apt/lists/*; \
-    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.121-1
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.122-1; \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.5-0+deb13u1
 
 # #1965: the fixed releases of the ESPHome environment's packages. The 2026.11.1
 # base already ships them or later (its build read anyio 4.16.0, certifi
@@ -63,9 +64,13 @@ RUN set -eux; \
 # It uses the PlatformIO toolchain, as the compile job does: ESPHome 2026.11.1
 # defaults ESP32 to its native ESP-IDF toolchain, which uses neither this core
 # nor the API patch's PlatformIO extra_script.
-# The ESP-IDF environment it creates (penv/.espidf-<version>) keeps the
-# platform's own cryptography pin (~=44.0.0 in platform 55.3.39): the platform
-# reinstalls any other version on every compile, so it is not overridden here.
+# The ESP-IDF environment it creates (penv/.espidf-<version>) gets the
+# platform's cryptography pin (~=44.0.0 in platform 55.3.39), which has fixable
+# findings. The bake raises it to the version ESPHome itself uses and sets the
+# platform's own switch, .pio_skip_pypackages in the framework package:
+# without it, the platform reinstalls its pin on every compile. A second
+# compile from an empty build directory then runs in the raised environment.
+# Drop the raise when the firmware moves to a platform whose pin is fixed.
 RUN set -eux; \
     mkdir -p /tmp/toolchain-bake; \
     printf '%s\n' \
@@ -85,5 +90,14 @@ RUN set -eux; \
     done; \
     test -d /opt/verdify-platformio/platforms; \
     test -d /opt/verdify-platformio/packages; \
+    idf_python="$(echo /opt/verdify-platformio/penv/.espidf-*/bin/python)"; \
+    framework="$(find /opt/verdify-platformio/packages -mindepth 1 -maxdepth 1 -type d -name 'framework-espidf*')"; \
+    test -x "$idf_python"; \
+    test -d "$framework"; \
+    uv pip install --no-cache-dir --python "$idf_python" cryptography==50.0.2; \
+    touch "$framework/.pio_skip_pypackages"; \
+    rm -rf /tmp/toolchain-bake/.esphome; \
+    esphome --toolchain platformio compile /tmp/toolchain-bake/bake.yaml; \
+    "$idf_python" -c "import importlib.metadata as m; assert m.version('cryptography') == '50.0.2', m.version('cryptography')"; \
     rm -rf /tmp/toolchain-bake /root/.cache; \
     chmod -R a+rwX /opt/verdify-platformio
