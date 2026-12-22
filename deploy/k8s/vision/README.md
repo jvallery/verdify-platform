@@ -4,6 +4,23 @@
 Frigate, analyzes them with the configured vision model, and persists the
 result to Verdify's observation tables four times per day.
 
+## Capture times
+
+The schedule is **11:00, 12:00, 14:00 and 15:00 America/Denver** every day
+(`0 11,12,14,15 * * *`, with an explicit Kubernetes `timeZone`). These are local
+daylight times throughout the year; UTC offsets follow daylight saving time.
+They avoid judging night/infrared frames as ordinary daylight plant images.
+The December investigation in #2162 found zero measured light at the old
+18:00, 21:00 and midnight captures, so the four daily analyses now fit the
+short winter daylight window. Light and image quality still need checking;
+the clock alone does not prove an image is suitable for diagnosis.
+
+After delivery, check the CronJob's `schedule` and `timeZone`, then the next
+natural Job's scheduled timestamp and successful completion. Confirm fresh
+structured observations for both cameras and compare their capture times with
+the light readings. The ordinary overnight gap is 20 hours (21 at the autumn
+clock change); overnight silence is expected, not evidence of a failed capture.
+
 ## Image + pull credential (ADR-0021)
 
 The CronJob is part of the production overlay and inherits that overlay's
@@ -97,7 +114,8 @@ without the owning rollout/incident evidence.
 
 Use the controller's `batch.kubernetes.io/cronjob-scheduled-timestamp` annotation
 and actual Job owner UID to distinguish natural runs from manual canaries. The
-manifest declares no `timeZone`; do not infer UTC execution from its expression.
+manifest explicitly uses `America/Denver`; convert the scheduled timestamp to
+that zone rather than treating the cron hours as UTC.
 
 Acceptance requires both real camera captures, a terminal successful container
 and fresh structured `image_observations` for both cameras with their linked
