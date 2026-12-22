@@ -146,3 +146,24 @@ def test_missing_evidence_relations_report_unavailable_and_keep_the_shape(monkey
         evidence = body[key]
         assert evidence["availability"] == "unavailable", key
         assert evidence["unavailable_reason"] == "reader_unavailable", key
+
+
+def test_the_energy_row_reaches_the_snapshot_and_the_daily_accounting(monkeypatch):
+    class _EnergyConnection(_Connection):
+        async def fetchrow(self, statement, *args, **kwargs):
+            if "FROM v_energy_estimate_reconciliation" in statement:
+                return {"date": args[0], "measured_kwh": 17.4, "modeled_available_for_scoring": False}
+            return await super().fetchrow(statement, *args, **kwargs)
+
+    old = main._resource_rows
+    for route, energy in (
+        ("/api/v1/public/evidence-snapshot", lambda body: body["resource_accounting"]["energy"]),
+        ("/api/v1/resources/daily", lambda body: body["energy"]),
+    ):
+        # Each TestClient call has an event loop of its own, and a SlowRead belongs to one loop.
+        rows = main.SlowRead(old.name, main._read_resource_row, ttl_s=300, max_age_s=1_800, wait_s=5)
+        monkeypatch.setattr(main, "_resource_rows", rows)
+        monkeypatch.setattr(main, "pool", _Pool(_EnergyConnection()))
+        response = TestClient(main.app).get(route)
+        assert response.status_code == 200, route
+        assert energy(response.json())["measured_kwh"] == 17.4, route

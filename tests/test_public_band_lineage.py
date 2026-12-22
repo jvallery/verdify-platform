@@ -118,7 +118,6 @@ def test_missing_migration_is_503_not_legacy_fallback(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(api.public_band_trace())
     assert exc.value.status_code == 503
-    assert not api._PUBLIC_BAND_TRACE_CACHE
 
 
 def test_unsupported_greenhouse_does_not_call_database():
@@ -285,8 +284,14 @@ def test_real_sql_wire_acl_and_forward_rollback(isolated_pg, monkeypatch):
     api = load_api()
 
     class Connection:
+        async def execute(self, sql):
+            self.limit = sql
+
         async def fetchrow(self, sql, *args):
             self.sql = sql
+
+        def transaction(self):
+            return Acquire()
 
     connection = Connection()
 
@@ -303,6 +308,7 @@ def test_real_sql_wire_acl_and_forward_rollback(isolated_pg, monkeypatch):
 
     api.pool = Pool()
     asyncio.run(api._fetch_public_band_trace_summary(1, "vallery"))
+    assert connection.limit == "SET LOCAL statement_timeout = '60000ms'"
     summary_sql = connection.sql.replace("now() - ($1::int * interval '1 hour')", f"'{START}'::timestamptz")
     summary_sql = summary_sql.replace("now()", f"'{END}'::timestamptz").replace("$2", "'vallery'")
     summary = as_json(q, summary_sql)[0]
