@@ -254,7 +254,7 @@ spec:
                 memory: 6Gi
           containers:
           - name: signer
-            image: registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.6-513fd126c428@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e
+            image: registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.7-311272447182@sha256:31127244718217cd2d148c59cdc48a4710c9f597134663975243809cb9d873f4
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true

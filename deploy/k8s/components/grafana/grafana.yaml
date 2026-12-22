@@ -78,7 +78,7 @@ spec:
         # at init while the rolling strategy retains the old ready pod. CSS lives in
         # verdify-grafana-canvas-css (iterate there + rollout restart).
         - name: inject-canvas-css
-          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.15-e8e2751f6d83@sha256:e8e2751f6d838529b13c5f876791404d0e2c35171f9638ee3ae56835e34226a9
+          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.17-bf42a28d4626@sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397
           command:
             - sh
             - -c
@@ -108,7 +108,7 @@ spec:
               readOnly: true
       containers:
         - name: grafana
-          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.15-e8e2751f6d83@sha256:e8e2751f6d838529b13c5f876791404d0e2c35171f9638ee3ae56835e34226a9
+          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.17-bf42a28d4626@sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397
           ports:
             - name: http
               containerPort: 3000
@@ -320,11 +320,11 @@ spec:
             periodSeconds: 10
         # Renderer sidecar — same pod, reached at localhost:8081. Powers the
         # /render/d-solo PNG embeds on lab.verdify.ai. Pin the official
-        # grafana/grafana-image-renderer v5.12.14 linux/amd64 child of index fa29ddbf
-        # here by hand. Chromium 156.0.8078.129 meets the #1113 minimum.
-        # Rollback tag and digest v5.12.12-ec64fccb9c4d@sha256:ec64fccb9c4d30da782d63abc94714df02ae03637ab73a8eec7c7ff56229cd0c
+        # grafana/grafana-image-renderer v5.12.15 linux/amd64 child of index e5198904
+        # here by hand. Chromium 156.0.8078.149 meets the #1113 minimum.
+        # Rollback tag and digest v5.12.14-5d544f6a690e@sha256:5d544f6a690ea0ad432c52e56856dcec4fe3cb2d17edc8e3c951956fd8e755e7
         - name: renderer
-          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana-image-renderer:v5.12.14-5d544f6a690e@sha256:5d544f6a690ea0ad432c52e56856dcec4fe3cb2d17edc8e3c951956fd8e755e7
+          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana-image-renderer:v5.12.15-ad82ef4654c4@sha256:ad82ef4654c48dd3c2c785ad97a25ce5fe71f08edc6491024e3c84c11d3f5d91
           ports:
             - name: renderer
               containerPort: 8081
