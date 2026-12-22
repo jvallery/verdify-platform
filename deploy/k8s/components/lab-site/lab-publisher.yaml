@@ -72,6 +72,16 @@ spec:
       # the same Job then overlaps another full export despite Forbid at the
       # CronJob level, which exhausted the production DB memory limit.
       backoffLimit: 0
+      # A node drain or a more important pod may push this pod off. That is no failure of the Job:
+      # it starts a new pod and waits for room until the deadline above. The two exports cannot
+      # overlap: the new pod is created only after the old one has ended, scans the cache for more
+      # than a minute before its first query, and the server ends a leftover statement after 45 s.
+      podFailurePolicy:
+        rules:
+          - action: Ignore
+            onPodConditions:
+              - type: DisruptionTarget
+                status: "True"
       template:
         metadata:
           labels:

@@ -92,7 +92,9 @@ build could finish. A quarter-hour cadence leaves 15 minutes for delivery
 when captures are evenly spaced. It doubles the scheduled runs to 96 per
 day. Slow placement and cache refresh can still produce a gap. A missed
 or failed run must expire normally. Keep `Forbid`, the 30-second start
-deadline, zero Job retries and the exclusive publisher lock. The 835-second
+deadline, zero Job retries and the exclusive publisher lock. A pod that a node
+drain or a more important pod pushes off is not a failure: the Job starts a new
+one within the same deadline. The 835-second
 Job deadline includes startup and leaves time for termination before
 the next tick. A slow run can hit this limit. At the full 835 seconds
 plus a 30-second scheduling delay, a previous capture at the prior tick
