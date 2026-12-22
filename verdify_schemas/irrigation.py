@@ -2020,6 +2020,19 @@ def validate_schedule(
             # One day either side, so starts across midnight at the window's ends are compared too.
             closest = _closest(ours, _starts(other, first - timedelta(days=1), 368))
             if closest is not None and closest[0] < spacing:
+                # An existing bad program must remain repairable (#2162). A step
+                # towards the spacing floor or a shorter reservation is allowed.
+                if before is not None and before.enabled and before.line_id == candidate.line_id:
+                    old = _closest(_starts(before, first, 366), _starts(other, first - timedelta(days=1), 368))
+                    old_span = before.prewet_s + before.open_s + (before.count - 1) * before.gap_s
+                    new_span = candidate.prewet_s + candidate.open_s + (candidate.count - 1) * candidate.gap_s
+                    if (
+                        old is not None
+                        and closest[0] >= old[0]
+                        and new_span <= old_span
+                        and (closest[0] > old[0] or new_span < old_span)
+                    ):
+                        continue
                 gap, mine, theirs = closest
                 return Refusal(
                     code="too_close",

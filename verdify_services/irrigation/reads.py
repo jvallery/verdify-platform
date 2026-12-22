@@ -398,6 +398,7 @@ class Schedule(_Model):
     updated_by: ActorRef
     updated_at: AwareDatetime
     reason: str | None = None
+    warnings: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod

@@ -960,9 +960,24 @@ SELECT equipment,
  GROUP BY equipment
 """
 _IRR_MISSED_ROWS_SQL = """
-SELECT line_id, slot_id, local_day, reason, recorded_at
-  FROM irrigation_ledger
- WHERE outcome = 'missed' AND slot_id IS NOT NULL AND recorded_at > $1
+SELECT l.line_id, l.slot_id, l.local_day, l.reason, l.recorded_at
+  FROM irrigation_ledger l
+  JOIN irrigation_line line USING (greenhouse_id, line_id)
+ WHERE l.outcome = 'missed' AND l.slot_id IS NOT NULL
+   AND l.recorded_at <= $1
+   AND NOT EXISTS (
+       SELECT 1 FROM irrigation_ledger delivered
+        WHERE delivered.greenhouse_id = l.greenhouse_id AND delivered.line_id = l.line_id
+          AND delivered.started_at > l.recorded_at AND delivered.open_s > 0
+          AND delivered.ended_at IS NOT NULL
+          AND EXISTS (
+              SELECT 1 FROM climate meter
+               WHERE meter.greenhouse_id = delivered.greenhouse_id
+                 AND meter.ts >= delivered.started_at
+                 AND meter.ts <= delivered.ended_at
+                 AND meter.flow_gpm > 0 AND meter.water_total_gal IS NOT NULL
+               ORDER BY meter.ts DESC LIMIT 1))
+ ORDER BY l.local_day, l.id
 """
 # Each occurrence's rows: whether one holds its outcome, and whether one is still open.
 _IRR_OCCURRENCE_ROWS_SQL = """
@@ -1138,9 +1153,13 @@ def _irrigation_watched(
 
 
 async def _irrigation_reported_missed(conn, now: datetime) -> list[_MissedOccurrence]:
-    """(a) A ledger row with outcome ``missed`` in the last 24 h. With its schedule gone its planned start, and so the
-    window to check, is unknown, and nothing is raised."""
-    rows = await conn.fetch(_IRR_MISSED_ROWS_SQL, now - _IRR_MISSED_WINDOW)
+    """Controller-confirmed misses persist until later relay AND meter delivery.
+
+    Reconnects, disabled/deleted schedules and elapsed time do not erase a miss.
+    The fallback timestamp for a deleted slot is labelled by its controller day;
+    it does not infer a new missed occurrence.
+    """
+    rows = await conn.fetch(_IRR_MISSED_ROWS_SQL, now)
     if not rows:
         return []
     slots = _schedule_specs(await conn.fetch(_IRR_SLOTS_SQL, sorted({row["slot_id"] for row in rows})))
@@ -1148,18 +1167,17 @@ async def _irrigation_reported_missed(conn, now: datetime) -> list[_MissedOccurr
     found = []
     for row in rows:
         slot = by_id.get(row["slot_id"])
-        if slot is not None:
-            found.append(
-                _MissedOccurrence(
-                    row["line_id"],
-                    row["slot_id"],
-                    row["local_day"],
-                    occurrence_start(slot.start, row["local_day"]),
-                    row["recorded_at"],
-                    "reported_missed",
-                    row["reason"],
-                )
+        found.append(
+            _MissedOccurrence(
+                row["line_id"],
+                row["slot_id"],
+                row["local_day"],
+                occurrence_start(slot.start, row["local_day"]) if slot is not None else row["recorded_at"],
+                row["recorded_at"],
+                "reported_missed",
+                row["reason"],
             )
+        )
     return found
 
 
@@ -1218,24 +1236,31 @@ async def _irrigation_no_outcome(conn, applied: Mapping, now: datetime) -> list[
 
 
 async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: datetime) -> list[dict]:
-    """``irrigation_run_missed``: one per line, its newest occurrence, only when the ingestor watched the whole window
-    from the planned start to the outcome or to the mark it counts at. Otherwise nothing is raised: an outcome that
-    never came through a gap is a gap, never a missed run."""
+    """Confirmed misses survive observer gaps; inferred missing outcomes need coverage.
+
+    One miss warns; two distinct missed occurrences since delivered water page
+    through the existing critical-alert metric/Alertmanager path (#2162).
+    """
     candidates = await _irrigation_reported_missed(conn, now)
     if view.applied is not None:
         candidates += await _irrigation_no_outcome(conn, view.applied, now)
     if not candidates:
         return []
-    watch = await conn.fetchrow(_IRR_WATCH_SQL, min(item.planned_start for item in candidates), now)
-    climate, reconnects = watch["climate"] or [], watch["reconnects"] or []
+    inferred = [item for item in candidates if item.rule == "no_outcome"]
+    watch = await conn.fetchrow(_IRR_WATCH_SQL, min(item.planned_start for item in inferred), now) if inferred else {}
+    climate, reconnects = watch.get("climate") or [], watch.get("reconnects") or []
     newest: dict[str, _MissedOccurrence] = {}
+    failures: dict[str, set[tuple[int, date]]] = {}
     for item in candidates:
-        if _irrigation_watched(item.planned_start, item.watch_until, climate=climate, reconnects=reconnects) and (
-            item.line_id not in newest or item.planned_start > newest[item.line_id].planned_start
+        if item.rule == "reported_missed" or _irrigation_watched(
+            item.planned_start, item.watch_until, climate=climate, reconnects=reconnects
         ):
-            newest[item.line_id] = item
+            failures.setdefault(item.line_id, set()).add((item.slot_id, item.local_day))
+            if item.line_id not in newest or item.planned_start > newest[item.line_id].planned_start:
+                newest[item.line_id] = item
     alerts = []
     for line_id, item in sorted(newest.items()):
+        consecutive = len(failures[line_id])
         words = REASON_WORDS.get(item.reason or "")
         when = item.planned_start.astimezone(local_tz()).strftime("%H:%M")
         what = (
@@ -1246,11 +1271,12 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
         alerts.append(
             {
                 "alert_type": "irrigation_run_missed",
-                "severity": "warning",
+                "severity": "critical" if consecutive >= 2 else "warning",
                 "category": "water",
                 "sensor_id": f"irrigation.{line_id}",
                 "zone": (view.zones or {}).get(line_id),
-                "message": f"{line_id}: the {when} run on {item.local_day} {what}.",
+                "message": f"{line_id}: the {when} run on {item.local_day} {what}. "
+                f"{consecutive} missed occurrence(s) without subsequent verified water delivery.",
                 "details": {
                     "line_id": line_id,
                     "slot_id": item.slot_id,
@@ -1258,6 +1284,7 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
                     "planned_start": item.planned_start.isoformat(),
                     "rule": item.rule,
                     "reason": item.reason,
+                    "consecutive_misses": consecutive,
                 },
                 "metric_value": None,
                 "threshold_value": None,

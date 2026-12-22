@@ -111,6 +111,7 @@ from verdify_schemas.irrigation import (
 from verdify_services import activity
 from verdify_services.actor import Actor, ActorRef
 from verdify_services.irrigation import reads
+from verdify_services.irrigation.conflicts import schedule_warnings
 from verdify_services.irrigation.reads import IrrigationLine, Schedule
 from verdify_services.labels import name_line_codes
 from verdify_services.problems import Problem, ServiceError
@@ -1226,6 +1227,9 @@ async def _schedule_answer(
 ) -> Schedule:
     return Schedule(
         **value,
+        warnings=schedule_warnings(
+            await _stored_slots(conn), await _stored_lines(conn), today=at.astimezone(local_tz()).date()
+        ),
         manual_before=manual_before,
         sync=await reads.write_sync(conn, at),
         updated_by=ActorRef(source=source, name=name),

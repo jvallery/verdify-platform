@@ -922,6 +922,52 @@ def test_an_occurrence_the_controller_reports_missed_raises_with_the_window_watc
     assert "waiting for the manifold" in alert["message"]
 
 
+def test_confirmed_miss_survives_reconnect_age_disable_and_delete(replay, task, alerts):
+    planned = whole(now() - timedelta(days=5))
+    slot = schedule("L01", planned)
+    applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
+    engine_on(applied, at=planned + timedelta(minutes=30))  # reconnect inside the due window
+    for seq, day in enumerate((local_day(planned), local_day(planned + timedelta(days=1))), 80):
+        replay.events(f"{seq},0,{slot},{day_number(day)},mi,man")
+        replay.tick()
+    execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert alert["severity"] == "critical"
+    assert alert["details"]["consecutive_misses"] == 2
+    execute("DELETE FROM public.irrigation_slot WHERE slot_id = $1", slot)
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert alert["severity"] == "critical"
+
+
+def test_confirmed_miss_clears_only_after_later_open_time_with_meter_flow(replay, task, alerts):
+    planned = whole(now() - timedelta(days=4))
+    slot = schedule("L01", planned)
+    applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
+    engine_on(applied)
+    replay.events(f"82,0,{slot},{day_number(local_day(planned))},mi,man")
+    replay.tick()
+    execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
+    # A delayed outcome was received now. Put its receipt before the recovery run.
+    execute("UPDATE public.irrigation_ledger SET recorded_at = $1", planned + timedelta(hours=1))
+    start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
+    execute(
+        """INSERT INTO public.irrigation_ledger
+        (line_id,local_day,cause,started_at,ended_at,open_s,outcome)
+        VALUES ('L01',$1,'run_now',$2,$3,600,'ok')""",
+        local_day(start),
+        start,
+        end,
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")  # valve evidence alone is insufficient
+    execute("INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',0,100)", start)
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")
+    execute(
+        "INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',3,103)",
+        start + timedelta(minutes=1),
+    )
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
+
+
 def test_an_occurrence_with_no_outcome_2_h_after_its_planned_start_raises(task, alerts):
     planned = whole(now() - timedelta(hours=3))
     slot = schedule("L01", planned)

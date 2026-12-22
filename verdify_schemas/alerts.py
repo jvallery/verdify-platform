@@ -1336,6 +1336,7 @@ class IrrigationRunMissedDetails(_DetailsBase):
     planned_start: AwareDatetime
     rule: Literal["reported_missed", "no_outcome"]
     reason: str | None = None
+    consecutive_misses: int = Field(default=1, ge=1)
 
 
 class IrrigationRunMissedAlert(_AlertBase):

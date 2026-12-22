@@ -3445,6 +3445,8 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
             readonly updated_by: components["schemas"]["Actor"];
+            /** @description Advisory full-reservation conflicts across all lines over the next 366 days, with affected dates. The write is accepted. */
+            readonly warnings?: readonly string[];
         };
         readonly ScheduleAgenda: {
             /** @description Per line kind (drip, mister, fert_drip, fert_mister), from verdify_schemas/irrigation.py, so editors and agents see the limits */
