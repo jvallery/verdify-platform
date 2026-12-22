@@ -16,11 +16,11 @@ GRAFANA_IMAGE = (
     "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.15-e8e2751f6d83"
     "@sha256:e8e2751f6d838529b13c5f876791404d0e2c35171f9638ee3ae56835e34226a9"
 )
-# Official upstream renderer v5.12.14 (linux/amd64 child of index fa29ddbf).
-# Rollback tag and digest v5.12.12-ec64fccb9c4d@sha256:ec64fccb9c4d30da782d63abc94714df02ae03637ab73a8eec7c7ff56229cd0c
+# Official upstream renderer v5.12.15 (linux/amd64 child of index e5198904).
+# Rollback tag and digest v5.12.14-5d544f6a690e@sha256:5d544f6a690ea0ad432c52e56856dcec4fe3cb2d17edc8e3c951956fd8e755e7
 RENDERER_IMAGE = (
-    "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana-image-renderer:v5.12.14-5d544f6a690e"
-    "@sha256:5d544f6a690ea0ad432c52e56856dcec4fe3cb2d17edc8e3c951956fd8e755e7"
+    "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana-image-renderer:v5.12.15-ad82ef4654c4"
+    "@sha256:ad82ef4654c48dd3c2c785ad97a25ce5fe71f08edc6491024e3c84c11d3f5d91"
 )
 IMMUTABLE_IMAGE_RE = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
 

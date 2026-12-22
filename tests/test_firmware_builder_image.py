@@ -19,8 +19,8 @@ ESPHOME_IMAGE = (
     "@sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65"
 )
 COSIGN_IMAGE = (
-    "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.6-513fd126c428"
-    "@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e"
+    "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.7-311272447182"
+    "@sha256:31127244718217cd2d148c59cdc48a4710c9f597134663975243809cb9d873f4"
 )
 UPSTREAM_INDEX = "eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
 PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome${ESPHOME_VERSION}"
@@ -103,5 +103,5 @@ def test_firmware_register_matches_pinned_images() -> None:
     installed = {row["component"]: row["installed"] for row in register["components"] if "installed" in row}
     for component in ("esphome", "verdify-esphome-ci"):
         assert installed[component]["digest"] == ESPHOME_IMAGE.split("@")[1]
-    assert installed["cosign"]["version"] == "v3.1.6"
+    assert installed["cosign"]["version"] == "v3.1.7"
     assert installed["cosign"]["digest"] == COSIGN_IMAGE.split("@")[1]

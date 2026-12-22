@@ -1,8 +1,7 @@
 # Tier-2 Verdify Traefik — Deployment + Service (D7 two-tier edge).
 #
-# Pinned to the SAME Traefik version as the shared apps Traefik (docker.io/traefik
-# :v3.7.16@sha256:c8a121e4, the traefik-apps digest since 2026-10) so CRD schema and
-# behaviour match exactly. First pinned to :v3.7.1 (observed live 2026-06-07).
+# Pinned by hand to the same Traefik release as the shared apps Traefik, so that
+# behaviour matches. The digest is the linux/amd64 child of the release index.
 #
 # Provider scope (the load-bearing isolation):
 #   - kubernetescrd ONLY, namespaces=verdify-prod, labelselector traefik-tier=verdify.
@@ -107,7 +106,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: traefik
-          image: registry.vallery.net/jvallery/mirror-docker-io-library-traefik:v3.7.19-a6c0194dda77@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
+          image: registry.vallery.net/jvallery/mirror-docker-io-library-traefik:v3.7.23-ba775bcc5368@sha256:ba775bcc536876fbb0e2ee9953fe5e2d6bc8e8b2c71f35ca5b6fb253e6317745
           args:
             - "--global.checknewversion=false"
             - "--global.sendanonymoususage=false"

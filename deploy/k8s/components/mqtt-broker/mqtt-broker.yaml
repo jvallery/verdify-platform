@@ -1,4 +1,4 @@
-# Verdify MQTT fan-out broker (#113) — eclipse-mosquitto:2.
+# Verdify MQTT fan-out broker (#113): eclipse-mosquitto, pinned to an exact release.
 #
 # This broker is the cross-env telemetry bus: prod's ingestor (publish-all mode,
 # VERDIFY_MQTT_PUBLISH_ALL=1) publishes every flushed row here; dev/stage
@@ -68,7 +68,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mosquitto
-          image: registry.vallery.net/jvallery/mirror-docker-io-library-eclipse-mosquitto:2-22075095e879@sha256:22075095e8790eec5592ff3c213b1974cd51aa458275af2f8b0595af4c385df2
+          image: registry.vallery.net/jvallery/mirror-docker-io-library-eclipse-mosquitto:2.1.4-alpine-339bc867f81a@sha256:339bc867f81aff6a22c106563858b2b52612b38e4aa783d8a8e018202168d984
           args: ["mosquitto", "-c", "/mosquitto/config/mosquitto.conf"]
           ports:
             - name: mqtt
