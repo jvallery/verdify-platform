@@ -16,7 +16,7 @@ FLASHER = ROOT / "deploy/k8s/components/firmware-builder/firmware-flasher.yaml"
 # index below, with PlatformIO 6.1.19 and the firmware's platform baked in.
 ESPHOME_IMAGE = (
     "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci"
-    "@sha256:5eacff87fde65a5d0e387f6cd3efbbdea8eae66d155e41d2f23ede5d9b3edf65"
+    "@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8"
 )
 COSIGN_IMAGE = (
     "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.7-311272447182"
