@@ -437,12 +437,16 @@ def test_cross_line_reservations_warn_on_save_without_blocking_a_repair(login):
         manual=True,
     )
     saved = call(login, writes.schedule_create, actor, schedule_fields(clock="10:00"), manual=True).value
-    assert saved.warnings and "L01" in saved.warnings[0] and "L04" in saved.warnings[0]
-    assert "dates:" in saved.warnings[0]
+    wall_slot = f"L01 slot {saved.slot_id}"
+    assert any(wall_slot in warning and "L04" in warning and "dates:" in warning for warning in saved.warnings)
+    # This fixture also has three enabled conditional mist windows. Repairing
+    # the wall must remove its conflicts, not hide the mist-to-mist advisories.
+    unrelated = [warning for warning in saved.warnings if wall_slot not in warning]
+    assert unrelated and all("Conditional sensor-fault backup included." in warning for warning in unrelated)
     repaired = call(
         login, writes.schedule_update, actor, saved.slot_id, {"start": {"kind": "clock", "clock": "08:00"}}, manual=True
     ).value
-    assert repaired.warnings == []
+    assert repaired.warnings == unrelated
 
 
 @pytest.mark.parametrize("login", LOGINS)

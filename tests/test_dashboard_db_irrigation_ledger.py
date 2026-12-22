@@ -438,13 +438,20 @@ def test_golden_replay_two_outcomes_in_one_tick_and_a_30_minute_disconnect(repla
     assert (missed_row["outcome"], missed_row["reason"]) == ("missed", "man")
     assert len(rows_of()) == 5
 
-    # An applied, confirmed program and climate rows with the disconnect's gap: the reported miss and the occurrence
-    # with no outcome both fall in a window the ingestor did not fully watch, so nothing is raised.
+    # The controller-confirmed miss survives the observer gap. The occurrence with
+    # no outcome cannot be inferred through that gap and must not count as a
+    # second miss (or escalate the one confirmed miss to critical).
     climate_rows(base - timedelta(hours=1), now(), gaps=[(start, back)])
     system_state("irr_engine", "true", base - timedelta(days=1))
     applied = push_applied(task, confirmed_at=base - timedelta(hours=2))
     system_state("irr_program_id", f"h={applied['sha256'][:16]} src=nvs", base - timedelta(hours=1))
-    assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert alert["severity"] == "warning"
+    assert alert["details"]["slot_id"] == missed
+    assert alert["details"]["rule"] == "reported_missed"
+    assert alert["details"]["reason"] == "man"
+    assert alert["details"]["consecutive_misses"] == 1
+    assert alert["details"]["inferred_misses"] == []
 
 
 def test_a_replayed_ring_after_a_restart_inserts_nothing(replay):
@@ -1151,25 +1158,33 @@ def test_a_reconnect_or_a_climate_gap_in_the_window_raises_nothing(task, alerts)
     assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
 
 
-def test_before_the_engine_no_new_alert_appears(replay, task, alerts):
+def test_engine_absence_preserves_confirmed_misses_without_inferring_new_ones(replay, task, alerts):
     planned = whole(now() - timedelta(hours=3))
     day = local_day(planned)
     slot = schedule("L01", planned)
     applied = push_applied(task, confirmed_at=planned - timedelta(hours=2))
     climate_rows(planned - timedelta(minutes=10), now())
-    replay.events(f"61,0,{slot},{day_number(day)},mi")
-    replay.tick()
     system_state("irr_state", "f=3,l,1790000000 v=hhh", now() - timedelta(minutes=1))
     system_state("irr_program_id", f"h={applied['sha256'][:16]} src=nvs", planned - timedelta(hours=1))
     system_state("irr_engine", "false", planned - timedelta(hours=1))
     assert engine_alerts(alerts) == []
+    # No new miss or line-fault alert is inferred without the engine, but a
+    # recorded controller outcome is evidence even if engine metadata is lost.
+    replay.events(f"61,0,{slot},{day_number(day)},mi")
+    replay.tick()
+    [confirmed] = engine_alerts(alerts)
+    assert confirmed["alert_type"] == "irrigation_run_missed"
+    assert confirmed["severity"] == "warning"
+    assert confirmed["details"]["slot_id"] == slot
+    assert confirmed["details"]["rule"] == "reported_missed"
+    assert confirmed["details"]["consecutive_misses"] == 1
     # A rollback's false row is the newest: an old true row no longer counts.
     system_state("irr_engine", "true", planned - timedelta(hours=2))
-    assert engine_alerts(alerts) == []
-    # No irr_program_id yet: inert too.
+    assert engine_alerts(alerts) == [confirmed]
+    # Losing the program id must not erase the already-confirmed miss either.
     execute("DELETE FROM public.system_state WHERE entity = 'irr_program_id'")
     system_state("irr_engine", "true", now())
-    assert engine_alerts(alerts) == []
+    assert engine_alerts(alerts) == [confirmed]
 
 
 def fence_alerts(alerts) -> list[dict]:
