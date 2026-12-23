@@ -4,8 +4,8 @@
  * appendix A; issue #1671).
  *
  * The law is the reference implementation docs/reviews/control-review-2026-11-15/sim/band_edge_controller.h with
- * its study options removed. Every number comes from climate_law_constants_generated.h (generated from
- * verdify_schemas/climate_law.yaml); CI fails on a numeric literal in this file other than 0, 1 or 2.
+ * warm_to_dry on (#2186) and its study options removed. Every number comes from climate_law_constants_generated.h
+ * (generated from verdify_schemas/climate_law.yaml); CI fails on a numeric literal in this file other than 0, 1 or 2.
  * firmware/test/test_climate_law.cpp runs this law and the reference over one vector set and requires identical
  * outputs, and the closed-loop simulation in CI (firmware/test/climate_law_sim.py, the validate-containment-firmware part) runs
  * both through a whole year and compares the per-minute relay trajectory.
@@ -116,7 +116,7 @@ enum DryRefusal : uint8_t {
     DRY_COOLING,             // the house is cooling
     DRY_FURNACE,             // the furnace latch is on
     DRY_NOT_DRIER,           // outdoor air not drier (dew point margin or moisture difference)
-    DRY_TOO_COLD,            // the house is below the start line (or the stop line)
+    DRY_TOO_COLD,            // the house is below the start line, and the cost above the limit: no furnace for it
     DRY_COST,                // the cost is above the limit
     DRY_HUMIDITY_INVALID,    // no valid indoor humidity (ruling G2)
     DRY_NO_TEMPERATURE       // no valid indoor temperature: the law is off
@@ -190,6 +190,9 @@ inline Output step(State& s, const Inputs& u) noexcept {
     const bool cooling = s.cool || hot;
     if (!s.dry || !air_ok || cooling || s.h2 || T < b.low + DRY_STOP_ABOVE_LOW_F) s.run = false;
     else if (cost_ok && T >= b.low + DRY_START_ABOVE_LOW_F) s.run = true;
+    // Only the temperature holds drying back (#2186): the furnace warms the house to its own stop line, above the line
+    // where a run may start. Never during a run, which the furnace latch would end.
+    if (s.dry && cost_ok && !cooling && !s.run && T < b.low + DRY_START_ABOVE_LOW_F) s.h2 = true;
     // ---- requests
     q.hot = hot;
     q.cold = cold;

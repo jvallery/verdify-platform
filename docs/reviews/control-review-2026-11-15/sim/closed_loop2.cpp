@@ -457,7 +457,7 @@ int main(int argc, char** argv) {
     k.wet_tmin = cfgd("edge.wet_tmin", k.wet_tmin);
     k.dp_margin_f = cfgd("edge.dp_margin_f", k.dp_margin_f); k.e_max = cfgd("edge.e_max", k.e_max);
     k.dp_stop_f = cfgd("edge.dp_stop_f", k.dp_stop_f);
-    k.dt_start_gas = cfgd("edge.dt_start_gas", k.dt_start_gas);
+    k.dt_start_gas = cfgd("edge.dt_start_gas", k.dt_start_gas); k.warm_to_dry = cfgb("edge.warm_to_dry", k.warm_to_dry);
     k.effect_check = cfgb("edge.effect_check", k.effect_check); k.hot_forces_fog = cfgb("edge.hot_forces_fog", k.hot_forces_fog);
     k.probe_s = cfgd("edge.probe_s", k.probe_s); k.probe_dp_f = cfgd("edge.probe_dp_f", k.probe_dp_f);
     k.probe_rest_s = cfgd("edge.probe_rest_s", k.probe_rest_s);

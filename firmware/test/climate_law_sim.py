@@ -11,7 +11,8 @@ and runs both over the weather year 2025-11-16 to 2026-11-15 for both house mode
 and summer parameters), at the default drying cost limit and its range, with one, three and no mister zones, and in
 the degraded conditions (no outdoor data, no clock, a clock 117 minutes fast). The reference is given the generated
 constants (verdify_schemas/climate_law.yaml) as its edge.* and dwell.* settings, so a changed constant is compared
-like for like. Every output row of the port must equal the reference's, character for character.
+like for like, and the rule adopted after the published figures (warm_to_dry, #2186). Every output row of the port must
+equal the reference's, character for character.
 
 It also runs the reference with its own defaults and compares the law's monthly rows with the published results
 (docs/reviews/control-review-2026-11-15/results/plan_scenarios.csv): both in band within 0.5 point and relay starts
@@ -113,6 +114,7 @@ REFERENCE_CONSTANTS = {
     "dwell.vent_off": K.VENT_MIN_OFF_S,
     "dwell.fog_on": K.FOG_MIN_ON_S,
     "dwell.fog_off": K.FOG_MIN_OFF_S,
+    "edge.warm_to_dry": 1,  # no constant: a rule of the firmware's law (#2186) that the reference has off by default
 }
 
 # band_edge_controller.h for the port build: the reference's structs, its controller renamed out of the way, and an
