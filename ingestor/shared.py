@@ -229,13 +229,6 @@ recently_pushed_values: dict[str, float] = {}
 cfg_readback: dict[str, float] = {}
 cfg_readback_generation: dict[str, int] = {}
 
-# Lane C (#584) / contract v2 (#586): latest device-echoed policy identity,
-# keyed by verdify_schemas.policy_transport.POLICY_IDENTITY_SENSOR — the ONE
-# aggregated text sensor payload ("schema|generation|assignment|activation|
-# apply_state"). Populated by the esp32 ingest loop; empty until the firmware
-# echoes.
-policy_readback: dict[str, str] = {}
-
 # Monotonic transport generation.  Only a successful API connect may advance
 # this counter; cfg readback drift is tracked separately below.  The dispatcher
 # records the last generation it reconciled so a stable socket can never be
@@ -269,7 +262,7 @@ setpoint_dispatch_requested = asyncio.Event()
 irrigation_sync_requested = asyncio.Event()
 
 # The irrigation engine's three text sensors (irrigation §5 F3), by object id. Each value for the current connection
-# is kept here, as policy_readback keeps its echo, so irrigation_sync's 5 s tick needs no query; note_transport_connected
+# is kept here, so irrigation_sync's 5 s tick needs no query; note_transport_connected
 # clears them, so a key is present only once this connection has read it. "" is a reading (no token, no outcome).
 IRR_PROGRAM_ID = "irr_program_id"
 IRR_STATE = "irr_state"

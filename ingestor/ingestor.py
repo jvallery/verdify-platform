@@ -121,7 +121,6 @@ from verdify_schemas.experiment_config import (
     policy_device_id,
     policy_vector_mode,
 )
-from verdify_schemas.policy_transport import POLICY_IDENTITY_SENSOR
 from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
 from verdify_schemas.tunable_registry import get as get_tunable
@@ -3585,13 +3584,6 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
             val = val or ""
             shared.note_irrigation_readback(obj_id, val, source_generation, source_observed_at)
         elif not val:
-            return
-
-        # Lane C/E contract v2 (#586): the ONE aggregated policy-identity echo.
-        # Its raw payload is cached in shared.policy_readback and never becomes
-        # a climate column.
-        if obj_id == POLICY_IDENTITY_SENSOR:
-            shared.policy_readback[POLICY_IDENTITY_SENSOR] = val
             return
 
         # #1633 release 3: the gap-log replay lines (contracts gap-log section 9), never a system_state row.
