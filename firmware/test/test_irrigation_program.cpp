@@ -4186,13 +4186,19 @@ static void mister_refire_fence_by_origin_and_reset() {
 }
 
 // #2162: replay the actual single-run engine, not just intersecting timestamps.
-// The repaired winter program retains 20 scheduled center-mist minutes. The
-// proposed annual timing anchors both wall variants 40 min before that window.
-// Feed is included here even while disabled live, so commissioning cannot re-add
-// the seasonal starvation. Healthy inputs isolate scheduling, not weather holds.
+// The repaired program retains 20 scheduled center-mist minutes and starts the
+// wall water 40 min before that window, all year. Healthy inputs isolate
+// scheduling, not weather holds.
+//   0  the old fault: wall at sunrise + 240 min
+//   1  the repair, with the mist pause of 480 s
+//   2  the same with the owner's pause of 240 s (2026-12-22), so that the mist
+//      ends in the afternoon. Feed is included, so that commissioning it cannot
+//      bring the seasonal starvation back.
+//   3  the same while the feed is switched off
 static void annual_watering_recovery() {
   int broken_missed = 0;
   for (int variant = 0; variant < 4; ++variant) {
+    const bool fed = variant != 3;
     int clean_ok = 0, feed_ok = 0, mist_ok = 0, missed = 0;
     for (int day = 0; day < 365; ++day) {
       IrrProgram p = irr_rom_default();
@@ -4200,11 +4206,12 @@ static void annual_watering_recovery() {
       enable(p, kL01);
       enable(p, kL02);
       members(p, kL04, true, true);
-      const int16_t offset = variant == 0 ? 240 : (variant == 1 ? 180 : -100);
-      const uint8_t kind = variant >= 2 ? 2 : 1;  // solar noon vs sunrise
+      const int16_t offset = variant == 0 ? 240 : -100;
+      const uint8_t kind = variant == 0 ? 1 : 2;  // sunrise vs solar noon
+      const uint16_t gap = variant >= 2 ? 240 : 480;
       add_slot(p, 4, kL01, offset, 600, 1, 0, 0, 0, false, kind, 85);
-      if (variant != 3) add_slot(p, 5, kL02, offset, 600, 1, 0, 120, 240, false, kind, 42);
-      add_slot(p, 6, kL04, -60, 20, 60, 480, 0, 0, false, 2);
+      if (fed) add_slot(p, 5, kL02, offset, 600, 1, 0, 120, 240, false, kind, 42);
+      add_slot(p, 6, kL04, -60, 20, 60, gap, 0, 0, false, 2);
       Sim s;
       // 2027 local calendar, with the offset at midday (Mar 14 / Nov 7 DST).
       // Each independent day starts at 04:00, after either clock transition.
@@ -4213,7 +4220,7 @@ static void annual_watering_recovery() {
       s.boot(true, &p);
       s.run_for(20 * 3600);
       const bool clean_day = (85 & (1u << ((4 + day) % 7))) != 0;  // Jan 1 is Friday
-      const bool wall_due = clean_day || variant != 3;
+      const bool wall_due = clean_day || fed;
       const IrrEventEntry* wall = s.find_event(clean_day ? 4 : 5, clean_day ? kL01 : kL02);
       if (wall && wall->outcome == uint8_t(IrrOutcome::kOk)) {
         if (clean_day) ++clean_ok; else ++feed_ok;
@@ -4231,7 +4238,7 @@ static void annual_watering_recovery() {
     std::printf("Annual watering variant %d: clean_ok=%d feed_ok=%d mist_ok=%d wall_missed=%d\n",
                 variant, clean_ok, feed_ok, mist_ok, missed);
     if (variant == 0) broken_missed = missed;
-    else CHECK(missed == 0 && clean_ok + feed_ok == (variant == 3 ? 209 : 365) && mist_ok == 365,
+    else CHECK(missed == 0 && clean_ok + feed_ok == (fed ? 365 : 209) && mist_ok == 365,
                "all annual occurrences have outcomes");
   }
   CHECK(broken_missed > 0, "annual regression reproduces the old seasonal starvation");
