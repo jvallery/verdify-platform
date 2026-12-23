@@ -54,10 +54,10 @@ The north wall is missing in this chart. One number for the whole greenhouse hid
 
 | Equipment | What it does | In numbers |
 |---|---|---|
-| Electric heater | Heats first | 1.45 kilowatts |
+| Electric heater | Heats first | 1.43 kilowatts |
 | Gas furnace | Helps when the electric heater is not enough | 75,000 BTU an hour by its label |
 | Vent and two fans | Outside air comes in at the north wall, the fans push it out in the south | 2,450 cubic feet a minute for each fan, by the label |
-| Fogger | Fills the air with very fine drops, from the center | 775 watts |
+| Fogger | Fills the air with very fine drops, from the center | 771 watts |
 | Mist | Wets the bare roots of the orchids in the center | 25 nozzles on 5 heads |
 | Drip line | Waters the pots along the south and west walls | 26 to 39 gallons in a run of 10 minutes, in November 2026 |
 | Lamps | Two circuits: the main lamps, and the lamps over the shelves | 630 and 816 watts by their labels |
@@ -67,7 +67,7 @@ Two more mist lines, on the south and west walls, were switched off on July 10, 
 
 If you want to build something like this, here are the makes. The controller is a KinCony KC868-E16P, a board with an ESP32 chip and 16 relays. The furnace is a Lennox LF24-75A-5, the fogger a Jaybird AquaFog Turbo XE 2000, and the lamps are Barrina T8 tubes. The climate probes are from Tzone, and the soil probes and the light meter from DFRobot.
 
-<figure class="media-figure"><a href="/static/photos/north-wall-service-core.jpg"><img src="/static/photos/north-wall-service-core.jpg" alt="The north wall, with a corner of the furnace, a square vent with slats, a row of black water valves on copper pipes and a steel sink." loading="lazy"></a><figcaption>The north wall: furnace, the only air inlet, and the row of water valves. Undated.</figcaption></figure>
+<figure class="media-figure"><a href="/static/photos/north-wall-service-core.jpg"><img src="/static/photos/north-wall-service-core.jpg" alt="The north wall, with a corner of the furnace, a square vent with slats, a row of black water valves on copper pipes and a steel sink." loading="lazy"></a><figcaption>The north wall: furnace, vent and the row of water valves. Undated.</figcaption></figure>
 
 ## What is measured
 
