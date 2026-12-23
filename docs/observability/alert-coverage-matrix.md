@@ -122,8 +122,7 @@ controller dark, and DB down or backup stale.
   `vpd_stress`, `vent_vpd_moisture_gap` and `vent_moisture_capacity_limit` judge the retired engine's choices. Under
   the law, band compliance is the daily record's job, so retire them with the law flash (H3). Keep
   `house_band_drift` with a longer limit.
-- **Known maintenance.** The hydro probe (orp, battery, tds silent) and soil probes 04/07/08/09 keep rows open.
-  Silence them until the reorganization; do not page.
+- **Known maintenance.** Soil probes 04/07/08/09 keep rows open. Silence them until the reorganization; do not page.
 - **Hermes not ready for 13 min today.** `VerdifyIrisUnavailable` is a warning after 10 min with no replica
   available, so not paging was correct for a pod that restarted itself. The page-worthy signal is the missed daily
   review (`daily_review_missed`, warning, H3). No change recommended.
@@ -141,7 +140,7 @@ controller dark, and DB down or backup stale.
 | Intake probe lost | `sensor_offline` on `climate.temp_intake`, `intake_rh` | warning | no | registry threshold | as row 1 | none | today |
 | No outdoor source at all | ingestor `outdoor_source_none`; `outdoor_none_indoor_degraded` with a degraded indoor reading; `outdoor_intake_only` on the intake probe alone | warning / critical / warning | the degraded case: **yes** | 15 / 10 / 30 min | test_coverage_alerts.py, test_coverage_alerts_h3.py and their DB tests | none (gap #3 built) | H2 / H3 |
 | Soil probes | ingestor `soil_sensor_offline` per probe (long-offline lifecycle) | warning | no | probe cadence | test_alert_probe_offline_lifecycle.py, test_alert_silences.py | noise: silence the out-of-soil probes | today |
-| Hydro probe | `sensor_offline` with `sensor_id = device.hydro_probe` (one row per device) | warning | no | registry threshold | test_climate_alerts_1_3.py | opens on the first pass (real, long-silent); silence until fixed | H1 |
+| Hydro probe | `sensor_offline` with `sensor_id = device.hydro_probe` (one row per device; battery, ORP and TDS do not count, because nothing stores them) | warning | no | 2 h without pH, EC or water temperature | test_climate_alerts_1_3.py | none | H1 |
 | Water flow meter | `sensor_offline` on `climate.flow_gpm` / `water_total_gal`; `leak_detected` (flow with every valve closed) | warning / critical | leak: yes | threshold / monitor pass | test_alert_leak_lifecycle.py, test_alert_leak_attended.py | none | today |
 | Power meters (greenhouse Shelly) | ingestor `power_meter_stale` (no `energy` sample on a channel for 30 min); monitoring-stack `FleetHardwareNativeUnavailable`/`FleetIPProbeUnavailable` (device reachability) | warning | no | 30 min | test_coverage_alerts.py, test_dashboard_db_coverage_alerts.py | none (gap #5 built) | H2 |
 | Greenhouse HA probes (04 south air, 08, 09) | monitoring-stack `VerdifySouthAirProbeUnavailable`, `VerdifySouth2SoilProbeUnavailable`, `VerdifyWestSoilProbeUnavailable` | info | no | 15 min | tests/verdify-runtime-health.yaml | known noise (#1584) | today |
@@ -239,7 +238,7 @@ controller dark, and DB down or backup stale.
 | A line faulted | `irrigation_line_faulted` | warning | no | event | test_dashboard_db_irrigation_ledger.py | none | today |
 | Feedback probe stuck or zero | `irrigation_feedback_gap` | warning | no | window | test_soil_dryout_alert.py | none | today |
 | Soil below wilt | `soil_dryout` (about 1 point of hysteresis; a probe with an open offline row is not read; a zone counts as planted by the crop register or by an enabled schedule that waters it) | critical | yes | 2.5 h | test_soil_dryout_alert.py, test_coverage_alerts.py | none (fix built); the 7-day false-row read is #1713's last criterion | H2 |
-| Reservoir out of range | `reservoir_out_of_range`, while a hydroponic planting is registered: pH outside 5.5 to 6.5 or EC outside 800 to 2,000 µS/cm; critical under pH 5.0, over pH 7.5 or over 3,000 µS/cm (closes after an hour in range; a silent probe neither opens nor closes it; it does not stop a controller update) | warning; critical at values that harm the plants | yes, when critical | 24 h | test_live_path_alerts.py, test_dashboard_db_crops_writes.py | none | December 2026 |
+| Reservoir out of range | `reservoir_out_of_range`, while a hydroponic planting is registered: pH outside 5.5 to 6.5 or EC outside 800 to 2,000 µS/cm; critical under pH 5.0, over pH 7.5 or over 3,000 µS/cm (opens and turns critical only on a reading outside; closes after an hour in range; a silent probe neither opens nor closes it; it does not stop a controller update) | warning; critical at values that harm the plants | yes, when critical | 24 h | test_live_path_alerts.py, test_dashboard_db_alert_lifecycle.py, test_dashboard_db_crops_writes.py | none | December 2026 |
 | Lighting lux threshold drifted from policy | `lighting_cfg_threshold_drift` | critical | yes | monitor pass | test_live_path_alerts.py | none (gap #17 built); stays critical while lighting thresholds are host-pushed | today |
 | A grow light commanded on but dark (no power or lux) | NONE | | | | NONE | accepted: indoor lux is unreliable and the lights have no meter, so any rule would page falsely | MISSING (accepted) |
 | Site content stale (lab) | `site_content_stale` | warning | no | | test_site_content_refresh.py | none | today |

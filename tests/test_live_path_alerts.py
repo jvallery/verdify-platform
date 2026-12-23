@@ -199,6 +199,25 @@ def test_what_24_hours_out_of_range_means_for_a_probe_that_can_be_noisy_or_silen
     assert alerts._reservoir_out(samples, alerts.RESERVOIR_RANGE) is out
 
 
+@pytest.mark.parametrize(
+    ("hours", "changed", "severity", "stays"),
+    [
+        (24.5, GOOD, None, True),
+        (24.5, (5.3, 2500.0), None, True),  # out of range still, but not critical any more
+        (25.5, (5.3, 2500.0), "warning", False),
+        (25.5, GOOD, None, False),
+    ],
+)
+def test_the_reservoir_alert_opens_nothing_in_the_first_hour_after_a_water_change(
+    monkeypatch, hours, changed, severity, stays
+):
+    samples = reservoir(hours, (0, (4.5, 3700.0)), (24.1, changed))
+    conn = Conn(rows={RESERVOIR_SQL: samples}, val=PLANTED)
+    found = monitor_pass(monkeypatch, conn).get("reservoir_out_of_range", [])
+    assert [envelope["severity"] for envelope in found] == [severity] * (severity is not None)
+    assert ("reservoir_out_of_range" in conn.preserved) is stays
+
+
 def test_the_reservoir_alert_needs_a_registered_hydroponic_planting(monkeypatch):
     conn = Conn(rows={RESERVOIR_SQL: reservoir(24, (0, (4.5, 3700.0)))})
     assert "reservoir_out_of_range" not in monitor_pass(monkeypatch, conn)

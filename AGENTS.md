@@ -65,7 +65,7 @@ These workloads run a single replica by design; do not scale them up:
 - `verdify-db-exporter` runs a single replica: it exports metrics only, one scraper per database.
 - `verdify-dashboard-web` (in `verdify-dashboard`) runs a single replica: it is the operator's web control surface, it rolls with a surge pod so a rollout keeps it serving, and its restart is short and acceptable.
 
-**Firmware.** Firmware reaches the controller only through the signed release Jobs (`scripts/firmware-release-job.py`, runbook [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md)) or `make firmware-deploy`. Both run `scripts/firmware-deploy-preflight.sh`, which refuses to flash on an unresolved critical alert, stale telemetry or a missing rollback artifact. Verify the running version with the `diagnostics.firmware_version` query in `docs/runbooks/laptop-operator.md` section 3.
+**Firmware.** Firmware reaches the controller only through the signed release Jobs (`scripts/firmware-release-job.py`, runbook [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md)) or `make firmware-deploy`. Both run `scripts/firmware-deploy-preflight.sh`, which refuses to flash on an unresolved critical alert other than `reservoir_out_of_range`, stale telemetry or a missing rollback artifact. Verify the running version with the `diagnostics.firmware_version` query in `docs/runbooks/laptop-operator.md` section 3.
 
 **Lab content.** The CronJob `verdify-lab-publisher` runs every 15 minutes. A publication expires 30 minutes after source capture. See [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md).
 

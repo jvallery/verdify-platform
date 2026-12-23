@@ -402,5 +402,6 @@ During the boot grace the label is `IDLE`. A manual fan run with the vent closed
 `make test-firmware` runs the native suites. Any change under `firmware/lib/**` or `firmware/greenhouse/**` runs
 these, then ships through the signed flash path behind `scripts/firmware-deploy-preflight.sh`
 ([`runbooks/firmware-signed-artifacts.md`](runbooks/firmware-signed-artifacts.md)): no flash on an open critical
-alert, stale telemetry or a missing rollback image; there is no bake or timing gate. Changing a compiled constant is a
-change to `verdify_schemas/climate_law.yaml` and a firmware release; the controller then reports a new constants hash.
+alert other than `reservoir_out_of_range`, stale telemetry or a missing rollback image; there is no bake or timing gate.
+Changing a compiled constant is a change to `verdify_schemas/climate_law.yaml` and a firmware release; the controller
+then reports a new constants hash.

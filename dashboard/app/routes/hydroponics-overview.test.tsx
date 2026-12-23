@@ -33,7 +33,7 @@ test("the range stands beside pH and conductivity, in the warning style while th
     ph: sample(4.52, 3), ec_us_cm: sample(1889, 3), water_temp_f: sample(75.4, 3), stale_after_s: 600,
     ph_range: { low: 5.5, high: 6.5, verdict: "below" }, ec_us_cm_range: { low: 800, high: 2000, verdict: "in" },
   });
-  expect([...panel.querySelectorAll(".hydro-now dd")].map(text)).toEqual(["4.5 pH below range 5.5–6.5", "1,889 µS/cm range 800–2,000", "75.4 °F"]);
+  expect([...panel.querySelectorAll(".hydro-now dd")].map(text)).toEqual(["4.52 pH below range 5.5–6.5", "1,889 µS/cm range 800–2,000", "75.4 °F"]);
   expect([...panel.querySelectorAll(".now-off")].map(text)).toEqual(["below range 5.5–6.5"]);
 });
 

@@ -52,13 +52,13 @@ test("the probe's age is its newest channel's, overdue past the API's limit; no 
   expect(RESERVOIR_METRICS.some((key) => /battery|tds|orp/.test(key))).toBe(false);
 });
 
-test("Hydroponics' answer first (design review A4), with conductivity in whole µS/cm", () => {
+test("Hydroponics' answer first (design review A4), with conductivity in whole µS/cm and pH to two decimals", () => {
   const now = Date.parse("2026-11-02T17:42:00Z");
   const at = new Date(now - 3 * 60_000).toISOString();
   const hydro: ReservoirNow = { ph: { value: 6.12, observed_at: at }, ec_us_cm: { value: 1889.4, observed_at: at }, water_temp_f: { value: 68.2, observed_at: at }, stale_after_s: 900 };
   expect(reservoirValue(1889.4, "µS/cm")).toBe("1,889\u00a0µS/cm");
   expect(reservoirValue(null, "µS/cm")).toBe(reservoirValue(null, "°F"));
-  expect(hydroAnswer(hydro, now).replaceAll("\u00a0", " ")).toBe("The reservoir reads pH 6.1, 1,889 µS/cm and 68.2 °F, 3 min ago.");
-  expect(hydroAnswer(hydro, now + 60 * 60_000).replaceAll("\u00a0", " ")).toMatch(/^The reservoir probe is overdue: it last reported .+ ago, reading pH 6\.1, 1,889 µS\/cm and 68\.2 °F\.$/);
+  expect(hydroAnswer(hydro, now).replaceAll("\u00a0", " ")).toBe("The reservoir reads pH 6.12, 1,889 µS/cm and 68.2 °F, 3 min ago.");
+  expect(hydroAnswer(hydro, now + 60 * 60_000).replaceAll("\u00a0", " ")).toMatch(/^The reservoir probe is overdue: it last reported .+ ago, reading pH 6\.12, 1,889 µS\/cm and 68\.2 °F\.$/);
   expect(hydroAnswer(null, now)).toBe("The reservoir probe has not reported in the last 24 hours.");
 });

@@ -203,13 +203,16 @@ def staleness(sensor_id, kind="hydroponic", ratio=4.0):
     return {"sensor_id": sensor_id, "type": kind, "staleness_ratio": ratio}
 
 
-def test_five_stale_hydro_columns_raise_one_alert():
+def test_a_reservoir_probe_silent_for_two_hours_raises_one_alert():
+    """The channels nobody stores raise nothing alone: the row would never close, and its long-offline mark stay."""
     columns = ["hydro_ec_us_cm", "hydro_ph", "hydro_orp_mv", "hydro_battery_pct", "hydro_tds_ppm"]
-    rows = [staleness(f"climate.{column}") for column in columns]
+    rows = [staleness(f"climate.{column}", ratio=None) for column in columns]
     [alert] = alerts._sensor_offline_alerts(rows)
     env = valid(alert)
     assert env.sensor_id == "device.hydro_probe"
-    assert env.details["columns"] == sorted(f"climate.{column}" for column in columns)
+    assert env.details["columns"] == ["climate.hydro_ec_us_cm", "climate.hydro_ph"]
+    # With a ratio the view has a value from the last two hours: a few missed reads are not a silence.
+    assert alerts._sensor_offline_alerts([staleness("climate.hydro_ph"), *rows[2:]]) == []
 
 
 def test_a_stale_soil_column_raises_no_sensor_offline():
@@ -240,7 +243,7 @@ def test_open_per_column_rows_of_a_device_close_as_replaced():
         message="Sensor `climate.hydro_ph` offline",
         details={"type": "hydroponic", "staleness_ratio": None},
     )
-    device = alerts._sensor_offline_alerts([staleness("climate.hydro_ph")])
+    device = alerts._sensor_offline_alerts([staleness("climate.hydro_ph", ratio=None)])
     asyncio.run(ns["_sync_monitor_alerts"](log, device, now=T0))
     assert column["resolution"] == "auto-resolved: replaced by the per-device alert"
     assert [row["resolved_at"] for row in log.of("sensor_offline", "device.hydro_probe")] == [None]

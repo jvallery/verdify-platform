@@ -52,15 +52,16 @@ export const RESERVOIR_READINGS = [
   { key: "water_temp_f", label: "Water temperature", unit: "°F" },
 ] as const;
 
-/** A reservoir reading in its unit; conductivity in whole µS/cm, "1,889 µS/cm", never a decimal (design review). */
+/** A reservoir reading in its unit; conductivity in whole µS/cm, "1,889 µS/cm", never a decimal (design review), pH with the probe's two. */
 export function reservoirValue(value: number | null | undefined, unit: string): string {
-  if (unit === "µS/cm" && typeof value === "number" && Number.isFinite(value)) return `${formatNumber(value, 0)}\u00a0µS/cm`;
+  const decimals = unit === "µS/cm" ? 0 : unit === "pH" ? 2 : null;
+  if (decimals !== null && typeof value === "number" && Number.isFinite(value)) return `${formatNumber(value, decimals)}\u00a0${unit}`;
   return formatValue(value, unit);
 }
 
 /**
  * Hydroponics' answer, its first block (design review A4): the reservoir as the probe last read it, "The reservoir reads
- * pH 6.1, 1,889 µS/cm and 68.2 °F, 3 min ago.", or that the probe is overdue or has not reported.
+ * pH 6.12, 1,889 µS/cm and 68.2 °F, 3 min ago.", or that the probe is overdue or has not reported.
  */
 export function hydroAnswer(hydro: ReservoirNow | null | undefined, now: number): string {
   const probe = probeAge(hydro, now);
@@ -68,7 +69,7 @@ export function hydroAnswer(hydro: ReservoirNow | null | undefined, now: number)
   const parts = RESERVOIR_READINGS.flatMap(({ key, unit }) => {
     const value = hydro[key]?.value;
     if (value === null || value === undefined) return [];
-    return [key === "ph" ? `pH ${formatNumber(value, 1)}` : reservoirValue(value, unit)];
+    return [key === "ph" ? `pH ${formatNumber(value, 2)}` : reservoirValue(value, unit)];
   });
   const list = parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   const ago = `${duration(probe.age_s)} ago`;
