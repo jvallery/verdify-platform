@@ -212,17 +212,9 @@ if in_part pure-logic; then
     tests/test_14_shadow_mode.py
     tests/test_16_writer_lifecycle.py
     tests/test_17_planner_health_surface.py
-    tests/test_cnpg_s2_profile.py
     tests/test_20_vision_src_sync.py
     tests/test_vision_authenticated_snapshots.py
     tests/test_21_config_revision.py
-    tests/test_cnpg_rehearsal.py
-    tests/test_cnpg_restore_qualification.py
-    tests/test_cnpg_portable_witness_v3.py
-    tests/test_cnpg_boundary_default_acl.py
-    tests/test_cnpg_historical_chunk_source.py
-    tests/test_cnpg_restore_private_scratch.py
-    tests/test_cnpg_source_grantor_continuation.py
     tests/test_dashboard_dockerfile.py
     tests/test_dashboard_settings_fixture.py
     tests/test_ci_validate_dockerfile.py

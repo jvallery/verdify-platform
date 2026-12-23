@@ -52,8 +52,8 @@ Residual failure domains: database process and RWO attachment are still
 singletons; Longhorn replicas do not provide PostgreSQL active-active service.
 Replicas share the estate/cluster and depend on storage and network health.
 NAS-backed dump custody and offsite backups have separate availability and
-restore-time limits. This change adds scheduling recovery, not a CNPG cutover,
-zero RPO, a full disaster restore, or physical controller qualification.
+restore-time limits. This change adds scheduling recovery, not zero RPO, a full
+disaster restore, or physical controller qualification.
 
 ## Lab cache origin and host-loss boundaries (#1076)
 
