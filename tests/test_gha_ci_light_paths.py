@@ -401,6 +401,95 @@ def test_the_validate_parts_carry_the_work_of_the_retired_registry_steps():
     assert "tests/test_gha_firmware_secretless_compile.py" in text
 
 
+SCANNED = """#!/bin/sh
+[ "$1" = version ] && exit 0
+find . ! -type d ! -path './.git/*' | sort
+exit "${LEAK:-0}"
+"""
+
+
+@pytest.fixture
+def scan(tmp_path):
+    """Merges a pull request as GitHub does and runs gitleaks.sh there. Gives its exit code and the files it read."""
+    bin_, root = tmp_path / "bin", tmp_path / "repo"
+    for name, text in {
+        ".gitleaks.toml": "",
+        "ci/gha/gitleaks.sh": "",
+        "kept.md": "kept",
+        "moved.md": "moved",
+        "gone.md": "gone",
+        "on main.md": "before",
+    }.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    bin_.mkdir()
+    (bin_ / "gitleaks").write_text(SCANNED)
+    (bin_ / "gitleaks").chmod(0o755)
+
+    def commit():
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "x")
+
+    git(root, "init", "-qb", "main")
+    git(root, "config", "user.email", "ci")
+    git(root, "config", "user.name", "ci")
+    commit()
+
+    def run(change, event="pull_request", **extra):
+        git(root, "checkout", "-qb", "pr")
+        change(root)
+        commit()
+        git(root, "checkout", "-q", "main")
+        (root / "on main.md").write_text("after")
+        commit()
+        git(root, "merge", "-q", "--no-ff", "--no-edit", "pr")
+        result = subprocess.run(
+            ["bash", str(GHA / "gitleaks.sh")],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            env={"PATH": f"{bin_}:{os.environ['PATH']}", "GITHUB_EVENT_NAME": event, "TMPDIR": str(tmp_path)} | extra,
+        )
+        assert not [path for path in tmp_path.iterdir() if path not in (bin_, root)], "the copy is removed"
+        return result.returncode, {line[2:] for line in result.stdout.splitlines() if line.startswith("./")}
+
+    return run
+
+
+def _change_files(root):
+    (root / "gone.md").unlink()
+    (root / "a folder").mkdir()
+    (root / "moved.md").rename(root / "a folder/moved.md")
+    (root / "-new file\n.md").write_text("new")
+    (root / "ci/gha/lib.sh").write_text("new")
+
+
+def test_a_pull_request_scans_every_file_that_it_adds_or_changes(scan):
+    code, files = scan(_change_files)
+    assert code == 0
+    # find prints the name with a line break on two lines.
+    assert files == {"-new file", "a folder/moved.md", "ci/gha/lib.sh"}
+
+
+def test_a_finding_in_a_changed_file_fails_the_scan(scan):
+    assert scan(_change_files, LEAK="1")[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("changed", "event"),
+    [
+        ("kept.md", "schedule"),
+        ("kept.md", "workflow_dispatch"),
+        (".gitleaks.toml", "pull_request"),
+        ("ci/gha/gitleaks.sh", "pull_request"),
+    ],
+)
+def test_other_runs_and_new_rules_scan_every_file(scan, changed, event):
+    code, files = scan(lambda root: (root / changed).write_text("new"), event)
+    assert code == 0
+    assert files == {".gitleaks.toml", "ci/gha/gitleaks.sh", "gone.md", "kept.md", "moved.md", "on main.md"}
+
+
 def test_the_nightly_run_is_always_full():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
     assert workflow[True]["schedule"], "ci.yml keeps one scheduled full run"
