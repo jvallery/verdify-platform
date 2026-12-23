@@ -372,20 +372,44 @@ class EsphomeCiImageTest(unittest.TestCase):
                 keys.setdefault(key, value.strip().strip("'\""))
         return keys
 
+    def baked_yaml(self, folder):
+        """The configuration that the recipe writes with printf and compiles for one toolchain."""
+        dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
+        lines = dockerfile.split(f"> /tmp/{folder}/bake.yaml;", 1)[0].rsplit("printf '%s\\n' \\\n", 1)[1]
+        return "\n" + "\n".join(line.strip().strip("\\").strip().strip("'") for line in lines.splitlines())
+
     def test_baked_esp32_platform_matches_the_firmware(self):
         firmware = self.esp32_block((ROOT / "firmware/greenhouse.yaml").read_text())
         dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
-        baked_yaml = "\n".join(
-            line.strip().strip("\\").strip().strip("'")
-            for line in dockerfile.splitlines()
-            if line.strip().startswith("'") and line.strip().rstrip(" \\").endswith("'")
-        )
-        baked = self.esp32_block("\n" + baked_yaml + "\n")
-        self.assertEqual(firmware, baked)
+        self.assertEqual(firmware, self.esp32_block(self.baked_yaml("toolchain-bake")))
         self.assertEqual(set(firmware), {"board", "type", "version", "platform_version"})
         self.assertIn(MODULE.IMAGE.split("@", 1)[1], dockerfile)
         self.assertIn(f'BAKED_CORE = Path("{MODULE.BAKED_CORE}")', PROGRAM.read_text())
         self.assertIn(f"PLATFORMIO_CORE_DIR={MODULE.BAKED_CORE}", dockerfile)
+
+    def test_the_native_toolchain_is_baked_for_the_same_board_and_esp_idf(self):
+        # #2223: platform_version is PlatformIO's own setting, so this configuration has none.
+        firmware = self.esp32_block((ROOT / "firmware/greenhouse.yaml").read_text())
+        firmware.pop("platform_version", None)
+        baked = self.baked_yaml("esp-idf-bake")
+        self.assertEqual(self.esp32_block(baked), firmware)
+        # Their managed components are the firmware's four, so the image has the copies.
+        for component in ("wifi", "api", "json"):
+            self.assertIn(f"\n{component}:", baked)
+        dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
+        self.assertIn("ENV ESPHOME_ESP_IDF_PREFIX=/opt/verdify-esp-idf\n", dockerfile)
+        steps = [
+            "esphome --toolchain esp-idf compile /tmp/esp-idf-bake/bake.yaml && break",
+            '--python "$idf_python" cryptography==50.0.2',
+            "rm -rf /tmp/esp-idf-bake/.esphome",
+            # The compile that proves the image: nothing can be downloaded any more.
+            "http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9",
+            "esphome --toolchain esp-idf compile /tmp/esp-idf-bake/bake.yaml;",
+            "chmod -R a+rwX /opt/verdify-esp-idf",
+        ]
+        recipe = dockerfile.split("ENV ESPHOME_ESP_IDF_PREFIX", 1)[1]
+        places = [recipe.index(step) for step in steps]
+        self.assertEqual(places, sorted(places))
 
     def test_job_image_takes_debian_security_updates_before_the_bake(self):
         # #1965: the base ships no Debian updates; the upgrade and its version
