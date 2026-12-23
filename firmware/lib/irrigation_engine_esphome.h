@@ -25,7 +25,7 @@
 #pragma once
 
 #include "irrigation_program.h"
-#include "policy_vector.h"
+#include "policy_sha256.h"
 #include "zone_vpd.h"
 
 #ifdef ESP_PLATFORM

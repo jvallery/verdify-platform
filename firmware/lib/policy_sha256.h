@@ -1,8 +1,7 @@
-// policy_sha256.h — self-contained SHA-256 for the policy-vector codec
-// (Lane A, #582). Plain C++17, no OpenSSL/mbedTLS/ESPHome dependencies, so
-// the same bytes hash identically on the host test runner, the twin, and the
-// ESP32 build. FIPS 180-4 compliant; see the "abc" self-test in
-// firmware/test/test_policy_vector.cpp.
+// policy_sha256.h — SHA-256 and the hex decoder. The irrigation engine takes its program as hex and
+// checks it against its hash (#1160). Plain C++17 without OpenSSL, mbedTLS or ESPHome, so the native
+// tests and the ESP32 hash the same bytes the same way. The known answers of FIPS 180-4 and the limits
+// of the decoder are checked in firmware/test/test_irrigation_program.cpp.
 #pragma once
 
 #include <cstddef>
@@ -128,5 +127,25 @@ class Sha256 {
   uint8_t buffer_[64];
   size_t buffer_len_;
 };
+
+// Decodes hex into the caller's own buffer, without heap. False when the length is odd, when a character is
+// not hex, or when there are more than `cap` bytes.
+inline bool policy_hex_decode(const char* hex, size_t hex_len, uint8_t* out, size_t cap, size_t* out_len) {
+  if (hex == nullptr || (hex_len % 2) != 0 || hex_len / 2 > cap) return false;
+  const auto nibble = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  };
+  for (size_t i = 0; i < hex_len / 2; ++i) {
+    const int hi = nibble(hex[2 * i]);
+    const int lo = nibble(hex[2 * i + 1]);
+    if (hi < 0 || lo < 0) return false;
+    out[i] = static_cast<uint8_t>((hi << 4) | lo);
+  }
+  *out_len = hex_len / 2;
+  return true;
+}
 
 }  // namespace verdify_policy

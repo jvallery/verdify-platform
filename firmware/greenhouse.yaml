@@ -46,8 +46,8 @@ esphome:
     # generated headers, the glue needs policy_vector.h).
     - lib/policy_sha256.h
     # VD-45 (#1160): the irrigation engine core (pure; needs greenhouse_solar.h and
-    # policy_sha256.h above) and its ESP32 glue (RTC block, NVS, relay grants; last,
-    # since it uses policy_vector.h and zone_vpd.h).
+    # policy_sha256.h above) and its ESP32 glue (RTC block, NVS, relay grants; needs
+    # zone_vpd.h too).
     - lib/irrigation_program.h
     - lib/policy_vector_generated.h
     - lib/policy_rom_baseline_generated.h

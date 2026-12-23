@@ -1356,25 +1356,4 @@ inline bool policy_read_b(uint8_t field, bool legacy) {
   return policy_experiment_active() ? (policy_engine().active().values[field] != 0.0f) : legacy;
 }
 
-// Hex decode helper for the native API string transport (cheapest heap-safe
-// encoding: chunks arrive as hex strings ≤ 2 × kMaxStageChunk chars and are
-// decoded straight into the caller's fixed buffer).
-inline bool policy_hex_decode(const char* hex, size_t hex_len, uint8_t* out, size_t cap, size_t* out_len) {
-  if (hex == nullptr || (hex_len % 2) != 0 || hex_len / 2 > cap) return false;
-  const auto nibble = [](char c) -> int {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-  };
-  for (size_t i = 0; i < hex_len / 2; ++i) {
-    const int hi = nibble(hex[2 * i]);
-    const int lo = nibble(hex[2 * i + 1]);
-    if (hi < 0 || lo < 0) return false;
-    out[i] = static_cast<uint8_t>((hi << 4) | lo);
-  }
-  *out_len = hex_len / 2;
-  return true;
-}
-
 }  // namespace verdify_policy
