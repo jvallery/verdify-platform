@@ -729,13 +729,15 @@ def test_leak_alert_stays_until_resolved_and_reads_flow_stopped(dsn):
         await states(conn, "leak_detected", [(t0 - 31 * MIN, False), (t0 - 30 * MIN, True), (t0 - 6 * MIN, False)])
         await states(conn, "leak_detected", [(t0 - 4 * MIN, False)])  # the other writer repeats it
         await conn.executemany(
-            "INSERT INTO water_meter_events (id, ts, event_type, delta_gal, quality_flag) VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO water_meter_events (id, ts, prior_ts, event_type, delta_gal, quality_flag) "
+            "VALUES ($1, $2, $3, $4, $5, $6)",
             [
-                (1, t0 - 8 * MIN, "delta", 1.0, "ok"),
-                (2, t0 - 6 * MIN, "delta", 1.0, "ok"),
-                (3, t0 - 15 * MIN, "delta", 1.0, "ok"),
-                (4, t0 - 5 * MIN, "delta", 3.0, "suspect"),
-                (5, t0 - 4 * MIN, "gap", 0.0, "source_gap"),
+                (1, t0 - 8 * MIN, t0 - 9 * MIN, "delta", 1.0, "ok"),
+                (2, t0 - 6 * MIN, t0 - 7 * MIN, "delta", 1.0, "ok"),
+                (3, t0 - 15 * MIN, t0 - 16 * MIN, "delta", 1.0, "ok"),
+                (4, t0 - 5 * MIN, t0 - 6 * MIN, "delta", 3.0, "suspect"),
+                (5, t0 - 4 * MIN, t0 - 2 * H, "gap", 0.0, "source_gap"),
+                (6, t0 - 4 * MIN, t0 - 2 * H, "delta", 40.0, "ok"),  # the step over the gap is not from 10 minutes
             ],
         )
 

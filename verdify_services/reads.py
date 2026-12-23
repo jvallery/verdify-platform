@@ -786,7 +786,8 @@ SELECT now() AS at,
                   WHERE entity = 'setpoint_snapshot_pass' AND ts > now() - interval '1 day')) AS readback_at,
        (SELECT ts FROM setpoint_changes ORDER BY ts DESC LIMIT 1) AS writer_at,
        (SELECT round(sum(delta_gal))::int FROM water_meter_events
-         WHERE ts > now() - interval '10 minutes' AND event_type = 'delta' AND quality_flag = 'ok') AS gal_10min
+         WHERE ts > now() - interval '10 minutes' AND ts - prior_ts <= interval '10 minutes'
+           AND event_type = 'delta' AND quality_flag = 'ok') AS gal_10min
 """
 
 _CLIMATE_SQL = """

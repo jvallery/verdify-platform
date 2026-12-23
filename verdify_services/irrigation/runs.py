@@ -51,7 +51,8 @@ PULSING_KINDS = frozenset({"mister", "fert_mister", "fog"})
 EPISODE_GAP = timedelta(minutes=10)
 LEDGER_LOOKBACK = timedelta(hours=24)
 BRIDGE_WINDOW = timedelta(seconds=BRIDGE_RUN_WINDOW_S)
-# An accepted delta spans at most 5 min (migration 194's materializer flags longer ones source_gap).
+# A delta counts for a run when it ended at most 5 min after it (fn_irrigation_minutes_daily has the same bound). Only
+# a delta after a gap in the readings is longer, and what ran in the gap is not known.
 MAX_DELTA_SPAN = timedelta(minutes=5)
 _MILLI = Decimal("0.001")
 _TENTH = Decimal("0.1")
