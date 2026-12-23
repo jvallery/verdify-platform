@@ -51,26 +51,9 @@ export function generateSiteMap(cfg: GlobalConfiguration, idx: ContentIndexMap):
     <loc>https://${joinSegments(base, encodeURI(slug))}</loc>
     ${content.date ? `<lastmod>${content.date.toISOString()}</lastmod>` : ""}
   </url>`
-  const sourceSlugs = Array.from(idx.keys(), (slug) => simplifySlug(slug))
-  const sourceRoutes = new Set(sourceSlugs.map((slug) => slug.replace(/\/$/, "")))
-  const generatedFolders = new Set<SimpleSlug>()
-  for (const [rawSlug, content] of idx) {
-    if (content.noindex) continue
-    const slug = simplifySlug(rawSlug)
-    const segments = slug.split("/").filter(Boolean)
-    for (let depth = 1; depth < segments.length; depth++) {
-      const folder = segments.slice(0, depth).join("/") as SimpleSlug
-      if (!sourceRoutes.has(folder)) generatedFolders.add(folder)
-    }
-  }
   const urls = Array.from(idx)
     .filter(([_, content]) => !content.noindex)
     .map(([slug, content]) => createURLEntry(simplifySlug(slug), content))
-    .concat(
-      Array.from(generatedFolders)
-        .sort()
-        .map((slug) => createURLEntry(slug, { noindex: false } as ContentDetails)),
-    )
     .join("")
   return `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${urls}</urlset>`
 }
@@ -178,15 +161,17 @@ export const ContentIndex: QuartzEmitterPlugin<Partial<Options>> = (opts) => {
 
       const fp = joinSegments("static", "contentIndex") as FullSlug
       const simplifiedIndex = Object.fromEntries(
-        Array.from(linkIndex).map(([slug, content]) => {
-          // remove description and from content index as nothing downstream
-          // actually uses it. we only keep it in the index as we need it
-          // for the RSS feed
-          delete content.description
-          delete content.date
-          delete (content as Partial<ContentDetails>).noindex
-          return [slug, content]
-        }),
+        Array.from(linkIndex)
+          .filter(([_, content]) => !content.noindex)
+          .map(([slug, content]) => {
+            // remove description and from content index as nothing downstream
+            // actually uses it. we only keep it in the index as we need it
+            // for the RSS feed
+            delete content.description
+            delete content.date
+            delete (content as Partial<ContentDetails>).noindex
+            return [slug, content]
+          }),
       )
 
       yield write({

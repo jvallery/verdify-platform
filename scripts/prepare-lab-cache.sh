@@ -224,17 +224,13 @@ has_regular_homepage() {
 # Neither directory names nor homepage metadata discriminate.  `advanced/`,
 # `features/`, `plugins/`, `images/`, `static/` and `tags/` exist in BOTH trees,
 # and quartz.config.ts stamps og:site_name "Verdify Lab" plus the Verdify
-# description onto a contentless build too.  Only content-derived routes do.
-#
-# INTERIM CHECK.  The canonical signal should be a build-owned identity marker
-# emitted by verdify-site-legacy; that repo's sibling PR adds it, and this check
-# tightens to require it once the corrected image is built and pinned.  Until
-# then the route evidence below is the discriminator.
+# description onto a contentless build too.  Only content-derived routes do:
+# four of the pages in deploy/k8s/lab-content/pages.
 LAB_IDENTITY_ROUTES=(
-  "plans/index.html"
-  "data/forecast/index.html"
-  "start/index.html"
-  "greenhouse/index.html"
+  "greenhouse.html"
+  "climate.html"
+  "record.html"
+  "start/contact.html"
 )
 
 is_lab_site_tree() {
@@ -243,17 +239,11 @@ is_lab_site_tree() {
 
   [[ ! -L "$source/index.html" && -f "$source/index.html" ]] || return 1
 
-  # Require the whole route set, not one marker: a single dummy plan page
-  # dropped into a stock Quartz tree must not be able to satisfy this.
+  # Require the whole route set, not one marker: a single dummy page dropped
+  # into a stock Quartz tree must not be able to satisfy this.
   for route in "${LAB_IDENTITY_ROUTES[@]}"; do
     [[ ! -L "$source/$route" && -f "$source/$route" ]] || return 1
   done
-
-  # Strict YYYY-MM-DD.html.  A `????-??-??` glob also matches e.g.
-  # `plan-x-y.html`, so spell the digits out.
-  [[ ! -L "$source/plans" && -d "$source/plans" ]] || return 1
-  [[ -n "$(find "$source/plans" -maxdepth 1 -type f \
-    -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].html' -print -quit)" ]]
 }
 
 replace_public_from() {

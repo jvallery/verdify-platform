@@ -1,10 +1,15 @@
 import { i18n } from "../i18n"
-import { FullSlug, getFileExtension, joinSegments, pathToRoot } from "../util/path"
+import { FullSlug, joinSegments, pathToRoot } from "../util/path"
 import { CSSResourceToStyleElement, JSResourceToScriptElement } from "../util/resources"
 import { googleFontHref, googleFontSubsetHref } from "../util/theme"
 import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } from "./types"
 import { unescapeHTML } from "../util/escape"
 import { CustomOgImagesEmitterName } from "../plugins/emitters/ogImage"
+
+// The picture that other sites show with a link to a page. It is a photo, so the publisher copies it from the object
+// store (scripts/lab-publish-k3s.sh); deploy/k8s/lab-content/photos.yaml describes it. 1200 x 630.
+const sharePicture = "/static/photos/og-image-v3.jpg"
+
 export default (() => {
   const Head: QuartzComponent = ({
     cfg,
@@ -50,8 +55,8 @@ export default (() => {
           ? socialImage
           : `https://${cfg.baseUrl}${socialImage.startsWith("/") ? socialImage : `/${socialImage}`}`
         : undefined
-    const ogImageDefaultPath = socialImagePath ?? `https://${cfg.baseUrl}/static/og-image-v2.jpg`
-    const usesDefaultOgImage = ogImageDefaultPath.endsWith("/static/og-image-v2.jpg")
+    const ogImageDefaultPath = socialImagePath ?? `https://${cfg.baseUrl}${sharePicture}`
+    const usesDefaultOgImage = ogImageDefaultPath.endsWith(sharePicture)
     const structuredData = {
       "@context": "https://schema.org",
       "@graph": [
@@ -61,7 +66,7 @@ export default (() => {
           name: "Verdify Lab",
           url: `https://${cfg.baseUrl}`,
           description:
-            "An ESP32-run greenhouse where an AI planning agent writes bounded tactical plans, while telemetry, costs, failures, and lessons stay public.",
+            "A real greenhouse in Longmont, Colorado, that shows its rules, its readings, its costs and its faults.",
         },
         {
           "@type": "WebPage",
@@ -107,10 +112,6 @@ export default (() => {
             <meta property="og:image:url" content={ogImageDefaultPath} />
             <meta property="og:image:secure_url" content={ogImageDefaultPath} />
             <meta name="twitter:image" content={ogImageDefaultPath} />
-            <meta
-              property="og:image:type"
-              content={`image/${getFileExtension(ogImageDefaultPath) ?? "png"}`}
-            />
             {usesDefaultOgImage && (
               <>
                 <meta property="og:image:width" content="1200" />

@@ -73,18 +73,15 @@ const config: QuartzConfig = {
       }),
       Plugin.GrafanaDefer(),
       Plugin.Description(),
-      Plugin.Latex({ renderEngine: "katex" }),
     ],
     filters: [Plugin.RemoveDrafts()],
     emitters: [
       Plugin.AliasRedirects(),
       Plugin.ComponentResources(),
       Plugin.ContentPage(),
-      Plugin.FolderPage(),
-      Plugin.TagPage(),
       Plugin.ContentIndex({
         enableSiteMap: true,
-        enableRSS: true,
+        enableRSS: false, // a feed lists dated pages, and the pages carry no date
       }),
       Plugin.Assets(),
       Plugin.Static(),

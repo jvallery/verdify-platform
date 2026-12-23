@@ -76,15 +76,10 @@ def read_metadata(path: Path, limit: int) -> bytes:
         return data
 
 
-def publish(root: Path, scratch: Path, receipt: Path | None = None) -> None:
+def publish(root: Path, scratch: Path, manifest: Path, receipt: Path) -> None:
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
         body = Path(directory) / KEY
-        pack(
-            root / "public",
-            read_metadata(root / "manifests/public.json", MAX_MANIFEST),
-            read_metadata(receipt or root / "state/publish-status.json", MAX_RECEIPT),
-            body,
-        )
+        pack(root / "public", read_metadata(manifest, MAX_MANIFEST), read_metadata(receipt, MAX_RECEIPT), body)
         digest = sha256(body)
         result = object_store(
             "put-object", "--body", str(body), "--content-type", "application/x-tar", "--metadata", "sha256=" + digest
@@ -190,13 +185,16 @@ def main() -> int:
     parser.add_argument("mode", choices=("publish", "receive"))
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--scratch", type=Path)
-    parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--manifest", type=Path, help="the files of ROOT/public, for publish")
+    parser.add_argument("--receipt", type=Path, help="the receipt of this publication, for publish")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
+    if args.mode == "publish" and not (args.manifest and args.receipt):
+        parser.error("publish requires --manifest and --receipt")
     while True:
         try:
             if args.mode == "publish":
-                publish(args.root, args.scratch or Path(tempfile.gettempdir()), args.receipt)
+                publish(args.root, args.scratch or Path(tempfile.gettempdir()), args.manifest, args.receipt)
                 return 0
             receive(args.root)
             if args.once:

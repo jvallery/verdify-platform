@@ -45,18 +45,15 @@ const defaultOptions: Options = {
 }
 
 function toRenderUrl(src: string, panelHeight: number, widthMultiplier: number): string {
-  // Splice "/render" before "/d-solo" or "/d" segment.
-  let rendered = src
-  if (src.includes("/d-solo/")) {
-    rendered = src.replace("/d-solo/", "/render/d-solo/")
-  } else if (src.includes("/d/")) {
-    rendered = src.replace("/d/", "/render/d/")
-  } else {
-    return src
-  }
-  const sep = rendered.includes("?") ? "&" : "?"
-  const width = Math.max(640, Math.round(panelHeight * widthMultiplier))
-  return `${rendered}${sep}width=${width}&height=${panelHeight}`
+  // Splice "/render" before "/d-solo" or "/d" segment. The renderer (api/main.py) answers 404 to an
+  // address without a name after the board's uid, and 422 to a picture wider than 1600 px.
+  const url = new URL(src)
+  const [, view, uid, name] = url.pathname.split("/")
+  url.pathname = `/render/${view}/${uid}/${name || uid}`
+  const width = Math.min(1600, Math.max(640, Math.round(panelHeight * widthMultiplier)))
+  url.searchParams.set("width", String(width))
+  url.searchParams.set("height", String(panelHeight))
+  return url.toString()
 }
 
 // Convert a single-panel iframe URL like

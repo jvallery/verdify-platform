@@ -1,0 +1,62 @@
+---
+title: The plants
+description: Orchids, canna lilies for the winter and a few young plants, and what we do not know about how they are doing.
+aliases:
+  - greenhouse/crops/basil
+  - growing/basil
+  - greenhouse/crops/canna
+  - greenhouse/crops/canna-lilies
+  - greenhouse/crops/citrus
+  - greenhouse/crops/cucumbers
+  - greenhouse/crops/herbs
+  - growing/herbs
+  - greenhouse/crops
+  - crops
+  - greenhouse/growing
+  - growing
+  - greenhouse/crops/lettuce
+  - greenhouse/crops/orchid
+  - greenhouse/crops/vanda-orchids
+  - greenhouse/crops/peppers
+  - greenhouse/crops/strawberries
+  - greenhouse/crops/tomatoes
+---
+
+Orchids live here all year, canna lilies spend the winter here, and a few young plants grow in a hydroponic rack. It is not a production greenhouse. How well the plants are doing we cannot say in numbers, because no measurement of a plant is on record.
+
+<!-- block: plants -->
+
+The date of the canna lilies is the day they were entered in the register, not the day they came in.
+
+**Vanda orchids** hang in the center. Wild Vandas grow on trees, with their roots in the open air. Ours have no pot and no soil either, so they drink only when their roots get wet. Since November 18, 2026 the controller has given them mist every day, and once a week they get orchid food by hand. They came in the spring of 2026 from Fantasy Orchids in Louisville, Colorado.
+
+<figure class="media-figure"><a href="/static/photos/vanda-orchids-hanging.jpg"><img src="/static/photos/vanda-orchids-hanging.jpg" alt="Vanda orchids hanging from a pipe, with long bare roots in the air and mist nozzles beside them." loading="lazy"></a><figcaption>The Vanda orchids hang with bare roots. They drink from mist, not from soil. Undated.</figcaption></figure>
+
+**Canna lilies** stand in pots along the south and west walls to get through the winter of 2026 to 2027. Their place in summer is outdoors, but frost would kill them. A drip line waters both walls. In November and December 2026 [no automatic water reached them for five weeks](/water). How many there are, and whether they grow or rest in winter, is not recorded.
+
+**Young plants** stand in the lower channels of the hydroponic rack. On December 22, 2026 the camera showed 15 to 25 small ones and a larger one with red flowers. They are not in the register, and nobody has recorded what they are.
+
+<figure class="media-figure"><a href="/static/photos/hydro-nft-channels.jpg"><img src="/static/photos/hydro-nft-channels.jpg" alt="White plastic pipes with young green plants in round holes, lamps above them and a blue tank below." loading="lazy"></a><figcaption>The hydroponic rack with an earlier planting. Undated; these plants are gone.</figcaption></figure>
+
+## What has gone
+
+Lettuce and strawberries left in June 2026, peppers and a lime tree by November 5.
+
+## What we do not know
+
+We do not know whether the plants do better here than they would with a simple thermostat. By December 22, 2026 the database held about 2,560 observations of plants, and not one of them gives a height, a number of leaves or flowers, or the state of the roots. No harvest was weighed or counted either. Everything we measure is air, water, light and money.
+
+An AI model describes the camera pictures several times a day, but it sees what it is told. From July 3 to November 5, 2026 the register listed a lime tree, and the model found it in all 485 of its descriptions, even in those of pictures taken at midnight. Then the entry was removed, and in the next 241 descriptions there was no lime tree at all.
+
+## Light
+
+Vandas want a lot of light. The register asks for 14 mol per square meter a day, the unit in which growers add up light. From November 25 to December 21, 2026 the light meter counted 4 on average. That can mean that the orchids get too little, or only that the meter hangs in a darker place than they do, because its place was never recorded. [Heat, light and money](/energy) has the numbers of the last days.
+
+## The cameras
+
+Two cameras look at the greenhouse, and this page loads their newest pictures every 30 seconds. At night there is little to see.
+
+<div class="media-grid media-grid-2 camera-grid">
+<img class="camera-snapshot" data-camera-src="https://api.verdify.ai/api/v1/public/cameras/greenhouse_1/latest.jpg?h=1080" src="https://api.verdify.ai/api/v1/public/cameras/greenhouse_1/latest.jpg?h=1080" alt="Latest picture from greenhouse camera 1" loading="eager">
+<img class="camera-snapshot" data-camera-src="https://api.verdify.ai/api/v1/public/cameras/greenhouse_2/latest.jpg?h=1080" src="https://api.verdify.ai/api/v1/public/cameras/greenhouse_2/latest.jpg?h=1080" alt="Latest picture from greenhouse camera 2" loading="eager">
+</div>

@@ -40,7 +40,6 @@ LIVE_SOURCE_PARITY_FILES=(
   scripts/export-hourly-performance-dataset.py
   scripts/generate-ai-tunables-page.py
   scripts/generate-daily-plan.py
-  scripts/publish-site-content.sh
   scripts/site-doctor.py
   scripts/smoke-feedback-loop.py
   scripts/update-evidence-snapshots.py

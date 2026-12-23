@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -87,12 +87,7 @@ def _resource(documents: list[dict], kind: str, name: str) -> dict:
 
 
 # Must stay in step with LAB_IDENTITY_ROUTES in scripts/prepare-lab-cache.sh.
-LAB_IDENTITY_ROUTES = (
-    "plans/index.html",
-    "data/forecast/index.html",
-    "start/index.html",
-    "greenhouse/index.html",
-)
+LAB_IDENTITY_ROUTES = ("greenhouse.html", "climate.html", "record.html", "start/contact.html")
 
 
 def _write_lab_site_tree(root: Path, homepage: str = "baked fallback") -> None:
@@ -100,8 +95,7 @@ def _write_lab_site_tree(root: Path, homepage: str = "baked fallback") -> None:
 
     A bare index.html is exactly the shape of the Quartz-stock-docs build that
     the verdify-lab image baked and that reached lab.verdify.ai on 2026-07-26,
-    so is_lab_site_tree() requires content-derived routes plus the dated plan
-    archive that every real build emits.
+    so is_lab_site_tree() requires routes that only the site's own pages give.
     """
     root.mkdir(parents=True, exist_ok=True)
     (root / "index.html").write_text(homepage, encoding="utf-8")
@@ -109,7 +103,6 @@ def _write_lab_site_tree(root: Path, homepage: str = "baked fallback") -> None:
         target = root / route
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(f"verdify {route}", encoding="utf-8")
-    (root / "plans" / "2026-07-25.html").write_text("plan archive page", encoding="utf-8")
 
 
 def _write_stock_quartz_tree(root: Path) -> None:
@@ -139,517 +132,352 @@ def test_manifest_loader_rejects_duplicate_keys():
         )
 
 
+# The store holds more photos than the pages name. The stand-in copies what --include asks for, as the real tool does,
+# and keeps the object that lab-public-transfer.py uploads.
+FAKE_AWS = r"""#!{python}
+import os, shutil, subprocess, sys, time
+from pathlib import Path
+
+fixture = Path(os.environ["FIXTURE_DIR"])
+args = sys.argv[1:]
+with (fixture / "aws.log").open("a") as log:
+    log.write(os.environ["FIXTURE_RUN"] + ": " + " ".join(args) + "\n")
+if "put-object" in args:
+    if os.environ.get("FIXTURE_FAIL") == "upload":
+        sys.exit("no answer")
+    if os.environ.get("FIXTURE_CONTENTION"):
+        receipt = Path(os.environ["VERDIFY_SCRIPT_ROOT"]) / "lab-publish-receipt.py"
+        state = Path(os.environ["LAB_WORK_ROOT"]) / "state"
+        shutil.copy(state / "publish-status.json", fixture / "status-during-upload.json")
+        subprocess.run([sys.executable, receipt, "contention", "--state-dir", state], check=True)
+    shutil.copy(args[args.index("--body") + 1], fixture / "publication.tar")
+    print('{{"ETag": "stored"}}')
+    sys.exit()
+if os.environ.get("FIXTURE_BLOCK"):
+    (fixture / "blocked").touch()
+    while not (fixture / "release").exists():
+        time.sleep(0.02)
+if error := os.environ.get("FIXTURE_STORE_ERROR"):
+    sys.exit(error)
+target = Path(args[args.index("sync") + 2])
+target.mkdir(parents=True)
+for option, value in zip(args, args[1:]):
+    if option == "--include" and (fixture / "store" / value).exists():
+        shutil.copy(fixture / "store" / value, target)
+"""
+
+# Stands in for the two scripts that read the database. Every other step runs the real script.
+FAKE_PYTHON = r"""#!{python}
+import os, subprocess, sys, time
+from pathlib import Path
+
+fixture = Path(os.environ["FIXTURE_DIR"])
+script, args = Path(sys.argv[1]).name, sys.argv[2:]
+with (fixture / "steps.log").open("a") as log:
+    log.write(script + "\n")
+if os.environ.get("FIXTURE_FAIL") == script:
+    sys.exit(23)
+if os.environ.get("FIXTURE_HANG") == script:
+    time.sleep(30)
+option = dict(zip(args, args[1:]))
+if script == "lab-export-csv.py":
+    Path(option["--out"]).mkdir(parents=True)
+    (Path(option["--out"]) / "verdify-daily.csv").write_text("date\n2027-01-15\n")
+elif script == "lab-numbers.py":
+    for page in Path(option["--pages"]).glob("*.md"):
+        text = page.read_text().replace("<!-- block: walls -->", os.environ["FIXTURE_NUMBER"])
+        (Path(option["--out"]) / page.name).write_text(text)
+else:
+    rc = subprocess.run([sys.executable, *sys.argv[1:]]).returncode
+    if os.environ.get("FIXTURE_FAIL") == "commit" and "publish" in args:
+        os.unlink(option["--receipt"])
+    sys.exit(rc)
+"""
+
+# Stands in for Quartz: every file of the source becomes a file of the site.
+FAKE_BUILD = """#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${FIXTURE_FAIL:-}" == build ]]; then exit 75; fi
+rm -rf "$VERDIFY_SITE_PUBLIC"
+cp -RL "$VERDIFY_SITE_RUNTIME/content" "$VERDIFY_SITE_PUBLIC"
+mv "$VERDIFY_SITE_PUBLIC/index.md" "$VERDIFY_SITE_PUBLIC/index.html"
+"""
+
+FAKE_DATE = """#!/usr/bin/env bash
+if [[ "$*" == "-u +%s" ]]; then echo "$FIXTURE_NOW"; else exec /bin/date "$@"; fi
+"""
+
+HOUR = 1_800_000_000  # an epoch second at :00
+SHARE_PICTURE = "og-image-v3.jpg"
+
+
+class Harness:
+    """Runs the real publisher in a folder of its own."""
+
+    def __init__(self, tmp_path: Path):
+        self.dir = tmp_path / "fixture"
+        self.work = tmp_path / "work"
+        self.pages = tmp_path / "pages"
+        self.scratch = tmp_path / "scratch"
+        self.block_signal = self.dir / "blocked"
+        self.block_release = self.dir / "release"
+        for folder in (self.dir / "store", self.pages, self.scratch, tmp_path / "bin", tmp_path / "runtime"):
+            folder.mkdir(parents=True)
+        for name in ("snow.jpg", SHARE_PICTURE, "nobody-names-me.jpg"):
+            (self.dir / "store" / name).write_bytes(b"\xff\xd8\xff\xd9")  # the shortest JPEG
+        self.page = self.pages / "index.md"
+        self.page.write_text('# Home\n\n<!-- block: walls -->\n\n<img src="/static/photos/snow.jpg" alt="Snow">\n')
+        commands = {"bin/aws": FAKE_AWS, "bin/date": FAKE_DATE, "python": FAKE_PYTHON, "build": FAKE_BUILD}
+        for name, text in commands.items():
+            command = tmp_path / name
+            command.write_text(text.format(python=sys.executable) if "{python}" in text else text)
+            command.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "PYTHON": str(tmp_path / "python"),
+            "AWS_ACCESS_KEY_ID": "fixture",
+            "AWS_SECRET_ACCESS_KEY": "fixture",
+            "LAB_S3_BUCKET": "fixture-bucket",
+            "LAB_S3_ENDPOINT_URL": "https://store.example.invalid",
+            "LAB_PUBLIC_BUCKET": "public-bucket",
+            "LAB_PUBLIC_S3_ENDPOINT_URL": "https://store.example.invalid",
+            "LAB_PUBLIC_SCRATCH": str(self.scratch),
+            "LAB_PAGES_DIR": str(self.pages),
+            "LAB_WORK_ROOT": str(self.work),
+            "LAB_SITE_RUNTIME": str(tmp_path / "runtime"),
+            "LAB_BUILD_SCRIPT": str(tmp_path / "build"),
+            "VERDIFY_SCRIPT_ROOT": str(REPO_ROOT / "scripts"),
+            "VERDIFY_SITE_SOURCE": str(REPO_ROOT / "site"),
+            "FIXTURE_DIR": str(self.dir),
+            "FIXTURE_NOW": str(HOUR + 10 * 60),
+            "FIXTURE_NUMBER": "77.9 %",
+            "FIXTURE_RUN": "default",
+        }
+
+    def start(self, **env: str) -> subprocess.Popen:
+        command = ["bash", str(SCRIPT)]
+        return subprocess.Popen(command, env=self.env | env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def __call__(self, **env: str) -> subprocess.CompletedProcess:
+        process = self.start(**env)
+        out, err = process.communicate(timeout=60)
+        return subprocess.CompletedProcess(process.args, process.returncode, out, err)
+
+    def log(self, name: str) -> list[str]:
+        path = self.dir / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    def status(self) -> dict:
+        return json.loads((self.work / "state" / "publish-status.json").read_bytes())
+
+    def published(self) -> dict[str, bytes]:
+        """The files of the object in the public bucket."""
+        with tarfile.open(self.dir / "publication.tar") as bundle:
+            names = sorted(json.load(bundle.extractfile("manifest.json"))["files"])
+            return {name: bundle.extractfile(f"files/{i:06d}").read() for i, name in enumerate(names)}
+
+    def published_receipt(self) -> dict:
+        with tarfile.open(self.dir / "publication.tar") as bundle:
+            return json.load(bundle.extractfile("publication-status.json"))
+
+
 @pytest.fixture
-def harness(tmp_path: Path):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    aws_log = tmp_path / "aws.log"
-    delta_log = tmp_path / "delta.log"
-    block_signal = tmp_path / "sync.blocked"
-    block_release = tmp_path / "sync.release"
-
-    aws = bin_dir / "aws"
-    aws.write_text(
-        """#!/usr/bin/env bash
-set -euo pipefail
-printf '%s:%s\n' "${FIXTURE_RUN_ID:-default}" "$*" >> "$FIXTURE_AWS_LOG"
-if [[ "$1 $2" == "s3 ls" ]]; then
-  if [[ "${FIXTURE_FAIL_LS:-}" == 'credentials' ]]; then
-    echo 'AccessDenied' >&2
-    exit 1
-  fi
-  if [[ "${FIXTURE_FAIL_LS:-}" == 'dns' ]]; then
-    echo 'Could not connect to the endpoint URL' >&2
-    exit 1
-  fi
-  echo '2026-07-11 00:00:00          1 index.md'
-  exit 0
-fi
-if [[ "$1 $2" == "s3 sync" ]]; then
-  if [[ -n "${FIXTURE_SYNC_STDERR:-}" ]]; then
-    cat "$FIXTURE_SYNC_STDERR" >&2
-    exit 1
-  fi
-  if [[ "${FIXTURE_BLOCK_SYNC:-0}" == '1' ]]; then
-    touch "$FIXTURE_BLOCK_SIGNAL"
-    while [[ ! -f "$FIXTURE_BLOCK_RELEASE" ]]; do sleep 0.02; done
-  fi
-  mkdir -p "$4"
-  printf '# fixture\n' > "$4/index.md"
-  exit 0
-fi
-exit 0
-""",
-        encoding="utf-8",
-    )
-    aws.chmod(0o755)
-
-    fake_python = bin_dir / "python"
-    fake_python.write_text(
-        """#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1" == */lab-public-transfer.py ]]; then
-  [[ "$2" == publish && "$3" == --root && "$4" == "$LAB_WORK_ROOT" && "$5" == --receipt ]]
-  cp "$6" "$LAB_WORK_ROOT/bundle.json"
-  cp "$LAB_WORK_ROOT/state/publish-status.json" "$LAB_WORK_ROOT/before-ack.json"
-  if [[ "${FIXTURE_FAIL_TRANSFER:-0}" == 1 ]]; then exit 1; fi
-  if [[ "${FIXTURE_LOSE_STAGE:-0}" == 1 ]]; then rm -- "$6"; fi
-  if [[ "${FIXTURE_CONTENTION:-0}" == 1 ]]; then
-    python3 "$VERDIFY_SCRIPT_ROOT/lab-publish-receipt.py" contention --state-dir "$LAB_WORK_ROOT/state"
-  fi
-  exit 0
-fi
-label=''
-local_dir=
-local_manifest=''
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --label) label="$2"; shift 2 ;;
-    --local) local_dir="$2"; shift 2 ;;
-    --local-manifest) local_manifest="$2"; shift 2 ;;
-    *) shift ;;
-  esac
-done
-printf '%s\n' "$label" >> "$FIXTURE_DELTA_LOG"
-if [[ "$label" == state ]]; then cp "$local_dir/publish-status.json" "$LAB_WORK_ROOT/mirror.json"; fi
-if [[ "${FIXTURE_FAIL_STATE_SYNC:-0}" == '1' && "$label" == 'state' ]]; then exit 9; fi
-if [[ "${FIXTURE_FAIL_PUBLIC_UPLOAD:-0}" == '1' && "$label" == 'public' ]]; then
-  echo 'AccessDenied' >&2
-  exit 9
-fi
-if [[ "$label" == 'content' || "$label" == 'public' ]]; then
-  file=''
-  if [[ -f "$local_dir/index.md" ]]; then file='index.md'; fi
-  if [[ -f "$local_dir/index.html" ]]; then file='index.html'; fi
-  mkdir -p "$(dirname "$local_manifest")"
-  if [[ -n "$file" ]]; then
-    digest="$(shasum -a 256 "$local_dir/$file" | awk '{print $1}')"
-    printf '{"version":1,"files":{"%s":"%s"}}\n' "$file" "$digest" > "$local_manifest"
-  else
-    printf '{"version":1,"files":{}}\n' > "$local_manifest"
-  fi
-fi
-""",
-        encoding="utf-8",
-    )
-    fake_python.chmod(0o755)
-
-    publish = tmp_path / "publish"
-    publish.write_text(
-        """#!/usr/bin/env bash
-set -euo pipefail
-printf 'fixture publish\n' >> "$LAB_WORK_ROOT/state/publish.log"
-printf '%s' "$VERDIFY_PUBLISH_CAPTURE_EPOCH" > "$LAB_WORK_ROOT/generator-epoch"
-printf '%s\n' "$VERDIFY_PUBLIC_CONTENT_ROOT" > "$LAB_WORK_ROOT/state/public-content-root"
-if [[ "${FIXTURE_PUBLISH_RC:-0}" == '0' && -n "${FIXTURE_PUBLIC_CONTENT:-}" ]]; then
-  mkdir -p "$VERDIFY_SITE_PUBLIC"
-  printf '%s\n' "${FIXTURE_PUBLIC_CONTENT:-complete fixture page}" > "$VERDIFY_SITE_PUBLIC/index.html"
-fi
-exit "${FIXTURE_PUBLISH_RC:-0}"
-""",
-        encoding="utf-8",
-    )
-    publish.chmod(0o755)
-
-    work = tmp_path / "work"
-    site_runtime = tmp_path / "site-runtime"
-    site_runtime.mkdir()
-    links = tmp_path / "links"
-
-    def make_env(
-        *,
-        publish_rc: int = 0,
-        fail_state_sync: bool = False,
-        reason: str = "k3s-publisher",
-        run_id: str = "default",
-        block_sync: bool = False,
-        fail_ls: str = "",
-        fail_public_upload: bool = False,
-        public_content: str = "",
-        sync_stderr: str = "",
-    ) -> dict[str, str]:
-        env = dict(os.environ)
-        env.update(
-            {
-                "PATH": f"{bin_dir}:{env['PATH']}",
-                "PYTHON": str(fake_python),
-                "LAB_S3_BUCKET": "fixture-bucket",
-                "LAB_PUBLIC_BUCKET": os.environ.get("FIXTURE_PUBLIC_BUCKET", "fixture"),
-                "LAB_PUBLIC_SCRATCH": str(tmp_path),
-                "LAB_WORK_ROOT": str(work),
-                "LAB_SITE_RUNTIME": str(site_runtime),
-                "LAB_PUBLISH_SCRIPT": str(publish),
-                "LAB_SITE_CONTENT_LINK": str(links / "site" / "content"),
-                "LAB_STATE_LINK": str(links / "state"),
-                "LAB_REPO_LINK": str(links / "repo"),
-                "LAB_VAULT_LINK": str(links / "vault" / "website"),
-                "FIXTURE_AWS_LOG": str(aws_log),
-                "FIXTURE_DELTA_LOG": str(delta_log),
-                "FIXTURE_PUBLISH_RC": str(publish_rc),
-                "FIXTURE_FAIL_STATE_SYNC": "1" if fail_state_sync else "0",
-                "FIXTURE_RUN_ID": run_id,
-                "FIXTURE_BLOCK_SYNC": "1" if block_sync else "0",
-                "FIXTURE_BLOCK_SIGNAL": str(block_signal),
-                "FIXTURE_BLOCK_RELEASE": str(block_release),
-                "FIXTURE_FAIL_LS": fail_ls,
-                "FIXTURE_FAIL_PUBLIC_UPLOAD": "1" if fail_public_upload else "0",
-                "FIXTURE_PUBLIC_CONTENT": public_content,
-                "FIXTURE_SYNC_STDERR": sync_stderr,
-                "LAB_PUBLISH_REASON": reason,
-                "VERDIFY_SCRIPT_ROOT": str(REPO_ROOT / "scripts"),
-            }
-        )
-        return env
-
-    def run(
-        *,
-        publish_rc: int = 0,
-        fail_state_sync: bool = False,
-        reason: str = "k3s-publisher",
-        run_id: str = "default",
-        fail_ls: str = "",
-        fail_public_upload: bool = False,
-        public_content: str = "",
-        sync_stderr: str = "",
-    ):
-        env = make_env(
-            publish_rc=publish_rc,
-            fail_state_sync=fail_state_sync,
-            reason=reason,
-            run_id=run_id,
-            fail_ls=fail_ls,
-            fail_public_upload=fail_public_upload,
-            public_content=public_content,
-            sync_stderr=sync_stderr,
-        )
-        proc = subprocess.run(
-            ["bash", str(SCRIPT), "2026-07-11"],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        deltas = delta_log.read_text(encoding="utf-8").splitlines() if delta_log.exists() else []
-        aws_calls = aws_log.read_text(encoding="utf-8").splitlines() if aws_log.exists() else []
-        return proc, deltas, aws_calls
-
-    def start(*, reason: str = "k3s-publisher", run_id: str = "default", block_sync: bool = False):
-        return subprocess.Popen(
-            ["bash", str(SCRIPT), "2026-07-11"],
-            env=make_env(reason=reason, run_id=run_id, block_sync=block_sync),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-
-    run.start = start
-    run.block_signal = block_signal
-    run.block_release = block_release
-    run.work = work
-    run.site_runtime = site_runtime
-    return run
+def harness(tmp_path: Path) -> Harness:
+    return Harness(tmp_path)
 
 
-def test_failed_candidate_syncs_state_but_never_content_or_public(harness):
-    proc, deltas, aws_calls = harness(publish_rc=23)
+def test_a_run_publishes_pages_files_and_only_the_named_photos(harness):
+    page = harness.page.read_bytes()
 
-    assert proc.returncode == 23
-    assert deltas == ["state"]
-    assert "class=generator_or_build_failure" in proc.stderr
-    assert any("--delete --exact-timestamps" in call for call in aws_calls)
+    run = harness()
 
+    assert run.returncode == 0, run.stdout + run.stderr
+    published = harness.published()
+    assert sorted(published) == [
+        "index.html",
+        "static/data/verdify-daily.csv",
+        f"static/photos/{SHARE_PICTURE}",
+        "static/photos/snow.jpg",
+    ]
+    assert b"77.9 %" in published["index.html"]
+    # The two calls to the store: the photos are read, the site is written to the other bucket. The sources stay.
+    read, write = harness.log("aws.log")
+    assert " s3 sync s3://fixture-bucket/lab/photos/ " in read and " --exclude * " in read
+    assert " s3api put-object --bucket public-bucket --key publication.tar " in write
+    assert harness.page.read_bytes() == page
+    assert harness.log("steps.log") == [
+        "lab-export-csv.py",
+        "lab-numbers.py",
+        "check-public-output.py",
+        "lab-public-transfer.py",
+    ]
+    assert list(harness.scratch.iterdir()) == []
 
-def test_state_sync_failure_preserves_original_publish_status(harness):
-    proc, deltas, _ = harness(publish_rc=42, fail_state_sync=True)
-
-    assert proc.returncode == 42
-    assert deltas == ["state", "state"]  # bounded retry, original rc preserved
-    assert "state mirror failed" in proc.stderr
-
-
-def test_successful_candidate_syncs_content_public_then_state(harness):
-    proc, deltas, _ = harness()
-
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert deltas == ["content", "public", "state"]
-    exported_root = Path((harness.work / "state" / "public-content-root").read_text(encoding="utf-8").strip())
-    assert exported_root == harness.work / "content"
-    assert exported_root.is_dir()
-    assert not exported_root.is_symlink()
-    runtime_link = harness.site_runtime / "content"
-    assert runtime_link.is_symlink()
-    assert runtime_link.resolve() == exported_root.resolve()
-    status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
-    assert status["last_attempt"]["outcome"] == "succeeded"
-    assert status["last_attempt"]["failure_class"] is None
+    status = harness.status()
+    assert status == harness.published_receipt()
+    assert status["last_attempt"]["outcome"] == "succeeded" and status["last_attempt"]["failure_class"] is None
     assert status["last_success"]["source"] == "s3_content_prefix"
-    assert status["last_success"]["content_sha256"].startswith("sha256:")
-    assert status["last_success"]["public_sha256"].startswith("sha256:")
-    assert status["last_success"]["fresh_until_utc"].endswith("Z")
-    assert "fixture-bucket" not in json.dumps(status)
+    assert "fixture-bucket" not in run.stdout + run.stderr + json.dumps(status)
 
 
 @pytest.mark.parametrize(
-    ("failure", "expected_class"),
-    [("credentials", "source_list_credentials_permission"), ("dns", "source_list_dns")],
+    ("step", "failure_class"),
+    [
+        ("lab-export-csv.py", "data_files"),
+        ("lab-numbers.py", "numbers"),
+        ("check-public-output.py", "source_guard"),
+        ("build", "build_or_output_guard"),
+        ("upload", "public_generation_upload"),
+        ("commit", "receipt_commit"),
+    ],
 )
-def test_source_failure_is_classified_and_does_not_fall_back_to_cached_content(
-    harness, failure: str, expected_class: str
-):
-    cached_content = harness.work / "content" / "index.md"
-    cached_content.parent.mkdir(parents=True)
-    cached_content.write_text("cached source", encoding="utf-8")
-    last_good = harness.work / "public" / "index.html"
-    last_good.parent.mkdir()
-    last_good.write_text("last good site", encoding="utf-8")
+def test_a_failed_step_leaves_the_last_publication(harness, step, failure_class):
+    assert harness().returncode == 0
+    before, good = (harness.dir / "publication.tar").read_bytes(), harness.status()
 
-    proc, deltas, aws_calls = harness(fail_ls=failure)
+    run = harness(FIXTURE_FAIL=step, FIXTURE_NUMBER="81.0 %")
 
-    assert proc.returncode == 1
-    assert f"class={expected_class}" in proc.stderr
-    assert "fixture-bucket" not in proc.stderr
-    assert len([call for call in aws_calls if "s3 ls" in call]) == 2
-    assert not any("s3 sync" in call for call in aws_calls)
-    assert deltas == ["state"]
-    assert cached_content.read_text(encoding="utf-8") == "cached source"
-    assert last_good.read_text(encoding="utf-8") == "last good site"
-    status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
-    assert status["last_attempt"]["failure_class"] == expected_class
-    assert status["last_success"] is None
+    assert run.returncode == 1 and f"class={failure_class};" in run.stderr
+    assert "Lab publish complete" not in run.stdout
+    status = harness.status()
+    assert status["last_attempt"]["failure_class"] == failure_class
+    assert status["last_success"] == good["last_success"]
+    assert status["served_public_sha256"] == good["served_public_sha256"]
+    # Only a run that breaks after its upload has replaced the public object.
+    assert ((harness.dir / "publication.tar").read_bytes() == before) == (step != "commit")
+    assert list(harness.scratch.iterdir()) == []
+
+    assert harness(FIXTURE_NUMBER="82.0 %").returncode == 0
+    assert harness.status()["last_attempt"]["outcome"] == "succeeded"
+    assert b"82.0 %" in harness.published()["index.html"]
 
 
-PARTIAL_DOWNLOAD_STDERR = REPO_ROOT / "tests" / "fixtures" / "lab-publisher-partial-download.stderr"
+def test_the_output_guard_reads_the_filled_pages_before_the_build(harness):
+    run = harness(FIXTURE_NUMBER="It costs USD None a day.")
+    assert run.returncode == 1 and "class=source_guard;" in run.stderr
+    assert not (harness.work / "public").exists() and not (harness.dir / "publication.tar").exists()
 
 
-def test_partial_download_names_failed_objects_without_endpoint_or_bucket(harness):
-    """#2034: stored `aws s3 sync` error output with two `download failed:` lines."""
-    proc, deltas, aws_calls = harness(sync_stderr=str(PARTIAL_DOWNLOAD_STDERR))
-
-    assert proc.returncode == 1
-    assert "class=source_sync_partial_transfer" in proc.stderr
-    lines = [line for line in proc.stderr.splitlines() if "partial transfer" in line]
-    assert len(lines) == 2  # one per bounded attempt
-    for line in lines:
-        assert "failed_objects=2 " in line
-        assert line.endswith("keys=plans/2026-12-03.md,data/forecast/index.md")
-        assert "https://" not in line
-        assert "s3://" not in line
-        assert "fixture-bucket" not in line
-        assert "example.invalid" not in line
-    assert "Connection was closed" not in proc.stderr
-    assert "fixture-bucket" not in proc.stderr
-    assert len([call for call in aws_calls if "s3 sync" in call]) == 2
-    assert deltas == ["state"]
-    status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
-    assert status["last_attempt"]["failure_class"] == "source_sync_partial_transfer"
+@pytest.mark.parametrize("minute", [2, 9, 31, 32, 39, 61])
+def test_a_closed_database_window_ends_the_run_quietly(harness, minute):
+    run = harness(FIXTURE_NOW=str(HOUR + minute * 60))
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "class=database_window_closed;" in run.stderr
+    assert not harness.log("steps.log") and not harness.log("aws.log")
+    assert harness.status()["last_attempt"]["failure_class"] == "database_window_closed"
+    assert list(harness.scratch.iterdir()) == []
 
 
-def test_upload_failure_then_success_clears_failure_and_updates_identity(harness):
-    first, _, _ = harness(public_content="first complete site")
-    assert first.returncode == 0, first.stdout + first.stderr
-    status_path = harness.work / "state" / "publish-status.json"
-    first_status = json.loads(status_path.read_text(encoding="utf-8"))
-    first_success = first_status["last_success"]
-
-    failed, deltas, _ = harness(publish_rc=23)
-    assert failed.returncode == 23
-    assert deltas[-1] == "state"
-    failed_status = json.loads(status_path.read_text(encoding="utf-8"))
-    assert failed_status["last_attempt"]["failure_class"] == "generator_or_build_failure"
-    assert failed_status["last_success"] == first_success
-    assert failed_status["served_public_sha256"] == first_success["public_sha256"]
-    assert (harness.work / "public" / "index.html").read_text(encoding="utf-8") == "first complete site\n"
-
-    recovered, _, _ = harness(public_content="second complete site")
-    assert recovered.returncode == 0, recovered.stdout + recovered.stderr
-    recovered_status = json.loads(status_path.read_text(encoding="utf-8"))
-    assert recovered_status["last_attempt"]["failure_class"] is None
-    assert recovered_status["last_attempt"]["outcome"] == "succeeded"
-    assert recovered_status["last_success"]["public_sha256"] != first_success["public_sha256"]
+def test_a_script_that_the_window_cuts_off_ends_the_run_quietly(harness):
+    run = harness(FIXTURE_NOW=str(HOUR + 31 * 60 - 1), FIXTURE_HANG="lab-numbers.py")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "class=database_window_closed;" in run.stderr
+    assert harness.log("steps.log") == ["lab-export-csv.py", "lab-numbers.py"] and not harness.log("aws.log")
 
 
-def test_public_upload_failure_is_bounded_and_classified(harness):
-    proc, deltas, _ = harness(fail_public_upload=True)
-    assert proc.returncode == 1
-    assert deltas == ["content", "public", "public", "state"]
-    assert "class=public_upload_credentials_permission" in proc.stderr
-    status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
-    assert status["last_attempt"]["failure_class"] == "public_upload_credentials_permission"
-    assert status["last_success"] is None
-    assert status["served_public_sha256"] is None
+@pytest.mark.parametrize("minute", [10, 27, 40, 57])
+def test_an_open_database_window_lets_the_run_through(harness, minute):
+    assert harness(FIXTURE_NOW=str(HOUR + minute * 60)).returncode == 0
 
 
-@pytest.mark.parametrize("reason", ["k3s-cron", "manual"])
-def test_missing_public_destination_never_claims_success(harness, monkeypatch, reason):
-    monkeypatch.setenv("FIXTURE_PUBLIC_BUCKET", "")
-    proc, deltas, aws_calls = harness(reason=reason)
-    assert proc.returncode == 1 and deltas == ["state"] and not aws_calls
-    status = json.loads((harness.work / "state/publish-status.json").read_bytes())
+@pytest.mark.parametrize(
+    ("error", "failure_class"),
+    [
+        ("An error occurred (AccessDenied) when calling ListObjectsV2 on fixture-bucket", "credentials_permission"),
+        ('Could not connect to the endpoint URL: "https://store.example.invalid/fixture-bucket"', "dns"),
+    ],
+)
+def test_a_store_error_is_named_without_endpoint_or_bucket(harness, error, failure_class):
+    run = harness(FIXTURE_STORE_ERROR=error)
+    assert run.returncode == 1 and f"class=photos_{failure_class};" in run.stderr
+    assert len(harness.log("aws.log")) == 2  # one retry
+    assert f"not copied: {SHARE_PICTURE} snow.jpg" in run.stderr
+    assert "fixture-bucket" not in run.stdout + run.stderr and "example.invalid" not in run.stdout + run.stderr
+    assert not (harness.dir / "publication.tar").exists()
+
+
+def test_a_photo_that_is_not_in_the_store_stops_the_run(harness):
+    (harness.dir / "store" / "snow.jpg").unlink()
+    run = harness()
+    assert run.returncode == 1 and "class=photo_missing;" in run.stderr
+    assert "Lab photos not copied: snow.jpg" in run.stderr
+    assert not (harness.dir / "publication.tar").exists()
+
+
+def test_missing_public_destination_never_claims_success(harness):
+    run = harness(LAB_PUBLIC_BUCKET="")
+    assert run.returncode == 1 and not harness.log("steps.log") and not harness.log("aws.log")
+    status = harness.status()
     assert status["last_attempt"]["failure_class"] == "public_generation_configuration"
     assert status["last_success"] is None and status["served_public_sha256"] is None
 
 
-def test_publication_commits_only_after_ack_and_preserves_contention(harness, monkeypatch):
-    monkeypatch.setenv("FIXTURE_CONTENTION", "1")
-    proc, deltas, _ = harness(public_content="complete page", reason="k3s-cron")
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert deltas == ["content", "public", "state"]
-    mirrored = json.loads((harness.work / "mirror.json").read_bytes())
-    assert mirrored["last_success"] is None and mirrored["last_attempt"]["outcome"] == "running"
-    assert mirrored == json.loads((harness.work / "before-ack.json").read_bytes())
-    committed = json.loads((harness.work / "state/publish-status.json").read_bytes())
-    packed = json.loads((harness.work / "bundle.json").read_bytes())
+def test_publication_commits_only_after_ack_and_preserves_contention(harness):
+    run = harness(FIXTURE_CONTENTION="1")
+    assert run.returncode == 0, run.stdout + run.stderr
+    during = json.loads((harness.dir / "status-during-upload.json").read_bytes())
+    assert during["last_success"] is None and during["last_attempt"]["outcome"] == "running"
+    committed, packed = harness.status(), harness.published_receipt()
     assert committed["last_contention_at_utc"] and not packed["last_contention_at_utc"]
     assert committed == {**packed, "last_contention_at_utc": committed["last_contention_at_utc"]}
-    captured = datetime.fromisoformat(mirrored["last_attempt"]["at_utc"])
-    assert f"phase=source_capture epoch={int(captured.timestamp())}" in proc.stdout
-    assert int((harness.work / "generator-epoch").read_text()) == int(captured.timestamp())
-    assert datetime.fromisoformat(packed["last_success"]["fresh_until_utc"]) == captured + timedelta(minutes=30)
-
-
-@pytest.mark.parametrize(
-    ("stage", "failure_class"),
-    [("state", "state_upload_unavailable"), ("transfer", "public_generation_upload"), ("commit", "receipt_commit")],
-)
-def test_failed_terminal_stage_never_promotes_local_candidate(harness, monkeypatch, stage, failure_class):
-    proc, _, _ = harness(public_content="prior generation")
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    path = harness.work / "state/publish-status.json"
-    prior = json.loads(path.read_bytes())
-    monkeypatch.setenv("FIXTURE_FAIL_TRANSFER", str(int(stage == "transfer")))
-    monkeypatch.setenv("FIXTURE_LOSE_STAGE", str(int(stage == "commit")))
-    proc, _, _ = harness(public_content="new generation", fail_state_sync=stage == "state")
-    assert proc.returncode == 1 and "k3s lab publish complete" not in proc.stdout
-    status = json.loads(path.read_bytes())
-    assert status["last_attempt"]["failure_class"] == failure_class
-    assert status["last_success"] == prior["last_success"]
-    assert status["served_public_sha256"] == prior["served_public_sha256"]
-    assert json.loads((harness.work / "mirror.json").read_bytes())["last_success"] == prior["last_success"]
-    candidate = json.loads((harness.work / "bundle.json").read_bytes())
-    assert (candidate["served_public_sha256"] == prior["served_public_sha256"]) == (stage == "state")
+    started = datetime.fromisoformat(during["last_attempt"]["at_utc"])
+    assert datetime.fromisoformat(packed["last_success"]["fresh_until_utc"]) == started + timedelta(hours=3)
 
 
 def test_capture_deadline_is_independent_of_build_time():
     spec = importlib.util.spec_from_file_location("receipt", SCRIPT.with_name("lab-publish-receipt.py"))
     receipt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(receipt)
+    fresh = receipt.FRESH_SECONDS
+    assert fresh == 3 * 3600
     captured = datetime(2026, 1, 1, 23, 55, tzinfo=UTC)
     attempt = {"at_utc": "2026-01-01T23:55:00Z", "outcome": "running"}
-    for elapsed in (0, 480, 1740):
-        assert receipt._fresh_until(attempt, captured + timedelta(seconds=elapsed), 1800) == captured + timedelta(
-            seconds=1800
-        )
-    for elapsed in (-1, 1741, 1800):
+    for elapsed in (0, 480, fresh - 60):
+        deadline = receipt._fresh_until(attempt, captured + timedelta(seconds=elapsed), fresh)
+        assert deadline == captured + timedelta(seconds=fresh)
+    for elapsed in (-1, fresh - 59, fresh):
         with pytest.raises(ValueError):
-            receipt._fresh_until(attempt, captured + timedelta(seconds=elapsed), 1800)
+            receipt._fresh_until(attempt, captured + timedelta(seconds=elapsed), fresh)
     with pytest.raises(ValueError):
-        receipt._fresh_until(None, captured, 1800)
+        receipt._fresh_until(None, captured, fresh)
 
 
-def test_delta_manifest_cache_advances_only_after_remote_commit(tmp_path: Path, monkeypatch):
-    source = REPO_ROOT / "scripts" / "s3-delta-sync.py"
-    spec = importlib.util.spec_from_file_location("lab_s3_delta_sync", source)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    local_manifest = tmp_path / "public.json"
-    old_files = {"index.html": "a" * 64}
-    new_files = {"index.html": "b" * 64}
-    module.cache_manifest(str(local_manifest), old_files)
-
-    def fail_remote(*_args):
-        raise subprocess.CalledProcessError(1, ["aws", "s3", "cp"])
-
-    monkeypatch.setattr(module, "run_aws", fail_remote)
-    with pytest.raises(subprocess.CalledProcessError):
-        module.write_manifest(str(local_manifest), "s3://fixture/manifests/public.json", None, new_files)
-    assert json.loads(local_manifest.read_text(encoding="utf-8"))["files"] == old_files
-
-    monkeypatch.setattr(module, "run_aws", lambda *_args: None)
-    module.write_manifest(str(local_manifest), "s3://fixture/manifests/public.json", None, new_files)
-    assert json.loads(local_manifest.read_text(encoding="utf-8"))["files"] == new_files
+def _wait_for(path: Path) -> None:
+    deadline = time.monotonic() + 10
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert path.exists(), "the run never reached the store"
 
 
-def test_interrupted_delta_staging_does_not_poison_validated_public_tree(tmp_path: Path):
-    source = REPO_ROOT / "scripts" / "s3-delta-sync.py"
-    spec = importlib.util.spec_from_file_location("lab_s3_delta_isolation", source)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    public = tmp_path / "public"
-    public.mkdir()
-    homepage = public / "index.html"
-    homepage.write_text("<html>Validated public fixture</html>\n", encoding="utf-8")
-
-    staging = Path(module.stage_changed(str(public), ["index.html"], str(tmp_path)))
-    staged = staging / "index.html"
-    assert staged.read_bytes() == homepage.read_bytes()
-    assert (homepage.stat().st_dev, homepage.stat().st_ino) != (staged.stat().st_dev, staged.stat().st_ino)
-    assert homepage.stat().st_nlink == staged.stat().st_nlink == 1
-    # Leave the staging directory behind, as SIGKILL/timeout can. The genuine
-    # privacy guard must still accept the unchanged public tree next run.
-    checked = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts" / "check-public-output.py"), "--root", str(public)],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert checked.returncode == 0, checked.stdout + checked.stderr
-    staged.write_text("Interrupted upload staging is independently mutable\n", encoding="utf-8")
-    assert homepage.read_text(encoding="utf-8") == "<html>Validated public fixture</html>\n"
-
-
-def test_wrapper_logs_allowlisted_reason_class_without_raw_text_or_digest(harness):
-    encoded_identifier = "%70%72%69%76%61%74%65%2D%67%72%65%65%6E%68%6F%75%73%65"
-    raw_reason = f"private-greenhouse-identifier\nforged-log-entry {encoded_identifier}"
-    digest_prefix = hashlib.sha256(raw_reason.encode()).hexdigest()[:12]
-
-    proc, _, _ = harness(reason=raw_reason, run_id="reason-test")
-    output = proc.stdout + proc.stderr
-
-    assert proc.returncode == 0, output
-    assert "private-greenhouse-identifier" not in output
-    assert "forged-log-entry" not in output
-    assert encoded_identifier not in output
-    assert digest_prefix not in output
-    assert "reason_class=custom" in output
-
-
-def test_outer_lock_blocks_loser_before_candidate_sync(harness):
-    winner = harness.start(run_id="winner", block_sync=True)
+def test_outer_lock_ends_a_second_run_before_it_reads_anything(harness):
+    winner = harness.start(FIXTURE_RUN="winner", FIXTURE_BLOCK="1")
     try:
-        deadline = time.monotonic() + 10
-        while not harness.block_signal.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert harness.block_signal.exists(), "winner never reached the blocked source sync"
+        _wait_for(harness.block_signal)
+        steps = harness.log("steps.log")
 
-        loser, _, aws_calls = harness(run_id="loser")
+        loser = harness(FIXTURE_RUN="loser")
 
         assert loser.returncode == 75, loser.stdout + loser.stderr
         assert "class=active_cache_contention" in loser.stderr
-        assert not any(call.startswith("loser:") for call in aws_calls)
-        assert not (harness.work / "content" / "index.md").exists()
-        busy_status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
-        assert busy_status["last_contention_at_utc"].endswith("Z")
-        assert busy_status["last_success"] is None
+        assert harness.log("steps.log") == steps
+        assert not any(call.startswith("loser:") for call in harness.log("aws.log"))
+        busy = harness.status()
+        assert busy["last_contention_at_utc"].endswith("Z") and busy["last_success"] is None
     finally:
         harness.block_release.touch()
-    winner_stdout, winner_stderr = winner.communicate(timeout=20)
-    assert winner.returncode == 0, winner_stdout + winner_stderr
-    finished_status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
-    assert finished_status["last_attempt"]["outcome"] == "succeeded"
-    assert finished_status["last_contention_at_utc"] == busy_status["last_contention_at_utc"]
+    out, err = winner.communicate(timeout=20)
+    assert winner.returncode == 0, out + err
+    finished = harness.status()
+    assert finished["last_attempt"]["outcome"] == "succeeded"
+    assert finished["last_contention_at_utc"] == busy["last_contention_at_utc"]
 
 
 def test_released_lock_file_does_not_look_like_active_contention(harness):
-    first, _, _ = harness(run_id="first")
-    assert first.returncode == 0, first.stdout + first.stderr
-    lock_path = harness.work / "locks" / "publish-wrapper.lock"
-    assert lock_path.is_file()
-
-    second, _, _ = harness(run_id="second")
-    assert second.returncode == 0, second.stdout + second.stderr
-    status = json.loads((harness.work / "state" / "publish-status.json").read_text(encoding="utf-8"))
+    assert harness().returncode == 0
+    assert (harness.work / "locks" / "publish-wrapper.lock").is_file()
+    assert harness().returncode == 0
+    status = harness.status()
     assert status["last_contention_at_utc"] is None
     assert status["last_attempt"]["outcome"] == "succeeded"
 
@@ -658,8 +486,7 @@ def test_k3s_build_lock_contention_is_a_publish_failure():
     wrapper = SCRIPT.read_text(encoding="utf-8")
     rebuild = (REPO_ROOT / "scripts" / "rebuild-site.sh").read_text(encoding="utf-8")
 
-    assert 'VERDIFY_SITE_BUILD_LOCKED_RC="${VERDIFY_SITE_BUILD_LOCKED_RC:-75}"' in wrapper
-    assert 'WRAPPER_LOCKED_RC="${LAB_PUBLISH_WRAPPER_LOCKED_RC:-75}"' in wrapper
+    assert 'VERDIFY_SITE_BUILD_LOCKED_RC="$LOCKED_RC"' in wrapper and "LOCKED_RC=75" in wrapper
     assert "LOCKED_RC=${VERDIFY_SITE_BUILD_LOCKED_RC:-0}" in rebuild
     assert 'exit "$LOCKED_RC"' in rebuild
 
@@ -668,12 +495,10 @@ def test_private_work_root_is_descriptor_normalized_before_publish(harness):
     harness.work.mkdir(mode=0o770)
     harness.work.chmod(0o770)
 
-    proc, deltas, aws_calls = harness()
+    run = harness()
 
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert run.returncode == 0, run.stdout + run.stderr
     assert harness.work.stat().st_mode & 0o777 == 0o700
-    assert deltas
-    assert aws_calls
 
 
 def test_cache_initializer_preserves_legacy_last_good_and_private_layout(tmp_path: Path):
@@ -867,8 +692,6 @@ def test_cache_lock_reentry_rejects_forged_unrelated_descriptor_without_mutation
     assert unrelated.stat().st_uid == os.getuid()
 
     command = ["bash", str(entrypoint)]
-    if entrypoint == SCRIPT:
-        command.append("2026-07-12")
     env = _prepare_environment(
         {
             "FORGED_FD_PATH": str(unrelated),
@@ -916,8 +739,6 @@ def test_forged_unrelated_descriptor_never_creates_missing_cache_root(
     unrelated.write_text("unrelated lock sentinel", encoding="utf-8")
     unrelated.chmod(0o600)
     command = ["bash", str(entrypoint)]
-    if entrypoint == SCRIPT:
-        command.append("2026-07-12")
     env = _prepare_environment(
         {
             "FORGED_FD_PATH": str(unrelated),
@@ -970,8 +791,6 @@ def test_cache_root_intermediate_symlink_preserves_outside_tree(
     command = ["bash", str(entrypoint)]
     if entrypoint == PREPARE_CACHE:
         command.extend(["--root", str(declared_root)])
-    else:
-        command.append("2026-07-12")
     env = _prepare_environment(
         {
             "LAB_S3_BUCKET": "fixture-bucket",
@@ -1151,23 +970,16 @@ def test_cache_initializer_rejects_unsafe_bootstrap_and_preserves_live(tmp_path:
 def _seed_identity_variant(bootstrap: Path, variant: str) -> None:
     if variant == "stock-quartz":
         _write_stock_quartz_tree(bootstrap)
-    elif variant == "stock-quartz-plus-dummy-plan":
-        # The obvious bypass: bolt one plan page onto the stock tree.
+    elif variant == "stock-quartz-plus-one-page":
+        # The obvious bypass: bolt one page onto the stock tree.
         _write_stock_quartz_tree(bootstrap)
-        (bootstrap / "plans").mkdir(exist_ok=True)
-        (bootstrap / "plans" / "2026-07-25.html").write_text("dummy", encoding="utf-8")
-    elif variant == "non-date-plan-filename":
-        # `????-??-??.html` also matches this; strict digits must not.
-        _write_lab_site_tree(bootstrap)
-        for stale in (bootstrap / "plans").glob("[0-9]*.html"):
-            stale.unlink()
-        (bootstrap / "plans" / "plan-x-y.html").write_text("not a dated page", encoding="utf-8")
+        (bootstrap / "greenhouse.html").write_text("dummy", encoding="utf-8")
     elif variant == "missing-one-identity-route":
         _write_lab_site_tree(bootstrap)
-        (bootstrap / "greenhouse" / "index.html").unlink()
+        (bootstrap / "climate.html").unlink()
     elif variant == "symlinked-identity-route":
         _write_lab_site_tree(bootstrap)
-        target = bootstrap / "start" / "index.html"
+        target = bootstrap / "start" / "contact.html"
         target.unlink()
         target.symlink_to(bootstrap / "index.html")
     else:  # pragma: no cover - guards against a typo in the parametrisation
@@ -1178,8 +990,7 @@ def _seed_identity_variant(bootstrap: Path, variant: str) -> None:
     "variant",
     [
         "stock-quartz",
-        "stock-quartz-plus-dummy-plan",
-        "non-date-plan-filename",
+        "stock-quartz-plus-one-page",
         "missing-one-identity-route",
         "symlinked-identity-route",
     ],
@@ -1345,13 +1156,10 @@ def test_site_initializer_waits_for_active_publisher_lock(harness, tmp_path: Pat
     bootstrap = tmp_path / "bootstrap"
     _write_lab_site_tree(bootstrap)
 
-    publisher = harness.start(run_id="publisher", block_sync=True)
+    publisher = harness.start(FIXTURE_BLOCK="1")
     initializer = None
     try:
-        deadline = time.monotonic() + 10
-        while not harness.block_signal.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert harness.block_signal.exists(), "publisher never acquired its outer lock"
+        _wait_for(harness.block_signal)
 
         initializer = subprocess.Popen(
             [
@@ -1378,7 +1186,7 @@ def test_site_initializer_waits_for_active_publisher_lock(harness, tmp_path: Pat
     assert initializer is not None
     initializer_stdout, initializer_stderr = initializer.communicate(timeout=20)
     assert initializer.returncode == 0, initializer_stdout + initializer_stderr
-    assert (harness.work / "public" / "index.html").read_text(encoding="utf-8") == "baked fallback"
+    assert "77.9 %" in (harness.work / "public" / "index.html").read_text(encoding="utf-8")  # not the fallback
 
 
 def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
@@ -1591,7 +1399,6 @@ def test_publisher_image_and_ci_own_the_canonical_cache_scanner_and_shared_packa
         "test_api_public_output_policy.py",
         "test_generate_daily_plan.py",
         "test_lab_publish_k3s_guard.py",
-        "test_publish_site_content_guard.py",
         "test_public_output_generators.py",
         "test_public_output_guard.py",
         "test_public_output_policy.py",

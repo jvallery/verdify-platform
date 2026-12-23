@@ -8,9 +8,9 @@ so the held-back objects of plan section 8.10 and redefined views never count as
 - Panels: every rawSql of every provisioned dashboard (panels, template variables, annotations) is parsed with
   the PostgreSQL 16 parser, and each relation and function it names is resolved through the Grafana login's
   search path (``verdify_grafana_runtime``, ``pg_catalog``, ``public``).
-- Generators: every step of ``scripts/publish-site-content.sh`` and the repository modules it imports. Their SQL is
-  built in Python and shell, so a dropped name in a string literal fails unless an object of that name is still
-  live in some schema.
+- Lab site: the scripts of ``scripts/lab-publish-k3s.sh`` that read the database, and the repository modules they
+  import. Their SQL is built in Python, so a dropped name in a string literal fails unless an object of that name is
+  still live in some schema.
 - The share manifest: every uid has its dashboard and every shared panel id is still in it (section 8.10 rule 2).
 """
 
@@ -25,7 +25,7 @@ from pglast import parser
 ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS = ROOT / "db/migrations"
 SCHEMA = ROOT / "db/schema.sql"
-PUBLISHER = ROOT / "scripts/publish-site-content.sh"
+PUBLISHER = ROOT / "scripts/lab-publish-k3s.sh"
 CATALOG = ROOT / "verdify_public/grafana_catalog.json"
 DASHBOARD_DIRS = (ROOT / "grafana/dashboards", ROOT / "grafana/provisioning/dashboards/json")
 GRAFANA_SEARCH_PATH = ("verdify_grafana_runtime", "pg_catalog", "public")
@@ -217,9 +217,9 @@ def dashboards():
 
 
 def generator_files():
-    """The publisher's steps and the repository modules they import, transitively."""
-    steps = re.findall(r"\$SCRIPT_ROOT/([\w.-]+\.(?:py|sh))", PUBLISHER.read_text())
-    assert "generate-daily-plan.py" in steps
+    """The publisher's database scripts and the repository modules they import, transitively."""
+    steps = re.findall(r"^from_database \w+ ([\w.-]+)", PUBLISHER.read_text(), re.M)
+    assert steps == ["lab-export-csv.py", "lab-numbers.py"]
     seen = {}
 
     def visit(path):
@@ -340,12 +340,12 @@ def test_no_dashboard_query_reads_a_dropped_object(inject):
 def test_no_site_generator_reads_a_dropped_object(inject):
     files = generator_files()
     if inject:
-        path = (ROOT / "scripts/generate-daily-plan.py").resolve()
+        path = (ROOT / "scripts/lab-numbers.py").resolve()
         files[path] += '\nPROBE_SQL = "SELECT count(*) FROM public.v_setpoint_forward"\n'
     errors = generator_errors(files)
     expected = (
         [
-            f"scripts/generate-daily-plan.py:{files[path].count(chr(10))} names relation "
+            f"scripts/lab-numbers.py:{files[path].count(chr(10))} names relation "
             "public.v_setpoint_forward dropped by migration 317-served-band-readers-and-relay-record"
         ]
         if inject
