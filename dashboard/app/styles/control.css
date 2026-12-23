@@ -142,7 +142,7 @@
 .ctl-help{display:grid;gap:var(--space-2);margin-top:var(--space-4);padding-top:var(--space-3);border-top:1px solid var(--border);font-size:var(--fs-sm)}
 .ctl-help p{margin:0}
 .ctl-help-summary{font-weight:600}
-.ctl-help-ref a,.ctl-help-sources a{font-weight:700}
+.ctl-help-sources a{font-weight:700}
 .ctl-guardrail-confirm{margin-top:var(--space-3)}
 .ctl-glossary{display:grid;gap:var(--space-5)}
 .ctl-glossary-head{margin:0 0 var(--space-2);font-size:var(--fs-md)}

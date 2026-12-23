@@ -401,8 +401,7 @@ async def test_unfresh_refresh_preserves_existing_stale_alert(tmp_path, monkeypa
 
 
 # ── #400: the corpus source of truth must be live post-VM-decommission ──────
-def test_live_populator_corpus_roots_exist_in_repo(monkeypatch):
-    monkeypatch.delenv("VERDIFY_SITE_WEBSITE_ROOT", raising=False)
+def test_live_populator_corpus_roots_exist_in_repo():
     populator = tasks._load_site_content_populator()
     roots = [root for root, _ in populator.SITE_DOC_ROOTS]
     # Never the decommissioned iris-VM vault mount again.
@@ -412,15 +411,6 @@ def test_live_populator_corpus_roots_exist_in_repo(monkeypatch):
     assert all(root.is_dir() for root in roots)
     # Grep proof (the #400 acceptance): no /mnt/iris path remains in the script.
     assert "/mnt/iris" not in (REPO_ROOT / "scripts" / "populate-site-content.py").read_text()
-
-
-def test_env_override_adds_website_corpus_root(tmp_path, monkeypatch):
-    website = tmp_path / "website"
-    website.mkdir()
-    monkeypatch.setenv("VERDIFY_SITE_WEBSITE_ROOT", str(website))
-    populator = tasks._load_site_content_populator()
-    # rel_root = parent keeps the legacy "website/..." page_path keys.
-    assert (website, tmp_path) in populator.SITE_DOC_ROOTS
 
 
 def test_ingestor_image_packages_the_docs_corpus():

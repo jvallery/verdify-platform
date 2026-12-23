@@ -2,7 +2,7 @@
 """Apply Verdify Lab styling rules to Grafana panels embedded on the site.
 
 The public site embeds single Grafana panels with /d-solo URLs. This script
-uses the site markdown as the source of truth for "public embedded panels" and
+uses the site's pages as the source of truth for "public embedded panels" and
 updates matching dashboard JSON files in grafana/dashboards and
 grafana/provisioning/dashboards/json.
 
@@ -29,8 +29,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_VAULT_ROOT = Path("/mnt/iris/verdify-vault/website")
-DEFAULT_GRAFANA_CONTAINER = "verdify-grafana"
+DEFAULT_PAGES = REPO_ROOT / "deploy" / "k8s" / "lab-content" / "pages"
 DASHBOARD_DIRS = (
     REPO_ROOT / "grafana" / "dashboards",
     REPO_ROOT / "grafana" / "provisioning" / "dashboards" / "json",
@@ -1035,16 +1034,16 @@ def normalize_threshold_color(value: Any) -> Any:
     return value
 
 
-def embedded_panels(vault_root: Path) -> dict[str, set[int]]:
+def embedded_panels(pages: Path) -> dict[str, set[int]]:
     embedded: dict[str, set[int]] = defaultdict(set)
-    for _path, _line, uid, panel_id, _query in site_embeds(vault_root):
+    for _path, _line, uid, panel_id, _query in site_embeds(pages):
         embedded[uid].add(panel_id)
     return dict(embedded)
 
 
-def site_embeds(vault_root: Path) -> list[tuple[Path, int, str, int, dict[str, list[str]]]]:
+def site_embeds(pages: Path) -> list[tuple[Path, int, str, int, dict[str, list[str]]]]:
     embeds: list[tuple[Path, int, str, int, dict[str, list[str]]]] = []
-    for path in vault_root.rglob("*.md"):
+    for path in pages.rglob("*.md"):
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -1058,58 +1057,22 @@ def site_embeds(vault_root: Path) -> list[tuple[Path, int, str, int, dict[str, l
     return embeds
 
 
-def check_site_embed_contract(vault_root: Path) -> list[str]:
+def check_site_embed_contract(pages: Path) -> list[str]:
     findings: list[str] = []
     embed_count = 0
-    for path, line, _uid, _panel_id, query in site_embeds(vault_root):
+    for path, line, _uid, _panel_id, query in site_embeds(pages):
         embed_count += 1
         theme = query.get("theme", [""])[0]
         if theme not in {"light", "dark"}:
             findings.append(f"{path}: line {line} Grafana embed theme is {theme or '<missing>'}, expected light/dark")
     if embed_count == 0:
-        findings.append(f"{vault_root}: no Grafana /d-solo embeds found")
+        findings.append(f"{pages}: no Grafana /d-solo embeds found")
 
-    chrome_files = [
-        REPO_ROOT / "site" / "quartz" / "components" / "GrafanaEmbeds.tsx",
-        REPO_ROOT / "site" / "quartz" / "styles" / "custom.scss",
-        vault_root / "static" / "grafana-controls.f0ea8065.css",
-    ]
-    for path in chrome_files:
-        if not path.exists():
-            findings.append(f"{path}: missing Grafana site-chrome source")
-            continue
-        text = path.read_text(encoding="utf-8")
-        if path.name == "GrafanaEmbeds.tsx":
-            required = [".grafana-embed {", "background: transparent;", "border: 0;", "box-shadow: none;"]
-        elif path.name == "custom.scss":
-            required = [
-                ".pg {",
-                "border: 0;",
-                "background: transparent;",
-                "box-shadow: none;",
-                ".home-panel-card {",
-                ".home-panel-card__visual {",
-            ]
-        else:
-            required = [".pg iframe {", "border: 0;", "border-radius: 0;", "background: transparent;"]
-            if "border: 1px solid" in text:
-                findings.append(f"{path}: legacy iframe border would create double Grafana chrome")
-        for snippet in required:
-            if snippet not in text:
-                findings.append(f"{path}: missing site-chrome contract snippet {snippet!r}")
-        if path.name == "custom.scss":
-            home_visual = re.search(
-                r"\.home-panel-card__visual\s*\{(?P<body>.*?)^\s*\}", text, flags=re.MULTILINE | re.DOTALL
-            )
-            if not home_visual:
-                findings.append(f"{path}: missing homepage Grafana visual wrapper style")
-            else:
-                body = home_visual.group("body")
-                for snippet in ("padding: 0;", "border: 0;", "background: transparent;", "box-shadow: none;"):
-                    if snippet not in body:
-                        findings.append(f"{path}: homepage Grafana visual wrapper missing {snippet!r}")
-                if "border: 1px solid" in body or "box-shadow: 0 " in body:
-                    findings.append(f"{path}: homepage Grafana visual wrapper still adds site chrome")
+    path = REPO_ROOT / "site" / "quartz" / "components" / "GrafanaEmbeds.tsx"
+    text = path.read_text(encoding="utf-8")
+    for snippet in (".grafana-embed {", "background: transparent;", "border: 0;", "box-shadow: none;"):
+        if snippet not in text:
+            findings.append(f"{path}: missing site-chrome contract snippet {snippet!r}")
     return findings
 
 
@@ -1120,7 +1083,7 @@ def panel_uses_time_filter(panel: dict[str, Any]) -> bool:
     return False
 
 
-def check_time_filtered_embed_ranges(vault_root: Path, paths_by_uid: dict[str, list[Path]]) -> list[str]:
+def check_time_filtered_embed_ranges(pages: Path, paths_by_uid: dict[str, list[Path]]) -> list[str]:
     findings: list[str] = []
     dashboards: dict[str, dict[int, dict[str, Any]]] = {}
     for uid, paths in paths_by_uid.items():
@@ -1129,7 +1092,7 @@ def check_time_filtered_embed_ranges(vault_root: Path, paths_by_uid: dict[str, l
         dashboard = load_json(paths[0])
         dashboards[uid] = {int(panel["id"]): panel for panel in iter_panels(dashboard.get("panels", []))}
 
-    for path, line, uid, panel_id, query in site_embeds(vault_root):
+    for path, line, uid, panel_id, query in site_embeds(pages):
         panel = dashboards.get(uid, {}).get(panel_id)
         if not panel or not panel_uses_time_filter(panel):
             continue
@@ -3414,27 +3377,6 @@ def live_dashboard_from_kubectl(uid: str) -> dict[str, Any]:
     return parse_live_dashboard_payload(uid, result.stdout)
 
 
-def live_dashboard_from_docker(uid: str, container: str) -> dict[str, Any]:
-    result = subprocess.run(
-        [
-            "docker",
-            "exec",
-            container,
-            "sh",
-            "-c",
-            f"curl -sS --max-time 20 http://localhost:3000/api/dashboards/uid/{uid}",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    if result.returncode != 0:
-        stderr = result.stderr.strip() or result.stdout.strip()
-        raise RuntimeError(f"docker exec {container} curl {uid} failed: {stderr}")
-    return parse_live_dashboard_payload(uid, result.stdout)
-
-
 def live_dashboard_from_public_api(uid: str) -> dict[str, Any]:
     request = urllib.request.Request(
         f"https://graphs.verdify.ai/api/dashboards/uid/{uid}",
@@ -3444,49 +3386,23 @@ def live_dashboard_from_public_api(uid: str) -> dict[str, Any]:
         return parse_live_dashboard_payload(uid, response.read().decode("utf-8"))
 
 
-def live_dashboard(uid: str, container: str) -> dict[str, Any]:
-    kubectl_error: RuntimeError | None = None
+def live_dashboard(uid: str) -> dict[str, Any]:
     try:
         return live_dashboard_from_kubectl(uid)
     except (FileNotFoundError, subprocess.TimeoutExpired, RuntimeError) as exc:
         kubectl_error = RuntimeError(str(exc))
 
     try:
-        return live_dashboard_from_docker(uid, container)
-    except (FileNotFoundError, subprocess.TimeoutExpired, RuntimeError) as exc:
-        docker_error = RuntimeError(str(exc))
-
-    try:
         return live_dashboard_from_public_api(uid)
     except Exception as exc:
-        raise RuntimeError(
-            f"{kubectl_error}; legacy Docker fallback failed: {docker_error}; public API fallback failed: {exc}"
-        ) from exc
-
-
-def source_site_dashboard_refs() -> dict[str, set[int]]:
-    refs: dict[str, set[int]] = {}
-    for path in sorted((REPO_ROOT / "grafana" / "dashboards").glob("site-*.json")):
-        dashboard = load_json(path)
-        uid = dashboard.get("uid")
-        if not isinstance(uid, str) or not uid:
-            continue
-        panel_ids = {
-            int(panel["id"])
-            for panel in iter_panels(dashboard.get("panels", []))
-            if panel.get("type") != "row" and isinstance(panel.get("id"), int)
-        }
-        if panel_ids:
-            refs[uid] = panel_ids
-    return refs
+        raise RuntimeError(f"{kubectl_error}; public API fallback failed: {exc}") from exc
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--vault-root", type=Path, default=DEFAULT_VAULT_ROOT)
+    parser.add_argument("--pages", type=Path, default=DEFAULT_PAGES)
     parser.add_argument("--check", action="store_true", help="validate without rewriting files")
     parser.add_argument("--live", action="store_true", help="validate live Grafana dashboards instead of source JSON")
-    parser.add_argument("--grafana-container", default=DEFAULT_GRAFANA_CONTAINER)
     parser.add_argument(
         "--band-lineage-only",
         action="store_true",
@@ -3517,9 +3433,7 @@ def main() -> int:
         print(f"Band lineage source check passed; {changed} dashboard files updated")
         return 0
 
-    embedded = embedded_panels(args.vault_root)
-    if args.live and not embedded:
-        embedded = source_site_dashboard_refs()
+    embedded = embedded_panels(args.pages)
     paths_by_uid = dashboard_paths(embedded)
     missing_source_uids = sorted(set(embedded) - set(paths_by_uid))
     if missing_source_uids and not args.live:
@@ -3532,7 +3446,7 @@ def main() -> int:
         if args.live:
             for uid, panel_ids in sorted(embedded.items()):
                 try:
-                    dashboard = live_dashboard(uid, args.grafana_container)
+                    dashboard = live_dashboard(uid)
                 except Exception as exc:
                     findings.append(f"live:{uid}: {exc}")
                     continue
@@ -3554,8 +3468,8 @@ def main() -> int:
                     findings.extend(check_resource_accounting_generator_parity(str(path), dashboard))
                 except json.JSONDecodeError:
                     continue
-            findings.extend(check_site_embed_contract(args.vault_root))
-            findings.extend(check_time_filtered_embed_ranges(args.vault_root, paths_by_uid))
+            findings.extend(check_site_embed_contract(args.pages))
+            findings.extend(check_time_filtered_embed_ranges(args.pages, paths_by_uid))
         if findings:
             print("\n".join(findings))
             return 1

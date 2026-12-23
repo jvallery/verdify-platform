@@ -41,8 +41,7 @@ PRE_FIX_BROKEN_DIGEST = "sha256:f49868cb9887c7e1dc18dc32f289fb873ee97dd1c5bd80bb
 
 def _stub_asyncpg_if_missing() -> None:
     """setpoint-server.py imports asyncpg at module level; the tests only need
-    the name to resolve (they inject fake pools). Same pattern as
-    tests/test_public_zone_renderer.py."""
+    the name to resolve (they inject fake pools)."""
     if "asyncpg" not in sys.modules and importlib.util.find_spec("asyncpg") is None:
         stub = ModuleType("asyncpg")
 

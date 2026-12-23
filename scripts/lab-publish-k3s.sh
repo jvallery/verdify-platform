@@ -11,9 +11,8 @@ set -euo pipefail
 
 : "${LAB_S3_BUCKET:?set LAB_S3_BUCKET in the verdify-lab-publisher-s3 Secret}"
 
-export PATH="/opt/venv/bin:${PATH}"
 export PYTHONPATH="${PYTHONPATH:-/app}"
-export PYTHON="${PYTHON:-/opt/venv/bin/python}"
+export PYTHON="${PYTHON:-python3}"
 export VERDIFY_SCRIPT_ROOT="${VERDIFY_SCRIPT_ROOT:-/app/scripts}"
 
 PAGES_DIR="${LAB_PAGES_DIR:-/pages}"
@@ -23,7 +22,6 @@ WORK_ROOT="${LAB_WORK_ROOT:-/work/publisher}"
 PUBLIC_DIR="$WORK_ROOT/public"
 STATE_DIR="$WORK_ROOT/state"
 SITE_RUNTIME="${LAB_SITE_RUNTIME:-/opt/verdify-site}"
-SITE_SOURCE="${VERDIFY_SITE_SOURCE:-/app/site}"
 BUILD_SCRIPT="${LAB_BUILD_SCRIPT:-$VERDIFY_SCRIPT_ROOT/rebuild-site.sh}"
 GUARD="${VERDIFY_PUBLIC_OUTPUT_GUARD:-$VERDIFY_SCRIPT_ROOT/check-public-output.py}"
 CACHE_PYTHON="${VERDIFY_CACHE_PYTHON:-python3}"
@@ -110,7 +108,7 @@ get_photos() {
   local dir="$SOURCE_DIR/static/photos" report="$RUN_DIR/s3-error" class="" attempt photo rc
   local -a photos missing=() filters=(--exclude '*')
   mapfile -t photos < <(grep -rohE '/static/photos/[A-Za-z0-9._-]+' "$SOURCE_DIR" \
-    "$SITE_SOURCE/quartz/components/Head.tsx" | sed 's|.*/||' | sort -u)
+    "$SITE_RUNTIME/quartz/components/Head.tsx" | sed 's|.*/||' | sort -u)
   for photo in "${photos[@]}"; do filters+=(--include "$photo"); done
   for attempt in 1 2; do
     rc=0
@@ -140,7 +138,7 @@ export PGHOST="${PGHOST:-${DB_HOST:-verdify-db}}"
 export PGPORT="${PGPORT:-${DB_PORT:-5432}}"
 export PGDATABASE="${PGDATABASE:-${DB_NAME:-verdify}}"
 export PGUSER="${PGUSER:-${DB_USER:-verdify}}"
-export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-${DB_PASS:-}}}"
+export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-}}"
 from_database data_files lab-export-csv.py --out "$SOURCE_DIR/static/data"
 from_database numbers lab-numbers.py --pages "$PAGES_DIR" --out "$SOURCE_DIR" --data "$SOURCE_DIR/static/data"
 echo "Lab publish numbers done seconds=${SECONDS}"
@@ -150,14 +148,8 @@ timeout --kill-after=10s "${GUARD_TIMEOUT}s" "$PYTHON" "$GUARD" --root "$SOURCE_
 
 # Quartz builds beside the public tree of the last run. The output guard scans the result and puts it in its place.
 ln -sfn "$SOURCE_DIR" "$SITE_RUNTIME/content"
-export VERDIFY_SITE_SOURCE="$SITE_SOURCE"
 export VERDIFY_SITE_RUNTIME="$SITE_RUNTIME"
 export VERDIFY_SITE_PUBLIC="$PUBLIC_DIR"
-export VERDIFY_SITE_BUILD_ROOT="$WORK_ROOT/builds"
-export VERDIFY_SITE_BUILD_LOG="$STATE_DIR/site-build.log"
-export VERDIFY_SITE_BUILD_LOCK="$WORK_ROOT/locks/site-build.lock"
-export VERDIFY_SITE_BUILD_LOCKED_RC="$LOCKED_RC"
-export VERDIFY_SITE_BUILD_MARKER="$STATE_DIR/site-build-last-run"
 export VERDIFY_PUBLIC_OUTPUT_BUILD_REPORT="$STATE_DIR/public-output-build-report.json"
 timeout --kill-after=10s "${BUILD_TIMEOUT}s" "$BUILD_SCRIPT" || fail build_or_output_guard
 echo "Lab publish build done seconds=${SECONDS}"

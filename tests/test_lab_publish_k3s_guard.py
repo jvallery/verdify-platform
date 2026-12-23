@@ -87,44 +87,6 @@ def _resource(documents: list[dict], kind: str, name: str) -> dict:
     )
 
 
-# Must stay in step with LAB_IDENTITY_ROUTES in scripts/prepare-lab-cache.sh.
-LAB_IDENTITY_ROUTES = ("greenhouse.html", "climate.html", "record.html", "start/contact.html")
-
-
-def _write_lab_site_tree(root: Path, homepage: str = "baked fallback") -> None:
-    """Smallest tree prepare-lab-cache will accept as a Verdify Lab build.
-
-    A bare index.html is exactly the shape of the Quartz-stock-docs build that
-    the verdify-lab image baked and that reached lab.verdify.ai on 2026-07-26,
-    so is_lab_site_tree() requires routes that only the site's own pages give.
-    """
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "index.html").write_text(homepage, encoding="utf-8")
-    for route in LAB_IDENTITY_ROUTES:
-        target = root / route
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(f"verdify {route}", encoding="utf-8")
-
-
-def _write_stock_quartz_tree(root: Path) -> None:
-    """An upstream `npx quartz build` with no Verdify content tree.
-
-    quartz.config.ts still stamps og:site_name "Verdify Lab" onto this build,
-    and advanced/ features/ plugins/ exist in both trees, so branding and
-    directory names cannot discriminate — only content-derived routes can.
-    """
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "index.html").write_text(
-        '<title>Welcome to Quartz 4 — Verdify Lab</title><meta name="og:site_name" content="Verdify Lab"/>',
-        encoding="utf-8",
-    )
-    for page in ("philosophy.html", "authoring-content.html", "migrating-from-Quartz-3.html"):
-        (root / page).write_text("upstream quartz docs", encoding="utf-8")
-    for directory in ("advanced", "features", "plugins", "static", "tags"):
-        (root / directory).mkdir(exist_ok=True)
-        (root / directory / "index.html").write_text("quartz section", encoding="utf-8")
-
-
 def test_manifest_loader_rejects_duplicate_keys():
     with pytest.raises(ConstructorError, match="duplicate key 'initContainers'"):
         yaml.load(
@@ -233,6 +195,7 @@ class Harness:
             command = tmp_path / name
             command.write_text(text.format(python=sys.executable) if "{python}" in text else text)
             command.chmod(0o755)
+        (tmp_path / "runtime" / "quartz").symlink_to(REPO_ROOT / "site" / "quartz")
         self.env = {
             **os.environ,
             "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
@@ -249,7 +212,6 @@ class Harness:
             "LAB_SITE_RUNTIME": str(tmp_path / "runtime"),
             "LAB_BUILD_SCRIPT": str(tmp_path / "build"),
             "VERDIFY_SCRIPT_ROOT": str(REPO_ROOT / "scripts"),
-            "VERDIFY_SITE_SOURCE": str(REPO_ROOT / "site"),
             "FIXTURE_DIR": str(self.dir),
             "FIXTURE_NOW": str(HOUR + 10 * 60),
             "FIXTURE_NUMBER": "77.9 %",
@@ -503,15 +465,6 @@ def test_released_lock_file_does_not_look_like_active_contention(harness):
     assert status["last_attempt"]["outcome"] == "succeeded"
 
 
-def test_k3s_build_lock_contention_is_a_publish_failure():
-    wrapper = SCRIPT.read_text(encoding="utf-8")
-    rebuild = (REPO_ROOT / "scripts" / "rebuild-site.sh").read_text(encoding="utf-8")
-
-    assert 'VERDIFY_SITE_BUILD_LOCKED_RC="$LOCKED_RC"' in wrapper and "LOCKED_RC=75" in wrapper
-    assert "LOCKED_RC=${VERDIFY_SITE_BUILD_LOCKED_RC:-0}" in rebuild
-    assert 'exit "$LOCKED_RC"' in rebuild
-
-
 def test_private_work_root_is_descriptor_normalized_before_publish(harness):
     harness.work.mkdir(mode=0o770)
     harness.work.chmod(0o770)
@@ -522,59 +475,13 @@ def test_private_work_root_is_descriptor_normalized_before_publish(harness):
     assert harness.work.stat().st_mode & 0o777 == 0o700
 
 
-def test_cache_initializer_preserves_legacy_last_good_and_private_layout(tmp_path: Path):
-    work = tmp_path / "work"
-    legacy = work / "public"
-    bootstrap = tmp_path / "bootstrap"
-    _write_lab_site_tree(legacy, homepage="legacy last-good")
-    _write_lab_site_tree(bootstrap)
-    work.chmod(0o770)  # Models the fsGroup-writable PVC root.
-
-    proc = subprocess.run(
-        [
-            "bash",
-            str(PREPARE_CACHE),
-            "--root",
-            str(work / "publisher"),
-            "--legacy",
-            str(legacy),
-            "--bootstrap",
-            str(bootstrap),
-        ],
-        env=_prepare_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    private_root = work / "publisher"
-    assert private_root.stat().st_uid == os.getuid()
-    assert private_root.stat().st_mode & 0o777 == 0o700
-    assert (private_root / "public").stat().st_mode & 0o777 == 0o755
-    assert (private_root / "public" / "index.html").read_text(encoding="utf-8") == "legacy last-good"
-    _read_layout_attestation(private_root / ".layout-v2-scanned-ready")
-    assert not list(private_root.glob(".layout-v2-init.*"))
-
-
-@pytest.mark.parametrize("hazard", ["content", "entry-symlink", "root-symlink"])
-def test_cache_initializer_never_promotes_unsafe_old_recovery_residue(tmp_path: Path, hazard: str):
+def test_cache_initializer_preserves_last_good_and_private_layout(tmp_path: Path):
     private_root = tmp_path / "work" / "publisher"
-    old = private_root / ".layout-v1-old"
-    if hazard == "root-symlink":
-        outside = tmp_path / "outside-old"
-        outside.mkdir()
-        (outside / "index.html").write_text("outside old", encoding="utf-8")
-        private_root.mkdir(parents=True)
-        old.symlink_to(outside, target_is_directory=True)
-    else:
-        old.mkdir(parents=True)
-    if hazard == "content":
-        (old / "index.html").write_text(f"hidden {UNSAFE_TEXT}", encoding="utf-8")
-    elif hazard == "entry-symlink":
-        outside = tmp_path / "outside.html"
-        outside.write_text("outside", encoding="utf-8")
-        (old / "index.html").symlink_to(outside)
+    live = private_root / "public"
+    live.mkdir(parents=True)
+    (live / "index.html").write_text("last-good", encoding="utf-8")
+    live.chmod(0o700)
+    private_root.chmod(0o770)  # Models the fsGroup-writable PVC root.
 
     proc = subprocess.run(
         ["bash", str(PREPARE_CACHE), "--root", str(private_root)],
@@ -584,13 +491,13 @@ def test_cache_initializer_never_promotes_unsafe_old_recovery_residue(tmp_path: 
         check=False,
     )
 
-    output = proc.stdout + proc.stderr
-    assert proc.returncode != 0
-    assert output.strip() == "Lab cache recovery residue validation failed"
-    assert UNSAFE_TEXT.casefold() not in output.casefold()
-    assert old.is_dir()
-    assert old.is_symlink() is (hazard == "root-symlink")
-    assert not (private_root / "public").exists()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.startswith("Lab cache initialization: scan_seconds=")
+    assert private_root.stat().st_uid == os.getuid()
+    assert private_root.stat().st_mode & 0o777 == 0o700
+    assert live.stat().st_mode & 0o777 == 0o755
+    assert (live / "index.html").read_text(encoding="utf-8") == "last-good"
+    _read_layout_attestation(private_root / ".layout-v2-scanned-ready")
 
 
 def test_cache_initializer_never_follows_forged_marker_public_symlink(tmp_path: Path):
@@ -886,287 +793,7 @@ def test_cache_initializer_existing_marker_never_skips_changed_live_validation(t
     assert marker_path.read_text(encoding="utf-8") == second_raw
 
 
-def test_cache_initializer_validates_then_recovers_clean_old_residue(tmp_path: Path):
-    private_root = tmp_path / "work" / "publisher"
-    old = private_root / ".layout-v1-old"
-    old.mkdir(parents=True)
-    (old / "index.html").write_text("validated old last-good", encoding="utf-8")
-
-    proc = subprocess.run(
-        ["bash", str(PREPARE_CACHE), "--root", str(private_root)],
-        env=_prepare_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    live = private_root / "public"
-    assert live.is_dir() and not live.is_symlink()
-    assert (live / "index.html").read_text(encoding="utf-8") == "validated old last-good"
-    assert not old.exists()
-    _read_layout_attestation(private_root / ".layout-v2-scanned-ready")
-
-
-def test_cache_initializer_does_not_scan_unserved_legacy_on_warm_tree(tmp_path: Path):
-    work = tmp_path / "work"
-    live = work / "publisher" / "public"
-    legacy = work / "public"
-    live.mkdir(parents=True)
-    legacy.mkdir()
-    (live / "index.html").write_text("existing last-good", encoding="utf-8")
-    (legacy / "unsafe.html").write_text(f"hidden {UNSAFE_TEXT}", encoding="utf-8")
-    (legacy / "unsafe-link").symlink_to(legacy / "unsafe.html")
-
-    proc = subprocess.run(
-        [
-            "bash",
-            str(PREPARE_CACHE),
-            "--root",
-            str(work / "publisher"),
-            "--legacy",
-            str(legacy),
-        ],
-        env=_prepare_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    output = proc.stdout + proc.stderr
-    assert proc.returncode == 0, output
-    assert "scans=1" in output
-    assert UNSAFE_TEXT.casefold() not in output.casefold()
-    assert (live / "index.html").read_text(encoding="utf-8") == "existing last-good"
-    _read_layout_attestation(work / "publisher" / ".layout-v2-scanned-ready")
-    assert (legacy / "unsafe-link").is_symlink()
-
-
-@pytest.mark.parametrize("hazard", ["content", "symlink", "hardlink", "special"])
-def test_cache_initializer_rejects_unsafe_bootstrap_and_preserves_live(tmp_path: Path, hazard: str):
-    work = tmp_path / "work"
-    live = work / "publisher" / "public"
-    bootstrap = tmp_path / "bootstrap"
-    live.mkdir(parents=True)
-    bootstrap.mkdir()
-    (live / "old-only.html").write_text("existing last-good", encoding="utf-8")
-    if hazard == "content":
-        (bootstrap / "index.html").write_text(f"hidden {UNSAFE_TEXT}", encoding="utf-8")
-    elif hazard == "symlink":
-        target = tmp_path / "outside.html"
-        target.write_text("outside", encoding="utf-8")
-        (bootstrap / "index.html").symlink_to(target)
-    elif hazard == "hardlink":
-        source = bootstrap / "index.html"
-        source.write_text("baked fallback", encoding="utf-8")
-        os.link(source, bootstrap / "alias.html")
-    else:
-        os.mkfifo(bootstrap / "blocked.pipe")
-
-    proc = subprocess.run(
-        [
-            "bash",
-            str(PREPARE_CACHE),
-            "--root",
-            str(work / "publisher"),
-            "--bootstrap",
-            str(bootstrap),
-        ],
-        env=_prepare_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    output = proc.stdout + proc.stderr
-    assert proc.returncode != 0
-    assert output.strip() == "Lab cache public tree validation failed"
-    assert UNSAFE_TEXT.casefold() not in output.casefold()
-    assert (live / "old-only.html").read_text(encoding="utf-8") == "existing last-good"
-    assert not (live / "index.html").exists()
-    assert not (work / "publisher" / ".layout-v2-scanned-ready").exists()
-    assert not list((work / "publisher").glob(".layout-v2-init.*"))
-
-
-def _seed_identity_variant(bootstrap: Path, variant: str) -> None:
-    if variant == "stock-quartz":
-        _write_stock_quartz_tree(bootstrap)
-    elif variant == "stock-quartz-plus-one-page":
-        # The obvious bypass: bolt one page onto the stock tree.
-        _write_stock_quartz_tree(bootstrap)
-        (bootstrap / "greenhouse.html").write_text("dummy", encoding="utf-8")
-    elif variant == "missing-one-identity-route":
-        _write_lab_site_tree(bootstrap)
-        (bootstrap / "climate.html").unlink()
-    elif variant == "symlinked-identity-route":
-        _write_lab_site_tree(bootstrap)
-        target = bootstrap / "start" / "contact.html"
-        target.unlink()
-        target.symlink_to(bootstrap / "index.html")
-    else:  # pragma: no cover - guards against a typo in the parametrisation
-        raise AssertionError(f"unknown variant {variant}")
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [
-        "stock-quartz",
-        "stock-quartz-plus-one-page",
-        "missing-one-identity-route",
-        "symlinked-identity-route",
-    ],
-)
-def test_cache_initializer_refuses_a_bootstrap_that_is_not_the_lab_site(tmp_path: Path, variant: str):
-    """Regression for 2026-07-26: an emptied cache PVC seeded Quartz's own docs.
-
-    The content-policy scanner passes an upstream Quartz build — nothing in it
-    is prohibited, it is simply not this site — so lab.verdify.ai served
-    "Welcome to Quartz 4". Identity is checked separately, on the exact copied
-    candidate, and a foreign tree fails the rollout rather than reaching the
-    public site.
-    """
-    work = tmp_path / "work"
-    work.mkdir(mode=0o770)  # Models the fsGroup-writable PVC root.
-    bootstrap = tmp_path / "bootstrap"
-    _seed_identity_variant(bootstrap, variant)
-
-    proc = subprocess.run(
-        [
-            "bash",
-            str(PREPARE_CACHE),
-            "--root",
-            str(work / "publisher"),
-            "--bootstrap",
-            str(bootstrap),
-        ],
-        env=_prepare_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert proc.returncode != 0
-    assert not (work / "publisher" / "public" / "index.html").exists()
-    assert not (work / "publisher" / ".layout-v2-scanned-ready").exists()
-    assert not list((work / "publisher").glob(".layout-v2-init.*"))
-    if variant == "symlinked-identity-route":
-        # The policy scanner owns symlink hazards and rejects first.
-        assert proc.stderr.strip() == "Lab cache public tree validation failed"
-    else:
-        assert proc.stderr.strip() == "Lab cache candidate is not a Verdify Lab build; refusing to install it"
-
-
-def test_cache_initializer_refuses_to_promote_a_foreign_legacy_tree(tmp_path: Path):
-    """The legacy path needs the same identity gate as the bootstrap path.
-
-    On 2026-07-26 the legacy directory was itself the stock Quartz tree, so a
-    v1 -> v2 promotion of it would have republished exactly what the incident
-    put on the public site.
-    """
-    work = tmp_path / "work"
-    work.mkdir(mode=0o770)
-    legacy = work / "public"
-    _write_stock_quartz_tree(legacy)
-
-    proc = subprocess.run(
-        [
-            "bash",
-            str(PREPARE_CACHE),
-            "--root",
-            str(work / "publisher"),
-            "--legacy",
-            str(legacy),
-        ],
-        env=_prepare_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert proc.returncode != 0
-    assert proc.stderr.strip() == "Lab cache candidate is not a Verdify Lab build; refusing to install it"
-    assert not (work / "publisher" / "public" / "index.html").exists()
-    # The legacy tree itself is left untouched for the operator to inspect.
-    assert (legacy / "index.html").is_file()
-
-
-def test_cache_initializer_scans_copied_candidate_before_install(tmp_path: Path):
-    work = tmp_path / "work"
-    live = work / "publisher" / "public"
-    bootstrap = tmp_path / "bootstrap"
-    live.mkdir(parents=True)
-    (live / "old-only.html").write_text("existing last-good", encoding="utf-8")
-    _write_lab_site_tree(bootstrap)
-    guard_count = tmp_path / "guard-count"
-    guard = tmp_path / "guard.sh"
-    guard.write_text(
-        """#!/usr/bin/env bash
-set -euo pipefail
-count=0
-if [[ -f "$FIXTURE_GUARD_COUNT" ]]; then count="$(<"$FIXTURE_GUARD_COUNT")"; fi
-count=$((count + 1))
-printf '%s\n' "$count" > "$FIXTURE_GUARD_COUNT"
-if [[ "$count" -eq 3 ]]; then exit 7; fi
-""",
-        encoding="utf-8",
-    )
-
-    proc = subprocess.run(
-        [
-            "bash",
-            str(PREPARE_CACHE),
-            "--root",
-            str(work / "publisher"),
-            "--bootstrap",
-            str(bootstrap),
-        ],
-        env=_prepare_environment(
-            {
-                "VERDIFY_PUBLIC_OUTPUT_GUARD": str(guard),
-                "VERDIFY_PUBLIC_OUTPUT_PYTHON": "bash",
-                "FIXTURE_GUARD_COUNT": str(guard_count),
-            }
-        ),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert proc.returncode != 0
-    assert proc.stderr.strip() == "Lab cache public tree validation failed"
-    assert guard_count.read_text(encoding="utf-8").strip() == "3"
-    assert (live / "old-only.html").read_text(encoding="utf-8") == "existing last-good"
-    assert not (live / "index.html").exists()
-    assert not (work / "publisher" / ".layout-v2-scanned-ready").exists()
-    assert not list((work / "publisher").glob(".layout-v2-init.*"))
-
-
-@pytest.mark.parametrize("site_first", [False, True])
-def test_cache_initializer_is_independent_of_pod_start_order(tmp_path: Path, site_first: bool):
-    work = tmp_path / "work"
-    work.mkdir(mode=0o770)
-    bootstrap = tmp_path / "bootstrap"
-    _write_lab_site_tree(bootstrap)
-    common = [
-        "bash",
-        str(PREPARE_CACHE),
-        "--root",
-        str(work / "publisher"),
-        "--legacy",
-        str(work / "public"),
-    ]
-    publisher_init = common
-    site_init = [*common, "--bootstrap", str(bootstrap)]
-
-    first, second = (site_init, publisher_init) if site_first else (publisher_init, site_init)
-    subprocess.run(first, env=_prepare_environment(), check=True, capture_output=True, text=True)
-    subprocess.run(second, env=_prepare_environment(), check=True, capture_output=True, text=True)
-
-    assert (work / "publisher" / "public" / "index.html").read_text(encoding="utf-8") == "baked fallback"
-    assert (work / "publisher" / ".layout-v2-scanned-ready").is_file()
-
-
-def test_site_initializer_waits_for_active_publisher_lock(harness, tmp_path: Path):
+def test_cache_initializer_waits_for_active_publisher_lock(harness):
     subprocess.run(
         ["bash", str(PREPARE_CACHE), "--root", str(harness.work)],
         env=_prepare_environment(),
@@ -1174,8 +801,6 @@ def test_site_initializer_waits_for_active_publisher_lock(harness, tmp_path: Pat
         capture_output=True,
         text=True,
     )
-    bootstrap = tmp_path / "bootstrap"
-    _write_lab_site_tree(bootstrap)
 
     publisher = harness.start(FIXTURE_BLOCK="1")
     initializer = None
@@ -1183,14 +808,7 @@ def test_site_initializer_waits_for_active_publisher_lock(harness, tmp_path: Pat
         _wait_for(harness.block_signal)
 
         initializer = subprocess.Popen(
-            [
-                "bash",
-                str(PREPARE_CACHE),
-                "--root",
-                str(harness.work),
-                "--bootstrap",
-                str(bootstrap),
-            ],
+            ["bash", str(PREPARE_CACHE), "--root", str(harness.work)],
             env=_prepare_environment(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -1207,7 +825,7 @@ def test_site_initializer_waits_for_active_publisher_lock(harness, tmp_path: Pat
     assert initializer is not None
     initializer_stdout, initializer_stderr = initializer.communicate(timeout=60)
     assert initializer.returncode == 0, initializer_stdout + initializer_stderr
-    assert "77.9 %" in (harness.work / "public" / "index.html").read_text(encoding="utf-8")  # not the fallback
+    assert "77.9 %" in (harness.work / "public" / "index.html").read_text(encoding="utf-8")
 
 
 def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
@@ -1249,13 +867,7 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
 
     publisher_init = publisher_spec["initContainers"][0]
     site_prepare = site_spec["initContainers"][0]
-    assert publisher_init["command"] == [
-        "prepare-lab-cache",
-        "--root",
-        "/work/publisher",
-        "--legacy",
-        "/work/public",
-    ]
+    assert publisher_init["command"] == ["prepare-lab-cache", "--root", "/work/publisher"]
     assert site_prepare["command"] == ["python3", "/app/scripts/sync-lab-serving-cache.py", "--once"]
     refresher = next(c for c in site_spec["containers"] if c["name"] == "cache-refresh")
     assert refresher["command"] == ["python3", "/app/scripts/sync-lab-serving-cache.py"]
@@ -1406,9 +1018,6 @@ def test_publisher_image_and_ci_own_the_canonical_cache_scanner_and_shared_packa
     assert "VERDIFY_PUBLIC_OUTPUT_GUARD:-/usr/local/bin/check-public-output" in initializer
     assert "VERDIFY_PUBLIC_OUTPUT_GUARD_TIMEOUT:-300" in initializer
     assert "PUBLIC_OUTPUT_GUARD_TIMEOUT > 600" in initializer
-    assert initializer.count('validate_public_tree "$BOOTSTRAP"') == 1
-    assert initializer.count('validate_public_tree "$LEGACY"') == 1
-    assert 'validate_public_tree "$candidate"' in initializer
     assert 'exec 9>"$LOCK_FILE"' not in initializer
     assert 'mkdir -p -- "$LOCK_DIR"' not in initializer
     assert "prepare-lab-cache-lock" in initializer
@@ -1418,11 +1027,8 @@ def test_publisher_image_and_ci_own_the_canonical_cache_scanner_and_shared_packa
     assert len(ruff_lines) == 2
     assert all("verdify_public/" in line for line in ruff_lines)
     for test_file in (
-        "test_generate_daily_plan.py",
         "test_lab_publish_k3s_guard.py",
-        "test_public_output_generators.py",
         "test_public_output_guard.py",
         "test_public_output_policy.py",
-        "test_public_zone_renderer.py",
     ):
         assert f"tests/{test_file}" in ci_gate

@@ -43,12 +43,11 @@ test("no name, explanation or read-only reason Settings shows carries a retired 
   expect(own.filter((part) => RETIRED.test(part))).toEqual([]);
 });
 
-test("a setting nothing reads says so instead of its old text; the reference link stays", () => {
+test("a setting nothing reads says so instead of its old text", () => {
   const help = settingHelp(rowOf("zone_vpd_target_center_sm"))!;
   expect(help.summary).toBe("Stored on the controller; nothing on this controller reads it.");
   expect(help.effect).toContain("changing it changes nothing");
   expect([help.raise, help.lower]).toEqual([undefined, undefined]);
-  expect(help.reference_url).toBe(rowOf("zone_vpd_target_center_sm").help?.reference_url ?? null);
   expect(readOnlyWords(rowOf("band_temp_target_sm"))).toEqual({ label: "Not used", definition: NO_EFFECT_TEXT });
   // A writable setting nothing reads is not read-only: its drawer says it has no effect instead.
   expect(readOnlyWords(rowOf("mister_engage_delay_s"))).toBeNull();

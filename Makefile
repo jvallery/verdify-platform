@@ -21,9 +21,7 @@ IRRIGATION_FINALIZER_DRY_RUN_PROOF ?= /srv/verdify/state/irrigation-finalizer-dr
 IRRIGATION_WORK_ORDER_PROOF ?= /srv/verdify/state/irrigation-work-order.txt
 IRRIGATION_FIELD_SENSOR_HEALTH_PROOF ?= /srv/verdify/state/irrigation-field-sensor-health-proof.txt
 IRRIGATION_SENSOR_HEALTH_PROOF ?= /srv/verdify/state/irrigation-sensor-health-proof.txt
-IRRIGATION_STACK_PROOF ?= /srv/verdify/state/irrigation-stack-proof.txt
 IRRIGATION_MIGRATION_PROOF ?= /srv/verdify/state/irrigation-migration-proof.txt
-IRRIGATION_COMPLETION_AUDIT_PROOF ?= /srv/verdify/state/irrigation-completion-audit.json
 FIRMWARE_ESPHOME := scripts/firmware-esphome-worktree.sh
 FIRMWARE_OTA_BIN := firmware/.esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin
 # #254: the firmware-deploy preflight DB handle is re-homed off the dead .150 VM
@@ -39,7 +37,7 @@ FIRMWARE_STATE_DIR ?= $(HOME)/.verdify/state
 REPLAY_CORPUS_GZ := firmware/test/data/replay_overrides.csv.gz
 REPLAY_CORPUS_TMP ?= /tmp/verdify-replay-overrides.csv
 
-.PHONY: help setup venv-check tool-check test test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay firmware-recovery-check lint format check lighting-audit-static lighting-audit-current lighting-audit-live lighting-audit-complete climate-intent-replay-report climate-authority-post-deploy-proof-plan climate-authority-post-deploy-proof firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-audit-traceability-proof firmware-audit-worktree-proof firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety irrigation-migration-check irrigation-migration-proof irrigation-field-diagnostics irrigation-field-sensor-health-proof irrigation-stack-software-check irrigation-stack-check irrigation-feedback-check irrigation-feedback-discover irrigation-feedback-discovery-proof irrigation-feedback-work-order irrigation-feedback-work-order-proof irrigation-feedback-watch irrigation-feedback-watch-field irrigation-feedback-watch-field-proof irrigation-feedback-finalize-dry-run irrigation-feedback-finalize-dry-run-proof irrigation-feedback-finalize irrigation-feedback-finalize-proof irrigation-feedback-proof-json irrigation-sensor-health-proof irrigation-stack-proof irrigation-completion-audit irrigation-completion-audit-proof irrigation-acceptance irrigation-full-acceptance irrigation-post-deploy-acceptance-plan irrigation-post-deploy-acceptance
+.PHONY: help setup venv-check tool-check test test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay firmware-recovery-check lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety irrigation-migration-check irrigation-migration-proof irrigation-field-diagnostics irrigation-field-sensor-health-proof irrigation-feedback-check irrigation-feedback-discover irrigation-feedback-discovery-proof irrigation-feedback-work-order irrigation-feedback-work-order-proof irrigation-feedback-watch irrigation-feedback-watch-field irrigation-feedback-watch-field-proof irrigation-feedback-finalize-dry-run irrigation-feedback-finalize-dry-run-proof irrigation-feedback-finalize irrigation-feedback-finalize-proof irrigation-feedback-proof-json irrigation-sensor-health-proof irrigation-acceptance irrigation-full-acceptance irrigation-post-deploy-acceptance-plan irrigation-post-deploy-acceptance
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -77,16 +75,7 @@ check: lint test lighting-audit-static test-firmware firmware-check ## Run all c
 	@echo "✓ All checks passed"
 
 lighting-audit-static: ## Static lighting automation prompt-to-artifact audit
-	$(PYTHON) scripts/audit-lighting-automation.py --static-only
-
-lighting-audit-current: ## Live lighting audit; allow known OTA/post-OTA blocked status
-	$(PYTHON) scripts/audit-lighting-automation.py --live --allow-blocked
-
-lighting-audit-live: ## Strict live lighting audit; fails until OTA/post-OTA proof is complete
-	$(PYTHON) scripts/audit-lighting-automation.py --live
-
-lighting-audit-complete: ## Final lighting audit; requires OTA/post-OTA proof with no blockers
-	$(PYTHON) scripts/audit-lighting-automation.py --live --require-ota
+	$(PYTHON) scripts/audit-lighting-automation.py
 
 # ── Testing ─────────────────────────────────────────────────────────
 
@@ -98,18 +87,6 @@ test-fast: venv-check ## Run tests excluding slow planner tests
 
 climate-intent-replay-report: ## Replay ClimateIntent actions over the firmware corpus
 	$(PYTHON) scripts/climate_intent_replay_evaluator.py --csv $(REPLAY_CORPUS_GZ)
-
-climate-authority-post-deploy-proof-plan: ## Print post-merge/service-restart proof sequence before OTA
-	@printf '%s\n' \
-		'Climate authority post-deploy proof plan (prints only; does not restart services or run OTA):' \
-		'1. Merge/deploy the validated branch to /srv/verdify.' \
-		'2. Restart affected services: verdify-ingestor, verdify-api, verdify-setpoint-server, verdify-mcp.' \
-		'3. Wait at least 120 seconds for ESPHome diagnostic republish and action-log writes.' \
-		'4. Run make climate-authority-post-deploy-proof.' \
-		'5. Only after that proof passes should an operator consider make firmware-deploy.'
-
-climate-authority-post-deploy-proof: ## Prove ClimateIntent service path and OTA gates after service restart
-	bash scripts/validate-climate-authority-post-deploy.sh
 
 test-policy-vector: ## Cross-language policy-vector codec goldens vs Python (Lane A, #582)
 	cd firmware && g++ -std=c++17 -I lib -o test/test_policy_vector test/test_policy_vector.cpp && ./test/test_policy_vector
@@ -196,12 +173,6 @@ firmware-replay-band: ## BAND-CURVE behavioral diff: replay with setpoints DERIV
 	    REPLAY_EMIT_BAND_DERIVE=1 THRESHOLD_PCT=$${THRESHOLD_PCT:-100} bash scripts/firmware-replay-worktree-diff.sh "$(OLD)"; \
 	fi
 
-firmware-audit-traceability-proof: ## Repeatable firmware audit proof across DB, registry, planner, docs, and generated site
-	bash scripts/firmware-audit-traceability-proof.sh
-
-firmware-audit-worktree-proof: ## Same audit proof but allow /srv source drift before merge/deploy
-	FIRMWARE_AUDIT_ALLOW_LIVE_SOURCE_DRIFT=1 bash scripts/firmware-audit-traceability-proof.sh
-
 firmware-dwell-preview: ## Phase-2: replay corpus with dwell-gate ON vs OFF, quantify whipsaw reduction
 	cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_emit test/replay_emit.cpp
 	bash scripts/firmware-dwell-preview.sh
@@ -268,17 +239,6 @@ firmware-promote-last-good: ## Promote an accepted archived firmware FW_VERSION=
 	cp "$$SRC/metadata.env" firmware/artifacts/last-good.metadata.env; \
 	echo "✓ Promoted rollback target: $(FW_VERSION)"
 
-site-rebuild: ## Manually rebuild lab.verdify.ai site (watcher does this automatically on vault changes)
-	bash scripts/rebuild-site.sh
-
-site-publish-status: ## Trace Obsidian vault -> Quartz build -> nginx publish state
-	bash scripts/site-publish-status.sh
-
-site-doctor: ## Audit lab.verdify.ai source, build output, and Grafana embeds
-	$(PYTHON) scripts/site-doctor.py
-	$(PYTHON) scripts/brand-grafana-embeds.py --check
-	$(PYTHON) scripts/brand-grafana-embeds.py --check --live
-
 grafana-brand-check: ## Verify embedded Grafana panels use Verdify Lab styling rules
 	$(PYTHON) scripts/brand-grafana-embeds.py --check
 
@@ -290,9 +250,6 @@ grafana-cm-check: ## Verify generated dashboard ConfigMaps match grafana/dashboa
 
 solar-constants-check: ## Verify solar site constants (lat/lon/zenith) agree across ingestor/firmware/DB surfaces (#393)
 	$(PYTHON) scripts/check-solar-constants.py
-
-site-lint: ## Run cheap lint for public-site content and routes
-	$(PYTHON) scripts/lint_public_site.py
 
 migration-rollback-safety: ## Classify db/migrations as self-committing vs safe-to-wrap (#23 guard)
 	@$(PYTHON) scripts/check_migration_rollback_safety.py --list
@@ -314,20 +271,12 @@ irrigation-migration-proof: ## Replay and persist irrigation migration rollback 
 irrigation-field-diagnostics: ## Run non-gating field diagnostics for physical feedback blockers
 	$(MAKE) irrigation-field-sensor-health-proof
 	$(MAKE) irrigation-feedback-work-order-proof
-	$(MAKE) irrigation-completion-audit-proof
 	$(MAKE) irrigation-feedback-discovery-proof
 	$(MAKE) irrigation-feedback-finalize-dry-run-proof
 
 irrigation-field-sensor-health-proof: ## Persist short-window sensor-health proof for field diagnostics
 	@mkdir -p "$(dir $(IRRIGATION_FIELD_SENSOR_HEALTH_PROOF))"
 	@set -o pipefail; $(MAKE) sensor-health SINCE='2 minutes' 2>&1 | tee "$(IRRIGATION_FIELD_SENSOR_HEALTH_PROOF)"
-
-irrigation-stack-software-check: ## Audit irrigation software/dashboard requirements while hardware feedback is pending
-	$(PYTHON) scripts/validate-irrigation-stack.py --software-only
-
-irrigation-stack-check: ## Audit full irrigation requirements, including physical feedback gate
-	$(MAKE) site-doctor
-	$(PYTHON) scripts/validate-irrigation-stack.py --live-site
 
 irrigation-feedback-check: ## Validate south probe + center root-zone/runoff feedback bring-up
 	$(PYTHON) scripts/validate-irrigation-feedback.py --include-db-history
@@ -377,28 +326,14 @@ irrigation-sensor-health-proof: ## Run and persist final sensor-health proof for
 	@mkdir -p "$(dir $(IRRIGATION_SENSOR_HEALTH_PROOF))"
 	@set -o pipefail; $(MAKE) sensor-health SINCE='5 minutes' 2>&1 | tee "$(IRRIGATION_SENSOR_HEALTH_PROOF)"
 
-irrigation-stack-proof: ## Run and persist strict live irrigation stack proof
-	@mkdir -p "$(dir $(IRRIGATION_STACK_PROOF))"
-	@set -o pipefail; { $(MAKE) site-doctor && $(PYTHON) scripts/validate-irrigation-stack.py --live-site; } 2>&1 | tee "$(IRRIGATION_STACK_PROOF)"
-
-irrigation-completion-audit: ## Strict objective-level audit for final irrigation completion
-	$(PYTHON) scripts/irrigation-completion-audit.py --live-site
-
-irrigation-completion-audit-proof: ## Persist current objective-level audit; tolerate known physical blockers
-	@mkdir -p "$(dir $(IRRIGATION_COMPLETION_AUDIT_PROOF))"
-	@set -o pipefail; $(PYTHON) scripts/irrigation-completion-audit.py --json --live-site --allow-physical-blocker | tee "$(IRRIGATION_COMPLETION_AUDIT_PROOF)"
-
-irrigation-acceptance: ## Wait for physical feedback, resolve alerts, then run strict irrigation audit
+irrigation-acceptance: ## Wait for physical feedback, resolve alerts, then write the final feedback proof
 	$(MAKE) irrigation-feedback-watch-field-proof
 	$(MAKE) irrigation-feedback-discovery-proof
 	$(MAKE) irrigation-sensor-health-proof
 	$(MAKE) irrigation-feedback-finalize
 	$(MAKE) irrigation-feedback-proof-json
-	$(MAKE) irrigation-stack-proof
-	$(MAKE) irrigation-completion-audit-proof
-	$(MAKE) irrigation-completion-audit
 
-irrigation-full-acceptance: ## Full final proof: lint, tests, migration replay, and strict live irrigation audit
+irrigation-full-acceptance: ## Full final proof: lint, tests, migration replay, and irrigation acceptance
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) irrigation-migration-proof
@@ -415,12 +350,9 @@ irrigation-post-deploy-acceptance-plan: ## Print non-mutating post-deploy accept
 		'6. make irrigation-sensor-health-proof' \
 		'7. make irrigation-feedback-finalize' \
 		'8. make irrigation-feedback-proof-json' \
-		'9. make irrigation-stack-proof' \
-		'10. make irrigation-completion-audit-proof' \
-		'11. make irrigation-completion-audit' \
-		'Run make irrigation-post-deploy-acceptance only after merge, service restart, and live site/dashboard publication.'
+		'Run make irrigation-post-deploy-acceptance only after merge and service restart.'
 
-irrigation-post-deploy-acceptance: irrigation-full-acceptance ## Post-deploy production proof after merge/restart/site publish
+irrigation-post-deploy-acceptance: irrigation-full-acceptance ## Post-deploy production proof after merge/restart
 
 firmware-deploy: ## Compile + OTA deploy to ESP32 + post-deploy sensor-health sweep + auto-rollback on failure
 	@test -n "$(ESP32_DEVICE)" && test -n "$$ESP32_HOST" || { echo "✗ Export ESP32_HOST (the controller's address) first: the upload and the rollback both need it."; exit 1; }

@@ -7,7 +7,6 @@ or production credentials. CI without server binaries still runs wire tests.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
@@ -61,23 +60,6 @@ def test_retired_graded_metrics_are_rejected():
     for metric in ("compliance_v2_attributable_pct", "graded_temp_compliance_pct", "graded_vpd_high_stress_h"):
         with pytest.raises(ValueError):
             ScorecardResponse.from_metric_rows([("scorecard_contract_version", 3), (metric, 85.8)])
-
-
-@pytest.mark.parametrize("version", [None, 2, 3])
-def test_publisher_withholds_unversioned_band_claims(version):
-    spec = importlib.util.spec_from_file_location("evidence_publisher", ROOT / "scripts/update-evidence-snapshots.py")
-    publisher = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(publisher)
-    rendered = publisher.planning_block(
-        {
-            "planning_quality": {
-                "metric_semantics": {"contract_version": version},
-                "both_axis_compliance_pct": 6.1,
-            },
-        }
-    )
-    assert ("6.1%" in rendered) is (version == 3)
-    assert "served" in rendered
 
 
 @pytest.fixture

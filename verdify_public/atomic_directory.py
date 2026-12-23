@@ -337,39 +337,6 @@ def promote_open_directory(
         fcntl.flock(parent_descriptor, fcntl.LOCK_UN)
 
 
-def promote(
-    staged: Path,
-    live: Path,
-    *,
-    expected_identity: str | None = None,
-    before_exchange: Callable[[], None] | None = None,
-    after_exchange: Callable[[], None] | None = None,
-) -> PromotionResult:
-    staged = Path(os.path.abspath(staged))
-    live = Path(os.path.abspath(live))
-    if staged == live or staged.parent != live.parent:
-        raise ValueError("promotion directories must be distinct siblings")
-    parent_descriptor = _open_directory_path(staged.parent)
-    staged_descriptor: int | None = None
-    try:
-        staged_descriptor = os.open(staged.name, _DIRECTORY_FLAGS, dir_fd=parent_descriptor)
-        identity = expected_identity or root_identity(staged_descriptor)
-        return promote_open_directory(
-            parent_descriptor,
-            staged.name,
-            staged_descriptor,
-            live.name,
-            expected_identity=identity,
-            expected_parent_path=staged.parent,
-            before_exchange=before_exchange,
-            after_exchange=after_exchange,
-        )
-    finally:
-        if staged_descriptor is not None:
-            os.close(staged_descriptor)
-        os.close(parent_descriptor)
-
-
 def discard_open_directory(
     parent_descriptor: int,
     candidate_name: str,

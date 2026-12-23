@@ -62,9 +62,6 @@ from verdify_schemas.realized_dryout import (  # noqa: E402
 )
 from verdify_schemas.route_only_crop_band_reader import read_route_only_crop_band_evidence  # noqa: E402
 from verdify_schemas.telemetry import DliEvidence  # noqa: E402
-from verdify_schemas.tunable_registry import (  # noqa: E402
-    TIER1_REG,
-)
 from verdify_services import activity as activity_service  # noqa: E402
 from verdify_services import alerts as alerts_service  # noqa: E402
 from verdify_services import crops as crop_service  # noqa: E402
@@ -128,10 +125,6 @@ async def _attest_mcp_runtime_connection(conn: asyncpg.Connection) -> None:
 
 
 _validate_mcp_runtime_dsn()
-SITE_PUBLISH_TRIGGER_PATH = os.environ.get(
-    "VERDIFY_SITE_PUBLISH_TRIGGER_PATH",
-    "/var/local/verdify/state/plan-publish-trigger",
-).strip()
 MCP_DB_STATEMENT_TIMEOUT_MS = max(
     1000,
     int(os.environ.get("VERDIFY_MCP_DB_STATEMENT_TIMEOUT_MS", "15000")),
@@ -139,9 +132,6 @@ MCP_DB_STATEMENT_TIMEOUT_MS = max(
 # The single-day action scorecard performs four historical setpoint lookups per
 # decision. Keep its read bounded without widening every MCP query's DB budget.
 KPI_ACTION_SCORECARD_TIMEOUT_MS = 30_000
-# The planner writes no setting (climate refactor 4.2). PLAN_REQUIRED_PARAMS stays assigned because the public
-# site's AI tunables generator parses it from this file (plan section 8.10).
-PLAN_REQUIRED_PARAMS = TIER1_REG
 
 
 def _json(obj):
@@ -1075,13 +1065,11 @@ def _time_argument(name: str, value: str | None) -> datetime | None:
 
 
 _KPI_FANOUT_POOL_MAX_SIZE = 4
-# Annotations quoted: schema-only CI imports this module with a lightweight
-# asyncpg stub that has no Pool attribute (see _install_mcp_runtime_import_stubs).
-_kpi_fanout_pool: "asyncpg.Pool | None" = None
+_kpi_fanout_pool: asyncpg.Pool | None = None
 _kpi_fanout_pool_lock = asyncio.Lock()
 
 
-async def _kpi_fanout_pool_get() -> "asyncpg.Pool":
+async def _kpi_fanout_pool_get() -> asyncpg.Pool:
     global _kpi_fanout_pool
     if _kpi_fanout_pool is None:
         async with _kpi_fanout_pool_lock:
@@ -1110,15 +1098,7 @@ async def _fetch_kpi_action_scorecard(conn: asyncpg.Connection, sql: str, target
         return await conn.fetch(sql, target_day, greenhouse_id)
 
 
-def _custom_route(path: str, *, methods: list[str]):
-    """Register a FastMCP route while keeping schema-only import stubs usable."""
-    custom_route = getattr(mcp, "custom_route", None)
-    if custom_route is None:
-        return lambda func: func
-    return custom_route(path, methods=methods)
-
-
-@_custom_route("/readyz", methods=["GET"])
+@mcp.custom_route("/readyz", methods=["GET"])
 async def mcp_ready(_request):
     """Tool-level readiness used by Hermes and release acceptance.
 
@@ -3579,7 +3559,7 @@ async def topology() -> str:
     Use this when you need to know the physical layout: what zones exist,
     what shelves each zone contains, and what position slots are
     defined. The planner uses this to validate setpoint scope (e.g.,
-    per-zone VPD targets) and the website uses it for navigation.
+    per-zone VPD targets).
     """
     conn = await _db()
     try:

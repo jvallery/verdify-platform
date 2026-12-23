@@ -336,7 +336,7 @@ const bandProfilePreview = z.object({
 
 /** A setting's operator text (#1332); a server older than it sends none. */
 const settingHelp = z.object({
-  summary: text, effect: text, raise: maybe(text), lower: maybe(text), caution: maybe(text), guardrail: flag.optional(), reference_url: maybe(text),
+  summary: text, effect: text, raise: maybe(text), lower: maybe(text), caution: maybe(text), guardrail: flag.optional(),
 });
 const setting = z.object({
   param: text, label: text, control_class: code, group: code, kind: code, unit: maybe(text), min: maybe(num), max: maybe(num), step: maybe(num),

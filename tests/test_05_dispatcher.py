@@ -157,25 +157,6 @@ def test_unknown_physical_outcome_is_terminal_and_never_retryable():
     assert dispatcher._persisted_delivery_status(outcome, final_attempt=False) == "failed"
 
 
-def test_expected_lifecycle_consumers_cover_full_state_vocabulary():
-    irrigation = (ROOT / "scripts" / "validate-irrigation-stack.py").read_text()
-
-    for source in (irrigation,):
-        for status in (
-            "requested",
-            "queued",
-            "retrying",
-            "sent",
-            "confirmed",
-            "failed",
-            "cancelled",
-            "superseded",
-        ):
-            assert f"'{status}'" in source
-    assert "lifecycle_terminal_unconfirmed" in irrigation
-    assert "terminal_unsent" not in irrigation
-
-
 def test_failed_reconcile_never_marks_transport_or_drift_trigger_complete():
     assert dispatcher._dispatch_trigger_completed([]) is True
     assert dispatcher._dispatch_trigger_completed([("mister_vpd_weight", "transport_disconnected")]) is False

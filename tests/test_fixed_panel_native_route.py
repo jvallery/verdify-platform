@@ -177,22 +177,6 @@ def test_reader_decodes_typed_json_and_rejects_wrong_day():
     assert rejected.unavailable_reason == "invalid_measurement"
 
 
-def test_public_renderer_presents_route_distance_without_physical_qualification():
-    import importlib.util
-    from pathlib import Path
-
-    spec = importlib.util.spec_from_file_location(
-        "evidence_snapshot_route_test", Path(__file__).parents[1] / "scripts/update-evidence-snapshots.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    rendered = module.native_route_measurement_block(measured_row(), "2026-09-29")
-    assert "65.3%" in rendered and "100.0%" in rendered
-    assert "0.574" in rendered and "25/0" in rendered and "north" in rendered
-    assert "Physical proof and experiment eligibility are false" in rendered
-    assert "Unavailable" in module.native_route_measurement_block(measured_row(), "2026-10-05")
-
-
 def test_temperature_remains_measured_when_humidity_axis_is_missing():
     data = measured_row()
     d = data["diagnostic"]

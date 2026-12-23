@@ -1,34 +1,22 @@
 #!/usr/bin/env python3
 """Audit lighting automation traceability from planner policy to public graphs.
 
-This script is intentionally stricter than a unit test. Static checks prove the
-source tree still contains the expected per-circuit wiring. Live checks prove the
-running system exposes the same policy, dashboard, and setpoint surfaces. Until
-the ESP32 OTA lands, the live audit should report BLOCKED rather than COMPLETE.
+It proves that the source tree still contains the expected per-circuit wiring.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
-import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-VAULT_LIGHTING = Path("/mnt/iris/verdify-vault/website/greenhouse/lighting.md")
-PUBLIC_LIGHTING = REPO_ROOT / "verdify-site" / "public" / "greenhouse" / "lighting.html"
-PUBLIC_HOME = REPO_ROOT / "verdify-site" / "public" / "index.html"
-GRAFANA_RENDER_BASE = "https://graphs.verdify.ai"
-PUBLIC_SITE_BASE = "https://lab.verdify.ai"
+
 HOMEPAGE_LIGHTING_THRESHOLD_SERIES = (
     "Main Light Threshold",
     "Main Light Threshold Hold",
@@ -88,25 +76,16 @@ class Audit:
     def __init__(self) -> None:
         self.checks: list[Check] = []
 
-    def add(self, name: str, status: str, detail: str) -> None:
-        self.checks.append(Check(name, status, detail))
+    def check(self, condition: bool, name: str, ok: str, fail: str) -> None:
+        self.checks.append(Check(name, "PASS" if condition else "FAIL", ok if condition else fail))
 
-    def check(self, condition: bool, name: str, ok: str, fail: str, status: str = "FAIL") -> None:
-        self.add(name, "PASS" if condition else status, ok if condition else fail)
-
-    def exit_code(self, allow_blocked: bool) -> int:
-        if any(c.status == "FAIL" for c in self.checks):
-            return 1
-        if not allow_blocked and any(c.status == "BLOCKED" for c in self.checks):
-            return 2
-        return 0
+    def exit_code(self) -> int:
+        return int(any(c.status == "FAIL" for c in self.checks))
 
     def print_text(self) -> None:
         for check in self.checks:
             print(f"{check.status:7} {check.name}: {check.detail}")
-        counts = {
-            status: sum(c.status == status for c in self.checks) for status in ("PASS", "WARN", "BLOCKED", "FAIL")
-        }
+        counts = {status: sum(c.status == status for c in self.checks) for status in ("PASS", "FAIL")}
         print("summary: " + ", ".join(f"{status.lower()}={count}" for status, count in counts.items() if count))
 
     def print_json(self) -> None:
@@ -122,97 +101,6 @@ def read(path: Path) -> str:
         if pkg.is_dir():
             return "\n".join(p.read_text(encoding="utf-8") for p in sorted(pkg.glob("*.py")))
     return path.read_text(encoding="utf-8")
-
-
-def run(cmd: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
-
-
-# Readbacks are stored on change with an hourly keyframe (#1662): a per-circuit readback the firmware supports has a
-# row within two hours (the longest gap is one hour plus a pass), not within 15 minutes.
-CFG_READBACK_WINDOW = "2 hours"
-
-
-def live_cfg_readback_params() -> set[str]:
-    """The per-circuit cfg readbacks the controller reports: a row within CFG_READBACK_WINDOW."""
-    rows = psql_json(
-        f"""
-        SELECT DISTINCT parameter
-          FROM setpoint_snapshot
-         WHERE parameter = ANY(ARRAY{list(CFG_READBACK_PARAMS)!r}::text[])
-           AND band_role IS NULL
-           AND ts > now() - interval '{CFG_READBACK_WINDOW}'
-        """
-    )
-    return {row["parameter"] for row in rows}
-
-
-def psql_json(sql: str, timeout: int = 30) -> list[dict[str, Any]]:
-    wrapped = f"SELECT COALESCE(json_agg(row_to_json(q)), '[]'::json) FROM ({sql}) q"
-    proc = run(
-        [
-            "docker",
-            "exec",
-            "verdify-timescaledb",
-            "psql",
-            "-U",
-            "verdify",
-            "-d",
-            "verdify",
-            "-t",
-            "-A",
-            "-c",
-            wrapped,
-        ],
-        timeout=timeout,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip())
-    return json.loads(proc.stdout.strip() or "[]")
-
-
-def fetch_text(url: str, timeout: int = 10) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": "verdify-lighting-audit/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read().decode("utf-8")
-
-
-def grafana_dashboard(uid: str) -> dict[str, Any]:
-    proc = run(
-        [
-            "docker",
-            "exec",
-            "verdify-grafana",
-            "curl",
-            "-fsS",
-            f"http://localhost:3000/api/dashboards/uid/{uid}",
-        ],
-        timeout=15,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip())
-    return json.loads(proc.stdout)["dashboard"]
-
-
-def render_panel(uid: str, panel_id: int, width: int, height: int, timeout: int = 45) -> tuple[bool, str]:
-    url = (
-        f"{GRAFANA_RENDER_BASE}/render/d-solo/{quote(uid)}/"
-        f"?orgId=1&panelId={panel_id}&from=now-24h&to=now%2B48h"
-        f"&width={width}&height={height}&theme=light"
-    )
-    start = time.monotonic()
-    request = urllib.request.Request(url, headers={"User-Agent": "verdify-lighting-audit/1.0"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read()
-            elapsed_ms = int((time.monotonic() - start) * 1000)
-            content_type = response.headers.get("content-type", "")
-            if response.status == 200 and body.startswith(b"\x89PNG") and len(body) >= 5000:
-                return True, f"HTTP 200 PNG {len(body)} bytes in {elapsed_ms}ms"
-            return False, f"HTTP {response.status} {content_type} {len(body)} bytes in {elapsed_ms}ms"
-    except Exception as exc:
-        elapsed_ms = int((time.monotonic() - start) * 1000)
-        return False, f"{type(exc).__name__}: {exc} after {elapsed_ms}ms"
 
 
 def panel_by_id(dashboard: dict[str, Any], panel_id: int) -> dict[str, Any] | None:
@@ -566,478 +454,20 @@ def static_checks(audit: Audit) -> None:
         "greenhouse-lighting still has stale single-light labels",
     )
 
-    audit.check(
-        PUBLIC_HOME.exists() and "panelId=36" in read(PUBLIC_HOME),
-        "built home page embed",
-        "public home HTML embeds lighting state panel 36",
-        "public home HTML is missing lighting state panel 36",
-        status="WARN",
-    )
-    audit.check(
-        PUBLIC_LIGHTING.exists()
-        and "Circuit Policy And Forecast Bands" in read(PUBLIC_LIGHTING)
-        and "panelId=17" in read(PUBLIC_LIGHTING),
-        "built greenhouse lighting page",
-        "public lighting HTML embeds per-circuit policy and forecast panels",
-        "public lighting HTML is missing per-circuit lighting evidence",
-        status="WARN",
-    )
-    audit.check(
-        VAULT_LIGHTING.exists()
-        and "Circuit Policy And Forecast Bands" in read(VAULT_LIGHTING)
-        and "panelId=17" in read(VAULT_LIGHTING),
-        "vault greenhouse lighting page",
-        "vault source explains per-circuit policy and forecast bands",
-        "vault source is missing per-circuit lighting page copy",
-        status="WARN",
-    )
-
-
-def live_checks(audit: Audit, require_ota: bool) -> None:
-    from verdify_schemas.tunable_registry import PLANNER_PUSHABLE_REG
-
-    services = run(
-        ["systemctl", "is-active", "verdify-ingestor.service", "verdify-mcp.service", "verdify-setpoint-server.service"]
-    )
-    audit.check(
-        services.returncode == 0,
-        "systemd lighting services",
-        "ingestor, MCP, and setpoint server are active",
-        services.stdout.strip() or services.stderr.strip(),
-    )
-    docker_state = run(["docker", "inspect", "-f", "{{.State.Status}}", "verdify-api", "verdify-grafana"])
-    audit.check(
-        docker_state.returncode == 0 and set(docker_state.stdout.split()) == {"running"},
-        "api and grafana containers",
-        "verdify-api and verdify-grafana are running",
-        docker_state.stdout.strip() or docker_state.stderr.strip(),
-    )
-
-    bad_alerts = psql_json(
-        """
-        SELECT severity, count(*)::int AS count
-          FROM alert_log
-         WHERE disposition IN ('open','acknowledged')
-           AND resolved_at IS NULL
-           AND severity IN ('critical','high')
-         GROUP BY severity
-        """
-    )
-    audit.check(
-        not bad_alerts,
-        "critical/legacy-high alert gate",
-        "no open critical/legacy-high alerts",
-        json.dumps(bad_alerts),
-    )
-
-    policy = psql_json(
-        """
-        SELECT light_key, equipment, target_light_minutes, start_hour, cutoff_hour,
-               lux_on_threshold, lux_off_threshold, min_on_s, min_off_s, auto_enabled
-          FROM fn_lighting_minutes_policy(now(), 'vallery')
-         ORDER BY light_key
-        """
-    )
-    keys = {row["light_key"]: row for row in policy}
-    audit.check(
-        set(keys) == {"grow", "main"} and all(row["lux_off_threshold"] >= row["lux_on_threshold"] for row in policy),
-        "live per-circuit policy",
-        f"{[(r['light_key'], r['equipment'], r['lux_on_threshold'], r['lux_off_threshold']) for r in policy]}",
-        f"unexpected policy rows: {policy}",
-    )
-
-    recommendation = psql_json(
-        """
-        SELECT current_gl_lux_threshold,
-               current_gl_lux_hysteresis,
-               source_chain
-          FROM fn_lighting_lux_threshold_recommendation(now(), 'vallery')
-        """
-    )[0]
-    audit.check(
-        recommendation["current_gl_lux_threshold"] == keys["main"]["lux_on_threshold"]
-        and recommendation["current_gl_lux_hysteresis"]
-        == keys["main"]["lux_off_threshold"] - keys["main"]["lux_on_threshold"]
-        and "per-circuit gl_main_*/gl_grow_* lux tunables" in recommendation["source_chain"],
-        "live lighting recommendation current values",
-        json.dumps(recommendation, sort_keys=True),
-        f"recommendation current values do not match active per-circuit policy: {recommendation} policy={policy}",
-    )
-
-    status = psql_json(
-        """
-        SELECT light_key, expected_on, actual_on, natural_lux,
-               occupancy_active, exterior_lux, exterior_lux_fresh,
-               occupancy_lux_demand, plant_supplement_demand,
-               qualified_light_minutes, remaining_light_minutes,
-               lux_on_threshold, lux_off_threshold,
-               COALESCE(firmware_state, '') AS firmware_state,
-               COALESCE(firmware_reason, '') AS firmware_reason,
-               COALESCE(firmware_decision_fresh, firmware_telemetry_fresh, false) AS firmware_telemetry_fresh,
-               policy_matches_cfg
-          FROM v_lighting_traceability_now
-         ORDER BY light_key
-        """
-    )
-    audit.check(
-        {row["light_key"] for row in status} == {"grow", "main"},
-        "live per-circuit status view",
-        "v_lighting_traceability_now returns main and grow rows",
-        f"unexpected status rows: {status}",
-    )
-    audit.check(
-        all(
-            row.get("occupancy_active") is not None
-            and "exterior_lux" in row
-            and row.get("exterior_lux_fresh") is not None
-            and row.get("occupancy_lux_demand") is not None
-            and row.get("plant_supplement_demand") is not None
-            for row in status
-        ),
-        "live occupancy lighting demand fields",
-        "traceability exposes occupancy, exterior lux freshness, and split demand booleans",
-        f"missing split demand fields in status rows: {status}",
-    )
-    telemetry_live = all(
-        row.get("firmware_telemetry_fresh") and row.get("firmware_state") and row.get("firmware_reason")
-        for row in status
-    )
-    audit.add(
-        "firmware per-circuit telemetry",
-        "PASS" if telemetry_live else ("FAIL" if require_ota else "BLOCKED"),
-        "fresh decision telemetry plus state/reason populated for both circuits"
-        if telemetry_live
-        else "firmware state/reason or decision timestamp blank until OTA or stale after rollback",
-    )
-
-    # The planner context and MCP set_tunable checks retired with the plan cycle (climate refactor 4.2).
-
-    timeline = psql_json(
-        """
-        WITH rows AS (
-          SELECT *
-            FROM fn_lighting_timeline(
-              now() - interval '12 hours',
-              now() + interval '24 hours',
-              interval '30 minutes',
-              'vallery'
-            )
-        )
-        SELECT count(*)::int AS rows,
-               count(natural_lux)::int AS lux_rows,
-               min(main_lux_on_threshold) AS main_on_min,
-               max(main_lux_off_threshold) AS main_off_max,
-               min(grow_lux_on_threshold) AS grow_on_min,
-               max(grow_lux_off_threshold) AS grow_off_max,
-               sum(main_expected_on)::int AS main_expected_slots,
-               sum(grow_expected_on)::int AS grow_expected_slots,
-               max(main_target_light_minutes)::int AS main_target_light_minutes,
-               max(grow_target_light_minutes)::int AS grow_target_light_minutes,
-               max(main_qualified_light_minutes) AS main_qualified_light_minutes,
-               max(grow_qualified_light_minutes) AS grow_qualified_light_minutes
-          FROM rows
-        """,
-        timeout=90,
-    )[0]
-    audit.check(
-        timeline["rows"] > 0
-        and timeline["lux_rows"] > 0
-        and timeline["main_on_min"] is not None
-        and timeline["grow_on_min"] is not None
-        and timeline["main_target_light_minutes"] is not None
-        and timeline["grow_target_light_minutes"] is not None
-        and timeline["main_qualified_light_minutes"] is not None
-        and timeline["grow_qualified_light_minutes"] is not None,
-        "live lighting timeline",
-        json.dumps(timeline, sort_keys=True),
-        f"timeline incomplete: {timeline}",
-    )
-
-    supported_params = live_cfg_readback_params()
-    missing_support = sorted(set(CFG_READBACK_PARAMS) - supported_params)
-    if not missing_support:
-        audit.add(
-            "pre-OTA unsupported-push guard",
-            "PASS",
-            "per-circuit cfg readbacks are live; firmware supports per-circuit lighting pushes",
-        )
-    else:
-        changes = psql_json(
-            f"""
-            SELECT count(*)::int AS per_circuit_changes
-              FROM setpoint_changes
-             WHERE ts > now() - interval '2 hours'
-               AND parameter = ANY(ARRAY{missing_support!r}::text[])
-               AND COALESCE(delivery_status, '') NOT LIKE 'deferred_%'
-            """
-        )[0]
-        audit.check(
-            changes["per_circuit_changes"] == 0,
-            "pre-OTA unsupported-push guard",
-            "old firmware has not received non-deferred pushes for unsupported per-circuit params",
-            f"non-deferred pushes exist before firmware readback support: missing={missing_support} changes={changes}",
-        )
-
-    try:
-        home = grafana_dashboard("site-home")
-        lighting = grafana_dashboard("site-climate-lighting")
-        greenhouse = grafana_dashboard("greenhouse-lighting")
-        home_live_panel = panel_by_id(home, 36)
-        home_live_sql = panel_sql(home_live_panel) if home_live_panel else ""
-        audit.check(
-            home_live_panel
-            and home_live_panel.get("title") == "Lighting: Lux & Switch State"
-            and "setpoint_snapshot" in home_live_sql
-            and "setpoint_changes" in home_live_sql
-            and "'Solar'::text AS metric" in home_live_sql
-            and "'Solar Forecast'::text AS metric" in home_live_sql
-            and "weather_forecast" in home_live_sql
-            and "equipment_state" in home_live_sql
-            and "fn_lighting_timeline" not in home_live_sql
-            and not any(token in home_live_sql for token in HOMEPAGE_LIGHTING_THRESHOLD_OUTPUT_TOKENS),
-            "live home Grafana panel",
-            "site-home panel 36 is live with observed/forecast solar lux and faded actual switch ON windows only",
-            "site-home panel 36 is missing, stale, or still renders threshold output in live Grafana",
-        )
-        audit.check(
-            panel_by_id(lighting, 16)
-            and panel_by_id(lighting, 17)
-            and "v_lighting_traceability_now" in panel_sql(panel_by_id(lighting, 16))
-            and "fn_lighting_timeline" in panel_sql(panel_by_id(lighting, 17)),
-            "live lighting Grafana panels",
-            "site-climate-lighting panels 16/17 are live and bound to traceability/timeline views",
-            "site-climate-lighting panels 16/17 missing or stale in live Grafana",
-        )
-        live_titles = {panel.get("title") for panel in greenhouse.get("panels", [])}
-        audit.check(
-            {"Main Light Circuit", "Lutron Circuit State", "Daily Lutron Circuit Runtime"} <= live_titles,
-            "live greenhouse lighting dashboard",
-            "legacy greenhouse-lighting dashboard is circuit-aware",
-            "greenhouse-lighting live dashboard still has stale labels",
-        )
-    except (RuntimeError, json.JSONDecodeError) as exc:
-        audit.add("live Grafana dashboards", "FAIL", str(exc))
-
-    render_specs = (
-        ("site-home", 36, 1680, 420),
-        ("site-climate-lighting", 16, 1360, 340),
-        ("site-climate-lighting", 17, 1680, 420),
-    )
-    for uid, panel_id, width, height in render_specs:
-        ok, detail = render_panel(uid, panel_id, width, height)
-        audit.add(
-            f"rendered Grafana panel {uid}/{panel_id}",
-            "PASS" if ok else "FAIL",
-            detail,
-        )
-
-    try:
-        home_html = fetch_text(f"{PUBLIC_SITE_BASE}/", timeout=15)
-        lighting_html = fetch_text(f"{PUBLIC_SITE_BASE}/greenhouse/lighting/", timeout=15)
-        tunables_html = fetch_text(f"{PUBLIC_SITE_BASE}/reference/ai-tunables/", timeout=15)
-        audit.check(
-            "panelId=36" in home_html and "site-home" in home_html and "graphs.verdify.ai" in home_html,
-            "live public home page",
-            "lab.verdify.ai homepage serves lighting state panel 36",
-            "lab.verdify.ai homepage is missing the lighting state embed",
-        )
-        audit.check(
-            "Circuit Policy And Forecast Bands" in lighting_html
-            and "panelId=16" in lighting_html
-            and "panelId=17" in lighting_html
-            and "Tempest outdoor illuminance" in lighting_html
-            and (
-                "Firmware state and reason fields show the database, dashboard, dispatcher, ESP32, and Lutron state path."
-                in lighting_html
-                or "Firmware state and reason fields appear after the next ESP32 OTA" in lighting_html
-            ),
-            "live public lighting page",
-            "lab.verdify.ai/greenhouse/lighting serves the per-circuit policy story and panels 16/17",
-            "lab.verdify.ai/greenhouse/lighting is missing the per-circuit lighting story or embeds",
-        )
-        audit.check(
-            "Planner-policy knobs" in tunables_html
-            and f"<strong>{len(PLANNER_PUSHABLE_REG)}</strong>" in tunables_html
-            and "gl_main_lux_threshold" in tunables_html
-            and "set_tunable allowed" in tunables_html
-            and "MCP rejects planner writes" in tunables_html,
-            "live public tunables page",
-            "lab.verdify.ai/reference/ai-tunables reflects per-circuit lighting as planner-writable",
-            "lab.verdify.ai/reference/ai-tunables is stale for lighting tunable writeability",
-        )
-    except (TimeoutError, UnicodeDecodeError, urllib.error.URLError) as exc:
-        audit.add("live public website pages", "FAIL", str(exc))
-
-    readback_params = live_cfg_readback_params()
-    missing = sorted(set(CFG_READBACK_PARAMS) - readback_params)
-    firmware_support_live = not missing
-    audit.add(
-        "post-OTA cfg readbacks",
-        "PASS" if not missing else ("FAIL" if require_ota else "BLOCKED"),
-        "all per-circuit cfg readbacks are flowing" if not missing else f"missing until OTA: {missing}",
-    )
-
-    confirmed_changes = psql_json(
-        f"""
-        WITH latest_fw AS (
-            WITH firmware_ordered AS (
-                SELECT
-                    ts,
-                    firmware_version,
-                    lag(firmware_version) OVER (ORDER BY ts) AS previous_firmware_version
-                  FROM diagnostics
-                 WHERE firmware_version IS NOT NULL
-                   AND firmware_version <> ''
-                   AND ts > now() - interval '30 days'
-            ),
-            current_firmware AS (
-                SELECT firmware_version
-                  FROM diagnostics
-                 WHERE firmware_version IS NOT NULL
-                   AND firmware_version <> ''
-                 ORDER BY ts DESC
-                 LIMIT 1
-            )
-            SELECT max(fo.ts) AS first_ts
-              FROM firmware_ordered fo
-              CROSS JOIN current_firmware cf
-             WHERE fo.firmware_version = cf.firmware_version
-               AND fo.previous_firmware_version IS DISTINCT FROM fo.firmware_version
-        ),
-        evidence AS (
-            SELECT parameter, max(confirmed_at) AS latest_ts, 'confirmed_change' AS kind
-              FROM setpoint_changes, latest_fw
-             WHERE parameter = ANY(ARRAY{list(PER_CIRCUIT_PARAMS)!r}::text[])
-               AND confirmed_at IS NOT NULL
-               AND confirmed_at >= COALESCE(latest_fw.first_ts, now() - interval '24 hours')
-             GROUP BY parameter
-            UNION ALL
-            SELECT parameter, max(ts) AS latest_ts, 'cfg_readback' AS kind
-              FROM setpoint_snapshot, latest_fw
-             WHERE parameter = ANY(ARRAY{list(PER_CIRCUIT_PARAMS)!r}::text[])
-               AND ts >= COALESCE(latest_fw.first_ts, now() - interval '24 hours')
-             GROUP BY parameter
-         )
-        SELECT parameter, max(latest_ts) AS latest_ts, string_agg(DISTINCT kind, ',') AS evidence
-          FROM evidence
-         GROUP BY parameter
-        """
-    )
-    confirmed_params = {row["parameter"] for row in confirmed_changes}
-    missing_confirmed = sorted(set(PER_CIRCUIT_PARAMS) - confirmed_params)
-    if not firmware_support_live:
-        confirm_status = "FAIL" if require_ota else "BLOCKED"
-        confirm_detail = "requires post-OTA cfg readbacks before confirmation can be proven"
-    elif missing_confirmed:
-        confirm_status = "FAIL"
-        confirm_detail = f"missing confirmed per-circuit setpoint pushes: {missing_confirmed}"
-    else:
-        confirm_status = "PASS"
-        confirm_detail = "all per-circuit setpoint pushes confirmed after latest firmware start"
-    audit.add("post-OTA setpoint confirmations", confirm_status, confirm_detail)
-
-    circuit_state_rows = psql_json(
-        """
-        WITH latest_fw AS (
-            WITH firmware_ordered AS (
-                SELECT
-                    ts,
-                    firmware_version,
-                    lag(firmware_version) OVER (ORDER BY ts) AS previous_firmware_version
-                  FROM diagnostics
-                 WHERE firmware_version IS NOT NULL
-                   AND firmware_version <> ''
-                   AND ts > now() - interval '30 days'
-            ),
-            current_firmware AS (
-                SELECT firmware_version
-                  FROM diagnostics
-                 WHERE firmware_version IS NOT NULL
-                   AND firmware_version <> ''
-                 ORDER BY ts DESC
-                 LIMIT 1
-            )
-            SELECT max(fo.ts) AS first_ts
-              FROM firmware_ordered fo
-              CROSS JOIN current_firmware cf
-             WHERE fo.firmware_version = cf.firmware_version
-               AND fo.previous_firmware_version IS DISTINCT FROM fo.firmware_version
-        )
-        SELECT s.equipment,
-               s.actual_on,
-               s.firmware_state,
-               s.firmware_reason,
-               COALESCE(s.firmware_decision_fresh, s.firmware_telemetry_fresh, false) AS firmware_telemetry_fresh,
-               s.equipment_ts,
-               COALESCE(latest_fw.first_ts, now() - interval '24 hours') AS first_ts
-          FROM v_lighting_traceability_now s
-          CROSS JOIN latest_fw
-         WHERE s.equipment IN ('grow_light_main', 'grow_light_grow')
-        """
-    )
-    state_by_equipment = {row["equipment"]: row for row in circuit_state_rows}
-    missing_state_evidence = [
-        equipment
-        for equipment in ("grow_light_main", "grow_light_grow")
-        if equipment not in state_by_equipment
-        or not state_by_equipment[equipment].get("equipment_ts")
-        or state_by_equipment[equipment]["equipment_ts"] < state_by_equipment[equipment]["first_ts"]
-        or not state_by_equipment[equipment].get("firmware_telemetry_fresh")
-        or (
-            str(state_by_equipment[equipment].get("firmware_state", "")).upper() == "ON"
-            and not state_by_equipment[equipment].get("actual_on")
-        )
-        or (
-            str(state_by_equipment[equipment].get("firmware_state", "")).upper() == "OFF"
-            and state_by_equipment[equipment].get("actual_on")
-        )
-    ]
-    if not telemetry_live:
-        state_status = "FAIL" if require_ota else "BLOCKED"
-        state_detail = "requires post-OTA firmware state/reason telemetry before circuit state proof is complete"
-    elif missing_state_evidence:
-        state_status = "FAIL"
-        state_detail = f"missing fresh switch-state evidence matching firmware state after latest firmware start: {missing_state_evidence}"
-    else:
-        state_status = "PASS"
-        state_detail = "both Lutron circuits have fresh post-OTA switch-state evidence matching firmware telemetry"
-    audit.add("post-OTA Lutron state evidence", state_status, state_detail)
-
-    deploy_preflight = run(["bash", "scripts/firmware-deploy-preflight.sh"], timeout=30)
-    if deploy_preflight.returncode == 0:
-        audit.add("firmware OTA preflight", "PASS", "deploy guard is clear")
-    else:
-        preflight_text = (deploy_preflight.stdout + deploy_preflight.stderr).strip()
-        last_line = preflight_text.splitlines()[-1:]
-        audit.add(
-            "firmware OTA preflight",
-            "FAIL" if require_ota else "BLOCKED",
-            last_line[0] if last_line else "preflight failed",
-        )
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--static-only", action="store_true", help="Run source/build checks only.")
-    parser.add_argument("--live", action="store_true", help="Run live DB/service/Grafana checks.")
-    parser.add_argument("--require-ota", action="store_true", help="Treat missing post-OTA proof as failure.")
-    parser.add_argument("--allow-blocked", action="store_true", help="Return 0 when checks are blocked but not failed.")
     parser.add_argument("--json", action="store_true", help="Emit JSON instead of text.")
     args = parser.parse_args()
 
     audit = Audit()
     static_checks(audit)
-    if args.live or not args.static_only:
-        try:
-            live_checks(audit, require_ota=args.require_ota)
-        except (RuntimeError, urllib.error.URLError, subprocess.TimeoutExpired) as exc:
-            audit.add("live audit execution", "FAIL", str(exc))
 
     if args.json:
         audit.print_json()
     else:
         audit.print_text()
-    return audit.exit_code(allow_blocked=args.allow_blocked)
+    return audit.exit_code()
 
 
 if __name__ == "__main__":

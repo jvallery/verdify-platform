@@ -1,8 +1,7 @@
 """DailySummaryRow — 1:1 onto the daily_summary DB row.
 
-61-field rollup written by daily-summary-snapshot.py at 00:05 UTC. Mirrors
-the schema so vault-daily-writer, generate-daily-plan, and the website
-renderer all read the same typed shape.
+61-field rollup. The ingestor validates each daily row through it before the
+write.
 """
 
 from __future__ import annotations

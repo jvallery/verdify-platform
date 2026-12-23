@@ -195,7 +195,7 @@ def test_lab_publisher_uploads_the_public_generation_with_its_own_key(workloads)
     # Writes use the publisher's existing key; the origin's read-only key never reaches the writer.
     assert writer["envFrom"][-1] == {"secretRef": {"name": "verdify-lab-publisher-s3"}}
     assert "verdify-lab-public-reader" not in str(writer)
-    assert writer["resources"]["requests"] == {"cpu": "1", "memory": "2496Mi", "ephemeral-storage": "2Gi"}
+    assert writer["resources"]["requests"] == {"cpu": "500m", "memory": "768Mi", "ephemeral-storage": "2Gi"}
     mounts = {item["name"]: item["mountPath"] for item in writer["volumeMounts"]}
     assert mounts["public-transfer"] == "/transfer"
     volumes = {item["name"]: item for item in pod["volumes"]}

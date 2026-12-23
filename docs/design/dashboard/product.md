@@ -859,7 +859,7 @@ the audiences by [architecture](architecture.md) §5.6.
 #### US-PLAT-13 · Home Assistant only for occupancy and Lutron
 *P4 · MVP · platform.* As the platform maintainer, I want Home Assistant reduced to occupancy reads and the Lutron switches, so that no greenhouse feature depends on a second control path (D-IRP-24).
 - Every touchpoint in [irrigation](irrigation.md) §7 (HA-01 to HA-13) is removed or replaced, keeping only occupancy, Lutron (`verdify-setpoint-server`, the firmware grow-light calls and the light readback) and the YINMIK hydroponic probe until a direct reader without Home Assistant replaces it ([decisions](decisions.md), Round 2); `ha_sensor_sync` then reads only lights, occupancy and hydro. Outdoor weather already comes from the Tempest through the ESP32's UDP listener, so the HA `tempest_sync` remnant goes.
-- No dashboard or MCP feature calls Home Assistant except the grow-light route; `docs/SERVICE_MAP.md` and `scripts/health-check.sh` change in the same PRs.
+- No dashboard or MCP feature calls Home Assistant except the grow-light route; `docs/SERVICE_MAP.md` changes in the same PRs.
 - The direct reader (VD-70) is the ingestor task `hydro_probe_sync`: every 300 s it reads the YINMIK meter over the Tuya local protocol (TCP 6668, `status()` only), and idles while Secret `verdify-hydro-probe` is absent. The supported measurements are pH (DP 10), electrical conductivity in µS/cm (DP 11) and water temperature (DP 2). Other data points are not exposed as measurements. The dashboard reads each channel's latest actual sample and timestamp through API-02, separately from chart interval averages. Readings over ten minutes old are marked overdue. The ingestor never doses this reservoir.
 
 #### US-PLAT-14 · Roll back a release

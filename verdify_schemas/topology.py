@@ -11,7 +11,7 @@ Prior to Sprint 22, this topology was encoded as free-text fields
 (`crops.zone`, `crops.position`, `sensor_registry.zone`,
 `equipment_assets.location`) and hand-typed markdown tables. This module
 promotes each concept to a typed entity with a typed-ID reference so
-the planner, API, website, and DB share one model.
+the planner, API and DB share one model.
 
 Multi-tenant contract: every top-level entity requires `greenhouse_id`;
 there is no `"vallery"` default. New code should go through these types.
@@ -439,7 +439,6 @@ class ResourceCoefficient(BaseModel):
 class Switch(BaseModel):
     """switches table row — a PCF8574 pin driving one equipment instance.
 
-    Replaces the hand-typed relay map in website/greenhouse/equipment.md.
     `(board, pin)` is unique per greenhouse.
     """
 

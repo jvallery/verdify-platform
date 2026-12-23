@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -75,14 +74,6 @@ def qualified_row() -> dict:
     }
 
 
-def _publisher():
-    spec = importlib.util.spec_from_file_location("physical_publisher", ROOT / "scripts/update-evidence-snapshots.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def test_physical_crop_compliance_stays_separate_from_controller_credit_and_house_average():
     physical = PhysicalCropBandEvidence.model_validate(qualified_row())
     assert physical.availability == "available"
@@ -97,18 +88,6 @@ def test_physical_crop_compliance_stays_separate_from_controller_credit_and_hous
     assert evidence["compliance_pct"] == 6.1
     assert not any(key.startswith("graded") for key in evidence)
     assert evidence["physical_crop_band_evidence"]["diagnostic"]["joint"]["in_band_pct"] == pytest.approx(100 * 2 / 96)
-    rendered = _publisher().physical_crop_band_block(evidence["physical_crop_band_evidence"], DAY.isoformat())
-    assert "2.1% joint" in rendered
-    assert "2/96" in rendered
-    assert "85.8%" not in rendered
-    assert "continuous exposure" in rendered
-    assert "temperature 20/96 and VPD 10/96" in rendered
-    assert "Temperature: 40 high and 36 low miss bins" in rendered
-    assert "VPD: 50 high and 36 low miss bins" in rendered
-    assert "worst measured zone north" in rendered
-    assert "worst measured zone west" in rendered
-    assert "crop-targets-2026-09-25" in rendered
-    assert "definition fixed-panel-crop-band-v1" in rendered
 
 
 def test_joint_pass_can_exceed_separate_axis_pass_after_shared_slot_recalculation():
@@ -120,9 +99,6 @@ def test_joint_pass_can_exceed_separate_axis_pass_after_shared_slot_recalculatio
     physical = PhysicalCropBandEvidence.model_validate(row)
     assert physical.diagnostic.temp.in_band_bins == 0
     assert physical.diagnostic.joint.in_band_bins == 2
-    rendered = _publisher().physical_crop_band_block(physical.model_dump(mode="json"), DAY.isoformat())
-    assert "2/96 joint in band" in rendered
-    assert "temperature 0/96" in rendered
 
 
 def test_worst_zone_can_miss_when_panel_mean_is_in_band():
@@ -167,16 +143,13 @@ def test_unqualified_claim_is_withheld(field, invalid):
     row["diagnostic"][field] = invalid
     with pytest.raises(ValidationError):
         PhysicalCropBandEvidence.model_validate(row)
-    assert "Unavailable" in _publisher().physical_crop_band_block(row, DAY.isoformat())
 
 
-def test_invalid_counts_and_day_are_withheld():
+def test_invalid_counts_are_withheld():
     row = qualified_row()
     row["diagnostic"]["joint"]["in_band_bins"] = 21
     with pytest.raises(ValidationError):
         PhysicalCropBandEvidence.model_validate(row)
-    row = qualified_row()
-    assert "Unavailable" in _publisher().physical_crop_band_block(row, (DAY + timedelta(days=1)).isoformat())
 
 
 def test_model_rejects_unscoped_physical_percent():
