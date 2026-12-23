@@ -3,6 +3,8 @@
 #
 # A dropped table comes back only from its archive, so every drop migration ships with one, recorded in
 # docs/runbooks/drop-archives.md (scripts/check-drop-archives.py refuses a drop migration without its row).
+# A migration that takes the older rows out of tables that stay (342) archives those tables the same way. Rows keep
+# arriving in them, so snapshot.txt and the log say up to which moment the archive is complete.
 # The layout is the one of the migration 316 archive (docs/runbooks/phase4-drop-316-restore.md):
 #
 #   archive/phase4-drops-<label>-<UTC date>/   on the verdify-db-dumps volume
@@ -12,6 +14,7 @@
 #     functions.sql               pg_get_functiondef of each function, then its owner and ACL as a comment line
 #     roles.sql                   the named roles from pg_dumpall --roles-only, without passwords
 #     counts.tsv                  count(*) per table in the snapshot (expected-counts.tsv when counts were given)
+#     snapshot.txt                the moment of the snapshot (UTC): the archive has the rows that were committed by then
 #     tables.txt hypertables.txt views.txt functions.txt roles.txt   the lists it worked from
 #     MANIFEST.sha256             the SHA-256 of every other file, written last
 #
@@ -123,7 +126,7 @@ archive() {
   export PGOPTIONS="-c default_transaction_read_only=on"
   export PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGDATABASE="$DB_NAME" PGUSER="$DB_USER"
 
-  local day base snapfile fifo snap n
+  local day base snapfile fifo snap moment n
   day="$(date -u +%Y%m%d)"
   base="$BACKUP_DIR/archive/phase4-drops-$DROP_LABEL-$day"
   final="$base"
@@ -172,15 +175,16 @@ archive() {
   psql_pid=$!
   exec 3>"$fifo"
   printf '%s\n' "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" \
-    "SELECT pg_export_snapshot() \\g $snapfile" >&3
+    "SELECT pg_export_snapshot(), to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US+00') \\g $snapfile" >&3
   for n in $(seq 1 60); do
     [ -s "$snapfile" ] && break
     kill -0 "$psql_pid" 2>/dev/null || { cat /tmp/snapshot.out >&2; die "the snapshot session ended"; }
     sleep 1
   done
-  snap="$(tr -d '[:space:]' <"$snapfile")"
-  [[ "$snap" =~ ^[0-9A-F-]+$ ]] || die "no exported snapshot"
-  log "snapshot $snap; writing $(basename "$final") for label $DROP_LABEL"
+  IFS='|' read -r snap moment <"$snapfile" || die "no exported snapshot"
+  [[ "$snap" =~ ^[0-9A-F-]+$ && "$moment" =~ ^[0-9:.\ -]+\+00$ ]] || die "no exported snapshot"
+  printf '%s\n' "$moment" >snapshot.txt
+  log "snapshot $snap of $moment; writing $(basename "$final") for label $DROP_LABEL"
 
   in_snapshot() { # in_snapshot SQL...  run SQL inside the exported snapshot
     { printf '%s\n' "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" "SET TRANSACTION SNAPSHOT '$snap';"
