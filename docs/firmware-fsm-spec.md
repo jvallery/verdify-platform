@@ -96,7 +96,7 @@ indoor temperature, `V` the indoor VPD; the band is `low`, `high`, `vpd_low`, `v
 | Rule | Latch | On | Off |
 |---|---|---|---|
 | 1 Electric heater | `h1` | `T < low + 3.5` | `T > low + 4.5` |
-| 2 Gas furnace | `h2` | `T < low + 0.5` | `T >= low + 3.0` |
+| 2 Gas furnace | `h2` | `T < low + 0.5`, or `T < low + 1.5` when only the temperature holds drying back (section 4.3) | `T >= low + 3.0` |
 | 3 Cooling (vent, lead fan) | `cool` | `T > high` | `T < high - 2.0` |
 | 4 Second fan | `cool2` | `T > high + 1.5` | `T < high` |
 | 5 Fogger | `wet` | `V > vpd_high` | `V < vpd_high - 0.15` |
@@ -139,6 +139,14 @@ cost reads as never within the limit. A run starts only while `e` is within the 
 if the outdoor air turns colder, until a stop condition. The state record carries `e`, the limit and, while drying is
 wanted and not running, the first refusal that applies: `no_outdoor`, `cooling`, `furnace`, `not_drier`,
 `too_cold`, `cost`; or `humidity_invalid`, `no_temperature`.
+
+**The furnace warms the house for a run** (#2186). While `dry` is set, no run is on, nothing is cooling, the outdoor
+air is drier and `e` is within the limit, `T < low + 1.5` sets `h2`. The furnace stops at its own line, `low + 3.0`.
+That is above the line where a run may start, so the run starts in the same pass, and the vent opens once the furnace
+relay is off (section 5.3). During a run the rule does nothing, because the furnace latch would end the run. When a run
+has ended below `low + 0.75` and the air is still too humid, the furnace comes on again, at the earliest after its
+minimum on and off times (section 5.1). While the furnace warms the house the refusal reads `furnace`, so `too_cold` is
+left for a run that would also cost more than the limit.
 
 ### 4.4 The band check (`check_band()`, `step_checked()`)
 
@@ -403,7 +411,7 @@ During the boot grace the label is `IDLE`. A manual fan run with the vent closed
 
 | Check | What it pins |
 |---|---|
-| `make test-climate-law` (`firmware/test/test_climate_law.cpp`) | The law equals the reference implementation (`docs/reviews/control-review-2026-11-15/sim/band_edge_controller.h`) on one vector set; the rules, the band check, the relay layer, the lead fan, the mister request, the glue, the manual runs and the interlocks |
+| `make test-climate-law` (`firmware/test/test_climate_law.cpp`) | The law equals the reference implementation (`docs/reviews/control-review-2026-11-15/sim/band_edge_controller.h`, with `warm_to_dry` on) on one vector set; the rules, the band check, the relay layer, the lead fan, the mister request, the glue, the manual runs and the interlocks |
 | `make climate-law-sim` (`firmware/test/climate_law_sim.py --full`, CI only) | The firmware's law and relay layer reproduce the reference's per-minute relay trajectory over the whole weather year; a pull request that changes neither the firmware nor another input of the simulation runs two weeks of each season (`--quick`) |
 | `make climate-law-replay` (`firmware/test/test_climate_law_replay.cpp`) | The law over the recorded corpus: the furnace and the vent never together, no fan without the vent, the furnace's boot wait, the 100 F and 40 F rules on injected traces, a NaN trace requests nothing, no latch changes faster than its relay allows |
 | `make test-running-alone` | Input selection, the clock trust and corridor, the no-indoor table, the boot grace, the counters, the sensor-bus and doubly blind restarts |
