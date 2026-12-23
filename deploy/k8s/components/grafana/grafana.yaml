@@ -78,7 +78,7 @@ spec:
         # at init while the rolling strategy retains the old ready pod. CSS lives in
         # verdify-grafana-canvas-css (iterate there + rollout restart).
         - name: inject-canvas-css
-          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.17-bf42a28d4626@sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397
+          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.18-588746b31f2d@sha256:588746b31f2d8dad0cc6675474f3be2b856101cd6077fda239ceee601088b811
           command:
             - sh
             - -c
@@ -108,7 +108,7 @@ spec:
               readOnly: true
       containers:
         - name: grafana
-          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.17-bf42a28d4626@sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397
+          image: registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.18-588746b31f2d@sha256:588746b31f2d8dad0cc6675474f3be2b856101cd6077fda239ceee601088b811
           ports:
             - name: http
               containerPort: 3000
