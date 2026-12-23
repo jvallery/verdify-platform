@@ -6,9 +6,11 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: vision
 spec:
-  # #2196: one picture per camera and day, at noon, in daylight all year. Without
-  # timeZone the controller's local zone silently decides when images are taken.
-  schedule: "0 12 * * *"
+  # #2196: one picture per camera and day, in daylight and before the orchids' mist,
+  # which starts an hour before solar noon and wets the lens of greenhouse_2 for four
+  # hours (README, "Capture time"). Without timeZone the controller's local zone
+  # silently decides when images are taken.
+  schedule: "45 9 * * *"
   timeZone: America/Denver
   # Resumed (#1885) after a one-shot canary analysed both cameras through
   # `llm.primary.longctx.mm`; it was suspended from 2026-11-27 while the model was
