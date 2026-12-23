@@ -15,7 +15,7 @@ import { FIXTURES as LAW } from "./law.mjs";
 import { FIXTURES as NOW_ACTIVITY } from "./now-activity.mjs";
 import { EXAMPLES, OPERATION_IDS, answer } from "./operations.mjs";
 import { FIXTURES as WATER } from "./water.mjs";
-import { FIXTURES, buildWorld, registerFixtures } from "./world.mjs";
+import { FIXTURES, buildWorld, made, registerFixtures } from "./world.mjs";
 
 /**
  * The screen packages' own fixtures (redesign §10.1), registered once here, in package order, after the base ones in
@@ -50,7 +50,8 @@ const SETTLED = { readsAfter: () => Number.POSITIVE_INFINITY };
  * The response body each operationId answers under `names` (a name or a list). Options: `now` (epoch ms or an ISO
  * time, default the current time; every time in the set is relative to it), `confirm` (false: the write under
  * `requested-to-confirmed` settles not_confirmed) and `fail` ({operationId: status}, as `/__control` takes it). A
- * fixture's `AFTER` writes answer as they did when sent, and every other operation answers after them.
+ * fixture's `AFTER` writes answer as they did when sent, and every other operation answers after them. An answer is made
+ * when it is first read, since most tests read one or two.
  * @param {string | string[]} [names]
  * @param {{ now?: number | string, confirm?: boolean, fail?: Record<string, number> }} [options]
  * @returns {Record<string, any>}
@@ -61,11 +62,16 @@ export function fixture(names = "in-band", options = {}) {
   const after = buildWorld(names, { ...options, now });
   const scripted = [names].flat().flatMap((name) => AFTER[name] ?? []);
   for (const operationId of scripted) answer(after, EXAMPLES[operationId](after), SETTLED).effect?.(after, SETTLED);
-  return Object.fromEntries(OPERATION_IDS.map((operationId) => {
+  const set = {};
+  for (const operationId of OPERATION_IDS) {
     const world = scripted.includes(operationId) ? before : after;
-    return [operationId, answer(world, EXAMPLES[operationId](world)).body];
-  }));
+    Object.defineProperty(set, operationId, {
+      get: () => made(set, operationId, answer(world, EXAMPLES[operationId](world)).body), set: (body) => { made(set, operationId, body); },
+      enumerable: true, configurable: true,
+    });
+  }
+  return set;
 }
 
 export { EXAMPLES, OPERATION_IDS, ROUTES, answer, routeOf } from "./operations.mjs";
-export { buildWorld, registerFixtures } from "./world.mjs";
+export { buildWorld, registerFixtures, selection } from "./world.mjs";
