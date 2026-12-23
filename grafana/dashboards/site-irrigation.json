@@ -540,9 +540,90 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "WITH bounds AS MATERIALIZED (SELECT $__timeFrom()::timestamptz AS from_ts, LEAST($__timeTo()::timestamptz, now()) AS to_ts, interval '2 minutes' AS step, date_trunc('hour', $__timeFrom()::timestamptz) AS seed_start_ts), buckets AS MATERIALIZED (SELECT generate_series(time_bucket(b.step, b.seed_start_ts), b.to_ts, b.step) AS time FROM bounds b), tracked(equipment, metric) AS MATERIALIZED (SELECT * FROM (VALUES ('drip_wall'::text, 'Drip Wall'::text), ('drip_wall_fert'::text, 'Drip Wall Fert'::text), ('mister_south'::text, 'Mister South'::text), ('mister_south_fert'::text, 'Mister South Fert'::text), ('mister_west'::text, 'Mister West'::text), ('mister_west_fert'::text, 'Mister West Fert'::text), ('drip_center'::text, 'Drip Center'::text), ('drip_center_fert'::text, 'Drip Center Fert'::text), ('fert_master_valve'::text, 'Fert Master Valve'::text), ('water_flowing'::text, 'Water Flowing'::text)) AS t(equipment, metric)), state_seed AS MATERIALIZED (SELECT bd.seed_start_ts AS time, t.equipment, COALESCE(seed.state, false) AS state FROM bounds bd CROSS JOIN tracked t LEFT JOIN LATERAL (SELECT e.state FROM equipment_state e WHERE e.greenhouse_id = 'vallery' AND e.equipment = t.equipment AND e.ts <= bd.seed_start_ts ORDER BY e.ts DESC LIMIT 1) seed ON true), state_events AS MATERIALIZED (SELECT e.ts AS time, e.equipment, e.state FROM equipment_state e, bounds bd WHERE e.greenhouse_id = 'vallery' AND e.equipment IN ('drip_wall','drip_wall_fert','mister_south','mister_south_fert','mister_west','mister_west_fert','drip_center','drip_center_fert','fert_master_valve','water_flowing') AND e.ts > bd.seed_start_ts AND e.ts <= bd.to_ts), state_timeline AS MATERIALIZED (SELECT e.time, e.equipment, e.state, lead(e.time, 1, (SELECT to_ts FROM bounds)) OVER (PARTITION BY e.equipment ORDER BY e.time) AS next_time FROM (SELECT time, equipment, state FROM state_seed UNION ALL SELECT time, equipment, state FROM state_events) e), state_segments AS MATERIALIZED (SELECT greatest(st.time, bd.seed_start_ts) AS start_time, least(st.next_time, bd.to_ts) AS end_time, st.equipment, st.state FROM state_timeline st CROSS JOIN bounds bd WHERE st.time < bd.to_ts AND st.next_time > bd.seed_start_ts), lanes AS (SELECT b.time, t.metric, CASE WHEN EXISTS (SELECT 1 FROM state_segments s WHERE s.equipment = t.equipment AND s.state AND s.start_time < b.time + bd.step AND s.end_time > b.time) THEN 1 ELSE 0 END::double precision AS value FROM buckets b CROSS JOIN bounds bd CROSS JOIN tracked t WHERE b.time >= bd.from_ts AND b.time <= bd.to_ts) SELECT time, metric, value FROM lanes ORDER BY time, metric",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Drip Center\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='drip_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='drip_center' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
           "format": "time_series",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Drip Center Fert\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='drip_center_fert' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='drip_center_fert' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Drip Wall\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='drip_wall' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='drip_wall' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Drip Wall Fert\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='drip_wall_fert' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='drip_wall_fert' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Fert Master Valve\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fert_master_valve' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fert_master_valve' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Mister South\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Mister South Fert\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_south_fert' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_south_fert' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Mister West\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "H"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Mister West Fert\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_west_fert' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_west_fert' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "I"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 1 ELSE 0 END AS \"Water Flowing\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='water_flowing' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='water_flowing' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "format": "time_series",
+          "refId": "J"
         }
       ],
       "fieldConfig": {
