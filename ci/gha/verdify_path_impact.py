@@ -643,7 +643,8 @@ def main():
     # from these; "none" (the fallback) runs everything.
     light = receipt.get("light", "none")
     (args.output / "light").write_text(light)
-    parts = {"pins": ["pins"], "docs": []}.get(light, FULL_VALIDATE_PARTS)
+    # A pins change runs ci.yml's validate-pins job in place of the parts, a docs change runs neither.
+    parts = [] if light in ("pins", "docs") else FULL_VALIDATE_PARTS
     (args.output / "validate-parts").write_text(json.dumps(parts, separators=(",", ":")))
     (args.output / "full").write_text("true" if light == "none" else "false")
     print("VERDIFY_PATH_IMPACT=" + json.dumps(receipt, sort_keys=True))

@@ -1,0 +1,4 @@
+# uv for the validate parts (ci/gha/validate.sh). PyPI wheel for glibc x86-64, the only platform of the runners.
+# https://pypi.org/project/uv/0.13.9/#files (MIT OR Apache-2.0)
+uv==0.13.9 \
+    --hash=sha256:d7f459fe4fd247d830351c75686d3996ace3c6f3f728eb0e85a30b7ada0cef19

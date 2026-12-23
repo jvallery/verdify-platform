@@ -31,7 +31,7 @@ case "$(cat "$out/light")" in
 esac
 # validate-parts feeds fromJSON in ci.yml: exactly one of the known lists.
 case "$(cat "$out/light"):$(cat "$out/validate-parts")" in
-  'none:["containment-firmware","pure-logic-1","pure-logic-2","rest"]'|'pins:["pins"]'|'docs:[]') ;;
+  'none:["containment-firmware","pure-logic-1","pure-logic-2","rest"]'|'pins:[]'|'docs:[]') ;;
   *) echo "path impact wrote an unexpected validate-parts for its light class" >&2; exit 1 ;;
 esac
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
