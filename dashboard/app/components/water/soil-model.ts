@@ -3,7 +3,8 @@
  * Water → Soil's shaping (screens section 3.4, parity SO-01 to SO-03), kept apart from the components so each rule is
  * tested on its own: each probe zone's metric keys from its target row, the newest reading of each with its time, whether
  * the probe answers, is silent or has not reported, and where the moisture sits against the zone's range. A probe that has
- * not reported is said so and never drawn or counted as zero.
+ * not reported is said so and never drawn or counted as zero. A reading that the registry marks as wrong, or that has been
+ * the same for the whole window, is not trusted (#2197): it is not shown, and the page's answer leaves it out.
  */
 import { formatNumber, formatValue } from "../../lib/format";
 import type { MetricDef, Series, SoilTarget } from "../../lib/operator-api";
@@ -58,6 +59,16 @@ export function newestReading(series: Series | null | undefined, key: string | u
   return null;
 }
 
+/** The one value `key` has read for the whole week, across at least six of its seven days; null when its readings differ. */
+export function stuckAt(week: Series | null | undefined, key: string | undefined): number | null {
+  const column = key ? week?.series[key] : undefined;
+  if (!week || !column) return null;
+  const read = week.t.flatMap((at, index) => (typeof column.min[index] === "number" ? [{ at, low: column.min[index], high: column.max[index] }] : []));
+  if (!read.length || read[read.length - 1].at - read[0].at < SOIL_WINDOW_S - 86_400) return null;
+  const value = read[0].low;
+  return read.every(({ low, high }) => low === value && high === value) ? value : null;
+}
+
 /** A reading in its unit; conductivity in whole µS/cm, never a decimal (design review C3). */
 export function soilValue(value: number, unit: string): string {
   if (unit === "raw") return formatNumber(value, 0);
@@ -70,14 +81,16 @@ export function soilValue(value: number, unit: string): string {
  */
 export const readingOlder = (at: number, cardAt: number | null): boolean => cardAt !== null && cardAt - at > 5 * 60;
 
-export type ProbeState = "reporting" | "silent" | "never" | "unknown";
+export type ProbeState = "reporting" | "silent" | "never" | "unknown" | "untrusted";
 /**
  * Whether the probe answers: "reporting" with a reading inside 2 hours; "silent" with an older one inside the 7 days;
- * "never" when the probe has no moisture key or no reading in 7 days; "unknown" while the reads have not answered.
+ * "never" when the probe has no moisture key or no reading in 7 days; "unknown" while the reads have not answered;
+ * "untrusted" when it reads but its moisture is not to be believed.
  */
-export function probeState(lastAt: number | null, now: number, loaded: boolean, hasKey: boolean): ProbeState {
+export function probeState(lastAt: number | null, now: number, loaded: boolean, hasKey: boolean, trusted = true): ProbeState {
   if (!hasKey) return "never";
   if (lastAt === null) return loaded ? "never" : "unknown";
+  if (!trusted) return "untrusted";
   return now - lastAt > SILENT_AFTER_S ? "silent" : "reporting";
 }
 
@@ -86,10 +99,11 @@ const pct = (value: number) => formatValue(value, "%");
 /**
  * Where moisture sits against the zone's range: below wilt (critical), below min or above max (warn, with by how much),
  * or in range. A silent probe's last reading is said as such with no verdict; a probe that has not reported reads "No
- * reading", never in range by default.
+ * reading", never in range by default; one that is not trusted gets no verdict.
  */
 export function rangeRelation(moisture: number | null, target: Pick<SoilTarget, "wilt_pct" | "min_pct" | "max_pct">, state: ProbeState): RangeRelation {
   if (moisture === null || state === "never" || state === "unknown") return { status: "neutral", text: "No reading" };
+  if (state === "untrusted") return { status: "neutral", text: "Not trusted" };
   const where: RangeRelation = moisture < target.wilt_pct ? { status: "critical", text: `below wilt by ${pct(target.wilt_pct - moisture)}` }
     : moisture < target.min_pct ? { status: "warn", text: `${pct(target.min_pct - moisture)} below the range` }
     : moisture > target.max_pct ? { status: "warn", text: `${pct(moisture - target.max_pct)} above the range` }
@@ -98,12 +112,14 @@ export function rangeRelation(moisture: number | null, target: Pick<SoilTarget, 
   return { status: where.status, text: `${where.text.charAt(0).toUpperCase()}${where.text.slice(1)}` };
 }
 
-/** The probe's state in words: when it last answered, or that it has not. */
-export function probeWords(state: ProbeState, lastAt: number | null, ago: (seconds: number) => string, now: number): string {
+/** The probe's state in words: when it last answered, or that it has not; before that, why it is not trusted (`stuck` from `stuckAt`). */
+export function probeWords(state: ProbeState, lastAt: number | null, ago: (seconds: number) => string, now: number, stuck: number | null = null): string {
   if (state === "unknown") return "Checking the probe";
   if (state === "never" || lastAt === null) return "This probe has not reported in the last 7 days.";
   const age = ago(Math.max(0, now - lastAt));
-  return state === "silent" ? `Silent: the probe last answered ${age}, over 2 hours ago.` : `The probe last answered ${age}.`;
+  const answered = `The probe last answered ${age}.`;
+  if (state === "untrusted") return `${stuck === null ? "Its moisture reading is not trusted." : `Stuck at ${pct(stuck)} for 7 days: not trusted.`} ${answered}`;
+  return state === "silent" ? `Silent: the probe last answered ${age}, over 2 hours ago.` : answered;
 }
 
 /** The status line's summary for the page: "3 probe zones · 1 reporting · 1 outside its range". */
@@ -111,8 +127,10 @@ export function soilSummary(zones: readonly { readonly state: ProbeState; readon
   if (!zones.length) return null;
   const reporting = zones.filter((zone) => zone.state === "reporting").length;
   const outside = zones.filter((zone) => zone.state === "reporting" && (zone.relation.status === "warn" || zone.relation.status === "critical")).length;
+  const untrusted = zones.filter((zone) => zone.state === "untrusted").length;
   const parts = [`${zones.length} probe ${zones.length === 1 ? "zone" : "zones"}`, `${reporting} reporting`];
   if (outside) parts.push(`${outside} outside ${outside === 1 ? "its" : "their"} range`);
+  if (untrusted) parts.push(`${untrusted} not trusted`);
   return parts.join(" · ");
 }
 
@@ -122,11 +140,12 @@ const verb = (names: readonly string[], one: string, many: string) => `${andName
 /**
  * Soil's answer, its first block (design review A4): where each zone's moisture sits against its range, in one or two
  * sentences: "South Wall and West Wall are below their moisture range.", "Every zone is in its range.", with a probe
- * that has gone silent or never reported said apart. Null until a zone has reported its state.
+ * that has gone silent or never reported said apart, and one that is not trusted left out. Null until a zone has reported
+ * its state.
  */
 export function soilAnswer(zones: readonly { readonly zone: string; readonly state: ProbeState; readonly relation: RangeRelation }[]): string | null {
-  const known = zones.filter((zone) => zone.state !== "unknown");
-  if (!known.length) return null;
+  const known = zones.filter((zone) => zone.state !== "unknown" && zone.state !== "untrusted");
+  if (!known.length) return zones.some((zone) => zone.state === "untrusted") ? "No moisture reading can be trusted now." : null;
   const named = (test: (zone: (typeof zones)[number]) => boolean) => known.filter(test).map((zone) => zoneLabel(zone.zone));
   const reporting = (zone: (typeof zones)[number]) => zone.state === "reporting";
   const wilt = named((zone) => reporting(zone) && zone.relation.status === "critical");

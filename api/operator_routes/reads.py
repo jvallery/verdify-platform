@@ -61,11 +61,11 @@ async def get_settings(conn: Connection) -> reads.SettingRows:
     return await reads.settings_rows(conn)
 
 
-@router.get("/soil-targets", operation_id="API-SOIL-01", tags=["settings"], response_model=soil.SoilTargets)
-async def get_soil_targets(conn: Connection) -> soil.SoilTargets:
+@router.get("/soil-targets", operation_id="API-SOIL-01", tags=["settings"], response_model=soil.MarkedSoilTargets)
+async def get_soil_targets(conn: Connection) -> soil.MarkedSoilTargets:
     """Every probe zone's soil-moisture target (#1345): wilt, min, max and saturation in percent, the note, the probe
-    it applies to and who last changed it."""
-    return await soil.targets(conn)
+    it applies to and who last changed it; and the sensors that are not trusted (#2197)."""
+    return await soil.marked_targets(conn)
 
 
 @router.get(

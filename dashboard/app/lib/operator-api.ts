@@ -301,7 +301,8 @@ const soilTarget = z.object({
   probe: maybe(text), sensor_id: maybe(text), occupancy_zone: maybe(text),
   updated_at: maybe(text), updated_by: maybe(actor), reason: maybe(text),
 });
-const soilTargets = z.object({ targets: z.array(soilTarget) });
+// An API from before the marks sends no list.
+const soilTargets = z.object({ targets: z.array(soilTarget), untrusted: z.array(text).default([]) });
 const bandProfileEdges = z.object({
   temp_low_day: num, temp_high_day: num, temp_low_night: num, temp_high_night: num,
   vpd_low_day: num, vpd_high_day: num, vpd_low_night: num, vpd_high_night: num,

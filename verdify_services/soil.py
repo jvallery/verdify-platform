@@ -32,6 +32,7 @@ _COLUMNS = (
 _ALL = f"SELECT {_COLUMNS} FROM public.soil_moisture_targets WHERE greenhouse_id = $1 ORDER BY zone"
 _ONE = f"SELECT {_COLUMNS} FROM public.soil_moisture_targets WHERE greenhouse_id = $1 AND zone = $2"
 _LOCK_ONE = _ONE + " FOR UPDATE"
+_UNTRUSTED = "SELECT sensor_id FROM public.sensor_registry WHERE NOT trusted ORDER BY sensor_id"
 _UPDATE = (
     "UPDATE public.soil_moisture_targets SET wilt_pct = $3, min_pct = $4, max_pct = $5, saturation_pct = $6, "
     "notes = $7, updated_at = now(), updated_by = $8, updated_source = $9, reason = $10 "
@@ -59,11 +60,18 @@ class SoilTarget(BaseModel):
 
 
 class SoilTargets(BaseModel):
-    """API-SOIL-01's answer: every zone's target, by zone."""
+    """Every zone's target, by zone, as MCP serves it."""
 
     model_config = ConfigDict(frozen=True)
 
     targets: list[SoilTarget]
+
+
+class MarkedSoilTargets(SoilTargets):
+    """API-SOIL-01's answer: the targets, and the metric keys whose sensor the registry marks as wrong (migration 340).
+    MCP's login may not read the registry."""
+
+    untrusted: list[str]
 
 
 def _target(row: Mapping[str, Any]) -> SoilTarget:
@@ -91,6 +99,12 @@ def _target(row: Mapping[str, Any]) -> SoilTarget:
 async def targets(conn: asyncpg.Connection) -> SoilTargets:
     """Every zone's soil-moisture target."""
     return SoilTargets(targets=[_target(row) for row in await conn.fetch(_ALL, GREENHOUSE_ID)])
+
+
+async def marked_targets(conn: asyncpg.Connection) -> MarkedSoilTargets:
+    """Every zone's soil-moisture target, and the sensors that are not trusted."""
+    rows = await targets(conn)
+    return MarkedSoilTargets(targets=rows.targets, untrusted=[row["sensor_id"] for row in await conn.fetch(_UNTRUSTED)])
 
 
 def _unknown(zone: str) -> ServiceError:
@@ -171,4 +185,4 @@ async def set_target(
     )
 
 
-__all__ = ["SoilTarget", "SoilTargets", "set_target", "targets"]
+__all__ = ["MarkedSoilTargets", "SoilTarget", "SoilTargets", "marked_targets", "set_target", "targets"]

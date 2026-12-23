@@ -960,7 +960,7 @@ const READS = {
   "API-17": activityBody,
   "API-19": previewBody,
   "API-23": profileBody,
-  "API-SOIL-01": (world) => ({ targets: world.soilTargets }),
+  "API-SOIL-01": (world) => ({ targets: world.soilTargets, untrusted: world.untrusted }),
   "API-21": waterBody,
   "API-22": lightingBody,
   ...LAW_READS,

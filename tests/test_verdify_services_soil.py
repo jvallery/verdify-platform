@@ -30,10 +30,13 @@ ROW = {
 
 
 class FakeConn:
-    def __init__(self, rows):
+    def __init__(self, rows, marks=()):
         self.rows = rows
+        self.marks = marks
 
     async def fetch(self, sql, *args):
+        if self.marks and "FROM public.sensor_registry WHERE NOT trusted" in sql:
+            return [{"sensor_id": sensor} for sensor in self.marks]
         assert "FROM public.soil_moisture_targets" in sql and args == ("vallery",)
         return self.rows
 
@@ -75,6 +78,13 @@ def test_targets_serve_the_probe_and_who_changed_it_and_no_crop():
     assert first.probe == "soil_moisture_west" and first.updated_by is None
     assert second.updated_by is not None and second.updated_by.name == "jason"
     assert "crop" not in first.model_dump()
+
+
+def test_the_dashboard_also_reads_which_sensors_are_not_trusted():
+    """#2197. MCP reads ``targets``, because its login may not read the registry."""
+    result = asyncio.run(soil.marked_targets(FakeConn([ROW], marks=["climate.soil_moisture_west"])))
+    assert [target.zone for target in result.targets] == ["west"]
+    assert result.untrusted == ["climate.soil_moisture_west"]
 
 
 def test_the_write_action_is_a_known_activity_action():
