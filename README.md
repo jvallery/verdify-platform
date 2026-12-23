@@ -1,6 +1,6 @@
 # Verdify
 
-**A public AI-assisted greenhouse control loop.**
+**A real greenhouse, run in the open.**
 
 367 sq ft. Longmont, Colorado. 5,090 feet. 15% humidity. 95°F solar peaks. Mixed crops. One deterministic controller.
 

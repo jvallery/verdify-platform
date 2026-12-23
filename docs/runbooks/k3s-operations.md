@@ -165,10 +165,9 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
    verification is its default action. No firmware is rebuilt during flashing.
 2. **Secrets:** this repository keeps Secret names and keys only (`deploy/k8s/SECRETS.md`). Values are delivered from
    the Secret bundles in jvallery/estate-platform. Add no SOPS file here.
-3. **Lab static publishing:** Quartz is the sole generator. The S3-backed `verdify-lab-publisher` builds and
-   validates content every 30 minutes, then atomically updates the Longhorn cache served by content-free nginx. See
-   [`docs/site-publishing-pipeline.md`](../site-publishing-pipeline.md). Do not add a `/mnt/iris` dependency or a
-   second static-site generator.
+3. **Lab static publishing:** the pages are in Git (`deploy/k8s/lab-content/`). Once an hour `verdify-lab-publisher`
+   fills in the numbers, builds the site with Quartz, the sole generator, and publishes it as one checked bundle. See
+   [`lab-content-pipeline.md`](lab-content-pipeline.md).
 4. **Durable context:** operational knowledge belongs in this runbook and the focused `docs/` set, and the backlog
    in GitHub issues, rather than in workstation-local notes.
 
