@@ -513,7 +513,7 @@ async def _refresh_daily_summary_for_date(
     climate = await conn.fetchrow(
         """
         WITH day_climate AS (
-            SELECT temp_avg, vpd_avg, rh_avg, outdoor_temp_f, co2_ppm,
+            SELECT temp_avg, vpd_avg, rh_avg, outdoor_temp_f,
                    mister_water_today,
                    LAG(mister_water_today) OVER (ORDER BY ts) AS prev_mister
             FROM climate
@@ -525,7 +525,6 @@ async def _refresh_daily_summary_for_date(
                MIN(vpd_avg) AS vpd_min, MAX(vpd_avg) AS vpd_max, AVG(vpd_avg) AS vpd_avg,
                MIN(rh_avg) AS rh_min, MAX(rh_avg) AS rh_max, AVG(rh_avg) AS rh_avg,
                MIN(outdoor_temp_f) AS outdoor_temp_min, MAX(outdoor_temp_f) AS outdoor_temp_max,
-               AVG(co2_ppm) AS co2_avg,
                SUM(GREATEST(mister_water_today - COALESCE(prev_mister, 0), 0)) AS mister_water_gal
         FROM day_climate
     """,
@@ -665,25 +664,24 @@ async def _refresh_daily_summary_for_date(
             temp_min=$2, temp_max=$3, temp_avg=$4,
             vpd_min=$5, vpd_max=$6, vpd_avg=$7,
             rh_min=$8, rh_max=$9, rh_avg=$10,
-            co2_avg=$11,
-            outdoor_temp_min=$12, outdoor_temp_max=$13,
-            runtime_fan1_min=$14, runtime_fan2_min=$15,
-            runtime_heat1_min=$16, runtime_heat2_min=$17,
-            runtime_fog_min=$18, runtime_vent_min=$19,
-            runtime_grow_light_min=$20,
-            runtime_mister_south_h=$21, runtime_mister_west_h=$22, runtime_mister_center_h=$23,
-            runtime_drip_wall_h=$24, runtime_drip_center_h=$25,
-            kwh_estimated=$26, therms_estimated=$27,
-            cost_electric=$28, cost_gas=$29, cost_water=$30, cost_total=$31,
-            water_used_gal=$32, mister_water_gal=$33,
-            min_dp_margin_f=$34, dp_risk_hours=$35,
-            cycles_mister_south=$36,
-            cycles_mister_west=$37,
-            cycles_mister_center=$38,
-            cycles_drip_wall=$39,
-            cycles_drip_center=$40,
-            cycles_fan1=$41, cycles_fan2=$42, cycles_heat1=$43, cycles_heat2=$44,
-            cycles_fog=$45, cycles_vent=$46, cycles_grow_light=$47,
+            outdoor_temp_min=$11, outdoor_temp_max=$12,
+            runtime_fan1_min=$13, runtime_fan2_min=$14,
+            runtime_heat1_min=$15, runtime_heat2_min=$16,
+            runtime_fog_min=$17, runtime_vent_min=$18,
+            runtime_grow_light_min=$19,
+            runtime_mister_south_h=$20, runtime_mister_west_h=$21, runtime_mister_center_h=$22,
+            runtime_drip_wall_h=$23, runtime_drip_center_h=$24,
+            kwh_estimated=$25, therms_estimated=$26,
+            cost_electric=$27, cost_gas=$28, cost_water=$29, cost_total=$30,
+            water_used_gal=$31, mister_water_gal=$32,
+            min_dp_margin_f=$33, dp_risk_hours=$34,
+            cycles_mister_south=$35,
+            cycles_mister_west=$36,
+            cycles_mister_center=$37,
+            cycles_drip_wall=$38,
+            cycles_drip_center=$39,
+            cycles_fan1=$40, cycles_fan2=$41, cycles_heat1=$42, cycles_heat2=$43,
+            cycles_fog=$44, cycles_vent=$45, cycles_grow_light=$46,
             captured_at=now()
         WHERE date = $1
     """,
@@ -697,7 +695,6 @@ async def _refresh_daily_summary_for_date(
         climate["rh_min"] if climate else None,
         climate["rh_max"] if climate else None,
         climate["rh_avg"] if climate else None,
-        climate["co2_avg"] if climate else None,
         climate["outdoor_temp_min"] if climate else None,
         climate["outdoor_temp_max"] if climate else None,
         rt.get("fan1"),
