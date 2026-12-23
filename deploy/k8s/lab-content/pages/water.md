@@ -69,7 +69,7 @@ On four days in May 2026 the counter also jumped by 27 to 162 gallons within a m
 
 In summer the water is mostly for cooling: from May to September 2026 fog and mist took more than nine tenths of it. From December 1 to 21, 2026 half went through the fogger, and almost all the rest was mist for the orchids.
 
-Up to December 22, 2026 the fogger took too much. When it ran alone, from November 18 to December 21, 2026, the meter counted 0.87 gallons a minute. The machine is rated for 0.26 at most. Nobody had seen where the rest went. It probably ended on the floor, by our estimate about 12,000 gallons in the year up to then.
+Up to December 23, 2026 the fogger took too much water. When it ran alone, from November 18 to December 21, 2026, the meter counted 0.87 gallons a minute, or 52 an hour. The maker builds this machine for 4 to 34 gallons an hour, and with less water its drops are finer. In 25 runs with the vent closed, from December 2 to 22, 2026, only about a twentieth of the water was in the air afterwards. The rest probably ended on the floor. On December 23, 2026 the next step was to turn the water down to about a third.
 
 We found no hidden leak: in the same weeks a machine explains every gallon that passed the meter between 10 PM and 6 AM.
 
