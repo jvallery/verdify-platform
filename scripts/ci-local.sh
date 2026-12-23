@@ -50,7 +50,8 @@ record_failure() {
 
 # VALIDATE_PART splits this gate across parallel CI jobs (#1459): ci / validate
 # is their aggregate. Unset or "all" runs every step in one process, as
-# `make ci` does. Steps stay serial inside each part, but one CI job runs `rest`
+# `make ci` does. Steps stay serial inside each part, except the climate law
+# simulation beside the native firmware tests, but one CI job runs `rest`
 # and the shards of `pure-logic` side by side (ci/gha/side_by_side.py), so no
 # test may depend on how fast it runs; that file says how to write a time limit.
 #   containment-firmware  firmware native tests and the diff-scoped gates
@@ -503,6 +504,19 @@ if in_part rest; then
 fi
 
 if in_part containment-firmware; then
+  # The simulation at the end of this part takes longer than all the native tests, so it starts first and runs beside
+  # them. Its own step waits for it and prints its log. The full weather year (about 80 simulated years, 10 minutes of
+  # processor time) runs only when the caller asks for it with CLIMATE_LAW_SIM=full (ci/gha/validate.sh asks for the
+  # form that is due, and checks the receipt); a workstation `make ci` runs the two-week smoke of the same comparison.
+  # The mode is never inferred from the environment (G10). One command for both forms, so a quick run also proves the
+  # line that starts the full one.
+  if command -v g++ >/dev/null; then
+    SIM_LOG="$(mktemp)"
+    $PY firmware/test/climate_law_sim.py "--${CLIMATE_LAW_SIM:-quick}" \
+      ${CLIMATE_LAW_SIM_RECEIPT:+--receipt "$CLIMATE_LAW_SIM_RECEIPT"} >"$SIM_LOG" 2>&1 &
+    SIM_PID=$!
+  fi
+
   step "firmware native tests: policy engine + §8.10 recovery-image proof (#586), zone VPD fallback, climate logic, replay invariants"
   # Tranche 2 (#586): the policy engine and its journal are on the control path
   # of every consumer read, and the recovery image must provably not resume or
@@ -522,13 +536,10 @@ if in_part containment-firmware; then
   fi
 
   step "climate law closed-loop simulation: the firmware's law reproduces the reference over the weather year (#1671)"
-  # The full weather year (about 80 simulated years, 3 to 6 minutes of one core) runs only when the caller asks
-  # for it with CLIMATE_LAW_SIM=full (ci/gha/validate.sh asks for the form that is due, and checks the receipt); a
-  # workstation `make ci` runs the two-week smoke of the same comparison. The mode is never inferred from the
-  # environment (G10). One command for both forms, so a quick run also proves the line that starts the full one.
-  if command -v g++ >/dev/null; then
-    $PY firmware/test/climate_law_sim.py "--${CLIMATE_LAW_SIM:-quick}" \
-      ${CLIMATE_LAW_SIM_RECEIPT:+--receipt "$CLIMATE_LAW_SIM_RECEIPT"}
+  if [ -n "${SIM_PID:-}" ]; then
+    SIM_RC=0; wait "$SIM_PID" || SIM_RC=$?
+    cat "$SIM_LOG"; rm -f "$SIM_LOG"
+    (exit "$SIM_RC")  # climate_law_sim.py, its log is above
   else
     echo "SKIP: g++ not available on this host (required in the CI image)"
   fi

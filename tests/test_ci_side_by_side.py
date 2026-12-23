@@ -31,13 +31,14 @@ PYTHON = f"""\
 for word; do case "$word" in tests/*) echo "$word" ;; esac; done > "$RAN"
 exit "${{STATUS:-0}}"
 """
-# In place of the gate: ends only when all five processes run at the same time, and shard 3 as the test wants.
-STAND_IN = """\
-name="${PURE_LOGIC_SHARD:-rest}"
+PROCESSES = len(side_by_side.PARTS)
+# In place of the gate: ends only when all processes run at the same time, and shard 3 as the test wants.
+STAND_IN = f"""\
+name="${{PURE_LOGIC_SHARD:-rest}}"
 echo "log of $name in $TMPDIR"
-touch "$STARTED/${name%/*}"
-until [ "$(ls "$STARTED" | wc -l)" -eq 5 ]; do sleep 0.05; done
-[ "$name" != 3/4 ] || eval "$END"
+touch "$STARTED/${{name%/*}}"
+until [ "$(ls "$STARTED" | wc -l)" -eq {PROCESSES} ]; do sleep 0.05; done
+[ "$name" != 3/{side_by_side.SHARDS} ] || eval "$END"
 """
 
 
@@ -123,9 +124,10 @@ def test_all_processes_run_at_the_same_time_each_with_its_own_folder(job):
     status, log = job("exit 0")
     assert status == 0, log
     folders = dict(re.findall(r"^log of (\S+) in (\S+)$", log, re.M))
-    assert sorted(folders) == ["1/4", "2/4", "3/4", "4/4", "rest"]
-    assert len(set(folders.values())) == 5
-    assert log.count(": passed, ") == 10  # above each log, and in the list at the end
+    shards = [f"{i}/{side_by_side.SHARDS}" for i in range(1, side_by_side.SHARDS + 1)]
+    assert sorted(folders) == [*shards, "rest"]
+    assert len(set(folders.values())) == PROCESSES
+    assert log.count(": passed, ") == 2 * PROCESSES  # above each log, and in the list at the end
 
 
 @pytest.mark.parametrize(
@@ -141,5 +143,6 @@ def test_one_process_that_does_not_pass_fails_the_job(job, monkeypatch, end, end
         monkeypatch.setattr(side_by_side, "LIMIT_S", 5)
     status, log = job(end)
     assert status == 1
-    assert len(re.findall(rf"pure-logic 3/4: FAILED \({ending}\), \d+ s", log)) == 2
-    assert "log of 3/4 in" in log or "hung" in ending  # five seconds may be too few to get that far
+    assert len(re.findall(rf"pure-logic 3/{side_by_side.SHARDS}: FAILED \({ending}\), \d+ s", log)) == 2
+    # Five seconds may be too few to get that far.
+    assert f"log of 3/{side_by_side.SHARDS} in" in log or "hung" in ending

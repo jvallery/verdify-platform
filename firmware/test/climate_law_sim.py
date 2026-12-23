@@ -62,7 +62,7 @@ LIB = REPO / "firmware" / "lib"
 sys.path.insert(0, str(REPO))
 from verdify_schemas import climate_law_constants as K  # noqa: E402
 
-PROCESSES = 3  # simulator runs at once: each takes 100 MB, and its trace files another 140 MB of page cache
+PROCESSES = 5  # simulator runs at once: each takes 100 MB, and its trace files another 140 MB of page cache
 YEAR_START, YEAR_END, SCORE_FROM = 1763251200, 1794700800, 1763337600  # 2025-11-16, 2026-11-15, 2025-11-17 UTC
 SUMMER_MONTHS = {"05", "06", "07", "08", "09"}
 SETS = {  # scenarios.py SETS: (params, moisture-source scale) by season
