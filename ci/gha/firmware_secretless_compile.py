@@ -207,7 +207,8 @@ def main():
             "HOME": str(home),
             "TMPDIR": str(work),
             "PLATFORMIO_CORE_DIR": str(core),
-            "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT": "2",
+            # As many as the job may use processors. With two, the 1,043 files took 4 minutes (2026-12-23).
+            "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT": "8",
             "SOURCE_DATE_EPOCH": subprocess.check_output(
                 ["git", "show", "-s", "--format=%ct", "HEAD"], cwd=root, text=True
             ).strip(),

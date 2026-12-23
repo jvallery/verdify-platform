@@ -26,7 +26,7 @@ from pathlib import Path
 
 from campaign_shard import partition
 
-SHARDS = 4
+SHARDS = 6
 PARTS = {"rest": {"VALIDATE_PART": "rest"}} | {
     f"pure-logic {i}/{SHARDS}": {"VALIDATE_PART": "pure-logic", "PURE_LOGIC_SHARD": f"{i}/{SHARDS}"}
     for i in range(1, SHARDS + 1)
