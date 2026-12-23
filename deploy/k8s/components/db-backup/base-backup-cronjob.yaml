@@ -145,14 +145,15 @@ spec:
                 capabilities:
                   drop: ["ALL"]
               resources:
-                # Memory request = limit: most of the working set is page cache of the
-                # files it copies, so a run may use all of it (peak so far 814 MiB).
+                # Memory request = limit. The run itself holds about 120 MiB. Everything
+                # above that is file cache of the files it copies, which the kernel
+                # takes back when the limit is reached.
                 requests:
                   cpu: 250m
-                  memory: 1Gi
+                  memory: 256Mi
                 limits:
                   cpu: "1"
-                  memory: 1Gi
+                  memory: 256Mi
               volumeMounts:
                 - name: db-data
                   mountPath: /var/lib/postgresql/data
