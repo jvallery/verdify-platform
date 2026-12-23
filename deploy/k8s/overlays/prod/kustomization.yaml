@@ -306,10 +306,10 @@ images:
     digest: sha256:c9e3e74ccd536f8e6443467a82a2a62b1e2e932bb1fbda789052149a516db9d6
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:2ea6437769fc0202cd56405f38ac0e4036f6140f00948419571204e7ef9bce67
+    digest: sha256:27d4ee3b7bddc3c8c7c3d311a514fc0745b9dba2f946f8010bb40acff6c9d1fb
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:c4d625dc6ffb06c0078a2b30502b9cf29325d431886b5699defcbf9b00064c02
+    digest: sha256:b4d714da2e4d6bad60c88aee73cf6364307fe3ede7dc2ee07bf6701bdd8e3c73
   # Hand-pinned grow-light writer: source ffc7cb7edc30, GHA build run 50965111206 (current security
   # packages, #2152). Rollback: b31e5ca92c44 (source 6a5dd53c24ca, #2007). The #399 HA call allowlist confines
   # this prod-only writer to the declared main/grow light switches.
