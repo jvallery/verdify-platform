@@ -11,6 +11,7 @@ With CAMPAIGN_PROCESSES=p the split has n*p shards, and i/n runs the i-th p of
 them at the same time, on one PostgreSQL toolchain. Every line of their output
 starts with the shard's name, for example [4/6]. Their databases share /tmp, and
 a run in which it was full fails, also when every test passed.
+Beside the first p shards run the tests that need node.
 """
 
 import importlib.machinery
@@ -27,6 +28,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WEIGHTS = Path(__file__).with_name("campaign-shard-weights.json")
+# tests/test_k3s_smoke_g10.py runs in the validate job, whose image has no node: it skips the tests that need it there.
+# This image has node. Those tests carry the mark skipif, and without a node this fails instead of skipping them again.
+NODE_TESTS = "node --version && uv run pytest -q -m skipif tests/test_k3s_smoke_g10.py"
 # With less free space than this (two WAL segments) a server may already have been refused a new file.
 FULL = 32 * 2**20
 
@@ -75,6 +79,9 @@ def group(index, count, processes):
 
 def side_by_side(tool, module, shards):
     """Run every shard in a process of its own at the same time; fails when one of them fails or the space ran out."""
+    commands = {shard: [sys.executable, __file__, tool] for shard in shards}
+    if shards[0].startswith("1/"):
+        commands["node"] = ["sh", "-c", NODE_TESTS]
     with tempfile.TemporaryDirectory(prefix="verdify-campaign-shared-") as directory:
         # postgres_bin also sets this process's LD_LIBRARY_PATH, which the shards inherit.
         binaries = module.postgres_bin(Path(directory), timescale=True)
@@ -91,7 +98,7 @@ def side_by_side(tool, module, shards):
                 "CAMPAIGN_POSTGRES_BIN": str(binaries),
                 "CI_TEST_REPORT": f"{directory}/report-{shard.replace('/', 'of')}.json",
             }
-            command = [sys.executable, __file__, tool]
+            command = commands[shard]
             with subprocess.Popen(
                 command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
             ) as process:
@@ -101,13 +108,13 @@ def side_by_side(tool, module, shards):
                         refused.append(shard)
             return process.returncode
 
-        with ThreadPoolExecutor(len(shards) + 1) as pool:
+        with ThreadPoolExecutor(len(commands) + 1) as pool:
             pool.submit(watch)
             try:
-                codes = list(pool.map(run, shards))
+                codes = list(pool.map(run, commands))
             finally:
                 done.set()
-    for shard, code in zip(shards, codes, strict=True):
+    for shard, code in zip(commands, codes, strict=True):
         print(f"campaign shard {shard}: exit {code}", flush=True)
     # Not the free space itself: this log is public, and /tmp can be on the disk of the machine.
     print(f"campaign: the free space in /tmp fell by at most {(free[0] - min(free)) >> 20} MiB", flush=True)
