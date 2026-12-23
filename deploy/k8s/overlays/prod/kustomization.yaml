@@ -304,7 +304,7 @@ images:
     digest: sha256:2aeb62b2b736d1acb3eb628a55f60b56779e75033f25acb5ca5084173a534185
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:6fb3fac4e4179a97acb96a10caa96daad16f139c1532dceefb8f1d8e21b4ec2c
+    digest: sha256:d5d9d1e6e5e82b22e6db677bfef50cabc547bfdf9d332b27225390fd947e022d
 
 # Release pins: the digests production runs for the four actuator-managed
 # images. kustomize applies `transformers:` after `images:`, so these replace
