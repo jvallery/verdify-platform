@@ -529,7 +529,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Indoor Lux, Outdoor Lux & Solar Altitude",
-      "description": "Light at the older, analog meter in the house, light on the roof (Tempest) and sun angle. The glazing and the shadows on the meter keep the indoor line lower. It stops below 2,820 lx, because its meter cannot show less. From March 16, 2026 until the first firmware built after December 24, 2026 it is 2,820 lx too low.",
+      "description": "Light at the older, analog meter in the house, light on the roof (Tempest) and sun angle. The glazing and the shadows on the meter keep the indoor line lower. 0 means 2,820 lx or less, because the controller's input cannot show less. From March 16, 2026 until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
@@ -546,7 +546,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL AND lux > 0\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL\nORDER BY ts",
           "format": "time_series",
           "refId": "A"
         },
