@@ -1138,7 +1138,7 @@ def _fresh_climate_sample(ts: datetime) -> dict[str, Any] | None:
     merged.update(state.climate)
     for probe in ("south_1", "west"):
         if merged.get(f"soil_moisture_{probe}") == 0:
-            # A probe out of the soil reports 0 % (in the soil none has read below 2 %): nothing it sends is the soil's.
+            # 0 % is never the soil's moisture: the probe is out of the soil or its read failed. Nothing it sends counts.
             merged |= dict.fromkeys(c for c in merged if c.startswith("soil_") and c.endswith(probe))
     # Validate ranges on every known column (rh∈[0,100], vpd∈[0,20], etc.).
     # extra="ignore" means novel column names pass through to the INSERT —

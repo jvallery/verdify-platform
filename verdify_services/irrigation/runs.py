@@ -534,7 +534,8 @@ async def deltas_between(conn: asyncpg.Connection, after: datetime, through: dat
 
 async def days_of_groups(conn: asyncpg.Connection, bounds: Sequence[datetime], at: datetime) -> list[list[DayGroup]]:
     """``day_groups()`` of each day between two of ``bounds``, its midnights in UTC: ``fn_irrigation_minutes_daily``'s
-    rows, without that function's plan over every chunk of history (about 0.4 s for any window)."""
+    rows, without that function's plan over every chunk of history (about 0.4 s for any window). A day without relay
+    data, which the function leaves out, has its lines here, with 0 gallons."""
     items = await attributed_runs(conn, {line_id: (bounds[0], bounds[-1]) for line_id in LINE_IDS}, at)
     deltas = await deltas_between(conn, bounds[0] - _MICROS, bounds[-1] + MAX_DELTA_SPAN)
     days: list[list[AttributedRun]] = [[] for _ in bounds[1:]]

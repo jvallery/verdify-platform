@@ -101,8 +101,8 @@ METRICS_MEDIA_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 PROBLEM_JSON = "application/problem+json"
 
 ATTEST_SQL = "SELECT current_user = session_user AND verdify_dashboard_runtime.fn_attest_login()"
-# RESET ALL runs when a connection goes back to the pool, so these are set again at every checkout. jit is off as on
-# the public API's pool: the planner and health views are small, but JIT can spend seconds compiling them.
+# RESET ALL runs when a connection goes back to the pool, so these are set again at every checkout. jit is off: the
+# planner and health views are small, but JIT can spend seconds compiling them.
 SETUP_SQL = "SET application_name = 'verdify-operator-api'; SET jit = off"
 CREATE_SESSION_SQL = (
     "INSERT INTO public.dashboard_session (token_sha256, username, display_name, role, expires_at) "
