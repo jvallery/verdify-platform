@@ -397,7 +397,7 @@ def test_resolve_acts_on_every_repeat_and_refuses_an_unknown_id(dsn):
         result = await alerts.resolve(mcp, AGENT, first, "valve freed", None)
         assert (result.value.status, result.value.resolved_by) == ("resolved", "agent:db-test")
         rows = await mcp.fetch(
-            "SELECT disposition, resolved_by, resolution FROM public.alert_log WHERE alert_type = 'relay_stuck'"
+            "SELECT disposition, resolved_by, resolution FROM public.alert_log WHERE sensor_id = 'mister_south'"
         )
         assert {tuple(row) for row in rows} == {("resolved", "agent:db-test", "valve freed")} and len(rows) == 2
         problem = await refused(alerts.resolve(mcp, AGENT, 2_000_000_000, None, None))
