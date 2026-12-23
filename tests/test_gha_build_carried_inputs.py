@@ -73,7 +73,7 @@ def repo(tmp_path: Path):
         head = git(tmp_path, "rev-parse", "HEAD")
         if push:
             return IMPACT.classify_push(tmp_path, base, head, include_carried=include_carried)
-        return IMPACT.classify(tmp_path, base, head)
+        return IMPACT.buildcheck(tmp_path, base, head)
 
     return change
 
@@ -134,11 +134,8 @@ def test_other_images_follow_their_own_inputs(repo):
     assert repo(["uv.lock"])["profiles"] == ["api", "mcp", "ingestor"]
 
 
-def test_the_pull_request_build_check_still_builds_on_carried_inputs(repo):
-    result = repo(["docs/notes/guide.md"], push=False)
-    assert result["profiles"] == ["ingestor"]
-    result = repo(["verdify_schemas/tests/test_schema.py"], push=False)
-    assert {"api", "mcp", "ingestor"} <= set(result["profiles"])
+def test_a_pull_request_builds_no_image_for_carried_inputs(repo):
+    assert repo(["docs/notes/guide.md", "verdify_schemas/tests/test_schema.py"], push=False) == {}
 
 
 def test_a_manual_dispatch_publishes_carried_inputs(repo):

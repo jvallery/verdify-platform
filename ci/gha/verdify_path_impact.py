@@ -9,6 +9,7 @@ No credential, deployment, model or device operation exists in this adapter.
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import re
@@ -152,8 +153,7 @@ TEST_FILE_LINE = re.compile(r"\s+tests/test_\w+\.py(?: \\)?")
 # changes to an image are carried inputs publishes no candidate for it, so a
 # documentation or test merge opens no pin pull request; the next build of that
 # image for any other cause ships them, because every build copies the whole
-# checkout. The pull request build-check still builds on them, and a manual
-# dispatch of build.yml publishes them (--include-carried).
+# checkout. A manual dispatch of build.yml publishes them (--include-carried).
 #   docs/**                  the ingestor's site-content corpus, indexed as text.
 #                            docs/planner/** is not carried: it is the planner
 #                            playbook, which changes what the planner is told.
@@ -162,6 +162,42 @@ TEST_FILE_LINE = re.compile(r"\s+tests/test_\w+\.py(?: \\)?")
 # Dockerfiles: these changes select nothing, a source change still selects.
 CARRIED_INPUTS = ("docs/**", "verdify_schemas/tests/**")
 CARRIED_EXCEPT = ("docs/planner/**",)
+# The pull request build check ("ci / buildcheck") builds an image when its recipe changed: what
+# decides whether the build works (buildcheck()). A RUN line counts as reading every file that its
+# stage has copied, except for the commands listed here. Each has a glob for the copied files whose
+# content matters to it, "" for none. On main, build.yml builds an image for every changed input that
+# is not carried.
+IMPORT_LINE = r'python -c "([^"]*)"'
+RUN_READS = (
+    # These need a file to be there, whatever is in it. A copied file that is gone always builds.
+    (r"(chmod|chown -R|cp -a|install -m 0755|mkdir -p|rm -r?f|useradd)( [\w./:*+-]+)+", ""),
+    (r"find( [\w./-]+)+ -exec chmod 0644 \{\} \+", ""),
+    (r"(! command -v|test ! -e) [\w./-]+", ""),
+    # tests/test_image_imports.py runs the import lines on exactly the copied files, with the
+    # Python 3.13 that the images have, and finds a module that would get in the way of pip. The lab
+    # publisher has Python 3.11, so the package that it imports also builds it.
+    (IMPORT_LINE, ""),
+    (r"(/opt/venv/bin/)?python -m pip uninstall -y pip", ""),
+    (r'/opt/venv/bin/python -c "[^"]*; import verdify_public\.output_policy"', "verdify_public/**"),
+    # The dashboard job builds the application on every change below dashboard/. The files directly
+    # in that folder configure pnpm and the build.
+    (r"pnpm (build|prune --prod --ignore-scripts)", "dashboard/*"),
+    # The lab publisher tests its copy of site/.
+    (r"(npm test --|node --test)( quartz/[\w./-]+)+", "site/**"),
+    (r'node --input-type=module -e "[^"/]*"', "site/**"),
+)
+# A change of the build check itself, or of the test that stands in for it, builds every image. Of
+# ci.yml only its part counts (buildcheck_lines()). .gitattributes can change any file of a checkout.
+BUILDCHECK_FILES = (
+    "ci/gha/buildcheck*",
+    "ci/gha/lib.sh",
+    "ci/gha/verdify_path_impact.py",
+    "tests/test_image_imports.py",
+    ".github/workflows/estate-checks.yml",
+    ".github/workflows/estate-image-build.yml",
+    "**/.gitattributes",
+)
+CI_WORKFLOW = ".github/workflows/ci.yml"
 PIN_PATH = "deploy/k8s/overlays/prod/kustomization.yaml"
 # Light paths (CI audit 2026-11-16): a PR or push whose every changed path is in
 # one of these classes runs only the checks that prove that class; every other
@@ -180,8 +216,8 @@ LIGHT_PIN_PATHS = (
 # site-content playbook root) and the dashboard OpenAPI folder (schema tests, the
 # dashboard build).
 # docs/ as a whole is copied into the ingestor image as the site-content corpus:
-# content, not code, so the PR image build-check still builds the ingestor, and a
-# main push publishes no ingestor candidate for it (CARRIED_INPUTS).
+# content, not code, so neither the pull request build check nor a main push builds
+# the ingestor for it (RUN_READS, CARRIED_INPUTS).
 LIGHT_DOC_ROOTS = ("docs/", "research/")
 LIGHT_DOC_EXCLUDED = ("docs/planner/", "docs/design/dashboard/openapi/")
 REGULAR_FILE = "100644"
@@ -203,6 +239,11 @@ def git(root, *args):
 
 def blob(root, revision, path):
     return git(root, "show", revision + ":" + path).decode()
+
+
+def changed_paths(root, base, head, *options):
+    names = git(root, "diff", "--name-only", "-z", "--no-renames", *options, base, head).decode()
+    return sorted(set(names.split("\0")) - {""})
 
 
 def copies(text):
@@ -228,7 +269,8 @@ def copies(text):
     return result
 
 
-def glob_match(path, pattern):
+@functools.cache
+def glob_pattern(pattern):
     # Docker/Go glob '*' cannot cross a directory separator. '**' is the
     # explicit recursive form; '**/' also matches zero directories.
     if any(c in pattern for c in "\\[]"):
@@ -251,7 +293,11 @@ def glob_match(path, pattern):
         else:
             parts.append(re.escape(pattern[i]))
             i += 1
-    return bool(re.fullmatch("".join(parts), path))
+    return re.compile("".join(parts))
+
+
+def glob_match(path, pattern):
+    return bool(glob_pattern(pattern).fullmatch(path))
 
 
 def ignored(path, text):
@@ -441,10 +487,7 @@ def classify(root, base, head, publish=False):
         result["fallback"] = "missing usable exact base; build all profiles"
         return result
     try:
-        paths = sorted(
-            set(git(root, "diff", "--name-only", "-z", "--no-renames", base, head).decode().rstrip("\0").split("\0"))
-            - {""}
-        )
+        paths = changed_paths(root, base, head)
         result["paths_sha256"] = hashlib.sha256(json.dumps(paths, separators=(",", ":")).encode()).hexdigest()
         checks = checks_for(paths)
         checks["climate-law-year"] = climate_law_year(root, base, head, paths)
@@ -499,6 +542,82 @@ def classify(root, base, head, publish=False):
         result["checks"] = dict.fromkeys(CHECKS, True)
         result["light"] = "none"
     return result
+
+
+def instructions(text):
+    """The instructions of a Dockerfile, one line each: comments dropped, continued lines joined."""
+    kept = [line.rstrip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    return [" ".join(line.split()) for line in "\n".join(kept).replace("\\\n", " ").splitlines()]
+
+
+def read_by_run(lines, paths):
+    """Those of paths, changed files that the image copies, that a RUN line depends on (RUN_READS)."""
+    read, stages, copied = set(), {}, []
+    for line in lines:
+        keyword, _, rest = line.partition(" ")
+        if keyword.upper() == "FROM":
+            # A stage that continues an earlier one starts with the files of that one.
+            words = [word for word in rest.lower().split() if not word.startswith("--")]
+            copied = stages[words[-1]] = list(stages.get(words[0], ()))
+        elif keyword.upper() == "COPY":
+            stage = re.match(r"--from=(\S+)", rest)
+            # A stage named by its number, or another image: count every stage so far.
+            copied += stages.get(stage[1].lower(), sum(stages.values(), [])) if stage else copies(line)
+        elif keyword.upper() == "RUN":
+            for command in rest.split(" && "):
+                glob = next((glob for pattern, glob in RUN_READS if re.fullmatch(pattern, command)), "**")
+                read |= {path for path in paths if glob_match(path, glob) and any(matches(path, s) for s in copied)}
+    return read
+
+
+def buildcheck_lines(workflow):
+    """The lines of ci.yml that the build check depends on: all but comments and the other jobs."""
+    kept, in_jobs, job = [], False, ""
+    for line in workflow.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            in_jobs, job = line.startswith("jobs:"), ""
+        elif in_jobs and re.match(r"  \S", line):
+            job = line.strip()
+        if not job or job.startswith("buildcheck"):
+            kept.append(line)
+    return kept
+
+
+def buildcheck(root, base, head):
+    """The images that a pull request builds, each with the changed paths that call for it: its
+    Dockerfile, an ignore file, a copied file that a RUN line depends on, and a copied file that is
+    gone (deleted, renamed, or no plain file any more). An unknown change and a change of the check
+    itself build every image."""
+    everything = dict.fromkeys(PROFILES, ["unknown change"])
+    if not SHA.fullmatch(base or ""):
+        return everything
+    try:
+        paths = changed_paths(root, base, head)
+        gone = set(changed_paths(root, base, head, "--diff-filter=DT"))
+        check = [path for path in paths if any(glob_match(path, pattern) for pattern in BUILDCHECK_FILES)]
+        if CI_WORKFLOW in paths and buildcheck_lines(blob(root, base, CI_WORKFLOW)) != buildcheck_lines(
+            blob(root, head, CI_WORKFLOW)
+        ):
+            check.append(CI_WORKFLOW)
+        if check:
+            return dict.fromkeys(PROFILES, check)
+        selected = {}
+        for name, dockerfile in PROFILES.items():
+            lines = instructions(blob(root, head, dockerfile))
+            # Kaniko reads <Dockerfile>.dockerignore in place of the root file.
+            own_ignore = dockerfile + ".dockerignore"
+            ignore = blob(root, head, own_ignore if _mode(root, head, own_ignore) else ".dockerignore")
+            sources = copies("\n".join(lines))
+            copied = [path for path in paths if any(matches(path, s) for s in sources) and not ignored(path, ignore)]
+            causes = {dockerfile, own_ignore, ".dockerignore"}.intersection(paths)
+            causes |= gone.intersection(copied) | read_by_run(lines, copied)
+            if causes:
+                selected[name] = sorted(causes)
+        return selected
+    except (ValueError, subprocess.CalledProcessError):
+        return everything
 
 
 def classify_push(root, base, head, include_carried=False):
@@ -687,6 +806,7 @@ def main():
         receipt = classify_push(args.root, args.base, args.head, include_carried=args.include_carried)
     else:
         receipt = classify(args.root, args.base, args.head)
+        receipt["buildcheck"] = buildcheck(args.root, args.base, args.head)
     # PR validation always runs its gates, including pin-only changes.
     if not args.push and receipt["mode"] == "skip":
         receipt["mode"] = "validate"

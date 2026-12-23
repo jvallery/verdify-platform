@@ -385,6 +385,8 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_firmware_template_entities_published.py
     tests/test_gha_build_base_and_buildcheck.py
     tests/test_gha_build_carried_inputs.py
+    tests/test_gha_buildcheck_recipe.py
+    tests/test_image_imports.py
     tests/test_irrigation_schedule_conflicts.py
     tests/test_lab_plantings_render.py
     tests/test_product_metrics.py

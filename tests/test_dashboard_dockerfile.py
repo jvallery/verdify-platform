@@ -221,3 +221,20 @@ def test_final_stage_carries_every_local_module_the_server_imports():
     assert {"oidc.mjs", "session.mjs", "origin.mjs", "proxy.mjs"} <= {
         path.name for path in (DASHBOARD / "bff").iterdir()
     }
+
+
+def test_the_dashboard_job_builds_what_the_pull_request_build_of_this_image_leaves_out():
+    """A pull request builds this image only when its recipe changed (RUN_READS in
+    ci/gha/verdify_path_impact.py): the browser parts of the dashboard job run `pnpm build` on every
+    change below dashboard/. They have the whole checkout, the image has only dashboard/, so the
+    application may use nothing outside that folder."""
+    scripts = json.loads((DASHBOARD / "package.json").read_text(encoding="utf-8"))["scripts"]
+    assert "pnpm build" in scripts["test:browser"].split(" && ")
+    assert "check pnpm run --if-present test:browser" in (REPO_ROOT / "ci/gha/dashboard-checks.sh").read_text()
+    outside = []
+    for path in sorted((DASHBOARD / "app").rglob("*")):
+        if path.suffix in {".ts", ".tsx", ".css"} and ".test." not in path.name:
+            for name in re.findall(r"""["'`(](\.\.?/[^"'`)\s]+)""", path.read_text(encoding="utf-8")):
+                if not Path(os.path.normpath(path.parent / name)).is_relative_to(DASHBOARD):
+                    outside.append(f"{path.relative_to(DASHBOARD)}: {name}")
+    assert outside == []
