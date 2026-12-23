@@ -19,7 +19,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / firmware-logic` | aggregate of the validate parts; `containment-firmware` runs the firmware logic, gap-log, override-replay, running-alone, climate-law and invariant suites |
 | `ci / firmware-secretless-compile` | aggregate of the two compile shards (`-greenhouse`, `-greenhouse-recovery`) |
 | `ci / campaign-qualification` | aggregate of the six campaign-qualification shards, balanced by measured file time (`ci/gha/campaign-shard-weights.json`) |
-| `ci / buildcheck` | builds the impacted images without pushing; on push it reports the skipped impact as a pass |
+| `ci / buildcheck` | builds the impacted images without pushing; outside a pull request it reports the skipped impact as a pass |
 | `ci / secret-scan` | gitleaks over the checked-out tree (`ci/gha/gitleaks.sh`, `.gitleaks.toml`); runs on every event, no path filter |
 
 Shard contexts are not required themselves; their aggregate is. Every job and shard should finish
@@ -37,8 +37,10 @@ still reports; a check that the class does not need passes as "not impacted":
 |---|---|---|
 | `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml`, `deploy/k8s/overlays/prod/release-pins.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | the validate `pins` part (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape and release-pin tests), secret-scan, lint, buildcheck |
 | `docs` | every changed path is Markdown whose file name no file under `tests/`, `verdify_schemas/tests/`, `scripts/`, `ci/`, `.github/` or the `Makefile` mentions | secret-scan, lint, buildcheck (the ingestor image copies `docs/`), dashboard when its own flag selects it |
-| `verified` | push to `main` only (#1716 C1): the commit is a merged pull request's merge commit, a successful `pull_request` run of `ci` for that pull request's head logged `VERDIFY_TESTED_TREE` equal to this commit's tree (`ci/gha/verified_on_pr.py`; any API error or mismatch is full) | secret-scan, lint, the aggregates (each passes as "not impacted") |
 | full | anything else, every classifier fallback, and the nightly `schedule` run (09:17 UTC, no base) | everything, as before |
+
+A pull request run tests its merge with `main`, so no run follows the merge. `main` itself
+runs once a night, always in full.
 
 Independently, `firmware-check` (the firmware tree, `ci/esphome-ci.Dockerfile`,
 `ci/gha/**` or `.github/workflows/**` changed) selects the two

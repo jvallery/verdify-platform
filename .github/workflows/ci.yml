@@ -17,16 +17,14 @@
 #               validate "pins" part (both renders, zero Secret, pin shape) runs
 #   light=docs  every change is Markdown no test, script or CI file names: no
 #               validate part, campaign-qualification or platform check runs
-#   light=verified  (push to main only, #1716 C1) the commit's exact tree already
-#               passed a pull_request run (ci/gha/verified_on_pr.py): no validate
-#               part, campaign shard, firmware compile or dashboard check runs again
 #   full=true   anything else: every check, as before
 #   firmware-check  the ESPHome compile runs only when the firmware tree or the
 #               CI plumbing changes
 #   dashboard-check  the three dashboard parts run only when the dashboard, its
 #               contract or a source of its words table changes
-# A nightly scheduled run is always full (no base). secret-scan, lint and
-# buildcheck run as before.
+# Nothing runs after a merge, because a pull request run tests its merge with main.
+# main itself runs once a night, always in full (no base). secret-scan, lint and
+# buildcheck run on every event.
 #
 # "ci / platform-static", "ci / platform-tests" and "ci / firmware-logic" keep
 # their names but aggregate the validate parts (#1716 C2): their work (ruff, the
@@ -52,8 +50,6 @@ name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:   # estate-ci pin-bump dispatches this on its pin branch
   schedule:
     - cron: "17 9 * * *"   # one full run of main per night (#1716 C1)
@@ -61,12 +57,10 @@ on:
 permissions:
   contents: read
 
-# One group per PR (a new push supersedes the PR's older run) and one group per
-# commit on main (#1535). cancel-in-progress: false alone does not
-# protect main: GitHub keeps one pending run per group and replaces it with the
-# next one, so a shared main group left most main commits with no CI run.
+# One group per PR (a new push supersedes the PR's older run) and one per branch
+# for nightly and manual runs, which are never cancelled.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -95,10 +89,6 @@ jobs:
     name: ci / path-impact
     runs-on: verdify-platform-ci-gate
     timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read         # the pull request's ci run and its path-impact log (ci/gha/verified_on_pr.py)
-      pull-requests: read   # the merged pull request of a main commit
     outputs:
       light: ${{ steps.impact.outputs.light }}
       full: ${{ steps.impact.outputs.full }}
@@ -111,18 +101,15 @@ jobs:
           persist-credentials: false
       - id: impact
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          VERDIFY_VERIFY_ON_PR: "true"
         run: ci/gha/trusted-precheck.sh && ci/gha/path-impact.sh
 
   # Native `validate`: scripts/ci-local.sh with the diff gates, run as four
   # parallel parts (VALIDATE_PART, #1459); each part stays serial inside so the
   # wall-clock assertions keep their own CPU. The required context
   # "ci / validate" is the aggregate, which fails unless every part succeeded.
-  # Path impact lists the parts: the four, only "pins" (pin-only), or none (docs-only
-  # or verified). "ci / platform-static", "ci / platform-tests" and "ci / firmware-logic"
-  # aggregate the same parts (#1716 C2).
+  # Path impact lists the parts: the four, only "pins" (pin-only), or none (docs-only).
+  # "ci / platform-static", "ci / platform-tests" and "ci / firmware-logic" aggregate the
+  # same parts (#1716 C2).
   validate-part:
     name: ci
     needs: [trusted-precheck, path-impact]

@@ -394,6 +394,7 @@ def test_the_validate_parts_carry_the_work_of_the_retired_registry_steps():
 def test_the_nightly_run_is_always_full():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
     assert workflow[True]["schedule"], "ci.yml keeps one scheduled full run"
+    assert "push" not in workflow[True], "a pull request run already tested the merge with main"
     result = subprocess.run(
         ["bash", "-c", f". {GHA / 'lib.sh'}; ci_base"],
         cwd=ROOT,
