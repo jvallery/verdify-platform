@@ -11,7 +11,7 @@
 #
 # Observed steady CPU (kubectl top -n verdify-prod):
 #   lab 1m | api 3m | mcp 3m | planner 19m | grafana 26m(+renderer)
-#   | traefik 2m. Requests are LEFT AS-IS (already sane for scheduling).
+#   | traefik 2m. The CPU requests of api and mcp hold their 14-day peak x 1.15.
 #
 # NOT INCLUDED (device path, gated ha-3): verdify-ingestor, verdify-setpoint-server.
 # Those keep NO CPU limit on purpose (CFS throttling harms device keepalive).
@@ -45,10 +45,10 @@ spec:
         - name: api
           resources:
             requests:
-              cpu: 250m
+              cpu: 50m       # 14d peak 17m (read 2026-12-23)
               memory: 128Mi  # p99 84Mi x 1.15, 64Mi steps (#2012)
             limits:
-              cpu: "2"       # 8x request; ample headroom for asyncpg bursts
+              cpu: "2"       # ample headroom for asyncpg bursts
               memory: 1Gi
 ---
 apiVersion: apps/v1
@@ -63,10 +63,10 @@ spec:
         - name: mcp
           resources:
             requests:
-              cpu: 250m
+              cpu: 50m       # 14d peak 30m (read 2026-12-23)
               memory: 128Mi  # p99 100Mi x 1.15, 64Mi steps (#2012)
             limits:
-              cpu: "2"       # 8x request
+              cpu: "2"       # caps a runaway only
               memory: 1Gi
 ---
 apiVersion: apps/v1
