@@ -1,7 +1,7 @@
-# #1022: sole ESP32 writer; exact Shelly TCP/502 exception approved by Jason.
-# #1183 (VD-70): the YINMIK hydro meter's reserved address on Tuya local TCP/6668,
-# read-only status() polls. No UDP 6666/6667: the reader never listens for discovery.
-# #1370: HAOS 192.168.30.107 TCP 1883 again, for the Frigate occupancy subscriber (VD-48 had removed it).
+# #1022: the in-cluster half of the sole ESP32 writer's egress. Its devices (the controller, Home
+# Assistant, the two meters) and the API server endpoints behind the writer Lease are admitted one
+# host and one port at a time by a policy kept outside this repository (deploy/k8s/SECRETS.md,
+# "Device endpoints"). Never add a device address or a wider range here.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -29,34 +29,6 @@ spec:
       port: 53
     - protocol: TCP
       port: 53
-  - to:
-    - ipBlock:
-        cidr: 192.168.10.111/32
-    ports:
-    - protocol: TCP
-      port: 6053
-  - to:
-    - ipBlock:
-        cidr: 192.168.10.36/32
-    ports:
-    - protocol: TCP
-      port: 502
-  - to:
-    - ipBlock:
-        cidr: 192.168.10.105/32
-    ports:
-    - protocol: TCP
-      port: 6668
-  - to:
-    - ipBlock:
-        cidr: 192.168.30.107/32
-    ports:
-    - protocol: TCP
-      port: 8123
-    # #1370: the HAOS MQTT broker, read-only subscription to Frigate's greenhouse
-    # person count (verdify-mqtt login) so occupancy reaches the controller in seconds.
-    - protocol: TCP
-      port: 1883
   - to:
     - podSelector:
         matchLabels:
@@ -97,16 +69,6 @@ spec:
       port: 5000
     - protocol: TCP
       port: 1984
-  - to:
-    - ipBlock:
-        cidr: 192.168.30.31/32
-    - ipBlock:
-        cidr: 192.168.30.32/32
-    - ipBlock:
-        cidr: 192.168.30.33/32
-    ports:
-    - protocol: TCP
-      port: 6443
   - to:
     - podSelector:
         matchLabels:

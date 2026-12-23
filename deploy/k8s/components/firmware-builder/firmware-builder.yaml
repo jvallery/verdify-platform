@@ -164,6 +164,31 @@ spec:
                 secretKeyRef:
                   name: verdify-firmware-wifi
                   key: wifi_password
+            - name: CONTROLLER_IP
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-controller-network
+                  key: CONTROLLER_IP
+            - name: CONTROLLER_GATEWAY
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-controller-network
+                  key: CONTROLLER_GATEWAY
+            - name: CONTROLLER_DNS
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-controller-network
+                  key: CONTROLLER_DNS
+            - name: CONTROLLER_NTP_1
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-controller-network
+                  key: CONTROLLER_NTP_1
+            - name: CONTROLLER_NTP_2
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-controller-network
+                  key: CONTROLLER_NTP_2
             - name: PLATFORMIO_CORE_DIR
               value: /opt/verdify-platformio
             - name: ESPHOME_DATA_DIR

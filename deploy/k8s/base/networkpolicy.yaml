@@ -120,10 +120,6 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: traefik
-        # MetalLB L2 LoadBalancer traffic for the apps-pool surface arrives from
-        # outside the cluster on the apps VLAN.
-        - ipBlock:
-            cidr: 192.168.7.0/24
       ports:
         - protocol: TCP
           port: 8080
@@ -184,59 +180,6 @@ spec:
           port: 8080
         - protocol: TCP
           port: 8000
-# ============================================================================
-# 6. gated-§3.4 — DEVICE-VLAN EGRESS ALLOW for the ingestor.  *** PLACEHOLDER ***
-#
-# This is the SINGLE BIGGEST DESIGN RISK and a GATED SPIKE. The egress allow
-# below would let the ingestor pod reach the ESP32 (192.168.10.0/24:6053),
-# Home Assistant / local MQTT (192.168.30.107), and Frigate (192.168.30.142)
-# across VLANs. It is INTENTIONALLY COMMENTED OUT and MUST NOT be enabled here:
-#   - It touches firewall/router posture (a *third* VLAN allowance beyond the
-#     two-VLAN apps/agents model) and requires exact-target validation
-#     (handoff §3.4 / §6 hard boundary).
-#   - It is only meaningful once the device-VLAN reachability + 5-10s latency
-#     spike has been PROVEN from a real pod. Until then the ingestor stays
-#     VM-side.
-# Enabling it is a separate, gated PR — not part of this manifest tree.
-# ----------------------------------------------------------------------------
-# apiVersion: networking.k8s.io/v1
-# kind: NetworkPolicy
-# metadata:
-#   name: allow-ingestor-device-egress
-#   labels:
-#     app.kubernetes.io/part-of: verdify
-# spec:
-#   podSelector:
-#     matchLabels:
-#       app.kubernetes.io/component: ingestor
-#   policyTypes: ["Egress"]
-#   egress:
-#     # ESP32 ESPHome native API (greenhouse VLAN) — telemetry + setpoint/occupancy push
-#     - to:
-#         - ipBlock:
-#             cidr: 192.168.10.0/24
-#       ports:
-#         - protocol: TCP
-#           port: 6053
-#     # Home Assistant REST + local MQTT (services VLAN)
-#     - to:
-#         - ipBlock:
-#             cidr: 192.168.30.107/32
-#       ports:
-#         - protocol: TCP
-#           port: 8123
-#         - protocol: TCP
-#           port: 1883
-#     # Frigate / go2rtc occupancy (services VLAN)
-#     - to:
-#         - ipBlock:
-#             cidr: 192.168.30.142/32
-#       ports:
-#         - protocol: TCP
-#           port: 5000
-#         - protocol: TCP
-#           port: 1984
-# ============================================================================
 ---
 # allow-db-from-agent (#302): admit an in-cluster dev/coding agent pod to the DB
 # for READ-ONLY queries (it logs in as the `agent` user — member of agent_ro /

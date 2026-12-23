@@ -1,5 +1,5 @@
 # #1011: no direct Internet, LAN, NAS, device or API egress.
-# #1351: the only non-cluster destination is local Cortex (traefik-apps 192.168.7.10:443) for
+# #1351: the only non-cluster destination is local Cortex (traefik-apps, 443) for
 # embed.main. MCP needs no verdify-outbound relay port: the chat relay (8082) left with #1352 and the
 # OpenAI embeddings relay (8081) with #1351.
 apiVersion: networking.k8s.io/v1
@@ -38,16 +38,9 @@ spec:
     - protocol: TCP
       port: 5432
   # #1351: Cortex embed.main for lessons_search/knowledge_search. cortex.vallery.net
-  # resolves to traefik-apps in cluster DNS; no other LAN host or port.
-  - to:
-    - ipBlock:
-        cidr: 192.168.7.10/32
-    ports:
-    - protocol: TCP
-      port: 443
-  # kube-proxy DNATs the 192.168.7.10 LoadBalancer VIP to the traefik-apps pods before policy is
-  # evaluated, so the ipBlock above never matches pod traffic: the real destination is the traefik
-  # pod's websecure port 8443. Estate pattern (cortex-ai-compute open-webui); excludes 9443/9444/8080.
+  # resolves to traefik-apps in cluster DNS; no other LAN host or port. kube-proxy translates the
+  # LoadBalancer address to a traefik pod before policy is evaluated, so the destination here is the
+  # traefik pod's websecure port 8443. Excludes 9443/9444/8080.
   - to:
     - namespaceSelector:
         matchLabels:

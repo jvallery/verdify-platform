@@ -273,6 +273,21 @@ it at its next poll once the kubelet refreshes the mount, with no restart. A new
 protocol version goes in `VERDIFY_HYDRO_PROBE_TUYA_VERSION`
 (`deploy/k8s/overlays/prod/hydro-probe.patch.yaml`).
 
+## Device endpoints
+
+Site addresses are not secrets, but this repository is public and does not hold them. The maintainer delivers
+these objects into `verdify-prod` from outside it, together with NetworkPolicies that admit each device client to
+its own hosts and ports:
+
+| ConfigMap | Keys | Read by |
+| --- | --- | --- |
+| `verdify-device-endpoints` | `ESP32_HOST`, `HA_URL`, `MQTT_HOST`, `VERDIFY_HYDRO_PROBE_HOST`, `VERDIFY_SHELLY_MODBUS_HOST` | ingestor and setpoint server (`envFrom`, required); `scripts/k3s-smoke.sh device-monitor` (`ESP32_HOST`) |
+| `verdify-controller-network` | `CONTROLLER_IP`, `CONTROLLER_GATEWAY`, `CONTROLLER_DNS`, `CONTROLLER_NTP_1`, `CONTROLLER_NTP_2` | the firmware builder (compiled into the signed image) and the flasher (`CONTROLLER_IP`, its upload target) |
+
+A changed value reaches a pod only when it restarts, and `scripts/gen-config-revision.sh` does not see it. The
+policies in this repository bound each pod to the cluster (and the few public hosts it needs), so a missing
+private policy takes a device away from its client and never opens anything.
+
 ## Public contact verification (#1008)
 
 `verdify-contact-turnstile` / `VERDIFY_TURNSTILE_SECRET` is rendered by agents central KSOPS into `verdify-prod`, consumed only by `verdify-api`. The public widget sitekey belongs in Quartz; hostname `lab.verdify.ai` and action `contact` are checked at Siteverify. No secret is stored in this repository.

@@ -777,10 +777,10 @@ monitoring-stack take one pull request each.
 | NetworkPolicy | Port | Namespace |
 |---|---|---|
 | traefik-apps pods → web | 3000 | `verdify-dashboard` ingress (default-deny ingress otherwise) |
-| web egress: `egress-deny-management` | any but the management set | `verdify-dashboard`: network-infra#839's vendored policy, as in `verdify-prod` (#1114) and `verdify-descheduler` (#1116). kube-dns, the operator API and `auth.vallery.net` (traefik-apps) lie outside the set, so no `egress-allow-management-*` policy is needed; from the pod, the issuer's `.well-known/openid-configuration` returns 200 |
+| web egress: `egress-local-only` | in-cluster only | `verdify-dashboard`: kube-dns, the operator API and `auth.vallery.net` (traefik-apps) are pods in the cluster, so no other egress policy is needed; from the pod, the issuer's `.well-known/openid-configuration` returns 200 |
 | web → `verdify-operator-api` | 8090 | `verdify-prod` ingress (namespace and pod selector) |
-| operator API → `verdify-db` | 5432 | `verdify-prod`: `allow-db-from-app` (`deploy/k8s/base/networkpolicy.yaml`) gains `operator-api`; it needs no egress allowlist of its own, so `egress-deny-management` keeps covering it |
-| operator API → `verdify-setpoint-server` | 8200 | `verdify-prod`: the new `allow-setpoint-from-operator-api` (VD-57, API-20; `deploy/k8s/components/setpoint-server/`). The setpoint server takes no token, so this allow is its guard; `egress-deny-management` already leaves in-cluster pods reachable |
+| operator API → `verdify-db` | 5432 | `verdify-prod`: `allow-db-from-app` (`deploy/k8s/base/networkpolicy.yaml`) gains `operator-api`; it needs no egress allowlist of its own, so `egress-local-only` keeps covering it |
+| operator API → `verdify-setpoint-server` | 8200 | `verdify-prod`: the new `allow-setpoint-from-operator-api` (VD-57, API-20; `deploy/k8s/components/setpoint-server/`). The setpoint server takes no token, so this allow is its guard; `egress-local-only` already leaves in-cluster pods reachable |
 | named agents → `verdify-mcp` | 8000 | `verdify-prod`: the new `allow-mcp-from-named-agents` (VD-59, §5.6) |
 
 Secrets, by name only, added to `deploy/k8s/SECRETS.md` with a Rotate line each (who seals it, what restarts).

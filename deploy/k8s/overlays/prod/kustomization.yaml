@@ -38,17 +38,11 @@ resources:
   # PLACEHOLDER Cortex Secret (#1350), read by the greenhouse-brief CronJob; local-config ANNOTATION
   # -> excluded from build output. Real verdify-planner-cortex/api_key.txt is live in verdify-prod (agents#6079 adopts it).
   - planner-cortex-secret.placeholder.yaml
-  # DEVICE WRITE PATH: the SINGLE egress allow letting the prod ingestor reach the
-  # live device VLAN. See allow-ingestor-device-egress.yaml.
+  # DEVICE WRITE PATH: the prod ingestor's egress. See allow-ingestor-device-egress.yaml.
   - allow-ingestor-device-egress.yaml
-  # network-infra#839: deny egress to the estate management set for every
-  # component without its own egress allowlist, plus the declared Home Assistant consumers.
-  - egress-deny-management.yaml
-  - egress-allow-management.yaml
-  # #1351/#1363: Verdify-owned private-ranges-only egress for every component without its own
-  # allowlist; the vendored deny above is narrowed to the two components that still need public egress.
+  # #1351/#1363: cluster-only egress for every component without its own allowlist.
   - egress-local-only.yaml
-  # #1496: the explicit allowlist for api and hermes-iris (in-cluster, Frigate, public 443 only).
+  # #1496: the explicit allowlist for api and hermes-iris (in-cluster and public 443 only).
   - egress-api-hermes-allowlist.yaml
   - verdify-outbound.yaml
   # #382 durable source spool: claim and sole consumer land together.
@@ -244,7 +238,6 @@ patches:
   # wedged writer, never during a DB outage) + soft anti-affinity off the
   # storage-flaky node6. Applying RESTARTS the single ESP32 writer (gated).
   - path: ingestor-resilience.patch.yaml
-  - path: shelly-source-clock.patch.yaml
   # VD-70: direct read-only YINMIK hydro meter reader; optional Secret mount.
   - path: hydro-probe.patch.yaml
   # #226/#227/#229: add verdify-serving priorityClass +
@@ -303,24 +296,6 @@ patches:
       version: v1
       kind: Deployment
       name: verdify-hermes-iris
-  # network-infra#839: the vendored egress-deny-management selects every pod (`{}`) and allows
-  # 0.0.0.0/0 minus the management set on every port. #1351/#1363 narrowed it to api and
-  # hermes-iris; #1496 replaces it for those two with egress-api-hermes-allowlist.yaml, so the
-  # vendored copy now selects a label no pod carries (the deploy/k8s/dashboard shape) and stays
-  # byte-identical to network-infra apart from the selector.
-  # egress-local-only.yaml selects every other component without its own Egress allowlist.
-  # NetworkPolicies are additive, so the selectors must never overlap.
-  # tests/test_egress_deny_management.py, tests/test_egress_local_only.py and
-  # tests/test_egress_api_hermes_allowlist.py check the pairing.
-  - target:
-      kind: NetworkPolicy
-      name: egress-deny-management
-    patch: |-
-      - op: replace
-        path: /spec/podSelector
-        value:
-          matchLabels:
-            network.vallery.net/public-egress: "true"
 
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api

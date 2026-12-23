@@ -275,24 +275,20 @@ def test_in_prod_allow_db_from_app_admits_the_operator_api(prod):
 
 
 def test_in_prod_egress_local_only_covers_the_operator_api(prod):
-    """#1351/#1363: the operator API gets private-range egress only (egress-local-only), not the
-    vendored deny's public egress, and no allowlist of its own."""
+    """#1351/#1363: the operator API gets in-cluster egress only (egress-local-only) and no
+    allowlist of its own."""
     local = one(prod, "NetworkPolicy", "egress-local-only")["spec"]["podSelector"]
-    deny = one(prod, "NetworkPolicy", "egress-deny-management")["spec"]["podSelector"]
     labels = one(prod, "Deployment", NAME)["spec"]["template"]["metadata"]["labels"]
     component = labels["app.kubernetes.io/component"]
     (local_expression,) = local["matchExpressions"]
     assert local_expression["key"] == "app.kubernetes.io/component"
     assert local_expression["operator"] == "NotIn" and component not in local_expression["values"]
-    # #1496: the vendored deny selects a label no pod carries.
-    assert not deny.get("matchExpressions") and not deny["matchLabels"].items() <= labels.items()
     own_egress = [
         doc["metadata"]["name"]
         for doc in prod
         if doc["kind"] == "NetworkPolicy"
         and "Egress" in doc["spec"]["policyTypes"]
-        and doc["metadata"]["name"]
-        not in {"egress-deny-management", "egress-local-only", "egress-api-hermes-allowlist"}
+        and doc["metadata"]["name"] not in {"egress-local-only", "egress-api-hermes-allowlist"}
         and all(labels.get(key) == value for key, value in doc["spec"]["podSelector"].get("matchLabels", {}).items())
         and not doc["spec"]["podSelector"].get("matchExpressions")
     ]

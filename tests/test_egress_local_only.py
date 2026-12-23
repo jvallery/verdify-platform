@@ -1,6 +1,6 @@
 """#1351/#1363 (Jason 2026-11-05: Verdify runs local-only): egress-local-only bounds every
-verdify-prod component without its own allowlist to private ranges, and only the declared
-exceptions keep public egress."""
+verdify-prod component without its own allowlist to the cluster, and only the declared exceptions
+keep public egress."""
 
 import ipaddress
 import subprocess
@@ -8,12 +8,10 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_egress_deny_management import pod_labels, policies, selected
+from test_egress_boundary import pod_labels, policies, selected
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = "egress-local-only"
-DENY = "egress-deny-management"
-PRIVATE = {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 # Workloads whose own policy may reach the public internet, with the decision that allows it.
 PUBLIC_BY_DECISION = {
     "verdify-outbound",  # Open-Meteo (accepted, #1351 row 6)
@@ -46,17 +44,12 @@ def reaches_public(policy):
     return False
 
 
-def test_local_only_allows_private_ranges_minus_the_vendored_management_set(rendered):
-    by_name = policies(rendered)
-    local, deny = by_name[LOCAL], by_name[DENY]
+def test_local_only_allows_the_cluster_and_no_site_or_public_address(rendered):
+    local = policies(rendered)[LOCAL]
     assert local["spec"]["policyTypes"] == ["Egress"]
     (rule,) = local["spec"]["egress"]
     assert "ports" not in rule
-    blocks = {peer["ipBlock"]["cidr"]: peer["ipBlock"].get("except", []) for peer in rule["to"]}
-    assert set(blocks) == PRIVATE
-    # A network-infra re-vendor of the deny must move this copy too.
-    assert blocks["192.168.0.0/16"] == deny["spec"]["egress"][0]["to"][0]["ipBlock"]["except"]
-    assert blocks["10.0.0.0/8"] == blocks["172.16.0.0/12"] == []
+    assert [peer["ipBlock"] for peer in rule["to"]] == [{"cidr": "10.0.0.0/8"}, {"cidr": "172.16.0.0/12"}]
     assert not reaches_public(local)
 
 
@@ -74,6 +67,4 @@ def test_every_pod_is_bounded_and_only_declared_exceptions_reach_the_internet(re
 
 
 def test_an_unlabeled_pod_is_local_only(rendered):
-    by_name = policies(rendered)
-    assert selected(by_name[LOCAL]["spec"]["podSelector"], {})
-    assert not selected(by_name[DENY]["spec"]["podSelector"], {})
+    assert selected(policies(rendered)[LOCAL]["spec"]["podSelector"], {})

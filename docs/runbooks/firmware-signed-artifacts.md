@@ -14,7 +14,9 @@ reviewed manifest digest, and defaults to verification only. Its only permitted
 network destination is controller TCP/3232. Neither template opens TCP/6053.
 
 The builder writes `secrets.yaml` with real YAML escaping (`firmware_release.py
-secrets-yaml`). After the compile it checks, value-blind, that each Wi-Fi and OTA
+secrets-yaml`). The file also carries the controller's own network settings from ConfigMap
+`verdify-controller-network`; the builder refuses values that are not addresses or a gateway
+outside the controller's subnet. After the compile it checks, value-blind, that each Wi-Fi and OTA
 literal in the generated `main.cpp` equals its Secret and appears in
 `firmware.ota.bin` (`check-credentials`). A failure stops the build before the
 archive and the signature, because a Wi-Fi mismatch is the one failure an OTA

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -33,6 +34,15 @@ SECRET_KEYS = {
     "wifi_password": "WIFI_PASSWORD",
     "ota_password": "OTA_PASSWORD",
     "api_encryption_key": "API_ENCRYPTION_KEY",
+}
+# The controller's own network settings: not secret, but kept outside the public repository
+# (ConfigMap verdify-controller-network), so the firmware reads them from secrets.yaml too.
+NETWORK_KEYS = {
+    "controller_ip": "CONTROLLER_IP",
+    "controller_gateway": "CONTROLLER_GATEWAY",
+    "controller_dns": "CONTROLLER_DNS",
+    "controller_ntp_1": "CONTROLLER_NTP_1",
+    "controller_ntp_2": "CONTROLLER_NTP_2",
 }
 # ESPHome setter in the generated main.cpp -> the environment variable it must carry.
 CREDENTIAL_SETTERS = {"set_ssid": "WIFI_SSID", "set_password": "WIFI_PASSWORD", "set_auth_password": "OTA_PASSWORD"}
@@ -97,9 +107,30 @@ def yaml_double_quoted(value: str) -> str:
     return "".join(out)
 
 
+def controller_network(environ: Mapping[str, str]) -> dict[str, str]:
+    """The controller's network settings, refused unless they can work together.
+
+    Like a Wi-Fi mismatch, a wrong address is a failure an OTA rollback cannot reach.
+    """
+    values = {}
+    for key, name in NETWORK_KEYS.items():
+        try:
+            address = ipaddress.IPv4Address(environ.get(name, ""))
+        except ValueError:
+            raise ValueError(f"{name} is not an IPv4 address") from None
+        if address.is_unspecified or address.is_multicast or address.is_loopback:
+            raise ValueError(f"{name} is not a host address")
+        values[key] = str(address)
+    subnet = ipaddress.ip_network(values["controller_ip"] + "/24", strict=False)
+    gateway = ipaddress.ip_address(values["controller_gateway"])
+    if gateway not in subnet or values["controller_gateway"] == values["controller_ip"]:
+        raise ValueError("CONTROLLER_GATEWAY is not another host on the controller's /24")
+    return values
+
+
 def write_secrets(path: Path, environ: Mapping[str, str]) -> None:
     """Write secrets.yaml from the environment with real escaping. Values never reach a log."""
-    lines = []
+    lines = [f"{key}: {yaml_double_quoted(value)}\n" for key, value in controller_network(environ).items()]
     for key, name in SECRET_KEYS.items():
         if not environ.get(name):
             raise ValueError(f"{name} absent")
@@ -300,8 +331,11 @@ def finish(directory: Path, revision: str, expected: str, public_key: Path, flas
         password = os.environ.get("OTA_PASSWORD")
         if not password:
             raise ValueError("OTA credential absent")
+        controller = os.environ.get("CONTROLLER_IP")
+        if not controller:
+            raise ValueError("CONTROLLER_IP absent")
         rc, _ = espota2.run_ota(
-            remote_host="192.168.10.111",
+            remote_host=controller,
             remote_port=3232,
             password=password,
             filename=directory / "firmware.ota.bin",
