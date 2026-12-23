@@ -424,7 +424,7 @@ New keys, bound to stored columns, all `MEASURED`, bucketed like their neighbour
 | power (new group) | `energy.ch0_power_w`, `energy.ch1_power_w` from `v_dashboard_energy`. Channel 1 is stored negative because its clamp is reversed (#1369); the key serves the magnitude and its note says so |
 
 One metric that exists gains a note: `climate.hydro_battery_pct` is marked "not reported: the meter runs on mains
-power". Release A removed nothing; `climate.co2_ppm` left later, because its sensor is stuck near 3,100 ppm (#2118).
+power". Release A removed nothing; `climate.co2_ppm` left later (#2118), because no value of it can be used (#2365).
 
 ## 6. Migration 320: dashboard projections
 
