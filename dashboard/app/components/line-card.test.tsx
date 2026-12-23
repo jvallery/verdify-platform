@@ -146,7 +146,7 @@ test("paused, waiting and unknown read in words; a paused line's primary is Resu
   expect(misting.state).toMatch(/^Running · VPD/);
   expect(misting.meta).toBe("Paused until 14:00 · VPD misting continues · by jason: rain");
   cleanup();
-  expect(row({ ...base, state: { ...base.state, code: "waiting", reason: "waiting for the manifold" } }).state).toBe("Waiting · waiting for the manifold");
+  expect(row({ ...base, state: { ...base.state, code: "waiting", reason: "another run or valve held the water" } }).state).toBe("Waiting · another run or valve held the water");
 });
 
 test("one pill: REQUESTED with the revision while it travels, NOT CONFIRMED with the reject in words; none before the engine, where the status line says why", () => {

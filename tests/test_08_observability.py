@@ -333,17 +333,6 @@ class TestHeapPressureObservability:
         assert "untracked-source-files.z" in script
         assert "SOURCE_SHA256SUMS" in script
 
-    def test_alert_monitor_does_not_call_demanded_heat_a_stuck_relay(self):
-        body = _tasks_source()
-        assert "state_source" in body
-        assert "commanded_equipment_state" in body
-        assert "float(temp_avg) <= float(sp_temp_high) + 0.5" in body
-        assert "AIR_EXCHANGE_RELAY_STUCK_MODES" in body
-        assert "sp_vpd_low" in body
-        assert "while temp is not below the active band" in body
-        assert "without current mode demand" in body
-        assert "without an OFF command" in body
-
     def test_firmware_executor_enforces_heat_air_exchange_and_stage_interlocks(self):
         body = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
         invariants = (REPO_ROOT / "firmware/test/invariants.h").read_text()

@@ -462,7 +462,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 #### US-WAT-02 · Live job state, and why not
 *P1, P2 · MVP · Water.* As a caretaker, I want each line to say whether it is idle, running, waiting or blocked and why, so that I never guess why water is or is not running.
 - State comes from the controller's `irr_state` readback with its age: running shows cause, schedule and time left; waiting or blocked shows the reason.
-- Reasons read as words: line disabled, paused until HH:MM, backing off or faulted (watchdog), someone inside (Frigate), cap reached, VPD reserve, RH or dew limit, no clock, waiting for the manifold ("L02 until 07:42").
+- Reasons read as words: line disabled, paused until HH:MM, backing off or faulted (watchdog), someone inside (Frigate), cap reached, VPD reserve, RH or dew limit, no clock, another run or valve held the water ("L02 until 07:42").
 - Until the irrigation firmware ships, rows show relay state only and say live job state arrives with it; schedule, line and mister changes are saved and read "Applies with the irrigation firmware" until `irr_program_id` first appears; only L01 runs, and Stop works on every line (US-WAT-23).
 
 #### US-WAT-03 · Watering minutes by zone and cause
@@ -479,7 +479,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-WAT-05 · Missed runs are loud
 *P1 · MVP · Water.* As the owner-operator, I want an occurrence that did not run flagged and alerted, so that no zone silently goes dry again (in 2026 the feed was dropped for 41 days with no alert).
-- A start may be up to 60 min late; after that the occurrence is `missed` with the controller's reason, and `irrigation_run_missed` (warning, `alert_log` category water) fires; it also fires when an occurrence the platform watched while connected has no outcome 2 h after its planned start.
+- A start may be up to 60 min late; after that the occurrence is `missed` with the controller's reason, and `irrigation_run_missed` (warning, critical from the second miss in a row while the line has an enabled schedule; `alert_log` category water) fires; it also fires when an occurrence the platform watched while connected has no outcome 2 h after its planned start.
 - An occurrence whose outcome was lost while the ingestor was disconnected reads `unknown`: a gap, never `missed`, and no alert.
 - The week view (line × day) shows each line's planned occurrences for the next 7 days and, under "Last 7 days", past outcomes; at 390 px a day switcher shows one day, with no horizontal scroll.
 

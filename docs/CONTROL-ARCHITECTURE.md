@@ -258,7 +258,8 @@ free, after three quarter writes in a row over 200 ms, or on an NVS error.
 - **Drying meter** (`climate_drying_meter`): seconds of drying, water and heat carried out, seconds wanted and
   refused. Counts from 0 at every boot.
 - **Relay counters** (`relay_counters`): lifetime starts per relay and fan run seconds, persisted. The daily record
-  is built from relay events; the counters are the independent check.
+  is built from relay events; the counters are the independent check. The host also accepts version 2, which adds the
+  run seconds of both heaters, the fogger and the vent; the running firmware sends version 1.
 - **Outdoor source** (`station`, `intake`, `none`), **band source** (`onchip_curve` or `corridor`), `sntp_valid`,
   and the **constants hash** (`climate_law_constants`), compared with the release's hash by the host.
 - **Controller health**, each per minute: free heap minute low, largest heap block minute low, control loop worst

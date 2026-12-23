@@ -151,6 +151,30 @@ def test_an_acknowledged_warning_that_turns_critical_opens_again_so_it_pages():
     assert row["resolved_at"] is None and len(log.of("setpoint_delivery_stuck", "dispatcher")) == 1
 
 
+def test_one_more_missed_run_opens_an_acknowledged_row_again():
+    ns = load_alert_lifecycle()
+    log = AlertLog(T0)
+
+    def sync(misses):
+        details = {"line_id": "L01", "slot_id": 4, "local_day": "2026-11-16", "planned_start": T0.isoformat()}
+        envelope = {
+            "alert_type": "irrigation_run_missed",
+            "severity": "critical",
+            "category": "water",
+            "sensor_id": "irrigation.L01",
+            "message": "missed",
+            "details": {**details, "rule": "reported_missed", "consecutive_misses": misses},
+        }
+        asyncio.run(ns["_sync_monitor_alerts"](log, [envelope], now=log.now))
+        [row] = log.of("irrigation_run_missed", "irrigation.L01")
+        return row
+
+    log.acknowledge(sync(2)["id"])
+    assert sync(2)["disposition"] == "acknowledged"
+    row = sync(3)
+    assert row["disposition"] == "open" and row["acknowledged_at"] is not None
+
+
 # ── #1638: the controller's clock ─────────────────────────────────────────
 
 
