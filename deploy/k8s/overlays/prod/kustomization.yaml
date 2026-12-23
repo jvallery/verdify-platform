@@ -285,26 +285,26 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:ee8aa10e1a7bb677f2188694658cf30b967f560d05b3ac1bf3be97f3e5814642
+    digest: sha256:258a8c303b3292a1ed02073fe4f1e6ab2e7ca099a436f7280cb412bb710bd1b0
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:a95c89a60cebe41a9dd38efa052d0ca4ebe80631b17369162187b832f089892d
+    digest: sha256:ca4dfda7a9ba86406b53b314d7162da6f5f8ba6be7a9cd444a303028867cf2aa
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:b4f755fb8833d0477f80f49edaf53a5307b80c605a33007f28db6759f0fa951e
+    digest: sha256:35d86718ca0aea84af0c663099912b7c6de03e3ec555422704afe8443b815818
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:487c4153cd1f0accf0811bae35ac145c3853f0187ec4ac5d2dcee6442d1cb78e
+    digest: sha256:4fabfdeae635b4e4071a0eb267a95f5f6e911625141b87915557a77f2a48843c
   # The grow-light writer. The #399 HA call allowlist confines this prod-only writer to the declared
   # main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream
   # @sha256 (zot custody copy, #1363) is pinned inline in the component.
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
-    digest: sha256:e969c1eaed8baeedb38c24e8f3f97e64433c3b86c509659278b82780e121c306
+    digest: sha256:2aeb62b2b736d1acb3eb628a55f60b56779e75033f25acb5ca5084173a534185
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:61239d8cf561c8a118d539c9b57684a755bb77707a9795a470f675c46e5897f8
+    digest: sha256:6fb3fac4e4179a97acb96a10caa96daad16f139c1532dceefb8f1d8e21b4ec2c
 
 # Release pins: the digests production runs for the four actuator-managed
 # images. kustomize applies `transformers:` after `images:`, so these replace
