@@ -365,16 +365,16 @@ class EsphomeCiImageTest(unittest.TestCase):
                 keys.setdefault(key, value.strip().strip("'\""))
         return keys
 
-    def baked_yaml(self, folder):
-        """The configuration that the recipe writes with printf and compiles for one toolchain."""
+    def baked_yaml(self):
+        """The configuration that the recipe writes with printf and compiles."""
         dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
-        lines = dockerfile.split(f"> /tmp/{folder}/bake.yaml;", 1)[0].rsplit("printf '%s\\n' \\\n", 1)[1]
+        lines = dockerfile.split("> /tmp/esp-idf-bake/bake.yaml;", 1)[0].rsplit("printf '%s\\n' \\\n", 1)[1]
         return "\n" + "\n".join(line.strip().strip("\\").strip().strip("'") for line in lines.splitlines())
 
-    def test_the_native_toolchain_is_baked_for_the_same_board_and_esp_idf(self):
+    def test_the_toolchain_is_baked_for_the_same_board_and_esp_idf(self):
         firmware = self.esp32_block((ROOT / "firmware/greenhouse.yaml").read_text())
         self.assertEqual(set(firmware), {"board", "type", "version"})
-        baked = self.baked_yaml("esp-idf-bake")
+        baked = self.baked_yaml()
         self.assertEqual(self.esp32_block(baked), firmware)
         # Their managed components are the firmware's four, so the image has the copies.
         for component in ("wifi", "api", "json"):
@@ -383,12 +383,12 @@ class EsphomeCiImageTest(unittest.TestCase):
         self.assertIn(MODULE.IMAGE.split("@", 1)[1], dockerfile)
         self.assertIn(f"ENV ESPHOME_ESP_IDF_PREFIX={MODULE.ESP_IDF_PREFIX}\n", dockerfile)
         steps = [
-            "esphome --toolchain esp-idf compile /tmp/esp-idf-bake/bake.yaml && break",
+            "esphome compile /tmp/esp-idf-bake/bake.yaml && break",
             '--python "$idf_python" cryptography==50.0.2',
             "rm -rf /tmp/esp-idf-bake/.esphome",
             # The compile that proves the image: nothing can be downloaded any more.
             "http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9",
-            "esphome --toolchain esp-idf compile /tmp/esp-idf-bake/bake.yaml;",
+            "esphome compile /tmp/esp-idf-bake/bake.yaml;",
             "chmod -R a+rwX /opt/verdify-esp-idf",
         ]
         recipe = dockerfile.split("ENV ESPHOME_ESP_IDF_PREFIX", 1)[1]
@@ -404,19 +404,13 @@ class EsphomeCiImageTest(unittest.TestCase):
         self.assertLess(upgrade, dockerfile.index("rm -rf /var/lib/apt/lists/*"))
         floor = dockerfile.index('linux-libc-dev)" ge 6.12.122-1')
         self.assertLess(upgrade, floor)
-        self.assertLess(floor, dockerfile.index("esphome --toolchain platformio compile"))
+        bake = dockerfile.index("esphome compile")
+        self.assertLess(floor, bake)
         self.assertNotIn("\nUSER ", dockerfile)
         python_fixes = dockerfile.index("floor = {'uv': '0.13.4', 'anyio': '4.14.2', 'certifi': '2026.10.18'")
         self.assertIn("'pillow': '13.0.0'", dockerfile)
-        self.assertIn("esphome --toolchain platformio compile", dockerfile)
         self.assertLess(dockerfile.index("pip install --no-cache-dir uv==0.13.4"), python_fixes)
-        self.assertLess(python_fixes, dockerfile.index("esphome --toolchain platformio compile"))
-        # The raised cryptography survives a compile only with the platform's switch, and is proven by a second one.
-        raised = dockerfile.index('--python "$idf_python" cryptography==50.0.2;')
-        switch = dockerfile.index('touch "$framework/.pio_skip_pypackages";')
-        self.assertLess(dockerfile.index("esphome --toolchain platformio compile"), raised)
-        self.assertLess(raised, switch)
-        self.assertLess(switch, dockerfile.rindex("esphome --toolchain platformio compile"))
+        self.assertLess(python_fixes, bake)
 
     def test_pillow_override_is_safe_only_while_no_firmware_uses_pillow(self):
         # #1965: pillow 13.0.0 is forced over ESPHome's pin in the compile-only
