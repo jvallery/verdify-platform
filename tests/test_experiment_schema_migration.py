@@ -426,6 +426,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "330-keep-climate-and-energy-readings.sql",
         # Eight views for the lab site in the publisher's schema, forward only.
         "331-lab-site-views.sql",
+        # The ingestor may read crop_events for the daily review, forward only.
+        "334-review-reads-weekly-checks.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

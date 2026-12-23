@@ -21,7 +21,6 @@ LIVE_SOURCE_PARITY_FILES=(
   Makefile
   api/main.py
   db/schema.sql
-  docs/planner/greenhouse-playbook.md
   firmware/greenhouse.yaml
   firmware/greenhouse/controls.yaml
   firmware/greenhouse/globals.yaml
@@ -212,42 +211,6 @@ WITH checks AS (
      OR (parameter = 'mister_vpd_weight' AND value > 3.0)
      OR (parameter = 'mister_engage_delay_s' AND value > 300)
      OR (parameter = 'mister_all_delay_s' AND value > 600)
-  UNION ALL
-  SELECT 'active_lessons_without_embedding',
-         count(*) = 0,
-         count(*)::text
-  FROM planner_lessons l
-  WHERE l.is_active = true
-    AND l.superseded_by IS NULL
-    AND NOT EXISTS (
-      SELECT 1
-      FROM knowledge_embeddings e
-      WHERE e.source_type = 'lesson'
-        AND e.source_id = l.id::text
-    )
-  UNION ALL
-  SELECT 'site_docs_without_embedding',
-         count(*) = 0,
-         count(*)::text
-  FROM site_content s
-  WHERE NOT EXISTS (
-    SELECT 1
-    FROM knowledge_embeddings e
-    WHERE e.source_type = 'site_doc'
-      AND e.source_id = s.page_path
-  )
-  UNION ALL
-  SELECT 'playbook_chunks_without_embedding',
-         count(*) = 0,
-         count(*)::text
-  FROM playbook_content p
-  WHERE NOT EXISTS (
-    SELECT 1
-    FROM knowledge_embeddings e
-    WHERE e.source_type = 'playbook'
-      AND e.source_id = p.source_path
-      AND e.chunk_idx = p.chunk_idx
-  )
 )
 SELECT check_name, ok, detail FROM checks ORDER BY check_name;
 SQL

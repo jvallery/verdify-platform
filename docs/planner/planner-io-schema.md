@@ -8,15 +8,15 @@ a manual request, reads the record of a day, and stores one review. It writes no
 decides climate alone with the band-edge law and its compiled constants
 ([plan](../design/climate-refactor-plan-2026-11-15.md) sections 3, 4 and 7; issues #1646, #1659, #1660, #1661).
 The settings left on the host are the operator's: the house band and the drying cost limit (owner only, from the
-dashboard), the operator switches, irrigation and lighting. An agent, Iris included, may write only the operator
-switches.
+dashboard), the operator switches, irrigation and lighting. Of the climate settings a named agent may write only the
+operator switches, and Iris none.
 
-- Behaviour and wording: [greenhouse-playbook.md](greenhouse-playbook.md) (the file keeps its old name), packaged
-  into the `greenhouse-planning-mcp` skill by `scripts/gen-iris-inventory-cm.py`
-  (`deploy/k8s/components/hermes-iris/iris-inventory.yaml`).
+- Prompt, with everything Iris is told about reading the record: `ingestor/review_prompt.py`
+  (`REVIEW_PROMPT_VERSION`). `make planner-dry` renders it from a fixture with no database and no model call and
+  checks its invariants.
+- Gateway profile, tool list and identity: `deploy/k8s/components/hermes-iris/hermes-config.yaml`. It is the only
+  copy; the gateway takes it at every start and keeps no notes of its own.
 - Background facts about the house: [greenhouse-reference.md](greenhouse-reference.md).
-- Prompt: `ingestor/review_prompt.py` (`REVIEW_PROMPT_VERSION`). `make planner-dry` renders it from a fixture with
-  no database and no model call and checks its invariants.
 - Delivery and context: `ingestor/tasks/heartbeat.py` (the `daily_review` task).
 - Tools: `mcp/server.py` (`review_run`, `review_write`) and `verdify_schemas/review.py`.
 - Table: `planner_review`, migration `db/migrations/313-planner-review.sql`.
@@ -38,8 +38,7 @@ status and token use. A failed delivery is retried every 10 minutes, at most 6 a
 `hermes_run_failed`. The table is the state: a restarted ingestor carries on from it.
 
 The `irrigation_changed` and `desired_state_changed` notifications wake the ingestor's irrigation sync and the
-dispatcher, never Iris. With one review a day, Iris acts on irrigation once a day and on a manual request (plan
-section 7).
+dispatcher, never Iris.
 
 ## 2. Inputs
 
@@ -48,20 +47,27 @@ The context is built in Python by `gather_review_context` in `ingestor/tasks/hea
 
 | Input | Source | Notes |
 |---|---|---|
-| The daily record | `v_daily_record`, the reviewed day and the 7 days before it | served-band compliance, starts and run hours per relay, utilities (kWh, therms, water), drying figures, lost-OFF hours (plan section 10; #1668) |
+| Open items | `alert_log`, every alert nobody has closed | severity, subject, age, the days of the last seven it was open, whether a person acknowledged it, message. For missed watering and the reservoir the age is that of the trouble, because the alert can be younger. The review's first paragraph, "Needs you", takes its lines and their ages from here; an `info` alert is no item |
+| Watering lines | `irrigation_ledger`, by the rules of the `irrigation_run_missed` alert | one row per enabled line: its last metered water, the days without water (for a line that never had any, since its first missed run), the misses in a row, and why the newest run was missed |
+| The reservoir | `climate`, with the range of the `reservoir_out_of_range` alert (`RESERVOIR_RANGE`, `verdify_schemas/alerts.py`) | the range and the last day whose mean was inside it |
+| The daily record | `v_daily_record`, the reviewed day, the 7 days before it and their mean; `climate` and `diagnostics` for each day | served-band compliance, starts and run hours per relay, utilities (kWh, therms, water), drying figures, lost-OFF hours (plan section 10; #1668); the outdoor mean, the reservoir's pH and EC, the controller's lowest free memory since its last start and its restarts |
+| The reference period | the means of the same columns over the days of `REFERENCE_PERIOD` (`ingestor/review_prompt.py`) | two fixed weeks under the present law and band. The pull request that changes the law, or that follows a change of the band, moves the two dates to the weeks after the change; the line says how many of its days are over |
 | The house band in force | `crop_band_anchors`, the 16 edge anchors as the dispatcher reads them | |
-| The law's state over the day | `system_state` `climate_law_state`: minutes with drying wanted, split by the refusal reason `dr`; the newest `climate_drying_meter` | "not reported" when the day has no state rows |
-| Alerts | `alert_log`, the last 24 h by type and severity, with the count still open | |
+| The law's state over the day | `system_state` `climate_law_state`: minutes with drying wanted, split by the refusal reason `dr` | "not reported" when the day has no state rows |
 | Forecast | `weather_forecast`, the next 72 h, one line per day (min and max temperature, min RH) | |
+| Weekly plant checks | `crop_events` rows of type `weekly_check`, the newest two of each active planting: plants alive, new growth, and better, same or worse than the week before | entered on the planting's page |
 | Band price list | plan section 5.7, committed text in the prompt | a proposal quotes its simulated price from it |
 
-During the run Iris may read more through its MCP tools: `climate`, `history`, `forecast`, `scorecard`,
-`equipment_state`, `get_setpoints`, `alerts`, `settings`, `activity`, `irrigation_status`, `irrigation_schedule`,
-`irrigation_history`, `lessons`, `lessons_search`, `knowledge_search` and the crop and position reads.
-`get_setpoints` takes the served band from `fn_band_setpoints`, the one band source for host readers.
+During the run Iris may read more through its MCP tools. The one list of them is `tools.include` in
+`deploy/k8s/components/hermes-iris/hermes-config.yaml`: `alerts`, `climate`, `equipment_state`,
+`irrigation_history`, `irrigation_schedule`, `irrigation_status` and `scorecard`, which the reviews of November and
+December 2026 used, and `review_write`. The gateway offers nothing else: no tool of Hermes's own, such as files, code,
+memory or skills.
 
-Its toolset is the `include` list in `deploy/k8s/components/hermes-iris/hermes-config.yaml`: 28 tools, the reads,
-the irrigation tools, the lessons and `review_write`. It has no `query`, no `set_setting` and no `review_run`.
+The server's `iris` audience (`mcp/server.py`) equals that list (`tests/test_mcp_audience_auth.py`), and the server
+refuses Iris every other tool. The gateway's readiness probe asks the running server's `/readyz` for the tools it
+serves to Iris; while one of the list is missing, the gateway is not Ready and the probe's output names it
+(`missing_server_tools`).
 
 ## 3. Outputs
 
@@ -75,7 +81,7 @@ an unknown run id, answers `not_found`.
 
 | Column | Meaning |
 |---|---|
-| `run_id` | the review's run id, unique; passed by Iris as `trigger_id` to `review_write` and to the irrigation writes |
+| `run_id` | the review's run id, unique; passed by Iris as `trigger_id` to `review_write` |
 | `kind`, `review_date` | `daily` or `manual`; the America/Denver day reviewed |
 | `requested_at`, `requested_by` | `ingestor` for a daily row, the MCP caller for a manual one |
 | `status` | `requested`, `delivered`, `written` or `failed` |
@@ -90,23 +96,11 @@ A band proposal is a proposal only. Its anchors must be band rows within their r
 one row a line. The owner applies it in the dashboard's band editor, or does not; no tool applies
 it.
 
-### 3.2 Irrigation
-
-Iris keeps the irrigation tools every agent uses, with the dashboard's checks
-([irrigation section 8.2](../design/dashboard/irrigation.md#82-mcp-tools-one-surface-for-every-agent)): the writes
-`irrigation_schedule_set`, `irrigation_line_set`, `irrigation_run`, `irrigation_stop` and
-`irrigation_clear_fault`, and the reads `irrigation_status`, `irrigation_schedule` and `irrigation_history`. The
-writes that take `trigger_id` and `planner_instance` only log them; the review passes its own run id. An item a
-person marked manual is refused to Iris with `manual` and stays as the person left it; other agents may still
-change it or clear the mark, logged with who did it (last write wins; plan section 12.4).
-
-### 3.3 Memory
-
-`planner_lessons` is the reviewer's memory, read with `lessons` and `lessons_search` and kept with
-`lessons_manage`. Lessons are not injected into the context.
-
 ## 4. What the reviewer and other agents cannot write
 
+- **Anything but the review.** Iris changes no watering, acknowledges and resolves no alert, and records no crop or
+  observation (#2199). Named agents keep the irrigation tools, with the dashboard's checks
+  ([irrigation section 8.2](../design/dashboard/irrigation.md#82-mcp-tools-one-surface-for-every-agent)).
 - **Climate values.** No MCP tool writes one. `set_setting` is not in Iris's audience or toolset; for a named
   agent it changes only an operator switch (`AGENT_SETTABLE_PARAMS`: the occupancy inhibit and the two light
   circuits' out-of-service switches) and answers `forbidden` for every other row, the band rows and the drying cost

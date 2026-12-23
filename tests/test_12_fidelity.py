@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import importlib.util
 import json
 import os
 import re
@@ -972,18 +971,6 @@ def test_site_content_populator_corpus_roots_are_post_vm_decommission():
     assert "/mnt/iris" not in script  # grep proof, per the #400 acceptance
     assert '(REPO_ROOT / "docs", REPO_ROOT),' in script
     assert 'WEBSITE_ROOT_ENV = "VERDIFY_SITE_WEBSITE_ROOT"' in script
-
-
-def test_embedding_chunker_hard_splits_oversized_blocks():
-    script_path = Path("scripts/embed-corpora.py")
-    spec = importlib.util.spec_from_file_location("embed_corpora_script", script_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    chunks = module._chunk_text("x" * 10000, max_bytes=2048)
-    assert len(chunks) > 1
-    assert all(len(chunk.encode("utf-8")) <= 2048 for chunk in chunks)
 
 
 def test_k3s_mcp_disables_vm_only_site_publish_file_trigger():
@@ -4462,18 +4449,6 @@ def test_write_clamp_audit_rows_marks_unchanged_guardrail_holds():
     assert args[6] == "held_by_guardrail"
     assert args[7] == "iris-test"
     assert args[10] == "opus"
-
-
-def test_knowledge_search_defaults_to_full_embedding_corpus():
-    server = (REPO_ROOT / "mcp" / "server.py").read_text()
-    start = server.index("async def knowledge_search")
-    end = server.index("# ═══════════════════════════════════════════════════════════════", start)
-    body = server[start:end]
-    assert 'source_types: str = "lesson,plan,site_doc,playbook,observation"' in body
-    assert '{"lesson", "plan", "site_doc", "playbook", "observation"}' in body
-    assert "planner_lessons pl" in body
-    assert "pl.is_active = true" in body
-    assert "pl.superseded_by IS NULL" in body
 
 
 def test_greenhouse_state_exposes_graphable_target_deltas():

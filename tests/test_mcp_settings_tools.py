@@ -27,7 +27,6 @@ import pytest
 from test_mcp_named_agents import (
     _MCP_STUB_MODULES,
     _MISSING_MODULE,
-    AlertConnection,
     _install_dispatching_fastmcp_stub,
 )
 from test_verdify_services_alerts import NOW as ALERTS_NOW
@@ -321,12 +320,8 @@ def test_the_actor_comes_from_the_caller(server, writes, opened, monkeypatch, au
 
 
 def test_every_audience_of_the_three_tools(server):
-    for tool in ("settings", "activity"):
-        assert server.TOOL_AUDIENCES[tool] == {"iris", "agent", "admin"}
-        assert tool in server.HERMES_REQUIRED_TOOLS
-    # Climate refactor 4.2: Iris writes no setting.
-    assert server.TOOL_AUDIENCES["set_setting"] == {"agent", "admin"}
-    assert "set_setting" not in server.HERMES_REQUIRED_TOOLS
+    for tool in ("settings", "activity", "set_setting"):
+        assert server.TOOL_AUDIENCES[tool] == {"agent", "admin"}
     assert {"settings", "activity"} <= server._TOOL_READ_ONLY
     assert "set_setting" not in server._TOOL_READ_ONLY
 
@@ -720,7 +715,6 @@ def test_the_server_instructions_gain_the_sentence(server):
 def alert_rows(server, monkeypatch):
     db = FakeAlertDB()
     db.close = _async_noop
-    db.fetchrow = _with_dependency_check(db.fetchrow, db)
 
     async def get_db():
         return db
@@ -731,16 +725,6 @@ def alert_rows(server, monkeypatch):
 
 async def _async_noop():
     return None
-
-
-def _with_dependency_check(fetchrow, db):
-    async def wrapped(sql, *args):
-        if sql.startswith("SELECT alert_type, source FROM alert_log"):
-            found = [row for row in db.rows if row["id"] == args[0]]
-            return {"alert_type": found[0]["alert_type"], "source": "system"} if found else None
-        return await fetchrow(sql, *args)
-
-    return wrapped
 
 
 def test_list_returns_merged_rows_in_the_row_shape_with_their_count(server, alert_rows):
@@ -769,9 +753,27 @@ def test_list_returns_merged_rows_in_the_row_shape_with_their_count(server, aler
     assert (rows["sensor_offline"]["disposition"], rows["sensor_offline"]["acknowledged"]) == ("acknowledged", True)
     assert rows["vpd_high"]["id"] == resolved["id"]
     assert (rows["vpd_high"]["disposition"], rows["vpd_high"]["resolved"]) == ("resolved", True)
+    assert rows["vpd_high"]["acknowledged"] is False  # it closed by itself
 
 
-def test_the_unacknowledged_rows_equal_the_one_open_count(server, alert_rows):
+@pytest.mark.parametrize(("hours_after_the_raise", "acknowledged"), [(1, True), (-1, False)])
+def test_a_resolved_row_is_acknowledged_only_since_its_last_raise(
+    server, alert_rows, hours_after_the_raise, acknowledged
+):
+    raised = ALERTS_NOW - timedelta(hours=3)
+    alert_rows.add(
+        "sensor_offline",
+        ts=raised - timedelta(days=90),
+        details={"count": 30, "last_seen_at": raised.isoformat()},
+        disposition="resolved",
+        acknowledged_at=raised + timedelta(hours=hours_after_the_raise),
+        resolved_at=ALERTS_NOW - timedelta(hours=1),
+    )
+    [row] = json.loads(asyncio.run(server.alerts("list")))
+    assert (row["disposition"], row["acknowledged"]) == ("resolved", acknowledged)
+
+
+def test_the_open_rows_equal_the_one_open_count(server, alert_rows):
     alert_rows.add("relay_stuck", sensor_id="a")
     alert_rows.add("relay_stuck", sensor_id="a")
     alert_rows.add("relay_stuck", sensor_id="b")
@@ -781,8 +783,9 @@ def test_the_unacknowledged_rows_equal_the_one_open_count(server, alert_rows):
     alert_rows.add("leak", ts=ALERTS_NOW - timedelta(hours=2))
     alert_rows.add("leak", ts=ALERTS_NOW - timedelta(hours=1), disposition="acknowledged")
     rows = json.loads(asyncio.run(server.alerts("list")))
-    unacknowledged = [row for row in rows if not row["acknowledged"]]
-    assert len(unacknowledged) == asyncio.run(alerts_service.open_count(alert_rows)).open == 3
+    still_open = [row for row in rows if row["disposition"] == "open"]
+    assert len(still_open) == asyncio.run(alerts_service.open_count(alert_rows)).open == 3
+    assert not any(row["acknowledged"] for row in still_open)
 
 
 def test_list_reads_every_page(server, alert_rows):
@@ -849,18 +852,6 @@ def test_a_resolution_postgresql_cannot_store_is_refused_and_resolves_nothing(se
     reply = json.loads(run_as(server, steward(server), server.alerts("resolve", row["id"], "a\x00b")))
     assert "NUL" in reply["error"]
     assert row["resolved_at"] is None and alert_rows.activity == []
-
-
-def test_the_retrieval_check_runs_before_the_actor_check(server, monkeypatch):
-    connection = AlertConnection(alert_type="planner_tool_dependency_failed", source="mcp")
-
-    async def db():
-        return connection
-
-    monkeypatch.setattr(server, "_db", db)
-    reply = json.loads(run_as(server, None, server.alerts("resolve", connection.row["id"], "planned recovery")))
-    assert "successful same-tool" in reply["error"]
-    assert connection.updates() == [] and connection.closed
 
 
 def test_alerts_keeps_its_name_arguments_and_text_replies(server, alert_rows):

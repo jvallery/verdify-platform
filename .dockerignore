@@ -65,13 +65,11 @@ site/node_modules
 !site/docs/**
 # Long-form docs ARE runtime for the ingestor image since #43/#400: the daily
 # site_content RAG refresh walks the in-repo docs tree (populate-site-content
-# SITE_DOC_ROOTS) now that the iris-VM vault mount is decommissioned, and the
-# Iris planner playbook (docs/planner/greenhouse-playbook.md, #339/#210) was
-# already packaged. ~2 MB of Markdown — negligible context weight. The tree is
-# re-included after the repo-wide `*.md` exclusion below (same kaniko-safe
-# dance as site/docs; a bare `!docs/planner/greenhouse-playbook.md` under an
-# excluded `docs` directory is exactly the kaniko empty-COPY quirk documented
-# at the db/ block).
+# SITE_DOC_ROOTS) now that the iris-VM vault mount is decommissioned. ~2 MB of
+# Markdown — negligible context weight. The tree is re-included after the
+# repo-wide `*.md` exclusion below (same kaniko-safe dance as site/docs; a bare
+# negation of one file under an excluded `docs` directory is exactly the kaniko
+# empty-COPY quirk documented at the db/ block).
 
 # --- other infra dirs not needed by the api/mcp/ingestor images ---
 grafana
@@ -79,14 +77,6 @@ launch
 templates
 config
 db
-hermes
-
-# config/ is excluded above except config/ai.yaml: the mcp and ingestor images read its
-# models.embedding block (verdify_schemas/embeddings.py, #1351). Same kaniko-safe
-# re-include dance as db/ below.
-!config
-config/*
-!config/ai.yaml
 
 # db/ is excluded above (the api/mcp/ingestor images never touch it), but the
 # verdify-migrate image (db/Dockerfile.migrate) COPYs the schema, both runners,
@@ -152,7 +142,7 @@ db/ledger/*
 # must remain after the repo-wide Markdown exclusion above.
 !site/docs
 !site/docs/**
-# The ingestor image COPYs docs/ (RAG corpus + planner playbook, #43/#400);
+# The ingestor image COPYs docs/ (site_content corpus, #43/#400);
 # re-include it after the repo-wide Markdown exclusion, kaniko-safe.
 !docs
 !docs/**

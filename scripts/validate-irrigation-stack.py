@@ -528,8 +528,9 @@ def _check_schedule_setpoint_confirmations(direct_db: bool) -> Check:
 
 
 def _check_planner_context_uses_canonical_irrigation() -> Check:
-    # Climate refactor 4.2: the plan-context gather is retired. The daily review reads water through Iris's
-    # irrigation tools (M3's line state, VD-60); its prompt and context builder name none of the retired sources.
+    # Climate refactor 4.2: the plan-context gather is retired. The daily review reads water from the run ledger and
+    # through Iris's irrigation tools (M3's line state, VD-60); its prompt and context builder name none of the retired
+    # sources.
     paths = (REPO_ROOT / "ingestor" / "review_prompt.py", REPO_ROOT / "ingestor" / "tasks" / "heartbeat.py")
     try:
         sources = [path.read_text() for path in paths]

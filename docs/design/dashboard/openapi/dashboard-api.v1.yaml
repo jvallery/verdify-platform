@@ -738,7 +738,7 @@ paths:
       summary: Edit, enable or disable a schedule; set manual
       description: >-
         Omitted fields keep their value, except manual: a REST edit that omits it stores true (R3). Same codes as
-        API-IRR-03; Iris only, on a manual schedule, manual.
+        API-IRR-03.
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -809,7 +809,7 @@ paths:
         misting included. vpd_member true on a line that is and stays disabled is line_disabled: the controller acts on
         VPD membership only while the line is enabled. Pause, resume and the check never change manual; any other edit
         that omits it stores true (R3). Codes: out_of_range, check_required, line_disabled,
-        unknown_target, request_id_reused; Iris only, on a manual line, manual.
+        unknown_target, request_id_reused.
       parameters:
         - name: line_id
           in: path
@@ -2360,7 +2360,7 @@ components:
         pause_reason: {type: [string, 'null'], maxLength: 500, description: 'That row''s reason; null when the line is not paused or none was given'}
         fault: {type: [string, 'null'], enum: [backing_off, mister_fault, null], description: 'D-IRP-19 watchdog: a back-off, or a latch until midnight or a clear'}
         fault_until: {type: [string, 'null'], format: date-time}
-        manual: {type: boolean, description: Iris skips this line while true}
+        manual: {type: boolean, description: 'Set by a person; it refuses nobody'}
         manual_before: {type: [boolean, 'null'], description: The flag before this write (write responses)}
         state: {$ref: '#/components/schemas/LineState'}
         today:
@@ -2530,7 +2530,7 @@ components:
         manual:
           type: boolean
           default: true
-          description: 'Iris skips the schedule while true. A REST create or edit that omits it stores true (the dashboard default, R3); MCP writes default false'
+          description: 'Set by a person; it refuses nobody. A REST create or edit that omits it stores true (the dashboard default, R3); MCP writes default false'
         reason: {type: string, maxLength: 500}
     ScheduleCreate:
       allOf:
@@ -2630,7 +2630,7 @@ components:
         paused_until: {type: [string, 'null'], format: date-time, description: Null or now resumes; VPD misting carries on}
         manual:
           type: boolean
-          description: 'Iris skips the line while true. A REST definition edit (enabled, vpd_member, schedule_member, daily_cap_min or vpd_reserve_min) that omits it stores true (the dashboard default, R3); a body with none of those (only paused_until, the check or a reason) never changes it; MCP definition edits default false'
+          description: 'Set by a person; it refuses nobody. A REST definition edit (enabled, vpd_member, schedule_member, daily_cap_min or vpd_reserve_min) that omits it stores true (the dashboard default, R3); a body with none of those (only paused_until, the check or a reason) never changes it; MCP definition edits default false'
         reason: {type: string, maxLength: 500}
     OverrideRequest:
       type: object

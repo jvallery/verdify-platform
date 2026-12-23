@@ -11,7 +11,8 @@ Usage:
     model = ai.model("vision")
 
 The planner entry is audit metadata only. Live planner routing is owned by
-``hermes/iris/config.yaml`` and does not call ``get_client("planner")``.
+``deploy/k8s/components/hermes-iris/hermes-config.yaml`` and does not call
+``get_client("planner")``.
 """
 
 import os
@@ -63,7 +64,7 @@ class AIConfig:
         return _load_config()
 
     def model(self, task: str) -> dict:
-        """Get model config for a task (planner, vision, embedding)."""
+        """Get model config for a task (planner, vision)."""
         return self.config["models"][task]
 
     def model_name(self, task: str) -> str:

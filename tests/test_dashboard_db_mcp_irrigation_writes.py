@@ -51,7 +51,6 @@ asyncpg = pytest.importorskip("asyncpg")
 pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST_DSN (campaign private PostgreSQL)")
 
 INGESTOR = "verdify_ingestor_runtime_login"
-IRIS = ("iris", "iris")
 STEWARD = ("agent:steward", "steward")
 ADMIN = ("agent:admin", "admin")
 NO_ENGINE = "arrives with the irrigation firmware"
@@ -212,28 +211,11 @@ def test_an_agents_edit_that_passes_true_keeps_the_flag(tools):
     assert activity_rows()[-1]["detail"]["manual"] == {"before": True, "after": True}
 
 
-def test_iris_is_refused_on_a_manual_schedule_a_delete_included_and_it_changes_nothing(tools):
-    slot_id = person_holds_schedule()
-    before = counts(), slot_row(slot_id)
-    for write in (
-        tools.irrigation_schedule_set(slot_id=slot_id, on_s=900),
-        tools.irrigation_schedule_set(slot_id=slot_id, delete=True),
-    ):
-        problem = refusal(as_caller(tools, IRIS, write))
-        assert (problem["code"], problem["status"], problem["retryable"], problem["field"]) == (
-            "manual",
-            422,
-            False,
-            "slot_id",
-        )
-    assert (counts(), slot_row(slot_id)) == before
-
-
-def test_iris_writes_an_unheld_schedule_as_iris_with_its_trigger_only_in_the_activity_detail(tools):
+def test_an_agent_writes_a_schedule_in_its_own_name_with_its_trigger_only_in_the_activity_detail(tools):
     made = answer(
         as_caller(
             tools,
-            IRIS,
+            STEWARD,
             tools.irrigation_schedule_set(
                 line_id="L01",
                 days=["mon", "wed", "fri"],
@@ -245,11 +227,11 @@ def test_iris_writes_an_unheld_schedule_as_iris_with_its_trigger_only_in_the_act
             ),
         )
     )
-    assert made["updated_by"] == {"source": "iris", "name": "iris"}
+    assert made["updated_by"] == {"source": "agent:steward", "name": "steward"}
     entry = activity_rows()[-1]
-    assert (entry["source"], entry["actor"], entry["target"]) == ("iris", "iris", str(made["slot_id"]))
+    assert (entry["source"], entry["actor"], entry["target"]) == ("agent:steward", "steward", str(made["slot_id"]))
     assert (entry["detail"]["trigger_id"], entry["detail"]["planner_instance"]) == ("trigger-1", PLANNER)
-    edited = answer(as_caller(tools, IRIS, tools.irrigation_schedule_set(slot_id=made["slot_id"], on_s=900)))
+    edited = answer(as_caller(tools, STEWARD, tools.irrigation_schedule_set(slot_id=made["slot_id"], on_s=900)))
     assert (edited["on_s"], edited["manual_before"]) == (900, False)
 
 
@@ -386,42 +368,24 @@ def test_a_pause_on_one_line_never_changes_the_flag_even_with_manual_beside_it(t
     assert activity_rows()[-1]["detail"]["manual"] == {"before": True, "after": True}
 
 
-def test_iris_is_refused_on_a_manual_line_a_pause_included_and_on_all_while_any_is_manual(tools):
-    person_holds_line("L09")
-    before, stored = counts(), line_row("L09")
-    until = hours_from_now(2)
-    for write, detail in (
-        (tools.irrigation_line_set("L09", daily_cap_min=30), "West mister"),
-        (tools.irrigation_line_set("L09", paused_until=until), "West mister"),
-        (tools.irrigation_line_set("all", paused_until=until), "West mister"),
-    ):
-        problem = refusal(as_caller(tools, IRIS, write))
-        assert (problem["code"], problem["status"], problem["retryable"]) == ("manual", 422, False)
-        assert detail in problem["detail"]  # the line's name, never its relay code (#1341)
-    assert (counts(), line_row("L09")) == (before, stored)
-    assert not [row for row in sql("SELECT paused_until FROM public.irrigation_line") if row["paused_until"]]
-
-
-def test_iris_changes_an_unheld_line_and_a_pause_on_all_once_none_is_held(tools):
+def test_an_agents_pause_on_all_carries_its_trigger_in_the_activity_detail(tools):
     until = hours_from_now(2)
     body = answer(
         as_caller(
             tools,
-            IRIS,
+            STEWARD,
             tools.irrigation_line_set(
                 "all", paused_until=until, reason="rain", trigger_id="trigger-1", planner_instance=PLANNER
             ),
         )
     )
-    assert lines_of(body)["L04"]["paused_by"]["name"] == "iris"
+    assert lines_of(body)["L04"]["paused_by"]["name"] == "steward"
     entry = activity_rows()[-1]
     assert (entry["source"], entry["detail"]["trigger_id"], entry["detail"]["planner_instance"]) == (
-        "iris",
+        "agent:steward",
         "trigger-1",
         PLANNER,
     )
-    body = answer(as_caller(tools, IRIS, tools.irrigation_line_set("L01", daily_cap_min=45)))
-    assert lines_of(body)["L01"]["daily_cap_min"] == 45
 
 
 @pytest.mark.parametrize(
@@ -472,10 +436,10 @@ def test_enabling_before_the_check_is_check_required_and_after_the_dashboard_rec
 def test_first_turning_schedule_on_needs_the_check_too(tools):
     enable_line("L07")
     on = lambda: tools.irrigation_line_set("L07", schedule_member=True)  # noqa: E731
-    problem = refusal(as_caller(tools, IRIS, on()))
+    problem = refusal(as_caller(tools, STEWARD, on()))
     assert (problem["code"], problem["field"]) == ("check_required", "schedule_member")
     call(DASHBOARD, writes.line_update, PERSON, "L07", {"checked": True})
-    assert lines_of(answer(as_caller(tools, IRIS, on())))["L07"]["schedule_member"] is True
+    assert lines_of(answer(as_caller(tools, STEWARD, on())))["L07"]["schedule_member"] is True
 
 
 # ── The engine flag ─────────────────────────────────────────────────────────
@@ -572,7 +536,7 @@ def test_with_the_engine_the_wrong_fields_for_a_line_are_refused(tools, line_id,
 def test_with_the_engine_a_run_a_person_holds_manual_is_not_refused(tools):
     set_engine()
     person_holds_line("L01")
-    assert answer(as_caller(tools, IRIS, tools.irrigation_run("L01", minutes=5)))["status"] == "pending"
+    assert answer(as_caller(tools, STEWARD, tools.irrigation_run("L01", minutes=5)))["status"] == "pending"
     assert line_row("L01")["manual"] is True
 
 
@@ -580,7 +544,7 @@ def test_with_the_engine_a_run_a_person_holds_manual_is_not_refused(tools):
 
 
 @pytest.mark.parametrize("engine", [False, True])
-@pytest.mark.parametrize("who", [IRIS, STEWARD, ADMIN])
+@pytest.mark.parametrize("who", [STEWARD, ADMIN])
 def test_stop_is_accepted_from_every_agent_with_the_engine_on_and_off(tools, who, engine):
     if engine:
         set_engine()
@@ -608,7 +572,7 @@ def test_a_latched_mister_clears_through_the_tool_the_ingestors_store_and_the_ne
             await conn.close()
 
     assert run(fault_of("L07")) == "mister_fault"
-    body = answer(as_caller(tools, IRIS, tools.irrigation_clear_fault("L07", reason="nozzles checked")))
+    body = answer(as_caller(tools, STEWARD, tools.irrigation_clear_fault("L07", reason="nozzles checked")))
     assert (body["kind"], body["line_id"], body["status"], body["args"]) == ("clear_fault", "L07", "pending", {})
 
     # The ingestor's own store, as its login, finds the row and marks it sent before the device call.
@@ -801,7 +765,7 @@ def trigger_state() -> tuple[list[dict], list[dict]]:
     return [dict(row) for row in delivery], [dict(row) for row in ledger]
 
 
-def test_iris_water_writes_with_a_run_id_leave_a_pending_delivery_and_every_plan_table_alone(tools, plan_tables):
+def test_water_writes_with_a_run_id_leave_a_pending_delivery_and_every_plan_table_alone(tools, plan_tables):
     trigger_id = pending_sunrise()
     pending = trigger_state()
     assert pending == (
@@ -813,7 +777,7 @@ def test_iris_water_writes_with_a_run_id_leave_a_pending_delivery_and_every_plan
     made = answer(
         as_caller(
             tools,
-            IRIS,
+            STEWARD,
             tools.irrigation_schedule_set(
                 line_id="L01",
                 days=["mon"],
@@ -825,11 +789,11 @@ def test_iris_water_writes_with_a_run_id_leave_a_pending_delivery_and_every_plan
         )
     )
     assert trigger_state() == pending
-    answer(as_caller(tools, IRIS, tools.irrigation_schedule_set(slot_id=made["slot_id"], on_s=720, **audit)))
-    answer(as_caller(tools, IRIS, tools.irrigation_line_set("L01", daily_cap_min=45, **audit)))
-    answer(as_caller(tools, IRIS, tools.irrigation_run("L01", **audit)))
-    answer(as_caller(tools, IRIS, tools.irrigation_stop("L01")))
-    answer(as_caller(tools, IRIS, tools.irrigation_schedule_set(slot_id=made["slot_id"], delete=True, **audit)))
+    answer(as_caller(tools, STEWARD, tools.irrigation_schedule_set(slot_id=made["slot_id"], on_s=720, **audit)))
+    answer(as_caller(tools, STEWARD, tools.irrigation_line_set("L01", daily_cap_min=45, **audit)))
+    answer(as_caller(tools, STEWARD, tools.irrigation_run("L01", **audit)))
+    answer(as_caller(tools, STEWARD, tools.irrigation_stop("L01")))
+    answer(as_caller(tools, STEWARD, tools.irrigation_schedule_set(slot_id=made["slot_id"], delete=True, **audit)))
     assert trigger_state() == pending
     for entry in activity_rows():
         if entry["action"] != "irrigation.stop":
@@ -841,6 +805,6 @@ def test_iris_water_writes_with_a_run_id_leave_a_pending_delivery_and_every_plan
 
 def test_a_water_write_does_not_look_its_trigger_up(tools, plan_tables):
     # No delivery has this id: the tool stores it in the activity detail and asks nothing of the trigger tables.
-    answer(as_caller(tools, IRIS, tools.irrigation_run("L01", trigger_id="not-a-delivered-trigger")))
+    answer(as_caller(tools, STEWARD, tools.irrigation_run("L01", trigger_id="not-a-delivered-trigger")))
     assert activity_rows()[-1]["detail"]["trigger_id"] == "not-a-delivered-trigger"
     assert trigger_state() == ([], [])

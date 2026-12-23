@@ -161,8 +161,7 @@ kubectl -n verdify-dashboard exec deploy/verdify-dashboard-web -- node -e \
 ## Writes-flag rollback
 
 `DASHBOARD_WRITES_ENABLED` turns every dashboard write off without a release (architecture section 5.7). It gates only the
-BFF: MCP writes (a named agent's operator switches and irrigation writes, Iris's review and irrigation writes) are
-unaffected.
+BFF: MCP writes (a named agent's operator switches and irrigation writes, Iris's review) are unaffected.
 
 1. Merge a one-line PR that sets `DASHBOARD_WRITES_ENABLED=false` in the `configMapGenerator` of
    `deploy/k8s/dashboard/kustomization.yaml`. No image pin and no `verdify-prod-dark` sync are involved.

@@ -390,20 +390,17 @@ def test_the_open_set_from_alert_log_equals_v_open_alerts(dsn):
     run(as_mcp(dsn, check))
 
 
-def test_resolving_planner_tool_dependency_failed_through_the_service_succeeds(dsn):
+def test_resolve_acts_on_every_repeat_and_refuses_an_unknown_id(dsn):
     async def check(mcp):
-        first = await add_alert(
-            dsn, "planner_tool_dependency_failed", "mcp.scorecard", minutes_ago=20, severity="critical"
-        )
-        await add_alert(dsn, "planner_tool_dependency_failed", "mcp.scorecard", minutes_ago=10, severity="critical")
-        result = await alerts.resolve(mcp, IRIS, first, "retrieval succeeded", None)
-        assert (result.value.status, result.value.resolved_by) == ("resolved", "iris")
+        first = await add_alert(dsn, "relay_stuck", "mister_south", minutes_ago=20, severity="critical")
+        await add_alert(dsn, "relay_stuck", "mister_south", minutes_ago=10, severity="critical")
+        result = await alerts.resolve(mcp, AGENT, first, "valve freed", None)
+        assert (result.value.status, result.value.resolved_by) == ("resolved", "agent:db-test")
         rows = await mcp.fetch(
-            "SELECT disposition, resolved_by, resolution FROM public.alert_log "
-            "WHERE alert_type = 'planner_tool_dependency_failed'"
+            "SELECT disposition, resolved_by, resolution FROM public.alert_log WHERE sensor_id = 'mister_south'"
         )
-        assert {tuple(row) for row in rows} == {("resolved", "iris", "retrieval succeeded")} and len(rows) == 2
-        problem = await refused(alerts.resolve(mcp, IRIS, 2_000_000_000, None, None))
+        assert {tuple(row) for row in rows} == {("resolved", "agent:db-test", "valve freed")} and len(rows) == 2
+        problem = await refused(alerts.resolve(mcp, AGENT, 2_000_000_000, None, None))
         assert problem.code == "unknown_target"
 
     run(as_mcp(dsn, check))

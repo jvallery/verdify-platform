@@ -238,7 +238,7 @@ warmest and the coolest. No zone bands.
 | 3 | Proposal | When the review proposes a band change: each edge as current → proposed, the reason, the price note, and its state (waiting, answered, superseded). Open in the band editor (owner) goes to `/band` with the proposal loaded. A review that put its proposal only in the text says so | API-34 |
 | 4 | Earlier reviews | A list by date with state and whether it proposed a change; a row opens its summary and proposal | API-34 (paged) |
 | 5 | Reviewer health (side) | Tokens used by the newest review against its 7-day mean with the rise in percent (a rise over 20 % is flagged), attempts, failures in the last 30 days | API-34 (`tokens`, `items`) |
-| 6 | What the reviewer can and cannot do (disclosure) | It reads the daily record and writes one review. It writes no climate value. It may switch occupancy and a light's out-of-service switch, and it keeps its irrigation tools | none |
+| 6 | What the reviewer can and cannot do (disclosure) | It reads the daily record and writes one review. It writes no climate value. It changes nothing else: no watering, no setting, no alert | none |
 
 ---
 

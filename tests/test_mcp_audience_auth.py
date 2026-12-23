@@ -7,9 +7,8 @@ Covers, with no live DB or MCP runtime:
 - fail-closed enforce behavior for missing/unknown tokens and unknown modes;
 - transport-level rejection before unauthenticated initialize/tools-list;
 - the per-audience allow/deny matrix for every registered tool;
-- the drift guard holding the hermes-config.yaml tools.include list, the
-  readyz HERMES_REQUIRED_TOOLS set, and the server "iris" audience in
-  lockstep;
+- the drift guard holding the hermes-config.yaml tools.include list and the
+  server "iris" audience (which /readyz reports) in lockstep;
 - TOOL_AUDIENCES completeness against the actual @mcp.tool registrations;
 - the `agent` column of architecture §5.6 (VD-59; named agent keys themselves
   are covered by tests/test_mcp_named_agents.py);
@@ -46,8 +45,7 @@ PROD_OVERLAY_PATH = REPO_ROOT / "deploy" / "k8s" / "overlays" / "prod"
 # Architecture §5.6, the whole `agent` column (VD-59): the reads, alerts, settings,
 # activity and set_setting (#1171), the eight irrigation tools (#1173, #1174, #1177) and the nine
 # planting tools (#1328).
-# The planting tools (#1328): records only, for named agents and admin. Iris stays read-only on plantings and the
-# experiment arm gets none, so the Hermes include list (Iris's 34 tools) is unchanged.
+# The planting tools (#1328): records only, for named agents and admin.
 PLANTING_TOOLS = frozenset(
     {
         "crop_locations",
@@ -91,17 +89,13 @@ AGENT_TOOLS = frozenset(
     }
     | PLANTING_TOOLS
 )
-# Agents never get the planner, lessons or crop writers, nor the admin-only tools.
+# Agents never get the planner or crop writers, nor the admin-only tools.
 AGENT_NEVER_TOOLS = frozenset(
     {
         "set_plan",
         "set_tunable",
         "acknowledge_trigger",
         "plan_evaluate",
-        "lessons",
-        "lessons_search",
-        "lessons_manage",
-        "knowledge_search",
         "crops",
         "observations",
         "crop_history",
@@ -457,26 +451,10 @@ class TestAudienceMatrix:
     def test_iris_matrix(self, mcp_server, monkeypatch):
         _configure(monkeypatch, mode="enforce", iris="tok-iris")
         allowed = mcp_server.audience_allowlist("iris")
-        assert allowed == mcp_server.HERMES_REQUIRED_TOOLS
+        # Reads only (#2199), beside the review itself and the alert list, whose two writes are refused to Iris
+        # (tests/test_mcp_named_agents.py).
+        assert allowed - mcp_server._TOOL_READ_ONLY == {"alerts", "review_write"}
         denied = set(mcp_server.TOOL_AUDIENCES) - allowed
-        assert (
-            denied
-            == {
-                "outcome_kpi",
-                "review_run",
-                # Climate refactor 4.2: Iris writes no setting; set_setting is for named agents and admin.
-                "set_setting",
-                "query",
-                "band_profile",
-                "band_profile_preview",
-                # #1346: Iris never reads the greenhouse snapshot (it is never an input to a plan).
-                "get_greenhouse_snapshot",
-                # #1345: soil targets are an operator setting for named agents and admin, not a plan input.
-                "soil_targets",
-                "soil_target_set",
-            }
-            | PLANTING_TOOLS
-        )
         for tool in allowed:
             mcp_server.authorize_tool_call(tool, "tok-iris")
         for tool in denied:
@@ -496,12 +474,8 @@ class TestAudienceMatrix:
             "history",
             "scorecard",
             "outcome_kpi",
-            "lessons",
-            "lessons_search",
-            "knowledge_search",
             "set_setting",
             "review_write",
-            "lessons_manage",
             "query",
             "review_run",
         ):
@@ -550,7 +524,6 @@ class TestAudienceMatrix:
     def test_existing_audience_rows_are_unchanged_by_the_agent_audience(self, mcp_server):
         assert mcp_server.audience_allowlist("experiment") == EXPERIMENT_TOOLS
         assert mcp_server.audience_allowlist("observer") == frozenset()
-        assert mcp_server.audience_allowlist("iris") == mcp_server.HERMES_REQUIRED_TOOLS
         assert mcp_server.audience_allowlist("admin") == set(mcp_server.TOOL_AUDIENCES)
         for tool in ADMIN_ONLY_TOOLS:
             assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"admin"}), tool
@@ -590,11 +563,12 @@ class TestInventoryAndDriftGuards:
         assert "mcp.list_tools()" not in source
 
     def test_iris_audience_matches_hermes_config_include_list(self, mcp_server):
-        """Drift guard: client include list == server iris allowlist == readyz set.
+        """Drift guard: client include list == server iris allowlist.
 
         hermes-config.yaml is the ConfigMap that seeds the live Hermes profile;
         its mcp_servers.verdify_greenhouse.tools.include is the CLIENT-side
-        boundary. The server-side iris audience must match it exactly — a tool
+        boundary and the one list the gateway's readiness probe compares with
+        /readyz. The server-side iris audience must match it exactly — a tool
         added to one surface but not the other fails here before it ships.
         """
         configmap = yaml.safe_load(HERMES_CONFIG_PATH.read_text())
@@ -602,7 +576,11 @@ class TestInventoryAndDriftGuards:
         include = hermes_config["mcp_servers"]["verdify_greenhouse"]["tools"]["include"]
         assert len(include) == len(set(include)), "duplicate entries in hermes include list"
         assert set(include) == mcp_server.audience_allowlist("iris")
-        assert set(include) == mcp_server.HERMES_REQUIRED_TOOLS
+
+    def test_the_review_prompt_names_only_tools_the_reviewer_is_offered(self, mcp_server):
+        prompt = (REPO_ROOT / "ingestor" / "review_prompt.py").read_text()
+        named = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt)) & set(mcp_server.TOOL_AUDIENCES)
+        assert "review_write" in named and named <= mcp_server.audience_allowlist("iris")
 
 
 # ─── call_tool dispatch wiring ───────────────────────────────────────────
@@ -660,7 +638,7 @@ class TestListToolsAudienceFiltering:
     @pytest.mark.parametrize("mode", ["log", "enforce"])
     @pytest.mark.parametrize(
         ("audience", "token", "expected_count"),
-        [("iris", "tok-iris", 28), ("experiment", "tok-exp", 6), ("admin", "tok-admin", 46)],
+        [("iris", "tok-iris", 8), ("experiment", "tok-exp", 6), ("admin", "tok-admin", 42)],
     )
     def test_protocol_inventory_matches_exact_audience_allowlist(
         self, mcp_server, monkeypatch, mode, audience, token, expected_count
@@ -1093,10 +1071,10 @@ def _payload(result) -> dict:
 
 
 class TestIrrigationWriteTools:
-    def test_both_tools_are_for_iris_named_agents_and_admin(self, mcp_server, monkeypatch, tmp_path):
+    def test_both_tools_are_for_named_agents_and_admin(self, mcp_server, monkeypatch, tmp_path):
         for tool in IRRIGATION_WRITE_TOOLS:
-            assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"iris", "agent", "admin"})
-            assert tool in mcp_server.HERMES_REQUIRED_TOOLS and tool not in mcp_server._TOOL_READ_ONLY
+            assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"agent", "admin"})
+            assert tool not in mcp_server._TOOL_READ_ONLY
         keys = tmp_path / "agent-keys"
         keys.mkdir()
         (keys / "steward").write_text("tok-steward\n")
@@ -1105,9 +1083,9 @@ class TestIrrigationWriteTools:
         for tool in IRRIGATION_WRITE_TOOLS:
             mcp_server.authorize_tool_call(tool, "tok-steward")
             mcp_server.authorize_tool_call(tool, "tok-admin")
-            mcp_server.authorize_tool_call(tool, "tok-iris")
-            with pytest.raises(mcp_server.ToolAccessDenied):
-                mcp_server.authorize_tool_call(tool, "tok-exp")
+            for token in ("tok-iris", "tok-exp"):
+                with pytest.raises(mcp_server.ToolAccessDenied):
+                    mcp_server.authorize_tool_call(tool, token)
 
     def test_line_id_is_an_enum_of_the_eleven_lines(self, mcp_server):
         from typing import Literal, get_args, get_origin

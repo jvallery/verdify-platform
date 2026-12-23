@@ -1,7 +1,7 @@
 """MCP read-tool response envelopes.
 
 The typed read-only MCP tools (climate, scorecard, outcome_kpi, equipment_state,
-forecast, history, get_setpoints, plan_status, lessons) all return JSON strings.
+forecast, history, get_setpoints, plan_status) all return JSON strings.
 Until Sprint 23 these were free-form dicts — Iris received whatever the SQL
 happened to project. Now each tool builds its response through the matching model
 below + `.model_dump_json()`, so a future SQL refactor that drops a column fails
@@ -24,7 +24,6 @@ from typing import Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field
 
 from .fixed_panel_native_route import NativeFixedPanelRouteEvidence
-from .lessons import LessonConfidence
 from .physical_crop_band import PhysicalCropBandEvidence, RouteOnlyCropBandEvidence
 from .realized_dryout import RealizedDryoutEvidence
 from .telemetry import DliEvidence
@@ -398,18 +397,6 @@ class PlanStatusResponse(BaseModel):
 
     plan: PlanStatusJournal | None = None
     future_waypoints: list[PlanStatusWaypoint] = Field(default_factory=list)
-
-
-class LessonSummary(BaseModel):
-    """One row of the `lessons()` tool response."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    category: str
-    condition: str
-    lesson: str
-    confidence: LessonConfidence
-    times_validated: int = Field(..., ge=0)
 
 
 # Generic envelopes for tool errors / fire-and-forget acks.

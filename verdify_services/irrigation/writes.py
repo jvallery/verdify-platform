@@ -12,10 +12,8 @@ the BFF alone enforces it, and never on Stop.
 - Fields: a function takes the REST body's model or a mapping of the same fields, and applies only the fields it
   carries (``model_fields_set``). ``actor``, ``source`` and ``*_by`` are dropped unread.
 - ``manual``: stored exactly as given and never defaulted here. ``None`` leaves an edit's stored flag alone, and a
-  create needs one. REST defaults it to true (``api/operator_routes/irrigation_writes.py``) and MCP to false. Iris
-  alone is refused with ``manual`` on a manual schedule or line, a pause included, and on an ``all`` pause while any
-  line is manual; commands never check the flag. Answers carry ``manual_before``, and the activity row
-  ``manual: {before, after}``.
+  create needs one. REST defaults it to true (``api/operator_routes/irrigation_writes.py``) and MCP to false. It
+  refuses nobody. Answers carry ``manual_before``, and the activity row ``manual: {before, after}``.
 - Activity detail: ``ref`` for a replay, ``line_id``, ``before`` and ``value`` (the fields before and after, as the
   Activity screen reads them), ``manual``, and the MCP-only ``trigger_id`` and ``planner_instance``. A command's
   holds its ``command_id`` and ``args``. A body with ``paused_until`` also sets ``detail.paused_until`` to the stored
@@ -506,14 +504,6 @@ def _hashed_request(body: _Body, manual: bool | None, reason: str | None) -> dic
 def _check_manual_flag(manual: object) -> None:
     if manual is not None and not isinstance(manual, bool):
         raise ServiceError(problem("invalid_request", "manual must be true or false", field="manual"))
-
-
-def _refuse_iris_on_manual(actor: Actor, manual: object, what: str, field: str) -> None:
-    """Only Iris is refused: a person or another agent may overwrite a manual item, attributed (architecture §5.6)."""
-    if actor.source == "iris" and manual:
-        raise ServiceError(
-            problem("manual", f"{what} is manual, so Iris leaves it alone until the flag is cleared", field=field)
-        )
 
 
 def _command_detail(command: Command, **extra: Any) -> dict[str, Any]:
@@ -1351,8 +1341,7 @@ async def schedule_update(
     """Edit, enable or disable a schedule (API-IRR-04; MCP ``irrigation_schedule_set``).
 
     Only the fields the body carries change, and the result is checked like a new schedule. ``manual`` None leaves the
-    stored flag; Iris on a manual schedule is ``manual``. The answer carries ``manual_before``. Returns
-    ``WriteResult[Schedule]``; the REST answer is 200.
+    stored flag. The answer carries ``manual_before``. Returns ``WriteResult[Schedule]``; the REST answer is 200.
     """
     body = _parsed(ScheduleInput, fields)
     _check_audit(trigger_id, planner_instance)
@@ -1368,7 +1357,6 @@ async def schedule_update(
         before = next((slot for slot in slots if slot.slot_id == key), None)
         if before is None:
             raise ServiceError(problem("unknown_target", f"schedule {key} does not exist", field="slot_id"))
-        _refuse_iris_on_manual(actor, before.manual, f"Schedule {key}", "slot_id")
         edit = dict(changes)
         target = _resolve_target(
             edit.pop("line_id", None),
@@ -1413,8 +1401,8 @@ async def schedule_delete(
     planner_instance: str | None = None,
 ) -> activity.WriteResult:
     """Delete a schedule (API-IRR-05; MCP ``irrigation_schedule_set`` with ``delete``): the row goes, its fields stay
-    in the activity row's ``detail.before``, the ledger keeps its past runs and its ``slot_id`` is never reused. Iris
-    on a manual schedule is ``manual``. Returns ``WriteResult[ScheduleDeleted]``; the REST answer is 204."""
+    in the activity row's ``detail.before``, the ledger keeps its past runs and its ``slot_id`` is never reused.
+    Returns ``WriteResult[ScheduleDeleted]``; the REST answer is 204."""
     _check_audit(trigger_id, planner_instance)
     request = {} if reason is None else {"reason": reason}
 
@@ -1423,7 +1411,6 @@ async def schedule_delete(
         before = next((slot for slot in await _stored_slots(conn) if slot.slot_id == key), None)
         if before is None:
             raise ServiceError(problem("unknown_target", f"schedule {key} does not exist", field="slot_id"))
-        _refuse_iris_on_manual(actor, before.manual, f"Schedule {key}", "slot_id")
         await conn.execute(_DELETE_SLOT_SQL, key)
         await conn.execute(_NOTIFY_SQL)
         detail = _slot_detail(key, before.line_id, before.to_api(), None, trigger_id, planner_instance)
@@ -1480,19 +1467,10 @@ async def _update_every_line(
     if "paused_until" not in changes:
         raise ServiceError(problem("invalid_request", "line_id all needs paused_until", field="paused_until"))
     rows = await conn.fetch(_LINES_SQL, GREENHOUSE_ID)
-    held = [row["line_id"] for row in rows if row["manual"]]
-    if held and actor.source == "iris":
-        raise ServiceError(
-            problem(
-                "manual",
-                f"{', '.join(held)} held manual, so Iris pauses or resumes every line only once none is",
-                field="line_id",
-            )
-        )
     stored = _stored_pause(changes["paused_until"], rows[0]["now"])
     await conn.execute(_PAUSE_EVERY_LINE_SQL, GREENHOUSE_ID, stored, actor.source, actor.name, reason)
     await conn.execute(_NOTIFY_SQL)
-    any_manual = bool(held)
+    any_manual = any(row["manual"] for row in rows)
     return {row["line_id"]: row["manual"] for row in rows}, {
         "ref": {"table": "irrigation_line", "id": "all"},
         "line_id": "all",
@@ -1509,8 +1487,8 @@ async def _update_every_line(
 def _check_line_fields(
     actor: Actor, line_id: str, row: Mapping[str, Any], changes: Mapping[str, Any], *, records_check: bool
 ) -> None:
-    """The refusals of a line update that need no number: which fields this line and this actor may carry, Iris and
-    ``manual``, and the one-time check."""
+    """The refusals of a line update that need no number: which fields this line and this actor may carry, and the
+    one-time check."""
     for field in ("vpd_member", "schedule_member"):
         if field in changes and line_id not in MISTER_MASK_BIT:
             raise ServiceError(problem("invalid_request", f"{field} is on L04, L07 and L09 only", field=field))
@@ -1529,7 +1507,6 @@ def _check_line_fields(
             raise ServiceError(problem("forbidden", "Only a person on the dashboard records a check", field=field))
     if "check_note" in changes and not records_check:
         raise ServiceError(problem("invalid_request", "A check note goes with checked: true", field="check_note"))
-    _refuse_iris_on_manual(actor, row["manual"], line_id, "line_id")
     if row["checked_at"] is None and not records_check:
         for field in ("enabled", "schedule_member"):
             if changes.get(field) is True:
@@ -1631,8 +1608,7 @@ async def line_update(
       ``validate_line``'s (``out_of_range``). ``vpd_member: true`` on a line that is, and stays, disabled is
       ``line_disabled``: the controller acts on VPD membership only while the line is enabled. ``paused_until`` null, or a time at or before now, resumes.
     - ``all`` takes only ``paused_until`` and ``reason``, for every line.
-    - ``manual`` None leaves the stored flag; Iris on a manual line (for ``all``, while any line is manual) is
-      ``manual``, a pause included.
+    - ``manual`` None leaves the stored flag.
 
     The changed lines are read after the activity row, in this transaction, so ``paused_by`` names this write.
     Returns ``WriteResult[LinesUpdated]``; the REST answer is 200.

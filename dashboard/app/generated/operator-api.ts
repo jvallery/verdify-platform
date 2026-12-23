@@ -626,7 +626,7 @@ export interface paths {
         readonly get?: never;
         /**
          * Enable or disable a line with its check; VPD and Schedule flags on misters; caps; pause or resume; manual
-         * @description line_id all accepts only paused_until (pause or resume every line). vpd_member and schedule_member are for L04, L07 and L09. Enabling a line with no check, or turning schedule_member on for the first time, needs checked true, which only the dashboard sends (check_required). Disabling stops everything on the line, VPD misting included. vpd_member true on a line that is and stays disabled is line_disabled: the controller acts on VPD membership only while the line is enabled. Pause, resume and the check never change manual; any other edit that omits it stores true (R3). Codes: out_of_range, check_required, line_disabled, unknown_target, request_id_reused; Iris only, on a manual line, manual.
+         * @description line_id all accepts only paused_until (pause or resume every line). vpd_member and schedule_member are for L04, L07 and L09. Enabling a line with no check, or turning schedule_member on for the first time, needs checked true, which only the dashboard sends (check_required). Disabling stops everything on the line, VPD misting included. vpd_member true on a line that is and stays disabled is line_disabled: the controller acts on VPD membership only while the line is enabled. Pause, resume and the check never change manual; any other edit that omits it stores true (R3). Codes: out_of_range, check_required, line_disabled, unknown_target, request_id_reused.
          */
         readonly put: operations["API-IRR-08"];
         readonly post?: never;
@@ -723,7 +723,7 @@ export interface paths {
         readonly get?: never;
         /**
          * Edit, enable or disable a schedule; set manual
-         * @description Omitted fields keep their value, except manual: a REST edit that omits it stores true (R3). Same codes as API-IRR-03; Iris only, on a manual schedule, manual.
+         * @description Omitted fields keep their value, except manual: a REST edit that omits it stores true (R3). Same codes as API-IRR-03.
          */
         readonly put: operations["API-IRR-04"];
         readonly post?: never;
@@ -2085,7 +2085,7 @@ export interface components {
                 readonly purpose?: components["schemas"]["RunPurpose"];
             };
             readonly line_id: components["schemas"]["LineId"];
-            /** @description Iris skips this line while true */
+            /** @description Set by a person; it refuses nobody */
             readonly manual: boolean;
             /** @description The flag before this write (write responses) */
             readonly manual_before?: boolean | null;
@@ -2612,7 +2612,7 @@ export interface components {
             readonly checked?: boolean;
             readonly daily_cap_min?: number;
             readonly enabled?: boolean;
-            /** @description Iris skips the line while true. A REST definition edit (enabled, vpd_member, schedule_member, daily_cap_min or vpd_reserve_min) that omits it stores true (the dashboard default, R3); a body with none of those (only paused_until, the check or a reason) never changes it; MCP definition edits default false */
+            /** @description Set by a person; it refuses nobody. A REST definition edit (enabled, vpd_member, schedule_member, daily_cap_min or vpd_reserve_min) that omits it stores true (the dashboard default, R3); a body with none of those (only paused_until, the check or a reason) never changes it; MCP definition edits default false */
             readonly manual?: boolean;
             /**
              * Format: date-time
@@ -3557,7 +3557,7 @@ export interface components {
             /** @description L01, L02, L04-L10 (not L03 or L11) */
             readonly line_id?: string;
             /**
-             * @description Iris skips the schedule while true. A REST create or edit that omits it stores true (the dashboard default, R3); MCP writes default false
+             * @description Set by a person; it refuses nobody. A REST create or edit that omits it stores true (the dashboard default, R3); MCP writes default false
              * @default true
              */
             readonly manual?: boolean;

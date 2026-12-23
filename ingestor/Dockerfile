@@ -88,14 +88,11 @@ COPY firmware/lib/greenhouse_solar.h /app/firmware/lib/greenhouse_solar.h
 COPY firmware/greenhouse/controls.yaml /app/firmware/greenhouse/controls.yaml
 COPY verdify_schemas/ /app/verdify_schemas/
 
-# Only the scripts this image runs (CI audit C5, #1716): the daily site_content
-# refresh loads populate-site-content.py (ingestor/tasks/_common.py) and the
-# verdify-knowledge-embed CronJob runs embed-corpora.py. Each imports only ingestor/
-# and verdify_schemas/. tests/test_ingestor_image_scripts.py keeps this list equal
+# Only the script this image runs (CI audit C5, #1716): the daily site_content
+# refresh loads populate-site-content.py (ingestor/tasks/_common.py), which
+# imports only ingestor/. tests/test_ingestor_image_scripts.py keeps this list equal
 # to the /app/scripts paths the code and the manifests name.
-COPY scripts/populate-site-content.py scripts/embed-corpora.py /app/scripts/
-# scripts/embed-corpora.py (the verdify-knowledge-embed Job) reads models.embedding (#1351).
-COPY config/ai.yaml /app/config/ai.yaml
+COPY scripts/populate-site-content.py /app/scripts/
 
 # k3s cleanup (#339/#210 + #43/#400): docs/ is runtime for the daily
 # site_content_refresh task (ingestor/tasks/ha.py) walks the populate-site-content

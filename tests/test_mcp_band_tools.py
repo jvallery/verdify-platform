@@ -54,7 +54,7 @@ def test_the_band_reads_are_for_agents_and_admin_never_iris_and_are_read_only(mc
     for tool in BAND_TOOLS:
         assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"agent", "admin"}), tool
         assert tool in mcp_server._TOOL_READ_ONLY and tool in AGENT_TOOLS
-        assert tool not in mcp_server.audience_allowlist("iris") and tool not in mcp_server.HERMES_REQUIRED_TOOLS
+        assert tool not in mcp_server.audience_allowlist("iris")
         assert inspect.signature(getattr(mcp_server, tool)).return_annotation is inspect.Signature.empty
 
 

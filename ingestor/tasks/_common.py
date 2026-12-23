@@ -345,8 +345,8 @@ _leak_state = False  # in-memory mirror of equipment_state.leak_detected
 # ═════════════════════════════════════════════════════════════════
 # 2b. SITE_CONTENT RAG REFRESH (daily, every 86400s)
 # ═════════════════════════════════════════════════════════════════
-# The site_content table is Iris's semantic-retrieval snapshot of the public
-# vault/docs corpus (chunked + embedded downstream by embed-corpora.py). Before
+# The site_content table is a snapshot of the public docs corpus, made for the
+# agents' search tools (removed with the lesson memory, #2199). Before
 # this task there was no scheduled refresh, so site_content silently drifted
 # stale (max(updated_at) lagged the vault by a week — issue #43). This task
 # re-materializes the corpus into site_content on a daily cadence using the same

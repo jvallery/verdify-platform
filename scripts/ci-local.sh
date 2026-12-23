@@ -161,6 +161,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_329_grafana_water_attribution_facade_delivery.py
     tests/test_330_keep_climate_and_energy_readings_delivery.py
     tests/test_331_lab_site_views_delivery.py
+    tests/test_334_review_reads_weekly_checks_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_sen0604_wall_probes.py
@@ -203,7 +204,6 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_14_site_doctor.py
     tests/test_16_writer_lifecycle.py
     tests/test_17_planner_health_surface.py
-    tests/test_iris_inventory.py
     tests/test_cnpg_s2_profile.py
     tests/test_20_vision_src_sync.py
     tests/test_vision_authenticated_snapshots.py
@@ -305,16 +305,13 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_mcp_irrigation_write_tools.py
     tests/test_dashboard_db_mcp_irrigation_writes.py
     tests/test_dashboard_db_crops_writes.py
-    tests/test_irrigation_context.py
-    tests/test_dashboard_db_irrigation_context.py
+    tests/test_dashboard_db_mcp_irrigation_reads.py
     tests/test_mcp_settings_tools.py
     tests/test_dashboard_db_mcp_settings.py
     tests/test_dashboard_db_settings_parity.py
     tests/test_mcp_transport_runtime.py
     tests/test_outcome_kpi_dryout_projection.py
     tests/test_scorecard_realized_dryout.py
-    tests/test_mcp_semantic_dependency_lifecycle.py
-    tests/test_knowledge_embeddings_contract.py
     tests/test_mqtt_fanout.py
     tests/test_no_hosted_runner_workflows.py
     tests/test_six_runtime_role_bootstrap.py
@@ -461,7 +458,6 @@ if in_part rest; then
     tests/test_grafana_render_cache.py \
     tests/test_heap_low_watermark_alert.py \
     tests/test_irrigation_run_any_mister.py \
-    tests/test_lessons_state_machine.py \
     tests/test_mcp_band_tools.py \
     tests/test_mcp_review_tools.py \
     tests/test_mcp_client_attribution.py \

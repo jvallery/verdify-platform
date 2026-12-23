@@ -1694,6 +1694,33 @@ def sealed_sql_331():
     )
 
 
+WEEKLY_CHECK_READS_MIGRATION = (
+    334,
+    "334-review-reads-weekly-checks.sql",
+    "6ba2be8c9c1ad37364ca0bd31359497ec2ee1a75f2a6378f8ae7f2685f99af6f",
+)
+# #2195: the ingestor's role may read crop_events, for the daily review. The api and ingestor seals move.
+SUCCESSOR_334 = {
+    **SUCCESSOR_331,
+    "api": "60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e",
+    "ingestor": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c",
+}
+
+
+def sealed_sql_334():
+    # Keep every 331 predicate and bind the exact 334 runner stamp with its seals.
+    predecessor = sealed_sql_331()
+    current = seal_profile_sql(331, SUCCESSOR_331)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(334, SUCCESSOR_334), 1)
+        + " AND "
+        + ledger_row_sql(*WEEKLY_CHECK_READS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""

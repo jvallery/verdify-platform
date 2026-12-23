@@ -22,7 +22,6 @@
     "tests/test_dashboard_db_full_cooling_311.py": 153,
     "tests/test_dashboard_db_gap_replay.py": 13,
     "tests/test_dashboard_db_irrigation_bridge.py": 27,
-    "tests/test_dashboard_db_irrigation_context.py": 89,
     "tests/test_dashboard_db_irrigation_ledger.py": 34,
     "tests/test_dashboard_db_irrigation_minutes.py": 68,
     "tests/test_dashboard_db_irrigation_reads.py": 131,

@@ -1042,6 +1042,63 @@ def metered(start: datetime, *gallons: float) -> None:
         )
 
 
+def test_the_daily_review_reads_each_lines_last_water_its_misses_and_what_held_it(replay, task, alerts):
+    planned = whole(now() - timedelta(hours=3))
+    day, slot = local_day(planned), schedule("L01", planned)
+    watered = planned - timedelta(days=7)
+    ran("L01", watered, watered + timedelta(minutes=5), slot=slot, outcome="ok")
+    metered(watered, 0, 2, 5, 7, 10)
+    dry = watered + timedelta(days=1)
+    ran("L01", dry, dry + timedelta(minutes=5), slot=slot, outcome="ok")
+    metered(dry, *[10] * 6)
+
+    def lines() -> dict:
+        async def body():
+            conn = await connect(INGESTOR)
+            try:
+                rows = await alerts["_irrigation_line_rows"](conn, now())
+                return {row["line_id"]: {k: v for k, v in row.items() if k != "slot_id"} for row in rows}
+            finally:
+                await conn.close()
+
+        return run(body())
+
+    assert (lines()["L01"]["misses"], lines()["L01"]["why"]) == (1, "the water meter shows no water or too little")
+    closed = now() + timedelta(minutes=1)
+    ran("L04", planned - timedelta(hours=1), closed, day=day)
+    for seq, missed in enumerate((day - timedelta(days=2), day), 80):
+        replay.events(f"{seq},0,{slot},{day_number(missed)},mi,man")
+        replay.tick()
+    mist = schedule("L04", planned)
+    for seq, (missed, why) in enumerate(((day - timedelta(days=5), "man"), (day - timedelta(days=4), "clk")), 82):
+        replay.events(f"{seq},{irr.DEVICE_IDX['L04']},{mist},{day_number(missed)},mi,{why}")
+        replay.tick()
+    execute("UPDATE public.irrigation_line SET enabled = true WHERE line_id = 'L07'")
+    schedule("L07", planned, degraded_only=True)
+    found = lines()
+    assert found["L01"] == {
+        "line_id": "L01",
+        "name": "Drip • Wall",
+        "scheduled": True,
+        "last_water": local_day(watered),
+        "dry_days": (local_day(now()) - local_day(watered)).days,
+        "misses": 3,
+        "why": f"another run or valve held the water, L04 until {closed.astimezone(irr.local_tz()):%H:%M}",
+    }
+    # The meter never saw flow of L04's own: it counts from its first missed run.
+    assert found["L04"] == {
+        "line_id": "L04",
+        "name": "Mister • Center",
+        "scheduled": True,
+        "last_water": None,
+        "dry_days": (local_day(now()) - day).days + 5,
+        "misses": 2,
+        "why": "no clock",
+    }
+    assert found["L07"]["scheduled"] is False  # it has only a backup schedule, for a failed sensor
+    assert "L02" not in found  # a line switched off has no row
+
+
 @pytest.mark.parametrize("by_hand", [False, True])
 @pytest.mark.parametrize(
     ("line_id", "minutes", "gallons", "delivers"),

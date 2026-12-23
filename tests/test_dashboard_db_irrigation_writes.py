@@ -42,7 +42,6 @@ DASHBOARD, MCP = "verdify_dashboard_runtime_login", "verdify_mcp_runtime_login"
 LOGINS = (DASHBOARD, MCP)
 PERSON = Actor.person("jason", "operator")
 AGENT = Actor.agent("steward")
-IRIS = Actor.iris()
 ACTORS = {DASHBOARD: PERSON, MCP: AGENT}
 OPENAPI = yaml.safe_load((support.REPO_ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
 M1 = support.REPO_ROOT / "db/migrations/280-desired-state-activity-log.sql"
@@ -471,20 +470,11 @@ def test_an_edit_applies_only_the_fields_it_carries(login):
     assert (problem.code, problem.field) == ("unknown_target", "slot_id")
 
 
-def test_iris_leaves_a_manual_schedule_alone_and_an_agent_may_clear_it():
+def test_an_agent_may_clear_a_manual_schedule():
     made = call(DASHBOARD, writes.schedule_create, PERSON, schedule_fields(), manual=True).value
-    before = counts()
-    problem = refused(MCP, writes.schedule_update, IRIS, made.slot_id, {"on_s": 900}, manual=False)
-    assert (problem.code, problem.status, problem.retryable) == ("manual", 422, False)
-    problem = refused(MCP, writes.schedule_delete, IRIS, made.slot_id)
-    assert problem.code == "manual" and counts() == before
-    [row] = sql("SELECT on_s, manual FROM public.irrigation_slot WHERE slot_id = $1", made.slot_id)
-    assert (row["on_s"], row["manual"]) == (600, True)
-
     result = call(MCP, writes.schedule_update, AGENT, made.slot_id, {"on_s": 900}, manual=False).value
     assert (result.on_s, result.manual, result.manual_before) == (900, False, True)
     assert activity_rows()[-1]["detail"]["manual"] == {"before": True, "after": False}
-    assert call(MCP, writes.schedule_update, IRIS, made.slot_id, {"on_s": 1200}, manual=False).value.on_s == 1200
 
 
 @pytest.mark.parametrize("login", LOGINS)
@@ -610,24 +600,6 @@ def test_all_takes_only_paused_until_and_reason(fields, manual, field):
     assert counts() == (0, 0, 0)
 
 
-def test_iris_is_refused_on_a_manual_line_and_on_all_while_any_is_manual_but_its_stop_is_accepted():
-    sql("UPDATE public.irrigation_line SET manual = true WHERE line_id IN ('L01', 'L09')")
-    until = (dt.datetime.now(dt.UTC) + dt.timedelta(hours=2)).isoformat()
-    problem = refused(MCP, writes.line_update, IRIS, "L01", {"paused_until": until})
-    assert (problem.code, problem.status, problem.retryable) == ("manual", 422, False)
-    problem = refused(MCP, writes.line_update, IRIS, "all", {"paused_until": until})
-    assert problem.code == "manual" and "Wall drip" in problem.detail and "West mister" in problem.detail
-    [row] = sql("SELECT count(*) AS n FROM public.irrigation_line WHERE paused_until IS NOT NULL")
-    assert row["n"] == 0 and counts() == (0, 0, 0)
-
-    stop = call(MCP, writes.stop, IRIS, "L01").value
-    assert (stop.kind, stop.status) == ("stop", "pending")
-    assert call(MCP, writes.line_update, IRIS, "L04", {"paused_until": until}).value.lines[0].paused_by.name == "iris"
-    assert call(MCP, writes.line_update, AGENT, "L01", {"paused_until": until}).value.lines[0].paused_by.name == (
-        "steward"
-    )
-
-
 def test_an_agent_clears_a_manual_line_with_its_definition_edit_and_the_row_says_so():
     sql("UPDATE public.irrigation_line SET manual = true WHERE line_id = 'L01'")
     line = call(MCP, writes.line_update, AGENT, "L01", {"daily_cap_min": 45}, manual=False).value.lines[0]
@@ -669,7 +641,6 @@ def test_the_same_body_may_carry_the_check_and_the_enable_only_from_a_person():
     for fields in ({"checked": True}, {"checked": False}, {"check_note": "ok"}):
         problem = refused(MCP, writes.line_update, AGENT, "L08", fields)
         assert (problem.code, problem.status) == ("forbidden", 403)
-    assert refused(MCP, writes.line_update, IRIS, "L08", {"checked": True}).code == "forbidden"
     problem = refused(DASHBOARD, writes.line_update, PERSON, "L08", {"check_note": "no check"})
     assert (problem.code, problem.field) == ("invalid_request", "check_note")
 
@@ -1272,16 +1243,6 @@ def test_clear_fault_takes_a_clean_mister_or_every_mister(login):
         problem = refused(login, writes.clear_fault, actor, line_id)
         assert (problem.code, problem.field) == ("unknown_target", "line_id")
     assert counts() == (0, 4, 4)
-
-
-def test_commands_never_check_manual():
-    set_engine()
-    sql("UPDATE public.irrigation_line SET manual = true")
-    enable_line("L04", schedule_member=True)
-    assert call(MCP, writes.run, IRIS, "L01", minutes=5).value.status == "pending"
-    assert call(MCP, writes.stop, IRIS).value.status == "pending"
-    assert call(MCP, writes.clear_fault, IRIS, "L04").value.status == "pending"
-    assert call(MCP, writes.override, IRIS, "fans", minutes=5).value.status == "pending"
 
 
 # ── the REST bodies ───────────────────────────────────────────────────────────

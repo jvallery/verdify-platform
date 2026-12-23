@@ -50,10 +50,3 @@ def test_unavailable_dli_warning_is_not_misclassified_as_proxy_guidance() -> Non
             "lesson": "Keep crop DLI unavailable until the interior sensor is replaced.",
         }
     )
-
-
-def test_all_active_lesson_retrieval_paths_apply_database_guard() -> None:
-    # The planner context gather retired with the plan cycle (climate refactor 4.2); MCP is the retrieval path.
-    mcp = (ROOT / "mcp" / "server.py").read_text()
-    guard = "fn_dli_proxy_lesson_invalid"
-    assert mcp.count(guard) >= 2

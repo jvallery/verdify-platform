@@ -213,8 +213,7 @@ probe on; resolved rows merge apart. A merged row keeps the oldest unresolved re
 `details.count` and is `open` while any repeat is. `open_count` merges the same rows, so it always equals the
 open rows `list` returns. `ack` and `resolve` act on every repeat in one `recorded_write` transaction, write
 `acknowledged_by` or `resolved_by` as the username for a person and `actor.source` otherwise, and never refuse
-a resolve for its alert type (the MCP adapter keeps its `planner_tool_dependency_failed` retrieval check); only
-an unknown id or text holding a NUL is refused.
+a resolve for its alert type; only an unknown id or text holding a NUL is refused.
 
 The login needs SELECT on `alert_log`, `setpoint_snapshot`, `equipment_state`, `setpoint_changes`, `setpoint_clamps`, `system_state`, `climate`, `crop_band_anchors`, `v_active_plan`,
 `desired_state` and `v_desired_state_current`, UPDATE on the `alert_log` ack and resolve columns and the three

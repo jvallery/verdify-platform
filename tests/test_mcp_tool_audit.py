@@ -36,7 +36,7 @@ def events(caplog):
 
 @pytest.mark.parametrize(
     "tool,capability",
-    [("climate", "read"), ("review_write", "write_capable"), ("crops", "write_capable"), ("alerts", "write_capable")],
+    [("climate", "read"), ("review_write", "write_capable"), ("alerts", "write_capable")],
 )
 def test_one_completed_event_without_arguments_credentials_or_forged_ip(
     mcp_server, monkeypatch, caplog, tool, capability

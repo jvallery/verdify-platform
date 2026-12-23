@@ -12,7 +12,7 @@ duty's pre-293 privileges on crops, crop_events, harvests, crop_catalog and zone
 What these tests hold: a held cell is refused with ``position_occupied`` and nothing is written; ``replace`` trims or
 ends the occupant; a repeat with the same request id replays and writes nothing; a move closes the old ranges and
 opens the new ones, both kept in history; a partial harvest clears only the cells named and keeps the planting; a weekly
-check keeps its three facts and the person.
+check keeps its three facts and the person, and the daily review's input holds the newest two of each planting.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import sys
 import uuid
 
 import irrigation_db_support as support
@@ -40,12 +41,20 @@ from test_mcp_audience_auth import clean_auth_env, mcp_server, mcp_types  # noqa
 
 from verdify_services import crops
 
+INGESTOR_PATH = str(support.REPO_ROOT / "ingestor")
+if INGESTOR_PATH not in sys.path:
+    sys.path.insert(0, INGESTOR_PATH)
+
+from review_prompt import render_context  # noqa: E402
+from tasks import heartbeat  # noqa: E402
+
 asyncpg = pytest.importorskip("asyncpg")
 
 pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST_DSN (campaign private PostgreSQL)")
 
 LINEAGE = support.REPO_ROOT / "db/migrations/255-fixed-panel-crop-assignment-lineage.sql"
 PLANTINGS = support.REPO_ROOT / "db/migrations/293-crop-plantings.sql"
+REVIEW_READS = support.REPO_ROOT / "db/migrations/334-review-reads-weekly-checks.sql"
 CROP_TABLES = ("zones", "shelves", "positions", "crop_catalog", "crops", "crop_events", "harvests")
 KIND_ORDER = ("TABLE", "SEQUENCE", "SEQUENCE OWNED BY", "DEFAULT", "CONSTRAINT", "FK CONSTRAINT")
 TRIGGERS = ("crops_log_clear", "crops_log_planted", "crops_log_stage_change")
@@ -416,6 +425,35 @@ def test_a_weekly_check_keeps_the_three_facts_and_the_person_for_eight_weeks_of_
     )
     read = call(DASHBOARD, crops.planting, planting.id)
     assert [check.model_dump() for check in read.checks] == [{"ts": event["ts"], **CHECK}]
+
+
+def test_the_review_input_holds_the_newest_two_checks_of_each_planting():
+    def section() -> list[str]:
+        context = call("verdify_ingestor_runtime_login", heartbeat.gather_review_context, dt.date(2026, 11, 16))
+        return render_context(context).split("## Weekly plant checks", 1)[1].splitlines()[2:]
+
+    sql("GRANT SELECT ON public.crops TO verdify_ingestor_runtime")  # the ingestor has it in production
+    assert section() == ["Not available."]
+    sql(support.migration_body(REVIEW_READS))
+    assert section() == ["None yet."]
+
+    first, second, ended = (plant([f"EAST-HYDRO-{cell}"]).value.id for cell in (1, 2, 3))
+    sql(
+        """
+        INSERT INTO public.crop_events (crop_id, ts, event_type, count, detail)
+        SELECT id, week.ts::timestamptz, 'weekly_check', week.alive, week.detail::jsonb
+          FROM public.crops CROSS JOIN (VALUES
+               ('2026-11-01 18:00+00', 9, '{"new_growth": true, "trend": "same"}'),
+               ('2026-11-15 18:00+00', 7, '{"new_growth": false, "trend": "worse"}'),
+               ('2026-11-08 18:00+00', 8, '{"new_growth": true, "trend": "better"}')) AS week (ts, alive, detail)
+        """
+    )
+    call(DASHBOARD, crops.end, PERSON, ended, {"end_reason": "removed"})
+    assert [[cell.strip() for cell in line.strip("|").split("|")] for line in section()[2:]] == [
+        [str(planting), "W6 test greens", *week]
+        for planting in (first, second)
+        for week in (("2026-11-15", "7", "False", "worse"), ("2026-11-08", "8", "True", "better"))
+    ]
 
 
 # ── The tools, as the MCP login ────────────────────────────────────────────

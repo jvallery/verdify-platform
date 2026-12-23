@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """
-populate-site-content.py — Materialize website/docs Markdown plus planner
-playbook and skills into the site_content + playbook_content tables.
+populate-site-content.py — Materialize website/docs Markdown plus the planner
+documents and skills into the site_content + playbook_content tables.
 
-Phase 3 of the Iris loop overhaul: until now the site_content table existed
-but was empty, and the planner playbook lived only on disk (so embed-corpora.py
-had nothing to chunk). This script:
+This script:
 
   - Walks docs/**/*.md (excluding agent-internal/meta docs) → site_content
   - Walks $VERDIFY_SITE_WEBSITE_ROOT/**/*.md → site_content (optional; only

@@ -354,7 +354,6 @@ const ALERT_TYPE = {
   irrigation_run_missed: "A scheduled watering was missed",
   irrigation_line_faulted: "A mister zone faulted",
   mcp_unreachable: "The reviewer's tools are not answering",
-  planner_tool_dependency_failed: "A tool the reviewer needs failed",
   // The retired checks (HISTORICAL_ALERT_TYPES): old rows still read.
   forecast_deviation: "Weather left the forecast (retired check)",
   forecast_action_alert: "The forecast crossed a watch limit (retired check)",
@@ -447,7 +446,6 @@ const ALERT_ABOUT = {
   irrigation_run_missed: "A scheduled run was reported missed, its valve opened but the meter showed too little water, or no outcome arrived for it.",
   irrigation_line_faulted: "The controller latched a mister zone off after its watchdog tripped.",
   mcp_unreachable: "The service that gives the reviewer its tools failed several checks in a row.",
-  planner_tool_dependency_failed: "One of the reviewer's tools failed because something it depends on did not answer.",
   forecast_deviation: RETIRED_CHECK,
   forecast_action_alert: RETIRED_CHECK,
   component_experiment_integrity: RETIRED_CHECK,

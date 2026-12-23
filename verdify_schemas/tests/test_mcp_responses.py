@@ -16,7 +16,6 @@ from verdify_schemas.mcp_responses import (
     EquipmentStateRow,
     ForecastSummaryRow,
     HistoryRow,
-    LessonSummary,
     OutcomeKpiActionRow,
     OutcomeKpiCoverage,
     OutcomeKpiResponse,
@@ -448,28 +447,6 @@ class TestPlanStatus:
     def test_rejects_negative_params(self):
         with pytest.raises(ValidationError):
             PlanStatusWaypoint(time="x", params=-1)
-
-
-class TestLessonSummary:
-    def test_valid(self):
-        ls = LessonSummary(
-            category="misting",
-            condition="dry day <20% RH",
-            lesson="engage 1.3, gap 30s",
-            confidence="medium",
-            times_validated=4,
-        )
-        assert ls.confidence == "medium"
-
-    def test_rejects_bad_confidence(self):
-        with pytest.raises(ValidationError):
-            LessonSummary(
-                category="x",
-                condition="x",
-                lesson="x",
-                confidence="maybe",
-                times_validated=1,
-            )
 
 
 class TestPlanRunResponse:

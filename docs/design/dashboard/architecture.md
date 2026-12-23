@@ -474,16 +474,15 @@ controller reported itself (source `esp32`) is never the push a reason's `since`
 
 | Audience | Tools |
 |---|---|
-| `iris` | Its 23 tools, plus `settings`, `activity`, `set_setting` and the eight irrigation tools |
+| `iris` | The seven reads of its daily review and `review_write` (#2199) |
 | `agent` (new) | `climate`, `forecast`, `equipment_state`, `history`, `plan_status`, `get_setpoints`, `scorecard`, `topology`, `position_current`, `alerts`, `settings`, `activity`, `set_setting` and the eight irrigation tools; never the planner, lessons, crop or Slack writers |
 | `admin` | Every tool; its writes are attributed `agent:admin` |
 | `experiment`, `observer` | Unchanged; none of the new tools |
 
-- **Lockstep.** New tools update `TOOL_AUDIENCES` (an entry including `admin`, or MCP fails at startup),
-  `HERMES_REQUIRED_TOOLS` (`mcp/server.py:904`), `hermes/iris/config.yaml`, `hermes-config.yaml` in
-  `deploy/k8s/components/hermes-iris/` and `tests/test_mcp_audience_auth.py` (which asserts the table), with the
-  `make planner-dry` cost check and the rule-7 restart line (`verdify-mcp`, plus `verdify-hermes-iris` when the
-  include lists change).
+- **Lockstep.** New tools update `TOOL_AUDIENCES` (an entry including `admin`, or MCP fails at startup) and
+  `tests/test_mcp_audience_auth.py` (which asserts the table), with the rule-7 restart line (`verdify-mcp`). A tool
+  for `iris` also joins `tools.include` in `deploy/k8s/components/hermes-iris/hermes-config.yaml`, the one list of
+  them, and restarts `verdify-hermes-iris`.
 
 ### 5.7 The one switch
 
@@ -534,7 +533,7 @@ MCP and the dashboard both need, so validation and writes exist once.
 |---|---|---|---|
 | `settings` | `catalog`, `validate`, `write`, `release`, `status`, `statuses`, `history`, `desired_states` | API-09 to API-12, API-17's readback state | `settings`, `set_setting` (new) |
 | `activity` | `append`, `list` | API-17 | `activity` (new); written by every write tool |
-| `alerts` | `list`, `open_count`, `ack`, `resolve`, extracted from the MCP `alerts` tool; the shared resolve never refuses, and the MCP adapter keeps its retrieval check for `planner_tool_dependency_failed` | API-02 (`alerts`), API-14 to API-16 | `alerts` (becomes an adapter) |
+| `alerts` | `list`, `open_count`, `ack`, `resolve`, extracted from the MCP `alerts` tool; the shared resolve never refuses | API-02 (`alerts`), API-14 to API-16 | `alerts` (becomes an adapter) |
 | `reads` | `now`, `plan`, `equipment`; `settings_rows`, `setting_history`, `activity_page` (VD-55) | API-02, -07, -13; API-09, -12, -17 | `settings` and `activity` (new) call the last three; the existing read tools keep their LLM formatting |
 | `series` | metric registry, `series`, `states`, `band` | API-03 to API-06 | none (`history` stays) |
 | `irrigation` | per [irrigation](irrigation.md) | API-IRR-01 to API-IRR-13 | the irrigation tools |

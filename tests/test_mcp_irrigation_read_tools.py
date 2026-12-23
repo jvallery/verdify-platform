@@ -1,7 +1,7 @@
 """VD-60 (#1173): irrigation_status, irrigation_schedule and irrigation_history, against stubbed services.
 
 mcp/server.py loads under the FastMCP stub of tests/test_mcp_audience_auth.py and each tool runs with a stand-in
-connection. tests/test_dashboard_db_irrigation_context.py runs the same tools on PostgreSQL as the MCP login, and
+connection. tests/test_dashboard_db_mcp_irrigation_reads.py runs the same tools on PostgreSQL as the MCP login, and
 tests/test_mcp_transport_runtime.py runs them through the real MCP SDK. Also here: the instructions check (a test fails
 if the server instructions name a tool that tools/list for admin does not return) and the self-description check (a test
 fails if a new tool takes a free-form JSON string or has an empty description).
@@ -144,7 +144,7 @@ def field_info(tool, argument):
 def test_the_three_reads_are_for_iris_agents_and_admin_and_join_the_read_only_tools(mcp_server):  # noqa: F811
     for tool in READ_TOOLS:
         assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"iris", "agent", "admin"}), tool
-        assert tool in mcp_server._TOOL_READ_ONLY and tool in mcp_server.HERMES_REQUIRED_TOOLS
+        assert tool in mcp_server._TOOL_READ_ONLY
         assert tool in mcp_server.audience_allowlist("iris")
         assert tool in mcp_server.audience_allowlist("agent")
         assert tool in mcp_server.audience_allowlist("admin")

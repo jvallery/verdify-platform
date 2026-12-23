@@ -32,7 +32,7 @@ from alert_lifecycle_harness import (
     stale_sensor,
 )
 
-from verdify_schemas.alerts import RESERVOIR_CRITICAL_RANGE
+from verdify_schemas.alerts import RESERVOIR_CRITICAL_RANGE, RESERVOIR_RANGE
 
 asyncpg = pytest.importorskip("asyncpg")
 
@@ -319,6 +319,61 @@ async def reservoir_read(ns, conn) -> None:
     assert ns["_reservoir_out"](samples, RESERVOIR_CRITICAL_RANGE) is True
 
 
+async def the_reviews_reservoir(ns, conn) -> None:
+    """The daily review's last day in range: a day's mean counts, not one good sample on a day outside."""
+    [query] = re.findall(
+        r'_RESERVOIR_IN_RANGE_SQL = """(.+?)"""', (ROOT / "ingestor/tasks/heartbeat.py").read_text(), re.DOTALL
+    )
+    await conn.execute(
+        """
+        INSERT INTO climate (ts, hydro_ph, hydro_ec_us_cm)
+        SELECT date_trunc('day', now(), 'America/Denver') + interval '6 hours' - make_interval(days => day, mins => n),
+               6.0, CASE WHEN day >= 3 OR (day = 1 AND n = 0) THEN 1900 ELSE 3700 END
+          FROM generate_series(1, 5) AS day, generate_series(0, 9) AS n
+        """
+    )
+    limits = (*RESERVOIR_RANGE["ph"], *RESERVOIR_RANGE["ec_us_cm"])
+    row = await as_ingestor(conn, conn.fetchrow(query, *limits))
+    assert row["days"] == 3 and row["last_day"] == datetime.now(DENVER).date() - timedelta(days=3)
+
+
+async def the_reviews_open_items(ns, conn) -> None:
+    """The daily review's query: every row nobody has closed, its age, its days of the last seven and who has seen it."""
+    [query] = re.findall(
+        r'_OPEN_ALERTS_SQL = """(.+?)"""', (ROOT / "ingestor/tasks/heartbeat.py").read_text(), re.DOTALL
+    )
+    await conn.execute(
+        """
+        INSERT INTO alert_log (ts, resolved_at, alert_type, severity, category, sensor_id, message, details, source,
+                               disposition, acknowledged_by)
+        SELECT noon - make_interval(days => opened), noon - make_interval(days => closed), kind, severity, 'system',
+               subject, 'message', CASE WHEN count IS NOT NULL
+                                        THEN jsonb_build_object('count', count, 'last_seen_at', noon) END,
+               'system', disposition, acknowledged_by
+          FROM (SELECT date_trunc('day', now(), 'America/Denver') + interval '12 hours' AS noon) AS today,
+               (VALUES ('irrigation_run_missed', 'irrigation.L01', 'critical', 1, NULL::int, 'open', NULL::int, NULL),
+                       ('irrigation_run_missed', 'irrigation.L01', 'warning', 3, 2, 'resolved', NULL, NULL),
+                       ('irrigation_run_missed', 'irrigation.L01', 'warning', 9, 8, 'resolved', NULL, NULL),
+                       ('irrigation_run_missed', 'irrigation.L02', 'warning', 1, 0, 'resolved', NULL, NULL),
+                       ('sensor_offline', 'climate.temp_intake', 'warning', 40, NULL, 'open', 51, NULL),
+                       ('house_cold', 'climate.house', 'warning', 2, NULL, 'acknowledged', NULL, 'operator'),
+                       ('water_leak', 'water.site', 'warning', 1, NULL, 'acknowledged', NULL, 'agent:steward'),
+                       ('deploy_override', NULL, 'info', 5, NULL, 'open', NULL, NULL),
+                       ('vpd_stress', 'climate.south', 'warning', 1, NULL, 'suppressed', NULL, NULL))
+               AS v (kind, subject, severity, opened, closed, disposition, count, acknowledged_by)
+        """
+    )
+    found = await as_ingestor(conn, conn.fetch(query))
+    assert [tuple(row[c] for c in ("severity", "subject", "acknowledged", "days", "times")) for row in found] == [
+        ("critical", "irrigation.L01", False, 1, None),
+        ("warning", "climate.temp_intake", False, 0, 51),  # opened again today in its old row
+        ("warning", "climate.house", True, 2, None),
+        ("warning", "water.site", False, 1, None),  # seen by an agent, by no person
+        ("info", "deploy_override", False, 5, None),
+    ]
+    assert [row["days_of_7"] for row in found] == [4, 7, 3, 2, 6]
+
+
 def test_alert_lifecycle_on_postgres():
     from conftest import isolated_mutation_test_dsn
 
@@ -337,6 +392,8 @@ def test_alert_lifecycle_on_postgres():
                 leak_lifecycle,
                 missed_run_on_a_line_switched_off_and_on,
                 reservoir_read,
+                the_reviews_reservoir,
+                the_reviews_open_items,
             ):
                 await conn.execute("TRUNCATE alert_log, climate, equipment_state RESTART IDENTITY")
                 await step(ns, conn)

@@ -34,7 +34,6 @@ validates at its boundary; drift is caught by CI.
 | `alerts.py` | `AlertLogRow`, `AlertEnvelope`, `AlertAction` | `alert_monitor` task, MCP `alerts` tool |
 | `activity.py` | `ActivityLogRow` (`activity_log`), `DesiredStateRow` (`desired_state`), `ACTOR_SOURCE_PATTERN` (the R4 sources) and `ACTIVITY_ACTION_PATTERN` (the architecture §9 actions), migration 280 | `verdify_services.activity` (operator API and MCP writes), the ingestor's forecast-rule activity rows |
 | `crops.py` | `Crop`, `CropCreate`, `CropUpdate`, `CropEvent`, `Observation`, `ObservationCreate`, `EventCreate` + action envelopes | `api/main.py`, MCP `crops` / `observations` tools, `vault-crop-writer.py` |
-| `lessons.py` | `PlannerLesson`, `LessonCreate`, `LessonUpdate`, `LessonValidate`, `LessonAction` | MCP `lessons_manage` tool, `generate-lessons-page.py` |
 | `daily.py` | `DailySummaryRow` (61 fields) | `daily-summary-snapshot.py`, `vault-daily-writer.py`, `generate-daily-plan.py` |
 | `forecast.py` | `ForecastHour` | `forecast-sync.py`, `generate-forecast-page.py` |
 | `views.py` | `PlannerPerformance`, `PlanAccuracy`, `DewPointRiskRow`, `WaterBudgetRow`, `DailyOscillation`, `DailyOscillationSummary`, `OverrideActivity24h`, `ClampActivity24h` | website renderers, MCP `scorecard` tool |
@@ -50,7 +49,7 @@ validates at its boundary; drift is caught by CI.
    appears in `information_schema.columns` for its table. `test_drift_guards.py`
    enforces this against the live DB.
 2. **Enums replace magic strings.** `SetpointSource`, `AlertSeverity`,
-   `CropStage`, `LessonConfidence`, etc. — any magic string the codebase
+   `CropStage`, etc. — any magic string the codebase
    used more than once is now a `Literal[...]`.
 3. **Validators enforce physics invariants.** `vpd_low < vpd_high`,
    `temp_low < temp_high`, `0 <= rh_pct <= 100`, `outcome_score in [1, 10]`.
@@ -59,7 +58,7 @@ validates at its boundary; drift is caught by CI.
    partially written to `setpoint_plan`.
 4. **`extra="ignore"` on DB-row models; `extra="forbid"` on input envelopes.**
    DB-row schemas tolerate new columns (additive migrations are the common
-   case). Input envelopes (CropCreate, LessonCreate, etc.) reject unknown
+   case). Input envelopes (CropCreate, etc.) reject unknown
    fields — if the planner sends a typo'd key we want to hear about it.
 
 ## Adding a new schema
