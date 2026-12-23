@@ -21,7 +21,8 @@ export const FIXTURES = {
     openAlert(world, {
       id: 601, alert_type: "drying_refused_all_day", category: "climate", severity: "warning", message: "Drying was wanted for 9 h and refused all day: cost over the limit",
       details: { refusal: "cost_over_limit", wanted_min: 540 }, first_seen_at: iso(at("06:00")),
-      runbook: "1. Open Drying and read the price against the limit.\n2. Raise the limit only if the house must dry tonight.",
+      // As the API sends a row of the runbook table: its title, its first line, its steps and the link to its page.
+      runbook: "**Drying refused**\n\nThe house is humid, not in danger.\n\n1. Open Drying and read the price against the limit.\n2. Raise the limit only if the house must dry tonight.\n\n[Operator view](https://example.org/drying.md)",
     });
     openAlert(world, {
       id: 602, alert_type: "law_constants_mismatch", category: "system", severity: "critical", message: "The controller's constants hash differs from the released file",
