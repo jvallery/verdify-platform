@@ -1,78 +1,45 @@
 // SPDX-License-Identifier: MIT
-// How `pnpm test:browser` runs the browser suite (#1308): the shards' own ports, the runner that fails when any shard
-// fails, and the reporter that names a failure as it happens. The suite itself runs only in the in-cluster CI image; a
-// stand-in script plays Playwright's CLI here.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// How `pnpm test:browser` runs the browser suite (#1308): the servers of each Playwright worker, and the reporter that
+// names a failure as it happens. The suite itself runs only in the in-cluster CI image.
 import { join } from "node:path";
-import { Writable } from "node:stream";
-import { afterAll, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { failureLines } from "../../e2e/failure-reporter";
-import { BASE_PORTS, SHARD_PORT_STEP, suitePorts } from "../../e2e/ports.mjs";
-import { SHARDS, runShards, shardGroup, shardJob } from "../../e2e/run-shards.mjs";
+import { BASE_PORTS, WORKERS, suitePorts } from "../../e2e/ports.mjs";
 
-const dir = mkdtempSync(join(tmpdir(), "verdify-shards-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => { vi.unstubAllEnvs(); });
 
-/** A writable that keeps what it is sent. */
-function sink() {
-  const lines: string[] = [];
-  const stream = new Writable({ write(chunk, _encoding, done) { lines.push(...String(chunk).split("\n").filter(Boolean)); done(); } });
-  return { stream, lines };
+/** playwright.config.ts as one worker reads it, or as Playwright's main process does, which has no number. */
+async function configOf(worker?: number) {
+  vi.resetModules();
+  vi.stubEnv("TEST_PARALLEL_INDEX", worker === undefined ? undefined : String(worker));
+  return (await import("../../playwright.config")).default;
 }
 
-test("each shard has its own three servers' ports, PW_PORT_OFFSET above the base; a bad offset refuses", () => {
-  expect(suitePorts({})).toEqual(BASE_PORTS);
-  expect(suitePorts({ PW_PORT_OFFSET: "20" })).toEqual({ ingress: 4193, api: 4194, web: 4195, oidc: 4199 });
-  for (const bad of ["-10", "1.5", "x", "1001", ""]) expect(() => suitePorts({ PW_PORT_OFFSET: bad }), bad).toThrow("PW_PORT_OFFSET");
-  // No shard's ports, the closed sign-in port included, meet another's.
-  const all = Array.from({ length: SHARDS }, (_, index) => Object.values(suitePorts(shardJob(index + 1, SHARDS, [], {}).env)));
-  expect(new Set(all.flat()).size).toBe(SHARDS * 4);
-  expect(SHARD_PORT_STEP).toBeGreaterThan(BASE_PORTS.oidc - BASE_PORTS.ingress);
+test("each worker has its own ports, the closed sign-in port included, and finds them by the number Playwright gives it", () => {
+  const all = Array.from({ length: WORKERS }, (_, worker) => suitePorts(worker));
+  expect(all[0]).toEqual(BASE_PORTS);
+  expect(all[2]).toEqual({ ingress: 4193, api: 4194, web: 4195, oidc: 4199 });
+  expect(new Set(all.flatMap((ports) => Object.values(ports))).size).toBe(WORKERS * 4);
+  for (const [worker, ports] of all.entries()) {
+    vi.stubEnv("TEST_PARALLEL_INDEX", String(worker));
+    expect(suitePorts()).toEqual(ports);
+  }
 });
 
-test("shard i of N runs Playwright's --shard=i/N with its own PW_SHARD and ports, and the arguments given", () => {
-  expect(shardJob(2, 3, ["--grep", "@webkit"], { KEEP: "1" })).toEqual({
-    args: ["test", "--shard=2/3", "--grep", "@webkit"],
-    env: { KEEP: "1", PW_SHARD: "2", PW_PORT_OFFSET: String(SHARD_PORT_STEP) },
-  });
-});
-
-test("PW_SHARD_GROUP g/G runs this job's SHARDS of SHARDS × G shards on the ungrouped ports; a bad group refuses", () => {
-  expect(shardGroup(undefined)).toEqual({ total: SHARDS, first: 1 });
-  expect(shardGroup("")).toEqual({ total: SHARDS, first: 1 });
-  expect(shardGroup("1/2")).toEqual({ total: SHARDS * 2, first: 1 });
-  expect(shardGroup("2/2")).toEqual({ total: SHARDS * 2, first: SHARDS + 1 });
-  for (const bad of ["0/2", "3/2", "1/0", "1/11", "x", "1/2/3"]) expect(() => shardGroup(bad), bad).toThrow("PW_SHARD_GROUP");
-  // Shard 5 of 6 is the second shard of the second job: Playwright's 5/6, the second slot's ports.
-  expect(shardJob(5, 6, [], {}, 2)).toEqual({ args: ["test", "--shard=5/6"], env: { PW_SHARD: "5", PW_PORT_OFFSET: String(SHARD_PORT_STEP) } });
-});
-
-test("a grouped run starts only its own shards, from the first of its group", async () => {
-  const cli = join(dir, "group-cli.mjs");
-  writeFileSync(cli, "process.stdout.write(`ran ${process.argv.slice(2).join(' ')} on ${process.env.PW_PORT_OFFSET}\\n`);");
-  const out = sink();
-  const results = await runShards({ cli, total: 6, first: 4, count: 3, env: { PATH: process.env.PATH }, out: out.stream, err: sink().stream });
-  expect(results).toEqual([{ index: 4, code: 0 }, { index: 5, code: 0 }, { index: 6, code: 0 }]);
-  expect(out.lines.sort()).toEqual(["[4/6] ran test --shard=4/6 on 0", "[5/6] ran test --shard=5/6 on 10", "[6/6] ran test --shard=6/6 on 20"]);
-});
-
-test("the shards run at once, every line carries its shard, and each exit is kept: a failed or killed shard is non-zero", async () => {
-  const cli = join(dir, "cli.mjs");
-  // Each line is out before the shard ends: a pipe's writes are asynchronous off Linux.
-  writeFileSync(cli, [
-    "process.stderr.write('warning\\n', () => process.stdout.write(`ran ${process.argv.slice(2).join(' ')} on ${process.env.PW_PORT_OFFSET}\\n`, () => {",
-    "  if (process.env.PW_SHARD === '2') process.exit(1);",
-    "  if (process.env.PW_SHARD === '3') process.kill(process.pid, 'SIGKILL');",
-    "}));",
-  ].join("\n"));
-  const out = sink(), err = sink();
-  const results = await runShards({ cli, total: 3, args: ["--list"], env: { PATH: process.env.PATH }, out: out.stream, err: err.stream });
-  expect(results).toEqual([{ index: 1, code: 0 }, { index: 2, code: 1 }, { index: 3, code: 1 }]);
-  expect(out.lines.sort()).toEqual(["[1/3] ran test --shard=1/3 --list on 0", "[2/3] ran test --shard=2/3 --list on 10", "[3/3] ran test --shard=3/3 --list on 20"]);
-  expect(err.lines).toContain("[2/3] warning");
-  // A missing CLI fails its shard rather than passing it.
-  expect(await runShards({ cli: join(dir, "missing.mjs"), total: 1, env: { PATH: process.env.PATH }, out: sink().stream, err: sink().stream })).toEqual([{ index: 1, code: 1 }]);
+test("the run starts three servers for each worker, and a worker's browser reaches one fixture API that no other worker uses", async () => {
+  const { webServer, workers } = await configOf();
+  const servers = [webServer ?? []].flat();
+  expect(workers).toBe(WORKERS);
+  expect(servers).toHaveLength(WORKERS * 3);
+  const envOf = (port: number) => servers.find((server) => server.url === `http://localhost:${port}/healthz`)?.env;
+  for (let worker = 0; worker < WORKERS; worker += 1) {
+    const { use } = await configOf(worker);
+    const { ingress, api, web } = suitePorts(worker);
+    expect(use?.baseURL).toBe(`http://localhost:${ingress}`);
+    expect(envOf(ingress)).toMatchObject({ INGRESS_PORT: String(ingress), FIXTURE_API_PORT: String(api), WEB_PORT: String(web) });
+    expect(envOf(web)).toMatchObject({ PORT: String(web), OPERATOR_API_URL: `http://localhost:${api}` });
+    expect(envOf(api)).toMatchObject({ FIXTURE_API_PORT: String(api) });
+  }
 });
 
 test("a failure names its project, file:line, title and status, then its first error without colour codes and where it was thrown", () => {

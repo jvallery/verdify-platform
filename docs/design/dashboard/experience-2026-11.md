@@ -43,7 +43,7 @@ Settings opens with task shortcuts for climate bands, light windows, irrigation 
 | Accessibility | Keyboard focus, headings, labels, touch targets and axe checks; reduced motion; readable layouts at phone/tablet/desktop widths |
 | Delivery | Required native CI, reviewed screenshots, source merge, digest pin, Argo Synced/Healthy, expected running build, smoke and live UI verification |
 
-Automated fixture screenshots are captured by `dashboard/e2e/00-experience-visual.spec.ts` into `artifacts/experience` inside the cluster CI workspace. They are evidence for visual review, not a substitute for it. Production verification must distinguish a merged source change, a built image, a delivered image and a working live page.
+With `EXPERIENCE_PICTURES=1`, `dashboard/e2e/00-experience-visual.spec.ts` captures fixture screenshots into `artifacts/experience`. CI loads and checks the same pages without them, because it keeps no files. The screenshots are evidence for visual review, not a substitute for it. Production verification must distinguish a merged source change, a built image, a delivered image and a working live page.
 
 ## Research basis
 

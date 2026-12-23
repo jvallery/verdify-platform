@@ -53,8 +53,8 @@ export function createIngress({ apiPort = 4174, webPort = 4175 } = {}) {
 }
 
 /**
- * Serves on INGRESS_PORT (4173) in front of FIXTURE_API_PORT (4174) and WEB_PORT (4175), each shard of the suite on its
- * own (playwright.config.ts), only on Linux in approved in-cluster CI.
+ * Serves on INGRESS_PORT (4173) in front of FIXTURE_API_PORT (4174) and WEB_PORT (4175), one for each worker of the
+ * suite (playwright.config.ts), only on Linux in approved in-cluster CI.
  */
 export function startIngress(env = process.env, platform = process.platform) {
   if (platform !== "linux" || env.DASHBOARD_CI_IN_CLUSTER !== "1") throw new Error("Fixture ingress requires approved in-cluster CI");

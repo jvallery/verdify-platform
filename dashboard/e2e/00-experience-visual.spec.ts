@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
-// Reviewable fixture screenshots from the same cluster-backed build the behavioral suite exercises: every v2 view at
-// three widths in the light theme, at 1440 and 390 px in the dark theme too, and a few named states. The pictures are
-// written before anything is asserted, so a failing page still leaves its picture for review.
+// Every v2 view at three widths in the light theme, at 1440 and 390 px in the dark theme too, and a few named states,
+// from the same cluster-backed build the behavioral suite exercises. EXPERIENCE_PICTURES=1 also takes a picture of each
+// for review. CI keeps no files, so it takes none. The pictures are written before anything is asserted, so a failing
+// page still leaves its picture.
 import { mkdir } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { ROUTES } from "./routes";
 import { DESKTOP, PHONE, expect, expectNoHorizontalScroll, load, test, useScreensClock } from "./support";
 
+const PICTURES = process.env.EXPERIENCE_PICTURES === "1";
 const OUT = "../artifacts/experience";
 const TABLET = { width: 820, height: 1180 };
 const BASE = ["hydro-live", "crops-planted"] as const;
@@ -60,13 +62,15 @@ function shoot(shot: Shot, viewport: { width: number; height: number }) {
     await useScreensClock(page, request, shot.fixtures);
     let failure: unknown = null;
     try { await load(page, shot.path); } catch (error) { failure = error; }
-    await mkdir(OUT, { recursive: true });
-    const file = `${OUT}/${shot.name}-${viewport.width}`;
-    if (shot.name === "now") await page.screenshot({ path: `${file}-viewport.png` });
-    await page.screenshot({ path: `${file}.png`, fullPage: true });
+    if (PICTURES) await mkdir(OUT, { recursive: true });
+    const picture = async (suffix: string, fullPage = true) => {
+      if (PICTURES) await page.screenshot({ path: `${OUT}/${shot.name}-${viewport.width}${suffix}.png`, fullPage });
+    };
+    if (shot.name === "now") await picture("-viewport", false);
+    await picture("");
     if (shot.dark && viewport.width !== TABLET.width) {
       await setTheme(page, "dark");
-      await page.screenshot({ path: `${file}-dark.png`, fullPage: true });
+      await picture("-dark");
       await setTheme(page, "light");
     }
     if (failure) throw failure;
