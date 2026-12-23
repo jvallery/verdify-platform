@@ -10,6 +10,9 @@ not execute what an update of the extension adds: 217 changed the owner's defaul
 functions that such a scan needs, and 325 and 327 grant them to the runtime roles. So this test takes the rights from
 PUBLIC, runs the grants of the migrations, and reads as each login. When a later version needs one more function, it
 fails until a migration grants that function.
+
+It does not run what a migration takes away (REVOKE, DROP OWNED BY). The qualification of a migration on a copy of
+production sees that: db/qualification/compressed-chunk-readers.sql.
 """
 
 import asyncio
@@ -23,8 +26,8 @@ from test_dashboard_db_band_compliance import OWNER, PRODUCTION_ROLES, as_admin,
 MIGRATIONS = Path(__file__).resolve().parents[1] / "db/migrations"
 GRANTS = re.compile(r"^GRANT EXECUTE ON FUNCTION _timescaledb_functions\.[^;]*;", re.M)
 # The runtime roles that read setpoint_snapshot when 327 came, each with the schema of the relation that it reads: the
-# table itself, or a view in the role's own schema (268). 336 and 338 have retired two of them since: take those out
-# here when a new version needs new grants.
+# table itself, or a view in the role's own schema (268). 336, 337 and 338 have retired three of them as readers since:
+# HA backfill, planner and API. Take those out here when a new version needs new grants.
 READERS = {
     "verdify_api_runtime": "public",
     "verdify_dashboard_runtime": "public",
@@ -92,9 +95,12 @@ async def exercise(dsn: str) -> tuple[dict, dict]:
         for role, schema in READERS.items():
             await owner.execute(reader(role, schema))
         before = await refused(dsn)
-        for path in sorted(MIGRATIONS.glob("*.sql")):
-            for grant in GRANTS.findall(path.read_text()):
-                await owner.execute(grant)
+        grants = [grant for path in sorted(MIGRATIONS.glob("*.sql")) for grant in GRANTS.findall(path.read_text())]
+        # 325 and 327 also name the roles that READERS has lost, and a grant to a missing role fails.
+        for role in set(re.findall(r"\bverdify_\w+", " ".join(grants))) - READERS.keys():
+            await owner.execute(f"CREATE ROLE {role} NOLOGIN")
+        for grant in grants:
+            await owner.execute(grant)
         return before, await refused(dsn)
     finally:
         await owner.close()
