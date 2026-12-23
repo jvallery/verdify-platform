@@ -182,8 +182,9 @@ after, unless it is cooling. Fog, misters and drying run only on the wall probes
 alone. A drying run starts only while the outdoor air is fresh and drier (dew point at least 3 F below indoor, more
 than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the heat
 carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. When only the
-temperature holds a wanted run back, the furnace warms the house for it and the run starts where the furnace stops
-(#2186); during a run the furnace does not come on. The law has no modes, no clock, season or zone branch, and no
+temperature holds a wanted run back, the furnace warms the house for it (#2186). Where the furnace stops, the run
+starts if its other conditions still hold; the air can have dried, or the cost can have risen, while the house warmed.
+During a run the furnace does not come on for this. The law has no modes, no clock, season or zone branch, and no
 setting a planner can change.
 
 **Relay layer.** Minimum on and off times of 300 s for the heaters, fans and vent and 120 s for the fogger. Every
