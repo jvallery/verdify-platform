@@ -53,8 +53,8 @@ the ESP32, which keeps holding the band with no host, clock or network.
 | `scripts/` | Operational scripts: release promotion, smoke checks, generators, site publishing |
 | `grafana/` | Grafana dashboard JSON + provisioning config (dashboards render into ConfigMaps under `deploy/k8s/components/grafana/`) |
 | `db/` | Schema, analytical views, functions, and migrations |
-| `templates/` | Jinja2 planner prompt + reference docs |
-| `config/` | AI model config, zone definitions |
+| `templates/` | The prompt for the caption of the daily camera pictures |
+| `config/` | AI model config |
 | `tests/` | Smoke, drift, and integration tests |
 | `site/` | Canonical Quartz static-site generator for `lab.verdify.ai` |
 

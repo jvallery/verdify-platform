@@ -2,7 +2,7 @@
 """
 frigate-snapshot.py — Capture greenhouse camera snapshots from Frigate.
 
-Saves to Obsidian vault for crop health tracking. 4x daily via cron.
+The CronJob verdify-vision runs it once a day, at noon, and the analyze step captions the pictures.
 
 Usage:
     frigate-snapshot.py              # capture now
@@ -126,7 +126,7 @@ def main():
     # stderr, so its own log lines (each Cortex call, error and timing) reach the pod log (#1118).
     if success > 0 and "--no-analyze" not in sys.argv:
         timeout_s = analyze_timeout_s()
-        log.info("Triggering crop health analysis (timeout %ds)...", timeout_s)
+        log.info("Captioning the pictures (timeout %ds)...", timeout_s)
         try:
             result = subprocess.run(
                 [

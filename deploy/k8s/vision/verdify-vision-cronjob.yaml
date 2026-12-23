@@ -6,9 +6,9 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: vision
 spec:
-  # #2162: use the greenhouse's daylight hours, including in winter. Without
+  # #2196: one picture per camera and day, at noon, in daylight all year. Without
   # timeZone the controller's local zone silently decides when images are taken.
-  schedule: "0 11,12,14,15 * * *"
+  schedule: "0 12 * * *"
   timeZone: America/Denver
   # Resumed (#1885) after a one-shot canary analysed both cameras through
   # `llm.primary.longctx.mm`; it was suspended from 2026-11-27 while the model was
@@ -90,8 +90,6 @@ spec:
                   value: /vfrigate/token
                 - name: VERDIFY_SNAPSHOT_DIR
                   value: /snap
-                - name: VERDIFY_ZONES_CONFIG
-                  value: /vsrc/zones.yaml
                 - name: VERDIFY_ANALYZE_SNAPSHOT_SCRIPT
                   value: /vsrc/analyze-greenhouse-snapshot.py
                 - name: POSTGRES_PASSWORD
