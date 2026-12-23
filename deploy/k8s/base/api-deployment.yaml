@@ -87,6 +87,11 @@ spec:
                 secretKeyRef:
                   name: verdify-contact-turnstile
                   key: VERDIFY_TURNSTILE_SECRET
+            # Contact form mail to the owner. The recipient is greenhouses.owner_email.
+            - name: VERDIFY_CONTACT_SMTP_HOST
+              value: smtp-relay.gmail.com
+            - name: VERDIFY_CONTACT_NOTIFY_FROM
+              value: verdify-lab@vallery.net
             # Reuse the existing renderer identity, never Grafana admin or DB credentials.
             - name: GRAFANA_RENDERER_TOKEN
               valueFrom:

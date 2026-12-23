@@ -16,7 +16,7 @@ LOCAL = "egress-local-only"
 PUBLIC_BY_DECISION = {
     "verdify-outbound",  # Open-Meteo (accepted, #1351 row 6)
     "verdify-firmware-builder",  # GitHub/PlatformIO/PyPI at build time (accepted, #1351 D3)
-    # #1496: both on egress-api-hermes-allowlist, public tcp/443 only.
+    # #1496: both on egress-api-hermes-allowlist, public tcp/443 only. The api also sends mail (egress-api-mail, tcp/587).
     "verdify-api",  # Cloudflare Turnstile siteverify (accepted for now, #1351 row 7)
     "verdify-hermes-iris",  # api.openai.com (the Hermes arm of #1360)
 }
