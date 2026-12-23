@@ -1855,6 +1855,29 @@ def sealed_sql_339():
     )
 
 
+TRUE_CHARTS_MIGRATION = (
+    340,
+    "340-true-charts.sql",
+    "600e1ced1eab7c49ad4c3d963eca81f2aa43f27f189e385581e6b29549c5863d",
+)
+# #2197, #2118, #2235: a mark in the sensor registry and a view for Grafana, which no seal reads. The seals stay 339's.
+SUCCESSOR_340 = SUCCESSOR_339
+
+
+def sealed_sql_340():
+    # Keep every 339 predicate and bind the exact 340 runner stamp with its seals.
+    predecessor = sealed_sql_339()
+    current = seal_profile_sql(339, SUCCESSOR_339)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(340, SUCCESSOR_340), 1)
+        + " AND "
+        + ledger_row_sql(*TRUE_CHARTS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""
