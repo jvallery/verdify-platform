@@ -21,7 +21,7 @@ The controller starts each program by its own clock, counted from solar noon, wh
 
 <!-- block: watering -->
 
-The table counts valves, not water. Only the water meter can tell whether any arrived.
+The table counts valves, not water. Only the water meter can tell whether any arrived. It counts everything that passes, the sink and a hose included.
 
 ## Five weeks without water
 
@@ -57,7 +57,7 @@ Since December 23, 2026 an alert watches the tank. When the pH or the salt level
 
 ## Fertilizer
 
-The orchids get theirs by hand. For the wall pots there is an injector that mixes liquid fertilizer into the water, but up to December 22, 2026 nobody had seen it work. In May 2026 it ran 45 times, for the walls and the center, and after the first two minutes of a run the water meter never counted a gallon. The rinse with plain water that followed did pass, so the meter was fine. The controller judges a run by its valve and not by the meter, so nothing looked wrong. On December 22, 2026 its program was switched off until a person has stood beside it and seen it work.
+The orchids get theirs by hand. The tank of the rack is filled and fed by hand too, and nothing measures how full it is. For the wall pots there is an injector that mixes liquid fertilizer into the water, but up to December 22, 2026 nobody had seen it work. In May 2026 it ran 45 times, for the walls and the center, and after the first two minutes of a run the water meter never counted a gallon. The rinse with plain water that followed did pass, so the meter was fine. The controller judges a run by its valve and not by the meter, so nothing looked wrong. On December 22, 2026 its program was switched off until a person has stood beside it and seen it work.
 
 ## How much
 
