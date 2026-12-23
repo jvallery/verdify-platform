@@ -52,7 +52,6 @@ def load(name, filename):
 
 c0 = load("dli308_delivery", "c0-migration-delivery.py")
 six = load("dli308_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("dli308_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("dli308_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_308
@@ -114,8 +113,6 @@ def test_successor_binds_its_measured_seals_and_exact_ledger_row():
     assert six.sealed_sql_308() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=308" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.DLI_PAR_MIGRATION)
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_307() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_308()) == 1
     assert '"308-dli-canopy-ppfd.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_308_dli_par_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

@@ -52,7 +52,6 @@ def load(name, filename):
 
 c0 = load("health314_delivery", "c0-migration-delivery.py")
 six = load("health314_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("health314_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("health314_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_314
@@ -243,8 +242,6 @@ def test_sealed_sql_314_chains_from_313_and_binds_the_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.CONTROLLER_HEALTH_GAP_LEDGER_MIGRATION) + ")"
     assert six.sealed_sql_314() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=314" in expected
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_313() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_314()) == 1
     assert (
         '"314-controller-health-and-gap-ledger.sql",'
         in (ROOT / "tests/test_experiment_schema_migration.py").read_text()

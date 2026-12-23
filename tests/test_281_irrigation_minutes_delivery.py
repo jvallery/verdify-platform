@@ -36,7 +36,6 @@ def load(name, filename):
 
 c0 = load("minutes281_delivery", "c0-migration-delivery.py")
 six = load("minutes281_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("minutes281_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("minutes281_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_281
@@ -158,8 +157,6 @@ def test_sealed_sql_281_chains_from_280_and_binds_the_exact_ledger_row():
     assert six.sealed_sql_281() == expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.IRRIGATION_MINUTES_MIGRATION)
     # 281 follows 280 in both ORs; a later successor (282) follows it.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_280() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_281()) == 1
     assert '"281-irrigation-minutes-by-zone.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_281_irrigation_minutes_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

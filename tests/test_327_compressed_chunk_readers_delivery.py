@@ -44,7 +44,6 @@ def load(name, filename):
 
 c0 = load("readers327_delivery", "c0-migration-delivery.py")
 six = load("readers327_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("readers327_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("readers327_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_327
@@ -108,8 +107,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.COMPRESSED_READERS_MIGRATION) + ")"
     assert six.sealed_sql_327() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=327" in expected
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_327()) == 1
     assert (
         '"327-compressed-chunk-readers-and-forecast-facade.sql",'
         in (ROOT / "tests/test_experiment_schema_migration.py").read_text()

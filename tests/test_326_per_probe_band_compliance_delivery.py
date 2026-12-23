@@ -34,7 +34,6 @@ def load(name, filename):
 
 c0 = load("probe326_delivery", "c0-migration-delivery.py")
 six = load("probe326_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("probe326_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("probe326_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_326
@@ -97,8 +96,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.PROBE_BAND_MIGRATION) + ")"
     assert six.sealed_sql_326() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=326" in expected
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_326()) == 1
     assert '"326-per-probe-band-compliance.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_326_per_probe_band_compliance_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

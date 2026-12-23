@@ -118,14 +118,13 @@ def test_real_psql_boundary_keeps_values_out_of_argv_and_errors(configured):
     assert secret not in str(error.value)
 
 
-def test_sealed_check_sql_stays_out_of_argv_and_keeps_command_order(configured):
+def test_long_sql_stays_out_of_argv_and_keeps_command_order(configured):
     # Linux MAX_ARG_STRLEN: a longer argv string fails exec with E2BIG before psql
     # starts, which the bootstrap reports only as fail-closed.
     max_arg_strlen = 128 * 1024
     for name, value in {"DB_HOST": "db", "DB_PORT": "5432", "DB_NAME": "fixture"}.items():
         configured.setenv(name, value)
-    sealed = "SELECT " + module.sealed_sql() + " AND " + module.admin_role_contract_sql()
-    assert len(sealed.encode()) > max_arg_strlen
+    sealed = "SELECT '" + "x" * max_arg_strlen + "'"
     observed = {}
 
     def run(args, **kwargs):
@@ -207,12 +206,20 @@ def test_missing_or_unknown_prerequisite_cannot_reach_any_password_command(confi
     assert not any("\\password" in c for c in calls[0][0])
 
 
-def test_guard_sql_requires_both_exact_receipts_and_null_role_rows_fail_closed():
+def test_the_check_reads_the_state_after_the_newest_migration_and_no_other():
+    root = Path(__file__).resolve().parents[1]
+    newest = max(int(p.name[:3]) for p in (root / "db/migrations").glob("[0-9][0-9][0-9]-*.sql"))
     sql = module.sealed_sql()
-    assert "count(*)=2" in sql
+    assert sql == getattr(module, f"sealed_sql_{newest}")()
+    assert sql.count("(SELECT max(seq) FROM public.schema_migrations") == 1
+    seals = getattr(module, f"SUCCESSOR_{newest}")
+    assert module.seal_profile_sql(newest, seals) in sql
     for duty in ("api", "ingestor"):
         assert "r.login_name='verdify_" + duty + "_runtime_login'" in sql
-        assert "decode('" + module.PREDECESSORS[duty] + "','hex')" in sql
+        assert "decode('" + seals[duty] + "','hex')" in sql
+
+
+def test_a_role_row_without_a_value_fails_closed():
     assert "bool_and(COALESCE((" in module.admin_role_contract_sql()
     root = Path(__file__).resolve().parents[1]
     migration = (root / "db/migrations/268-six-runtime-workload-role-boundaries.sql").read_bytes()
@@ -552,16 +559,14 @@ def test_the_qualified_helpers_are_kept_byte_for_byte():
         assert hashlib.sha256((historical / name).read_bytes()).hexdigest() == sha, name
 
 
-def test_retired_duty_guards_are_the_only_change_to_the_qualified_seal_chain():
-    expected = qualified.sealed_sql()
+def test_retired_duty_guards_are_the_only_change_to_the_qualified_seals():
+    expected = qualified.sealed_sql_329()
     for helper in ("native_reader_scope_sql", "physical_reader_scope_sql"):
         before, after = getattr(qualified, helper)(), getattr(module, helper)()
         assert after != before and after == guard_retired_conjuncts(before), helper
         assert expected.count(before) > 0, helper
         expected = expected.replace(before, after)
-    # The qualified helper ends at 329; a later migration only adds its own link.
-    links = [expected[:-1], module.sealed_sql_330(), module.sealed_sql_331()]
-    assert module.sealed_sql() == " OR ".join(links) + ")"
+    assert module.sealed_sql_329() == expected
     # Every active login keeps every predicate: only the retired ones are guarded.
     for login in ("api", "mcp", "ingestor", *module.ACTIVE_DUTIES):
         name = "verdify_" + login + "_runtime_login"

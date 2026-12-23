@@ -38,7 +38,6 @@ def load(name, filename):
 
 c0 = load("band_dryout305_delivery", "c0-migration-delivery.py")
 six = load("band_dryout305_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("band_dryout305_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("band_dryout305_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_305
@@ -102,8 +101,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=305" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.BAND_DRYOUT_MIGRATION)
     # 305 follows its predecessor in both ORs.
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_305()) == 1
     assert '"305-band-nightly-dryout.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_305_band_dryout_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

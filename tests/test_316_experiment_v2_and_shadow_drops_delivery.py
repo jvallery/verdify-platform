@@ -70,7 +70,6 @@ def load(name, filename):
 
 c0 = load("drops316_delivery", "c0-migration-delivery.py")
 six = load("drops316_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("drops316_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("drops316_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_316
@@ -260,8 +259,6 @@ def test_sealed_sql_316_chains_from_315_and_binds_the_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.EXPERIMENT_V2_SHADOW_DROPS_MIGRATION) + ")"
     assert six.sealed_sql_316() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=316" in expected
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_315() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_316()) == 1
     assert (
         '"316-experiment-v2-and-shadow-drops.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     )

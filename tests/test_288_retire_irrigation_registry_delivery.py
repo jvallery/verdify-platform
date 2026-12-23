@@ -46,7 +46,6 @@ def load(name, filename):
 
 c0 = load("irrigation_registry288_delivery", "c0-migration-delivery.py")
 six = load("irrigation_registry288_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("irrigation_registry288_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("irrigation_registry288_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_288
@@ -97,8 +96,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=288" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.RETIRE_IRRIGATION_REGISTRY_MIGRATION)
     # 288 follows 287 in both ORs; a later successor follows it.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_287() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_288()) == 1
     assert (
         '"288-retire-irrigation-registry-rows.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     )
