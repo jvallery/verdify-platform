@@ -83,7 +83,7 @@
     "remark-rehype": "^11.1.2",
     "remark-smartypants": "^3.0.2",
     "rfdc": "^1.4.1",
-    "satori": "^0.64.0",
+    "satori": "^0.66.0",
     "serve-handler": "^6.1.6",
     "sharp": "^0.35.5",
     "shiki": "^1.26.2",
@@ -112,7 +112,7 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "@xmldom/xmldom": "0.8.15",
+    "@xmldom/xmldom": "0.9.12",
     "@isaacs/brace-expansion": "5.0.1",
     "brace-expansion@1": "1.1.22",
     "brace-expansion@2": "2.1.8",
