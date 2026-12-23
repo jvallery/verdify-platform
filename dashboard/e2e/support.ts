@@ -153,12 +153,17 @@ export async function untilPolled(page: Page, check: () => Promise<void>, stepMs
   }).toPass({ timeout: 15_000 });
 }
 
-/** WCAG 2.2 AA with every rule on, zero violations. The app is checked for CSP findings first, before axe touches it. */
+/**
+ * WCAG 2.2 AA with every rule on, zero violations. The app is checked for CSP findings first, before axe touches it. Two
+ * settings leave out work whose result nothing reads. `resultTypes`: axe describes the elements that failed a rule, not
+ * every element that passed one. Legacy mode: axe adds up its findings in the page itself, not in a second, blank page.
+ * What that mode cannot check is a frame from another origin, and the app's CSP allows none.
+ */
 export async function axe(page: Page) {
   expectClean(page);
   const guard = guards.get(page);
   if (guard) guard.axeRan = true;
-  const { violations } = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  const { violations } = await new AxeBuilder({ page }).options({ resultTypes: ["violations"] }).withTags(AXE_TAGS).setLegacyMode().analyze();
   expect(violations.map(({ id, help, nodes }) => ({ id, help, targets: nodes.map((node) => node.target.join(" ")) }))).toEqual([]);
 }
 

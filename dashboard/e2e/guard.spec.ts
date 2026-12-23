@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The guard's negative control, after weather's public.spec.ts: a clean run of the other specs means something only if
-// the guard really sees an inline style, a page error and a request off localhost, on both engines.
-import { WEBKIT, expect, test } from "./support";
+// the guard really sees an inline style, a page error and a request off localhost, on both engines. The same holds for axe.
+import { WEBKIT, axe, expect, test } from "./support";
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'";
 
@@ -22,4 +22,15 @@ test("the guard catches an inline style, a page error and a request off localhos
   await seen("request off localhost: https://off-localhost.invalid/control");
   // Handled here, so the teardown check passes.
   guard.problems.length = 0;
+});
+
+test("axe names a button without a name and text too pale to read", WEBKIT, async ({ page }) => {
+  await page.route("**/__axe-control", (route) => route.fulfill({
+    contentType: "text/html",
+    body: "<!doctype html><html lang=\"en\"><head><title>Axe control</title></head><body><main><button></button><p style=\"color:#bbb;background:#fff\">Pale</p></main></body></html>",
+  }));
+  await page.goto("/__axe-control");
+  const found = await axe(page).then(() => "nothing", (error: Error) => error.message);
+  expect(found).toContain("button-name");
+  expect(found).toContain("color-contrast");
 });

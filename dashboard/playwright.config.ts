@@ -32,6 +32,11 @@ function servers(worker: number) {
   ];
 }
 
+// CI has no graphics card, so the processor does WebKit's drawing (Mesa's llvmpipe): by default, for each page, with one
+// thread for every processor of the machine. A single thread draws no slower, with less than half of the work. A browser
+// gets this env instead of the process's own, so it holds both.
+const oneDrawingThread = { ...process.env, LP_NUM_THREADS: "1" };
+
 export default defineConfig({
   // forbidOnly: a stray test.only would otherwise pass the step having skipped every route but one.
   // fullyParallel makes each test its own unit, so the CI jobs and the workers split the suite by test, not by whole
@@ -48,7 +53,7 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     // Phones run Safari: the 360 and 390 px checks and the viewer check run here too, tagged @webkit.
-    { name: "webkit", use: { ...devices["Desktop Safari"] }, grep: /@webkit/ },
+    { name: "webkit", use: { ...devices["Desktop Safari"], launchOptions: { env: oneDrawingThread } }, grep: /@webkit/ },
   ],
   webServer: Array.from({ length: WORKERS }, (_, worker) => servers(worker)).flat(),
 });

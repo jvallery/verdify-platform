@@ -73,6 +73,15 @@ test("under /auth/ no cookie is added, so the sign-in cards render as for a sign
   expect((await send("/authors")).seen.headers.cookie).toBe(COOKIE);
 });
 
+test("the web server is asked once for a built file, whose name holds a hash of its content, and every time for a page", async () => {
+  const visit = async (path: string, visitor: string) => (await send(path, { headers: { "x-visitor": visitor } })).seen.headers["x-visitor"];
+  expect(await visit("/assets/root-x1.js", "first")).toBe("first");
+  expect(await visit("/assets/root-x1.js", "second")).toBe("first");
+  expect(await visit("/assets/root-x2.js", "second")).toBe("second");
+  expect(await visit("/", "first")).toBe("first");
+  expect(await visit("/", "second")).toBe("second");
+});
+
 test("hop-by-hop headers stay on their own side of the ingress", async () => {
   const { connection, seen } = await send("/", { headers: { connection: "keep-alive", "keep-alive": "timeout=5" } });
   expect(seen.headers["keep-alive"]).toBeUndefined();
