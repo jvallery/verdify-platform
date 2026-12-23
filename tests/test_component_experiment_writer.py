@@ -320,7 +320,7 @@ async def test_queued_ordinary_write_rechecks_long_lived_hold_inside_lock():
 
 
 @pytest.mark.asyncio
-async def test_callback_db_failure_self_fences_and_does_not_starve_queued_writer(monkeypatch):
+async def test_callback_db_failure_self_fences_and_does_not_starve_queued_writer(monkeypatch, own_time):
     client: FakeClient = shared.esp32["client"]
     shared.esp32["keys"] = {"component": "component", "ordinary": "ordinary"}
     monkeypatch.setattr(esp32_push, "_LIFECYCLE_CALLBACK_ATTEMPTS", 1)
@@ -344,9 +344,11 @@ async def test_callback_db_failure_self_fences_and_does_not_starve_queued_writer
     await sent_callback_entered.wait()
     ordinary_task = asyncio.create_task(push_to_esp32_detailed([("ordinary", 2.0, "number")]))
     release_callback.set()
+    released = own_time()
     with pytest.raises(LifecyclePersistenceError):
-        await asyncio.wait_for(component_task, timeout=1)
-    ordinary = await asyncio.wait_for(ordinary_task, timeout=1)
+        await asyncio.wait_for(component_task, timeout=60)
+    ordinary = await asyncio.wait_for(ordinary_task, timeout=60)
+    assert own_time() - released < 1  # it waits for none of the writer's own limits, of which the shortest is 3 s
     assert ordinary.fatal_error == "component_lifecycle_persistence_unavailable"
     assert client.calls == [("component", 1.0)]
     assert shared.recently_pushed == {}

@@ -141,7 +141,7 @@ def test_sequence_parser_is_decimal_under_declared_shell(shell, filename, expect
         [shell, "-c", function + '\nseq_of "$1"', "sequence-fixture", filename],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=60,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == expected

@@ -7,7 +7,9 @@ import asyncio
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urlsplit
 
 import pytest
@@ -96,6 +98,31 @@ def event_loop():
     loop = asyncio.new_event_loop()
     yield loop
     loop.close()
+
+
+@pytest.fixture
+def own_time():
+    """A clock for upper bounds, in seconds: a thread of this process sleeps for 10 ms again and again and adds up the
+    time that passed, at most 20 ms for one sleep.
+
+    So the clock stands still while a busy machine stops this process, and a bound can stay close to the limit that the
+    test is about. On the wall clock it would have to leave room for the longest pause of the machine, and then a wrong
+    limit would fit under it as well.
+    """
+    passed, ended = [0.0], threading.Event()
+
+    def count():
+        last = monotonic()
+        while not ended.wait(0.01):
+            now = monotonic()
+            passed[0] += min(now - last, 0.02)
+            last = now
+
+    thread = threading.Thread(target=count, daemon=True)
+    thread.start()
+    yield lambda: passed[0]
+    ended.set()
+    thread.join()
 
 
 def isolated_mutation_test_dsn() -> str:

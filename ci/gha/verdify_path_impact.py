@@ -216,7 +216,7 @@ LIGHT_DOC_EXCLUDED = ("docs/design/dashboard/openapi/",)
 REGULAR_FILE = "100644"
 LIGHT_DOC_REFERENCE_ROOTS = ("tests", "verdify_schemas/tests", "scripts", "ci", ".github", "Makefile")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-FULL_VALIDATE_PARTS = ["containment-firmware", "pure-logic-1", "pure-logic-2", "rest"]
+FULL_VALIDATE_PARTS = ["containment-firmware", "tests"]
 # One authentic next-main event repairs builds missed before the accepted pin
 # checkpoint. These Git object IDs are trusted owner source, never caller inputs.
 RECOVERY_EVENT_BASE = "daaa05f366017e38206f6b59e7c7bfa79ed9db94"

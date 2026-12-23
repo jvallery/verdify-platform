@@ -131,7 +131,7 @@ def test_setpoints_route_is_retired(module_globals, setpoint_module):
         server, _ = _serve(module_globals, setpoint_module)
         port = server.server_address[1]
         with pytest.raises(urllib.error.HTTPError) as excinfo:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/setpoints", timeout=10)
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/setpoints", timeout=60)
         assert excinfo.value.code == 404
     finally:
         if server is not None:
@@ -143,7 +143,7 @@ def test_health_endpoint_unchanged(module_globals, setpoint_module):
     try:
         server, _ = _serve(module_globals, setpoint_module)
         port = server.server_address[1]
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=10) as resp:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=60) as resp:
             assert resp.status == 200
             payload = json.loads(resp.read().decode())
         assert payload["status"] == "ok"

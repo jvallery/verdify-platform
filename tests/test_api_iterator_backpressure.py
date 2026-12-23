@@ -130,7 +130,7 @@ int main(){using namespace esphome::api;
         ],
         check=True,
     )
-    subprocess.run([str(tmp_path / "fixed")], check=True, timeout=5)
+    subprocess.run([str(tmp_path / "fixed")], check=True, timeout=60)
 
 
 def test_2026_11_1_unknown_iterator_rejected_before_any_api_source_write(tmp_path):

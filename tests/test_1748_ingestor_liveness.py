@@ -34,7 +34,7 @@ def _probe(directory: Path, *extra: str) -> subprocess.CompletedProcess:
         env=env,
         text=True,
         capture_output=True,
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -65,9 +65,9 @@ def test_a_blocked_event_loop_fails(tmp_path, monkeypatch):
         await asyncio.sleep(0.2)
         liveness.beat(liveness.TASK_SUPERVISOR)
         # The probe runs while this coroutine blocks the loop, so its limit leaves room for a slow interpreter start.
-        assert _probe(tmp_path, "--max-age", "3.0").returncode == 0
-        time.sleep(4.0)  # the loop is blocked: neither beat advances
-        result = _probe(tmp_path, "--max-age", "3.0")
+        assert _probe(tmp_path, "--max-age", "60").returncode == 0
+        time.sleep(1.5)  # the loop is blocked: neither beat advances
+        result = _probe(tmp_path, "--max-age", "1.0")
         beater.cancel()
         return result
 

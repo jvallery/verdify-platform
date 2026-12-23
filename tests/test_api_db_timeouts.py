@@ -287,14 +287,16 @@ async def test_a_slow_read_serves_its_last_good_answer_until_it_is_too_old():
 
 
 @pytest.mark.asyncio
-async def test_a_read_that_hangs_does_not_block_the_reads_after_it(caplog):
+async def test_a_read_that_hangs_does_not_block_the_reads_after_it(caplog, own_time):
     async def read(key):
         if key == "hangs":  # a database that went away without closing the connection
             await asyncio.Event().wait()
         return key
 
-    slow = main.SlowRead("test", read, ttl_s=300, max_age_s=900, wait_s=1, limit_s=0.05)
+    slow = main.SlowRead("test", read, ttl_s=300, max_age_s=900, wait_s=60, limit_s=0.05)
+    started = own_time()
     assert await asyncio.gather(slow.get("hangs"), slow.get("next")) == [None, "next"]
+    assert own_time() - started < 1
     assert "slow public read failed: test 'hangs': TimeoutError" in caplog.messages
 
 
@@ -326,7 +328,7 @@ async def test_the_band_trace_answers_503_until_it_has_an_answer_and_then_keeps_
             raise error[0]
         return main.PublicBandTraceResponse.model_construct(generated_at=now[0], greenhouse_id=greenhouse_id)
 
-    slow = main.SlowRead("band trace", trace, ttl_s=300, max_age_s=3_600, wait_s=1, retry_s=60, clock=lambda: now[0])
+    slow = main.SlowRead("band trace", trace, ttl_s=300, max_age_s=3_600, wait_s=60, retry_s=60, clock=lambda: now[0])
     monkeypatch.setattr(main, "_band_traces", slow)
 
     with pytest.raises(HTTPException) as failure:

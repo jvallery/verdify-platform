@@ -189,7 +189,7 @@ def test_completed_default_container_uses_live_shared_network(tmp_path, observed
 
 
 @pytest.mark.parametrize("partial_output", ["", HEADER + TARGET])
-def test_stalled_exec_is_bounded_unknown_and_leaves_no_live_client_children(tmp_path, partial_output):
+def test_stalled_exec_is_bounded_unknown_and_leaves_no_live_client_children(tmp_path, partial_output, own_time):
     """A wedged stream, even with partial socket data, cannot prove a census."""
     fake = tmp_path / "kubectl"
     fake.write_text(
@@ -201,10 +201,10 @@ def test_stalled_exec_is_bounded_unknown_and_leaves_no_live_client_children(tmp_
         "elif 'exec' in args and 'writer' in args:\n"
         "    print(os.environ['MOCK_WRITER_TCP'])\n"
         "elif 'exec' in args and 'other' in args and '/proc/net/tcp' in args:\n"
-        "    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
         "    pathlib.Path(os.environ['MOCK_PIDS']).write_text(json.dumps([os.getpid(), child.pid]))\n"
         "    print(os.environ['MOCK_PARTIAL_TCP'], flush=True)\n"
-        "    time.sleep(60)\n"
+        "    time.sleep(600)\n"
         "elif 'other' in args and '--ignore-not-found' in args:\n"
         "    print('uid-o|Running|Always|x|;')\n"
         "else:\n"
@@ -220,17 +220,19 @@ def test_stalled_exec_is_bounded_unknown_and_leaves_no_live_client_children(tmp_
         MOCK_PARTIAL_TCP=partial_output,
         MOCK_PIDS=str(tmp_path / "client-pids"),
     )
+    started = own_time()
     result = subprocess.run(
         # --timeout 5 leaves room for the mocked kubectl's python start-up on
         # loaded CI nodes (at 1 s an earlier read timed out before the stalled
-        # exec ran); both bounds stay well under the mock's 60 s stall, so an
+        # exec ran); both bounds stay well under the mock's 600 s stall, so an
         # unbounded exec still fails this test.
         ["bash", str(SCRIPT), "device-monitor", "--timeout", "5"],
         env=env,
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=60,
     )
+    assert own_time() - started < 20
     assert result.returncode == 1, result.stdout + result.stderr
     assert "writer count UNKNOWN" in result.stdout
     assert "RESULT: GREEN" not in result.stdout
@@ -244,28 +246,29 @@ def test_stalled_exec_is_bounded_unknown_and_leaves_no_live_client_children(tmp_
 def test_termination_exits_instead_of_continuing_the_census(tmp_path):
     fake = tmp_path / "kubectl"
     marker = tmp_path / "started"
-    fake.write_text(f'#!/bin/sh\nprintf started > "{marker}"\nexec sleep 60\n')
+    fake.write_text(f'#!/bin/sh\necho started >> "{marker}"\nexec sleep 600\n')
     fake.chmod(0o755)
     env = dict(
         os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", KUBECONFIG=str(tmp_path / "kubeconfig"), ESP32_HOST=ESP32
     )
     proc = subprocess.Popen(
-        ["bash", str(SCRIPT), "device-monitor", "--timeout", "1"],
+        ["bash", str(SCRIPT), "device-monitor", "--timeout", "5"],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     try:
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 60
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
         assert marker.exists()
         proc.send_signal(signal.SIGTERM)
-        stdout, stderr = proc.communicate(timeout=3)
+        stdout, stderr = proc.communicate(timeout=60)
         assert proc.returncode == 143, stdout + stderr
         assert "RESULT: GREEN" not in stdout
+        assert marker.read_text() == "started\n"  # no other read of the census began
     finally:
         if proc.poll() is None:
             proc.kill()
-            proc.communicate(timeout=3)
+            proc.communicate(timeout=60)

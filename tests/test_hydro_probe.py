@@ -383,7 +383,7 @@ def _serve(body: bytes, received: list) -> socket.socket:
     """
     tinytuya = pytest.importorskip("tinytuya")
     server = socket.create_server(("127.0.0.1", 0))
-    server.settimeout(5)
+    server.settimeout(60)
 
     def answer():
         while True:
@@ -392,7 +392,7 @@ def _serve(body: bytes, received: list) -> socket.socket:
             except OSError:  # closed by the test, or no further session
                 return
             with conn:
-                conn.settimeout(5)
+                conn.settimeout(60)
                 request = conn.recv(4096)
                 if not request:
                     continue

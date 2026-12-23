@@ -59,7 +59,7 @@ def run(tmp_path, *args, stdin=""):
     (bin_dir / "kubectl").chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", STUB_SECRET=str(tmp_path / "secret.json"))
     return subprocess.run(
-        ["bash", str(SCRIPT), *args], input=stdin, capture_output=True, text=True, env=env, timeout=30
+        ["bash", str(SCRIPT), *args], input=stdin, capture_output=True, text=True, env=env, timeout=60
     )
 
 

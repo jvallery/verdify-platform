@@ -106,6 +106,17 @@ else:
 HOOKS_ONLY = [{"kind": "Job", "name": "verdify-migrate", "hookType": "PreSync", "hookPhase": "Succeeded"}]
 FAILED = {"operationState": {"phase": "Failed", "syncResult": {"resources": HOOKS_ONLY}}}
 STALLED = {"operationState": {"phase": "Running", "syncResult": {"resources": HOOKS_ONLY}}}
+# Seconds after which a call that hangs (for 600 s) is given up. The calls that answer start a Python within the
+# same limit, so it leaves them room on a busy machine.
+CUT_OFF = "10"
+
+
+def run_with_a_hung_call(command: list[str], own_time) -> subprocess.CompletedProcess[str]:
+    started = own_time()
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=100)
+    assert own_time() - started < 25  # the script's other limits are 30 s and more
+    assert f"did not answer within {CUT_OFF} s" in proc.stderr
+    return proc
 
 
 def git(checkout: Path, *args: str) -> str:
@@ -248,18 +259,18 @@ def test_restore_happens_once_presync_is_done_while_the_sync_still_runs(stub, gi
             "syncResult": {"resources": [*HOOKS_ONLY, {"kind": "Deployment", "name": "verdify-api"}]},
         }
     }
-    path, command = stub(running, max_wait="60")
+    path, command = stub(running, max_wait="120")
     started = time.monotonic()
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < 60
     assert "PreSync hooks done" in proc.stderr
     assert_paused_then_restored(read(path), git_counts)
 
 
 @pytest.mark.parametrize(("signum", "code"), [(signal.SIGINT, 130), (signal.SIGTERM, 128 + signal.SIGTERM)])
 def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, code):
-    path, command = stub(STALLED, max_wait="60")
+    path, command = stub(STALLED, max_wait="240")
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     deadline = time.monotonic() + 60
     while "submitted" not in read(path):
@@ -267,7 +278,7 @@ def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, 
         time.sleep(0.05)
     assert all(read(path)["replicas"][name] == 0 for name in PAUSED)
     os.kill(proc.pid, signum)
-    _, stderr = proc.communicate(timeout=30)
+    _, stderr = proc.communicate(timeout=60)
     assert proc.returncode == code, stderr
     assert_paused_then_restored(read(path), git_counts)
 
@@ -282,11 +293,9 @@ def test_one_failing_deployment_does_not_stop_the_others(stub, git_counts):
     assert {name: state["replicas"][name] for name in PAUSED[1:]} == {name: git_counts[name] for name in PAUSED[1:]}
 
 
-def test_a_hung_kubectl_in_the_restore_is_a_miss_and_the_others_are_restored(stub, git_counts):
-    path, command = stub(FAILED, hang_get=["verdify-api"], call_timeout="2")
-    started = time.monotonic()
-    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
-    assert time.monotonic() - started < 30
+def test_a_hung_kubectl_in_the_restore_is_a_miss_and_the_others_are_restored(stub, git_counts, own_time):
+    path, command = stub(FAILED, hang_get=["verdify-api"], call_timeout=CUT_OFF)
+    proc = run_with_a_hung_call(command, own_time)
     assert proc.returncode == 1
     assert "NOT RESTORED: verdify-api" in proc.stderr
     state = read(path)
@@ -338,11 +347,9 @@ def test_a_submit_whose_reply_was_lost_is_recognised_as_ours(stub, git_counts):
     assert_paused_then_restored(state, git_counts)
 
 
-def test_a_hung_scale_to_zero_restores_without_submitting(stub, git_counts):
-    path, command = stub(FAILED, hang_scale_zero=True, call_timeout="2")
-    started = time.monotonic()
-    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
-    assert time.monotonic() - started < 30
+def test_a_hung_scale_to_zero_restores_without_submitting(stub, git_counts, own_time):
+    path, command = stub(FAILED, hang_scale_zero=True, call_timeout=CUT_OFF)
+    proc = run_with_a_hung_call(command, own_time)
     assert proc.returncode == 1
     assert "did not answer" in proc.stderr
     state = read(path)
@@ -350,9 +357,9 @@ def test_a_hung_scale_to_zero_restores_without_submitting(stub, git_counts):
     assert_paused_then_restored(state, git_counts)
 
 
-def test_a_hung_summary_still_ends_with_not_restored(stub, git_counts):
-    path, command = stub(FAILED, fail_get=["verdify-api"], hang_table=True, call_timeout="2")
-    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+def test_a_hung_summary_still_ends_with_not_restored(stub, git_counts, own_time):
+    path, command = stub(FAILED, fail_get=["verdify-api"], hang_table=True, call_timeout=CUT_OFF)
+    proc = run_with_a_hung_call(command, own_time)
     assert proc.returncode == 1
     assert "Traceback" not in proc.stderr
     assert proc.stderr.rstrip().splitlines()[-1].startswith("NOT RESTORED: verdify-api")

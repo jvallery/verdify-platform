@@ -77,11 +77,11 @@ def test_cancellation_cannot_release_worker_capacity():
 
         def work():
             started.set()
-            assert release.wait(2)
+            assert release.wait(60)
 
         bounded = BoundedWork(1)
         task = asyncio.create_task(bounded.run(work))
-        assert await asyncio.to_thread(started.wait, 1)
+        assert await asyncio.to_thread(started.wait, 60)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

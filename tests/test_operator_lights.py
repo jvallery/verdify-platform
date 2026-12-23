@@ -58,12 +58,11 @@ MAIN_ON = "/v1/equipment/lights/main/on"
 
 class FakeSetpointServer:
     """``POST /lights/{light}/{state}`` on a local port, one request at a time and in arrival order, as the real
-    ``HTTPServer`` takes them: ``status`` answers after ``delay_s``, and ``hold()`` keeps every call waiting until
-    ``release()``. ``lutron`` is each light's state after the calls that answered 200."""
+    ``HTTPServer`` takes them: it answers ``status``, and ``hold()`` keeps every call waiting until ``release()``.
+    ``lutron`` is each light's state after the calls that answered 200."""
 
     def __init__(self) -> None:
         self.status = 200
-        self.delay_s = 0.0
         self.calls: list[dict] = []
         self.lutron: dict[str, str] = {}
         self.watch = None  # a connection whose transaction state each call records
@@ -80,8 +79,7 @@ class FakeSetpointServer:
                         "in_transaction": outer.watch.is_in_transaction() if outer.watch is not None else None,
                     }
                 )
-                outer.open.wait(timeout=30)
-                time.sleep(outer.delay_s)
+                outer.open.wait(timeout=120)
                 status = outer.status
                 if status == 200:
                     _, _, light, state = self.path.split("/")
@@ -99,7 +97,7 @@ class FakeSetpointServer:
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)  # its stop polls
 
     def hold(self) -> None:
         self.open.clear()
@@ -109,7 +107,7 @@ class FakeSetpointServer:
 
     async def reached(self, count: int) -> None:
         """Wait, in the test's event loop, until the server has taken ``count`` calls."""
-        for _ in range(500):
+        for _ in range(6000):
             if len(self.calls) >= count:
                 return
             await asyncio.sleep(0.01)
@@ -323,12 +321,12 @@ def test_a_failed_switch_is_a_retryable_503_with_its_result_and_its_row(
     assert row["detail"] == {"light": "grow", "state": "off", "result": result, "minutes": 15}
 
 
-def test_no_answer_within_the_cap_is_timeout(client, operator, fake, log, monkeypatch):
+def test_no_answer_within_the_cap_is_timeout(client, operator, fake, log, monkeypatch, own_time):
     monkeypatch.setattr(setpoint_server, "TIMEOUT_S", 0.2)
-    fake.delay_s = 3.0
-    started = time.perf_counter()
+    fake.hold()  # no answer for two minutes
+    started = own_time()
     answer = client.post(MAIN_ON, headers=keyed(operator))
-    assert time.perf_counter() - started < 2.5
+    assert own_time() - started < 2.5
     body = assert_problem(answer, 503, "unavailable")
     assert body["result"] == "timeout" and body["retryable"] is True
     (row,) = log.activity
@@ -785,10 +783,12 @@ class Greenhouse:
 
 @pytest.fixture
 def quick(monkeypatch):
-    """The page's 5 s reads, its 5 min window and its head start, in milliseconds."""
+    """The page's 5 s reads and its head start, in milliseconds. The other limits are long, so that a pause of the
+    machine never reaches one; a test about a limit sets it short."""
     monkeypatch.setattr(light_resync, "POLL_S", 0.01)
-    monkeypatch.setattr(light_resync, "WINDOW_S", 0.3)
     monkeypatch.setattr(light_resync, "PAGE_FIRST_S", 0.0)
+    for limit in ("WINDOW_S", "DECIDE_S", "LOCK_WAIT_S"):
+        monkeypatch.setattr(light_resync, limit, 60.0)
 
 
 def resync(fake: FakeSetpointServer, db: Db, light: str = "main", write=WRITE, pool: Pool | None = None) -> str:
@@ -1016,7 +1016,7 @@ def test_an_intent_that_flips_during_the_head_start_is_read_again_and_the_old_on
     quick, monkeypatch, fake, db, after, outcome, paths
 ):
     """At CONFIRMED the controller meant OFF with Lutron ON; during the page's head start its decision turned ON."""
-    monkeypatch.setattr(light_resync, "PAGE_FIRST_S", 0.2)
+    monkeypatch.setattr(light_resync, "PAGE_FIRST_S", 1.0)
     world = Greenhouse(monkeypatch, states=[status("confirmed")], boards=[board("off", "on")])
 
     async def scenario():
@@ -1065,12 +1065,15 @@ def test_a_decision_inside_its_two_minutes_lets_it_send(quick, monkeypatch, fake
     [status("requested"), status("not_confirmed"), HANG],
     ids=["requested", "not_confirmed", "a read that never answers"],
 )
-def test_not_confirmed_in_the_window_sends_none_and_records_nothing(quick, monkeypatch, fake, db, caplog, answer):
+def test_not_confirmed_in_the_window_sends_none_and_records_nothing(
+    quick, monkeypatch, fake, db, caplog, answer, own_time
+):
+    monkeypatch.setattr(light_resync, "WINDOW_S", 0.3)
     world = Greenhouse(monkeypatch, states=[answer], boards=[board("off", "on")])
-    started = time.perf_counter()
+    started = own_time()
     with caplog.at_level(logging.WARNING, logger=light_resync.__name__):
         assert resync(fake, db) == "not_confirmed"
-    assert time.perf_counter() - started < 2.0  # the window is 0.3 s here
+    assert own_time() - started < 2.0  # the window is 0.3 s here
     assert fake.calls == [] and db.log.activity == [] and world.boards_read == 0
     assert f"write {WRITE_ID} of sw_gl_main_auto_mode left the main light as it was" in caplog.text
     assert "does not read CONFIRMED (not within 0 s" in caplog.text
@@ -1124,7 +1127,7 @@ def test_a_turn_on_in_flight_at_the_final_check_wins_and_the_resync_stands_down(
     assert db.held == {}
 
 
-@pytest.mark.parametrize("wait_s", [2.5, 0.05], ids=["the lock frees first", "the press stops waiting"])
+@pytest.mark.parametrize("wait_s", [60, 0.05], ids=["the lock frees first", "the press stops waiting"])
 def test_a_press_while_the_resync_sends_reaches_the_server_after_it_and_wins(quick, monkeypatch, fake, db, wait_s):
     """The setpoint server takes one call at a time, so a press after the resync's command, whether it got the lock or
     stopped waiting for it, runs after that command and leaves the light where the person put it."""
@@ -1171,18 +1174,20 @@ def test_a_press_while_the_resync_checks_stands_it_down_and_runs_alone(quick, mo
     assert "left the main light as it was: Turn on or Turn off was pressed while it checked" in caplog.text
 
 
-def test_a_press_waits_for_the_other_pods_advisory_lock_at_most_lock_wait_s_and_then_goes_ahead(monkeypatch, fake, db):
+def test_a_press_waits_for_the_other_pods_advisory_lock_at_most_lock_wait_s_and_then_goes_ahead(
+    monkeypatch, fake, db, own_time
+):
     monkeypatch.setattr(light_resync, "LOCK_WAIT_S", 0.3)
     there = Session(db)
     db.held["grow_light_main"] = there  # a resync in the other pod holds the main light
 
     async def scenario():
-        started = time.perf_counter()
+        started, own = time.perf_counter(), own_time()
         code = await press(light_resync.Resyncs(), Pool(db), fake.url, "main", "on")
-        return code, time.perf_counter() - started
+        return code, time.perf_counter() - started, own_time() - own
 
-    code, took = asyncio.run(scenario())
-    assert code == 200 and 0.25 <= took < 2.0
+    code, took, own = asyncio.run(scenario())
+    assert code == 200 and took >= 0.25 and own < 2.0
     assert [call["path"] for call in fake.calls] == ["/lights/main/on"]
     assert db.held == {"grow_light_main": there}  # its lock, untouched
 
@@ -1202,7 +1207,9 @@ def test_a_press_takes_and_releases_the_advisory_lock(monkeypatch, fake, db):
 
 
 @pytest.mark.parametrize("stall", ["the checkout", "a check"])
-def test_a_stalled_final_phase_hits_its_deadline_and_sends_nothing(quick, monkeypatch, fake, db, caplog, stall):
+def test_a_stalled_final_phase_hits_its_deadline_and_sends_nothing(
+    quick, monkeypatch, fake, db, caplog, stall, own_time
+):
     monkeypatch.setattr(light_resync, "DECIDE_S", 0.2)
     if stall == "the checkout":  # the read that saw CONFIRMED got a connection; every later checkout waits
         pool = Pool(db, stall_after=1)
@@ -1210,10 +1217,10 @@ def test_a_stalled_final_phase_hits_its_deadline_and_sends_nothing(quick, monkey
     else:
         pool = Pool(db)
         Greenhouse(monkeypatch, states=[status("confirmed")], boards=[HANG])
-    started = time.perf_counter()
+    started = own_time()
     with caplog.at_level(logging.INFO, logger=light_resync.__name__):
         assert resync(fake, db, pool=pool) == "deadline"
-    assert time.perf_counter() - started < 1.5
+    assert own_time() - started < 1.5
     assert fake.calls == [] and db.log.activity == [] and db.held == {}
     assert "left the main light as it was: its checks did not finish in time (0.2 s)" in caplog.text
 
@@ -1309,7 +1316,7 @@ def started(monkeypatch, fake, sessions, log):
 
     def ran(count: int) -> list[tuple]:
         """The resyncs that began running, once ``count`` have: each runs in the app's own event loop."""
-        for _ in range(200):
+        for _ in range(6000):
             if len(calls) >= count:
                 break
             time.sleep(0.01)
@@ -1476,7 +1483,7 @@ def test_an_unknown_state_waits_for_the_next_sweep_and_logs_once(monkeypatch, fa
     assert len(fake.calls) == 1
 
 
-def test_rows_without_minutes_hold_no_timer(monkeypatch, fake, db):
+def test_rows_without_minutes_hold_no_timer(quick, monkeypatch, fake, db):
     Greenhouse(monkeypatch, states=[status("confirmed")], boards=[board("off", "on")])
     assert resync(fake, db) == "sent"  # Back to automatic's own row has no minutes
     db.timer_now = NOW + timedelta(days=1)

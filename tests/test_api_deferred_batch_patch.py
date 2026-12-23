@@ -54,7 +54,7 @@ def _compile_and_run(tmp_path, name, source, extra=()):
         check=True,
         timeout=60,
     )
-    return subprocess.run([str(binary)], check=True, timeout=15)
+    return subprocess.run([str(binary)], check=True, timeout=60)
 
 
 def _tree_2026_11_1(project):

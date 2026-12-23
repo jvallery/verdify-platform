@@ -86,7 +86,7 @@ async def stop(task):
         pass
 
 
-def test_server_disconnect_resubscribes_and_requests_durable_reconciliation():
+def test_server_disconnect_resubscribes_and_requests_durable_reconciliation(own_time):
     async def run():
         first, second = Connection(), Connection()
         connections = iter([first, second])
@@ -97,11 +97,15 @@ def test_server_disconnect_resubscribes_and_requests_durable_reconciliation():
             return next(connections)
 
         task = asyncio.create_task(listener(connect, reconcile, irrigation)(None))
+        started = own_time()
         try:
-            await asyncio.wait_for(first.listening.wait(), 1)
+            await asyncio.wait_for(first.listening.wait(), 60)
+            assert own_time() - started < 0.5  # no pause before the first subscription
             assert not reconcile.is_set() and not irrigation.is_set()
             first.terminate_from_server()
-            await asyncio.wait_for(second.listening.wait(), 2)
+            lost = own_time()
+            await asyncio.wait_for(second.listening.wait(), 60)
+            assert own_time() - lost < 2  # the listener pauses for one second
             # NOTIFY is not durable: both wakes are requested once the subscription returns.
             assert reconcile.is_set() and irrigation.is_set()
         finally:
@@ -112,7 +116,7 @@ def test_server_disconnect_resubscribes_and_requests_durable_reconciliation():
     asyncio.run(run())
 
 
-def test_connection_failure_is_retried_without_escaping_worker():
+def test_connection_failure_is_retried_without_escaping_worker(own_time):
     async def run():
         connection = Connection()
         attempts = 0
@@ -125,9 +129,10 @@ def test_connection_failure_is_retried_without_escaping_worker():
             return connection
 
         task = asyncio.create_task(listener(connect, asyncio.Event())(None))
+        started = own_time()
         try:
-            await asyncio.wait_for(connection.listening.wait(), 2)
-            assert attempts == 2
+            await asyncio.wait_for(connection.listening.wait(), 60)
+            assert attempts == 2 and own_time() - started < 2  # one pause of a second
         finally:
             await stop(task)
         assert connection.close_count == 1
@@ -145,7 +150,7 @@ def test_an_irrigation_write_wakes_irrigation_sync_and_not_the_dispatcher():
 
         task = asyncio.create_task(listener(connect, reconcile, irrigation)(None))
         try:
-            await asyncio.wait_for(connection.listening.wait(), 1)
+            await asyncio.wait_for(connection.listening.wait(), 60)
             await connection.notify("irrigation_changed", "")
             assert irrigation.is_set() and not reconcile.is_set()
         finally:
@@ -179,7 +184,7 @@ def test_desired_state_wake_only_sets_the_two_flags_and_never_reads_or_pushes():
 
         task = asyncio.create_task(listener(connect, reconcile, irrigation)(None))
         try:
-            await asyncio.wait_for(connection.listening.wait(), 1)
+            await asyncio.wait_for(connection.listening.wait(), 60)
             assert not reconcile.is_set() and not irrigation.is_set()
             wake = connection.callbacks["desired_state_changed"]
             assert not asyncio.iscoroutinefunction(wake)  # runs to completion inside the callback

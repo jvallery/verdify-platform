@@ -312,7 +312,7 @@ def test_prior_migrations_remain_immutable_and_forward_sql_is_wrap_safe():
         [sys.executable, str(ROOT / "scripts/check_migration_rollback_safety.py"), "--rollback-wrap", str(REPAIR)],
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=60,
     )
     assert result.returncode == 0, result.stderr
     expected = (

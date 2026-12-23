@@ -4,7 +4,8 @@
 # python:3.13-bookworm plus PostgreSQL 16, so the containment fixture downloads
 # no PGDG packages), same dependency bootstrap, same gate: scripts/ci-local.sh with CI_BASE_REF set, so
 # the diff gates (rules 6 and 7, firmware replay diff) run. VALIDATE_PART (set
-# per matrix job in .github/workflows/ci.yml) selects one parallel part (#1459).
+# per matrix job in .github/workflows/ci.yml) selects one parallel part (#1459);
+# the part `tests` is two of the gate's own parts side by side (ci/gha/side_by_side.py).
 . "$(dirname "$0")/lib.sh"
 
 # Assert instead of install: ci-local.sh skips the g++ gates when the compiler
@@ -52,13 +53,17 @@ if [ -n "$sim_form" ]; then
   export CLIMATE_LAW_SIM="$sim_form" CLIMATE_LAW_SIM_RECEIPT="$impact/climate_law_sim.receipt"
 fi
 case "${VALIDATE_PART:-all}" in
-  all | rest)
+  all | tests)
     "$uv" pip install --python .venv/bin/python --link-mode=copy --no-deps --only-binary=:all: --require-hashes \
       -r ci/gha/grafana-sql-requirements.txt
     .venv/bin/python -m pytest -q ci/gha/tests/test_dropped_object_readers.py
     ;;
 esac
-bash scripts/ci-local.sh
+if [ "${VALIDATE_PART:-all}" = tests ]; then
+  python3 ci/gha/side_by_side.py
+else
+  bash scripts/ci-local.sh
+fi
 if [ -n "$sim_form" ]; then
   grep -q "^mode=$sim_form " "$CLIMATE_LAW_SIM_RECEIPT" 2>/dev/null \
     || { echo "climate law simulation: the $sim_form form is due and left no receipt" >&2; exit 1; }

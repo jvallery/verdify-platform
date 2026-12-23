@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -144,9 +145,10 @@ def _put(lease: WriterLease, api: FakeLeaseAPI, obj: dict) -> bool:
         return False
 
 
-# A duration short enough for fast tests; the renew loop uses wl.LEASE_DURATION_S
-# for the global is_expired/is_held math, so we drive those constants too.
-def _set_fast_windows(monkeypatch, duration=2):
+# The renew loop uses wl.LEASE_DURATION_S for the global is_expired/is_held math, so
+# we drive that constant too. A test moves a renewal into the past instead of waiting
+# for the window to pass, which a pause of the machine could do too early.
+def _set_fast_windows(monkeypatch, duration):
     monkeypatch.setattr(wl, "LEASE_DURATION_S", duration, raising=False)
 
 
@@ -176,10 +178,14 @@ def test_A_exactly_one_under_contention(monkeypatch):
 
 # ── B. failover ONLY after the lease-duration window (no overlap) ────────────
 def test_B_failover_only_after_expiry(monkeypatch):
-    _set_fast_windows(monkeypatch, duration=2)
+    _set_fast_windows(monkeypatch, duration=60)
     api = FakeLeaseAPI()
-    a = make_lease(api, "pod-a", duration=2)
-    b = make_lease(api, "pod-b", duration=2)
+    a = make_lease(api, "pod-a", duration=60)
+    b = make_lease(api, "pod-b", duration=60)
+
+    def pass_by(seconds):  # moves the time that A wrote, so a wrong one is still noticed
+        written = datetime.strptime(api.obj["spec"]["renewTime"], "%Y-%m-%dT%H:%M:%S.%fZ")
+        api.obj["spec"]["renewTime"] = (written - timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
     assert a._try_acquire_or_renew() is True
 
@@ -187,11 +193,11 @@ def test_B_failover_only_after_expiry(monkeypatch):
     assert b._try_acquire_or_renew() is False
 
     # A stops renewing (crash / node loss). Before expiry, B still blocked.
-    time.sleep(1.0)  # < duration(2s)
+    pass_by(45)  # < duration(60s)
     assert b._try_acquire_or_renew() is False, "B acquired BEFORE A's lease expired — overlap!"
 
     # After the full lease-duration window with no renew, B takes over.
-    time.sleep(1.5)  # total ~2.5s > duration(2s)
+    pass_by(16)  # total 61s > duration(60s)
     assert b._try_acquire_or_renew() is True
     assert api.obj["spec"]["holderIdentity"] == "pod-b"
     # leaseTransitions incremented exactly once on the handover.
@@ -201,11 +207,9 @@ def test_B_failover_only_after_expiry(monkeypatch):
 # ── C. renew-or-die: a partitioned holder self-fences within the window ──────
 @pytest.mark.asyncio
 async def test_C_renew_or_die_self_fence(monkeypatch):
-    _set_fast_windows(monkeypatch, duration=2)
-    monkeypatch.setattr(wl, "RENEW_PERIOD_S", 1, raising=False)
-    monkeypatch.setattr(wl, "RETRY_PERIOD_S", 0.2, raising=False)
+    _set_fast_windows(monkeypatch, duration=60)
     api = FakeLeaseAPI()
-    a = make_lease(api, "pod-a", duration=2)
+    a = make_lease(api, "pod-a", duration=60)
 
     # Acquire + mark held.
     assert a._try_acquire_or_renew() is True
@@ -223,9 +227,11 @@ async def test_C_renew_or_die_self_fence(monkeypatch):
     a._get = _boom  # type: ignore[method-assign]
 
     # Within the lease-duration window, still (briefly) held...
-    assert a.is_held() is True
+    a._last_renew -= 45
+    assert a.is_held() is True, "fenced before the window ended"
+    assert a.strictly_held() is True
     # ...but once the window elapses with no renew, is_held() fences us.
-    time.sleep(2.1)
+    a._last_renew -= 15
     assert a.is_held() is False, "renew-or-die FAILED: stale holder still reports held"
     assert a.strictly_held() is False
 

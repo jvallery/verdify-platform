@@ -10,11 +10,11 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 |---|---|
 | `ci / trusted-precheck` | refuses fork pull requests and untrusted events |
 | `ci / path-impact` | classifies the change (light paths below) |
-| `ci / validate` | aggregate of the validate parts: containment-firmware, pure-logic-1, pure-logic-2, rest; for a pin-only change, of `validate-pins` instead |
+| `ci / validate` | aggregate of the validate parts: `containment-firmware`, and `tests`, which runs the pure-logic test list and the other steps of `scripts/ci-local.sh` side by side; for a pin-only change, of `validate-pins` instead |
 | `ci / dashboard` | aggregate of the three `dashboard-<part>` jobs (`checks`, `browser-1of2`, `browser-2of2`), each running its share of the dashboard checks when its path impact selects them |
 | `ci / campaign` | aggregate of the two `campaign-qualification-<i>of2` jobs |
 | `ci / lint` | lint |
-| `ci / platform-static` | aggregate of the validate parts (its ruff passes are a subset of validate-rest's) |
+| `ci / platform-static` | aggregate of the validate parts (its ruff passes are a subset of those in `validate-tests`) |
 | `ci / platform-tests` | aggregate of the validate parts, which run every platform test |
 | `ci / firmware-logic` | aggregate of the validate parts; `containment-firmware` runs the firmware logic, gap-log, override-replay, running-alone, climate-law and invariant suites |
 | `ci / firmware-secretless-compile` | aggregate of the two compile shards (`-greenhouse`, `-greenhouse-recovery`) |
@@ -25,7 +25,13 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 Shard contexts are not required themselves; their aggregate is. Every job and shard should finish
 within 15 minutes (STD-CI-03). The campaign shards and the dashboard parts were split for that
 budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when a shard nears it
-(each line of a campaign log starts with its shard, for example `[4/6]`).
+(each line of a campaign log starts with its shard, for example `[4/6]`). `validate-tests` runs
+five processes at the same time: the `rest` part of `scripts/ci-local.sh` and four shards of its
+pure-logic list. Its log ends with the time of each; when one shard is much longer than the others,
+correct the few figures in `ci/gha/side_by_side.py`. The processes slow each other down, so a test
+must not depend on its speed: a limit that only ends a hang is 60 seconds or more, and a bound that
+tells a right limit from a wrong one is measured on `own_time` (`tests/conftest.py`), a clock that
+stands still while the machine stops the process.
 
 ## Light paths
 

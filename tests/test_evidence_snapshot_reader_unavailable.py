@@ -161,7 +161,7 @@ def test_the_energy_row_reaches_the_snapshot_and_the_daily_accounting(monkeypatc
         ("/api/v1/resources/daily", lambda body: body["energy"]),
     ):
         # Each TestClient call has an event loop of its own, and a SlowRead belongs to one loop.
-        rows = main.SlowRead(old.name, main._read_resource_row, ttl_s=300, max_age_s=1_800, wait_s=5)
+        rows = main.SlowRead(old.name, main._read_resource_row, ttl_s=300, max_age_s=1_800, wait_s=60)
         monkeypatch.setattr(main, "_resource_rows", rows)
         monkeypatch.setattr(main, "pool", _Pool(_EnergyConnection()))
         response = TestClient(main.app).get(route)

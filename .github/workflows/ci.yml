@@ -108,11 +108,12 @@ jobs:
         shell: bash
         run: ci/gha/trusted-precheck.sh && ci/gha/path-impact.sh
 
-  # Native `validate`: scripts/ci-local.sh with the diff gates, run as four
-  # parallel parts (VALIDATE_PART, #1459); each part stays serial inside so the
-  # wall-clock assertions keep their own CPU. The required context
+  # Native `validate`: scripts/ci-local.sh with the diff gates, run as two
+  # parallel parts (VALIDATE_PART, #1459). The part `tests` runs five processes
+  # at the same time (ci/gha/side_by_side.py), and the memory limit of
+  # verdify-platform-ci is sized for them. The required context
   # "ci / validate" is the aggregate, which fails unless every part succeeded.
-  # Path impact lists the parts: the four, or none (pin-only and docs-only).
+  # Path impact lists the parts: the two, or none (pin-only and docs-only).
   # "ci / platform-static", "ci / platform-tests" and "ci / firmware-logic" aggregate the
   # same parts (#1716 C2).
   validate-part:
