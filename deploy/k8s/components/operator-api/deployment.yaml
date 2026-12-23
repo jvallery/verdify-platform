@@ -71,6 +71,13 @@ spec:
                 secretKeyRef:
                   name: verdify-operator-api
                   key: operator-api-token
+            # Without it the API runs and refuses every save of the band and the drying cost limit.
+            - name: OWNER_SIGN_IN
+              valueFrom:
+                secretKeyRef:
+                  name: verdify-operator-api
+                  key: owner-sign-in
+                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

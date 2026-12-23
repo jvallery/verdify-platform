@@ -148,9 +148,10 @@ class ConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
-    """Read once at start: OPERATOR_API_TOKEN and DB_PASS from Secrets, DB_HOST, DB_NAME, DB_USER and
+    """Read once at start: OPERATOR_API_TOKEN, DB_PASS and OWNER_SIGN_IN from Secrets, DB_HOST, DB_NAME, DB_USER and
     SETPOINT_SERVER_URL from the ConfigMap, and the build commit the image bakes into /etc/verdify/source-revision.
-    Without SETPOINT_SERVER_URL the app still starts and reads; API-20 answers 503 with result timeout (no connection)."""
+    Without SETPOINT_SERVER_URL the app still starts and reads; API-20 answers 503 with result timeout (no connection).
+    Without OWNER_SIGN_IN nobody is the owner, and every save of the band and the drying cost limit is refused."""
 
     token: str = field(repr=False)
     db_host: str
@@ -159,6 +160,7 @@ class Settings:
     db_password: str = field(repr=False)
     source_revision: str = "unknown"
     setpoint_server_url: str = ""
+    owner_sign_in: str = field(default="", repr=False)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, revision_path: Path = SOURCE_REVISION_PATH) -> Settings:
@@ -180,6 +182,7 @@ class Settings:
             # The baked receipt only: 40 hex characters, else "unknown" (also when the file is absent).
             source_revision=image_git_sha("", revision_path),
             setpoint_server_url=env.get("SETPOINT_SERVER_URL", ""),
+            owner_sign_in=env.get("OWNER_SIGN_IN", ""),
         )
 
 
@@ -322,7 +325,8 @@ async def session(request: Request) -> DashboardSession:
             raise _unauthenticated("Sign in again: the dashboard session has ended.")
         found = DashboardSession(key, row["username"], row["display_name"], row["role"])
         cache.put(found)
-    request.state.actor = Actor.person(found.username, found.role)
+    owner = found.username == request.app.state.settings.owner_sign_in
+    request.state.actor = Actor.person(found.username, found.role, owner=owner)
     request.state.username = found.username
     return found
 

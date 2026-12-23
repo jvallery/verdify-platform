@@ -29,7 +29,8 @@ class Actor(BaseModel):
     """The caller of a service: ``(source, name, role)``.
 
     ``source`` is ``dashboard``, ``iris``, ``system`` or ``agent:<name>``. ``role`` is ``operator`` or
-    ``viewer`` for a ``dashboard`` person and None for every other source. Use the constructors.
+    ``viewer`` for a ``dashboard`` person and None for every other source. ``owner`` marks the one operator who may
+    save the band and the drying cost limit. Use the constructors.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -37,6 +38,7 @@ class Actor(BaseModel):
     source: str = Field(pattern=ACTOR_SOURCE_PATTERN)
     name: str = Field(min_length=1, max_length=ACTOR_NAME_MAX_LENGTH)
     role: Role | None = None
+    owner: bool = False
 
     @model_validator(mode="after")
     def _role_only_for_people(self) -> Actor:
@@ -47,9 +49,9 @@ class Actor(BaseModel):
         return self
 
     @classmethod
-    def person(cls, username: str, role: Role) -> Actor:
+    def person(cls, username: str, role: Role, *, owner: bool = False) -> Actor:
         """A signed-in person: (``dashboard``, username, role)."""
-        return cls(source="dashboard", name=username, role=role)
+        return cls(source="dashboard", name=username, role=role, owner=owner)
 
     @classmethod
     def iris(cls) -> Actor:
