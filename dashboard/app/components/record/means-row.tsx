@@ -8,7 +8,7 @@ import { MetricTile, type TileState } from "../data/metric-tile";
 import { Sparkline, type SparkToken } from "../data/sparkline";
 import { Section, SectionHeader } from "../layout/section-header";
 import { PanelErrorBoundary } from "../panel";
-import { change, hasRecord, heaterHours, hoursOf, recordState, sparkSeries, waterMeans, windowHref, type WindowDays } from "./record-model";
+import { SPLIT_MEANS, change, hasRecord, heaterHours, hoursOf, recordState, sparkSeries, windowHref, type WindowDays } from "./record-model";
 
 /** One stat of the means row: its label, where it opens, its served means, its unit and its day's value. */
 export type MeanStat = {
@@ -24,7 +24,7 @@ export type MeanStat = {
 };
 
 /** The headline figures (screens 6.1 row 1), each a 7-day mean against the 30-day mean, both as the API serves them. */
-export function meanStats(days: WindowDays, d7: RecordMeans | null): readonly MeanStat[] {
+export function meanStats(days: WindowDays): readonly MeanStat[] {
   const to = (path: string) => windowHref(path, days);
   return [
     { key: "in-band", label: "Time in band", href: to("/record/compliance"), unit: "%", deltaUnit: "pts", mean: (m) => m?.both_pct ?? null, day: (d) => d.band?.both_pct },
@@ -33,7 +33,7 @@ export function meanStats(days: WindowDays, d7: RecordMeans | null): readonly Me
       day: (d) => (d.relays?.heat1 && d.relays?.heat2 ? (d.relays.heat1.run_s + d.relays.heat2.run_s) / 3600 : null) },
     { key: "kwh", label: "Electricity a day", href: to("/record/utilities"), unit: "kWh", deltaUnit: "kWh", mean: (m) => m?.kwh ?? null, day: (d) => d.energy.kwh },
     { key: "therms", label: "Gas a day, estimated", href: to("/record/utilities"), unit: "therms", deltaUnit: "therms", mean: (m) => m?.therms_est ?? null, day: (d) => d.gas.therms_est },
-    ...waterMeans(d7).map(({ key, label, day, token }): MeanStat => (
+    ...SPLIT_MEANS.map(({ key, label, day, token }): MeanStat => (
       { key, label: `${label} a day`, href: to("/record/utilities"), unit: "gal", deltaUnit: "gal", mean: (m) => m?.[key] ?? null, day, token })),
     { key: "drying", label: "Drying a day", href: "/climate/drying", unit: "h", deltaUnit: "h", mean: (m) => m?.drying_h ?? null, day: (d) => hoursOf(d.drying?.seconds) },
   ];
@@ -64,7 +64,7 @@ export function MeansRow({ read, days }: { read: PanelRead<DailyRecord>; days: W
     <span className="delta">{nightsText(d30) ?? "—"} <span className="delta-vs">over the last 30 days</span></span>,
     record ? <Sparkline kind="bars" token="muted" label="Night dry-out minutes, last 30 days" {...sparkSeries(record, (day) => day.band?.night_dryout_min)} /> : null,
     d7 && d7.days !== 7 ? `Last ${d7.days} complete ${d7.days === 1 ? "day" : "days"}` : "Last 7 complete days");
-  const stats = meanStats(days, d7).map((stat) => {
+  const stats = meanStats(days).map((stat) => {
     const series = record ? sparkSeries(record, stat.day) : null;
     return tile(stat.key, stat.label, stat.href, stat.mean(d7) === null ? null : formatValue(stat.mean(d7), stat.unit),
       <Delta value={change(stat.mean(d7), stat.mean(d30))} unit={stat.deltaUnit} vs="30-day mean" />,

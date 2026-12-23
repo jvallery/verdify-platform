@@ -10,7 +10,7 @@ import { EmptyState, Panel, PanelErrorBoundary } from "../panel";
 import { Table, type TableColumn } from "../table";
 import { barDays } from "./band-view";
 import { DAY_ROWS, DayCell, unitHead } from "./days-table";
-import { irrigationGal, isSoFar, kwhCell, recordState, waterMeans, windowDays, type WindowDays } from "./record-model";
+import { SPLIT_MEANS, irrigationGal, isSoFar, kwhCell, recordState, windowDays, type WindowDays } from "./record-model";
 
 export const UTILITIES_SYNC = "verdify:record-utilities";
 const SO_FAR = "so far";
@@ -102,7 +102,7 @@ export function UtilitiesView({ read, days }: { read: PanelRead<DailyRecord>; da
       </Panel>
     </div>
     <Panel title="Water per day by use" thing="water" reserve="lg" {...panel(noWater, "No water record in this window.")}
-      foot={`${waterMeans(d7).map(({ key, label }) => `${label}: ${meansLine(d7?.[key], d30?.[key], "gal")}.`).join(" ")} House water is the rest the meter counted, such as the hose.`}>
+      foot={`${SPLIT_MEANS.map(({ key, label }) => `${label}: ${meansLine(d7?.[key], d30?.[key], "gal")}.`).join(" ")} House water is the rest the meter counted, such as the hose.`}>
       {record && <PanelErrorBoundary thing="the water chart" onRetry={read.retry}>
         <DailyStack title="Water per day by use" captionHidden unit="gal" parts={WATER_PARTS} days={waterDays(shown, record)} format={gallons} syncKey={UTILITIES_SYNC} onPick={pick} />
       </PanelErrorBoundary>}

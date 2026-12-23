@@ -35,9 +35,7 @@ test("the means row: nine stats, each the served 7-day mean, its change against 
   expect(document.querySelectorAll(".metric-tile svg.spark")).toHaveLength(9);
   // The label opens the view where the figure is drawn, in the same window.
   expect(within(tile("in-band") as HTMLElement).getByRole("link", { name: "Time in band" }).getAttribute("href")).toBe("/record/compliance");
-  expect(meanStats(90, MEANS)[0].href).toBe("/record/compliance?days=90");
-  // An API before #2194 serves the sum only.
-  expect(meanStats(30, { ...MEANS, irrigation_gal: null, wetting_gal: null }).map((stat) => stat.label).filter((label) => /water|mist/i.test(label))).toEqual(["Crop water a day"]);
+  expect(meanStats(90)[0].href).toBe("/record/compliance?days=90");
   expect(nightsText(null)).toBeNull();
   expect(nightsText({ ...MEANS, nights_dried: null })).toBeNull();
 });
