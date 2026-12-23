@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import importlib.util
+import os
 import re
 import shlex
 import shutil
@@ -34,7 +35,9 @@ def required(command: str, workdir: Path) -> list[Requirement]:
     words, lines = shlex.split(command), []
     if words[0] == "uv":
         groups = tomllib.loads((workdir / "pyproject.toml").read_text())["dependency-groups"]
-        (workdir / words[words.index("-o") + 1]).write_text("\n".join(groups[words[words.index("--only-group") + 1]]))
+        group = groups[words[words.index("--only-group") + 1]]
+        assert all(isinstance(need, str) for need in group), f"{command}: this test cannot follow include-group"
+        (workdir / words[words.index("-o") + 1]).write_text("\n".join(group))
         return []
     for before, word in zip(words[1:], words[2:], strict=False):
         if before == "-r":
@@ -97,10 +100,15 @@ def build_errors(root: Path, files: list[str], dockerfile: str, work: Path) -> l
             sources, destination = IMPACT.copies(line), rest.split()[-1]
             target = stage / destination[1:] if destination.startswith("/") else workdir / destination
             for source in sources:
+                assert not {"*", "?"} & set(source), f"{line}: this test cannot follow a wildcard"
                 found = [name for name in files if IMPACT.matches(name, source) and not IMPACT.ignored(name, ignore)]
                 if not found and source != ".git":
                     errors.append(f"{line}: {source} is not there")
                 for name in found:
+                    if (root / name).is_symlink():
+                        # COPY keeps it a link, and its target may not be in the image.
+                        errors.append(f"{line}: {name} is a link")
+                        continue
                     # A folder is copied without its own name; a file into a folder or to a new name.
                     if name != source:
                         path = target / PurePosixPath(name).relative_to(source)
@@ -129,14 +137,14 @@ def build_errors(root: Path, files: list[str], dockerfile: str, work: Path) -> l
                         text=True,
                     )
                     if result.returncode:
-                        errors.append(f"{command}: {result.stderr}")
+                        errors.append(f"{command} (here {stage} stands for /): {result.stderr}")
     return errors
 
 
 @pytest.mark.parametrize("dockerfile", IMPACT.PROFILES.values(), ids=IMPACT.PROFILES)
 def test_an_image_finds_all_that_it_copies_and_imports(dockerfile, tmp_path):
     names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True).split("\0")
-    files = [name for name in names if name and (ROOT / name).is_file()]
+    files = [name for name in names if name and os.path.lexists(ROOT / name)]
     assert build_errors(ROOT, files, dockerfile, tmp_path) == []
 
 
@@ -193,6 +201,7 @@ def locked(group: str) -> dict[str, str]:
         (locked("") | {"uv.txt": "packaging>=20 \\\n    --hash=sha256:00\n"}, "No module named 'packaging'"),
         ({"shared/__init__.py": None}, "shared is not there"),
         ({".dockerignore": "shared\n"}, "shared is not there"),
+        ({"shared/units.py": Path("../app/main.py")}, "shared/units.py is a link"),
         (
             {"Dockerfile": DOCKERFILE.replace("COPY shared/ ./shared/", "COPY shared/ ./"), "shared/queue.py": ""}
             | {"app/main.py": ""},
@@ -205,7 +214,11 @@ def test_it_finds_what_the_build_would_stop_at(changes, error, tmp_path):
     files |= {"app/main.py": "import shared\n", "shared/__init__.py": ""} | changes
     files = {name: text for name, text in files.items() if text is not None}
     for name, text in files.items():
-        (tmp_path / "repo" / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / "repo" / name).write_text(text)
+        path = tmp_path / "repo" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(text, Path):
+            path.symlink_to(text)
+        else:
+            path.write_text(text)
     errors = build_errors(tmp_path / "repo", list(files), "Dockerfile", tmp_path / "image")
     assert errors == [] if error is None else any(error in found for found in errors), errors
