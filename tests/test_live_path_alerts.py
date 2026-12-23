@@ -122,6 +122,10 @@ def test_house_cold_pages_after_15_minutes_under_55(monkeypatch, minutes, raised
         (house(*[50.0] * 20, at=NOW - timedelta(minutes=6)), None),
         ([row for row in house(*[50.0] * 20, at=NOW) if not NOW - timedelta(minutes=10) < row["ts"] < NOW], None),
         (house(*[50.0] * 9, at=NOW), None),
+        # The newest reading is 5 minutes old: the silence after it is neither cold nor warm.
+        (house(*[50.0] * 11, at=NOW - timedelta(minutes=5)), None),
+        (house(*[55.0] * 11, at=NOW - timedelta(minutes=5)), None),
+        (house(*[50.0] * 16, at=NOW - timedelta(minutes=5)), True),
     ],
 )
 def test_house_cold_needs_15_unbroken_minutes_either_way(readings, cold):

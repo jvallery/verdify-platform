@@ -950,11 +950,12 @@ SELECT revision, sha256, bytes, confirmed_at
  LIMIT 1
 """
 _IRR_LINE_ZONES_SQL = "SELECT line_id, zone FROM irrigation_line"
-# The lines with an enabled slot and the zones they water; the wall drips water all three walls.
+# The lines with an enabled slot and the zones they water; the wall drips water all three walls. A fallback window
+# (degraded_only) does not count: on a normal day it does not run.
 _IRR_SCHEDULED_SQL = """
 SELECT l.line_id, unnest(CASE l.zone WHEN 'wall' THEN '{east,south,west}'::text[] ELSE ARRAY[l.zone] END) AS zone
   FROM irrigation_line l JOIN irrigation_slot s USING (line_id)
- WHERE l.enabled AND s.enabled
+ WHERE l.enabled AND s.enabled AND NOT s.degraded_only
 """
 # Each relay's newest ON row in the window, and whether it was already on when the window opened.
 _IRR_FENCE_RELAYS_SQL = """
@@ -965,24 +966,30 @@ SELECT equipment,
  WHERE ts >= now() - interval '1 day' AND equipment = ANY($2::text[])
  GROUP BY equipment
 """
-# A run that ends a miss. Mist: any metered flow. Drip: half of its planned seconds and a gallon for each of its planned
-# minutes, a feed's gallons counted after its first two minutes. A manual run is held to the missed slot's plan ({slot}).
-# The gallons are the meter's rises, because it returns to 0 when the controller restarts.
-_IRR_DELIVERED = """delivered.open_s > 0 AND delivered.ended_at IS NOT NULL AND (
+# A run that ends a miss; a feed's rinse is no run of the clean line. Mist: any metered flow. Drip: half of its planned
+# seconds and a gallon for each planned minute, for a feed from its third minute on. A complete scheduled run is its
+# own plan, so a later edit of its slot does not judge it again. Any other run is held to its slot as it is now, a
+# manual one to the missed slot ({slot}). The gallons are the meter's rises, because it returns to 0 when the
+# controller restarts.
+_IRR_DELIVERED = """delivered.open_s > 0 AND delivered.ended_at IS NOT NULL
+AND delivered.cause NOT IN ('prewet', 'flush') AND (
     SELECT CASE WHEN line.kind IN ('drip', 'fert_drip')
-                THEN delivered.open_s * 2 >= plan.open_s AND meter.gallons * 60 >= plan.open_s
+                THEN delivered.open_s * 2 >= plan.open_s AND meter.gallons * 60 >= plan.open_s - skip.s
                 ELSE meter.flowed END
       FROM irrigation_line line
+     CROSS JOIN LATERAL (SELECT CASE line.kind WHEN 'fert_drip' THEN 120 ELSE 0 END AS s) skip
      CROSS JOIN LATERAL (
            SELECT coalesce((SELECT on_s * count FROM irrigation_slot
-                             WHERE slot_id = coalesce(delivered.slot_id, {slot})), delivered.open_s) AS open_s) plan
+                             WHERE slot_id = coalesce(delivered.slot_id, {slot})
+                               AND (delivered.slot_id IS NULL OR delivered.outcome IS DISTINCT FROM 'ok')),
+                           delivered.open_s) AS open_s) plan
      CROSS JOIN LATERAL (
            SELECT bool_or(flow_gpm > 0) AS flowed, sum(rise) FILTER (WHERE rise > 0) AS gallons
              FROM (SELECT flow_gpm, water_total_gal - lag(water_total_gal) OVER (ORDER BY ts) AS rise
                      FROM climate
                     WHERE greenhouse_id = delivered.greenhouse_id AND water_total_gal IS NOT NULL
-                      AND ts BETWEEN delivered.started_at AND delivered.ended_at
-                      AND (line.kind <> 'fert_drip' OR ts >= delivered.started_at + interval '2 minutes')) reading) meter
+                      AND ts BETWEEN delivered.started_at + skip.s * interval '1 second' AND delivered.ended_at
+                  ) reading) meter
      WHERE line.line_id = delivered.line_id)"""
 _IRR_MISSED_ROWS_SQL = f"""
 SELECT l.line_id, l.slot_id, l.local_day, l.reason, l.recorded_at
@@ -1448,7 +1455,7 @@ def _house_cold(readings: Sequence[Mapping], now: datetime) -> bool | None:
         if newer - row["ts"] > _IRR_CLIMATE_GAP or cold != (readings[0]["temp_avg"] < HOUSE_COLD_F):
             return None
         newer = row["ts"]
-        if now - newer >= _td(minutes=15):
+        if readings[0]["ts"] - newer >= _td(minutes=15):
             return cold
     return None
 

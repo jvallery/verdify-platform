@@ -770,9 +770,10 @@ wake and every 60 s:
   One with no row counts at the 2 h mark. A slot the compiler left off the controller raises nothing. A miss
   the controller reported needs no watched window. Every miss stays open, whatever becomes of its schedule,
   until a later run on the line delivers: on a mist line any metered flow, on a drip line at least half of
-  its planned seconds and 10 metered gallons per 10 planned minutes, a feed's counted after its first two
-  minutes. The alert is critical only while the line has an enabled slot. A failed read keeps every open
-  water alert open, as unknown is not recovery.
+  its planned seconds and 10 metered gallons per 10 planned minutes, for a feed counted from its third
+  minute on. A feed's rinse is no run of the clean line. The alert is critical only while the line has an
+  enabled slot that is not `degraded_only`. A failed read keeps every open water alert open, as unknown is
+  not recovery.
 - **The leak alert outlives the flag (VD-72).** While `leak_detected` is on it reads "Water flowing
   with every Verdify valve closed since HH:MM". Once the flag clears the row stays open: after two
   meter readings under 0.1 gal/min it reads "Flow stopped at HH:MM" (America/Denver;
