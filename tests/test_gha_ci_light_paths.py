@@ -536,6 +536,8 @@ def test_a_campaign_run_without_space_fails_although_every_test_passed(tmp_path,
     for letter in "ab":
         (tmp_path / "tests" / f"test_dashboard_db_{letter}.py").write_text("")
     (tmp_path / "tool.py").write_text(f"""
+import os, time
+
 def selection(select=None):
     return ["tests/test_dashboard_db_a.py", "tests/test_dashboard_db_b.py"], []
 
@@ -543,6 +545,10 @@ def postgres_bin(workspace, timescale=False):
     return workspace
 
 def main():
+    for _ in range(1000):  # until the free space was read during the run
+        if os.path.exists("read-again"):
+            break
+        time.sleep(0.01)
     print({line!r})
     return 0
 """)
@@ -550,12 +556,19 @@ def main():
     monkeypatch.setenv("CAMPAIGN_PROCESSES", "2")
     monkeypatch.delenv("CAMPAIGN_SHARD", raising=False)
     module = _campaign_shard_module()
-    usage = SimpleNamespace(total=1024 * 2**20, free=free * 2**20)
-    monkeypatch.setattr(module.shutil, "disk_usage", lambda path: usage)
+    readings = []
+
+    def disk_usage(path):
+        readings.append(1000 if not readings else free)
+        if len(readings) > 1:
+            (tmp_path / "read-again").touch()
+        return SimpleNamespace(free=readings[-1] * 2**20)
+
+    monkeypatch.setattr(module.shutil, "disk_usage", disk_usage)
     assert module.main(str(tmp_path / "tool.py")) == code
     output = capsys.readouterr().out
     assert "campaign shard 2/2: exit 0" in output
-    assert f" was {free} of 1024 MiB" in output
+    assert f"the free space in /tmp fell by at most {1000 - free} MiB" in output
     assert ("::error::campaign: there was no space left" in output) is bool(code)
 
 

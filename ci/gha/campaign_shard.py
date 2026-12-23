@@ -107,10 +107,10 @@ def side_by_side(tool, module, shards):
                 codes = list(pool.map(run, shards))
             finally:
                 done.set()
-        space = f"{min(free) >> 20} of {shutil.disk_usage(directory).total >> 20} MiB"
     for shard, code in zip(shards, codes, strict=True):
         print(f"campaign shard {shard}: exit {code}", flush=True)
-    print(f"campaign: the least free space in {tempfile.gettempdir()} was {space}", flush=True)
+    # Not the free space itself: this log is public, and /tmp can be on the disk of the machine.
+    print(f"campaign: the free space in /tmp fell by at most {(free[0] - min(free)) >> 20} MiB", flush=True)
     if refused or min(free) < FULL:
         # A test that expects an error of the database passes on this one too, so the exit codes do not show it.
         print("::error::campaign: there was no space left for the test databases, so no result of this run counts")
