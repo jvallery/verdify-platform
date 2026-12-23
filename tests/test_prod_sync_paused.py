@@ -43,7 +43,10 @@ assert len(args) == len(sys.argv) - 2, "every kubectl call carries --request-tim
 state["calls"].append(args)
 
 def save():
-    state_path.write_text(json.dumps(state))
+    # A test reads the file while the script runs: replace it whole, so that nobody sees it empty.
+    fresh = state_path.with_suffix(".new")
+    fresh.write_text(json.dumps(state))
+    fresh.replace(state_path)
 
 if args[:2] == ["get", "application"]:
     save()
