@@ -155,7 +155,7 @@ warm for a run: the air is still inside the band, or the cost is above the limit
 
 If the furnace gives no heat, its latch stays on until the house reaches `low + 3.0` some other way, and no run starts
 before that. So nothing dries on a mild night on which the electric heater alone would have carried the house to
-`low + 1.5`. No alarm reports this case.
+`low + 1.5`. The warning `furnace_saturated` reports it after an hour when it is warmer than 25 F outdoors (#2368).
 
 ### 4.4 The band check (`check_band()`, `step_checked()`)
 
