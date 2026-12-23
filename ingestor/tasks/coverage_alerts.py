@@ -1004,7 +1004,9 @@ def intake_only_alert(row: Mapping | None) -> dict | None:
 # 2026-11-16, none of 8,641.
 # vp#2368: the second way to open it finds a furnace that gives no heat on a mild day, while the electric heater still
 # holds the house: heat2 on for the whole hour, above 25 F outdoors on average. With a flame that does not happen: of
-# 1,505 runs above 20 F outdoors from 2026-11-17 to 12-23 the longest took 46 minutes.
+# 1,505 runs above 20 F outdoors from 2026-11-17 to 12-23 the longest took 46 minutes. It counts only while the weather
+# station gave the outdoor temperature for the whole hour: when the station falls silent, the controller sends its last
+# value again every minute, and that one can be hours old.
 FURNACE_ON_FRACTION = 0.9
 FURNACE_BELOW_BAND_F = 1.0
 FURNACE_WHOLE_HOUR = 0.999
@@ -1025,7 +1027,10 @@ SELECT EXISTS (SELECT 1 FROM prior) AS known,
        (COALESCE((SELECT sum(EXTRACT(EPOCH FROM nxt - ts)) FROM iv WHERE state), 0) / 3600.0)::double precision
            AS on_fraction,
        fn_crop_band_value('house', 'temp_low', now()) AS lo, h.house, h.house_rows,
-       (SELECT avg(outdoor_temp_f) FROM climate WHERE ts > now() - interval '1 hour') AS outdoor
+       (SELECT avg(outdoor_temp_f) FROM climate
+         WHERE ts > now() - interval '1 hour'
+           AND (SELECT bool_and(value = 'station') FROM system_state
+                 WHERE entity = 'outdoor_source' AND ts > now() - interval '1 hour')) AS outdoor
   FROM h
 """
 

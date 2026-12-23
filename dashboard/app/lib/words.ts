@@ -562,7 +562,7 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   furnace_saturated: { page: HOUSE_IS_COLD, steps: [
     "If you smell gas, go outside and call a professional.",
     "Look whether the furnace burns. If it does not, check that the gas is on and that the furnace has power.",
-    "The electric heater alone holds the house only in mild weather: get it repaired before the next cold night.",
+    "Get the furnace repaired before the next cold night: the electric heater alone holds the house only in mild weather.",
   ] },
   sensor_offline: { steps: [
     "See on Data which probe or feed is silent, and since when.",

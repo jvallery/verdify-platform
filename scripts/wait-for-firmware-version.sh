@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Wait until the latest diagnostics row reports the just-flashed firmware.
+# Wait until the latest diagnostics row that names a version (about one a minute; most rows
+# name none) reports the just-flashed firmware.
 # This keeps firmware-deploy from accepting an OTA based on a stale pre-reboot
 # diagnostics row.
 
@@ -38,7 +39,7 @@ latest=""
 echo "Waiting for diagnostics.firmware_version = $EXPECTED_FW ..."
 while (( SECONDS <= deadline )); do
     latest="$("${DB[@]}" \
-        "SELECT COALESCE(firmware_version, '?') || '|' || ts::text FROM diagnostics WHERE ts > now() - interval '5 minutes' ORDER BY ts DESC LIMIT 1" \
+        "SELECT firmware_version || '|' || ts::text FROM diagnostics WHERE ts > now() - interval '5 minutes' AND firmware_version IS NOT NULL ORDER BY ts DESC LIMIT 1" \
         2>/dev/null || true)"
     latest_fw="${latest%%|*}"
     latest_ts="${latest#*|}"
@@ -49,7 +50,7 @@ while (( SECONDS <= deadline )); do
     if [[ -n "$latest" ]]; then
         echo "  … latest diagnostics firmware_version=$latest_fw at $latest_ts"
     else
-        echo "  … no recent diagnostics row yet"
+        echo "  … no recent diagnostics row with a version yet"
     fi
     sleep "$INTERVAL_S"
 done
