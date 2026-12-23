@@ -91,7 +91,7 @@ Ordered by what it does to the plants.
 7. **The fogger and the drying vent undo each other.** 64 to 66 % of the fog bursts start while the vent is open to dry
    the house ([#2185](https://github.com/jvallery/verdify-platform/issues/2185)).
 8. **Nothing measures how the plants are.** Of 2,559 plant observations none holds a plant value. The camera review
-   repeats what it is told: it saw lime trees in 485 of 485 pictures while the register listed them, and in 0 of 241
+   repeats what it is told: it saw one plant in 485 of 485 pictures while the register listed it, and in 0 of 241
    afterwards ([#2195](https://github.com/jvallery/verdify-platform/issues/2195),
    [#2196](https://github.com/jvallery/verdify-platform/issues/2196)).
 9. **Figures that mislead.** Electricity reads 14 % low
@@ -140,7 +140,7 @@ heater. The largest single gain left is a rule for damp, mild nights, when the h
 to start drying ([#2186](https://github.com/jvallery/verdify-platform/issues/2186), about 3 points). The drying cost
 limit is right for the winter and should rise from 0.7 to 0.85 kWh per kg of water by 1 April
 ([#2192](https://github.com/jvallery/verdify-platform/issues/2192)). The law has never had to cool; the first day that
-asks for it should come in mid-March ([#2191](https://github.com/jvallery/verdify-platform/issues/2191)).
+asks for it should come in mid-March ([#2120](https://github.com/jvallery/verdify-platform/issues/2120)).
 
 ## 5. Controller
 
@@ -223,8 +223,10 @@ here.
 
 - **Good:** nine gaps over five minutes remain in 60 days, none since 30 November. No row rejected in the last 18 days.
   At today's growth the volume lasts about 2.7 more years.
-- **Readings were being deleted after 365 days.** The rule has been switched off since 22 December. Everything from 5
-  August to 17 December 2025 can be brought back from an old copy: 107,028 climate and 288,272 power readings
+- **Readings were being deleted after 365 days.** The rule has been switched off since 22 December, and that evening the
+  climate readings from 5 August to 17 December 2025 came back from an old copy: 106,985 rows. On 121 of the 122 days
+  with readings they match the daily records within 0.1 °F. The 288,272 power readings of the same weeks are saved and
+  follow with [#2200](https://github.com/jvallery/verdify-platform/issues/2200)
   ([#2221](https://github.com/jvallery/verdify-platform/issues/2221)).
 - **Gaps of 10 to 15 minutes in the alerts.** Rebuilding a view that almost nothing reads blocks the alert check while
   the database is copied: eight checks lost on 7 of 16 nights
@@ -360,7 +362,7 @@ The old copy in section 8 is a leftover of the former server.
 
 ## 16. The backlog
 
-Every finding that is worth fixing is one of the 49 issues below, in the order in which they help. They are linked under
+Every finding that is worth fixing is one of the 47 issues below, in the order in which they help. They are linked under
 [#2179](https://github.com/jvallery/verdify-platform/issues/2179), which also says which waits for which. P1 comes
 first, P3 when there is time. Work outside this repository (alert rules, the shared proxy, stored secrets, off-site
 copies) and the tightening of access rights are followed up by the maintainer.
@@ -378,7 +380,7 @@ copies) and the tightening of access rights are followed up by the maintainer.
 | [#2184](https://github.com/jvallery/verdify-platform/issues/2184) | Controller: hold the climate on the median of the four wall probes | P2 |
 | [#2185](https://github.com/jvallery/verdify-platform/issues/2185) | Controller: do not fog while the house is drying, or for ten minutes after | P2 |
 | [#2189](https://github.com/jvallery/verdify-platform/issues/2189) | Controller: count all the air of a drying run | P3 |
-| [#2188](https://github.com/jvallery/verdify-platform/issues/2188) | Controller: lower the WiFi buffers and delete the retired experiment code | P3 |
+| [#2188](https://github.com/jvallery/verdify-platform/issues/2188) | Controller: delete the retired experiment code | P3 |
 | [#2190](https://github.com/jvallery/verdify-platform/issues/2190) | Send a lamp command again when its connection returns | P3 |
 | [#2186](https://github.com/jvallery/verdify-platform/issues/2186) | Controller: on damp, mild nights heat the house up to the drying line | P2 |
 | [#1974](https://github.com/jvallery/verdify-platform/issues/1974) | Jason: attend a first production run of fertilizer, mist window and fog run-once before 2027-03-01 | P2 |
@@ -412,7 +414,6 @@ copies) and the tightening of access rights are followed up by the maintainer.
 | [#2224](https://github.com/jvallery/verdify-platform/issues/2224) | Lab site: eleven pages that match the greenhouse, kept in Git (with six issues of its own) | P2 |
 | [#2208](https://github.com/jvallery/verdify-platform/issues/2208) | Public API: one crop count, one health result, real zone temperatures, and a plain "unavailable" | P2 |
 | [#2209](https://github.com/jvallery/verdify-platform/issues/2209) | Fix the public charts and cards that are wrong or always empty | P3 |
-| [#2176](https://github.com/jvallery/verdify-platform/issues/2176) | Public API: 404 for an unknown greenhouse, and more time for the readiness check | P3 |
 | [#2210](https://github.com/jvallery/verdify-platform/issues/2210) | Remove the API routes that nobody calls | P3 |
 | **Releases and tests** | | |
 | [#2207](https://github.com/jvallery/verdify-platform/issues/2207) | Release check: read every public data route and every dashboard page's data once | P2 |
@@ -423,8 +424,7 @@ copies) and the tightening of access rights are followed up by the maintainer.
 | [#2219](https://github.com/jvallery/verdify-platform/issues/2219) | Delete the 61 finished one-off scripts and their tests | P3 |
 | [#2235](https://github.com/jvallery/verdify-platform/issues/2235) | Small corrections from the platform audit | P3 |
 | **In spring** | | |
-| [#2191](https://github.com/jvallery/verdify-platform/issues/2191) | Read the record after the first real cooling day in March | P3 |
-| [#2192](https://github.com/jvallery/verdify-platform/issues/2192) | Jason: set the drying cost limit to 0.85 before 1 April 2027 | P3 |
+| [#2192](https://github.com/jvallery/verdify-platform/issues/2192) | Jason: decide whether the drying cost limit rises to 0.85 before 1 April 2027 | P3 |
 
 ## 17. Found and left alone
 
