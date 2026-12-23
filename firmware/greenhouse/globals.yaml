@@ -670,7 +670,7 @@ globals:
     initial_value: '0.23'
 
   # ─── B2: per-zone priority rank (1 = highest) ───
-  # Vanda(center) > Cannabis(south) > Lime(west) > Pepper(east).
+  # center (the Vandas) > south > west > east.
   - id: zone_priority_center
     type: int
     restore_value: yes

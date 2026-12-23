@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import { expect, test } from "vitest";
 
 const ROOT = new URL("../", import.meta.url).pathname;
-const PLANTS = /\b(vandas?|orchids?|lil(?:y|ies)|canna|lettuces?|citrus|cannabis|tomato(?:es)?|peppers?|basil|lime tree|strawberr(?:y|ies)|succulents?|cact(?:us|i))\b/i;
+const PLANTS = /\b(vandas?|orchids?|lil(?:y|ies)|canna|lettuces?|citrus|tomato(?:es)?|peppers?|basil|lime tree|strawberr(?:y|ies)|succulents?|cact(?:us|i))\b/i;
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

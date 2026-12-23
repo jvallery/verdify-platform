@@ -109,14 +109,14 @@ A **settable ranked priority** is the new core primitive. When the single house
 air mass can't satisfy every zone, the highest-ranked crop wins the bias; lower
 crops' stress edges act as clamps so nobody gets cooked.
 
-**Rank: 1) Vanda  2) Cannabis  3) Lime  4) Pepper.** Lettuce + strawberry
+**Rank: 1) Vanda  2) the south-zone crop  3) Lime  4) Pepper.** Lettuce + strawberry
 **dropped** (soft-removed from `crops` 2026-06-10, reversible). All four
 survivors are warm-leaning, so the old cool-crop ceiling conflict is gone.
 
 | Rank | Crop | Zone | Sensing |
 |---|---|---|---|
 | 1 | Vanda orchid | CENTER | center misters + fog; main lights; needs a center VPD sensor (HW gap) |
-| 2 | Cannabis (veg/early-flower) | SOUTH | wall misters + fertigation drip; **south soil sensor → cannabis pot** |
+| 2 | South-zone crop | SOUTH | wall misters + fertigation drip; **south soil sensor → that crop's pot** |
 | 3 | Lime (potted citrus) | WEST *(tentative move from south)* | wall misters |
 | 4 | Pepper (jalapeño-type) | EAST | grow lights; **a soil sensor → pepper pot** |
 | — | (empty) | NORTH | equipment-tracked only → maps to house average |
@@ -127,7 +127,7 @@ There is one air volume, one set of fans, one vent — **per-zone temperature is
 un-actuatable.** So temp is a single house curve, anchored on the priority crop
 (Vanda), capped by physics (no shade hardware → achievable midday ceiling
 ~84–86 °F, not Vanda's 87–88 °F ideal) and clamped by the warm-edge of
-cannabis/pepper (~84–85 °F). This is exactly what `fn_band_setpoints →
+the south and east crops (~84–85 °F). This is exactly what `fn_band_setpoints →
 fn_achievable_envelope('center', …)` already does — **verified live the band is
 72.6 / 81.3 °F right now, not the old broken 78 °F.** The remaining fix is to
 make this curve **solar-relative** (§4), and to drop the season hardcode.
@@ -139,11 +139,11 @@ cosine engine interpolates between them):
 |---|---|---|---|---|
 | Sunrise (SR) | 66 | 60 | 72 | Vanda night→day ramp begins |
 | SR + 2DH | 74 | 68 | 80 | |
-| **Solar noon (SM)** | **84** | 76 | 86 | Vanda wants 87; capped to achievable + cannabis/pepper warm-edge |
+| **Solar noon (SM)** | **84** | 76 | 86 | Vanda wants 87; capped to achievable + the south/east crops' warm-edge |
 | SM + 2DH | 83 | 75 | 86 | |
 | Sunset (SS) | 73 | 66 | 80 | drydown begins |
 | SS + 3NH | 66 | 60 | 73 | |
-| **Solar midnight** | **64** | 60 | 70 | Vanda 65 + cannabis ~60 °F mold floor → 64 |
+| **Solar midnight** | **64** | 60 | 70 | Vanda 65 + the south crop's ~60 °F mold floor → 64 |
 | next SR − 2NH | 64 | 60 | 70 | pre-dawn coolest |
 
 ### 3.2 Per-zone state-machine activation (owner ask, 2026-06-10)
@@ -174,7 +174,7 @@ Mister authority is modest (~0.1 kPa per burst, measured), so big zone spreads
 need sustained differential misting + decent zone isolation. Per-zone VPD
 targets (kPa, anchor points from the researched envelopes):
 
-| Solar anchor | CENTER (Vanda) | SOUTH (cannabis) | WEST (lime) | EAST (pepper) |
+| Solar anchor | CENTER (Vanda) | SOUTH | WEST (lime) | EAST (pepper) |
 |---|---|---|---|---|
 | Sunrise | 0.60 | 0.85 | 0.60 | 0.80 |
 | **Solar noon** | **1.05** | **1.18** | **1.10** | **1.22** |
@@ -183,7 +183,7 @@ targets (kPa, anchor points from the researched envelopes):
 
 CENTER is the owner-provided Vanda table (middle-path: midday ~1.0–1.15, raised
 night floor ~0.5, **no wet night misting**, root-color gates water). SOUTH runs
-dry to defend cannabis bud-mold. All targets land at 48–75 % RH — reachable
+dry to protect its crop from mold. All targets land at 48–75 % RH — reachable
 with intermittent overhead fog in dry Colorado. The dry-CO failure mode is
 **VPD-too-HIGH** (air too dry), so the controller should bias toward *adding*
 humidity by day; never chase any zone below ~0.95 kPa at these temps (>70 % RH →
@@ -191,11 +191,8 @@ mildew/Botrytis risk). Full 25-step per-crop tables: appendix.
 
 ### 3.4 Owner decisions still open (don't block the build)
 
-- **Lime zone:** south (with cannabis) or moved to west. Design assumes WEST;
+- **Lime zone:** south (shared) or moved to west. Design assumes WEST;
   trivially re-pointed.
-- **Cannabis flower flip:** once it flowers it needs 12 h *uninterrupted* dark —
-  guarantee zero light-leak from the other zones' 16–18 h grow lights
-  (partition/blackout, independent of climate). Until then it's veg-banded.
 
 ---
 
@@ -222,7 +219,7 @@ loop, no firmware change):
    (SR/SM/SS interpolation), not wall-clock hour — the day stretches/compresses
    the curve as SR/SS drift.
 3. Drop the `season='spring'` hardcode (use `fn_current_season`, already exists).
-4. Re-point `fn_zone_vpd_targets` so SOUTH→cannabis, WEST→lime, EAST→pepper once
+4. Re-point `fn_zone_vpd_targets` so SOUTH, WEST and EAST each read their own crop once
    those crops are active with profiles (CENTER→Vanda already correct).
 
 Threads **#291** (req:B, W0, no OTA) and **#300** (schema/registry rows + cfg
@@ -342,7 +339,7 @@ They're just **undifferentiated** (both default DLI 14 mol, 960 min) and
 2. **#291** (req:B, W0, **no OTA**) — **the deterministic solar band emitter:**
    dispatcher computes + pushes solar anchors; re-key `crop_target_profiles` to
    solar phase; emit the band as a pure function of crop+zone+solar; season
-   un-hardcode; re-point zone VPD (SOUTH→cannabis, WEST→lime, EAST→pepper). The
+   un-hardcode; re-point zone VPD (SOUTH, WEST and EAST each to its own crop). The
    planner band-authoring path is removed, not added. **Biggest owner-visible
    win, zero device risk.**
 3. **Net-new: zone-priority ranking** — `zone_priority_<zone>` tunables + cfg
@@ -359,8 +356,8 @@ They're just **undifferentiated** (both default DLI 14 mol, 960 min) and
 6. **#289 / #290** (req:A, **OTA**) — button override FSM rebuild + winter
    vent-bypass decision + new unit tests/invariants.
 7. **#294 / #295** (lighting), **#299** (mister dwell/governor): fold in.
-8. **Crops + profiles data change** (one coherent migration): add cannabis +
-   lime as active crops WITH new solar-keyed deterministic profiles; the
+8. **Crops + profiles data change** (one coherent migration): add the south
+   and west crops as active crops WITH new solar-keyed deterministic profiles; the
    lettuce/strawberry soft-remove is already done.
 
 *(Net change vs. the first draft: the "planner band-authority" net-new issue is
@@ -380,8 +377,8 @@ alert clearance.
 
 ## Appendix — full 25-step per-crop envelopes
 
-Researched solar-relative tables (SR / SM / SS anchored, DH/NH steps) for
-cannabis-veg, lime, and pepper are generated in the crop-band-research workflow
+Researched solar-relative tables (SR / SM / SS anchored, DH/NH steps) for the
+south, west and east crops are generated in the crop-band-research workflow
 output and become the `crop_target_profiles` rows (re-keyed to solar). Vanda is
 the owner-provided table. Midday / night anchors summarized in §3.2; the
 controller interpolates between solar anchors via the existing cosine engine.

@@ -30,7 +30,6 @@ CROP_TERMS = [
     "cattleya",
     "dendrobium",
     "paphiopedilum",
-    "cannabis",
     "lettuce",
     "strawberry",
     "pepper",

@@ -54,7 +54,7 @@ const SHELVES = [
     water([...WALL_DRIP, ["L09", "West wall misters"], ["L10", "West wall misters, fertilizer"]])],
 ];
 export const CATALOG = [
-  ["basil", "Basil", "herb"], ["canna", "Canna Lilies", "ornamental"], ["cannabis", "Cannabis", "herb"], ["citrus", "Citrus", "fruit"], ["cucumbers", "Cucumbers", "vine"],
+  ["basil", "Basil", "herb"], ["canna", "Canna Lilies", "ornamental"], ["citrus", "Citrus", "fruit"], ["cucumbers", "Cucumbers", "vine"],
   ["herbs", "Herbs", "herb"], ["lettuce", "Lettuce", "leafy_green"], ["orchid", "Vanda Orchids", "ornamental"], ["peppers", "Peppers", "fruit"],
   ["strawberries", "Strawberries", "fruit"], ["tomatoes", "Tomatoes", "fruit"],
 ].map(([slug, name, category]) => ({ slug, name, category }));

@@ -20870,7 +20870,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "South (Cannabis)"
+                  "options": "South"
                 },
                 "properties": [
                   {
@@ -21059,7 +21059,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n  avg(temp_south) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"South (Cannabis)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_south IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n  avg(temp_south) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"South\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_south IS NOT NULL ORDER BY ts",
               "refId": "C"
             },
             {
@@ -21192,7 +21192,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "South (Cannabis)"
+                  "options": "South"
                 },
                 "properties": [
                   {
@@ -21558,7 +21558,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n  avg(vpd_south) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"South (Cannabis)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_south IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n  avg(vpd_south) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"South\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_south IS NOT NULL ORDER BY ts",
               "refId": "C"
             },
             {

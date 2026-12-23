@@ -58,7 +58,7 @@ Anchor data (deterministic, from the researched envelopes + owner Vanda table +
 - House temp low **60 76 66 60**, target **66 84 73 64**, high **72 86 80 70** °F
 - House VPD low **0.40 0.60 0.45 0.42**, target **0.60 1.05 0.60 0.50**, high **0.90 1.40 0.90 0.75** kPa
 - Zone VPD targets: center **0.60 1.05 0.60 0.50** (w −0.20/+0.35); south **0.85 1.18 0.95 0.75** (−0.18/+0.22); west **0.60 1.10 0.70 0.57** (−0.16/+0.22); east **0.80 1.22 0.90 0.74** (−0.15/+0.23)
-- Zone priority: center=1, south=2, west=3, east=4 (Vanda>Cannabis>Lime>Pepper)
+- Zone priority: center=1, south=2, west=3, east=4
 
 Each cycle `controls.yaml` computes: `temp_target = curve(phase)`,
 `temp_low/high = target ∓ widths` and writes them into the **existing**
@@ -137,15 +137,15 @@ tunable (CI: no-new-fire-and-forget).
 
 - `crop_band_anchors` table (canonical): `(crop_type, growth_stage, season,
   series ENUM[temp_target,vpd_target], anchor ENUM[sr,sm,ss,mid], value)` +
-  width columns per (crop, series). Rows for vanda (owner table), cannabis-veg,
-  lime, pepper, house (Vanda-anchored reconciliation §3.1).
+  width columns per (crop, series). Rows for vanda (owner table), the crops of
+  the south, west and east zones, house (Vanda-anchored reconciliation §3.1).
 - Dispatcher: computes ephemeris (astral) for audit + emits per-zone bands into
   `setpoint_snapshot` (new `zone`,`band_role`,`target_value` columns) every
   cycle FOR SCORING; pushes anchor tunables only on change. Compliance views
   re-keyed to solar phase.
-- crops: cannabis(south), lime(west) activated; zone targets re-pointed
-  (`fn_zone_vpd_targets`: south→cannabis, west→lime, east→pepper); season fn
-  un-hardcoded.
+- crops: the south and west crops activated; zone targets re-pointed
+  (`fn_zone_vpd_targets`: south, west and east each read their own crop's
+  curve); season fn un-hardcoded.
 
 ## B8. Gate plan
 
