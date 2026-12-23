@@ -172,6 +172,7 @@ if in_part pure-logic; then
     tests/test_340_true_charts_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
+    tests/test_climate_law_report.py
     tests/test_sen0604_wall_probes.py
     tests/test_metric_registry_completeness.py
     tests/test_par_meter.py
