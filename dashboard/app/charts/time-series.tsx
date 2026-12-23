@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type React
 import type uPlot from "uplot";
 import { bandRange } from "../lib/band-range";
 import { formatNumber, formatValue, unitDecimals } from "../lib/format";
+import { words } from "../lib/words";
 import { csvFilename, windowCsv, type CsvBlock } from "./csv";
 import { ChartFoot, TimeCell, type DataTableBlock } from "./data-table";
 import { FORECAST_DASH, OUTDOOR_DASH, OUTDOOR_WIDTH, REFERENCE_DASH, paintAchievableEdges, paintBandEdges, paintBandFill, paintBounds, paintForecast, paintFuture, paintLabels, paintNow, paintRetention, paintSteps, type ChartColors } from "./draw";
@@ -201,14 +202,22 @@ function visibleRetention(model: TimeSeriesModel, hidden: ReadonlySet<string>): 
   return [...notes.values()];
 }
 
-/** Why a trace's bucket is null, in words: its outage run, retention, STALE or the API's daily reason. */
+/** The daily view's reason for a day without a value, in words. It goes before "No data", which is untrue for a day on which the meter reported, only not for long enough. */
+function dayReason(trace: Trace, index: number): string | null {
+  const code = trace.values[index] === null ? trace.columns?.reason?.[index] : null;
+  return code ? words("day_reason", code) : null;
+}
+
+/** Why a trace's bucket is null, in words: the day's own reason, its outage run, retention or STALE. */
 export function nullNote(trace: Trace, index: number): string | null {
   if (trace.values[index] !== null) return null;
+  const reason = dayReason(trace, index);
+  if (reason) return reason;
   const run = runAt(trace.gaps.runs, index);
   if (run) return run.text;
   if (index < trace.gaps.beyond && trace.retention) return trace.retention.text;
   if (trace.staleness.stale && trace.gaps.lastValued !== null && index > trace.gaps.lastValued) return trace.staleness.text;
-  return trace.columns?.reason?.[index] ?? null;
+  return null;
 }
 
 const traceValue = (model: TimeSeriesModel, trace: Trace, index: number) => formatValue(trace.values[index], model.unit);
@@ -437,12 +446,14 @@ export function dataTables(model: TimeSeriesModel, hidden: ReadonlySet<string>):
       const notes: string[] = [];
       for (const trace of traces) {
         const run = runAt(trace.gaps.runs, index);
+        const reason = dayReason(trace, index);
         let note: string | null = null;
-        if (run && run.first === index) note = run.text;
+        // Each day has its own reason; a run without one is named once, on its first row.
+        if (reason) note = reason;
+        else if (run && run.first === index) note = run.text;
         // The span before retained_from starts the window.
         else if (index === 0 && trace.retention) note = trace.retention.text;
         else if (trace.staleness.stale && trace.gaps.lastValued !== null && index === trace.gaps.lastValued + 1) note = trace.staleness.text;
-        else if (trace.values[index] === null && trace.columns?.reason?.[index]) note = trace.columns.reason[index];
         if (note && !notes.some((text) => text.endsWith(note!))) notes.push(named(trace, note));
       }
       const band = banded ? bandAt(model.runs, at) : null;

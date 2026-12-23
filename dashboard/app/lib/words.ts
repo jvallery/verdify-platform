@@ -868,6 +868,23 @@ const DATA_GAP_STATUS = {
   unrecoverable: "lost",
   ignored: "set aside",
 } as const;
+/**
+ * `SeriesColumns.reason` (API-04): why a day of a `daily.*` key has no value. The light sum sends `v_dli_daily`'s
+ * `unavailable_reason`, the water used `v_daily_scorecard`'s `water_reason`; the time in band sends words already.
+ */
+const DAY_REASON = {
+  source_day_incomplete: "the day is not over yet",
+  source_coverage_low: "the PAR meter reported for less than 98% of the day",
+  source_reading_missing: "no reading from the PAR meter",
+  source_reading_nonfinite: "the light sum cannot be right",
+  source_reading_negative: "the light sum cannot be right",
+  source_reading_out_of_range: "the light sum cannot be right",
+  interior_light_sensor_broken: "no usable light meter at that time",
+  validity_contract_missing: "not recorded whether the light meter was usable",
+  partial_day: "the day is not over yet",
+  unavailable: "no reading from the water meter",
+  incomplete: "the day's water record is incomplete",
+} as const;
 
 /**
  * `DataContinuity.probes[].sensor`: the probes API-36 ages (`PROBES` of verdify_services/system_health.py, as
@@ -982,6 +999,7 @@ export const WORDS: { readonly [family: string]: { readonly [code: string]: stri
   delivery_source: DELIVERY_SOURCE,
   data_gap_reason: DATA_GAP_REASON,
   data_gap_status: DATA_GAP_STATUS,
+  day_reason: DAY_REASON,
   probe: PROBE,
   flow_table: FLOW_TABLE,
   sending: SENDING,
@@ -992,7 +1010,7 @@ export type WordFamily = "state_reason" | "alert_severity" | "alert_status" | "a
   | "law_rule" | "law_signal" | "law_direction" | "law_hold" | "law_relay" | "relay_state" | "law_lane" | "law_lane_group" | "drying_state" | "drying_verdict"
   | "drying_refusal" | "drying_check" | "limit_source" | "outdoor_source" | "band_source" | "gap_log" | "review_status" | "review_kind"
   | "review_failure" | "proposal_state" | "relay_comparison" | "setting_effect" | "delivery_status" | "delivery_source" | "data_gap_reason"
-  | "data_gap_status" | "probe" | "flow_table" | "sending";
+  | "data_gap_status" | "day_reason" | "probe" | "flow_table" | "sending";
 
 /** True when the table has words for `code` in `family`. */
 export function hasWords(family: string, code: string): boolean {

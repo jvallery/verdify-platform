@@ -220,6 +220,43 @@ test("400 daily summaries draw one point per day and say so; heap reads kB and i
   expect(tooltip(heap.plot).slice(1)).toEqual(["Free heap —", "beyond retention (180 days kept)"]);
 });
 
+/** The PAR meter's daily light sum, November 27 to December 1: two days in a row without a sum, and today still running. */
+function lightSum(): Partial<TimeSeriesProps> {
+  const at = (day: string) => epoch(`${day}T07:00:00Z`);
+  const t = ["2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01"].map(at);
+  const avg = [3.14, null, null, 3.09, null];
+  const reason = [null, "source_coverage_low", "source_reading_missing", null, "source_day_incomplete"];
+  const sum = { ...metric("climate.temp_avg"), key: "daily.dli_mol_m2_day", label: "Daily light sum (DLI)", group: "light", unit: "mol/m²/d", cadence_s: 86_400 };
+  const series: Series = {
+    ...load<Series>(holeFixture), from: "2026-11-27T07:00:00Z", to: "2026-12-02T07:00:00Z", bucket_s: 86_400, t, gaps: [], server_time: "2026-12-01T18:00:00Z",
+    series: { [sum.key]: { avg, min: avg, max: avg, count: avg.map((value) => (value === null ? 0 : 1)), source: "scorecard", retained_from: null, reason } },
+  };
+  return { series, metrics: [sum], now: at("2026-12-01") + 11 * 3600, xRange: { from: t[0], to: at("2026-12-02") } };
+}
+
+test("today's light sum says that the day is not over yet, in the tooltip and in the table, never the API's code", async () => {
+  const { plot, container } = await mount(lightSum());
+  plot.hover(epoch("2026-12-01T07:00:00Z"), 4);
+  expect(tooltip(plot)).toEqual(["12/01/2026 00:00 GMT-07:00", "Daily light sum (DLI) —", "the day is not over yet"]);
+  const details = await openTable(container);
+  expect([...details.querySelectorAll("tbody tr")][4].lastElementChild!.textContent).toBe("the day is not over yet");
+  expect(container.textContent).not.toMatch(/source_/);
+});
+
+test("two missing days in a row each say their own reason, instead of one \"No data\" for both", async () => {
+  const { plot, container } = await mount(lightSum());
+  plot.hover(epoch("2026-11-28T07:00:00Z"), 1);
+  expect(tooltip(plot)[2]).toBe("the PAR meter reported for less than 98% of the day");
+  plot.hover(epoch("2026-11-29T07:00:00Z"), 2);
+  expect(tooltip(plot)[2]).toBe("no reading from the PAR meter");
+  const details = await openTable(container);
+  expect([...details.querySelectorAll("tbody tr")].slice(0, 4).map((row) => row.lastElementChild!.textContent)).toEqual([
+    "", "the PAR meter reported for less than 98% of the day", "no reading from the PAR meter", "",
+  ]);
+  // The two days are still one gap.
+  expect(container.querySelector(".plot-summary")!.textContent).toMatch(/, 1 gap$/);
+});
+
 test("a stale series stops at its last sample and says so; nothing is extended to now", async () => {
   const series = load<Series>(holeFixture);
   const avg = series.series["climate.temp_avg"].avg;
