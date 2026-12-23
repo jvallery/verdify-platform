@@ -141,7 +141,8 @@ def test_native_qualification_is_recorded():
     assert evidence["migration"] == c0.SUCCESSOR_337
     assert evidence["exact_final_migration_sha256"] == c0.SUCCESSOR_337_SHA256
     assert evidence["qualified_successor"] == registered(337) == qualifier.successor_literals(SOURCE)
-    assert evidence["after_rollback"] == registered(PREDECESSOR)
+    assert evidence["before"] == evidence["after_rollback"]
+    assert evidence.get("applied_first_seals", evidence["before"]) == registered(PREDECESSOR)
     assert evidence["final_migration_rollback_verified"] is True
     assert evidence["inside_transaction_receipts_match"] is True
     assert evidence["native_fixture_sha256"] == hashlib.sha256(NATIVE.read_bytes()).hexdigest()
