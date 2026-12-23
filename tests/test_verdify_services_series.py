@@ -764,6 +764,10 @@ def test_band_carries_a_late_pass_at_most_600_s_and_nulls_past_retention():
     assert seeded.temp_low[:3] == [75.2, 75.2, None] and seeded.temp_high == [None] * len(axis)
 
 
+def no_phase_change(steps):
+    return [{"ts": ts, "phase": 1.0} for ts in steps]
+
+
 def test_the_2026_11_01_band_reads_74_92_to_84_92_with_the_crop_band():
     from_, to = at("2026-11-01T21:00:00+00:00"), at("2026-11-01T23:00:00+00:00")
     bucket = at("2026-11-01T21:45:00+00:00")
@@ -782,10 +786,19 @@ def test_the_2026_11_01_band_reads_74_92_to_84_92_with_the_crop_band():
         }
     ]
 
-    def crop(steps):
-        return [{"ts": t, "temp_low": 74.97, "temp_high": 84.97, "vpd_low": 0.8732, "vpd_high": 1.3032} for t in steps]
-
-    conn = FakeConnection([("DISTINCT ON (band_role)", []), ("fn_band_setpoints", crop), ("setpoint_snapshot", rows)])
+    anchors = [
+        {"series": name, "anchor": anchor, "season": "all", "current_season": "fall", "value": value}
+        for name, value in (("temp_low", 74.97), ("temp_high", 84.97), ("vpd_low", 0.8732), ("vpd_high", 1.3032))
+        for anchor in ("sr", "sm", "ss", "mid")
+    ]
+    conn = FakeConnection(
+        [
+            ("DISTINCT ON (band_role)", []),
+            ("crop_band_anchors", anchors),
+            ("fn_solar_phase", no_phase_change),
+            ("setpoint_snapshot", rows),
+        ]
+    )
     result = run(s.band(conn, from_, to, now=NOW))
     assert result.step_s == 300 and len(result.t) == 24
     index = result.t.index(int(bucket.timestamp()))
@@ -817,9 +830,12 @@ def test_band_parameters_are_the_names_emit_band_audit_writes():
 
 
 def test_the_house_needs_no_widths_and_a_zone_outside_the_list_is_refused():
-    conn = FakeConnection([("fn_band_setpoints", lambda steps: [])])
+    conn = FakeConnection()
     run(s.band(conn, NOW - timedelta(hours=1), NOW, now=NOW))
-    assert not any("crop_band_anchors" in sql or "fn_zone_vpd_targets" in sql for sql, _ in conn.fetches)
+    assert [args for sql, args in conn.fetches if "crop_band_anchors" in sql] == [
+        ("vallery", "house", ["temp_low", "temp_high", "vpd_low", "vpd_high", "temp_target"])
+    ]
+    assert not any("fn_zone_vpd_targets" in sql for sql, _ in conn.fetches)
     assert code_of(s.band(conn, NOW - timedelta(hours=1), NOW, "north", now=NOW)) == ("invalid_request", 400)
     # Release C retired the zone bands: a zone that API-06 served before is refused like any other.
     assert code_of(s.band(conn, NOW - timedelta(hours=1), NOW, "south", now=NOW)) == ("invalid_request", 400)
@@ -827,11 +843,13 @@ def test_the_house_needs_no_widths_and_a_zone_outside_the_list_is_refused():
 
 def test_band_skips_the_rows_query_past_retention_and_still_reconstructs_the_crop_band():
     to = NOW - timedelta(days=100)
-    conn = FakeConnection([("fn_band_setpoints", lambda steps: [])])
+    conn = FakeConnection([("fn_solar_phase", no_phase_change)])
     result = run(s.band(conn, to - timedelta(days=1), to, now=NOW))
     assert all(value is None for value in result.band.temp_low)
     assert [sql for sql, _ in conn.fetches if "time_bucket_gapfill" in sql] == []
-    assert any("fn_band_setpoints" in sql for sql, _ in conn.fetches)
+    # One read of the anchors and one of the phases, whatever the window: never a function call per series and step.
+    assert [sql for sql, _ in conn.fetches] == [s.ANCHOR_ROWS_SQL, s.PHASES_SQL]
+    assert result.crop.temp_low == [None] * 288  # this connection holds no anchor
     assert code_of(s.band(conn, NOW - timedelta(days=401), NOW, now=NOW)) == ("window_too_large", 422)
 
 

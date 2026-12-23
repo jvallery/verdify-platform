@@ -532,6 +532,19 @@ async def deltas_between(conn: asyncpg.Connection, after: datetime, through: dat
     return Deltas(await conn.fetch(_DELTAS_SQL, GREENHOUSE_ID, after, through))
 
 
+async def days_of_groups(conn: asyncpg.Connection, bounds: Sequence[datetime], at: datetime) -> list[list[DayGroup]]:
+    """``day_groups()`` of each day between two of ``bounds``, its midnights in UTC: ``fn_irrigation_minutes_daily``'s
+    rows, without that function's plan over every chunk of history (about 0.4 s for any window)."""
+    items = await attributed_runs(conn, {line_id: (bounds[0], bounds[-1]) for line_id in LINE_IDS}, at)
+    deltas = await deltas_between(conn, bounds[0] - _MICROS, bounds[-1] + MAX_DELTA_SPAN)
+    days: list[list[AttributedRun]] = [[] for _ in bounds[1:]]
+    for item in items:
+        first = max(bisect.bisect_right(bounds, item.run.start) - 1, 0)
+        for own in days[first : bisect.bisect_left(bounds, item.run.end)]:
+            own.append(item)
+    return [day_groups(own, bounds[n], bounds[n + 1], deltas) for n, own in enumerate(days)]
+
+
 async def run_causes(conn: asyncpg.Connection, from_: datetime, to: datetime) -> list[RunCause]:
     """(``line_id``, start, end, cause) of every wet-line run in [``from_``, ``to``): the join API-IRR-11 and the
     minutes make, for the ``cause`` of API-05's intervals (#1169) and API-02's ``running`` list. A run already on at
