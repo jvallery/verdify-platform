@@ -36,6 +36,6 @@ tests=(
 [ ! -f tests/test_experiment_v2_orchestrator_manifests.py ] ||
   tests+=(tests/test_experiment_v2_orchestrator_manifests.py)
 # These files import nothing but pytest, PyYAML and the standard library.
-uv run --no-project --with pytest==9.2.0 --with pyyaml==6.0.5 python -m pytest -q -rs "${tests[@]}"
+uv run --locked --only-group pins-check python -m pytest -q -rs "${tests[@]}"
 
 printf '\nPIN GATES GREEN\n'

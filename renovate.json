@@ -2,10 +2,35 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Estate version detector (estate-ci#261). Policy: jvallery/estate-ci renovate/global.json.",
   "enabledManagers": [
-    "npm"
+    "npm",
+    "pep621"
   ],
+  "timezone": "America/Denver",
   "includePaths": [
     "site/package.json",
-    "site/package-lock.json"
-  ]
+    "site/package-lock.json",
+    "pyproject.toml"
+  ],
+  "packageRules": [
+    {
+      "description": "Python (#2217): the bot only refreshes uv.lock (pep621 below). The ranges and exact pins in pyproject.toml are changed by hand.",
+      "matchManagers": [
+        "pep621"
+      ],
+      "matchPackageNames": [
+        "*"
+      ],
+      "enabled": false
+    }
+  ],
+  "pep621": {
+    "lockFileMaintenance": {
+      "description": "Once a week, in the first run on Monday, also while other update pull requests are open. Without the timezone above, Monday would end at 17:00 in Denver, before a late run.",
+      "enabled": true,
+      "schedule": [
+        "* * * * 1"
+      ],
+      "prConcurrentLimit": 0
+    }
+  }
 }

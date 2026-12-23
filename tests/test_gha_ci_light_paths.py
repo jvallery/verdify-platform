@@ -292,6 +292,14 @@ def test_a_setting_help_change_selects_the_dashboard_job(repo):
     assert IMPACT.checks_for(["scripts/gen-dashboard-settings-fixture.py"])["dashboard-check"] is True
 
 
+def test_the_dashboard_fixture_takes_its_packages_from_the_lock_and_a_new_lock_selects_the_dashboard_job():
+    # #2217: no CI step picks package versions of its own, and the dashboard job tries the refreshed ones.
+    command = json.loads((ROOT / "dashboard" / "package.json").read_text())["scripts"]["fixtures:settings"]
+    assert " --frozen --only-group dashboard-fixture " in command and "--with" not in command
+    for path in ("uv.lock", "pyproject.toml"):
+        assert IMPACT.checks_for([path])["dashboard-check"] is True
+
+
 def test_firmware_only_and_unrelated_schema_changes_skip_the_dashboard_job():
     assert IMPACT.checks_for(["firmware/greenhouse/controls.yaml", "firmware/lib/logic.h"])["dashboard-check"] is False
     assert IMPACT.checks_for(["verdify_schemas/embeddings.py"])["dashboard-check"] is False

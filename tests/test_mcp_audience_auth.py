@@ -30,6 +30,7 @@ import logging
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -762,7 +763,7 @@ class TestTransportAuthentication:
 
     def test_fastmcp_is_configured_for_supported_stateless_http(self, mcp_server):
         assert mcp_server.mcp._init_kwargs["stateless_http"] is True
-        requirements = (REPO_ROOT / "mcp" / "requirements.txt").read_text()
+        requirements = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["dependency-groups"]["mcp"]
         assert "mcp>=1.27,<2" in requirements
 
 
