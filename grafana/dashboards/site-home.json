@@ -382,7 +382,7 @@
     {
       "id": 113,
       "type": "stat",
-      "title": "Today Cost (est)",
+      "title": "Cost Yesterday (est)",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
@@ -399,7 +399,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+          "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
           "format": "table",
           "refId": "A"
         }
@@ -423,7 +423,7 @@
         "colorMode": "value",
         "graphMode": "none"
       },
-      "description": "Current local-day utility cost only when all resource terms are scoring-eligible; otherwise no scalar is shown.",
+      "description": "What electricity, gas and water cost yesterday, estimated from run times and the water meter. A day has a total only when it is over.",
       "transparent": true
     },
     {
@@ -879,7 +879,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(abs(ch0_power_w) + abs(ch1_power_w))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
+          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
           "refId": "A"
         },
         {
@@ -4865,7 +4865,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Rolling 30-day eligible electric cost; unavailable days remain absent, never zero-filled.",
+      "description": "Rolling 30-day eligible gas cost; unavailable days remain absent, never zero-filled.",
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",

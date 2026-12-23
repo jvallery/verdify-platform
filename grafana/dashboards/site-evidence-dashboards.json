@@ -4075,7 +4075,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Today's operating cost so far. Informational nominal-model estimate; never part of the planner score.",
+      "description": "Yesterday's operating cost. Informational nominal-model estimate; never part of the planner score.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4129,11 +4129,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, cost_total AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+          "rawSql": "SELECT now() AS time, cost_total_est AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
           "refId": "A"
         }
       ],
-      "title": "Cost Today",
+      "title": "Cost Yesterday (est)",
       "type": "stat",
       "transparent": true
     },

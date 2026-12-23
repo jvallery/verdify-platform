@@ -2813,6 +2813,10 @@ data:
                       "mode": "fixed",
                       "fixedColor": "#F44336"
                     }
+                  },
+                  {
+                    "id": "unit",
+                    "value": "suffix: therms"
                   }
                 ]
               },
@@ -5456,7 +5460,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Shows operating cost behavior for this part of the greenhouse system.",
+          "description": "What electricity, gas and water cost yesterday, estimated from run times and the water meter. A day has a total only when it is over.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -5510,11 +5514,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT now() AS time, cost_total_est AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+              "rawSql": "SELECT now() AS time, cost_total_est AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "refId": "A"
             }
           ],
-          "title": "Cost Today (est)",
+          "title": "Cost Yesterday (est)",
           "type": "stat",
           "transparent": true
         },
@@ -6253,7 +6257,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time,\n  MAX(on_minutes) FILTER (WHERE equipment='heat1')/60.0 AS \"Heat 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='heat2')/60.0 AS \"Heat 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan1')/60.0 AS \"Fan 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan2')/60.0 AS \"Fan 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fog')/60.0 AS \"Fog\",\n  MAX(on_minutes) FILTER (WHERE equipment='vent')/60.0 AS \"Vent\",\n  SUM(on_minutes) FILTER (WHERE equipment IN ('grow_light_main','grow_light_grow'))/60.0 AS \"Grow Lights\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_south')/60.0 AS \"Mister South\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_west')/60.0 AS \"Mister West\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_center')/60.0 AS \"Mister Center\"\nFROM mv_equipment_runtime_daily WHERE is_deploy_gate_eligible AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day ORDER BY day",
+              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time,\n  MAX(on_minutes) FILTER (WHERE equipment='heat1')/60.0 AS \"Heat 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='heat2')/60.0 AS \"Heat 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan1')/60.0 AS \"Fan 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan2')/60.0 AS \"Fan 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fog')/60.0 AS \"Fog\",\n  MAX(on_minutes) FILTER (WHERE equipment='vent')/60.0 AS \"Vent\",\n  MAX(on_minutes) FILTER (WHERE equipment IN ('grow_light_main','grow_light_grow'))/60.0 AS \"Grow Lights\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_south')/60.0 AS \"Mister South\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_west')/60.0 AS \"Mister West\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_center')/60.0 AS \"Mister Center\"\nFROM mv_equipment_runtime_daily WHERE is_deploy_gate_eligible AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day ORDER BY day",
               "format": "time_series",
               "refId": "A"
             }
@@ -6508,6 +6512,10 @@ data:
                       "mode": "fixed",
                       "fixedColor": "#F44336"
                     }
+                  },
+                  {
+                    "id": "unit",
+                    "value": "suffix: therms"
                   }
                 ]
               },
@@ -7723,7 +7731,7 @@ data:
         {
           "id": 6,
           "type": "stat",
-          "title": "Cost Today",
+          "title": "Cost Yesterday (est)",
           "description": "Informational nominal-model estimate; never part of the planner score.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
@@ -7744,7 +7752,7 @@ data:
               },
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, value AS cost FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date) WHERE metric='cost_total'",
+              "rawSql": "SELECT now() AS time, cost_total_est AS cost FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "editorMode": "code"
             }
           ],
@@ -7787,7 +7795,7 @@ data:
         {
           "id": 7,
           "type": "stat",
-          "title": "Water Today",
+          "title": "Water Yesterday (est)",
           "description": "Planning water: climate wetting + wall irrigation + wall fertigation. House and hose water (manual or unattributed meter gallons) is excluded and reported separately on the Water dashboard.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
@@ -7808,7 +7816,7 @@ data:
               },
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, value AS gal FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date) WHERE metric='water_gal'",
+              "rawSql": "SELECT now() AS time, water_gal_est AS gal FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "editorMode": "code"
             }
           ],
@@ -12783,7 +12791,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Hours of grow light operation per day from daily_summary",
+          "description": "Hours of grow light per day: the longer of the two lamp circuits.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -12828,7 +12836,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time, SUM(on_minutes) / 60.0 AS \"Grow Light Hours\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)\nGROUP BY day ORDER BY day",
+              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time, MAX(on_minutes) / 60.0 AS \"Grow Light Hours\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)\nGROUP BY day ORDER BY day",
               "refId": "A"
             }
           ],
@@ -15251,7 +15259,7 @@ data:
         {
           "id": 113,
           "type": "stat",
-          "title": "Today Cost (est)",
+          "title": "Cost Yesterday (est)",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
@@ -15268,7 +15276,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+              "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "format": "table",
               "refId": "A"
             }
@@ -15292,7 +15300,7 @@ data:
             "colorMode": "value",
             "graphMode": "none"
           },
-          "description": "Current local-day utility cost only when all resource terms are scoring-eligible; otherwise no scalar is shown.",
+          "description": "What electricity, gas and water cost yesterday, estimated from run times and the water meter. A day has a total only when it is over.",
           "transparent": true
         },
         {
@@ -15748,7 +15756,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(abs(ch0_power_w) + abs(ch1_power_w))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
+              "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
               "refId": "A"
             },
             {
@@ -19734,7 +19742,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Rolling 30-day eligible electric cost; unavailable days remain absent, never zero-filled.",
+          "description": "Rolling 30-day eligible gas cost; unavailable days remain absent, never zero-filled.",
           "fieldConfig": {
             "defaults": {
               "unit": "currencyUSD",
@@ -22594,7 +22602,7 @@ data:
           },
           "targets": [
             {
-              "rawSql": "SELECT $__time(ts), heap_bytes / 1024.0 AS \"Heap kB\" FROM diagnostics WHERE $__timeFilter(ts) AND heap_bytes IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), heap_bytes AS \"Heap kB\" FROM diagnostics WHERE $__timeFilter(ts) AND heap_bytes IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "A",
               "datasource": {

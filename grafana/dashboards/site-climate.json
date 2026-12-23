@@ -2129,7 +2129,7 @@
           "refId": "B"
         }
       ],
-      "title": "Indoor vs Outdoor Humidity",
+      "title": "Outdoor Humidity \u2014 Observed vs Forecast",
       "type": "timeseries",
       "transparent": true
     },

@@ -1479,7 +1479,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), COALESCE(precip_intensity_in_h, precip_in * 60 / 25.4) AS \"Observed (in/hr)\" FROM climate WHERE $__timeFilter(ts) AND precip_in > 0 ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), COALESCE(precip_intensity_in_h, precip_in) AS \"Observed (in/hr)\" FROM climate WHERE $__timeFilter(ts) AND precip_in > 0 ORDER BY ts",
           "format": "time_series",
           "refId": "D"
         }
@@ -1557,7 +1557,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), et0_mm AS \"ET\u2080\" FROM weather_forecast WHERE $__timeFilter(ts) AND et0_mm IS NOT NULL ORDER BY ts, fetched_at DESC",
+          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), et0_mm * 25.4 /* stored in inches */ AS \"ET\u2080\" FROM weather_forecast WHERE $__timeFilter(ts) AND et0_mm IS NOT NULL ORDER BY ts, fetched_at DESC",
           "format": "time_series",
           "refId": "A"
         }
@@ -3047,7 +3047,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), visibility_m AS \"Visibility\" FROM weather_forecast WHERE $__timeFilter(ts) AND visibility_m IS NOT NULL ORDER BY ts, fetched_at DESC",
+          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), visibility_m * 0.3048 /* stored in feet */ AS \"Visibility\" FROM weather_forecast WHERE $__timeFilter(ts) AND visibility_m IS NOT NULL ORDER BY ts, fetched_at DESC",
           "format": "time_series",
           "refId": "A"
         }

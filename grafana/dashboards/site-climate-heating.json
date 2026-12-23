@@ -409,6 +409,10 @@
                   "mode": "fixed",
                   "fixedColor": "#F44336"
                 }
+              },
+              {
+                "id": "unit",
+                "value": "suffix: therms"
               }
             ]
           },

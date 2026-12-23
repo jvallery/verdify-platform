@@ -100,9 +100,9 @@ CLIMATE_MAP: dict[str, str] = {
     "tempest_solar_irradiance": "solar_irradiance_w_m2",
     "tempest_uv_index": "uv_index",
     "tempest_illuminance": "outdoor_lux",
-    "tempest_precipitation_rate": "precip_in",  # NOTE: arrives as mm/min, DB expects in
+    "tempest_precipitation_rate": "precip_in",  # inches per hour, despite the column's name
     "tempest_lightning_count": "lightning_count",
-    "tempest_lightning_distance": "lightning_avg_dist_mi",  # NOTE: arrives as km, DB expects mi
+    "tempest_lightning_distance": "lightning_avg_dist_mi",
     # Firmware-v2 (#327) on-chip telemetry evidence surface (numeric). The chip
     # publishes these as template sensors (hardware.yaml ids gh_solar_*,
     # gh_house_*, gh_zone_vpd_*); keys here are the ESPHome object_ids derived

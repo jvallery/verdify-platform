@@ -50,8 +50,9 @@ export function SoilZone({ target, registry, untrusted, onReport }: { target: So
   const loaded = week.data !== undefined && recent.data !== undefined;
   const newest = (measure: SoilMeasure) => newestReading(recent.data, keys[measure], now) ?? newestReading(week.data, keys[measure], now);
   const moisture = newest("moisture");
-  const trusted = (key: string | undefined) => key === undefined || (!untrusted.includes(key) && stuckAt(week.data, key) === null);
-  const state = probeState(moisture?.at ?? null, now, loaded, Boolean(keys.moisture), trusted(keys.moisture));
+  const stuck = useMemo(() => Object.fromEntries(SOIL_MEASURES.map(({ measure }) => [measure, stuckAt(week.data, keys[measure])])), [week.data, keys]);
+  const trusted = (measure: SoilMeasure) => stuck[measure] === null && !untrusted.includes(keys[measure] ?? "");
+  const state = probeState(moisture?.at ?? null, now, loaded, Boolean(keys.moisture), trusted("moisture"));
   const relation = rangeRelation(moisture?.value ?? null, target, state);
   const name = zoneLabel(target.zone);
   const { status, text } = relation;
@@ -66,14 +67,14 @@ export function SoilZone({ target, registry, untrusted, onReport }: { target: So
     observedAt={moisture ? new Date(moisture.at * 1000).toISOString() : undefined}
     pill={<StatusBadge status={relation.status} size="sm">{relation.text}</StatusBadge>}
     onRetry={() => { void week.refetch(); void recent.refetch(); }}
-    foot={probeWords(state, moisture?.at ?? null, agoDuration, now, stuckAt(week.data, keys.moisture))}>
+    foot={probeWords(state, moisture?.at ?? null, agoDuration, now, stuck.moisture)}>
     <dl className="wat-soil-now" data-probe={state}>
       {SOIL_MEASURES.filter(({ measure }) => keys[measure]).map(({ measure, label }) => {
         const reading = newest(measure);
         const unit = unitOf(registry.find((metric) => metric.key === keys[measure]));
         return <div key={measure} className="wat-soil-stat" data-measure={measure}>
           <dt>{label}</dt>
-          <dd>{reading && !trusted(keys[measure])
+          <dd>{reading && !trusted(measure)
             ? <><span className="wat-soil-value">—</span><span className="meta wat-soil-age">not trusted</span></>
             : silent && reading
             // A silent probe's last number is never shown as if it were current (design review B10); the card's one

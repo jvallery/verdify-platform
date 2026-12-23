@@ -2730,7 +2730,7 @@ async def history(metric: str = "climate", hours: int = 24, resolution_min: int 
             GROUP BY 1 ORDER BY 1""",
         "energy": """
             SELECT time_bucket($1::interval, ts) AS time,
-                   round(avg(abs(ch0_power_w) + abs(ch1_power_w))::numeric, 0) AS watts
+                   round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS watts
             FROM energy WHERE ts > now() - $2::interval
             GROUP BY 1 ORDER BY 1""",
         "outdoor": """

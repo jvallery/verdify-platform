@@ -1673,22 +1673,14 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
     normalize_runtime_electric_sources(panel)
 
     if (
-        title
-        in {
-            "Temperature Compliance Band",
-            "Temperature Reconstructed House Band",
-            "Temperature Against the Band",
-        }
+        title in {"Temperature Reconstructed House Band", "Temperature Against the Band"}
         and panel.get("type") == "timeseries"
     ):
         if panel_has_relay_state_lanes(panel, TEMPERATURE_RELAY_STATE_LANES):
             replace_equipment_state_targets_with_lanes(panel, TEMPERATURE_RELAY_STATE_LANES)
             ensure_relay_state_lane_overrides(panel, TEMPERATURE_RELAY_STATE_LANES)
 
-    if (
-        title in {"VPD Compliance Band", "VPD Reconstructed House Band", "VPD Against the Band"}
-        and panel.get("type") == "timeseries"
-    ):
+    if title in {"VPD Reconstructed House Band", "VPD Against the Band"} and panel.get("type") == "timeseries":
         if panel_has_relay_state_lanes(panel, VPD_RELAY_STATE_LANES):
             replace_equipment_state_targets_with_lanes(panel, VPD_RELAY_STATE_LANES)
             ensure_relay_state_lane_overrides(panel, VPD_RELAY_STATE_LANES)
@@ -1804,10 +1796,7 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
         upsert_override_property(sun_override, "color", {"fixedColor": BRAND["gold"], "mode": "fixed"})
         upsert_override_property(sun_override, "mappings", lighting_sun_mapping())
 
-    if (
-        title in {"VPD Compliance Band", "VPD Reconstructed House Band", "VPD Against the Band"}
-        and panel.get("type") == "timeseries"
-    ):
+    if title in {"VPD Reconstructed House Band", "VPD Against the Band"} and panel.get("type") == "timeseries":
         for target in panel.get("targets", []) or []:
             raw_sql = target.get("rawSql")
             if isinstance(raw_sql, str):
