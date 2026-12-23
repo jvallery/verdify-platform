@@ -10,7 +10,7 @@ function instantDate(instant: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 // Every formatter in this module is made once. One holds about 30 KB that the garbage collector does not count, so made
-// per call they pile up by the thousand: 1 GB in a test that polls for minutes, and slow renders.
+// per call they pile up by the thousand: 3 GB in a test that polls for minutes, and slow renders.
 const LOCAL_TIME = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "longOffset" });
 export function localTime(instant: string): string {
   const date = instantDate(instant);
