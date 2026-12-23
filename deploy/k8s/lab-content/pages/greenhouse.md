@@ -16,9 +16,9 @@ Verdify is one real greenhouse in Longmont, Colorado, built against the wall of 
 
 ## The shell
 
-The greenhouse is a long hexagon, about 28 feet long and 14 feet wide, 8 feet high at the walls and 12 feet at the peak. That makes 367 square feet of floor and 3,614 cubic feet of air.
+The greenhouse is a long hexagon, about 28 feet long and 14 feet wide, about 8 feet high at the walls and 12 feet at the peak. That makes 367 square feet of floor and 3,614 cubic feet of air.
 
-The shell is milky polycarbonate, two thin sheets with air between them, 6 millimeters in all. It has been in place since December 2023 and scatters the sunlight. Its area is about 800 square feet, a little more than twice the floor, and heat leaves through all of it. The north wall is shared with the house. A tree shades the east side in the morning.
+The shell is milky polycarbonate, two thin sheets with air between them, 6 millimeters in all. It has been in place since December 2023 and scatters the sunlight. Its area is about 800 square feet, a little more than twice the floor, and heat leaves through all of it. A tree shades the east side in the morning.
 
 <figure class="media-figure"><a href="/static/photos/interior-south-zone.jpg"><img src="/static/photos/interior-south-zone.jpg" alt="The south end from inside, with two round fans in the walls, mist nozzles on pipes, yellow canna lilies in pots and small orchids on wire shelves." loading="lazy"></a><figcaption>The south end in May 2025: two exhaust fans, mist nozzles, canna lilies in flower, orchids on the shelves.</figcaption></figure>
 

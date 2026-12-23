@@ -2,7 +2,7 @@
 
 ## Physical
 
-- 367 sq ft, elongated hexagon, about 28 ft long and 14 ft wide, 3,614 cu ft volume, peak 143" ceiling
+- 367 sq ft, elongated hexagon, about 28 ft long and 14 ft wide, 3,614 cu ft volume, peak 143" ceiling, walls about 8 ft high (worked out from floor, volume and peak, not measured)
 - Elevation: 5,090 ft (Longmont, CO, 40.17N). 17% less air density than sea level.
 - Glazing: 6mm opal polycarbonate, SHGC 0.66, diffuses all direct light. This shell has been in place since December 2023
 - Glazed surface area: ~785-810 sq ft (walls + roof, surface-to-floor ratio ~2.1)

@@ -39,9 +39,9 @@ In November 2026 we compared the plans with the record. The numbers come from [o
 | Question | Answer | How sure is that? |
 |---|---|---|
 | Did the plans arrive? | Often not. On 44 of the 94 days from August 13 to November 14, 2026 the controller confirmed no value of any plan. | Counted. From April 11 to August 5, 2026 the controller had confirmed at least one value on every day. |
-| Do sensible settings help? | Yes, by 8.4 points against the start-up values. | Between 3.8 and 13.1 points. Part of it may be the season. |
-| Is a fresh plan better than an old one? | By 1.7 points. | Between −5.7 and +9.1 points, so it may be chance. |
-| Does the AI judge its own plans well? | No. From August 13 to September 29 it gave them 6.6 of 10 on the days when nothing arrived, and 4.4 on the other days. In October there was no difference. | Counted. |
+| Do sensible settings help? | Yes, by 8.4 points against the fixed values that the controller used after a restart, until its settings arrived. | Between 3.8 and 13.1 points. Part of it may be the season. |
+| Was a fresh plan better than an old one? | By 1.7 points. | Between −5.7 and +9.1 points, so it may be chance. |
+| Did the AI judge its own plans well? | No. From August 13 to September 29 it gave them 6.6 of 10 on the days when nothing arrived, and 4.4 on the other days. In October there was no difference. | Counted. |
 
 The comparison of fresh and old plans fell into October, when there was little to cool, and it could not see an effect smaller than 10 to 16 points. So a small gain is possible. We could not find one.
 
@@ -49,7 +49,7 @@ The comparison of fresh and old plans fell into October, when there was little t
 
 On November 16, 2026 we switched the planner off, and nine fixed rules in the controller took over. [How the controller keeps the climate](/climate) explains them. Of the controller's 102 climate settings, 100 were deleted.
 
-The building is probably the reason why planning brought so little. It is small and light, and it keeps neither warmth nor coolness for long. What a plan does in the morning is mostly gone by the evening.
+The building is probably the reason why planning brought so little. It is small and light, and it keeps neither warmth nor coolness for long. What a plan did in the morning was mostly gone by the evening.
 
 ## What it does now
 
@@ -59,11 +59,11 @@ Every morning the AI gets the stored numbers of the day before and writes a shor
 
 Its search for causes was weak. The pots on two walls got no automatic water for five weeks. Of the 34 reviews in that time 28 named it, never in the first paragraph, and none found out what kept the watering line busy. The review of December 21 is a good example. It reported 89.6% of the time inside the band, 8.3 points more than in the week before, and 36 starts of the furnace, all correct. It saw no clear fault. It did not say that the pots had missed their water again that day, or that the hydroponic tank was far out of range.
 
-Part of that was our doing. We had not told the AI what the watering line delivered, and it saw only the alerts of the last 24 hours, so a lasting fault dropped out of its sight on the second day. Three times it proposed a change of the band. The owner made none of them.
+Part of that was our doing. We had not told the AI what the watering line delivered, and it saw only the alerts of the last 24 hours, so a lasting fault dropped out of its sight on the second day. Up to December 22, 2026 it proposed a change of the band three times. The owner made none of them.
 
-**Pictures.** Once a day a second AI model writes a caption for a picture from each of the two cameras. For much of 2026 it described the pictures several times a day and also gave the plants marks. That was not a measurement. From November 9 to December 22, 2026 the weekly average of its marks for the plants at these two walls lay between 6.7 and 7.5 of 10. The missing water does not show in it, but from November 19 to December 5 no pictures were described at all.
+**Pictures.** Once a day a second AI model writes a caption for a picture from each of the two cameras. For much of 2026 it described the pictures several times a day and also gave the plants marks. That was not a measurement. From November 9 to December 22, 2026 the weekly average of its marks for the plants at the south and west walls lay between 6.7 and 7.5 of 10. The missing water does not show in it, but from November 19 to December 5 no pictures were described at all.
 
-**Program code.** Most of the code here is written together with AI agents, and so are the texts of this site. Of the last 200 changes up to December 22, 2026, about 150 name Claude as co-author. The audit was AI work too: eleven agents wrote 110 findings, and a second group tried to refute each one. None fell as a whole, but 75 had to be corrected in a figure, a cause or the scope. Every change to the code passes automatic tests, and [a new program for the controller](/built#how-a-change-reaches-the-greenhouse) has to pass more than that.
+**Program code.** Most of the code here is written together with AI agents, and so are the texts of this site. Of the last 200 changes up to December 22, 2026, about 150 name Claude as co-author. The audit was AI work too: eleven agents wrote 110 findings, and a second group tried to refute each one. None fell as a whole, but 75 had to be corrected in a figure, a cause or the scope. Every change to the code passes automatic tests, and [new software for the controller](/built#how-a-change-reaches-the-greenhouse) has to pass more than that.
 
 ## What we learned
 

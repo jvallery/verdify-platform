@@ -156,7 +156,7 @@ The name is spoken VER-duh-fy. The greenhouse stands in Longmont, Colorado.
 
 One sentence that is correct: "Verdify is a 367-square-foot greenhouse in Longmont, Colorado, whose rules, readings and code are public."
 
-An AI does not run it. One planned the climate until November 16, 2026, and [the page about the AI](/ai) says what came of that. Since then the controller has kept the climate by [fixed rules](https://lab.verdify.ai/climate), and an AI writes a review once a day.
+An AI does not run it. One planned the climate until November 16, 2026, and [the page about the AI](/ai) says what came of that. Since then the controller has kept the climate by [fixed rules](/climate), and an AI writes a review once a day.
 
 If you quote a number from this site, please quote its date too, because many numbers here change every day. If you find a mistake, here or in print, tell us with the form above. The address of the page and the sentence that is wrong are enough.
 
