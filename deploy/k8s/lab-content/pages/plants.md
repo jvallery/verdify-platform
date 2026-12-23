@@ -50,7 +50,11 @@ For much of 2026 an AI model described the camera pictures several times a day, 
 
 ## Light
 
-Vandas want a lot of light. The register asks for 14 mol per square meter a day, the unit in which growers add up light. From November 25 to December 21, 2026 the light meter counted 4 on average. That can mean that the orchids get too little, or only that the meter hangs in a darker place than they do, because by December 22, 2026 nobody had recorded its place. [Heat, light and money](/energy) has the numbers of the last days.
+Vandas want a lot of light. The register asks for 14 mol per square meter a day, the unit in which growers add up light. From November 25 to December 22, 2026 the light meter counted 3.9 on average, and 5.3 on clear days.
+
+The meter is right. It was new in November 2026. On December 23 we compared it with the weather station on the roof and with an older meter in the greenhouse, and it needs no correction. Around noon on clear days it gets 42 to 47% of the light on the roof, and the maker's data sheets give 50 to 57% for our glazing.
+
+So in December the sun alone cannot give 14 mol here. On a clear day about 18 reach the roof, and no more than 9 or 10 of them can come through. The meter got a little more than half of that, because shadows cross it before and after noon. The lamps are hardly in its number, because it hangs where their light does not reach. How much light the orchids get from sun and lamps together was not measured by December 23, 2026. [Heat, light and money](/energy) has the numbers of the last days.
 
 ## The cameras
 

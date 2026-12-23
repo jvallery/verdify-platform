@@ -56,7 +56,7 @@ A light meter adds up the light of each day.
 
 <!-- block: light -->
 
-This meter hardly sees the lamps. After dark in December 2026, with all lamps on, it showed at most 1 micromole per square meter a second, and in the sun of a clear day about 550. A micromole is a millionth of a mol. So the lamps light what stands below them, but not the place of the meter. By December 22, 2026 nobody had recorded where that place is, so the light that [the orchids](/plants) get may be quite different.
+This meter hardly sees the lamps. After dark in December 2026, with all lamps on, it showed at most 1 micromole per square meter a second, and in the sun of a clear day about 550. A micromole is a millionth of a mol. So the lamps light what stands below them, but not the place of the meter. What [the orchids](/plants) get from sun and lamps together was not measured by December 23, 2026.
 
 ## What would save money
 
