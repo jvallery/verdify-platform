@@ -43,6 +43,8 @@ const lastWrite = (api: ReturnType<typeof open>) => writes(api).at(-1);
 const poll = async () => { await advance(5000); await advance(5); };
 /** The polls at 5 s and 10 s: the second is the fixture's third read since the write. */
 const settle = async () => { await poll(); await poll(); };
+/** Minutes, the timers of each in one go: with `advance` the page renders at every tick of its clock, sixty times a minute. */
+const pass = async (minutes: number) => { for (let n = 0; n < minutes; n += 1) { act(() => { vi.advanceTimersByTime(59_995); }); await advance(5); } };
 
 test("enabling an unchecked line shows the Checked box once and sends checked with the note; the card reads REQUESTED, then CONFIRMED on the fixture hash", async () => {
   const api = open("/water", { fixture: "lines-unchecked" });
@@ -75,7 +77,9 @@ test("enabling an unchecked line shows the Checked box once and sends checked wi
   expect(sync("L02")).toBe("Confirmed");
   expect(text(document.querySelector("[data-program]"))).toMatch(/^Program rev 43 on controller · confirmed/);
   expect(text(card("L02").querySelector(".wat-menu-check"))).toMatch(/^Checked by jason .*: No leaks at the injector$/);
-  await advance(11 * 60_000);
+  await pass(9);
+  expect(sync("L02")).toBe("Confirmed");
+  await pass(2);
   expect(sync("L02")).toBe("");
   // The check is done: off and on again send at once and never ask again.
   await press(enable());
@@ -290,7 +294,7 @@ test("L04 options with cap 130 and reserve 60 send {daily_cap_min: 130, vpd_rese
   // With no engine reported the status line says so once, and the zone's cap follows.
   expect(text(document.querySelector("[data-program]"))).toBe("The controller reports no irrigation engine: relay states only, and no line runs from here until it does");
   expect(text(document.querySelector('[data-limit="L04"]'))).toMatch(/^14 \/ 130 min/);
-  await advance(6 * 60_000);
+  await pass(6);
   expect(sync("L04")).toBe("");
   expect(text(document.body)).not.toContain("Not confirmed");
   void APPLIES;

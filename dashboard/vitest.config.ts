@@ -3,8 +3,8 @@ import { globSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { configDefaults, defineConfig } from "vitest/config";
 // One worker per spare CPU, at most four: the in-cluster step's pod runs the files side by side, and a laptop keeps a
-// CPU free (`--maxWorkers` on the command line overrides it). The longest test (Water's line controls, 11 minutes of
-// fake time polled every 5 s) takes about 16 s there and several times that on a busy node, so a test gets 120 s.
+// CPU free (`--maxWorkers` on the command line overrides it). The longest tests (the app shell's that open every page)
+// take about 6 s there and several times that on a busy node, so a test gets 120 s.
 const maxWorkers = Math.min(4, Math.max(1, availableParallelism() - 1));
 const limits = { testTimeout: 120_000, hookTimeout: 60_000 };
 // The files share these workers: one for each file, which loads jsdom, React and the router anew, took nearly half of
