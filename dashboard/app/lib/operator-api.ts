@@ -368,7 +368,7 @@ const equipment = z.object({
 const alert = z.object({
   id: int, alert_type: text, category: text, severity: code, message: text, zone: maybe(text), metric_value: maybe(num), threshold_value: maybe(num),
   details: record.optional(), status: code, first_seen_at: text, last_seen_at: maybe(text), count: int.optional(), acknowledged_at: maybe(text),
-  acknowledged_by: maybe(text), notes: maybe(text), resolved_at: maybe(text), resolved_by: maybe(text), resolution: maybe(text), runbook: maybe(text),
+  acknowledged_by: maybe(text), notes: maybe(text), resolved_at: maybe(text), resolved_by: maybe(text), resolution: maybe(text),
 });
 const alertPage = z.object({ ...page, items: z.array(alert) });
 const activityEntry = z.object({

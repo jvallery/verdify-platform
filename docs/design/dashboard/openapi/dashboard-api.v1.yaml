@@ -266,7 +266,7 @@ paths:
     get:
       operationId: API-14
       tags: [alerts]
-      summary: Open alerts by severity then age, or recently resolved ones, repeats merged, each with its runbook
+      summary: Open alerts by severity then age, or recently resolved ones, repeats merged
       parameters:
         - name: status
           in: query
@@ -2237,7 +2237,6 @@ components:
         resolved_at: {type: [string, 'null'], format: date-time}
         resolved_by: {type: [string, 'null']}
         resolution: {type: [string, 'null']}
-        runbook: {type: [string, 'null'], description: Markdown from the alert runbook table}
     AlertPage:
       allOf:
         - $ref: '#/components/schemas/Page'

@@ -36,7 +36,6 @@ from verdify_services.activity import WriteResult
 from verdify_services.actor import Actor
 from verdify_services.problems import ServiceError, problem
 
-GREENHOUSE_ID = "vallery"
 LIMIT_DEFAULT = 50
 LIMIT_MAX = 200
 RECENT = timedelta(hours=24)
@@ -80,7 +79,6 @@ class Alert(BaseModel):
     resolved_at: AwareDatetime | None = None
     resolved_by: str | None = None
     resolution: str | None = None
-    runbook: str | None = None
 
 
 class AlertPage(BaseModel):
@@ -214,35 +212,6 @@ def counts(merged: Iterable[Merged]) -> AlertCounts:
     return AlertCounts(open=sum(tally.values()), **tally)
 
 
-def runbook_markdown(runbook: Mapping[str, Any] | None) -> str | None:
-    """A ``slack_alert_runbooks`` row as Markdown: title, summary, numbered steps and the link."""
-    if not runbook:
-        return None
-    lines = [f"**{runbook.get('title') or runbook.get('alert_type') or 'Runbook'}**"]
-    if runbook.get("summary"):
-        lines += ["", str(runbook["summary"])]
-    steps = [str(step) for step in (runbook.get("steps") or []) if str(step).strip()]
-    if steps:
-        lines += [""] + [f"{index}. {step}" for index, step in enumerate(steps, start=1)]
-    if runbook.get("runbook_url"):
-        lines += ["", f"[Operator view]({runbook['runbook_url']})"]
-    return "\n".join(lines)
-
-
-def pick_runbook(runbooks: Iterable[Mapping[str, Any]], alert_type: str, severity: str) -> Mapping[str, Any] | None:
-    """The active runbook for a type: one for its severity, else one for any severity, else any; lowest id
-    first."""
-
-    def rank(runbook: Mapping[str, Any]) -> tuple[int, int]:
-        level = runbook.get("severity")
-        if level is not None and str(level).lower() == severity.lower():
-            return 0, runbook["id"]
-        return (1 if level is None else 2), runbook["id"]
-
-    matching = [runbook for runbook in runbooks if str(runbook["alert_type"]).lower() == alert_type.lower()]
-    return min(matching, key=rank) if matching else None
-
-
 def encode_cursor(alert: Alert) -> str:
     seen = alert.last_seen_at or alert.first_seen_at
     raw = json.dumps([SEVERITY_RANK.get(alert.severity, 3), seen.isoformat(), alert.id], separators=(",", ":"))
@@ -308,11 +277,6 @@ UPDATE alert_log
  WHERE {_KEY} AND {OPEN_PREDICATE}
 RETURNING id
 """
-_RUNBOOKS_SQL = """
-SELECT id, alert_type, severity, title, summary, runbook_url, steps
-  FROM slack_alert_runbooks
- WHERE greenhouse_id = $1 AND is_active AND lower(alert_type) = ANY($2::text[])
-"""
 
 
 @asynccontextmanager
@@ -323,17 +287,6 @@ async def _snapshot(conn: asyncpg.Connection):
         return
     async with conn.transaction(isolation="repeatable_read", readonly=True):
         yield
-
-
-async def _with_runbooks(conn: asyncpg.Connection, merged: Sequence[Merged]) -> tuple[Alert, ...]:
-    types = sorted({item.alert.alert_type.lower() for item in merged})
-    runbooks = [dict(row) for row in await conn.fetch(_RUNBOOKS_SQL, GREENHOUSE_ID, types)] if types else []
-    return tuple(
-        item.alert.model_copy(
-            update={"runbook": runbook_markdown(pick_runbook(runbooks, item.alert.alert_type, item.alert.severity))}
-        )
-        for item in merged
-    )
 
 
 def _alert_id(value: object) -> int:
@@ -392,8 +345,7 @@ async def _act(
         if row["resolved_at"] is None and row["disposition"] != "suppressed":
             updated = await tx.fetch(sql, row["alert_type"], row["sensor_id"], acted_by(actor), text)
             ids = sorted(item["id"] for item in updated)
-        merged = await _merged_for(tx, await _row(tx, key) or row)
-        [alert] = await _with_runbooks(tx, [merged])
+        alert = (await _merged_for(tx, await _row(tx, key) or row)).alert
         detail = {
             "ref": {"table": "alert_log", "id": key},
             "ids": [*ids],
@@ -406,8 +358,7 @@ async def _act(
         row = await _row(tx, (logged.detail.get("ref") or {}).get("id", key))
         if row is None:
             raise ServiceError(problem("not_found", f"alert {key} is gone", field="id"))
-        [alert] = await _with_runbooks(tx, [await _merged_for(tx, row)])
-        return alert
+        return (await _merged_for(tx, row)).alert
 
     return await activity.recorded_write(
         conn,
@@ -482,7 +433,7 @@ async def list(  # alerts.list, as the operator API and MCP call it
     limit: int = LIMIT_DEFAULT,
     cursor: str | None = None,
 ) -> AlertPage:
-    """API-14: merged rows by severity, then last seen, each with its runbook, in keyset pages.
+    """API-14: merged rows by severity, then last seen, in keyset pages.
 
     ``open`` is every row under ``v_open_alerts``' predicate, acknowledged ones included; ``recent`` adds the
     rows resolved in the last 24 h (suppressed ones never show). ``limit`` is 1 to 200; ``cursor`` is the
@@ -505,6 +456,5 @@ async def list(  # alerts.list, as the operator API and MCP call it
     async with _snapshot(conn):
         rows = await conn.fetch(_OPEN_SQL) if status == "open" else await conn.fetch(_RECENT_SQL, RECENT)
         merged = [item for item in merge(rows) if after is None or _sort_key(item.alert) > after]
-        page = await _with_runbooks(conn, merged[:limit])
-    more = len(merged) > limit
-    return AlertPage(items=[*page], next_cursor=encode_cursor(page[-1]) if more else None)
+    page = [item.alert for item in merged[:limit]]
+    return AlertPage(items=page, next_cursor=encode_cursor(page[-1]) if len(merged) > limit else None)

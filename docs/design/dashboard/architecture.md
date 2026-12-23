@@ -662,7 +662,7 @@ Roles: V = viewer, O = operator. Screens follow [screens](screens.md).
 | API-11 | DELETE | `/v1/settings/{param}` | Release to auto: appends a `value = NULL` row; optional `?reason=` | O | Settings, Plan | `set_setting(release=true)` |
 | API-12 | GET | `/v1/settings/{param}/history` | Desired rows and readbacks over a window (release C retired the plan values; MCP's `settings` history still adds them) | V, O | Settings, Graphs | `settings(param, since, until)` |
 | API-13 | GET | `/v1/equipment` | Equipment now, runtime and cycles today, grow-light Lutron state and intent | V, O | Equipment, Now | `equipment_state` |
-| API-14 | GET | `/v1/alerts` | Open alerts (default) or recently resolved ones, repeats merged, each with its runbook | V, O | Activity, Now | `alerts(action=list)` |
+| API-14 | GET | `/v1/alerts` | Open alerts (default) or recently resolved ones, repeats merged | V, O | Activity, Now | `alerts(action=list)` |
 | API-15 | POST | `/v1/alerts/{id}/ack` | Acknowledge, with an optional note | O | Activity, Now | `alerts(action=acknowledge)` |
 | API-16 | POST | `/v1/alerts/{id}/resolve` | Resolve, with an optional note; never blocked | O | Activity | `alerts(action=resolve)` |
 | API-17 | GET | `/v1/activity` | `activity_log`: every write by people, Iris, agents and the system; cursor-paged; filters by source, actor, action and target | V, O | Activity, Settings, Water | `activity` |

@@ -62,11 +62,10 @@ class FakeTransaction:
 
 
 class FakeAlertDB:
-    """alert_log, slack_alert_runbooks and activity_log in memory, answered as PostgreSQL would."""
+    """alert_log and activity_log in memory, answered as PostgreSQL would."""
 
     def __init__(self):
         self.rows: list[dict] = []
-        self.runbooks: list[dict] = []
         self.activity: list[dict] = []
         self.sql: list[str] = []
         self.depth = 0
@@ -157,9 +156,6 @@ class FakeAlertDB:
                     row.update(disposition="resolved", resolved_at=NOW, resolved_by=by, resolution=text)
                     updated.append({"id": row["id"]})
             return updated
-        if sql == alerts._RUNBOOKS_SQL:
-            _gh, types = args
-            return [r for r in self.runbooks if r["alert_type"].lower() in types and r.get("is_active", True)]
         raise AssertionError(f"unexpected statement: {sql}")
 
     async def fetchrow(self, sql, *args):
@@ -335,25 +331,6 @@ def test_list_refuses_bad_arguments_with_invalid_request(kwargs, field):
     with pytest.raises(ServiceError) as excinfo:
         run(alerts.list(FakeAlertDB(), **kwargs))
     assert (excinfo.value.problem.code, excinfo.value.problem.field) == ("invalid_request", field)
-
-
-def test_the_runbook_is_attached_as_markdown_for_the_type_preferring_its_severity():
-    db = FakeAlertDB()
-    db.add("leak_detected", sensor_id="equipment.leak_detected", severity="critical")
-    db.runbooks += [
-        {"id": 1, "alert_type": "leak_detected", "severity": None, "title": "Generic", "summary": "Any",
-         "runbook_url": None, "steps": []},
-        {"id": 6, "alert_type": "leak_detected", "severity": "critical", "title": "Leak detected",
-         "summary": "Inspect the valves.", "runbook_url": "https://lab.verdify.ai/greenhouse/",
-         "steps": ["Walk the lines", "Read the meter"]},
-    ]  # fmt: skip
-    [row] = items(db)
-    assert row.runbook == (
-        "**Leak detected**\n\nInspect the valves.\n\n1. Walk the lines\n2. Read the meter\n\n"
-        "[Operator view](https://lab.verdify.ai/greenhouse/)"
-    )
-    db.runbooks.pop()
-    assert items(db)[0].runbook == "**Generic**\n\nAny"
 
 
 # ── Ack and resolve ──────────────────────────────────────────────────────────

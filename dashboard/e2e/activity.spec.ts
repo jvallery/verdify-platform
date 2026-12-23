@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Activity (dashboard v2 screens.md section 9, A-01 to A-04): the three alert groups from one read with the count stated
 // once, repeat counts, Acknowledge in one tap with an optional note, details in place with what the alert means, the
-// page that explains it, the runbook and its window in Graphs, the flow alert's spigot words and no Stop, Stop all water
+// page that explains it, what to do first and its window in Graphs, the flow alert's spigot words and no Stop, Stop all water
 // on a fence breach, Clear fault, Recent activity; and the log's facets in the URL (the reviewer and the band, no
 // planner), sticky day headers, one-line entries, a band save collapsed to its edges, Load older and the CSV of the
 // loaded entries; a viewer sees no control, and nothing scrolls sideways at 390 px.
@@ -151,14 +151,14 @@ test("the log groups by day under sticky headers: Today, Yesterday, then the wee
   expect(await heads.first().evaluate((node) => getComputedStyle(node).position)).toBe("sticky");
 });
 
-test("the flow alert reads its plain title, expands with what it means, its page, its runbook and its window in Graphs, and offers the spigot, never a Stop", async ({ page, request }) => {
+test("the flow alert reads its plain title, expands with what it means, its page, what to do first and its window in Graphs, and offers the spigot, never a Stop", async ({ page, request }) => {
   await useScreensClock(page, request, "flow-valves-closed");
   await load(page, "/activity?alert=201");
   const flow = alertRow(page, 201);
   await expect(flow.locator("h3")).toHaveText("Water flowing with every Verdify valve closed");
   await expect(flow).toContainText("If no one is using water, close the spigot.");
   await expect(flow.getByRole("button", { name: /Stop/ })).toHaveCount(0);
-  await expect(flow.locator(".runbook")).toContainText("Walk the wall line and the manifold for a break.");
+  await expect(flow.locator(".alert-steps")).toContainText("Walk the wall line and the manifold for a break.");
   await expect(flow.getByRole("link", { name: /^Open in Graphs/ })).toHaveAttribute("href", "/graphs?from=2026-11-02T15:38:00Z&to=2026-11-02T19:41:20Z");
   await expect(flow.locator(".alert-about")).toContainText("The water meter counted flow while every valve the controller drives was closed");
   // Checked while the row is on the page: a negative text check on a row that has gone (after the link below) fails.
@@ -280,7 +280,7 @@ test("alerts-v2: each alert names its page in the new words, its evidence opens 
   await expect(drying.locator("h3")).toHaveText("Drying refused all day on price");
   // The alert's own fields (`> .kv`): its details sit in a nested .kv of their own.
   await expect(drying.locator(".alert-detail > .kv")).toContainText("CategoryClimate");
-  await expect(drying.locator(".runbook")).toContainText("Open Drying and read the price against the limit.");
+  await expect(drying.locator(".alert-steps")).toContainText("Open Drying and read the price against the limit.");
   await expect(drying.getByRole("link", { name: /^Explained on Drying/ })).toHaveAttribute("href", "/climate/drying");
   await expect(drying.getByRole("link", { name: /^Open in Graphs/ })).toHaveAttribute("href", /^\/graphs\?from=2026-11-02T11:00:00Z&to=/);
   await load(page, "/activity?alert=602");
@@ -322,7 +322,7 @@ test("a viewer reads Alerts and the log with no control, and nothing scrolls sid
   await page.setViewportSize(PHONE);
   await useScreensClock(page, request, ["fence-breach", "alerts-v2", "activity-v2", "viewer-session"]);
   await load(page, "/activity?alert=601");
-  await expect(alertRow(page, 601).locator(".runbook")).toBeVisible();
+  await expect(alertRow(page, 601).locator(".alert-steps")).toBeVisible();
   await expect(writeControls(page)).toHaveCount(0);
   await expect(page.getByLabel("Note (optional)")).toHaveCount(0);
   await expectNoHorizontalScroll(page);

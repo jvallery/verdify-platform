@@ -28,7 +28,7 @@ import { panelRead, useApiRead, type PanelRead } from "../lib/queries";
 import { viewMeta } from "../lib/sections";
 import { OperatorOnly, useWritesEnabled } from "../lib/session";
 import { useMe, useShellNow, useShellStatus } from "../lib/shell";
-import { alertAbout, words } from "../lib/words";
+import { alertAbout, alertSteps, words } from "../lib/words";
 import { REASON_MAX, useCommand, useRecordWrite } from "../lib/writes";
 
 export const meta = () => viewMeta("activity-alerts");
@@ -59,7 +59,7 @@ const RECENT_ACTIVITY = { limit: 5 } as const;
  * Activity → Alerts (`/activity`, screens.md section 9, A-01 to A-03): what needs someone now. One API-14 read
  * (`status=recent`, every 15 s) gives three groups: "Needs action" (nobody has acknowledged it, by severity then age),
  * "Acknowledged, still open" and "Resolved in the last 24 h", the last two collapsed. Each alert expands in place at
- * `?alert=<id>` to its one sentence, the page that explains it, its runbook and its window in Graphs, and the status
+ * `?alert=<id>` to its one sentence, the page that explains it, what to do first and its window in Graphs, and the status
  * line states the one count. Then "Recent activity": the five newest log entries and "Open the log ›". Operators
  * acknowledge with an optional note and resolve, stop all water from a fence breach and clear a mister latch; viewers
  * read the same page with none of those controls. No greenhouse data renders in SSR: it loads in the browser.
@@ -169,8 +169,7 @@ function AlertGroup({ summary, holdsExpanded, start = false, children }: { summa
  * One alert as `AlertRow` draws it, plus what its type needs: the flow alert's words and spigot guidance (it has no
  * Stop: no Verdify valve is open), the valve a fence breach opened with Stop all water, and Clear fault on a latched
  * mister while the irrigation firmware runs. Collapsed, it offers Acknowledge with an optional note; expanded (its
- * "Details ›", `?alert=<id>`), what the alert means in one sentence, "Explained on <page> ›", its runbook when it has
- * one, every field, its window in Graphs and the note that Acknowledge and Resolve send.
+ * "Details ›", `?alert=<id>`), what the alert means in one sentence, "Explained on <page> ›", what to do first, every field, its window in Graphs and the note that Acknowledge and Resolve send.
  */
 function AlertItem({ alert, context }: { alert: Alert; context: ItemContext }) {
   const { me, now, irrigation, params, expandedId, onAcknowledged } = context;
@@ -217,7 +216,7 @@ function AlertItem({ alert, context }: { alert: Alert; context: ItemContext }) {
     {closed && <ClosedLine alert={alert} me={me} />}
     {expanded && <div className="alert-detail" id={detailId}>
       <AlertAbout alert={alert} />
-      {alert.runbook && <Runbook markdown={alert.runbook} />}
+      <FirstSteps type={alert.alert_type} />
       <Kv items={alertFields(alert, me)} />
       <GraphLink alert={alert} />
       {!closed && <OperatorOnly><div className="alert-respond">
@@ -276,17 +275,15 @@ function AlertAbout({ alert }: { alert: Alert }) {
   </p>;
 }
 
-/**
- * API-14's runbook is Markdown: a bold title, the text, then the link to its page. The alert shows a title already, so
- * the runbook's is left out; the text is shown as text, never as HTML.
- */
-const RUNBOOK = /^(?:\*\*.+\*\*\n\n)?([\s\S]*?)(?:\n\n\[.+\]\((https:\S+)\))?$/;
-function Runbook({ markdown }: { markdown: string }) {
-  const [, body, href] = RUNBOOK.exec(markdown)!;
+const RUNBOOKS = "https://github.com/jvallery/verdify-platform/blob/main/docs/runbooks/";
+/** What to do first, and the page in the repository that says more. */
+function FirstSteps({ type }: { type: string }) {
+  const first = alertSteps(type);
+  if (!first) return null;
   return <>
     <h4>What to do</h4>
-    <p className="runbook">{body}</p>
-    {href && <p className="runbook-page"><a href={href} target="_blank" rel="noreferrer">Read more<Chevron /></a></p>}
+    <ol className="alert-steps">{first.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+    {first.page && <p className="alert-more"><a href={RUNBOOKS + first.page} target="_blank" rel="noreferrer">Read more<Chevron /></a></p>}
   </>;
 }
 

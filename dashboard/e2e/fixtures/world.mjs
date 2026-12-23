@@ -399,7 +399,7 @@ export function stopLines(world, ids, at) {
 export function openAlert(world, row) {
   const alert = {
     zone: null, metric_value: null, threshold_value: null, details: {}, status: "open", last_seen_at: row.first_seen_at, count: 1, acknowledged_at: null,
-    acknowledged_by: null, notes: null, resolved_at: null, resolved_by: null, resolution: null, runbook: null, ...row,
+    acknowledged_by: null, notes: null, resolved_at: null, resolved_by: null, resolution: null, ...row,
   };
   world.alerts.push(alert);
   return alert;
@@ -430,11 +430,10 @@ function climateAge(world, ageS) {
   for (const reading of [...Object.values(world.indoor), ...Object.values(world.outdoor)]) reading.observed_at = iso(now - ageS * 1000);
   for (const name of ["climate", "diagnostics", "readback"]) world.freshness[name] = freshness(now, ageS, 60);
 }
-const leakRunbook = "1. Check the hose, sink and hydro. 2. Walk the wall line and the manifold for a break. 3. If no one is using water, close the spigot.";
 function leakAlert(world, since) {
   return openAlert(world, {
     id: 201, alert_type: "leak_detected", category: "water", severity: "critical", message: "Water flowing with every Verdify valve closed",
-    metric_value: 3, details: { gal_last_10min: 3 }, first_seen_at: iso(since), last_seen_at: iso(world.now - 40_000), runbook: leakRunbook,
+    metric_value: 3, details: { gal_last_10min: 3 }, first_seen_at: iso(since), last_seen_at: iso(world.now - 40_000),
   });
 }
 /** The leak flag with its open `leak_detected` alert: 3 gal in 10 min since `since`. */
@@ -480,7 +479,7 @@ export const FIXTURES = {
     const at = clock(world.now);
     openAlert(world, {
       id: 101, alert_type: "relay_stuck", category: "system", severity: "warning", message: "Fan 2 relay stuck: on with no command", details: { equipment: "fan2" },
-      first_seen_at: iso(at("06:02")), last_seen_at: iso(at("06:40")), count: 3, runbook: "1. Check the fan 2 breaker. 2. Watch the relay LED for 5 minutes.",
+      first_seen_at: iso(at("06:02")), last_seen_at: iso(at("06:40")), count: 3,
     });
     openAlert(world, {
       id: 102, alert_type: "soil_sensor_offline", category: "system", severity: "info", message: "South soil probe 1 offline", zone: "south",
@@ -501,7 +500,6 @@ export const FIXTURES = {
       message: "IRRIGATION FENCE BREACH (blocked_fert_path_on): `mister_south_fert` reported ON. Verify relay truth and close the water paths before anything else.",
       details: { rule: "blocked_fert_path_on", equipment: "mister_south_fert", observed_at: iso(opened), context: { mister_south_fert: true } },
       first_seen_at: iso(opened + 30_000),
-      runbook: "1. Stop all water.\n2. Check that the south fert mister (L08) relay reads OFF.\n3. If water still flows, close the spigot.",
     });
   },
   // #1133: the 07:35 weekly feed on L02 never ran (irrigation §6.3).

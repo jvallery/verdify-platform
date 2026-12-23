@@ -200,7 +200,7 @@ test("the top three: critical, warning, info, each in API-14's order; acknowledg
   const alert = (id: number, severity: string, firstSeen: string, status = "open"): Alert => ({
     id, alert_type: "relay_stuck", category: "system", severity, message: "", zone: null, metric_value: null, threshold_value: null, status,
     first_seen_at: firstSeen, last_seen_at: null, count: 1, acknowledged_at: null, acknowledged_by: null, notes: null, resolved_at: null, resolved_by: null,
-    resolution: null, runbook: null,
+    resolution: null,
   });
   const items = [
     alert(1, "info", "2026-11-02T10:00:00Z"), alert(2, "warning", "2026-11-02T12:00:00Z"), alert(3, "critical", "2026-11-02T14:00:00Z"),
@@ -256,7 +256,7 @@ test("needsTally counts what the panel lists, so the hero's headline agrees with
   const alert = (id: number, alertType: string, status = "open", details: Record<string, unknown> | null = null): Alert => ({
     id, alert_type: alertType, category: "system", severity: "warning", message: "", zone: null, metric_value: null, threshold_value: null, status,
     first_seen_at: "2026-11-02T10:00:00Z", last_seen_at: null, count: 1, acknowledged_at: null, acknowledged_by: null, notes: null, resolved_at: null,
-    resolved_by: null, resolution: null, runbook: null, details,
+    resolved_by: null, resolution: null, details,
   } as Alert);
   const items = [alert(1, "relay_stuck"), alert(2, "relay_stuck"), alert(3, "relay_stuck"), alert(4, "relay_stuck"), alert(5, "relay_stuck", "acknowledged"), alert(6, "relay_stuck", "resolved")];
   const page = { items, next_cursor: null } as never;

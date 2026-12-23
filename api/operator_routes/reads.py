@@ -86,7 +86,7 @@ async def get_alerts(
     limit: int = alerts.LIMIT_DEFAULT,
     cursor: str | None = None,
 ) -> alerts.AlertPage:
-    """Open alerts by severity then age, or recently resolved ones, repeats merged, each with its runbook."""
+    """Open alerts by severity then age, or recently resolved ones, repeats merged."""
     return await alerts.list(conn, status, limit, cursor)
 
 

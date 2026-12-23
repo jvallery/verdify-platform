@@ -241,7 +241,7 @@ test("a refused Acknowledge says why beside its row and moves nothing; with chan
   for (const name of ["Acknowledge", "Resolve"]) expect(within(item).getByRole("button", { name }).hasAttribute("disabled"), name).toBe(true);
 });
 
-test("the flow alert reads its plain title, expands in place with what it means, its page, its runbook and its window in Graphs, and offers the spigot, never a Stop", async () => {
+test("the flow alert reads its plain title, expands in place with what it means, its page, what to do first and its window in Graphs, and offers the spigot, never a Stop", async () => {
   await open("/activity?alert=201", { fixture: "flow-valves-closed" });
   const item = alertRow(201);
   expect(text(item.querySelector("h3"))).toBe("Water flowing with every Verdify valve closed");
@@ -250,7 +250,10 @@ test("the flow alert reads its plain title, expands in place with what it means,
   // The title says it once: the alert's message is the same words, shown in the expanded fields.
   expect(item.querySelector(".alert-message")).toBeNull();
   expect(within(item).queryByRole("button", { name: /Stop/ })).toBeNull();
-  expect(text(item.querySelector(".runbook"))).toBe("1. Check the hose, sink and hydro. 2. Walk the wall line and the manifold for a break. 3. If no one is using water, close the spigot.");
+  expect([...item.querySelectorAll(".alert-steps li")].map(text)).toEqual([
+    "Check the hose, the sink and the hydroponics.", "If no one is using water, close the spigot.", "Walk the wall line and the manifold for a break.",
+    "Then resolve this alert: it never closes by itself.",
+  ]);
   // First seen 10:38 (17:38Z), last seen 17:41:20Z and still open: the window 2 h either side, 15:38Z to 19:41:20Z.
   expect(within(item).getByRole("link", { name: /^Open in Graphs/ }).getAttribute("href")).toBe("/graphs?from=2026-11-02T15:38:00Z&to=2026-11-02T19:41:20Z");
   expect(text(item.querySelector(".alert-detail .kv"))).toContain("TypeWater flowing with every Verdify valve closedCategoryWaterSeverityCritical");
@@ -266,22 +269,11 @@ test("the flow alert reads its plain title, expands in place with what it means,
   expect(text(alertRow(201))).not.toMatch(/all clear|0 gal/i);
 });
 
-test("a runbook renders as text with its line breaks, never as HTML", async () => {
-  await open("/activity?alert=501", { fixture: "fence-breach" });
-  const runbook = alertRow(501).querySelector(".runbook");
-  expect(runbook?.textContent).toBe("1. Stop all water.\n2. Check that the south fert mister (L08) relay reads OFF.\n3. If water still flows, close the spigot.");
-  expect(runbook?.children).toHaveLength(0);
-  expect(text(alertRow(501))).not.toContain("irrigation_fence_breach");
-});
-
-test("a runbook from the table comes before the fields, without its title, and its page is a link; an alert without one has no such block", async () => {
+test("what to do first comes before the fields; an alert without first steps has no such block", async () => {
   await open("/activity?alert=601", { fixture: "alerts-v2" });
   const detail = alertRow(601).querySelector<HTMLElement>(".alert-detail")!;
-  expect([...detail.children].map((node) => node.className || node.tagName).slice(0, 5)).toEqual(["alert-about", "H4", "runbook", "runbook-page", "kv"]);
-  expect(detail.querySelector(".runbook")?.textContent)
-    .toBe("The house is humid, not in danger.\n\n1. Open Drying and read the price against the limit.\n2. Raise the limit only if the house must dry tonight.");
-  const page = within(detail).getByRole("link", { name: "Read more" });
-  expect([page.getAttribute("href"), page.getAttribute("target"), page.getAttribute("rel")]).toEqual(["https://example.org/drying.md", "_blank", "noreferrer"]);
+  expect([...detail.children].map((node) => node.className || node.tagName).slice(0, 4)).toEqual(["alert-about", "H4", "alert-steps", "kv"]);
+  expect(text(detail.querySelector(".alert-steps li:last-child"))).toBe("Raise the limit only if the house must dry tonight.");
   stopped();
   await open("/activity?alert=602", { fixture: "alerts-v2" });
   expect(text(alertRow(602).querySelector(".alert-detail"))).not.toContain("What to do");
@@ -406,7 +398,7 @@ test("Recent activity: the five newest log entries, one line each, and Open the 
 test("a viewer reads every alert and the log, expanded too, with no Acknowledge, Resolve, Stop all water, Clear fault or note", async () => {
   await open("/activity?alert=501", { fixture: ["alerts-merged", "fence-breach", "mister-fault", "activity-mixed", "viewer-session"] });
   expect(openList()).toEqual(["alert-501", "alert-101", "alert-301", "alert-102"]);
-  expect(alertRow(501).querySelector(".alert-detail .runbook")).not.toBeNull();
+  expect(alertRow(501).querySelector(".alert-steps")).not.toBeNull();
   expect(document.querySelectorAll("[data-write-control]")).toHaveLength(0);
   expect(screen.queryByRole("button", { name: /Acknowledge|Resolve|Stop all water|Clear fault/ })).toBeNull();
   expect(screen.queryByLabelText("Note (optional)")).toBeNull();
