@@ -945,7 +945,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Grow Light Main\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'grow_light_main' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'grow_light_main' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Grow Light Main\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'grow_light_main' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'grow_light_main' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "A"
         },
         {
@@ -954,7 +954,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Grow Light Grow\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'grow_light_grow' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'grow_light_grow' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Grow Light Grow\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'grow_light_grow' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'grow_light_grow' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "B"
         },
         {

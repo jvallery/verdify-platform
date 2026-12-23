@@ -157,9 +157,9 @@ SELECT $__time(ts), CASE WHEN state THEN <y_high> ELSE <y_low> END AS "Vent", <y
   UNION ALL
   SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (
     SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (
-      SELECT state FROM equipment_state WHERE equipment='vent' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest
+      SELECT state FROM equipment_state WHERE equipment='vent' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest
     LIMIT 1) at_edge
-) relay ORDER BY ts
+) relay ORDER BY ts, state DESC
 ```
 
 - Change only the machine and the values.
@@ -167,6 +167,9 @@ SELECT $__time(ts), CASE WHEN state THEN <y_high> ELSE <y_low> END AS "Vent", <y
 - The newest row is looked for in the last 7 days first, and without a limit only
   when they hold none. Grafana reads the table through a view that does not pass
   the `LIMIT 1` on, so without the 7 days it would read every older row.
+- An ON and an OFF row can have the same time (the last such pair is from
+  23 August 2026). Then OFF counts, which is what `state` in the two orders does:
+  96% of the time after such pairs ends with an ON row, so the machine was off.
 - A state timeline draws its last value on past now, so its value is
   `CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END`.
 

@@ -999,7 +999,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 88.8 ELSE 87.0 END AS \"Fan 1\", 87.0 AS \"Fan 1 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 88.8 ELSE 87.0 END AS \"Fan 1\", 87.0 AS \"Fan 1 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "G"
         },
         {
@@ -1010,7 +1010,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 91.0 ELSE 89.2 END AS \"Fan 2\", 89.2 AS \"Fan 2 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 91.0 ELSE 89.2 END AS \"Fan 2\", 89.2 AS \"Fan 2 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "H"
         },
         {
@@ -1021,7 +1021,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 93.2 ELSE 91.4 END AS \"Fog\", 91.4 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 93.2 ELSE 91.4 END AS \"Fog\", 91.4 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "I"
         },
         {
@@ -1032,7 +1032,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 60.0 ELSE 58.2 END AS \"Heat 1 (Electric)\", 58.2 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 60.0 ELSE 58.2 END AS \"Heat 1 (Electric)\", 58.2 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "J"
         },
         {
@@ -1043,7 +1043,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 57.8 ELSE 56.0 END AS \"Heat 2 (Gas)\", 56.0 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 57.8 ELSE 56.0 END AS \"Heat 2 (Gas)\", 56.0 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "K"
         }
       ],
@@ -2011,7 +2011,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 3.02 ELSE 2.74 END AS \"Fog\", 2.74 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 3.02 ELSE 2.74 END AS \"Fog\", 2.74 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "E"
         },
         {
@@ -2022,7 +2022,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 0.04 ELSE -0.18 END AS \"Heat 1 (Electric)\", -0.18 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 0.04 ELSE -0.18 END AS \"Heat 1 (Electric)\", -0.18 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "F"
         },
         {
@@ -2033,7 +2033,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.24 ELSE -0.46 END AS \"Heat 2 (Gas)\", -0.46 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.24 ELSE -0.46 END AS \"Heat 2 (Gas)\", -0.46 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "G"
         },
         {
@@ -2044,7 +2044,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.68 ELSE 2.4 END AS \"Mister Center\", 2.4 AS \"Mister Center Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_center' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.68 ELSE 2.4 END AS \"Mister Center\", 2.4 AS \"Mister Center Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_center' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "H"
         },
         {
@@ -2055,7 +2055,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.0 ELSE 1.72 END AS \"Mister South\", 1.72 AS \"Mister South Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.0 ELSE 1.72 END AS \"Mister South\", 1.72 AS \"Mister South Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "I"
         },
         {
@@ -2066,7 +2066,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.34 ELSE 2.06 END AS \"Mister West\", 2.06 AS \"Mister West Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.34 ELSE 2.06 END AS \"Mister West\", 2.06 AS \"Mister West Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "refId": "J"
         }
       ],
