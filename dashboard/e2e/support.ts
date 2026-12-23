@@ -48,7 +48,11 @@ export async function guardPage(page: Page, browserName: string): Promise<Guard>
   const guard: Guard = { problems: [], axeRan: false, inFlight: 0, busyAt: 0 };
   guards.set(page, guard);
   const busy = (change: number) => { guard.inFlight += change; guard.busyAt = Date.now(); };
-  page.on("pageerror", (error) => guard.problems.push(`page error: ${error.message}`));
+  page.on("pageerror", (error) => {
+    // WebKit's words for a read of the app's own host that the next page load cuts off. No such read can fail an access check.
+    if (browserName === "webkit" && /\/localhost:\d+\/\S* due to access control checks\.$/.test(error.message)) return;
+    guard.problems.push(`page error: ${error.message}`);
+  });
   page.on("request", (request) => {
     busy(1);
     const url = new URL(request.url());
