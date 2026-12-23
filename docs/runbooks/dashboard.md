@@ -51,7 +51,8 @@ the drying cost limit (`/band`). No agent can write either. Iris, the daily revi
 ## Live checks
 
 `scripts/dashboard-smoke.sh` runs from any kubectl host and works inside the web pod through the BFF. It prints only
-check names, statuses and PASS or FAIL, never a cookie, token or body, and it exits non-zero on any FAIL.
+check names, statuses, the time of a read in the sweep and PASS or FAIL, never a cookie, token or body, and it exits
+non-zero on any FAIL.
 With no flag it runs the check above; a flag runs that one leg instead (`/readyz`, the leg and its session rows), so
 nothing below runs unless it is named. All of them take `--expected-web-sha`.
 

@@ -86,6 +86,9 @@ def test_smoke_preflight_fails_loudly_without_python_modules(tmp_path):
         ("wrong_sha", 1, "baked git_sha differs from reviewed source"),
         ("wrong_digest", 1, "Deployment digest differs from reviewed"),
         ("stale_data", 1, "data freshness unavailable/degraded"),
+        ("route_fails", 1, "FAIL  api: GET /api/v1/crops/5/health (500)"),
+        ("route_without_example", 1, "FAIL  api: GET /api/v1/things/{thing_id}: no example for thing_id"),
+        ("no_route_list", 1, "FAIL  api: no route list at /openapi.json"),
         ("missing_tools", 1, "tool-list unavailable"),
         ("stalled_tools", 1, "tool-list unavailable"),
         ("stale_readbacks", 1, "setpoint snapshot stale/incomplete/unavailable"),
@@ -97,10 +100,31 @@ def test_smoke_preflight_fails_loudly_without_python_modules(tmp_path):
     ],
 )
 def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
+    def route(*path_parameters):
+        return {"get": {"parameters": [{"name": name, "in": "path", "required": True} for name in path_parameters]}}
+
+    routes = {
+        "/api/v1/crops": route(),
+        "/api/v1/crops/{crop_id}/health": route("crop_id"),
+        "/api/v1/crops/{crop_id}/clear": {"post": {}},
+        "/render/d/{uid}/{slug}": route("uid", "slug"),
+        "/setpoints": route(),
+    }
+    if case == "route_without_example":
+        routes["/api/v1/things/{thing_id}"] = route("thing_id")
+    asked = []
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             status = 200
-            if self.path == "/readyz":
+            asked.append(self.path)
+            if self.path == "/openapi.json":
+                body = {} if case == "no_route_list" else {"paths": routes}
+            elif self.path == "/api/v1/crops":
+                body = [{"id": 5}]
+            elif self.path == "/api/v1/crops/5/health" and case == "route_fails":
+                status, body = 500, {"detail": "BODY-VALUE"}
+            elif self.path == "/readyz":
                 ready = case != "operator_not_ready"
                 status = 200 if ready else 503
                 revision = "f" * 40 if case == "operator_wrong_sha" else SHA
@@ -209,6 +233,9 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
         )
         assert result.returncode == expected_code, result.stdout + result.stderr
         assert expected_text in result.stdout
+        if case == "good":
+            assert "PASS  api: GET /api/v1/crops/5/health (200)" in result.stdout
+            assert not [path for path in asked if path.startswith(("/render/", "/setpoints")) or "clear" in path]
     finally:
         server.shutdown()
         thread.join(timeout=2)
@@ -553,6 +580,8 @@ class FakeDashboard:
             return 200, self._minutes()
         if path == "/api/v1/now":
             return 200, {"freshness": {"climate": {"age_s": 30}}}
+        if path == "/api/v1/crops/plantings":
+            return 200, {"items": [] if self.options.get("no_plantings") else [{"id": 5}]}
         if path.endswith("/history"):
             param = path.split("/")[4]
             rows = [row for row in self.history if row["param"] == param]
@@ -798,6 +827,15 @@ SWEEP_IDS = [
     "API-IRR-02",
     "API-IRR-10 with minutes on all 30 days, not no_data",
     "API-IRR-11",
+    "API-22",
+    "API-23",
+    "API-SOIL-01",
+    "API-CROP-01",
+    "API-CROP-02",
+    "API-CROP-03",
+    "API-CROP-04",
+    "API-CROP-05",
+    "API-CROP-06",
     "API-19",
 ]
 
@@ -823,6 +861,7 @@ def test_sweep_gets_every_read_as_the_viewer_and_writes_nothing(tmp_path):
     assert "/api/v1/record/relay-check?days=7" in targets
     assert "/api/v1/system/data?days=1" in targets
     assert "/api/v1/system/delivery?hours=24" in targets
+    assert "/api/v1/crops/plantings/5" in targets
     assert any(target.startswith("/api/v1/law/history?from=") for target in targets)
     assert not any(target.startswith(("/api/v1/plan", "/api/v1/planner/")) for target in targets)
     assert f"/api/v1/band/preview?param=band_vpd_target_sm&value={(0.4 + 2.0) / 2}" in targets
@@ -842,6 +881,7 @@ def test_sweep_gets_every_read_as_the_viewer_and_writes_nothing(tmp_path):
         ({"statuses": {"/api/v1/states": 500}}, "FAIL  API-05 (500)"),
         ({"no_reasons": True}, "FAIL  API-13 with its two reasons (200)"),
         ({"no_minutes": True}, "FAIL  API-IRR-10 with minutes on all 30 days, not no_data (200)"),
+        ({"no_plantings": True}, "FAIL  API-CROP-03 (no planting in API-CROP-02)"),
     ],
 )
 def test_sweep_failure_prints_the_id_and_status(tmp_path, options, expected):

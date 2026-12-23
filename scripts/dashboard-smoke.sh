@@ -44,8 +44,9 @@
 #     API-12, API-13 (with its fog and moisture reasons present), API-14, API-17, API-19 (band_vpd_target_sm at the
 #     midpoint of its API-09 min and max; release C retired the zone bands, the plan and the planner history), API-21, the dashboard v2 reads API-30 (the law), API-31 (its last day),
 #     API-32 (the record's default window), API-33 (days=7), API-34 (reviews), API-35 (the controller), API-36 (days=1)
-#     and API-37 (hours=24), then API-IRR-01, API-IRR-02, API-IRR-10 and API-IRR-11. A failure prints the id and the
-#     status, so a read the dashboard login was never granted fails here as a 500, not on a screen.
+#     and API-37 (hours=24), then API-IRR-01, API-IRR-02, API-IRR-10 and API-IRR-11, API-22 (lighting), API-23 (the band
+#     editor's day), API-SOIL-01 and the six crop reads API-CROP-01 to API-CROP-06. Each line prints the id, the status
+#     and the time, so a read the dashboard login was never granted fails here as a 500, not on a screen.
 #   - API-IRR-10 reads 2025-08-05 to 2025-09-03, the first 30 days of wet-relay rows (irrigation §6.2), and each of
 #     those days must carry minutes, not no_data. The minutes begin there, so an earlier window reads no_data for good.
 #   - Parity: inside a verdify-mcp pod, with the Iris token already in its environment, MCP irrigation_status; at the
@@ -285,7 +286,7 @@ process.stdout.on("error", () => {});
 
 // One line per check. Nothing from an answer but its status code and readback state is ever printed.
 function check(name, answer, ok) {
-  console.log(`${ok ? "PASS" : "FAIL"} ${name} (${answer.status ?? "no answer"})`);
+  console.log(`${ok ? "PASS" : "FAIL"} ${name} (${answer.status ?? "no answer"})${leg === "sweep" ? ` ${answer.ms} ms` : ""}`);
 }
 function said(ok, name, detail) {
   console.log(`${ok ? "PASS" : "FAIL"} ${name} (${detail})`);
@@ -296,7 +297,9 @@ const secondsSince = (since) => Math.round((Date.now() - since) / 1000);
 function call(url, { method = "GET", headers = {}, body } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   const sent = payload === undefined ? headers : { ...headers, "content-type": "application/json", "content-length": Buffer.byteLength(payload) };
-  return new Promise((resolve) => {
+  const began = Date.now();
+  return new Promise((done) => {
+    const resolve = (answer) => done({ ...answer, ms: Date.now() - began });
     const out = request(url, { method, headers: sent, agent: false, signal: AbortSignal.timeout(DEADLINE_MS) }, (incoming) => {
       const chunks = [];
       incoming.on("data", (chunk) => chunks.push(chunk));
@@ -403,12 +406,28 @@ async function sweep(bff) {
     ["API-IRR-02", "/api/v1/irrigation/schedules?days=7&past_days=7"],
     [`API-IRR-10 with minutes on all ${MINUTES_DAYS} days, not no_data`, MINUTES_PATH, carriesMinutes],
     ["API-IRR-11", `/api/v1/irrigation/runs?from=${ago(7 * DAY_MS)}&to=${end}`],
+    ["API-22", `/api/v1/lighting?${lastDay}`],
+    ["API-23", "/api/v1/band/profile"],
+    ["API-SOIL-01", "/api/v1/soil-targets"],
+    ["API-CROP-01", "/api/v1/crops/locations"],
+    ["API-CROP-02", "/api/v1/crops/plantings"],
+    ["API-CROP-04", "/api/v1/crops/positions/EAST-HYDRO-12/history"],
+    ["API-CROP-05", "/api/v1/crops/catalog"],
+    ["API-CROP-06", "/api/v1/crops/resolve?q=center"],
   ];
   let settings = null;
+  let plantings = null;
   for (const [id, path, more] of rows) {
     const answer = await bff(path);
     check(id, answer, answer.status === 200 && (!more || more(answer.json)));
     if (id === "API-09") settings = answer.json;
+    if (id === "API-CROP-02") plantings = answer.json;
+  }
+  const planting = plantings?.items?.[0]?.id;
+  if (planting === undefined) said(false, "API-CROP-03", "no planting in API-CROP-02");
+  else {
+    const detail = await bff(`/api/v1/crops/plantings/${planting}`);
+    check("API-CROP-03", detail, detail.status === 200);
   }
   const band = settings?.items?.find((item) => item.param === BAND_PARAM);
   if (!Number.isFinite(band?.min) || !Number.isFinite(band?.max)) {

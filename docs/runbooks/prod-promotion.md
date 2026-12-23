@@ -60,15 +60,18 @@ After the prod Argo CD app is green, run the read-only smoke checks from a host 
 KUBECONFIG=/path/to/verdify-agent.config scripts/k3s-smoke.sh smoke \
   --expected-api-sha "$API_BUILD_SHA" --expected-api-digest "$API_DIGEST"
 KUBECONFIG=/path/to/verdify-agent.config scripts/k3s-smoke.sh device-monitor
+KUBECONFIG=/path/to/verdify-agent.config scripts/dashboard-smoke.sh --sweep
 ```
 
 Set `API_BUILD_SHA` and `API_DIGEST` from the API build and the promoted `release-pins.yaml` before you run smoke.
-Smoke checks the exact API source and running digest; the controller-decision proof (the law's
+Smoke checks the exact API source and running digest; every public data route once (200 within six seconds, one line
+per route); the controller-decision proof (the law's
 `climate_law_state` record under 120 s old, or the action log on a build without the law); fresh readbacks, judged
 by the `setpoint_snapshot_pass` marker because readbacks are stored on change; that every MCP replica authenticates
 and returns the exact Iris tool inventory; database health; and the operator API (Ready, the same digest, and
 `/readyz` at that source). `device-monitor` checks that exactly one pod holds the controller's native API
-connection.
+connection. The sweep gets every read of the dashboard once, as a viewer. So a read that a migration or a missing grant
+broke shows here and not on a screen.
 
 Then watch `kubectl -n verdify-prod logs deploy/verdify-ingestor` for five minutes for `ValidationError` or
 `row failed schema validation`, and confirm the migration ledger reached the release's newest migration:
