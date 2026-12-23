@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Create/update the repo-local Python tooling environment.
 #
-# Dependencies are read from pyproject.toml so this script does not become a
-# second requirements source. BOOTSTRAP_EXTRAS is a comma-separated list of
-# optional dependency groups to include; defaults live in the Makefile.
+# The packages come from uv.lock (group `dev` of pyproject.toml): the versions
+# that CI tests and the images run. The machine needs Python, not uv.
 
 set -euo pipefail
 
@@ -11,7 +10,6 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 venv="${VENV:-.venv}"
-extras="${BOOTSTRAP_EXTRAS:-dev,api,planner}"
 requested_python="${BOOTSTRAP_PYTHON:-}"
 
 choose_python() {
@@ -43,35 +41,15 @@ if sys.version_info < (3, 12):
     )
 PY
 
-if [[ ! -x "$venv/bin/python" ]]; then
-  "$python_bin" -m venv "$venv"
-fi
-
-"$venv/bin/python" -m pip install --upgrade pip setuptools wheel
-
-req_file="$(mktemp)"
-trap 'rm -f "$req_file"' EXIT
-
-BOOTSTRAP_EXTRAS="$extras" "$venv/bin/python" - <<'PY' > "$req_file"
-import os
-import tomllib
-from pathlib import Path
-
-pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-project = pyproject["project"]
-requirements = list(project.get("dependencies", []))
-optional = project.get("optional-dependencies", {})
-
-for extra in [item.strip() for item in os.environ.get("BOOTSTRAP_EXTRAS", "").split(",") if item.strip()]:
-    if extra not in optional:
-        raise SystemExit(f"Unknown optional dependency group {extra!r}; available: {', '.join(sorted(optional))}")
-    requirements.extend(optional[extra])
-
-for requirement in requirements:
-    print(requirement)
-PY
-
-"$venv/bin/python" -m pip install -r "$req_file"
+tools="$(mktemp -d)"
+trap 'rm -rf "$tools"' EXIT
+"$python_bin" -m venv "$tools"
+"$tools/bin/python" -m pip --disable-pip-version-check -q install --no-deps --only-binary=:all: --require-hashes \
+  -r ci/gha/uv-requirements.txt
+# A venv that is there keeps its Python: uv deletes one whose version is not that of --python, with all that is in it.
+# --inexact keeps what was added by hand, for example esphome.
+[[ -x "$venv/bin/python" ]] || "$python_bin" -m venv "$venv"
+UV_PROJECT_ENVIRONMENT="$venv" "$tools/bin/uv" sync --locked --inexact --python "$venv/bin/python"
 
 if command -v pre-commit >/dev/null 2>&1 || [[ -x "$venv/bin/pre-commit" ]]; then
   "$venv/bin/pre-commit" install

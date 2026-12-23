@@ -34,24 +34,12 @@ else
   unset CI_BASE_REF
 fi
 
-# No editable install (pyproject has no build-system); dependency lists come
-# straight from pyproject, as in the native step.
-python3 - <<'PY' > "$impact/reqs.txt"
-import tomllib
-d = tomllib.load(open("pyproject.toml", "rb"))
-reqs = list(d["project"]["dependencies"])
-opt = d["project"].get("optional-dependencies", {})
-for grp in ("dev", "planner", "api"):
-    reqs += opt.get(grp, [])
-print("\n".join(reqs))
-PY
-# uv installs the same packages as pip in seconds instead of a minute and a half. The job image has no uv,
-# so its pip fetches one hash-pinned wheel into a folder outside .venv.
+# The packages and their versions come from uv.lock; --locked fails when pyproject.toml was changed without `uv lock`.
+# The job image has no uv, so its pip fetches it, checked by hash, into a folder outside .venv.
 python3 -m pip --disable-pip-version-check -q install --no-deps --only-binary=:all: --require-hashes \
   --target "$impact/uv" -r ci/gha/uv-requirements.txt
-uv_install() { "$impact/uv/bin/uv" pip install --python .venv/bin/python --link-mode=copy "$@"; }
-python3 -m venv --without-pip .venv
-uv_install -r "$impact/reqs.txt" paho-mqtt 'mcp[cli]' pydantic-settings pytest pytest-asyncio
+uv="$impact/uv/bin/uv"
+"$uv" sync --locked --python "$(command -v python3)" --link-mode=copy
 # G10: the closed-loop climate law simulation runs in the form asked for here, and the job fails unless that
 # form wrote its receipt. The form is the full weather year, except on a pull request whose changed files all
 # lie outside the simulation (climate-law-year in ci/gha/verdify_path_impact.py).
@@ -65,7 +53,8 @@ if [ -n "$sim_form" ]; then
 fi
 case "${VALIDATE_PART:-all}" in
   all | rest)
-    uv_install --no-deps --only-binary=:all: --require-hashes -r ci/gha/grafana-sql-requirements.txt
+    "$uv" pip install --python .venv/bin/python --link-mode=copy --no-deps --only-binary=:all: --require-hashes \
+      -r ci/gha/grafana-sql-requirements.txt
     .venv/bin/python -m pytest -q ci/gha/tests/test_dropped_object_readers.py
     ;;
 esac

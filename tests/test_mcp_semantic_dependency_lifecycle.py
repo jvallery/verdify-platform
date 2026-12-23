@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -266,7 +267,7 @@ def test_only_semantic_paths_recover_dependency_alerts():
 
 def test_embedding_client_and_config_are_in_the_owning_image():
     root = Path(__file__).resolve().parents[1]
-    requirements = (root / "mcp/requirements.txt").read_text().splitlines()
+    requirements = tomllib.loads((root / "pyproject.toml").read_text())["dependency-groups"]["mcp"]
     assert "httpx>=0.27,<1" in requirements and not any(r.startswith("openai") for r in requirements)
     dockerfile = (root / "mcp/Dockerfile").read_text()
-    assert "COPY mcp/requirements.txt" in dockerfile and "COPY config/ai.yaml ./config/ai.yaml" in dockerfile
+    assert "--only-group mcp " in dockerfile and "COPY config/ai.yaml ./config/ai.yaml" in dockerfile

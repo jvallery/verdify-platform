@@ -25,13 +25,18 @@ case "$step" in
   campaign-qualification)
     # The native report path (/workspace) does not exist on ARC; keep it private.
     export CI_TEST_REPORT="${CI_TEST_REPORT:-$HOME/ci-test-report.json}"
+    # uv keeps its cache and the Python that it downloads beside the checkout, on the file system of .venv: it links
+    # the packages into .venv there instead of writing them a second time. $HOME is a folder in /tmp here (lib.sh);
+    # /tmp belongs to the test databases and can be a small volume in memory.
+    export UV_CACHE_DIR="${UV_CACHE_DIR:-${PWD%/*}/uv-cache}"
+    export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-${PWD%/*}/uv-python}"
     # The tool's default qualification selection (never the campaign job's
     # dashboard-db one), optionally one CAMPAIGN_SHARD=i/n of it: the workflow's
     # campaign-qualification-shard matrix (#1535) runs every n-th file
     # from i, so the n shards together run every file exactly once.
     # CAMPAIGN_PROCESSES runs several shards at once on this one environment.
     unset VERDIFY_CAMPAIGN_SELECT
-    export PYTHONPATH="$PWD" && uv sync --python 3.12 --extra dev --extra api --extra planner && uv pip install --python .venv/bin/python -r ingestor/requirements-image.txt && python3 ci/gha/campaign_shard.py /usr/local/bin/verdify-campaign-ci
+    export PYTHONPATH="$PWD" && uv sync --locked --python 3.13 && python3 ci/gha/campaign_shard.py /usr/local/bin/verdify-campaign-ci
     ;;
   firmware-secretless-compile)
     # The registry's inline program in its own file (ruff-formatted only) (R2: no logic in YAML).

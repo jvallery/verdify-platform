@@ -24,7 +24,7 @@ spec.loader.exec_module(IMPACT)
 # One file per kind of input. The Dockerfiles and .dockerignore are the real ones.
 SOURCES = {
     "ingestor/ingestor.py": "x = 1\n",
-    "ingestor/requirements-image.txt": "asyncpg\n",
+    "uv.lock": "version = 1\n",
     "verdify_schemas/__init__.py": "x = 1\n",
     "verdify_schemas/tests/test_schema.py": "def test_x():\n    assert True\n",
     "scripts/populate-site-content.py": "x = 1\n",
@@ -105,7 +105,7 @@ def test_the_receipt_names_the_images_that_held_carried_inputs(repo):
     "path",
     [
         "ingestor/ingestor.py",
-        "ingestor/requirements-image.txt",
+        "uv.lock",
         "ingestor/Dockerfile",
         "verdify_schemas/__init__.py",
         "scripts/populate-site-content.py",
@@ -131,6 +131,7 @@ def test_other_images_follow_their_own_inputs(repo):
     assert repo(["mcp/server.py"])["profiles"] == ["mcp", "lab-publisher"]
     assert repo(["scripts/other-tool.py"])["profiles"] == ["lab-publisher"]
     assert repo(["api/main.py"])["profiles"] == ["api"]
+    assert repo(["uv.lock"])["profiles"] == ["api", "mcp", "ingestor"]
 
 
 def test_the_pull_request_build_check_still_builds_on_carried_inputs(repo):

@@ -42,18 +42,22 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # ----------------------------------------------------------------------------
-# Build stage: the full ingestor import-closure (and the planner SDKs the other
-# workloads on this image may import) is compiled here.
+# Build stage: the full ingestor import-closure (and the model clients the other
+# workloads on this image import) is compiled here.
 # ----------------------------------------------------------------------------
 FROM base AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential gcc \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# requirements-image.txt is the FULL closure; ingestor/requirements.txt is the
-# incomplete host-venv hint and is intentionally not used for the image.
-COPY ingestor/requirements-image.txt ./requirements.txt
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+# Only the group `ingestor` of pyproject.toml, at the versions and with the hashes of uv.lock. --ignore-installed: a
+# package that this stage has for itself (uv, setuptools) must still land in /install. --no-build-isolation: paho-mqtt
+# comes as source, and the setuptools of uv-requirements.txt builds it, not the newest one on PyPI.
+COPY ci/gha/uv-requirements.txt pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir --no-deps --require-hashes -r uv-requirements.txt \
+    && uv export -q --frozen --only-group ingestor -o requirements.txt \
+    && pip install --no-cache-dir --ignore-installed --require-hashes --no-build-isolation \
+        --prefix=/install -r requirements.txt
 
 # ----------------------------------------------------------------------------
 # Final stage
