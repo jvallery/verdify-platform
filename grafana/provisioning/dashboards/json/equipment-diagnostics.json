@@ -2981,7 +2981,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Fan 1\"\nFROM equipment_state\nWHERE equipment = 'fan1' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Fan 1\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "A"
         },
@@ -2990,7 +2990,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Fan 2\"\nFROM equipment_state\nWHERE equipment = 'fan2' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Fan 2\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "B"
         },
@@ -2999,7 +2999,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Vent\"\nFROM equipment_state\nWHERE equipment = 'vent' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Vent\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'vent' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'vent' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "C"
         }
@@ -3271,6 +3271,7 @@
             "defaults": {
               "unit": "short",
               "custom": {
+                "axisSoftMin": 0,
                 "drawStyle": "bars",
                 "fillOpacity": 80,
                 "lineWidth": 0,
@@ -4353,6 +4354,7 @@
             "defaults": {
               "unit": "gal",
               "custom": {
+                "axisSoftMin": 0,
                 "drawStyle": "bars",
                 "lineInterpolation": "linear",
                 "barAlignment": 0,
@@ -4684,7 +4686,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Mister South\"\nFROM equipment_state\nWHERE equipment = 'mister_south' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Mister South\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "A"
         },
@@ -4693,7 +4695,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Mister West\"\nFROM equipment_state\nWHERE equipment = 'mister_west' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Mister West\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "B"
         },
@@ -4702,7 +4704,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Mister Center\"\nFROM equipment_state\nWHERE equipment = 'mister_center' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Mister Center\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'mister_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'mister_center' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "C"
         },
@@ -4711,7 +4713,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Drip Wall\"\nFROM equipment_state\nWHERE equipment = 'drip_wall' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Drip Wall\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'drip_wall' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'drip_wall' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "D"
         },
@@ -4720,7 +4722,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Drip Center\"\nFROM equipment_state\nWHERE equipment = 'drip_center' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Drip Center\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'drip_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'drip_center' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "E"
         },
@@ -4729,7 +4731,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'ON' ELSE 'OFF' END AS \"Water Flowing\"\nFROM equipment_state\nWHERE equipment = 'water_flowing' AND $__timeFilter(ts)\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Water Flowing\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment = 'water_flowing' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment = 'water_flowing' AND ts BETWEEN since AND edge ORDER BY ts DESC, state LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts, state DESC",
           "format": "time_series",
           "refId": "F"
         }

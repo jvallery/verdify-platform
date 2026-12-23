@@ -8,7 +8,7 @@ were what brought them back, so a sync that stopped at an early wave left them a
 1. reads each Deployment's replica count from the production render (the counts in Git);
 2. refuses unless no operation is running on the Application;
 3. scales the three to 0 and submits the full sync at the exact revision (the atomic patch of section 2);
-4. waits until every PreSync hook is done (the first non-hook resource result appears) or the operation ends, at
+4. waits until every PreSync hook is done (the first result of a later phase appears) or the operation ends, at
    most --max-wait seconds;
 5. restores each of the three to its Git count, whatever the outcome.
 
@@ -212,7 +212,8 @@ class Guard:
             resources = (state.get("syncResult") or {}).get("resources") or []
             if phase in TERMINAL:
                 return f"operation ended {phase}"
-            if any(not resource.get("hookType") for resource in resources):
+            # Argo CD lists the namespace it manages as a plain object of the PreSync phase, before the hooks end.
+            if any(not r.get("hookType") and r.get("syncPhase") != "PreSync" for r in resources):
                 return "PreSync hooks done"
             if time.monotonic() >= deadline:
                 return f"wait limit of {max_wait:g} s reached (phase {phase or 'not started'})"

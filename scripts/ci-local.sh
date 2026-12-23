@@ -76,10 +76,10 @@ export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }--continue-on-collecti
 
 if in_part rest; then
   step "ruff lint"
-  $RUFF check ingestor/ api/ mcp/ scripts/*.py tests/ verdify_public/ verdify_schemas/ verdify_services/
+  $RUFF check ingestor/ api/ mcp/ scripts/ tests/ verdify_public/ verdify_schemas/ verdify_services/
 
   step "ruff format"
-  $RUFF format --check ingestor/ api/ mcp/ scripts/*.py tests/ verdify_public/ verdify_schemas/ verdify_services/
+  $RUFF format --check ingestor/ api/ mcp/ scripts/ tests/ verdify_public/ verdify_schemas/ verdify_services/
 fi
 
 if in_part rest; then
@@ -391,6 +391,8 @@ if in_part pure-logic; then
     tests/test_product_metrics.py
     tests/test_verdify_services_soil.py
     tests/test_climate_law_year.py
+    tests/test_apply_migrations_runner.py
+    tests/test_replay_outdoor_coverage.py
   )
   if [ -n "${PURE_LOGIC_SHARD:-}" ]; then
     # shellcheck disable=SC2207 # no file name has a space
@@ -426,7 +428,6 @@ if in_part rest; then
     tests/test_263_mcp_timescale_chunk_digest.py \
     tests/test_alert_leak_attended.py \
     tests/test_api_db_timeouts.py \
-    tests/test_apply_migrations_runner.py \
     tests/test_migrate_hook_arming.py \
     tests/test_backup_pair_restore_ownership.py \
     tests/test_build_provenance.py \
@@ -468,7 +469,6 @@ if in_part rest; then
     tests/test_post253_ordinary_attestation.py \
     tests/test_public_band_lineage.py \
     tests/test_qualify_migration_successor_prelock.py \
-    tests/test_replay_outdoor_coverage.py \
     tests/test_runtime_write_facades.py \
     tests/test_selector_context_bounded_migration.py \
     tests/test_setpoint_snapshot_coherence.py \

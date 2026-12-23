@@ -4,9 +4,9 @@
 documents cite its sections.
 
 Production (`verdify-prod`, Argo CD app `verdify-prod-dark`, manual sync behind the device-write gate) is the only
-environment, and `main` is the only deploy branch. Production is advanced by release-pin commits in
-`deploy/k8s/overlays/prod` (section 2) and then the gated sync. The operating model, the dev loop and the firmware
-delivery notes are in [`k3s-operations.md`](./k3s-operations.md); read that first.
+environment, and `main` is the only deploy branch. Production is advanced by the merge of the image pull request
+(section 2) and then the gated sync. The operating model, the dev loop and the firmware delivery notes are in
+[`k3s-operations.md`](./k3s-operations.md); read that first.
 
 ## 0. One-time host setup
 
@@ -51,21 +51,16 @@ scripts/verdify-db.sh prod -c "SELECT kind, review_date, status, failure, writte
 scripts/climate-law-report.py --before 2026-10-17 2026-11-13 --after 2026-11-18 2026-12-23
 ```
 
-## 2. CI/CD: merge builds, promotion pins, the gated sync deploys
+## 2. CI/CD: merge builds, the image pull request releases, the gated sync deploys
 
 - **Merge to `main`:** the GitHub Actions `build` workflow (`.github/workflows/build.yml`, ARC set
   `verdify-platform-build`) builds each path-impacted image with Kaniko into the zot origin, tagged `gha-<sha12>`
   and recorded by digest. It keeps two standing pull requests, which every build updates until somebody merges
   them: the one from branch `estate-ci/pin-host-images` moves the api, mcp, ingestor, migrate, setpoint-server and
   lab-publisher digests in the `images:` block of `overlays/prod/kustomization.yaml`, and the one from
-  `estate-ci/pin-dashboard-web` moves the dashboard-web digest. The first four are build candidates and do not
-  render: `overlays/prod/release-pins.yaml`, a `transformers:` entry applied after `images:`, holds the digests
-  production runs (#808). The other two go live with the next full sync, so leave that pull request open until you
-  release. A merge is a Git change only.
-- **Promote:** merge the pull request from `estate-ci/pin-host-images`, run `python3 scripts/promote-release-pins.py`
-  (it copies the candidate digests into `release-pins.yaml`, all four by default: the migrate hook carries the schema
-  the others expect), commit that digest-only change, merge it, then run the gated sync below. Details:
-  [`prod-promotion.md`](./prod-promotion.md).
+  `estate-ci/pin-dashboard-web` moves the dashboard-web digest.
+- **Release:** merge the pull request from `estate-ci/pin-host-images`, then run the gated sync below. Leave it open
+  until then, because every full sync rolls out what `main` holds. Details: [`prod-promotion.md`](./prod-promotion.md).
   Check the rendered change first:
   ```bash
   kustomize build deploy/k8s/overlays/prod | grep -o 'verdify-[a-z0-9-]*@sha256:[0-9a-f]*' | sort -u
@@ -106,7 +101,7 @@ scripts/climate-law-report.py --before 2026-10-17 2026-11-13 --after 2026-11-18 
 
   Immediately verify that a **new** operation started and that `.status.operationState.operation.sync.resources`
   is absent or empty. Inspect the migration and bootstrap hook Pod UIDs, start times and image digests against the
-  promoted `release-pins.yaml`, then the running workload image IDs. Require the ledger and readiness hooks and the smoke
+  rendered digests, then the running workload image IDs. Require the ledger and readiness hooks and the smoke
   checks (`prod-promotion.md`, Operator checks); do not accept cached hook results, Succeeded or Synced/Healthy as
   a substitute. If selectors, stale hook provenance, old running digests or too few resources appear, stop and
   preserve the outcome before a documented fix-forward operation.
@@ -204,7 +199,13 @@ A migration whose first line declares `-- verdify-migrate: first-command <statem
 323, TimescaleDB 2.25.2 to 2.29.2) runs only when the hook is armed for exactly that statement. The hook is unarmed
 by default and is disarmed again once the migration is stamped. The armed state of #1830 is in #1955
 (`deploy/k8s/overlays/prod/migration-ledger.patch.yaml` and `deploy/k8s/overlays/prod/migrate-pause-check.yaml` at
-its merge commit), and the disarm is in #1963. Re-arm by one pull request that restores, for the new target:
+its merge commit), and the disarm is in #1963.
+
+The campaign (`ci / campaign`) runs on the version that the last such first line names. So the campaign's image must
+have the new version before the pull request with the migration can pass: `images/ci-tools/README.md` in
+jvallery/estate-ci says how to add it.
+
+Re-arm by one pull request that restores, for the new target:
 
 1. **The hook environment** (`migration-ledger.patch.yaml`):
    - `VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE` (the target) and `VERDIFY_MIGRATE_EXTENSION_FROM` (the live version);

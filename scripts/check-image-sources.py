@@ -9,7 +9,7 @@ Three checks:
    `registry.vallery.net/<repo>[:<tag>]@sha256:<64 hex>`. Third-party images are custody copies
    (`registry.vallery.net/jvallery/mirror-*`, jvallery/storage-infra deploy/registry-origin/custody).
 2. Source: every `image:`/`imageName:` value in deploy/k8s YAML is a registry.vallery.net ref, a
-   name a kustomize `images:` entry or ImageTagTransformer rewrites, or the activation placeholder.
+   name a kustomize `images:` entry rewrites, or the activation placeholder.
 3. Builds: every external `FROM` in a tracked Dockerfile (an earlier stage name excepted, `ARG`
    defaults resolved) is pinned by `@sha256:<64 hex>`. Routing base pulls through the estate cache
    is the CI build's job (Kaniko `--registry-mirror`), not a source rewrite here.
@@ -30,6 +30,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy/k8s"
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the same result, from libyaml in a tenth of the time
 RENDERED_SOURCES = ("deploy/k8s/overlays/prod", "deploy/k8s/dashboard", "deploy/k8s/descheduler")
 LOCAL = re.compile(
     r"^registry\.vallery\.net/[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[A-Za-z0-9._-]{1,128})?@sha256:[0-9a-f]{64}$"
@@ -82,18 +83,15 @@ def rewrite_names(root: Path = DEPLOY) -> set[str]:
     names = set()
     for path in root.rglob("*.y*ml"):
         try:
-            docs = list(yaml.safe_load_all(path.read_text()))
+            docs = list(yaml.load_all(path.read_text(), LOADER))
         except yaml.YAMLError:
             continue
         for doc in docs:
             if not isinstance(doc, dict):
                 continue
-            if doc.get("kind") == "ImageTagTransformer":
-                names.add((doc.get("imageTag") or {}).get("name", ""))
             for entry in doc.get("images") or []:
                 if isinstance(entry, dict) and entry.get("name"):
                     names.add(entry["name"])
-    names.discard("")
     return names
 
 
@@ -152,7 +150,7 @@ def dockerfile_errors(repo_root: Path = ROOT) -> list[str]:
 def render(path: str) -> list[dict]:
     tool = ["kustomize", "build"] if shutil.which("kustomize") else ["kubectl", "kustomize"]
     out = subprocess.check_output([*tool, path], cwd=ROOT, text=True)
-    return [doc for doc in yaml.safe_load_all(out) if doc]
+    return [doc for doc in yaml.load_all(out, LOADER) if doc]
 
 
 def main() -> int:

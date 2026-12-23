@@ -8,10 +8,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
+from conftest import rendered_objects
 
-REPO_ROOT = Path(__file__).parents[1]
-PROD = REPO_ROOT / "deploy/k8s/overlays/prod"
 JOB_NAME = "verdify-experiment-v2-credential-bootstrap"
 
 COLLECTOR_LOGIN = "verdify_experiment_v2_equipment_source_collector_login"
@@ -20,14 +18,7 @@ COLLECTOR_DUTY = "verdify_experiment_equipment_source_collector"
 
 @pytest.fixture(scope="module")
 def rendered() -> list[dict]:
-    result = subprocess.run(
-        ["kustomize", "build", str(PROD)],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return [document for document in yaml.safe_load_all(result.stdout) if document]
+    return rendered_objects()
 
 
 def _job(documents: list[dict], name: str) -> dict:

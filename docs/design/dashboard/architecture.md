@@ -108,7 +108,7 @@ flowchart LR
 
 Why a separate Deployment of the `verdify-api` image: `api.verdify.ai` forwards every path to `:8080`, and a
 second container in the public pod would share its network namespace and environment. It costs one manifest and
-three `COPY` lines (§6), adds no image or pin site (`release-pins.yaml` pins `verdify-api` by name).
+three `COPY` lines (§6), adds no image or pin site (the overlay's `images:` entry pins `verdify-api` by name).
 
 ## 3. Web tier
 
@@ -768,7 +768,7 @@ monitoring-stack take one pull request each.
 | BFF image `verdify-dashboard-web` | `dashboard/Dockerfile`, context `.`: Node 24 base pinned by digest, non-root, read-only root filesystem; `ARG GIT_SHA` baked into `/etc/verdify/source-revision` and `SOURCE_REVISION`; plain `COPY` only (no `ADD`, `--chown`, `--chmod`, `--link` or `$VAR`, which make path impact rebuild every image) | a `build-dashboard-web` step in the `verdify-platform-ci` WorkflowTemplate, selected by path impact on `dashboard/**` |
 | Web manifests | `deploy/k8s/dashboard/`: a `Namespace` labelled `pod-security.kubernetes.io/enforce: restricted`; a tokenless ServiceAccount; `Deployment verdify-dashboard-web` (pod label `app.kubernetes.io/name: verdify-dashboard-web`, which the operator API's ingress policy selects; replicas 0 and no digest until R1's pin PR, VD-26, sets the image and scales it to 1; `maxSurge` 1, `maxUnavailable` 0, requests 50m and 128Mi, memory limit 384Mi, non-root, read-only root filesystem, all capabilities dropped, RuntimeDefault seccomp, pull secret `zot-origin-cluster-pull`); a `Service` on 3000; an `IngressRoute` (`websecure`, `` Host(`dashboard.verdify.ai`) ``, `tls: {}` so the default TLSStore serves the `*.verdify.ai` wildcard, no middlewares); the generated, hash-suffixed `ConfigMap verdify-dashboard-web` (`PUBLIC_ORIGIN`, `OIDC_ISSUER`, `OIDC_CLIENT_ID=verdify-dashboard`, `OPERATOR_API_URL`, `DASHBOARD_WRITES_ENABLED`), annotated `argocd.argoproj.io/compare-options: IgnoreExtraneous` because prune is off and each superseded copy stays in the namespace; the NetworkPolicies below | Argo `verdify-dashboard`: automated, self-heal, prune off (as weather) |
 | Web pin | `images:` digest in `deploy/k8s/dashboard/kustomization.yaml`, and nowhere else | a digest-only pin PR (resolve the `sha-<12>` tag on zot), as planner's pins are (the first, VD-26, also sets replicas 1); the web ships when it merges |
-| Operator API | `deploy/k8s/components/operator-api/`: `Deployment verdify-operator-api` (`app.kubernetes.io/component: operator-api`, the `verdify-api` image, `uvicorn operator_api:app --port 8090 --no-access-log` from `api/operator_api.py`, which avoids shadowing the stdlib `operator` (uvicorn's access line carries the query string; the app logs its own line, §11); 1 replica, requests 50m and 192Mi, memory limit 512Mi, the securityContext of `verdify-api`, no service account token, a 5 s preStop drain, sync wave 50 so that it follows the ingestor and its device-egress policy: Argo stops at a wave that does not turn Healthy, and nothing else in the sync needs this pod), a ClusterIP `Service` on 8090 with no IngressRoute, ConfigMap `verdify-operator-api` (`DB_USER=verdify_dashboard_runtime_login`) and NetworkPolicy `allow-operator-api-from-dashboard-web`. The `overlays/prod` line and the `allow-db-from-app` change land in the R1 wiring PR, because a new Secret reference reaches `overlays/prod` only in the release issue that waits for its sealing | `release-pins.yaml` (same digest as `verdify-api`) plus the gated `verdify-prod-dark` full sync |
+| Operator API | `deploy/k8s/components/operator-api/`: `Deployment verdify-operator-api` (`app.kubernetes.io/component: operator-api`, the `verdify-api` image, `uvicorn operator_api:app --port 8090 --no-access-log` from `api/operator_api.py`, which avoids shadowing the stdlib `operator` (uvicorn's access line carries the query string; the app logs its own line, §11); 1 replica, requests 50m and 192Mi, memory limit 512Mi, the securityContext of `verdify-api`, no service account token, a 5 s preStop drain, sync wave 50 so that it follows the ingestor and its device-egress policy: Argo stops at a wave that does not turn Healthy, and nothing else in the sync needs this pod), a ClusterIP `Service` on 8090 with no IngressRoute, ConfigMap `verdify-operator-api` (`DB_USER=verdify_dashboard_runtime_login`) and NetworkPolicy `allow-operator-api-from-dashboard-web`. The `overlays/prod` line and the `allow-db-from-app` change land in the R1 wiring PR, because a new Secret reference reaches `overlays/prod` only in the release issue that waits for its sealing | the overlay's `images:` entry (same digest as `verdify-api`) plus the gated `verdify-prod-dark` full sync |
 | Migrations | `db/migrations/` | the `verdify-migrate` PreSync hook in that same sync |
 | Tier-1 exclusion | `` && !Host(`dashboard.verdify.ai`) `` in `verdify-tier1-apps-forward.yaml`, and `"dashboard"` in the expected set of `tests/test_verdify_tier1_owner_exclusions.py`, in one commit. Required: the HostRegexp has priority 50, a plain `Host` rule would lose to it, and priority is not an ownership mechanism (AGENTS.md hazards) | that same sync |
 
@@ -803,7 +803,7 @@ First production delivery (R1, VD-26):
 1. Both agents PRs are live and Jason has sealed the values. The R1 wiring PR (operator-api line,
    `allow-db-from-app`, M2's bootstrap entry) merges once `kubectl -n verdify-prod get secret
    verdify-dashboard-runtime-db verdify-operator-api` succeeds.
-2. `python3 scripts/promote-release-pins.py`, merged, then the gated full sync. It carries every backend change
+2. The image pull request, merged, then the gated full sync. It carries every backend change
    merged since the last promotion; each one's live check runs after it.
 3. Verify: Synced and Healthy at the revision; `scripts/k3s-smoke.sh smoke` (which gains an operator-API check:
    Ready, the `verdify-api` digest, `/readyz` revision), then `device-monitor`; five quiet minutes of ingestor logs.
@@ -814,10 +814,10 @@ First production delivery (R1, VD-26):
    `https://auth.vallery.net/application/o/authorize/` with `client_id=verdify-dashboard` and
    `code_challenge_method=S256`. Jason signs in once.
 
-Rollback: revert the web pin commit; for `verdify-prod`, a digest-only `release-pins.yaml` commit to the
-promotion receipt's rollback pins (with a `verdify-migrate` digest containing every applied migration) and the
-full sync. The operator API runs the same API digest, and a pin from before VD-32 has no `operator_api.py`: its new
-pod crash-loops while the old pod keeps serving, and the sync ends Failed at wave 50 with everything else rolled back.
+Rollback: revert the web pin commit; for `verdify-prod`, revert the merge of the image pull request (but keep a
+`verdify-migrate` digest that contains every applied migration) and run the full sync. The operator API runs the same
+API digest, and a pin from before VD-32 has no `operator_api.py`: its new pod crash-loops while the old pod keeps
+serving, and the sync ends Failed at wave 50 with everything else rolled back.
 VD-22 adds `docs/runbooks/dashboard.md` and the dashboard-namespace delivery and ownership rows, which the
 maintainer keeps outside this repository (see [AGENTS.md](../../../AGENTS.md) and [OWNERSHIP.md](../../../OWNERSHIP.md));
 VD-32 adds the operator-API rows.

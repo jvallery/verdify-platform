@@ -146,21 +146,6 @@ LIGHTING_THRESHOLD_BANDS = (
     ("Main ON Threshold", "Main OFF Threshold", BRAND["leaf"]),
     ("Grow ON Threshold", "Grow OFF Threshold", "#5794F2"),
 )
-TEMPERATURE_RELAY_STATE_LANES = (
-    ("heat2", "Heat 2 (Gas)", "Heat 2 (Gas) Base", 56.0, 57.8),
-    ("heat1", "Heat 1 (Electric)", "Heat 1 (Electric) Base", 58.2, 60.0),
-    ("fan1", "Fan 1", "Fan 1 Base", 87.0, 88.8),
-    ("fan2", "Fan 2", "Fan 2 Base", 89.2, 91.0),
-    ("fog", "Fog", "Fog Base", 91.4, 93.2),
-)
-VPD_RELAY_STATE_LANES = (
-    ("heat2", "Heat 2 (Gas)", "Heat 2 (Gas) Base", -0.46, -0.24),
-    ("heat1", "Heat 1 (Electric)", "Heat 1 (Electric) Base", -0.18, 0.04),
-    ("mister_south", "Mister South", "Mister South Base", 1.72, 2.00),
-    ("mister_west", "Mister West", "Mister West Base", 2.06, 2.34),
-    ("mister_center", "Mister Center", "Mister Center Base", 2.40, 2.68),
-    ("fog", "Fog", "Fog Base", 2.74, 3.02),
-)
 EXPECTED_STAT_COLORS = {
     "Runtime Electric $/Day (30-Day Avg)": "#66BB6A",
     "Runtime Daytime Watts (30-Day Avg)": "#66BB6A",
@@ -223,7 +208,7 @@ EXPECTED_SERIES_COLORS = {
     "Task WDT": BRAND["fault"],
     "Guru/Panic": BRAND["gas"],
     "Forecast Outdoor Temp": BRAND["gray"],
-    "Actual Indoor Temp (15-sample rolling avg)": BRAND["leaf"],
+    "Actual Indoor Temp": BRAND["leaf"],
     "Botrytis Risk %": BRAND["fault"],
     "Consecutive Hours": BRAND["gold"],
     "Plan Score": BRAND["leaf"],
@@ -1181,106 +1166,6 @@ def replace_target_sql(panel: dict[str, Any], ref_id: str, raw_sql: str) -> None
             return
 
 
-def relay_state_lane_sql(lanes: tuple[tuple[str, str, str, float, float], ...]) -> str:
-    values_sql = ",\n    ".join(
-        (
-            f"('{equipment}'::text, '{top_label}'::text, '{base_label}'::text, "
-            f"{lane_low}::double precision, {lane_high}::double precision)"
-        )
-        for equipment, top_label, base_label, lane_low, lane_high in lanes
-    )
-    equipment_sql = ", ".join(f"'{equipment}'" for equipment, *_ in lanes)
-    return f"""WITH bounds AS MATERIALIZED (
-  SELECT
-    $__timeFrom()::timestamptz AS from_ts,
-    LEAST($__timeTo()::timestamptz, now()) AS to_ts,
-    interval '5 minutes' AS step,
-    date_trunc('hour', $__timeFrom()::timestamptz) AS seed_start_ts
-),
-buckets AS MATERIALIZED (
-  SELECT generate_series(time_bucket(b.step, b.seed_start_ts), b.to_ts, b.step) AS time
-  FROM bounds b
-),
-lane_metrics AS MATERIALIZED (
-  SELECT *
-  FROM (VALUES
-    {values_sql}
-  ) AS m(equipment, top_metric, base_metric, lane_low, lane_high)
-),
-state_seed AS MATERIALIZED (
-  SELECT bd.seed_start_ts AS time, m.equipment, COALESCE(seed.state, false) AS state
-  FROM bounds bd
-  CROSS JOIN lane_metrics m
-  LEFT JOIN LATERAL (
-    SELECT e.state
-    FROM equipment_state e
-    WHERE e.greenhouse_id = 'vallery'
-      AND e.equipment = m.equipment
-      AND e.ts <= bd.seed_start_ts
-    ORDER BY e.ts DESC
-    LIMIT 1
-  ) seed ON true
-),
-state_events AS MATERIALIZED (
-  SELECT e.ts AS time, e.equipment, e.state
-  FROM equipment_state e, bounds bd
-  WHERE e.greenhouse_id = 'vallery'
-    AND e.equipment IN ({equipment_sql})
-    AND e.ts >= bd.seed_start_ts
-    AND e.ts <= bd.to_ts
-),
-state_timeline AS MATERIALIZED (
-  SELECT
-    e.time,
-    e.equipment,
-    e.state,
-    lead(e.time, 1, (SELECT to_ts FROM bounds)) OVER (PARTITION BY e.equipment ORDER BY e.time) AS next_time
-  FROM (
-    SELECT time, equipment, state FROM state_seed
-    UNION ALL
-    SELECT time, equipment, state FROM state_events
-  ) e
-),
-state_segments AS MATERIALIZED (
-  SELECT
-    greatest(st.time, bd.seed_start_ts) AS start_time,
-    least(st.next_time, bd.to_ts) AS end_time,
-    st.equipment
-  FROM state_timeline st
-  CROSS JOIN bounds bd
-  WHERE st.state
-    AND st.time < bd.to_ts
-    AND st.next_time > bd.seed_start_ts
-),
-lanes AS (
-  SELECT
-    b.time,
-    m.top_metric AS metric,
-    CASE WHEN EXISTS (
-      SELECT 1
-      FROM state_segments s
-      WHERE s.equipment = m.equipment
-        AND s.start_time < b.time + bd.step
-        AND s.end_time > b.time
-    ) THEN m.lane_high ELSE NULL::double precision END AS value
-  FROM buckets b
-  CROSS JOIN bounds bd
-  CROSS JOIN lane_metrics m
-  WHERE b.time >= bd.from_ts
-    AND b.time <= bd.to_ts
-  UNION ALL
-  SELECT b.time, m.base_metric, m.lane_low
-  FROM buckets b
-  CROSS JOIN bounds bd
-  CROSS JOIN lane_metrics m
-  WHERE b.time >= bd.from_ts
-    AND b.time <= bd.to_ts
-)
-SELECT time, metric, value
-FROM lanes
-ORDER BY time, metric"""
-
-
 HOMEPAGE_LIGHTING_STATE_LANE_SQL = """WITH raw_bounds AS (
   SELECT $__timeFrom()::timestamptz AS from_ts, $__timeTo()::timestamptz AS to_ts
 ),
@@ -1454,80 +1339,6 @@ def remove_homepage_lighting_threshold_output(panel: dict[str, Any]) -> None:
         return
 
 
-def target_uses_equipment_state_lane(
-    target: dict[str, Any], lanes: tuple[tuple[str, str, str, float, float], ...]
-) -> bool:
-    raw_sql = target.get("rawSql")
-    if not isinstance(raw_sql, str) or "equipment_state" not in raw_sql:
-        return False
-    return any(
-        f"equipment='{equipment}'" in raw_sql
-        or f"equipment = '{equipment}'" in raw_sql
-        or f"'{equipment}'" in raw_sql
-        or f"'{top_label}'" in raw_sql
-        or f'"{top_label}"' in raw_sql
-        for equipment, top_label, *_ in lanes
-    )
-
-
-def replace_equipment_state_targets_with_lanes(
-    panel: dict[str, Any],
-    lanes: tuple[tuple[str, str, str, float, float], ...],
-) -> None:
-    targets = panel.get("targets", []) or []
-    first_state_target = next(
-        (target for target in targets if isinstance(target, dict) and target_uses_equipment_state_lane(target, lanes)),
-        None,
-    )
-    if first_state_target is None:
-        return
-
-    lane_target = deepcopy(first_state_target)
-    lane_target["rawSql"] = relay_state_lane_sql(lanes)
-    lane_target["format"] = "time_series"
-    lane_target["editorMode"] = "code"
-
-    replaced = False
-    next_targets = []
-    for target in targets:
-        if isinstance(target, dict) and target_uses_equipment_state_lane(target, lanes):
-            if not replaced:
-                next_targets.append(lane_target)
-                replaced = True
-            continue
-        next_targets.append(target)
-    panel["targets"] = next_targets
-
-
-def panel_has_relay_state_lanes(
-    panel: dict[str, Any],
-    lanes: tuple[tuple[str, str, str, float, float], ...],
-) -> bool:
-    if relay_state_lane_pairs(panel):
-        return True
-    return any(
-        isinstance(target, dict) and target_uses_equipment_state_lane(target, lanes)
-        for target in panel.get("targets", []) or []
-    )
-
-
-def ensure_relay_state_lane_overrides(
-    panel: dict[str, Any],
-    lanes: tuple[tuple[str, str, str, float, float], ...],
-) -> None:
-    title = str(panel.get("title") or "")
-    for _equipment, top_label, base_label, _lane_low, _lane_high in lanes:
-        top_override = override_for_label(panel, top_label)
-        current_color = override_props(panel, top_label).get("color")
-        current_fixed_color = current_color.get("fixedColor") if isinstance(current_color, dict) else None
-        color = semantic_color(top_label, current_fixed_color, title)
-        upsert_override_property(top_override, "color", {"fixedColor": color, "mode": "fixed"})
-        upsert_override_property(top_override, "custom.fillBelowTo", base_label)
-
-        base_override = override_for_label(panel, base_label)
-        upsert_override_property(base_override, "color", {"fixedColor": color, "mode": "fixed"})
-
-
 def strengthen_homepage_lighting_lanes(panel: dict[str, Any]) -> None:
     if panel.get("type") != "timeseries":
         return
@@ -1672,19 +1483,6 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
     title = str(panel.get("title") or "")
     normalize_runtime_electric_sources(panel)
 
-    if (
-        title in {"Temperature Reconstructed House Band", "Temperature Against the Band"}
-        and panel.get("type") == "timeseries"
-    ):
-        if panel_has_relay_state_lanes(panel, TEMPERATURE_RELAY_STATE_LANES):
-            replace_equipment_state_targets_with_lanes(panel, TEMPERATURE_RELAY_STATE_LANES)
-            ensure_relay_state_lane_overrides(panel, TEMPERATURE_RELAY_STATE_LANES)
-
-    if title in {"VPD Reconstructed House Band", "VPD Against the Band"} and panel.get("type") == "timeseries":
-        if panel_has_relay_state_lanes(panel, VPD_RELAY_STATE_LANES):
-            replace_equipment_state_targets_with_lanes(panel, VPD_RELAY_STATE_LANES)
-            ensure_relay_state_lane_overrides(panel, VPD_RELAY_STATE_LANES)
-
     if title in HOMEPAGE_LIGHTING_PANEL_TITLES:
         strengthen_homepage_lighting_lanes(panel)
 
@@ -1795,15 +1593,6 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
         sun_override = override_for_label(panel, "Sun")
         upsert_override_property(sun_override, "color", {"fixedColor": BRAND["gold"], "mode": "fixed"})
         upsert_override_property(sun_override, "mappings", lighting_sun_mapping())
-
-    if title in {"VPD Reconstructed House Band", "VPD Against the Band"} and panel.get("type") == "timeseries":
-        for target in panel.get("targets", []) or []:
-            raw_sql = target.get("rawSql")
-            if isinstance(raw_sql, str):
-                target["rawSql"] = raw_sql.replace(
-                    'AS "Actual Indoor VPD (30-sample rolling avg)"',
-                    'AS "Actual Indoor VPD"',
-                )
 
     if title == "VPD & Dew Point Spread" and panel.get("type") == "timeseries":
         for label in ("VPD (kPa)", "VPD Forecast"):

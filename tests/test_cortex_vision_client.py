@@ -79,7 +79,7 @@ def test_the_model_gets_the_prompt_and_the_picture_alone(monkeypatch, tmp_path):
 
 
 def test_one_row_takes_the_caption_and_a_dry_run_stores_nothing(monkeypatch, tmp_path):
-    module, _ = setup_client(monkeypatch, completion(f" {CAPTION}\n"))
+    module, _ = setup_client(monkeypatch, completion(f' {CAPTION}"\n'))
     caption, [(table, row)] = analyze(module, tmp_path)
     assert table == "image_observations"
     assert caption == row["environment_notes"] == CAPTION
@@ -92,7 +92,7 @@ def test_one_row_takes_the_caption_and_a_dry_run_stores_nothing(monkeypatch, tmp
     assert analyze(module, tmp_path, dry_run=True) == (CAPTION, [])
 
 
-@pytest.mark.parametrize("content,finish", [(CAPTION, "length"), (" \n", "stop"), (None, "stop")])
+@pytest.mark.parametrize("content,finish", [(CAPTION, "length"), (' "\n', "stop"), (None, "stop")])
 def test_a_cut_off_or_empty_answer_is_not_stored(monkeypatch, tmp_path, content, finish):
     module, sent = setup_client(monkeypatch, completion(content, finish))
     assert analyze(module, tmp_path) == (None, [])

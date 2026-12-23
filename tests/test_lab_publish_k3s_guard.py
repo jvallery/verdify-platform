@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 from yaml.constructor import ConstructorError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -95,66 +97,62 @@ def test_manifest_loader_rejects_duplicate_keys():
         )
 
 
+# The stand-ins are shell scripts because a run calls them six times and Python takes much longer to start.
+#
 # The store holds more photos than the pages name. The stand-in copies what --include asks for, as the real tool does,
 # and keeps the object that lab-public-transfer.py uploads.
-FAKE_AWS = r"""#!{python}
-import os, shutil, subprocess, sys, time
-from pathlib import Path
-
-fixture = Path(os.environ["FIXTURE_DIR"])
-args = sys.argv[1:]
-with (fixture / "aws.log").open("a") as log:
-    log.write(os.environ["FIXTURE_RUN"] + ": " + " ".join(args) + "\n")
-if "put-object" in args:
-    if os.environ.get("FIXTURE_FAIL") == "upload":
-        sys.exit("no answer")
-    if os.environ.get("FIXTURE_CONTENTION"):
-        receipt = Path(os.environ["VERDIFY_SCRIPT_ROOT"]) / "lab-publish-receipt.py"
-        state = Path(os.environ["LAB_WORK_ROOT"]) / "state"
-        shutil.copy(state / "publish-status.json", fixture / "status-during-upload.json")
-        subprocess.run([sys.executable, receipt, "contention", "--state-dir", state], check=True)
-    shutil.copy(args[args.index("--body") + 1], fixture / "publication.tar")
-    print('{{"ETag": "stored"}}')
-    sys.exit()
-if os.environ.get("FIXTURE_BLOCK"):
-    (fixture / "blocked").touch()
-    while not (fixture / "release").exists():
-        time.sleep(0.02)
-if error := os.environ.get("FIXTURE_STORE_ERROR"):
-    sys.exit(error)
-target = Path(args[args.index("sync") + 2])
-target.mkdir(parents=True)
-for option, value in zip(args, args[1:]):
-    if option == "--include" and (fixture / "store" / value).exists():
-        shutil.copy(fixture / "store" / value, target)
+FAKE_AWS = r"""#!/usr/bin/env bash
+set -euo pipefail
+refuse() { echo "$1" >&2; exit 1; }
+echo "$FIXTURE_RUN: $*" >> "$FIXTURE_DIR/aws.log"
+if [[ " $* " == *" put-object "* ]]; then
+  if [[ "${FIXTURE_FAIL:-}" == upload ]]; then refuse "no answer"; fi
+  if [[ -n "${FIXTURE_CONTENTION:-}" ]]; then
+    cp "$LAB_WORK_ROOT/state/publish-status.json" "$FIXTURE_DIR/status-during-upload.json"
+    "$FIXTURE_PYTHON" "$VERDIFY_SCRIPT_ROOT/lab-publish-receipt.py" contention --state-dir "$LAB_WORK_ROOT/state"
+  fi
+  while [[ "$1" != --body ]]; do shift; done
+  cp "$2" "$FIXTURE_DIR/publication.tar"
+  echo '{"ETag": "stored"}'
+  exit
+fi
+if [[ -n "${FIXTURE_BLOCK:-}" ]]; then
+  touch "$FIXTURE_DIR/blocked"
+  until [[ -e "$FIXTURE_DIR/release" ]]; do sleep 0.1; done
+fi
+if [[ -n "${FIXTURE_STORE_ERROR:-}" ]]; then refuse "$FIXTURE_STORE_ERROR"; fi
+while [[ "$1" != sync ]]; do shift; done
+target="$3"
+mkdir -p "$target"
+while (($#)); do
+  if [[ "$1" == --include && -e "$FIXTURE_DIR/store/$2" ]]; then cp "$FIXTURE_DIR/store/$2" "$target"; fi
+  shift
+done
 """
 
 # Stands in for the two scripts that read the database. Every other step runs the real script.
-FAKE_PYTHON = r"""#!{python}
-import os, subprocess, sys, time
-from pathlib import Path
-
-fixture = Path(os.environ["FIXTURE_DIR"])
-script, args = Path(sys.argv[1]).name, sys.argv[2:]
-with (fixture / "steps.log").open("a") as log:
-    log.write(script + "\n")
-if os.environ.get("FIXTURE_FAIL") == script:
-    sys.exit(23)
-if os.environ.get("FIXTURE_HANG") == script:
-    time.sleep(30)
-option = dict(zip(args, args[1:]))
-if script == "lab-export-csv.py":
-    Path(option["--out"]).mkdir(parents=True)
-    (Path(option["--out"]) / "verdify-daily.csv").write_text("date\n2027-01-15\n")
-elif script == "lab-numbers.py":
-    for page in Path(option["--pages"]).glob("*.md"):
-        text = page.read_text().replace("<!-- block: walls -->", os.environ["FIXTURE_NUMBER"])
-        (Path(option["--out"]) / page.name).write_text(text)
-else:
-    rc = subprocess.run([sys.executable, *sys.argv[1:]]).returncode
-    if os.environ.get("FIXTURE_FAIL") == "commit" and "publish" in args:
-        os.unlink(option["--receipt"])
-    sys.exit(rc)
+FAKE_PYTHON = r"""#!/usr/bin/env bash
+set -euo pipefail
+script="${1##*/}" args=("$@")
+declare -A option
+for i in "${!args[@]}"; do option["${args[i]}"]="${args[i + 1]:-}"; done
+echo "$script" >> "$FIXTURE_DIR/steps.log"
+if [[ "${FIXTURE_FAIL:-}" == "$script" ]]; then exit 23; fi
+if [[ "${FIXTURE_HANG:-}" == "$script" ]]; then exec sleep 30; fi
+case "$script" in
+  lab-export-csv.py)
+    mkdir -p "${option[--out]}"
+    printf 'date\n2027-01-15\n' > "${option[--out]}/verdify-daily.csv" ;;
+  lab-numbers.py)
+    for page in "${option[--pages]}"/*.md; do
+      sed "s|<!-- block: walls -->|$FIXTURE_NUMBER|" "$page" > "${option[--out]}/${page##*/}"
+    done ;;
+  *)
+    rc=0
+    "$FIXTURE_PYTHON" "$@" || rc=$?
+    if [[ "${FIXTURE_FAIL:-}" == commit && " $* " == *" publish "* ]]; then rm "${option[--receipt]}"; fi
+    exit "$rc" ;;
+esac
 """
 
 # Stands in for Quartz: every file of the source becomes a file of the site.
@@ -216,6 +214,7 @@ class Harness:
             "FIXTURE_NOW": str(HOUR + 10 * 60),
             "FIXTURE_NUMBER": "77.9 %",
             "FIXTURE_RUN": "default",
+            "FIXTURE_PYTHON": sys.executable,
         }
 
     def start(self, **env: str) -> subprocess.Popen:
@@ -255,6 +254,14 @@ class Harness:
 @pytest.fixture
 def harness(tmp_path: Path) -> Harness:
     return Harness(tmp_path)
+
+
+@pytest.fixture(scope="module")
+def published_harness(tmp_path_factory) -> Harness:
+    """One that has published. A test that uses it ends with a good run, so the next one finds it like this again."""
+    harness = Harness(tmp_path_factory.mktemp("published"))
+    assert harness().returncode == 0
+    return harness
 
 
 def test_a_run_publishes_pages_files_and_only_the_named_photos(harness):
@@ -302,8 +309,8 @@ def test_a_run_publishes_pages_files_and_only_the_named_photos(harness):
         ("commit", "receipt_commit"),
     ],
 )
-def test_a_failed_step_leaves_the_last_publication(harness, step, failure_class):
-    assert harness().returncode == 0
+def test_a_failed_step_leaves_the_last_publication(published_harness, step, failure_class):
+    harness = published_harness
     before, good = (harness.dir / "publication.tar").read_bytes(), harness.status()
 
     run = harness(FIXTURE_FAIL=step, FIXTURE_NUMBER="81.0 %")
@@ -939,13 +946,7 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
 
 
 def test_rendered_prod_uses_only_the_cache_backed_quartz_runtime():
-    rendered = subprocess.run(
-        ["kustomize", "build", "deploy/k8s/overlays/prod"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    resources = [resource for resource in yaml.safe_load_all(rendered) if isinstance(resource, dict)]
+    resources = rendered_objects()
     deployment = next(
         resource
         for resource in resources
@@ -1005,6 +1006,35 @@ def test_rendered_prod_uses_only_the_cache_backed_quartz_runtime():
     assert "podAffinity" not in publisher_pod.get("affinity", {})
     assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert pvc["spec"]["storageClassName"] == "longhorn-v1-rebuildable-rwo"
+
+
+def _names_in_code(path: Path) -> set[str]:
+    """Each file name in a script, and the file of each module that it imports; not comments or docstrings."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix != ".py":
+        return set(re.findall(r"[\w-]+\.\w+", re.sub(r"(?m)^\s*#.*", "", text)))
+    nodes = list(ast.walk(ast.parse(text)))
+    docstrings = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
+    texts = [
+        n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings
+    ]
+    modules = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names}
+    modules |= {node.module for node in nodes if isinstance(node, ast.ImportFrom)}
+    return set(re.findall(r"[\w-]+\.\w+", "\n".join(texts))) | {f"{module}.py" for module in modules}
+
+
+def test_publisher_image_copies_exactly_the_scripts_that_it_uses():
+    """The image and its manifests start some scripts by path, and these name the others in their code."""
+    scripts = {path.name: path for path in (REPO_ROOT / "scripts").iterdir() if path.is_file()}
+    recipe = (REPO_ROOT / "scripts" / "Dockerfile.lab-publisher").read_text(encoding="utf-8")
+    manifests = (REPO_ROOT / "deploy/k8s/components/lab-site").glob("*.yaml")
+    starts = "\n".join([recipe, *(path.read_text(encoding="utf-8") for path in manifests)])
+    used, todo = set(), set(re.findall(r"/app/scripts/([\w-]+\.\w+)", starts))
+    while todo:
+        name = todo.pop()
+        used.add(name)
+        todo |= (_names_in_code(scripts[name]) & scripts.keys()) - used
+    assert set(re.findall(r"^\s*(?:COPY )?scripts/(\S+)", recipe, re.MULTILINE)) == used
 
 
 def test_publisher_image_and_ci_own_the_canonical_cache_scanner_and_shared_package():

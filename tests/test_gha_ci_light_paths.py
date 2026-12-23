@@ -49,12 +49,6 @@ images:
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
     digest: {D1}
 """
-RELEASE_PINS = f"""# Release 1
-kind: ImageTagTransformer
-imageTag:
-  name: registry.vallery.net/verdifyconsultancy/verdify-api
-  digest: {D1}
-"""
 
 
 def git(repo: Path, *args: str) -> str:
@@ -68,7 +62,6 @@ def repo(tmp_path: Path):
     git(tmp_path, "config", "user.name", "ci")
     files = {
         "deploy/k8s/overlays/prod/kustomization.yaml": KUSTOMIZATION,
-        "deploy/k8s/overlays/prod/release-pins.yaml": RELEASE_PINS,
         "deploy/k8s/dashboard/kustomization.yaml": KUSTOMIZATION,
         "docs/notes/free.md": "# Free\n",
         "docs/notes/read-by-a-test.md": "# Read\n",
@@ -116,10 +109,7 @@ def repo(tmp_path: Path):
 def test_digest_and_comment_changes_of_pin_files_are_the_pins_class(repo):
     result = repo(
         {
-            "deploy/k8s/overlays/prod/kustomization.yaml": KUSTOMIZATION.replace(D1, D2),
-            "deploy/k8s/overlays/prod/release-pins.yaml": RELEASE_PINS.replace(D1, D2).replace(
-                "# Release 1", "# Release 2"
-            ),
+            "deploy/k8s/overlays/prod/kustomization.yaml": KUSTOMIZATION.replace(D1, D2).replace("# pins", "# Pins"),
             "deploy/k8s/dashboard/kustomization.yaml": KUSTOMIZATION.replace(D1, D2),
         }
     )
@@ -190,9 +180,9 @@ def test_deleting_documentation_is_the_docs_class(repo):
     "edit",
     [
         None,  # deleted
-        ("symlink", "release-pins.yaml"),
+        ("symlink", "../../dashboard/kustomization.yaml"),
         "+x",  # mode only
-        KUSTOMIZATION.replace("images:", "transformers:\n# - release-pins.yaml\nimages:"),
+        KUSTOMIZATION.replace("images:", "transformers:\n# - pins.yaml\nimages:"),
     ],
 )
 def test_a_pin_file_deleted_linked_mode_changed_or_reshaped_runs_everything(repo, edit):
@@ -207,9 +197,9 @@ def test_an_added_pin_file_runs_everything(tmp_path):
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-qm", "base")
     base = git(tmp_path, "rev-parse", "HEAD")
-    pins = tmp_path / "deploy/k8s/overlays/prod/release-pins.yaml"
+    pins = tmp_path / "deploy/k8s/overlays/prod/kustomization.yaml"
     pins.parent.mkdir(parents=True)
-    pins.write_text(RELEASE_PINS)
+    pins.write_text(KUSTOMIZATION)
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-qm", "add")
     assert IMPACT.classify(tmp_path, base, git(tmp_path, "rev-parse", "HEAD"))["light"] == "none"

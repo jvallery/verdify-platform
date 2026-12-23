@@ -124,9 +124,15 @@ def test_a_source_change_beside_documentation_publishes_and_lists_both(repo):
 
 def test_other_images_follow_their_own_inputs(repo):
     assert repo(["mcp/server.py"])["profiles"] == ["mcp"]
-    assert repo(["scripts/other-tool.py"])["profiles"] == ["lab-publisher"]
+    assert repo(["scripts/other-tool.py"])["profiles"] == []
+    assert repo(["scripts/lab-numbers.py"])["profiles"] == ["lab-publisher"]
     assert repo(["api/main.py"])["profiles"] == ["api"]
     assert repo(["uv.lock"])["profiles"] == ["api", "mcp", "ingestor"]
+
+
+def test_the_ignore_file_publishes_only_images_that_copy_from_the_repository(repo):
+    profiles = repo([".dockerignore"])["profiles"]
+    assert set(IMPACT.PROFILES) - set(profiles) == {"esphome-ci", "grafana-image-renderer", "timescaledb"}
 
 
 def test_a_pull_request_builds_no_image_for_carried_inputs(repo):

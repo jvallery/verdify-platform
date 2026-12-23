@@ -15,11 +15,11 @@ import ast
 import asyncio
 import json
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+from conftest import PROD_OVERLAY, kustomize
 
 from verdify_schemas.alerts import AlertEnvelope
 
@@ -121,9 +121,7 @@ def test_the_heartbeat_opens_at_the_streak_and_resolves_on_recovery():
 
 @pytest.fixture(scope="module")
 def prod_render() -> str:
-    return subprocess.run(
-        ["kustomize", "build", str(ROOT / "deploy/k8s/overlays/prod")], check=True, capture_output=True, text=True
-    ).stdout
+    return kustomize(PROD_OVERLAY)
 
 
 def test_the_prod_render_carries_no_slack_env_secret_or_relay(prod_render):

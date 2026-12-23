@@ -797,7 +797,8 @@ def test_water_daily_reads_only_the_asked_days_in_one_snapshot():
     assert (result.days[0].date, result.days[-1].date) == (first, today)
     assert result.days[-2].by_line == {"L11": 1} and result.days[-1].by_line == {}
     sent = dict(conn.sent)
-    assert sent[reads._WATER_DAYS_SQL] == ("vallery", first, today)
+    midnights = [reads.local_midnight(den(2, 12) + timedelta(days=n)) for n in range(-29, 2)]
+    assert sent[reads._WATER_DAYS_SQL] == ("vallery", first, today, midnights)
     starts, ends = sent[irrigation_runs._EDGES_SQL][1:3]
     assert set(starts) == {reads.local_midnight(den(2, 12) - timedelta(days=29))} and set(ends) == {den(3, 0)}
     assert len(asyncio.run(reads.water_daily(conn, days=90)).days) == 90
@@ -1234,10 +1235,17 @@ def test_one_model_per_openapi_schema():
     assert reads.ActorRef is ActorRef
 
 
-@pytest.mark.parametrize("first", ["settings", "reads", "alerts", "activity"])
-def test_the_services_import_in_any_order(first):
+def test_the_services_import_in_any_order():
     """reads imports settings and settings calls reads.reporting(): neither import order may break (VD-58's MCP)."""
-    code = f"import verdify_services.{first}; import verdify_services.reads, verdify_services.settings"
+    code = """
+import importlib, sys
+for first in ("settings", "reads", "alerts", "activity"):
+    print("first:", first, flush=True)
+    for name in [name for name in sys.modules if name.startswith("verdify_services")]:
+        del sys.modules[name]
+    for module in (first, "reads", "settings"):
+        importlib.import_module(f"verdify_services.{module}")
+"""
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
 

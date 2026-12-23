@@ -241,10 +241,18 @@ def db(log) -> Db:
     return Db(log)
 
 
+@pytest.fixture(scope="module")
+def shared_app():
+    """One app for the tests of this file, as in test_operator_api_auth."""
+    settings, pool = dataclasses.replace(SETTINGS), FakePool(FakeDb())
+    return operator_api.create_app(settings=settings, pool=pool), settings, pool
+
+
 @pytest.fixture
-def client(fake, sessions, db):
-    settings = dataclasses.replace(SETTINGS, setpoint_server_url=fake.url)
-    app = operator_api.create_app(settings=settings, pool=FakePool(sessions))
+def client(shared_app, fake, sessions, db):
+    app, settings, pool = shared_app
+    object.__setattr__(settings, "setpoint_server_url", fake.url)  # frozen, but every test has a server of its own
+    pool.db = sessions
     lend(app, db)
     with TestClient(app) as client:
         yield client

@@ -6,22 +6,10 @@ import os
 import subprocess
 from pathlib import Path
 
-import yaml
+from conftest import rendered_objects
 
 REPO_ROOT = Path(__file__).parents[1]
-PROD = REPO_ROOT / "deploy/k8s/overlays/prod"
-REVIEW_ALIAS = REPO_ROOT / "deploy/k8s/overlays/prod-runtime-role-boundary"
-
-
-def _render(overlay: Path) -> list[dict]:
-    result = subprocess.run(
-        ["kustomize", "build", str(overlay)],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return [document for document in yaml.safe_load_all(result.stdout) if document]
+REVIEW_ALIAS = "deploy/k8s/overlays/prod-runtime-role-boundary"
 
 
 def _deployment(documents: list[dict], name: str) -> dict:
@@ -64,11 +52,11 @@ def _assert_config_key(item: dict, key: str) -> None:
 
 
 def test_review_alias_is_byte_equivalent_to_active_production_target():
-    assert _render(REVIEW_ALIAS) == _render(PROD)
+    assert rendered_objects(REVIEW_ALIAS) == rendered_objects()
 
 
 def test_active_cutover_removes_owner_password_and_binds_exact_runtime_keys():
-    documents = _render(REVIEW_ALIAS)
+    documents = rendered_objects(REVIEW_ALIAS)
     api_env = _env(_deployment(documents, "verdify-api"), "api")
     ingestor_env = _env(_deployment(documents, "verdify-ingestor"), "ingestor")
 
@@ -87,7 +75,7 @@ def test_active_cutover_removes_owner_password_and_binds_exact_runtime_keys():
 
 
 def test_active_cutover_bootstraps_and_attests_both_actual_logins_before_sync():
-    documents = _render(REVIEW_ALIAS)
+    documents = rendered_objects(REVIEW_ALIAS)
     bootstrap = _job(documents, "verdify-runtime-role-bootstrap")
     migration = _job(documents, "verdify-migrate")
 
@@ -195,7 +183,7 @@ def test_active_cutover_bootstraps_and_attests_both_actual_logins_before_sync():
 
 
 def test_bootstrap_pipes_raw_passwords_only_to_non_echoing_psql_prompts(tmp_path: Path):
-    documents = _render(REVIEW_ALIAS)
+    documents = rendered_objects(REVIEW_ALIAS)
     bootstrap = _job(documents, "verdify-runtime-role-bootstrap")
     container = next(
         item for item in bootstrap["spec"]["template"]["spec"]["containers"] if item["name"] == "bootstrap-and-attest"
@@ -305,7 +293,7 @@ esac
 
 
 def test_bootstrap_rejects_noncanonical_passwords_before_psql(tmp_path: Path):
-    documents = _render(REVIEW_ALIAS)
+    documents = rendered_objects(REVIEW_ALIAS)
     bootstrap = _job(documents, "verdify-runtime-role-bootstrap")
     container = next(
         item for item in bootstrap["spec"]["template"]["spec"]["containers"] if item["name"] == "bootstrap-and-attest"
@@ -360,7 +348,7 @@ exit 0
 
 
 def test_cutover_is_active_in_production_with_experiment_still_off():
-    documents = _render(PROD)
+    documents = rendered_objects()
     api_env = _env(_deployment(documents, "verdify-api"), "api")
     ingestor_env = _env(_deployment(documents, "verdify-ingestor"), "ingestor")
 
@@ -397,7 +385,7 @@ def test_cutover_is_active_in_production_with_experiment_still_off():
 
 
 def test_production_presync_hook_explicitly_runs_ledgered_migrations():
-    documents = _render(PROD)
+    documents = rendered_objects()
     migration = _job(documents, "verdify-migrate")
     assert migration["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
     migration_env = _pod_container_env(migration, "migrate")

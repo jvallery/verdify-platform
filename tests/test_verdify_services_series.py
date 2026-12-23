@@ -763,8 +763,36 @@ def test_band_carries_a_late_pass_at_most_600_s_and_nulls_past_retention():
     assert seeded.temp_low[:3] == [75.2, 75.2, None] and seeded.temp_high == [None] * len(axis)
 
 
+@pytest.fixture(autouse=True)
+def no_phase_kept(monkeypatch):
+    """Each test starts as a new process does: no solar phase has been read yet."""
+    monkeypatch.setattr(s, "_PHASES", {})
+
+
 def no_phase_change(steps):
     return [{"ts": ts, "phase": 1.0} for ts in steps]
+
+
+def test_a_solar_phase_is_read_from_the_database_once(monkeypatch):
+    def hour_as_phase(steps):
+        return [{"ts": ts, "phase": ts.hour / 6} for ts in steps]
+
+    def asked(conn):
+        return [args[0] for sql, args in conn.fetches if sql == s.PHASES_SQL]
+
+    axis = s.aligned_starts(NOW - timedelta(hours=2), NOW, 300)
+    conn = FakeConnection([("fn_solar_phase", hour_as_phase)])
+    first = run(s.solar_phases(conn, axis))
+    assert first == hour_as_phase(axis) and asked(conn) == [axis]
+    assert run(s.solar_phases(conn, axis)) == first and asked(conn) == [axis]
+    # Ten minutes later only the two new steps are asked for.
+    later = s.aligned_starts(NOW - timedelta(hours=2, minutes=-10), NOW + timedelta(minutes=10), 300)
+    assert run(s.solar_phases(conn, later)) == hour_as_phase(later)
+    assert asked(conn) == [axis, later[-2:]]
+    # Over the limit the older steps go, never one that is asked for.
+    monkeypatch.setattr(s, "_PHASES_KEPT", 10)
+    tomorrow = [ts + timedelta(days=1) for ts in axis]
+    assert run(s.solar_phases(conn, tomorrow)) == hour_as_phase(tomorrow) and set(s._PHASES) == set(tomorrow)
 
 
 def test_the_2026_11_01_band_reads_74_92_to_84_92_with_the_crop_band():

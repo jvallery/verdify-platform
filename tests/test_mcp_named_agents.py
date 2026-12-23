@@ -27,18 +27,16 @@ import importlib.util
 import json
 import logging
 import os
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
-import yaml
+from conftest import rendered_objects
 from test_mcp_audience_auth import AGENT_TOOLS
 from test_verdify_services_alerts import FakeAlertDB
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PROD_OVERLAY = REPO_ROOT / "deploy" / "k8s" / "overlays" / "prod"
 
 # The reads and alerts VD-59 grants. The rest of the architecture §5.6 agent
 # column (AGENT_TOOLS) joined with #1171, #1173, #1174 and #1177.
@@ -667,10 +665,7 @@ class TestAlertsAttribution:
 
 @pytest.fixture(scope="module")
 def rendered():
-    output = subprocess.run(
-        ["kustomize", "build", str(PROD_OVERLAY)], cwd=REPO_ROOT, check=True, capture_output=True, text=True
-    ).stdout
-    return [document for document in yaml.safe_load_all(output) if isinstance(document, dict)]
+    return rendered_objects()
 
 
 def _named(rendered, kind: str, name: str) -> dict:

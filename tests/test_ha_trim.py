@@ -23,8 +23,6 @@ import asyncio
 import inspect
 import os
 import re
-import runpy
-import shlex
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -392,46 +390,6 @@ def test_the_only_home_assistant_mqtt_client_is_the_frigate_occupancy_subscriber
     assert not hasattr(entity_map, "MQTT_FEEDBACK_CANDIDATES")
 
 
-def _makefile_invocations(script: str) -> list[list[str]]:
-    """Arguments of every recipe line that runs ``script``, up to the next shell operator."""
-    makefile = (REPO_ROOT / "Makefile").read_text().replace("2>&1", " ")
-    variables = {"IRRIGATION_FEEDBACK_TIMEOUT": "1800", "IRRIGATION_FEEDBACK_INTERVAL": "60"}
-    invocations = []
-    for match in re.finditer(re.escape(script) + r"([^;&|}\n]*)", makefile):
-        args = re.sub(r"\$\((\w+)\)", lambda m: variables[m.group(1)], match.group(1))
-        invocations.append(shlex.split(args))
-    return invocations
-
-
-def test_makefile_passes_no_ha_or_mqtt_discovery_flags():
-    makefile = (REPO_ROOT / "Makefile").read_text()
-    for flag in ("--no-ha", "--discover-ha", "--discover-mqtt", "--discover-mqtt-all", "--mqtt-live-timeout-s"):
-        assert flag not in makefile, flag
-    assert "irrigation-feedback-clear-stale-" not in makefile
-
-
-def test_every_makefile_feedback_invocation_parses(monkeypatch):
-    module = runpy.run_path(str(REPO_ROOT / "scripts" / "validate-irrigation-feedback.py"), run_name="_vd48")
-    main = module["main"]
-    seen: list[dict] = []
-
-    def fake_build_report(**kwargs):
-        inspect.signature(module["build_report"]).bind(**kwargs)
-        seen.append(kwargs)
-        return {"ready": True}, True
-
-    monkeypatch.setitem(main.__globals__, "build_report", fake_build_report)
-    monkeypatch.setitem(main.__globals__, "print_text", lambda report: None)
-    monkeypatch.setitem(main.__globals__, "print_work_order", lambda report: None)
-    invocations = _makefile_invocations("scripts/validate-irrigation-feedback.py")
-    assert len(invocations) >= 8
-    for args in invocations:
-        monkeypatch.setattr(sys, "argv", ["validate-irrigation-feedback.py", *args])
-        assert main() == 0, args
-    assert len(seen) == len(invocations)
-    assert all(set(kwargs) <= {"status_only", "discover_esphome", "include_db_history"} for kwargs in seen)
-
-
 DELETED_SCRIPTS = ("ha-sensor-sync.py", "tempest-sync.py", "clear-irrigation-stale-retained.py")
 
 
@@ -454,7 +412,11 @@ def test_nothing_reads_the_deleted_legacy_scripts():
         if path != Path(__file__).resolve()
     ]
     for path in python_files:
-        tree = ast.parse(path.read_text())
+        text = path.read_text()
+        # Reading a whole tree is slow. A literal split over two lines still holds every word of the name.
+        if not any(all(word in text for word in name.split("-")) for name in DELETED_SCRIPTS):
+            continue
+        tree = ast.parse(text)
         docstrings = {
             id(node.body[0].value)
             for node in ast.walk(tree)

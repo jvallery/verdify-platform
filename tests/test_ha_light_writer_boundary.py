@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -93,20 +94,7 @@ def test_firmware_light_calls_share_lutron_targets_without_climate_service_calls
 def test_both_prod_device_paths_keep_one_recreate_pod():
     # A negative manifest fixture catches accidental second pods or a rolling
     # overlap even if the live deployment currently looks healthy.
-    import subprocess
-
-    rendered = subprocess.run(
-        ["kustomize", "build", "deploy/k8s/overlays/prod"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    deployments = {
-        item["metadata"]["name"]: item
-        for item in yaml.safe_load_all(rendered)
-        if isinstance(item, dict) and item.get("kind") == "Deployment"
-    }
+    deployments = {item["metadata"]["name"]: item for item in rendered_objects() if item["kind"] == "Deployment"}
 
     def assert_one_recreate(deployment):
         assert deployment["spec"]["replicas"] == 1

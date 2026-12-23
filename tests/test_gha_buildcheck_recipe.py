@@ -113,7 +113,8 @@ def test_a_change_of_the_recipe_builds_the_image(repo):
     }
     changed = {name: (ROOT / name).read_text() if name in REAL else "" for names in recipe.values() for name in names}
     assert repo.builds({name: text + "# changed\n" for name, text in changed.items()}) == recipe
-    assert repo.builds({".dockerignore": "docs\n"}) == dict.fromkeys(IMPACT.PROFILES, [".dockerignore"])
+    copying = set(IMPACT.PROFILES) - {"esphome-ci", "grafana-image-renderer", "timescaledb"}
+    assert repo.builds({".dockerignore": "docs\n"}) == dict.fromkeys(copying, [".dockerignore"])
 
 
 def test_each_file_that_the_packages_are_installed_from_builds_the_image(repo):

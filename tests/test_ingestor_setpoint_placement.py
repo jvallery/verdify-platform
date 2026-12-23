@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import subprocess
-
-import yaml
+from conftest import rendered_objects
 
 # The ingestor is pinned to node4/node5 by hostname, not by node class:
 # its ESP32/Shelly egress source set is the node4/node5 SNAT addresses (staged
@@ -15,17 +13,7 @@ SETPOINT_SELECTOR = {"agentfleet.vallery.net/control-plane": "false"}
 
 
 def rendered_deployments() -> dict[str, dict]:
-    rendered = subprocess.run(
-        ["kustomize", "build", "deploy/k8s/overlays/prod"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    return {
-        resource["metadata"]["name"]: resource
-        for resource in yaml.safe_load_all(rendered)
-        if isinstance(resource, dict) and resource.get("kind") == "Deployment"
-    }
+    return {item["metadata"]["name"]: item for item in rendered_objects() if item["kind"] == "Deployment"}
 
 
 def test_prod_device_writers_require_exact_worker_selectors() -> None:

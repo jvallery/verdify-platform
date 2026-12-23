@@ -9,26 +9,17 @@ from functools import cache
 from pathlib import Path
 
 import pytest
-import yaml
+from conftest import rendered_objects
 
 REPO_ROOT = Path(__file__).parents[1]
-PROD_OVERLAY = REPO_ROOT / "deploy/k8s/overlays/prod"
 FIXTURES = REPO_ROOT / "tests/fixtures/db_backup_retry"
 
 
 @cache
 def _backup_script() -> str:
-    rendered = subprocess.run(
-        ["kustomize", "build", str(PROD_OVERLAY)],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    documents = [document for document in yaml.safe_load_all(rendered.stdout) if document]
     cronjob = next(
         document
-        for document in documents
+        for document in rendered_objects()
         if document.get("kind") == "CronJob" and document["metadata"]["name"] == "verdify-db-backup"
     )
     container = next(

@@ -1,17 +1,14 @@
 """Render the full overlay so later patches cannot reintroduce host pinning."""
 
-import subprocess
-
 import pytest
-import yaml
+from conftest import rendered_objects
 
 from scripts.lab_cache_generation import MAX_TREE
 
 
 @pytest.fixture(scope="module")
 def workloads():
-    rendered = subprocess.check_output(["kustomize", "build", "deploy/k8s/overlays/prod"], text=True)
-    return {(item["kind"], item["metadata"]["name"]): item for item in yaml.safe_load_all(rendered) if item}
+    return {(item["kind"], item["metadata"]["name"]): item for item in rendered_objects()}
 
 
 @pytest.mark.parametrize(

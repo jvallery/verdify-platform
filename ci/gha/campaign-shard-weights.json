@@ -12,6 +12,7 @@
     "tests/test_dashboard_db_band_compliance.py": 127,
     "tests/test_dashboard_db_band_dryout_305.py": 59,
     "tests/test_dashboard_db_climate_alerts.py": 20,
+    "tests/test_dashboard_db_compressed_readers.py": 4,
     "tests/test_dashboard_db_coverage_alerts.py": 18,
     "tests/test_dashboard_db_coverage_alerts_h3.py": 18,
     "tests/test_dashboard_db_crops_writes.py": 35,
