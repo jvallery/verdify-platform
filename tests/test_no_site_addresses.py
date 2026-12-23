@@ -8,6 +8,7 @@ ConfigMaps of deploy/k8s/SECRETS.md, "Device endpoints".
 import ipaddress
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,17 +42,21 @@ def test_the_scan_sees_a_host_and_passes_ranges_defaults_and_examples():
     assert list(site_addresses("10.0.0.0/8 192.168.0.0/16 10.43.0.10 10.42.0.0/16 192.0.2.10 1.10.0.0.1")) == []
 
 
+def count_in(name):
+    path = ROOT / name
+    if name in APPLIED or path.is_symlink() or not path.is_file():
+        return name, 0
+    try:
+        return name, len(set(site_addresses(path.read_bytes().decode("utf-8"))))
+    except UnicodeDecodeError:
+        return name, 0  # an image or an archive
+
+
 def test_no_tracked_file_names_a_site_host():
     names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    found = {}
-    for name in filter(None, names):
-        path = ROOT / name
-        if name in APPLIED or path.is_symlink() or not path.is_file():
-            continue
-        try:
-            hits = sorted(set(site_addresses(path.read_text(encoding="utf-8"))))
-        except UnicodeDecodeError:
-            continue
-        if hits:
-            found[name] = len(hits)  # the count only: a failure must not print the address
-    assert not found, found
+    # Opening thousands of small files is mostly waiting for the disk, so read them side by side.
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        counts = dict(pool.map(count_in, filter(None, names)))
+    assert len(counts) > 1000, "expected the whole repository"
+    found = {name: count for name, count in counts.items() if count}
+    assert not found, found  # counts only: a failure must not print the address
