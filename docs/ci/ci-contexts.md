@@ -10,7 +10,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 |---|---|
 | `ci / trusted-precheck` | refuses fork pull requests and untrusted events |
 | `ci / path-impact` | classifies the change (light paths below) |
-| `ci / validate` | aggregate of the validate parts: containment-firmware, pure-logic-1, pure-logic-2, rest |
+| `ci / validate` | aggregate of the validate parts: containment-firmware, pure-logic-1, pure-logic-2, rest; for a pin-only change, of `validate-pins` instead |
 | `ci / dashboard` | aggregate of the three `dashboard-<part>` jobs (`checks`, `browser-1of2`, `browser-2of2`), each running its share of the dashboard checks when its path impact selects them |
 | `ci / campaign` | aggregate of the `campaign-qualification-<i>of6` shards |
 | `ci / lint` | lint |
@@ -35,7 +35,7 @@ still reports; a check that the class does not need passes as "not impacted":
 
 | Class | When | What runs |
 |---|---|---|
-| `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml`, `deploy/k8s/overlays/prod/release-pins.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | the validate `pins` part (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape and release-pin tests), secret-scan, lint, buildcheck |
+| `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml`, `deploy/k8s/overlays/prod/release-pins.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | `validate-pins` in place of the validate parts (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape and release-pin tests), secret-scan, lint, buildcheck |
 | `docs` | every changed path is Markdown whose file name no file under `tests/`, `verdify_schemas/tests/`, `scripts/`, `ci/`, `.github/` or the `Makefile` mentions | secret-scan, lint, buildcheck (the ingestor image copies `docs/`), dashboard when its own flag selects it |
 | full | anything else, every classifier fallback, and the nightly `schedule` run (09:17 UTC, no base) | everything, as before |
 
@@ -52,8 +52,8 @@ every shard succeeded or the class skipped the matrix (`ci/gha/require-success.s
 `tests/test_gha_ci_light_paths.py`).
 
 Placement (#1716, estate-ci#229 C3): `ci / trusted-precheck`, `ci / path-impact`,
-`ci / secret-scan`, `ci / lint`, `buildcheck-impact` and every aggregate run on
-`verdify-platform-ci-gate` (runner container only, warm, slot-free), so a docs-only
+`ci / secret-scan`, `ci / lint`, `validate-pins`, `buildcheck-impact` and every aggregate
+run on `verdify-platform-ci-gate` (runner container only, warm, slot-free), so a docs-only
 or pin-only run no longer queues behind validate or campaign shards on
 `verdify-platform-ci` or `-ci-tools`.
 

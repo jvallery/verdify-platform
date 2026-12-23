@@ -315,7 +315,7 @@ def test_missing_base_falls_back_to_the_full_run(tmp_path):
 
 @pytest.mark.parametrize(
     ("light", "parts", "full"),
-    [("none", IMPACT.FULL_VALIDATE_PARTS, "true"), ("pins", ["pins"], "false"), ("docs", [], "false")],
+    [("none", IMPACT.FULL_VALIDATE_PARTS, "true"), ("pins", [], "false"), ("docs", [], "false")],
 )
 def test_outputs_select_the_validate_parts(tmp_path, monkeypatch, light, parts, full):
     receipt = {"mode": "validate", "profiles": [], "checks": dict.fromkeys(IMPACT.CHECKS, False), "light": light}
@@ -326,6 +326,8 @@ def test_outputs_select_the_validate_parts(tmp_path, monkeypatch, light, parts, 
     assert json.loads((out / "validate-parts").read_text()) == parts
     assert (out / "full").read_text() == full
     assert (out / "light").read_text() == light
+    # path-impact.sh refuses any other list for the class.
+    assert f"'{light}:{(out / 'validate-parts').read_text()}'" in (GHA / "path-impact.sh").read_text()
 
 
 def _workflow_jobs() -> dict:
@@ -441,6 +443,18 @@ def test_registry_step_not_impacted_passes_before_any_work(tmp_path, value, code
 def test_the_pins_part_fails_on_a_rendered_secret(render, code):
     result = subprocess.run(["bash", str(GHA / "assert-no-secret.sh")], input=render, capture_output=True, text=True)
     assert result.returncode == code, result.stdout + result.stderr
+
+
+def test_a_pins_change_runs_the_pin_check_on_the_small_set_in_place_of_the_validate_parts():
+    jobs = _workflow_jobs()
+    pins = jobs["validate-pins"]
+    assert pins["if"] == "${{ needs.path-impact.outputs.light == 'pins' }}"
+    assert pins["with"]["run"] == "ci/gha/pins-check.sh"
+    assert pins["with"]["runner"] == "verdify-platform-ci-gate"
+    # The class selects no validate part, so only this result keeps a failed pin check from merging.
+    assert jobs["validate"]["with"]["run"].endswith(
+        " validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}"
+    )
 
 
 def test_pins_check_uses_the_secret_guard_and_the_non_zero_digest_tests():

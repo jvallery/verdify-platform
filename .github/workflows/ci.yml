@@ -13,8 +13,8 @@
 #
 # Light paths (CI audit 2026-11-16): the path-impact job classifies the change
 # (ci/gha/verdify_path_impact.py) and its outputs select the checks:
-#   light=pins  every change is a digest (or comment) line of a pin file: only the
-#               validate "pins" part (both renders, zero Secret, pin shape) runs
+#   light=pins  every change is a digest (or comment) line of a pin file: only
+#               validate-pins (both renders, zero Secret, pin shape) runs, on the small set
 #   light=docs  every change is Markdown no test, script or CI file names: no
 #               validate part, campaign-qualification or platform check runs
 #   full=true   anything else: every check, as before
@@ -40,9 +40,9 @@
 #   verdify-platform-ci-dashboard  job image weather-ci (node, pnpm, Playwright)
 #   verdify-platform-buildcheck    Kaniko, no push credential (PR image build-check)
 #   verdify-platform-ci-gate       runner container only (estate-ci#229 C3): trusted-precheck,
-#                                  path-impact, buildcheck-impact, secret-scan, lint and every
-#                                  aggregate, so a docs-only or pin-only run never queues behind
-#                                  work shards
+#                                  path-impact, buildcheck-impact, secret-scan, lint, validate-pins
+#                                  and every aggregate, so a docs-only or pin-only run never queues
+#                                  behind work shards
 #
 # Portability (Forgejo/Gitea Actions): each job is checkout plus one `run:` of a
 # ci/gha/ script and /opt/estate-ci helpers; vendor checks.yml if the forge
@@ -109,7 +109,7 @@ jobs:
   # parallel parts (VALIDATE_PART, #1459); each part stays serial inside so the
   # wall-clock assertions keep their own CPU. The required context
   # "ci / validate" is the aggregate, which fails unless every part succeeded.
-  # Path impact lists the parts: the four, only "pins" (pin-only), or none (docs-only).
+  # Path impact lists the parts: the four, or none (pin-only and docs-only).
   # "ci / platform-static", "ci / platform-tests" and "ci / firmware-logic" aggregate the
   # same parts (#1716 C2).
   validate-part:
@@ -129,14 +129,28 @@ jobs:
       in-job-image: true
       timeout-minutes: 45
 
+  # A pin-only change runs this one check in place of the parts. Its own job, because
+  # `runner:` takes a literal label (tests/test_no_hosted_runner_workflows.py): the check
+  # needs neither the parts' job image nor their packages, so it runs on the small set.
+  validate-pins:
+    name: ci
+    needs: [trusted-precheck, path-impact]
+    if: ${{ needs.path-impact.outputs.light == 'pins' }}
+    uses: ./.github/workflows/estate-checks.yml
+    with:
+      name: validate-pins
+      run: ci/gha/pins-check.sh
+      runner: verdify-platform-ci-gate
+      timeout-minutes: 10
+
   validate:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: validate
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
@@ -144,23 +158,23 @@ jobs:
   # platform-static and platform-tests aggregate the validate parts (#1716 C2).
   platform-static:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: platform-static
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
   platform-tests:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: platform-tests
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
@@ -201,12 +215,12 @@ jobs:
   # firmware-logic aggregates the validate parts too: containment-firmware runs its suites (#1716 C2).
   firmware-logic:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: firmware-logic
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
