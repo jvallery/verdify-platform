@@ -69,7 +69,8 @@ export class MockPlot {
     if (!entry) { entry = { key, plots: [] }; syncs.set(key, entry); }
     return entry;
   }
-  static reset() { created.length = 0; syncs.clear(); MockPlot.zones = []; }
+  /** Forgets the earlier tests' plots and observers: an observer holds the page it was mounted on. */
+  static reset() { created.length = 0; syncs.clear(); MockPlot.zones = []; FakeResizeObserver.instances = []; }
   /** uPlot.paths: the bars builder records its options. */
   static paths = {
     bars: (opts: unknown) => Object.assign(() => null, { bars: opts }),

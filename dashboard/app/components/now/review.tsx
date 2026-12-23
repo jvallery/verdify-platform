@@ -6,6 +6,7 @@
  * five lines (B11); "Read ›" leads to the rest.
  */
 import { Link } from "react-router";
+import { dayTitle } from "../../lib/format";
 import type { Review, ReviewPage } from "../../lib/operator-api";
 import { READ_INTERVAL_MS, panelRead, useApiRead } from "../../lib/queries";
 import { words } from "../../lib/words";
@@ -24,8 +25,7 @@ export function firstParagraph(summary: string | null | undefined): string | nul
 
 /** "Nov 1 · Written", "Nov 1 · Failed: the reviewer could not be reached". */
 export function reviewState(review: Pick<Review, "review_date" | "status" | "failure" | "kind">): string {
-  const parsed = Date.parse(`${review.review_date}T12:00:00Z`);
-  const day = Number.isFinite(parsed) ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(parsed) : review.review_date;
+  const day = dayTitle(review.review_date, "short");
   const failure = review.status === "failed" && review.failure ? `: ${words("review_failure", review.failure)}` : "";
   return `${words("review_kind", review.kind)} for ${day} · ${words("review_status", review.status)}${failure}`;
 }

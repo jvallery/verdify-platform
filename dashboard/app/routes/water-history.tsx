@@ -21,7 +21,7 @@ import { SectionHeader } from "../components/layout/section-header";
 import { PanelError, PanelErrorBoundary } from "../components/panel";
 import { Table, type TableColumn } from "../components/table";
 import { RecordWater } from "../components/water/record-water";
-import { dateShift, daySpan, formatNumber, localDayStart, sentenceStart } from "../lib/format";
+import { dateShift, daySpan, formatNumber, localDate, localDayStart, sentenceStart } from "../lib/format";
 import { runGraphUrl } from "../lib/graph-link";
 import { LINES } from "../lib/lines";
 import { CAUSES, OUTCOMES, PURPOSES, apiGet, purposeOf, type IrrigationLine, type Purpose, type Run, type RunPage } from "../lib/operator-api";
@@ -245,7 +245,7 @@ function RunsSection({ names, today, days, purpose, search, setSearch }: {
   const failedOlder = reads.find((read) => read.isError);
   const last = pages.at(-1) ?? { fromAt: range.fromAt, toAt: range.toAt };
   const lastPage = loaded[loaded.length - 1];
-  const lastFrom = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(last.fromAt));
+  const lastFrom = localDate(last.fromAt);
   const next: Page | null = lastPage?.next_cursor ? { fromAt: last.fromAt, toAt: last.toAt, cursor: lastPage.next_cursor }
     : !explicit && lastFrom > periodStart ? (() => {
       // The 31 local days before (30 if they hold the fall-back), never before the period.
