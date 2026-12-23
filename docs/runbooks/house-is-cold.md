@@ -25,5 +25,8 @@ after about 2 hours at the earliest and under 32 °F after about 4 (simulated on
   58 °F at -4 °F.
 - Under 32 °F the controller reads no temperature and keeps the gas furnace off, even with the gas back on. The next
   controller release corrects that.
-- How to run the electric heater without the controller: not checked yet.
+- Without electricity neither heater works: the furnace needs it too.
+- The electric heater can run without the controller. From March 22 to 26, 2026 it did, for 67 hours without a pause, on
+  a switch of its own that sits on the heater (the owner's notes). Nothing stops it then: stay with it, and switch it off
+  again.
 - The dashboard's page Now shows the temperatures. The maintainer gives the sign-in.
