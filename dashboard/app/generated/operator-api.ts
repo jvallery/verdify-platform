@@ -1840,7 +1840,7 @@ export interface components {
                 readonly end: string;
                 /**
                  * @description Why the ingestor lost telemetry, as stored
-                 * @example ingestor_restart
+                 * @example controller_connection_lost
                  * @example ingestor_process_restart
                  */
                 readonly reason: string;
@@ -1850,6 +1850,7 @@ export interface components {
                  * @description What the ingestor saved when it came back, as stored
                  * @example snapshot_taken
                  * @example snapshot_incomplete
+                 * @example partial
                  */
                 readonly status: string;
             }[];
@@ -3599,7 +3600,7 @@ export interface components {
             readonly gaps?: readonly {
                 /** Format: date-time */
                 readonly end: string;
-                /** @description As stored, e.g. ingestor_restart; the UI words it and shows an unknown one raw */
+                /** @description As stored, e.g. controller_connection_lost; the UI words it and shows an unknown one raw */
                 readonly reason: string | null;
                 /** Format: date-time */
                 readonly start: string;

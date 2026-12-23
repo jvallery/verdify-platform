@@ -1425,7 +1425,7 @@ components:
             properties:
               start: {type: string, format: date-time}
               end: {type: string, format: date-time}
-              reason: {type: [string, 'null'], description: 'As stored, e.g. ingestor_restart; the UI words it and shows an unknown one raw'}
+              reason: {type: [string, 'null'], description: 'As stored, e.g. controller_connection_lost; the UI words it and shows an unknown one raw'}
     SeriesColumns:
       type: object
       required: [avg, min, max, count, source]
@@ -3436,8 +3436,8 @@ components:
               start: {type: string, format: date-time}
               end: {type: string, format: date-time}
               duration_s: {type: integer}
-              reason: {type: string, description: 'Why the ingestor lost telemetry, as stored', examples: [ingestor_restart, ingestor_process_restart]}
-              status: {type: string, description: 'What the ingestor saved when it came back, as stored', examples: [snapshot_taken, snapshot_incomplete]}
+              reason: {type: string, description: 'Why the ingestor lost telemetry, as stored', examples: [controller_connection_lost, ingestor_process_restart]}
+              status: {type: string, description: 'What the ingestor saved when it came back, as stored', examples: [snapshot_taken, snapshot_incomplete, partial]}
         replayed:
           type: array
           description: The quarters of one-minute records the controller replayed from its gap log, newest first, at most 200

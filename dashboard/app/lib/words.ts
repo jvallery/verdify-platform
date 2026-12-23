@@ -858,9 +858,10 @@ const DELIVERY_SOURCE = {
   ingestor: "the host",
   none: "not recorded",
 } as const;
-/** `DataContinuity.outages[].reason`: why the host lost telemetry (data_gaps.reason). */
+/** `DataContinuity.outages[].reason`: why the host lost telemetry (data_gaps.reason). Older rows call a lost connection `ingestor_restart`. */
 const DATA_GAP_REASON = {
-  ingestor_restart: "the host reconnected to the controller",
+  controller_connection_lost: "the connection to the controller was lost",
+  ingestor_restart: "the connection to the controller was lost",
   ingestor_process_restart: "the host's telemetry reader restarted",
 } as const;
 /** `DataContinuity.outages[].status`: what the host saved when it came back (data_gaps.backfill_status). */
@@ -868,6 +869,7 @@ const DATA_GAP_STATUS = {
   snapshot_taken: "state saved on return",
   snapshot_incomplete: "state partly saved on return",
   pending: "not restored yet",
+  partial: "partly restored",
   backfilled: "restored",
   unrecoverable: "lost",
   ignored: "set aside",

@@ -20,11 +20,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-INGESTOR_PATH = str(ROOT / "ingestor")
-if INGESTOR_PATH not in sys.path:
-    sys.path.insert(0, INGESTOR_PATH)
-
-import gap_replay  # noqa: E402
 
 PREDECESSOR = 320
 API, INGESTOR = "verdify_api_runtime_login", "verdify_ingestor_runtime_login"
@@ -163,24 +158,6 @@ def test_the_function_is_194s_with_the_reset_delta_only():
         "v_quality, jsonb_build_object('materializer', 'migration_321'),",
     ]
     assert "COMMENT ON FUNCTION public.materialize_water_meter_events(text, timestamptz) IS" in SOURCE
-
-
-def test_the_backfill_and_the_ingestor_mark_select_the_same_gaps():
-    mark = " ".join(gap_replay.MARK_REPLAYED_GAPS_SQL.split())
-    backfill = " ".join(
-        SOURCE[
-            SOURCE.index("UPDATE public.data_gaps g") : SOURCE.index(";", SOURCE.index("UPDATE public.data_gaps g"))
-        ].split()
-    )
-    for clause in (
-        "SET backfill_status = 'replayed'",
-        "g.end_ts > g.start_ts",
-        "g.backfill_status IS DISTINCT FROM 'replayed'",
-        "q.first_ts < g.end_ts AND q.last_ts + interval '5 minutes' > g.start_ts",
-        "WHERE u.id = g.id",
-    ):
-        assert clause in mark and clause in backfill, clause
-    assert "now() - $1::interval" in mark  # the ingestor bounds its scan; the one-time backfill does not
 
 
 def test_predecessor_binds_exact320_with_its_registered_seals():

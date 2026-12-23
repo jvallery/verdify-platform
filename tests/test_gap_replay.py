@@ -135,11 +135,13 @@ class FakeConn:
             key = (args[0], args[1])
             assert key not in self.ledger, "unique_violation"
             self.ledger[key] = args[2:]
-        elif "UPDATE data_gaps" in sql:
-            self.marks.append(args)
-            return "UPDATE 1"
         else:
             raise AssertionError(sql)
+
+    async def fetch(self, sql: str, *args):
+        assert "UPDATE data_gaps" in sql
+        self.marks.append(args)
+        return [{"backfill_status": "replayed"}, {"backfill_status": "partial"}]
 
 
 class FakePool:
@@ -333,11 +335,13 @@ async def test_a_failing_pass_is_counted_every_flush_and_logged_at_most_once_a_m
 
 
 @pytest.mark.asyncio
-async def test_a_ledgered_pass_marks_replayed_gaps_once_and_a_resent_one_does_not():
+async def test_a_ledgered_pass_marks_replayed_gaps_once_and_a_resent_one_does_not(caplog):
     conn = FakeConn()
     host = gap_replay.GapReplayHost()
+    caplog.set_level("INFO", logger="ingestor.gap_replay")
     await _replay(host, conn, _pass_lines())
     assert conn.marks == [(gap_replay.REPLAYED_GAP_LOOKBACK,)]
+    assert caplog.records[-1].getMessage().endswith(", 1 gaps marked replayed")  # not the partial one
     await _replay(host, conn, _pass_lines())  # skipped whole: nothing new ledgered, no mark
     assert len(conn.marks) == 1
 
@@ -352,10 +356,8 @@ async def test_an_unplaced_quarter_marks_nothing():
 @pytest.mark.asyncio
 async def test_a_failed_mark_is_logged_and_never_requeues_the_pass(caplog):
     class NoGrant(FakeConn):
-        async def execute(self, sql, *args):
-            if "UPDATE data_gaps" in sql:
-                raise RuntimeError("permission denied for table data_gaps")
-            return await super().execute(sql, *args)
+        async def fetch(self, sql, *args):
+            raise RuntimeError("permission denied for table data_gaps")
 
     conn = NoGrant()
     host = gap_replay.GapReplayHost()

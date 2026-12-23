@@ -203,10 +203,11 @@ def test_a_format_1_quarter_uses_the_five_minute_slot(dsn):
     scenario(dsn, body)
 
 
-def test_a_pass_marks_the_recent_gaps_it_fully_replayed_and_leaves_the_rest(dsn):
+def test_a_pass_marks_the_recent_gaps_it_replayed_whole_or_in_part_and_leaves_the_rest(dsn):
     async def body(conn, t0):
-        # The quarter below spans [t0, t0 + 180 s). Gap 1 lies inside it; gap 2 runs past it; gap 3 has no quarter;
-        # gap 4 is fully replayed by an old quarter but ended before the lookback; gap 5 is already marked.
+        # The quarters below span [t0, t0 + 180 s) and [t0 + 180 s, t0 + 420 s). Gap 1 lies inside the first; gap 2 runs
+        # into the second; gap 3 starts just after both; gap 4 is fully replayed by an old quarter but ended before the
+        # lookback; gap 5 is already marked.
         old = t0 - 3 * 86400
         await conn.execute(
             "INSERT INTO gap_replay_quarters (boot, qseq, first_ts, last_ts, climate_rows, transition_rows, "
@@ -217,7 +218,7 @@ def test_a_pass_marks_the_recent_gaps_it_fully_replayed_and_leaves_the_rest(dsn)
         gaps = [
             (1, at(t0, 30), at(t0, 150), "snapshot_taken"),
             (2, at(t0, 30), at(t0, 400), "snapshot_taken"),
-            (3, at(t0, 3000), at(t0, 3100), "pending"),
+            (3, at(t0, 430), at(t0, 520), "pending"),
             (4, at(old, 60), at(old, 600), "pending"),
             (5, at(t0, 40), at(t0, 50), "replayed"),
         ]
@@ -234,8 +235,13 @@ def test_a_pass_marks_the_recent_gaps_it_fully_replayed_and_leaves_the_rest(dsn)
         [result] = await gap_replay.write_pass(_Pool(conn), replay_pass(q))
         assert result.ledgered
         statuses = dict(await conn.fetch("SELECT id, backfill_status FROM data_gaps ORDER BY id"))
-        assert statuses == {1: "replayed", 2: "snapshot_taken", 3: "pending", 4: "pending", 5: "replayed"}
+        assert statuses == {1: "replayed", 2: "partial", 3: "pending", 4: "pending", 5: "replayed"}
         assert await conn.fetchval("SELECT count(*) FROM v_data_gaps_unreplayed WHERE id = 1") == 0
         assert await gap_replay.mark_replayed_gaps(conn) == 0  # idempotent
+
+        q = quarter(2, 43, t0 + 180, [record(60 * i, 4 + i) for i in range(4)], [])
+        await gap_replay.write_pass(_Pool(conn), replay_pass(q))
+        statuses = dict(await conn.fetch("SELECT id, backfill_status FROM data_gaps ORDER BY id"))
+        assert statuses == {1: "replayed", 2: "replayed", 3: "pending", 4: "pending", 5: "replayed"}
 
     scenario(dsn, body)
