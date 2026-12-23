@@ -11,6 +11,7 @@ import { DISABLE_HINT } from "../components/line-enable";
 import { WILL_NOT_MIST_TEXT } from "../components/mister-association";
 import { text } from "../components/test-render";
 import { UUID, advance, startFixtureApi, stopFixtureApi, writes, type FixtureOptions } from "../lib/test-fixture-api";
+import { READBACK_POLL_MS } from "../lib/writes";
 import Water from "./water";
 import WaterBoard from "./water-board";
 import WaterSchedules from "./water-schedules";
@@ -43,8 +44,14 @@ const lastWrite = (api: ReturnType<typeof open>) => writes(api).at(-1);
 const poll = async () => { await advance(5000); await advance(5); };
 /** The polls at 5 s and 10 s: the second is the fixture's third read since the write. */
 const settle = async () => { await poll(); await poll(); };
-/** Minutes, the timers of each in one go: with `advance` the page renders at every tick of its clock, sixty times a minute. */
-const pass = async (minutes: number) => { for (let n = 0; n < minutes; n += 1) { act(() => { vi.advanceTimersByTime(59_995); }); await advance(5); } };
+/**
+ * Minutes, the timers of a step in one go: with `advance` the page renders at every tick of its clock, sixty times a minute.
+ * Code that waits for an answer goes on only after the step, so a loop of the page keeps its pace only in steps of one poll.
+ */
+const pass = async (minutes: number, step = READBACK_POLL_MS) => {
+  for (let at = 0; at < minutes * 60_000; at += step) await act(async () => { vi.advanceTimersByTime(step); });
+  await advance(5);
+};
 
 test("enabling an unchecked line shows the Checked box once and sends checked with the note; the card reads REQUESTED, then CONFIRMED on the fixture hash", async () => {
   const api = open("/water", { fixture: "lines-unchecked" });
@@ -77,9 +84,10 @@ test("enabling an unchecked line shows the Checked box once and sends checked wi
   expect(sync("L02")).toBe("Confirmed");
   expect(text(document.querySelector("[data-program]"))).toMatch(/^Program rev 43 on controller · confirmed/);
   expect(text(card("L02").querySelector(".wat-menu-check"))).toMatch(/^Checked by jason .*: No leaks at the injector$/);
-  await pass(9);
+  // The page's clock alone ends it, so here the page may read once a minute.
+  await pass(9, 60_000);
   expect(sync("L02")).toBe("Confirmed");
-  await pass(2);
+  await pass(2, 60_000);
   expect(sync("L02")).toBe("");
   // The check is done: off and on again send at once and never ask again.
   await press(enable());

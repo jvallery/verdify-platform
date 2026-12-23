@@ -1654,12 +1654,13 @@ SELECT coalesce(sum(rows) FILTER (WHERE schemaname <> '_timescaledb_catalog'), 0
 
 
 async def work_of(conn, read):
-    """What a read found, and its work: the rows that it visited, the catalog rows that its planning read, and the
-    processor seconds of both sides."""
+    """What a read found, and its work: the statements that it ran (WORK_SQL is one more), the rows that it visited, the
+    catalog rows that its planning read, and the processor seconds of both sides."""
 
     async def so_far():
         visited, planned, server_s = await conn.fetchrow(WORK_SQL)
-        return visited, planned, server_s + time.process_time()
+        # The count that asyncpg's pool goes by. Its public query logger leaves out what conn.prepare() has prepared.
+        return conn._protocol.queries_count, visited, planned, server_s + time.process_time()
 
     before = await so_far()
     found = await read
@@ -1671,8 +1672,9 @@ def test_production_sized_status_and_31_day_runs_stay_cheap(database):
     commands at program density. In one rolled-back transaction as the owner, since both reads run the same
     statements as either login.
 
-    The limits are on the work and not on the clock, which says how busy the machine is. The status visits 134,000 rows
-    and the runs 42,000; a read of the edges' whole history visits 624,000 and 276,000."""
+    The limits are on the work and not on the clock, which says how busy the machine is. The status visits up to 145,000
+    rows and the runs 46,500, by the day of the week. Reading the edges' whole history they visit 624,000 and 276,000.
+    Without the index on the relay the runs visit 134,000, and as many on a PostgreSQL without TimescaleDB."""
 
     async def go():
         conn = await connect()
@@ -1713,9 +1715,10 @@ def test_production_sized_status_and_31_day_runs_stay_cheap(database):
     assert len(status.lines) == 11 and page.items
     assert line_of(status, "L04").last_water is not None
     for name, calls, limits in (
-        ("status", status_work, (250_000, 20_000, 6.0)),
-        ("31-day runs", runs_work, (200_000, 20_000, 2.0)),
+        # No drip run here has meter readings, so the status asks about each of the 250 or so on the ledger.
+        ("status", status_work, (400, 250_000, 20_000, 6.0)),
+        ("31-day runs", runs_work, (20, 100_000, 20_000, 2.0)),
     ):
         most = [max(values) for values in zip(*calls, strict=True)]
-        print(f"{name}: {most[0]} rows, {most[1]} catalog rows for planning, {most[2]:.2f} s of processor time")
+        print(f"{name}: {most[0]} statements, {most[1]} rows, {most[2]} catalog rows, {most[3]:.2f} processor seconds")
         assert all(value < limit for value, limit in zip(most, limits, strict=True)), (name, most, limits)
