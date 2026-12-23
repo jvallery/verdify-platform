@@ -10,7 +10,7 @@ The source-prepared path is:
 
 `Cloudflare -> cloudflared -> tunnelclient:9444 -> verdify-mcp-tunnel-forward -> verdify-traefik:81/8001 -> verdify-t2-mcp-tunnel-0@file -> MCP:8000`.
 
-The shared `tunnelclient` listener already exists in network-infra. Its
+The shared `tunnelclient` listener already exists outside this repository. Its
 NetworkPolicy admits only cloudflared Pods in the Cloudflare namespace. It is
 ClusterIP-only, trusts no X-Forwarded-* claims, and is absent from the apps VIP.
 The new Verdify 8001 listener permits only the tier-1 Traefik workload in its
@@ -26,10 +26,9 @@ does not make it an external or trusted call.
 This source does not move the public tunnel row, which is kept outside this
 repository: only the exact `mcp.verdify.ai` row moves to
 `https://traefik-tunnel-client.traefik-apps.svc.cluster.local:443`, preserving the
-qualified TLS origin name, CA and original Host. That change is
-delivered as jvallery/network-infra's own guidance describes; a pinned parent
-Application is never blanket- or prune-synced. Register the new routes and boundary in the central ownership
-record in the same piece of work.
+qualified TLS origin name, CA and original Host. That change is delivered there;
+a pinned parent Application is never blanket- or prune-synced. Register the new
+routes and boundary in the central ownership record in the same piece of work.
 
 Post-merge restart: verdify-mcp, when its new image is explicitly promoted.
 The source and content-hashed routing changes also roll verdify-traefik with
@@ -100,5 +99,4 @@ all other host rows. #1010 stays open until external attribution, spoof rejectio
 and Loki custody have current live evidence and independent verification.
 
 References: [Cloudflare headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/),
-[Traefik access logs](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/observability/logs-and-accesslogs/),
-[existing trusted-listener pattern](https://github.com/jvallery/network-infra/blob/main/docs/runbooks/ha-tunnel-attribution-743.md).
+[Traefik access logs](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/observability/logs-and-accesslogs/).
