@@ -5,8 +5,10 @@
 # timestamp, inside this pod only: the base backup and the WAL are read with the
 # archive's read-only key, PostgreSQL runs on a local socket in emptyDir, and it
 # never connects to the production database. It then runs the semantic checks,
-# prints per-hypertable row counts for the 24 hours up to the target (to compare
-# read-only against production at the same timestamp) and one receipt line.
+# logs in as the API, the ingestor and the MCP server do, prints per-hypertable
+# row counts for the 24 hours up to the target (to compare read-only against
+# production at the same timestamp) and one receipt line with each step's seconds.
+# A real recovery is this same run on a new claim instead of the emptyDir.
 #
 # PITR_TARGET_TIME  the named timestamp, ISO 8601 with an offset
 #                   (2026-12-01T03:15:00+00:00); empty means the start of the
@@ -23,6 +25,17 @@ target_epoch=0
 last_xact=""
 last_xact_epoch=0
 semantic_ok=false
+logins=""
+steps=""
+step_epoch=$start_epoch
+
+# The step that ran until now is over: its name and its seconds go into the receipt.
+step() {
+  local now
+  now=$(date -u +%s)
+  steps="${steps:+${steps},}\"$1\":$((now - step_epoch))"
+  step_epoch=$now
+}
 
 receipt() {
   local end_epoch rpo rto rpo_ok rto_ok
@@ -34,9 +47,10 @@ receipt() {
   if [ "$rpo" -ge 0 ] && [ "$rpo" -le "$PITR_MAX_RPO_SECONDS" ]; then rpo_ok=true; fi
   if [ "$rto" -le "$PITR_MAX_RTO_SECONDS" ]; then rto_ok=true; fi
   if [ "$result" = pass ] && { [ "$rpo_ok" != true ] || [ "$rto_ok" != true ]; }; then result=fail; fi
-  printf '{"event":"verdify_pitr_drill_receipt","result":"%s","source_tier":"nas-local:%s/%s","backup":"%s","target":"%s","target_epoch":%s,"last_replayed_xact":"%s","start_epoch":%s,"end_epoch":%s,"rpo_seconds":%s,"rto_seconds":%s,"max_rpo_seconds":%s,"max_rto_seconds":%s,"rpo_ok":%s,"rto_ok":%s,"semantic_ok":%s}\n' \
+  printf '{"event":"verdify_pitr_drill_receipt","result":"%s","source_tier":"nas-local:%s/%s","backup":"%s","target":"%s","target_epoch":%s,"last_replayed_xact":"%s","start_epoch":%s,"end_epoch":%s,"rpo_seconds":%s,"rto_seconds":%s,"max_rpo_seconds":%s,"max_rto_seconds":%s,"rpo_ok":%s,"rto_ok":%s,"semantic_ok":%s,"logins":"%s","step_seconds":{%s}}\n' \
     "$result" "$ARCHIVE_DESTINATION" "$ARCHIVE_SERVER_NAME" "$backup_id" "$target" "$target_epoch" "$last_xact" \
-    "$start_epoch" "$end_epoch" "$rpo" "$rto" "$PITR_MAX_RPO_SECONDS" "$PITR_MAX_RTO_SECONDS" "$rpo_ok" "$rto_ok" "$semantic_ok"
+    "$start_epoch" "$end_epoch" "$rpo" "$rto" "$PITR_MAX_RPO_SECONDS" "$PITR_MAX_RTO_SECONDS" "$rpo_ok" "$rto_ok" "$semantic_ok" \
+    "$logins" "$steps"
 }
 
 stop_postgres() {
@@ -61,6 +75,9 @@ if [ "$target_epoch" -ge "$start_epoch" ]; then
   log "target ${target} is not in the past"; exit 1
 fi
 log "named target ${target}"
+if [ -e "$PGDATA" ]; then
+  log "${PGDATA} exists: a recovery needs an empty volume"; exit 1
+fi
 
 cloud=(--endpoint-url "$ARCHIVE_ENDPOINT")
 log "backups in ${ARCHIVE_DESTINATION} ${ARCHIVE_SERVER_NAME}:"
@@ -90,6 +107,7 @@ log "restoring base backup ${backup_id}"
 mkdir -p "$PGDATA"
 chmod 0700 "$PGDATA"
 barman-cloud-restore "${cloud[@]}" "$ARCHIVE_DESTINATION" "$ARCHIVE_SERVER_NAME" "$backup_id" "$PGDATA"
+step base_backup
 rm -f "$PGDATA/postmaster.pid" "$PGDATA/standby.signal"
 touch "$PGDATA/recovery.signal"
 mkdir -p "$PGDATA/pg_wal"
@@ -120,6 +138,7 @@ while :; do
   fi
   sleep 5
 done
+step wal_replay
 grep -E 'recovery stopping|last completed transaction|selected new timeline|archive recovery complete|consistent recovery state' /tmp/postgres.log || true
 
 last_xact=$(psql -Atqc "select to_char(pg_last_xact_replay_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"')")
@@ -158,6 +177,17 @@ ts_version=$(psql -Atqc "select extversion from pg_extension where extname = 'ti
 psql -v ON_ERROR_STOP=1 -v timescale_version="$ts_version" -Atq -f "$OWNERSHIP_SQL" >/dev/null
 log "timescale ownership guard passed at ${ts_version}"
 
+# What the API, the ingestor and the MCP server check on every connection, each as its own login.
+for service in api:fn_runtime_attest_ordinary_login ingestor:fn_runtime_attest_ordinary_login mcp:fn_mcp_runtime_attest_ordinary_login; do
+  name=${service%%:*}
+  accepted=$(psql -U "verdify_${name}_runtime_login" -Atqc "select current_user = session_user and current_setting('search_path') = 'pg_catalog, public, pg_temp' and public.${service#*:}()")
+  if [ "$accepted" != t ]; then
+    log "the login check of ${name} failed"; exit 1
+  fi
+  logins="${logins:+${logins} }${name}"
+done
+log "logged in as ${logins}"
+
 # Row counts in the 24 hours up to the target, per time-partitioned hypertable.
 # The same query run read-only on production compares the two (runbook).
 psql -v ON_ERROR_STOP=1 -Atq <<SQL
@@ -177,6 +207,11 @@ SELECT jsonb_build_object(
              WHERE d.dimension_type = 'Time')
 );
 SQL
+
+# A copy from before 2026-12-23T01:03Z brings back, switched on, the two jobs that delete climate and energy readings
+# after 365 days. This server runs no background jobs, but the production server would run them at once.
+psql -v ON_ERROR_STOP=1 -Atqc "set client_min_messages = warning; select remove_retention_policy('public.climate', if_exists => true), remove_retention_policy('public.energy', if_exists => true)" >/dev/null
+step checks
 semantic_ok=true
 result=pass
 log "pass"

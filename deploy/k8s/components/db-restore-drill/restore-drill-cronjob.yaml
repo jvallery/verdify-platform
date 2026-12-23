@@ -1,6 +1,5 @@
-# Weekly isolated restore drill (#1549). Runs Mondays 02:47 UTC, 30 minutes
-# after the nightly verdify-db-backup (02:17 UTC, about 2 minutes), so the
-# drill restores that night's pair. Drill age reaches Prometheus through
+# Weekly isolated restore drill (#1549). Runs Mondays 02:47 UTC on the newest
+# nightly pair, which is about 17 hours old then. Drill age reaches Prometheus through
 # kube-state-metrics CronJob status (channel ksm), like VerdifyDBBackupStale;
 # monitoring-stack alerts VerdifyDBRestoreDrillStale after 8 days.
 apiVersion: batch/v1

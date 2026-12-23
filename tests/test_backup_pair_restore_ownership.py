@@ -58,6 +58,12 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     assert restore.index('-f "${OWNER_REPAIR_TEST_SQL}"') < restore.index('-f "${AUDIT_SQL}"')
     assert restore.index('-f "${OWNER_REPAIR_TEST_SQL}"') < restore.index('-f "${RESTORED_OWNER_TEST_SQL}"')
     assert restore.index('-f "${RESTORED_OWNER_TEST_SQL}"') < restore.index('-f "${AUDIT_SQL}"')
+    # A copy that can go into service: after every audit it gets its real name, then receipts for that name, then the
+    # login check of each service. No background job deletes readings from it meanwhile.
+    ready = ('-f "${AUDIT_SQL}"', 'second_interface="$(psql', "RENAME TO ${source_database}")
+    ready += ("fn_runtime_ordinary_boundary_digest(login_name)", "fn_mcp_runtime_boundary_digest()", 'accepted="$(psql')
+    assert [restore.index(step) for step in ready] == sorted(restore.index(step) for step in ready)
+    assert "timescaledb.max_background_workers=0" in restore and "--data-checksums" in restore
     assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
     assert job["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert job["spec"]["ttlSecondsAfterFinished"] == 86400

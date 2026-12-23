@@ -113,43 +113,6 @@ the drift guards in `verdify_schemas/tests/`.
 | Grafana | Read-only dashboard datasource over TimescaleDB; dashboards depend on public views/functions including `fn_band_trace`, `fn_lighting_timeline`, `v_data_pipeline_health`, `v_planner_trigger_health`, `mv_band_curve`, and site dashboard JSON under `grafana/` plus generated ConfigMaps. |
 | Firmware twin | `twin_decisions` through INSERT-only `twin`/`twin_ro` role when the component is enabled. |
 
-### PVC storage tiers (policy)
-
-Storage class is chosen by durability need, not convenience:
-
-- **Synology iSCSI (`synology-iscsi` /volume2, `synology-iscsi-ssd` /volume1)** — ONLY for
-  **databases and durable logs/spool**. Survives node loss.
-- **`node-local-temp-rwo`** (rancher.io/local-path NVMe, RWO) — for **non-durable, regenerable**
-  volumes. Fast node-local capacity; lost on node failure by design. Default for anything that
-  is not a DB or a durable log.
-- **NFS RWX (`*-rwx`, `""`+static PV)** — for volumes that need **ReadWriteMany** (multi-pod
-  share); `node-local-temp-rwo` is RWO-only so RWX volumes cannot use it.
-
-| PVC / VCT | Mode | Class | Tier rationale |
-|---|---|---|---|
-| `verdify-db` (StatefulSet VCT) | RWO | Synology (`synology-iscsi-ssd`, prod patch) | **Database** — durable SSD. The STS was recreated 2026-06-17 onto `synology-iscsi-ssd` (reusing the existing Bound PVC — no new iSCSI target, so the target-cap below did not block it); git now equals the live STS template + nodeSelector `kubernetes.io/os: linux`. Immutable VCT — any further retier needs a gated STS delete/recreate. |
-| `verdify-ingestor-state` | RWO | Synology (`synology-iscsi`) | Dispatcher/MCP **logs** + DB-outage **climate spool** — durable. |
-| `verdify-db-dumps` | RWX | static NFS PV (`""`) | **DB backups** — durable + off-cluster; RWX (writer + readers). |
-| `verdify-hermes-iris-data` | RWO | **`node-local-temp-rwo`** | Gateway run-state — regenerable, not DB/logs → node-local. |
-| `verdify-lab-site-cache` | RWO | **`node-local-temp-rwo`** | Regenerable lab cache. Moved to RWO node-local 2026-06-17; the 2 nginx replicas + publisher CronJob **co-locate** because the lab spread is soft (`topologySpreadConstraints whenUnsatisfiable: ScheduleAnyway`), so a one-node RWO volume is sufficient. (Was RWX NFS to allow cross-node spread; the soft-spread + co-locate change made node-local viable.) |
-
-Grafana/MQTT use `emptyDir` (no PVC). When adding a PVC, follow this tiering.
-
-> **2026-06-17 iSCSI incident — verified root cause.** `synology-csi-controller-0`
-> logs show `Failed to create target ... Number of target reach limit`: the
-> Synology DSM iSCSI **target-count cap is exhausted**, so NEW iSCSI volume
-> provisioning fails on **both** `/volume1` (`synology-iscsi-ssd`) and `/volume2`
-> (`synology-iscsi`) — it is **not** a per-volume / SSD-tier hardware failure.
-> Aggravated by ephemeral CI iSCSI churn (`agent-fleet-ci` `*-workdir` PVCs) and
-> orphaned targets from deleted PVCs. **Operational consequence (still open):** a
-> `verdify-db` reschedule that REUSES its existing Bound PV/target is fine (that is
-> how the 2026-06-17 STS retier onto `synology-iscsi-ssd` succeeded), but one that
-> must **create a new target** (PV lost, fresh provision) would wedge until
-> storage-infra reclaims target budget / raises the DSM cap. Mitigation in
-> progress: regenerable volumes (lab cache; hermes run-state intent) are moving to
-> `node-local-temp-rwo` (local-path, no iSCSI), reducing target pressure. This is
-> the audit §8-P0 DB-reliability risk; pair with DB PITR. See GitHub issues.
-
 ## External Dependencies
 
 | Dependency | Used by | Contract |

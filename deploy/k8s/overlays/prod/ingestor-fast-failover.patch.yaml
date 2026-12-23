@@ -1,0 +1,33 @@
+# The controller's one writer leaves a node that is marked not ready or unreachable after 20 s, not after Kubernetes'
+# default 300 s (#239). The old pod may still run there. Only the writer Lease keeps the two from writing together, so
+# never use this patch with VERDIFY_WRITER_LEASE_ENABLED off (deploy/k8s/base/configmap.yaml).
+# terminationGracePeriodSeconds equals the Lease's 15 s: a stopping pod has that long to give the Lease back.
+# There is no CPU limit on purpose: throttling would delay the keepalives to the controller.
+# A change here restarts the writer at the next sync.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verdify-ingestor
+spec:
+  template:
+    spec:
+      priorityClassName: estate-production  # vp#1546, D-328 (was verdify-device-writer)
+      terminationGracePeriodSeconds: 15
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 20
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 20
+      containers:
+        - name: ingestor
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "256Mi"
+            limits:
+              # NO cpu limit (intentional — see header). Memory limit kept.
+              memory: "1Gi"
