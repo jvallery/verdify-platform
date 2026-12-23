@@ -31,7 +31,7 @@ Three files hold what the greenhouse has measured since August 5, 2025: one line
 | The controller's clock was up to two hours fast | July 5 to September 30, 2026 | The times in the files are right. But the band came too early, which made the share of time with the right temperature 2 to 3 points lower. |
 | The light meter shows more than before for the same sun | Since December 7, 2026 | On clear days it is 20 to 45% more. An older light meter in the greenhouse rose with it, so something that had shaded both was probably gone. Do not compare the days before with the days after. |
 
-Two sensors are left out, because their values could not be used. The one for carbon dioxide jumped from about 500 to about 3,100 ppm on May 30, 2026 and was still there on December 22. The soil probe at the west wall showed exactly 100% from November 25, 2026 on.
+Two sensors are left out, because their values could not be used. The one for carbon dioxide cannot see less than 430 ppm, and it shows more by day than at night, the wrong way round for a place with plants. On May 30, 2026 a wrong formula of ours made it worse: from then on it read about 3,100 ppm all day. Since December 23, 2026 its readings are no longer stored. The soil probe at the west wall showed exactly 100% from November 25, 2026 on.
 
 Some columns begin late, because the sensor or the count is new or the older values were wrong: the starts of the machines on October 17, electricity on October 21, the tank on November 15, light on November 25, and the soil at the south wall on November 26, 2026.
 

@@ -69,6 +69,6 @@ Two more mist lines, on the south and west walls, were switched off on July 10, 
 
 ## What is measured
 
-Once a minute the database stores the temperature and humidity at each wall, the carbon dioxide in the air, the weather outside, the moisture in two pots and the light at one place. The pH, salt level and temperature in the tank of the rack come every five minutes. A water meter counts whole gallons, an electricity meter covers the heater, the fans, the vent and the fogger, but not the lamps, and two cameras take pictures.
+Once a minute the database stores the temperature and humidity at each wall, the weather outside, the moisture in two pots and the light at one place. The pH, salt level and temperature in the tank of the rack come every five minutes. A water meter counts whole gallons, an electricity meter covers the heater, the fans, the vent and the fogger, but not the lamps, and two cameras take pictures.
 
-On December 22, 2026 two of these sensors could not be trusted: the one for carbon dioxide and the probe in the pot at the west wall. [The data page](/data) says why, and lists every gap and wrong value that we know of.
+On December 23, 2026 two sensors could not be trusted: the probe in the pot at the west wall, and one for carbon dioxide in the air, which is no longer stored. [The data page](/data) says why, and lists every gap and wrong value that we know of.
