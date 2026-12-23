@@ -89,6 +89,13 @@ RUN set -eux; \
     rm -f /tmp/pip-upgrade.txt; \
     python3 -m pip --version | grep -q '^pip 26\.3 '
 
+# Byte code of the standard library: the base ships a third of it, and the job may not
+# write there, so every start of Python compiled the rest again (0.36 CPU seconds
+# instead of 0.23 with asyncio and unittest.mock). -B: the check itself writes nothing.
+RUN set -eux; \
+    python3 -m compileall -q -j 0 /usr/local/lib/python3.13; \
+    python3 -B -c 'import importlib.util as u, os, unittest.mock as m; p = u.cache_from_source(m.__file__); assert os.path.exists(p), p'
+
 # No kustomize here: the estate-ci runner image provides kustomize on PATH
 # (ci_require_runner_tools in ci/gha/lib.sh), built with a current Go. The
 # upstream release binary carried a fixable Go standard-library CVE.
