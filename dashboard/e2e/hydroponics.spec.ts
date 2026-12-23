@@ -71,12 +71,13 @@ test("Now and Hydroponics share timestamped probe readings independent of the ch
   // Now's Reservoir panel (B11): conductivity without decimals, one observation line for the three tiles.
   const now = page.getByRole("region", { name: "Reservoir", exact: true });
   await expect(now).toContainText("1,889");
+  await expect(now).toContainText("below range 5.5–6.5");
   await expect(now).toContainText("Updated 3 min ago");
   await expect(now).not.toContainText(/TDS|ORP/);
   await load(page, "/hydroponics?range=30d");
   const reservoir = page.getByRole("region", { name: "Reservoir", exact: true });
   // Conductivity in whole µS/cm here too, and the page's answer first (design review A4).
-  await expect(reservoir).toContainText("1,889\u00a0µS/cm");
+  await expect(reservoir).toContainText("1,889\u00a0µS/cm range 800–2,000");
   await expect(reservoir).not.toContainText("1,889.0");
   await expect(page.locator(".hydro-answer")).toContainText("1,889\u00a0µS/cm");
   // One observation time a page (A2): a fresh panel shows no "Updated" line of its own.

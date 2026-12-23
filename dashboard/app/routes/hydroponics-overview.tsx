@@ -5,12 +5,13 @@ import { ChartStack, type StackPanel } from "../charts/chart-stack";
 import { buildTimeSeriesModel, chartNotes } from "../charts/time-series";
 import { chartLinks } from "../charts/uplot-chart";
 import { StatusBadge } from "../components/badge";
+import { cls } from "../components/common";
 import { useNow } from "../components/freshness";
 import { EmptyState, Panel, PanelErrorBoundary, type PanelState } from "../components/panel";
 import { Segmented } from "../components/segmented";
 import { duration, shortTime } from "../lib/format";
 import { slotRead, useGraphClock, useWindowReads } from "../lib/graph-reads";
-import { RESERVOIR_METRICS, RESERVOIR_READINGS, hydroAnswer, hydroPlotSeries, latestHydroInterval, probeAge, reservoirValue } from "../lib/hydroponics";
+import { RESERVOIR_METRICS, RESERVOIR_READINGS, hydroAnswer, hydroPlotSeries, latestHydroInterval, probeAge, reservoirRange, reservoirValue } from "../lib/hydroponics";
 import { viewMeta } from "../lib/sections";
 import { useShellNow } from "../lib/shell";
 import CropsMap from "./crops-map";
@@ -21,8 +22,8 @@ const REGISTRY = [{ id: "registry", params: {} }] as const;
 const RANGES = [{ id: "24h", hours: 24, label: "24 hours" }, { id: "7d", hours: 168, label: "7 days" }, { id: "30d", hours: 720, label: "30 days" }] as const;
 
 /**
- * The reservoir now (H-01, H-04): pH, conductivity and water temperature as the probe last read them, each with its
- * age, and the probe's own age against the API's staleness limit. It shares the shell's API-02 poll.
+ * The reservoir now (H-01, H-04): pH, conductivity and water temperature as the probe last read them, the range of the
+ * first two, and the probe's own age against the API's staleness limit. It shares the shell's API-02 poll.
  */
 export function ReservoirPanel() {
   const shell = useShellNow();
@@ -39,9 +40,10 @@ export function ReservoirPanel() {
     </p>
     <dl className="hydro-now">{RESERVOIR_READINGS.map(({ key, label, unit }) => {
       const reading = hydro?.[key];
+      const range = reservoirRange(hydro, key, probe.stale);
       return <div key={key} data-reading={key}>
         <dt>{label}</dt>
-        <dd>{reservoirValue(reading?.value, unit)}{reading?.value === null || reading?.value === undefined ? <span className="meta"> {reading?.reason ?? "not reported"}</span> : null}</dd>
+        <dd>{reservoirValue(reading?.value, unit)}{range && <span className="meta"> <span className={cls(range.off && "now-off")}>{range.text}</span></span>}{reading?.value === null || reading?.value === undefined ? <span className="meta"> {reading?.reason ?? "not reported"}</span> : null}</dd>
       </div>;
     })}</dl>
   </Panel>;

@@ -37,6 +37,26 @@ test("three tiles, conductivity without decimals and its unit in the label, a mi
   expect(screen.getByRole("link", { name: /Hydroponics/ }).getAttribute("href")).toBe("/hydroponics");
 });
 
+test("pH and conductivity show their range, in the warning style while a fresh value is outside it (#2183)", () => {
+  const before = state.shell;
+  const show = (fields: Record<string, unknown>) => {
+    state.shell = { error: null, data: { hydroponics: hydro(fields) } };
+    render(<MemoryRouter><ReservoirReadings /></MemoryRouter>);
+    const tiles = [...document.querySelectorAll(".now-reservoir > div")].map((tile) => [tile.textContent, tile.querySelector(".now-off") !== null]);
+    cleanup();
+    return tiles;
+  };
+  const ec_us_cm = { value: 3705, observed_at: "2026-11-02T17:38:00Z", reason: null };
+  const ec_us_cm_range = { low: 800, high: 2000, verdict: "above" };
+  expect(show({ ph_range: { low: 5.5, high: 6.5, verdict: "in" }, ec_us_cm, ec_us_cm_range })).toEqual([
+    ["pH6.4range 5.5–6.5", false], ["Conductivity, µS/cm3,705above range 800–2,000", true], ["Water temperature75.0\u00a0°F", false],
+  ]);
+  // An overdue sample gets no verdict, and an API from before the ranges none at all.
+  expect(show({ ec_us_cm: { ...ec_us_cm, observed_at: "2026-11-02T17:20:00Z" }, ec_us_cm_range })[1]).toEqual(["Conductivity, µS/cm3,705range 800–2,000", false]);
+  expect(show({})[0]).toEqual(["pH6.4", false]);
+  state.shell = before;
+});
+
 test("one observation line for the three tiles, from the oldest sample, overdue past stale_after_s (A2)", () => {
   render(<MemoryRouter><ReservoirReadings /></MemoryRouter>);
   const line = document.querySelector("[data-reservoir=sample]");

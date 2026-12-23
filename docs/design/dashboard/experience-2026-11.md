@@ -20,7 +20,7 @@ Each hydro rail occupies its own row, with at least 44-pixel planting targets an
 
 The general Crops map excludes hydro shelves. Place-text selection must explain references to the other workspace rather than silently selecting only part of the request. A persistent selection shortcut returns users to their actions after scrolling through the map. Planting history remains shared so that a planting moved between systems retains its full record.
 
-Reservoir trends offer 24-hour, 7-day and 30-day windows. They use registered metric units and the same synchronized chart, table and export components as the rest of the dashboard. Null samples remain gaps. Missing metrics, failed reads and stale records are distinct from valid zero values. Hydroponics is hand-dosed: the page does not invent automatic dosing, nutrient targets or pH setpoints.
+Reservoir trends offer 24-hour, 7-day and 30-day windows. They use registered metric units and the same synchronized chart, table and export components as the rest of the dashboard. Null samples remain gaps. Missing metrics, failed reads and stale records are distinct from valid zero values. Hydroponics is hand-dosed: the page doses nothing and sets no level. It shows the general range beside pH and electrical conductivity, and the alert `reservoir_out_of_range` opens after 24 hours outside it.
 
 On phones, the Now emergency Stop stays fixed above navigation while scrolling. Water keeps its live status and Stop ahead of explanatory copy. The Now overview keeps long AI narratives in an expandable preview at every screen size. Measured conditions and quick controls stay prominent; the model author, timestamp and full text remain accessible.
 

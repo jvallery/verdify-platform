@@ -107,6 +107,7 @@ AlertType = Literal[
     "planner_trigger_sla_timeout",
     "planner_tunable_range_drift",
     "relay_stuck",
+    "reservoir_out_of_range",
     "safety_invalid",
     "sensor_fault",
     "sensor_offline",
@@ -191,6 +192,7 @@ ALERT_TYPES: tuple[str, ...] = (
     "planner_trigger_sla_timeout",
     "planner_tunable_range_drift",
     "relay_stuck",
+    "reservoir_out_of_range",
     "safety_invalid",
     "sensor_fault",
     "sensor_offline",
@@ -771,6 +773,22 @@ class TempSafetyAlert(_AlertBase):
 class HouseColdAlert(_AlertBase):
     alert_type: Literal["house_cold"]
     details: TempSafetyDetails
+
+
+# The reservoir's general range, low and high, while no crop has its own (#2183), and the wider one outside which the
+# plants are harmed. The alert monitor judges by both; the Now read serves the first to the dashboard.
+RESERVOIR_RANGE = {"ph": (5.5, 6.5), "ec_us_cm": (800.0, 2000.0)}
+RESERVOIR_CRITICAL_RANGE = {"ph": (5.0, 7.5), "ec_us_cm": (0.0, 3000.0)}
+
+
+class ReservoirOutOfRangeDetails(_DetailsBase):
+    ph: float
+    ec_us_cm: float
+
+
+class ReservoirOutOfRangeAlert(_AlertBase):
+    alert_type: Literal["reservoir_out_of_range"]
+    details: ReservoirOutOfRangeDetails
 
 
 class PayloadRejectedDetails(_DetailsBase):
@@ -1474,6 +1492,7 @@ AlertEnvelopeUnion = Annotated[
     | PlannerStaleAlert
     | PlannerTunableRangeDriftAlert
     | RelayStuckAlert
+    | ReservoirOutOfRangeAlert
     | SafetyInvalidAlert
     | SensorFaultAlert
     | SensorOfflineAlert

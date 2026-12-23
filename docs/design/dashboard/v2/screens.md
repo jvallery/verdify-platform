@@ -35,7 +35,7 @@ Rules for every screen:
 | 5 | Run by hand (side, operators) | Three timed runs with identical names everywhere: Run the fans (vent open, 15 min), Humidify (fog, 5 min), Circulate (fans, vent closed, 10 min). A running one shows its remaining time and Stop. One line says a protection limit ends any of them. Then the two lights: state, and Turn on or off for 15 min | API-IRR-12, API-02 (`overrides`), API-20, API-13 |
 | 6 | Water today | Gallons today by use against the daily limit, minutes per zone against each cap, whether water is flowing, the next scheduled run. Stop all water (operators) is here and in the top bar | API-IRR-01, API-IRR-02 |
 | 7 | Daily review (side) | The newest review's first paragraph, its date and state, and Read → `/review`. Kept visibly apart from the five-minute AI snapshot, which, when present, is a labelled paragraph inside the hero's disclosure | API-02 (`review`), API-34 (limit 1) |
-| 8 | Reservoir (side) | pH, conductivity and water temperature with their ages; link to `/hydroponics` | API-02 (`hydroponics`) |
+| 8 | Reservoir (side) | pH, conductivity and water temperature with their age; the range beside pH and conductivity, marked while the value is outside; link to `/hydroponics` | API-02 (`hydroponics`) |
 | 9 | Probes | The four wall probes and the case probe as tiles: temperature, VPD, a 24-hour sparkline, and each against the one house band. No per-zone band | API-04 |
 | 10 | All readings (disclosure) | Every reading with its source and time; the law record as reported (requests, latches, drying decision, cost, limit, band, repaired); the freshness of each source | API-02 |
 

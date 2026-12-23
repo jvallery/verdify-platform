@@ -300,6 +300,9 @@ async def missed_run_on_a_line_switched_off_and_on(ns, conn) -> None:
     assert await sync("critical") == ("critical", "acknowledged", 1)
     assert await sync("warning") == ("warning", "acknowledged", 0)
     assert await sync("critical") == ("critical", "open", 1)
+    # The same open critical as a reservoir alert does not block: the reservoir has nothing to do with the controller.
+    await conn.execute("UPDATE alert_log SET alert_type = 'reservoir_out_of_range'")
+    assert await conn.fetchval(blocking) == 0
 
 
 def test_alert_lifecycle_on_postgres():

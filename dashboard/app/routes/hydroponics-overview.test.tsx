@@ -28,6 +28,15 @@ test("ready: the three readings and the probe's age", () => {
   expect(text(panel)).not.toMatch(/[Bb]attery|TDS|ORP/);
 });
 
+test("the range stands beside pH and conductivity, in the warning style while the value is outside (#2183)", () => {
+  const panel = show({
+    ph: sample(4.52, 3), ec_us_cm: sample(1889, 3), water_temp_f: sample(75.4, 3), stale_after_s: 600,
+    ph_range: { low: 5.5, high: 6.5, verdict: "below" }, ec_us_cm_range: { low: 800, high: 2000, verdict: "in" },
+  });
+  expect([...panel.querySelectorAll(".hydro-now dd")].map(text)).toEqual(["4.5 pH below range 5.5–6.5", "1,889 µS/cm range 800–2,000", "75.4 °F"]);
+  expect([...panel.querySelectorAll(".now-off")].map(text)).toEqual(["below range 5.5–6.5"]);
+});
+
 test("stale: the probe is overdue and its values are muted", () => {
   const panel = show({ ph: sample(6.4, 25), ec_us_cm: sample(1889, 25), water_temp_f: sample(null, null), stale_after_s: 600 });
   expect(panel.getAttribute("data-state")).toBe("stale");

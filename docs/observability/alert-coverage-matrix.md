@@ -68,8 +68,9 @@ Also in H3: `esp32_reboot` is a warning, critical at three restarts in 60 minute
 a warning; `vpd_stress`, `vent_vpd_moisture_gap` and `vent_moisture_capacity_limit` are retired
 (test_live_path_alerts.py checks that none is raised). Paging overall is now: `sensor_fault`, `case_sensor_only`,
 `outdoor_none_indoor_degraded`, `clock_unconfirmed`, `setpoint_delivery_stuck` at 45 min, `reviewer_wrote_climate`,
-three restarts in an hour, `house_cold`, a second `irrigation_run_missed` in a row, and the hard-safety pages listed
-below. The first-proposal tables that follow are kept as the record; their Status column is updated to the built state.
+three restarts in an hour, `house_cold`, a second `irrigation_run_missed` in a row, `reservoir_out_of_range` at values
+that harm the plants, and the hard-safety pages listed below. The first-proposal tables that follow are kept as the
+record; their Status column is updated to the built state.
 
 **Built for H2 (FROZEN-H2 997b1bfa, RULINGS Q4):** gaps 1, 2 (held 5 min, see the state file), 3, 5 (liveness at
 30 min), 6, 7, 8, 10, 16 and the `soil_dryout` fix. New types: `relay_pair_forbidden`, `outdoor_source_none`,
@@ -238,6 +239,7 @@ controller dark, and DB down or backup stale.
 | A line faulted | `irrigation_line_faulted` | warning | no | event | test_dashboard_db_irrigation_ledger.py | none | today |
 | Feedback probe stuck or zero | `irrigation_feedback_gap` | warning | no | window | test_soil_dryout_alert.py | none | today |
 | Soil below wilt | `soil_dryout` (about 1 point of hysteresis; a probe with an open offline row is not read; a zone counts as planted by the crop register or by an enabled schedule that waters it) | critical | yes | 2.5 h | test_soil_dryout_alert.py, test_coverage_alerts.py | none (fix built); the 7-day false-row read is #1713's last criterion | H2 |
+| Reservoir out of range | `reservoir_out_of_range`, while a hydroponic planting is registered: pH outside 5.5 to 6.5 or EC outside 800 to 2,000 µS/cm; critical under pH 5.0, over pH 7.5 or over 3,000 µS/cm (closes after an hour in range; a silent probe neither opens nor closes it; it does not stop a controller update) | warning; critical at values that harm the plants | yes, when critical | 24 h | test_live_path_alerts.py, test_dashboard_db_crops_writes.py | none | December 2026 |
 | Lighting lux threshold drifted from policy | `lighting_cfg_threshold_drift` | critical | yes | monitor pass | test_live_path_alerts.py | none (gap #17 built); stays critical while lighting thresholds are host-pushed | today |
 | A grow light commanded on but dark (no power or lux) | NONE | | | | NONE | accepted: indoor lux is unreliable and the lights have no meter, so any rule would page falsely | MISSING (accepted) |
 | Site content stale (lab) | `site_content_stale` | warning | no | | test_site_content_refresh.py | none | today |

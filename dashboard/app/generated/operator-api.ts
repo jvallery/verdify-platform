@@ -2720,10 +2720,12 @@ export interface components {
                 readonly ingestor: components["schemas"]["Freshness"];
                 readonly readback: components["schemas"]["Freshness"];
             };
-            /** @description Latest actual reservoir samples, independently timestamped; polled with Now, not chart averages. */
+            /** @description Latest actual reservoir samples, independently timestamped; polled with Now, not chart averages. ph_range and ec_us_cm_range are the ranges the alert reservoir_out_of_range warns by. */
             readonly hydroponics?: {
                 readonly ec_us_cm: components["schemas"]["Reading"];
+                readonly ec_us_cm_range?: components["schemas"]["BandPosition"];
                 readonly ph: components["schemas"]["Reading"];
+                readonly ph_range?: components["schemas"]["BandPosition"];
                 readonly stale_after_s: number;
                 readonly water_temp_f: components["schemas"]["Reading"];
             } | null;

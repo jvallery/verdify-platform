@@ -74,6 +74,7 @@ from verdify_schemas.alerts import (
     RelayPairForbiddenAlert,
     RelayStartsHighAlert,
     RelayStuckAlert,
+    ReservoirOutOfRangeAlert,
     ReviewerWroteClimateAlert,
     SafetyInvalidAlert,
     SensorFaultAlert,
@@ -595,6 +596,7 @@ CASES = {
         {"column": "soil_moisture_south_1", "sensor": "soil.south_1"},
     ),
     "house_cold": (HouseColdAlert, {"temp_f": 54.2}),
+    "reservoir_out_of_range": (ReservoirOutOfRangeAlert, {"ph": 4.52, "ec_us_cm": 3705}),
     "temp_safety": (
         TempSafetyAlert,
         {"temp_f": 101.5},

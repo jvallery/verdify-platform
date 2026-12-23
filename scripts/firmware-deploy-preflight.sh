@@ -101,7 +101,8 @@ record_deploy_override() {
     override_reason="$saved_reason"
 }
 
-open_bad="$("${DB[@]}" "SELECT count(*) FROM alert_log WHERE disposition IN ('open','acknowledged') AND resolved_at IS NULL AND severity IN ('critical','high')" | tr -d '[:space:]')"
+# reservoir_out_of_range is left out: the reservoir has nothing to do with the controller (#2183).
+open_bad="$("${DB[@]}" "SELECT count(*) FROM alert_log WHERE disposition IN ('open','acknowledged') AND resolved_at IS NULL AND severity IN ('critical','high') AND alert_type <> 'reservoir_out_of_range'" | tr -d '[:space:]')"
 if [[ "${open_bad:-0}" -gt 0 ]]; then
     guard_or_fail "$open_bad unresolved critical/legacy-high alert(s); no firmware OTA while severe alerts are unresolved"
 fi

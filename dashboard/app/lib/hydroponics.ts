@@ -77,7 +77,22 @@ export function hydroAnswer(hydro: ReservoirNow | null | undefined, now: number)
 }
 
 type Reading = { readonly value: number | null; readonly observed_at: string | null; readonly reason?: string | null };
-export type ReservoirNow = { readonly ph: Reading; readonly ec_us_cm: Reading; readonly water_temp_f: Reading; readonly stale_after_s: number };
+type Range = { readonly low: number | null; readonly high: number | null; readonly verdict: string };
+export type ReservoirNow = {
+  readonly ph: Reading; readonly ec_us_cm: Reading; readonly water_temp_f: Reading; readonly stale_after_s: number;
+  readonly ph_range?: Range; readonly ec_us_cm_range?: Range;
+};
+
+/**
+ * The range beside a reservoir value, "range 5.5–6.5", and with its side while a fresh value is outside it: "below range
+ * 5.5–6.5". Null for the water temperature, which has none, and from an API that sends none yet.
+ */
+export function reservoirRange(hydro: ReservoirNow | null | undefined, key: "ph" | "ec_us_cm" | "water_temp_f", stale: boolean): { readonly text: string; readonly off: boolean } | null {
+  const range = key === "water_temp_f" ? null : hydro?.[`${key}_range`];
+  if (!range) return null;
+  const off = !stale && (range.verdict === "below" || range.verdict === "above");
+  return { off, text: `${off ? `${range.verdict} ` : ""}range ${formatNumber(range.low)}–${formatNumber(range.high)}` };
+}
 
 /**
  * The probe's age (H-04): seconds since its newest reading of any channel at `now` (epoch ms), and whether that is past
