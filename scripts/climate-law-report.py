@@ -511,17 +511,17 @@ climate law is the set of rules by which the controller has steered heat, air an
 - Not decided: {", ".join(calls["not decided"]) or "none"}.
 
 {len(compared[1])} of the {(last_after - first_after).days + 1} days after can be compared. They have a partner: a day
-before with about the same weather. Their partners are {len(compared[0])} of the {(last_before - first_before).days + 1}
-days before, from {span(compared[0][0]["day"], compared[0][-1]["day"])}. Their outdoor mean was {min(outdoor[0]):.0f} to {max(outdoor[0]):.0f} °F. All days
-after had {min(outdoor[1]):.0f} to {max(outdoor[1]):.0f} °F. The report says nothing about weather that the compared
-days did not have.
+before with about the same weather. Their outdoor mean was {min(outdoor[0]):.0f} to {max(outdoor[0]):.0f} °F. All days
+after had {min(outdoor[1]):.0f} to {max(outdoor[1]):.0f} °F. The partners are {len(compared[0])} of the
+{(last_before - first_before).days + 1} days before, from {span(compared[0][0]["day"], compared[0][-1]["day"])}. The
+report says nothing about weather that the compared days did not have.
 
 {table(columns, main)}
 
 - **Weather** is the part of the change that the weather explains. Difference = after − before − weather.
-- **In the band**: temperature and humidity (as VPD, which says how dry the air is) are both inside the owner's band. The figure is the mean of the north,
-  west and east wall. The south wall is left out, because its probe was missing until 14 November 2026. The day lasts
-  from sunrise to sunset.
+- **In the band**: temperature and humidity (as VPD, which says how dry the air is) are both inside the owner's band.
+  The figure is the mean of the north, west and east wall. The south wall is left out, because its probe was missing
+  until 14 November 2026. The day lasts from sunrise to sunset.
 - **Dry time**: minutes in which the air at these three walls was dry enough to dry the plants. A night with 240 of
   them dried out.
 - **Climate relays**: the electric heater, the gas furnace, two fans, the vent and the fogger.
@@ -536,9 +536,9 @@ The compared days have about the same temperature, humidity and sun, but other t
 the two columns can be a cause of a difference above. The report cannot say which one it is. Slow changes, such as pots
 that dry out, stay in the difference too.
 
-The south wall probe sits in heated air. It came back on 14 November 2026, and until the controller update (#2121) the
+The south wall probe sits in heated air. It came back on 14 November 2026. Until the controller update (#2121) the
 controller steers by the mean of all four wall probes. When that reading lies above the mean of the three walls, they are
-kept colder and damper by about as much (#2184).
+kept colder and damper (#2184).
 
 {table("On the compared days | Before | After", others)}
 
@@ -590,7 +590,8 @@ With the shorter evening mist (#2162) the orchids' mist is over by about 16:00. 
   time stands for it.
 - **Band.** All days are graded by the band the owner set on 16 November 2026. Until then the greenhouse was steered by
   another band. At noon and at sunset its lower temperature edge was 2 °F higher and its upper one 2 °F lower. Its upper
-  humidity (VPD) edge was 0.1 kPa lower all day.
+  humidity (VPD) edge was 0.1 kPa lower at all hours. The daily figures in the database (`daily_band_compliance_probe`)
+  grade each day by the band of that day. So before 17 November 2026 they differ from the ones here.
 - **Rounding.** A sum can be off by one in the last digit.
 
 ## Matched days

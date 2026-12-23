@@ -224,6 +224,7 @@ def test_the_whole_needs_two_figures_and_none_against_them(starts, gas, water, w
 def test_the_report_says_what_is_missing_and_sets_the_short_mist_apart() -> None:
     law_on = {"mist_pulses": "60", "law_records": "1440", "band_set": "2026-11-16"}
     before = period(BEFORE, 28, 60)
+    before[0]["outdoor"] = 80  # too warm to be a partner
     after = period(AFTER, 34, 130, 5, late_pulses="23", **law_on)
     after += period(date(2026, 12, 22), 1, 130, 5, late_pulses="0", **law_on)
     periods = [(BEFORE, date(2026, 11, 13)), (AFTER, date(2026, 12, 23))]
@@ -232,9 +233,12 @@ def test_the_report_says_what_is_missing_and_sets_the_short_mist_apart() -> None
     assert "34 of the 36 days after can be compared." in text
     assert "| no data | 0.0 | – | no data on one side | 0 / 34 | not decided |" in text
     assert "That was so on 1 of the 35 days after. Such days are not in the comparison above." in text
-    assert "Their partners are 28 of the 28 days before, from 17 October to 13 November 2026." in text
+    assert (
+        "Their outdoor mean was 48 to 52 °F. All days after had 48 to 52 °F. "
+        "The partners are 27 of the 28 days before, from 18 October to 13 November 2026."
+    ) in text
     assert "| What the controller steers by, above the mean of the three walls (°F) | 1.3 | 1.3 |" in text
-    assert "| Nights that dried out (% of nights) | 100 | 100 | – | 0 | 28 / 34 | not judged |" in text
+    assert "| Nights that dried out (% of nights) | 100 | 100 | – | 0 | 27 / 34 | not judged |" in text
     assert "| 22 Dec | 48 |" in text
     assert "- Not on record as a complete day: 23 Dec.\n" in text
     assert "Lowest free memory** of the controller: no data before, no data after." in text
