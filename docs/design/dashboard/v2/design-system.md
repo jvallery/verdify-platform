@@ -269,4 +269,4 @@ The tests that pinned the first design system are rewritten to state v2's rules.
 | `app/charts/chunks.test.ts` | uPlot only through `uplot-chart.tsx`; every chart route exports `chartLinks()`; no daily light integral in chart code |
 | `e2e/layout.spec.ts` | No horizontal scroll at 360, 390, 820 and 1440 px; the bottom bar has five items and More lists every section; the rail lists every section in order; reduced motion |
 | `e2e/a11y.spec.ts` | axe WCAG 2.2 AA on every route at 320, 768 and 1440 px, in light and in dark |
-| `e2e/00-experience-visual.spec.ts` | Screenshots of every v2 screen at 1440 and 390 px in both themes and at 820 px in light |
+| `e2e/00-experience-visual.spec.ts` | Every v2 screen at 1440 and 390 px in both themes and at 820 px in light: it loads, shows its heading and does not scroll sideways. `EXPERIENCE_PICTURES=1` also takes screenshots |
