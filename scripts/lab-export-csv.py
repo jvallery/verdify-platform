@@ -63,7 +63,7 @@ MACHINES = {
 
 DAILY = (
     Column("date", "", "Day in Mountain Time. Days without a measurement are left out."),
-    Column("temp_mean_f", "F", "Temperature of the house (the mean of its wall probes), mean of the day", "s.temp_avg"),
+    Column("temp_mean_f", "F", "Temperature of the house, from its four wall probes, mean of the day", "s.temp_avg"),
     Column("temp_min_f", "F", "Temperature of the house, lowest reading", "s.temp_min"),
     Column("temp_max_f", "F", "Temperature of the house, highest reading", "s.temp_max"),
     Column("humidity_mean_pct", "%", "Relative humidity of the house, mean of the day", "s.rh_avg"),
@@ -120,7 +120,7 @@ HOURLY = (
         "count(temp_avg)",
         0,
     ),
-    Column("temp_f", "F", "Temperature of the house (the mean of its wall probes), mean of the hour", "avg(temp_avg)"),
+    Column("temp_f", "F", "Temperature of the house, from its four wall probes, mean of the hour", "avg(temp_avg)"),
     Column("humidity_pct", "%", "Relative humidity of the house", "avg(rh_avg)"),
     Column("vpd_kpa", "kPa", "Drying power (vapor pressure deficit) of the house", "avg(vpd_avg)", 2),
     *(
