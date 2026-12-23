@@ -24,7 +24,7 @@ metadata:
   name: release-pin-verdify-api
 imageTag:
   name: registry.vallery.net/verdifyconsultancy/verdify-api
-  digest: sha256:3e8db9d8a5bdbb980834d0e0a63f9256e3fc41746bb2bb9010637879158efa93
+  digest: sha256:ee8aa10e1a7bb677f2188694658cf30b967f560d05b3ac1bf3be97f3e5814642
 ---
 apiVersion: builtin
 kind: ImageTagTransformer
@@ -32,7 +32,7 @@ metadata:
   name: release-pin-verdify-mcp
 imageTag:
   name: registry.vallery.net/verdifyconsultancy/verdify-mcp
-  digest: sha256:c3f3a9e988fc2182203a4a10a5d413844fc10e58dded3a15421faa9d36cf5954
+  digest: sha256:a95c89a60cebe41a9dd38efa052d0ca4ebe80631b17369162187b832f089892d
 ---
 apiVersion: builtin
 kind: ImageTagTransformer
@@ -40,7 +40,7 @@ metadata:
   name: release-pin-verdify-ingestor
 imageTag:
   name: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-  digest: sha256:4a858550a87d40d93fe9f3a9ac2b4e6f8052196f232363f0faf5ab5e15c4c663
+  digest: sha256:b4f755fb8833d0477f80f49edaf53a5307b80c605a33007f28db6759f0fa951e
 ---
 apiVersion: builtin
 kind: ImageTagTransformer
@@ -48,4 +48,4 @@ metadata:
   name: release-pin-verdify-migrate
 imageTag:
   name: registry.vallery.net/verdifyconsultancy/verdify-migrate
-  digest: sha256:1d83ca4e165b14b03c44cec6aa992d1ed76b940016cffebab1486a46ff2293d2
+  digest: sha256:487c4153cd1f0accf0811bae35ac145c3853f0187ec4ac5d2dcee6442d1cb78e
