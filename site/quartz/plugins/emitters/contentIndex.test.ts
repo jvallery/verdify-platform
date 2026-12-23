@@ -30,7 +30,7 @@ function entry(title: string, noindex = false): ContentDetails {
   }
 }
 
-test("content indexes omit noindex sources and sitemap missing source folders", () => {
+test("content indexes omit noindex sources, and the sitemap lists pages only", () => {
   const index: ContentIndexMap = new Map([
     [
       "data/forecast/index" as FullSlug,
@@ -52,7 +52,7 @@ test("content indexes omit noindex sources and sitemap missing source folders", 
   ])
 
   const sitemap = generateSiteMap(cfg, index)
-  assert.match(sitemap, /https:\/\/lab\.verdify\.ai\/data<\/loc>/)
+  assert.doesNotMatch(sitemap, /lab\.verdify\.ai\/data<\/loc>/) // a folder without a page of its own
   assert.match(sitemap, /https:\/\/lab\.verdify\.ai\/data\/forecast\/<\/loc>/)
   assert.doesNotMatch(sitemap, /lab\.verdify\.ai\/plans/)
   assert.doesNotMatch(sitemap, /lab\.verdify\.ai\/private/)

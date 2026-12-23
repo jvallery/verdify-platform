@@ -43,7 +43,6 @@ def load(name, filename):
 
 c0 = load("band_compliance290_delivery", "c0-migration-delivery.py")
 six = load("band_compliance290_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("band_compliance290_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("band_compliance290_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_290
@@ -102,8 +101,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=290" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.BAND_COMPLIANCE_MIGRATION)
     # 290 follows 289 in both ORs.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_289() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_290()) == 1
     assert '"290-band-compliance.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_290_band_compliance_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

@@ -68,6 +68,8 @@ AlertType = Literal[
     "case_sensor_only",
     "boot_stuck",
     "power_meter_stale",
+    "fan_fog_power_mismatch",
+    "fog_without_water",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -153,6 +155,8 @@ ALERT_TYPES: tuple[str, ...] = (
     "case_sensor_only",
     "boot_stuck",
     "power_meter_stale",
+    "fan_fog_power_mismatch",
+    "fog_without_water",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -838,6 +842,19 @@ class PowerMeterStaleDetails(_DetailsBase):
     age_s: dict[str, float | None]
 
 
+class FanFogPowerMismatchDetails(_DetailsBase):
+    # The last two settled readings (W) of each combination of the fans and the fogger that does not fit; "nothing" =
+    # all three off.
+    watts: dict[str, list[float]] = Field(..., min_length=1)
+
+
+class FogWithoutWaterDetails(_DetailsBase):
+    # Minutes of fog on ``day`` (America/Denver) with no other water within 2 minutes, and what the water meter counted.
+    day: str
+    minutes: float = Field(..., ge=0)
+    gallons: float = Field(..., ge=0)
+
+
 class DailyRecordMissingDetails(_DetailsBase):
     # After 06:00 America/Denver, yesterday's daily_record and/or daily_band_compliance row is absent.
     day: str
@@ -880,6 +897,16 @@ class BootStuckAlert(_AlertBase):
 class PowerMeterStaleAlert(_AlertBase):
     alert_type: Literal["power_meter_stale"]
     details: PowerMeterStaleDetails
+
+
+class FanFogPowerMismatchAlert(_AlertBase):
+    alert_type: Literal["fan_fog_power_mismatch"]
+    details: FanFogPowerMismatchDetails
+
+
+class FogWithoutWaterAlert(_AlertBase):
+    alert_type: Literal["fog_without_water"]
+    details: FogWithoutWaterDetails
 
 
 class DailyRecordMissingAlert(_AlertBase):
@@ -1359,13 +1386,14 @@ class IrrigationUnverifiedOccurrence(_DetailsBase):
 
 
 class IrrigationRunMissedDetails(_DetailsBase):
-    # irrigation §6.3 (VD-42): the controller reported the occurrence missed, or it has
-    # no outcome 2 h after its planned start, under a window the ingestor fully watched.
+    # irrigation §6.3 (VD-42): the controller reported the occurrence missed, or a drip's
+    # valve opened and the meter showed too little water (#2263), or it has no outcome 2 h
+    # after its planned start, under a window the ingestor fully watched.
     line_id: _IrrigationLineId
     slot_id: int = Field(..., ge=1, le=65535)
     local_day: date
     planned_start: AwareDatetime
-    rule: Literal["reported_missed", "no_outcome"]
+    rule: Literal["reported_missed", "no_water", "no_outcome"]
     reason: str | None = None
     consecutive_misses: int = Field(default=1, ge=1)
     inferred_misses: list[IrrigationUnverifiedOccurrence] = Field(default_factory=list)
@@ -1461,6 +1489,8 @@ AlertEnvelopeUnion = Annotated[
     | CaseSensorOnlyAlert
     | BootStuckAlert
     | PowerMeterStaleAlert
+    | FanFogPowerMismatchAlert
+    | FogWithoutWaterAlert
     | DailyRecordMissingAlert
     | HouseTempBandDriftAlert
     | RelayStartsHighAlert

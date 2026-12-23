@@ -1,6 +1,6 @@
 # Health coverage keys
 
-Which metric shows that a part of Verdify is up. The alert rules are kept outside this repository; the coverage map is [../observability/alert-coverage-matrix.md](../observability/alert-coverage-matrix.md).
+Which metric shows that a part of Verdify is up. The rules that read these metrics are kept outside this repository; which alert rings is in [../observability/alerts.md](../observability/alerts.md).
 
 ## Workload availability
 

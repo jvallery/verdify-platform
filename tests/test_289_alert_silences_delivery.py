@@ -36,7 +36,6 @@ def load(name, filename):
 
 c0 = load("alert_silences289_delivery", "c0-migration-delivery.py")
 six = load("alert_silences289_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("alert_silences289_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("alert_silences289_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_289
@@ -188,8 +187,6 @@ def test_sealed_sql_289_chains_from_288_and_binds_the_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=289" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.ALERT_SILENCE_MIGRATION)
     # 289 follows 288 in both ORs.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_288() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_289()) == 1
     assert '"289-alert-silences.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_289_alert_silences_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

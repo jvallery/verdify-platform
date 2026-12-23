@@ -591,8 +591,9 @@ bounded `time_bucket_gapfill` series endpoint. There is no new rollup layer in t
   VD-72 keeps one row per offline probe (`soil_sensor_offline`, keyed on the probe, and every `v_sensor_staleness`
   `sensor_offline` but the forecast feed's): a probe that stays offline refreshes its open row, a repeat failure
   re-opens the row the system closed (bumping `details.count` and `details.last_seen_at`, keeping its first `ts`
-  and any acknowledgement), and neither posts anything new to Slack; a silent soil probe stays open at night, and an
-  unpotted zone raises nothing. The row resolves by itself once `details.last_seen_at` (else `ts`) is older than
+  and any acknowledgement), and neither posts anything new to Slack; a silent soil probe stays open at night, an
+  unpotted zone raises nothing, and none opens in the 10 minutes after an ingestor start, when every value is as old
+  as the stop. The row resolves by itself once `details.last_seen_at` (else `ts`) is older than
   `VERDIFY_PROBE_OFFLINE_RESOLVE_DAYS` (default 7; marked `details.long_offline` until the probe reports again).
   The leak alert never auto-resolves: after the flag clears it reads "Flow stopped at HH:MM" (America/Denver) with
   `details.stopped_at` once the meter reads under 0.1 gal/min twice, goes back to the flowing text if flow starts
@@ -662,7 +663,7 @@ Roles: V = viewer, O = operator. Screens follow [screens](screens.md).
 | API-11 | DELETE | `/v1/settings/{param}` | Release to auto: appends a `value = NULL` row; optional `?reason=` | O | Settings, Plan | `set_setting(release=true)` |
 | API-12 | GET | `/v1/settings/{param}/history` | Desired rows and readbacks over a window (release C retired the plan values; MCP's `settings` history still adds them) | V, O | Settings, Graphs | `settings(param, since, until)` |
 | API-13 | GET | `/v1/equipment` | Equipment now, runtime and cycles today, grow-light Lutron state and intent | V, O | Equipment, Now | `equipment_state` |
-| API-14 | GET | `/v1/alerts` | Open alerts (default) or recently resolved ones, repeats merged, each with its runbook | V, O | Activity, Now | `alerts(action=list)` |
+| API-14 | GET | `/v1/alerts` | Open alerts (default) or recently resolved ones, repeats merged | V, O | Activity, Now | `alerts(action=list)` |
 | API-15 | POST | `/v1/alerts/{id}/ack` | Acknowledge, with an optional note | O | Activity, Now | `alerts(action=acknowledge)` |
 | API-16 | POST | `/v1/alerts/{id}/resolve` | Resolve, with an optional note; never blocked | O | Activity | `alerts(action=resolve)` |
 | API-17 | GET | `/v1/activity` | `activity_log`: every write by people, Iris, agents and the system; cursor-paged; filters by source, actor, action and target | V, O | Activity, Settings, Water | `activity` |
@@ -698,9 +699,9 @@ are off and a trailing slash is not redirected, so any other path is 404 `not_fo
 strictly in order, each measured against its merged predecessor (an interleaved merge forces re-measurement and
 renumbering). Each registers at every site 279 does in `scripts/c0-migration-delivery.py`: the `SUCCESSOR_NNN`
 constants (file, SHA-256, measured api, ingestor and MCP digests), both `reviewed_post_254()` tuples, the post-249
-boundary row and the `expected_mcp` chain. It also adds `sealed_sql_NNN()` to `sealed_sql()` in
-`scripts/bootstrap-six-runtime-roles.py` and to `contract_sql()` in `scripts/bootstrap-maintenance-runtime-roles.py`;
-`seal_profile_sql()` pins `max(seq)`, so a missing entry fails the next sync. It joins the unapplied set in
+boundary row and the `expected_mcp` chain. It also adds `SUCCESSOR_NNN` and `sealed_sql_NNN()` to
+`scripts/bootstrap-six-runtime-roles.py`; both role hooks read the function with the highest number, and
+`tests/test_six_runtime_role_bootstrap.py` fails while the newest migration has none. It joins the unapplied set in
 `tests/test_experiment_schema_migration.py` and carries its rolled-back native qualification fixture and
 `tests/test_NNN_*.py`. Each asserts every runtime receipt equals its digest (276's preflight), applies its grants,
 then recomputes in the same transaction each receipt they change: `fn_runtime_ordinary_boundary_digest` hashes

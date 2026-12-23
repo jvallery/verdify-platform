@@ -89,7 +89,7 @@ export type AlertRowProps = {
   /** Hides the message line: a screen that says the same live (the flow alert's lines) passes false. */
   message?: boolean;
   id?: string;
-  /** More, such as Activity's expanded fields and runbook. */
+  /** More, such as Activity's expanded fields and first steps. */
   children?: ReactNode;
 };
 

@@ -190,7 +190,6 @@ def alert_page(next_cursor=None) -> alerts.AlertPage:
         first_seen_at=AT - timedelta(days=2),
         last_seen_at=AT - timedelta(minutes=5),
         count=30,
-        runbook="**Soil probe offline**",
     )
     return alerts.AlertPage(items=[row], next_cursor=next_cursor)
 

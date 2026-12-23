@@ -1,0 +1,76 @@
+---
+title: Water
+description: Who gets water in the greenhouse, whether it arrived, what is in the tank, and how the wall pots went five weeks without automatic water.
+aliases:
+  - greenhouse/hydroponics
+  - hydro
+  - greenhouse/irrigation
+  - irrigation
+  - climate/irrigation
+  - greenhouse/fertigation
+  - water/irrigation
+  - greenhouse/soil
+  - climate/water
+---
+
+The pots along the walls, the orchids and the fogger share one water line. The controller runs only one watering program at a time, and that is how the wall pots went five weeks without automatic water in November and December 2026. Of all the faults in our [audit of December 22, 2026](https://github.com/jvallery/verdify-platform/blob/main/docs/reviews/platform-audit-2026-12-22.md) it was the worst for the plants.
+
+## Who gets water, and when
+
+The controller starts each program by its own clock, counted from solar noon, when the sun is highest. A program keeps the line from its first burst to its last, pauses included.
+
+<!-- block: watering -->
+
+The table counts valves, not water. Only the water meter can tell whether any arrived.
+
+## Five weeks without water
+
+The wall pots got their last automatic water on November 17, 2026. In the 36 days up to then the orchids had got less than 9 minutes of mist in all, and on the next day a new program for them began: 60 bursts a day with pauses of 8 minutes. The bursts take only 20 minutes in all, but with the pauses the program held the line for 8 hours and 12 minutes. The run for the wall pots was due inside that time. It waited an hour and gave up, 20 times until December 21. The fertilizer run for the same pots, due on the other days, was missed 15 times in the same way.
+
+It was no secret. The dashboard showed every missed run, and 28 of 34 daily reviews by [the AI](/ai) named them. But nobody got a message, and no review found the cause.
+
+On December 22, 2026 the wall run got a new time, 40 minutes before the mist. The program editor checks each change against a whole year and warns when two programs can meet. Two missed runs in a row raise an urgent alert, and it ends only after a later run with water at the meter. The first run at the new time is due on December 23, 2026.
+
+Pots can also stay dry while every run counts as done, because a valve that opens is not water that arrives. On February 17, 2026 the valve for the wall pots stayed open for more than 13 hours instead of 10 minutes, and about 985 gallons ran through before the flow stopped in the afternoon. In the next 19 days the valve opened every morning, but less than 50 gallons in all passed the meter for the whole greenhouse. One normal run took about 25. No alert from that time is on record, and nothing says why it happened. On December 22, 2026 there was still no alert for a valve that opens without water.
+
+## The soil
+
+One pot at the south wall and one at the west wall have a probe for soil moisture. Look at the south line: it falls as long as no water comes.
+
+<iframe class="home-panel-card__iframe" title="Soil moisture at the south and west walls, last 30 days" src="https://graphs.verdify.ai/d-solo/site-irrigation/?orgId=1&panelId=10&theme=light&from=now-30d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
+
+The west line stands at exactly 100%, which cannot be right, so the chart says nothing about the west pots.
+
+The south pot fell from 61% on November 26 to 40% on December 22, 2026. An alarm for dry soil rings at 20%. It would have stayed silent, though: it rang only for a wall with plants in the register, and the canna lilies were entered there only on December 22.
+
+The probe also hints that four runs a week are too many. The pot loses about 6 points a week without water, and by our estimate one run of 10 minutes gives back 7 to 9, though it could be anything from 3 to 14. The owner has decided that measurements will set the days, not habit. Until then one pot speaks for all the others, and we do not know how they compare.
+
+## The tank
+
+The [hydroponic rack](/plants) has a tank of its own. The salt level tells how much plant food is dissolved in the water.
+
+<!-- block: tank-soil -->
+
+Sour water is a pattern here, not an accident. After every refill in 2026 the pH fell from about 6 to between 4.3 and 4.9 within one to three weeks. By December 22, 2026 the tank had been out of range for almost four weeks, and nobody had been told, because there was no alert for it. The record failed here, too. From April 18 to November 1, 2026 the values of the tank sensor were stored in the wrong columns of the database, so the salt level read 2,478 the whole time, and nobody noticed. The pattern above comes from the same values, put back in order.
+
+## Fertilizer
+
+The orchids get theirs by hand. For the wall pots there is an injector that mixes liquid fertilizer into the water, but it has never been seen to work. In May 2026 it ran 45 times, for the walls and the center, and after the first two minutes of a run the water meter never counted a gallon. The rinse with plain water that followed did pass, so the meter was fine. The controller judges a run by its valve and not by the meter, so nothing looked wrong. On December 22, 2026 its program was switched off until a person has stood beside it and seen it work.
+
+## How much
+
+<!-- block: months-water -->
+
+This table is about 500 gallons too low in February and in March 2026 and about 250 in August, because on six days a part of the meter's count was lost.
+
+In summer the water is mostly for cooling: from May to September 2026 fog and mist took more than nine tenths of it. From December 1 to 21, 2026 half went through the fogger, and almost all the rest was mist for the orchids.
+
+The fogger takes too much. When it ran alone, from November 18 to December 21, 2026, the meter counted 0.87 gallons a minute. The machine is rated for 0.26 at most. Where the rest goes we have not seen yet. It probably ends on the floor, about 12,000 gallons a year by our estimate.
+
+We found no hidden leak: in the same weeks only one gallon passed the meter between 10 PM and 6 AM that no machine explains.
+
+The chart shows the flow of the last seven days against the sun. When the wall pots get water, a tall peak stands in the morning. The low waves are fog and orchid mist.
+
+<iframe class="home-panel-card__iframe" title="Water flow against the sun, last 7 days" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=128&theme=light&from=now-7d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
+
+The flow is averaged over 30 minutes, so a short burst looks smaller than it was. The chart does not say which machine took the water.

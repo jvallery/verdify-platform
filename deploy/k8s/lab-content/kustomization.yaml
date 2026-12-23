@@ -1,0 +1,33 @@
+# The page texts of lab.verdify.ai. This directory renders one object, the ConfigMap verdify-lab-pages, with one key
+# for each page. A merge to main brings it to the cluster, without a production sync. The job that builds the site
+# reads it from there.
+#
+# How the site works and how to change a sentence: docs/design/lab-site.md.
+# What a page may contain: scripts/check-lab-pages.py. photos.yaml and old-addresses.txt are read by that check.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: verdify-prod
+
+# A key cannot hold a slash, so start__contact.md is the page /start/contact.
+configMapGenerator:
+  - name: verdify-lab-pages
+    files:
+      - pages/index.md
+      - pages/greenhouse.md
+      - pages/climate.md
+      - pages/record.md
+      - pages/plants.md
+      - pages/water.md
+      - pages/energy.md
+      - pages/ai.md
+      - pages/built.md
+      - pages/data.md
+      - pages/start__contact.md
+
+# The site build mounts the ConfigMap by this name, so the name carries no hash.
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: lab-site

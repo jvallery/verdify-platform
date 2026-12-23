@@ -14,7 +14,7 @@ async function workspace(t) {
   return dir
 }
 
-test("production Quartz build omits drafts from HTML, search, RSS and sitemap", async (t) => {
+test("production Quartz build omits drafts from HTML, and unlisted pages from search and sitemap", async (t) => {
   // Keep the transpiled cache and the synthetic pages out of the publisher image.
   const cwd = await workspace(t)
   const site = resolve(import.meta.dirname, "..")
@@ -24,17 +24,18 @@ test("production Quartz build omits drafts from HTML, search, RSS and sitemap", 
   }
   await symlink(join(site, "node_modules"), join(cwd, "node_modules"), "dir")
   await mkdir(join(cwd, "content"))
+  // slug, front matter, has a page, is listed in the search index and the sitemap
   const pages = [
-    ["index", "", true],
-    ["no-flag", "", true],
-    ["public-page", "draft: false", true],
-    ["lower-draft", "draft: true", false],
-    ["title-draft", "draft: True", false],
-    ["upper-draft", "draft: TRUE", false],
+    ["index", "", true, true],
+    ["no-flag", "", true, true],
+    ["public-page", "draft: false", true, true],
+    ["unlisted", "noindex: true", true, false],
+    ["lower-draft", "draft: true", false, false],
+    ["title-draft", "draft: True", false, false],
+    ["upper-draft", "draft: TRUE", false, false],
   ]
   for (const [slug, flag] of pages) {
-    // Only pages with an authored date are eligible for RSS.
-    const page = `---\ntitle: ${slug}\ndate: 2026-01-01\n${flag}\n---\nBody of ${slug}\n`
+    const page = `---\ntitle: ${slug}\ntags: [greenhouse]\n${flag}\n---\nBody of ${slug}\n`
     await writeFile(join(cwd, "content", slug + ".md"), page)
   }
   execFileSync(process.execPath, ["quartz/bootstrap-cli.mjs", "build", "--concurrency=1"], {
@@ -45,17 +46,16 @@ test("production Quartz build omits drafts from HTML, search, RSS and sitemap", 
 
   const output = join(cwd, "public")
   const index = JSON.parse(await readFile(join(output, "static/contentIndex.json"), "utf8"))
-  const feed = await readFile(join(output, "index.xml"), "utf8")
   const sitemap = await readFile(join(output, "sitemap.xml"), "utf8")
-  for (const [slug, , visible] of pages) {
+  for (const [slug, , visible, listed] of pages) {
     const html = join(output, slug + ".html")
     assert.equal(existsSync(html), visible, html)
-    assert.equal(Object.hasOwn(index, slug), visible, "search " + slug)
+    assert.equal(Object.hasOwn(index, slug), listed, "search " + slug)
     if (visible) assert.ok((await readFile(html, "utf8")).includes("Body of " + slug))
     if (slug === "index") continue // Quartz simplifies the home page URL to /.
-    assert.equal(feed.includes("/" + slug), visible, "RSS " + slug)
-    assert.equal(sitemap.includes("/" + slug), visible, "sitemap " + slug)
+    assert.equal(sitemap.includes("/" + slug), listed, "sitemap " + slug)
   }
+  assert.equal(existsSync(join(output, "tags")), false, "tag pages are off")
 })
 
 test("Quartz content and CLI source watchers report relative paths", async (t) => {

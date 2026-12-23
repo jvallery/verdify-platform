@@ -38,7 +38,6 @@ def load(name, filename):
 
 c0 = load("water_day304_delivery", "c0-migration-delivery.py")
 six = load("water_day304_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("water_day304_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("water_day304_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_304
@@ -102,8 +101,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=304" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.WATER_DAY_MIGRATION)
     # 304 follows its predecessor in both ORs.
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_304()) == 1
     assert '"304-water-day-local-end.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_304_water_day_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

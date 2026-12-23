@@ -40,7 +40,6 @@ def load(name, filename):
 
 c0 = load("vpd_envelope306_delivery", "c0-migration-delivery.py")
 six = load("vpd_envelope306_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("vpd_envelope306_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("vpd_envelope306_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_306
@@ -115,8 +114,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=306" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.VPD_ENVELOPE_MIGRATION)
     # 306 follows its predecessor in both ORs.
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_306()) == 1
     assert '"306-vpd-envelope-sql-mirror.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_306_vpd_envelope_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

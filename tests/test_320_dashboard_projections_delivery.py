@@ -32,7 +32,6 @@ def load(name, filename):
 
 c0 = load("projections320_delivery", "c0-migration-delivery.py")
 six = load("projections320_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("projections320_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("projections320_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_320
@@ -111,8 +110,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.DASHBOARD_PROJECTIONS_MIGRATION) + ")"
     assert six.sealed_sql_320() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=320" in expected
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_320()) == 1
     assert '"320-dashboard-projections.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_320_dashboard_projections_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

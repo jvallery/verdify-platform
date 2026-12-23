@@ -179,7 +179,7 @@ US-ACT-02 to 04, US-AUTH-01.
 4. Water today: center misted 03:58 (VPD), 14 of 120 min; no flow with the valves closed; SAF-4 21 of 360 gal.
    "Running and next" shows nothing running and the wall drip next at 07:30 (sunrise + 60 min, 12 min).
 5. Tap the warning's "Details ›" (`relay_stuck` on fan2): Activity → Alerts opens it in place with the fan2 state and
-   its runbook, and "Open in Graphs" shows the fan2 lane; acknowledge with a note.
+   what to do first, and "Open in Graphs" shows the fan2 lane; acknowledge with a note.
 6. Done in under a minute; nothing needed a laptop.
 
 ### J2 · See what Iris plans, take a setting manual and see it confirmed
@@ -479,7 +479,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-WAT-05 · Missed runs are loud
 *P1 · MVP · Water.* As the owner-operator, I want an occurrence that did not run flagged and alerted, so that no zone silently goes dry again (in 2026 the feed was dropped for 41 days with no alert).
-- A start may be up to 60 min late; after that the occurrence is `missed` with the controller's reason, and `irrigation_run_missed` (warning, critical from the second miss in a row while the line has an enabled schedule; `alert_log` category water) fires; it also fires when an occurrence the platform watched while connected has no outcome 2 h after its planned start.
+- A start may be up to 60 min late; after that the occurrence is `missed` with the controller's reason, and `irrigation_run_missed` (warning, critical from the second miss in a row while the line has an enabled schedule; `alert_log` category water) fires; it also fires when a drip or feed run opened its valve but the meter shows less than a gallon for each minute, and when an occurrence the platform watched while connected has no outcome 2 h after its planned start.
 - An occurrence whose outcome was lost while the ingestor was disconnected reads `unknown`: a gap, never `missed`, and no alert.
 - The week view (line × day) shows each line's planned occurrences for the next 7 days and, under "Last 7 days", past outcomes; at 390 px a day switcher shows one day, with no horizontal scroll.
 
@@ -644,7 +644,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-ACT-03 · Alert detail in place
 *P1 · MVP · Activity.* As the owner-operator on call, I want each alert to open in place with the data around it, so that I decide within a minute whether to act.
-- Expanding an alert in Activity (addressable as `/activity?alert=<id>`) shows its fields, the related equipment or line state and the runbook from `slack_alert_runbooks` when one exists.
+- Expanding an alert in Activity (addressable as `/activity?alert=<id>`) shows its fields, the related equipment or line state and what to do first, when something is written for its type.
 - "Open in Graphs" opens the ±2 h window (climate panels and equipment lanes, including the wet relays and the `water_flowing` and `leak_detected` flags).
 - `irrigation_fence_breach` shows the open valves and Stop all water; the water-flowing-with-every-valve-closed alert shows the gallons in the last 10 min and "Close the spigot" instead, since no Verdify valve is open.
 

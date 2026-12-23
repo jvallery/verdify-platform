@@ -1,0 +1,84 @@
+# The photos of lab.verdify.ai. The files are in the object store and not in Git, so that a photo can be withdrawn.
+# A page may show only a photo of this list, only on the pages named here, and with the words of `alt`
+# (scripts/check-lab-pages.py). The other fields describe the approved file. The first one stands in the head of every
+# page: other sites show it with a link to this one.
+
+og-image-v3.jpg:
+  pages: []
+  alt: The greenhouse on a snowy night, lit from inside, with the words "Verdify, a real greenhouse run in the open".
+  width: 1200
+  height: 630
+  bytes: 216067
+  sha256: 2e82808d0acdbdc89f131db53f250e6e9d87d5a52a61a6ab9e9391dc1827c172
+
+exterior-night-snow.jpg:
+  pages: [/, /start/contact]
+  alt: The greenhouse on a snowy night, lit from inside, with a large bare tree and a brick wall in front of it.
+  width: 1028
+  height: 685
+  bytes: 262138
+  sha256: d7ad8b77d9a9be935427e06331f3a96ac8eebbf66fe4a4c124ab911ffc64f880
+
+interior-south-zone.jpg:
+  pages: [/greenhouse]
+  alt: The south end from inside, with two round fans in the walls, mist nozzles on pipes, yellow canna lilies in pots and small orchids on wire shelves.
+  width: 1600
+  height: 1200
+  bytes: 474778
+  sha256: 896827c57f35cdfa49535f7b03c5206465ed6e4b156a6dd445885e14d9116f49
+
+north-wall-service-core.jpg:
+  pages: [/greenhouse]
+  alt: The north wall, with a corner of the furnace, a square vent with slats, a row of black water valves on copper pipes and a steel sink.
+  width: 1120
+  height: 1200
+  bytes: 267166
+  sha256: feac050a2cd6d83bd9b085d42bf3a584cf785a49111aa4cad541fed08fa1a4c4
+
+tzone-sensor-north.jpg:
+  pages: [/record]
+  alt: A slim gray probe clipped to a wooden beam, next to water pipes and valves.
+  width: 1200
+  height: 1600
+  bytes: 431104
+  sha256: 635bf8609e5af025e601f3cc750f733a0eceb4fc97a3490b9b2bb0516ced6ebd
+
+kincony-relay-closeup.jpg:
+  pages: [/climate]
+  alt: An open white box with a green circuit board, a column of clear relays, a power supply and many colored wires.
+  width: 1200
+  height: 1600
+  bytes: 357599
+  sha256: a1dc70f8f2a8456d77c3686a4266241a909e437ca0b518b7645b3e6d9d83f5a7
+
+vanda-orchids-hanging.jpg:
+  pages: [/plants]
+  alt: Vanda orchids hanging from a pipe, with long bare roots in the air and mist nozzles beside them.
+  width: 1600
+  height: 1200
+  bytes: 450018
+  sha256: 8f5c8caa613a0dc3cbc609fea582cc2d0017859a04b49b1be5dd36da4e7ca16a
+
+hydro-nft-channels.jpg:
+  pages: [/plants]
+  alt: White plastic pipes with young green plants in round holes, lamps above them and a blue tank below.
+  width: 1600
+  height: 1200
+  bytes: 322200
+  sha256: 7877ab00fec6a59f1dba6818c455b5012abc7a6af975aad7759b9e952e38db7a
+
+interior-cannas-hydro-growlights.jpg:
+  pages: [/energy]
+  alt: Rows of bright tube lamps over yellow canna lilies, with a hydroponic rack full of green plants beside them.
+  width: 1200
+  height: 1600
+  bytes: 523347
+  sha256: 25e3d5f8b66c16d26523112206f148e3ad6cfddbd83828dabb2f9c30d51c541b
+
+jason-and-james.jpeg:
+  pages: [/start/contact]
+  alt: Jason and James Vallery side by side in the greenhouse, in front of the open controller box and the water valves.
+  width: 1600
+  height: 1412
+  bytes: 342011
+  sha256: ab0ec90fdc2415e712ad04ee7fe2e265c997c24bfd4b3ea2fef7090ddd25b736

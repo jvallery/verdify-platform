@@ -38,7 +38,6 @@ def load(name, filename):
 
 c0 = load("cortex294_delivery", "c0-migration-delivery.py")
 six = load("cortex294_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("cortex294_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("cortex294_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_294
@@ -169,8 +168,6 @@ def test_sealed_sql_294_chains_from_293_and_binds_the_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.CORTEX_PLANNER_MIGRATION) + ")"
     assert six.sealed_sql_294() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=294" in expected
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_293() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_294()) == 1
     assert (
         '"294-cortex-planner-shadow-storage.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     )

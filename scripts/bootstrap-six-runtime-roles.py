@@ -75,9 +75,9 @@ class BootstrapError(RuntimeError):
 
 
 # Linux caps one argv string at MAX_ARG_STRLEN (128 KiB), and exec fails with E2BIG
-# before psql starts. The sealed profile gains an alternative per successor
-# migration and passed that limit at 280, so longer SQL goes through --file on the
-# Job's private /tmp. psql runs --command and --file actions in the order given.
+# before psql starts. The sealed profile grows with each migration, so longer SQL
+# goes through --file on the Job's private /tmp. psql runs --command and --file
+# actions in the order given.
 # bootstrap-maintenance-runtime-roles.py shares this helper.
 # No command carries a credential: values stay in environment and stdin.
 COMMAND_ARG_MAX_BYTES = 64 * 1024
@@ -1695,113 +1695,9 @@ def sealed_sql_331():
 
 
 def sealed_sql():
-    return (
-        "("
-        + sealed_sql_270_274()
-        + " OR "
-        + sealed_sql_275()
-        + " OR "
-        + sealed_sql_276()
-        + " OR "
-        + sealed_sql_277()
-        + " OR "
-        + sealed_sql_278()
-        + " OR "
-        + sealed_sql_279()
-        + " OR "
-        + sealed_sql_280()
-        + " OR "
-        + sealed_sql_281()
-        + " OR "
-        + sealed_sql_282()
-        + " OR "
-        + sealed_sql_283()
-        + " OR "
-        + sealed_sql_284()
-        + " OR "
-        + sealed_sql_285()
-        + " OR "
-        + sealed_sql_286()
-        + " OR "
-        + sealed_sql_287()
-        + " OR "
-        + sealed_sql_288()
-        + " OR "
-        + sealed_sql_289()
-        + " OR "
-        + sealed_sql_290()
-        + " OR "
-        + sealed_sql_291()
-        + " OR "
-        + sealed_sql_293()
-        + " OR "
-        + sealed_sql_294()
-        + " OR "
-        + sealed_sql_296()
-        + " OR "
-        + sealed_sql_301()
-        + " OR "
-        + sealed_sql_302()
-        + " OR "
-        + sealed_sql_303()
-        + " OR "
-        + sealed_sql_304()
-        + " OR "
-        + sealed_sql_305()
-        + " OR "
-        + sealed_sql_306()
-        + " OR "
-        + sealed_sql_307()
-        + " OR "
-        + sealed_sql_308()
-        + " OR "
-        + sealed_sql_309()
-        + " OR "
-        + sealed_sql_310()
-        + " OR "
-        + sealed_sql_311()
-        + " OR "
-        + sealed_sql_312()
-        + " OR "
-        + sealed_sql_313()
-        + " OR "
-        + sealed_sql_314()
-        + " OR "
-        + sealed_sql_315()
-        + " OR "
-        + sealed_sql_316()
-        + " OR "
-        + sealed_sql_317()
-        + " OR "
-        + sealed_sql_318()
-        + " OR "
-        + sealed_sql_319()
-        + " OR "
-        + sealed_sql_320()
-        + " OR "
-        + sealed_sql_321()
-        + " OR "
-        + sealed_sql_322()
-        + " OR "
-        + sealed_sql_323()
-        + " OR "
-        + sealed_sql_324()
-        + " OR "
-        + sealed_sql_325()
-        + " OR "
-        + sealed_sql_326()
-        + " OR "
-        + sealed_sql_327()
-        + " OR "
-        + sealed_sql_328()
-        + " OR "
-        + sealed_sql_329()
-        + " OR "
-        + sealed_sql_330()
-        + " OR "
-        + sealed_sql_331()
-        + ")"
-    )
+    """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
+    hold here, and to compute all of them took over a minute."""
+    return globals()[max(name for name in globals() if re.fullmatch(r"sealed_sql_\d{3}", name))]()
 
 
 def identity_sql(login, duty):

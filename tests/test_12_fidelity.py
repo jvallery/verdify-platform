@@ -922,23 +922,6 @@ def test_plan_transition_audit_migration_penalizes_guardrail_dependence():
     assert "v_anchor - COALESCE(v_penalty, 0)" in migration
 
 
-def test_site_publish_refreshes_prior_day_current_day_and_static_context():
-    script = (REPO_ROOT / "scripts" / "publish-site-content.sh").read_text()
-    assert 'PREV_DATE=$(date -d "${DATE} -1 day" +%Y-%m-%d 2>/dev/null)' in script
-    assert 'PREV_DATE=$(date -j -f "%Y-%m-%d" "$DATE" -v-1d +%Y-%m-%d)' in script
-    assert 'generate-daily-plan.py" --date "$PREV_DATE"' in script
-    assert 'generate-daily-plan.py" --date "$DATE"' in script
-    assert "gather-static-context.sh" in script
-
-
-def test_site_poller_refreshes_static_context_after_successful_rebuild():
-    script = (REPO_ROOT / "scripts" / "site-poll-and-rebuild.sh").read_text()
-    assert "static_context_output=" in script
-    assert "/srv/verdify/scripts/gather-static-context.sh" in script
-    assert "static context refresh failed" in script
-    assert "content_signature" in script
-
-
 def test_single_path_removes_runtime_shadow_surfaces():
     assert not (REPO_ROOT / "ingestor" / "planner_graph_shadow.py").exists()
     assert not (REPO_ROOT / "mcp" / "server_shadow.py").exists()

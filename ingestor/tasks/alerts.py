@@ -16,6 +16,7 @@ from verdify_schemas.climate_law_constants import CONSTANTS_SHA256 as LAW_CONSTA
 from verdify_schemas.control_proof import LAW_STATE_AGE_SQL, law_fresh
 from verdify_schemas.irrigation import (
     DEVICE_IDX,
+    LINE_KIND,
     REASON_WORDS,
     IrrState,
     ProgramId,
@@ -464,6 +465,8 @@ _STALE_EXCLUDE = frozenset(
 # Change-only entities: a relay or state that does not change writes no row, so age is not silence (gap 10).
 # The controller's silence is the diagnostics device row and VerdifyControllerDark.
 _CHANGE_ONLY_PREFIXES = ("equipment.", "state.")
+# At an ingestor start every value is as old as the stop: for 10 minutes no offline alert opens (#2187).
+_STARTED_AT = datetime.now(UTC)
 
 
 def _offline_device(sensor_id: str) -> str | None:
@@ -977,58 +980,58 @@ SELECT equipment,
  WHERE ts >= now() - interval '1 day' AND equipment = ANY($2::text[])
  GROUP BY equipment
 """
-# A run that ends a miss; a feed's rinse is no run of the clean line. Drip: half of its planned seconds and a gallon for
-# each planned minute, for a feed from its third minute on. A complete scheduled run is its own plan, so a later edit of
-# its slot does not judge it again. Any other run is held to its slot as it is now, a manual one to the missed slot
-# ({slot}). The gallons are the meter's rises, because it returns to 0 when the controller restarts. Mist gives less
-# than a gallon a pulse, and the fogger's water passes the same meter: its reading counts up to 150 s after one of the
-# run's own pulses, with the fogger off for two minutes (7-22 December 2026: the meter showed flow up to 120 s after fog
-# and up to 150 s after a pulse).
-_IRR_DELIVERED = """delivered.open_s > 0 AND delivered.ended_at IS NOT NULL
-AND delivered.cause NOT IN ('prewet', 'flush') AND (
-    SELECT CASE WHEN line.kind IN ('drip', 'fert_drip')
-                THEN delivered.open_s * 2 >= plan.open_s AND meter.gallons * 60 >= plan.open_s - skip.s
-                ELSE EXISTS (
-                     SELECT 1 FROM climate reading
-                      WHERE reading.greenhouse_id = delivered.greenhouse_id AND reading.flow_gpm > 0
-                        AND reading.ts BETWEEN delivered.started_at AND delivered.ended_at + interval '150 seconds'
-                        AND EXISTS (SELECT 1 FROM equipment_state pulse
-                                     WHERE pulse.equipment = line.equipment AND pulse.state
-                                       AND pulse.ts BETWEEN reading.ts - interval '150 seconds' AND reading.ts
-                                       AND pulse.ts >= delivered.started_at)
-                        AND NOT coalesce((SELECT fog.state OR fog.ts > reading.ts - interval '2 minutes'
-                                            FROM equipment_state fog
-                                           WHERE fog.equipment = 'fog'
-                                             AND fog.ts BETWEEN reading.ts - interval '1 day' AND reading.ts
-                                           ORDER BY fog.ts DESC
-                                           LIMIT 1), false)) END
-      FROM irrigation_line line
-     CROSS JOIN LATERAL (SELECT CASE line.kind WHEN 'fert_drip' THEN 120 ELSE 0 END AS s) skip
-     CROSS JOIN LATERAL (
-           SELECT coalesce((SELECT on_s * count FROM irrigation_slot
-                             WHERE slot_id = coalesce(delivered.slot_id, {slot})
-                               AND (delivered.slot_id IS NULL OR delivered.outcome IS DISTINCT FROM 'ok')),
-                           delivered.open_s) AS open_s) plan
-     CROSS JOIN LATERAL (
-           SELECT sum(rise) FILTER (WHERE rise > 0) AS gallons
-             FROM (SELECT water_total_gal - lag(water_total_gal) OVER (ORDER BY ts) AS rise
-                     FROM climate
-                    WHERE greenhouse_id = delivered.greenhouse_id AND water_total_gal IS NOT NULL
-                      AND ts BETWEEN delivered.started_at + skip.s * interval '1 second' AND delivered.ended_at
-                  ) reading) meter
-     WHERE line.line_id = delivered.line_id)"""
-_IRR_MISSED_ROWS_SQL = f"""
-SELECT l.line_id, l.slot_id, l.local_day, l.reason, l.recorded_at
-  FROM irrigation_ledger l
- WHERE l.outcome = 'missed' AND l.slot_id IS NOT NULL
-   AND l.recorded_at <= $1
-   AND NOT EXISTS (
-       SELECT 1 FROM irrigation_ledger delivered
-        WHERE delivered.greenhouse_id = l.greenhouse_id AND delivered.line_id = l.line_id
-          AND (delivered.local_day > l.local_day OR
-               (delivered.local_day = l.local_day AND delivered.started_at > l.recorded_at))
-          AND {_IRR_DELIVERED.format(slot="l.slot_id")})
- ORDER BY l.local_day, l.id
+# The ledger's misses and its ended runs, newest first. A feed's rinse is no run of the clean line.
+_IRR_LEDGER_SQL = """
+SELECT id, line_id, slot_id, local_day, outcome, reason, started_at, ended_at, recorded_at
+  FROM irrigation_ledger
+ WHERE (outcome = 'missed' AND slot_id IS NOT NULL AND recorded_at <= $1)
+    OR (open_s > 0 AND ended_at IS NOT NULL AND cause NOT IN ('prewet', 'flush'))
+ ORDER BY local_day DESC, id DESC
+"""
+# What the water meter says about run $1: whether it brought its water, and whether readings cover half of its time.
+# Drip: half of its planned seconds and a gallon for each planned minute, for a feed from its third minute on. A
+# complete scheduled run is its own plan, so a later edit of its slot does not judge it again. Any other run is held to
+# its slot as it is now, a manual one to the missed slot ($4). The gallons are the meter's rises, because it returns to 0
+# when the controller restarts. Mist gives less than a gallon a pulse, and the fogger's water passes the same meter: its
+# reading counts up to 150 s after one of the run's own pulses, with the fogger off for two minutes (7-22 December 2026:
+# the meter showed flow up to 120 s after fog and up to 150 s after a pulse).
+# The run's times are parameters ($2 and $3), so that the planner reads its day alone and not every chunk of history.
+_IRR_WATER_SQL = """
+SELECT CASE WHEN line.kind IN ('drip', 'fert_drip')
+            THEN run.open_s * 2 >= plan.open_s AND coalesce(meter.gallons, 0) * 60 >= plan.open_s - skip.s
+            ELSE EXISTS (
+                 SELECT 1 FROM climate reading
+                  WHERE reading.greenhouse_id = run.greenhouse_id AND reading.flow_gpm > 0
+                    AND reading.ts BETWEEN $2 AND $3::timestamptz + interval '150 seconds'
+                    AND EXISTS (SELECT 1 FROM equipment_state pulse
+                                 WHERE pulse.equipment = line.equipment AND pulse.state
+                                   AND pulse.ts BETWEEN $2 AND $3::timestamptz + interval '150 seconds'
+                                   AND pulse.ts BETWEEN reading.ts - interval '150 seconds' AND reading.ts)
+                    AND NOT coalesce((SELECT fog.state OR fog.ts > reading.ts - interval '2 minutes'
+                                        FROM equipment_state fog
+                                       WHERE fog.equipment = 'fog'
+                                         AND fog.ts BETWEEN $2::timestamptz - interval '1 day'
+                                                        AND $3::timestamptz + interval '150 seconds'
+                                         AND fog.ts BETWEEN reading.ts - interval '1 day' AND reading.ts
+                                       ORDER BY fog.ts DESC
+                                       LIMIT 1), false)) END AS delivered,
+       coalesce(meter.covered * 2 >= run.ended_at - run.started_at, false) AS metered
+  FROM irrigation_ledger run
+  JOIN irrigation_line line USING (line_id)
+ CROSS JOIN LATERAL (SELECT CASE line.kind WHEN 'fert_drip' THEN 120 ELSE 0 END AS s) skip
+ CROSS JOIN LATERAL (
+       SELECT coalesce((SELECT on_s * count FROM irrigation_slot
+                         WHERE slot_id = coalesce(run.slot_id, $4)
+                           AND (run.slot_id IS NULL OR run.outcome IS DISTINCT FROM 'ok')),
+                       run.open_s) AS open_s) plan
+ CROSS JOIN LATERAL (
+       SELECT sum(rise) FILTER (WHERE rise > 0) AS gallons, max(ts) - min(ts) AS covered
+         FROM (SELECT ts, water_total_gal - lag(water_total_gal) OVER (ORDER BY ts) AS rise
+                 FROM climate
+                WHERE greenhouse_id = run.greenhouse_id AND water_total_gal IS NOT NULL
+                  AND ts BETWEEN $2 AND $3 AND ts >= $2::timestamptz + skip.s * interval '1 second'
+              ) reading) meter
+ WHERE run.id = $1
 """
 # The run of that day that held the water when a miss was reported; a report that comes days late finds none.
 _IRR_HOLDER_SQL = """
@@ -1058,13 +1061,6 @@ SELECT DISTINCT ON (sensor_id) details FROM alert_log
  WHERE source = 'system' AND alert_type = 'irrigation_run_missed'
  ORDER BY sensor_id, ts DESC, id DESC
 """
-_IRR_DELIVERED_SINCE_SQL = f"""
-SELECT EXISTS (
-    SELECT 1 FROM irrigation_ledger delivered
-     WHERE delivered.line_id = $1 AND delivered.local_day >= $2
-       AND delivered.started_at >= $3
-       AND {_IRR_DELIVERED.format(slot="$4")})
-"""
 
 
 @dataclass(frozen=True)
@@ -1089,6 +1085,34 @@ class _MissedOccurrence:
     rule: str
     reason: str | None = None
     already_watched: bool = False
+
+
+class _IrrigationLedger:
+    """The rows of ``_IRR_LEDGER_SQL`` and what the water meter says about their runs, each asked once in a pass. A pass
+    asks about few of them: the walk back from the newest run ends at the first that brought its water."""
+
+    def __init__(self, conn, rows: Sequence[Mapping]) -> None:
+        self.conn, self.rows, self.asked = conn, rows, {}
+
+    async def water(self, run: Mapping, slot_id: int) -> Mapping:
+        key = (run["id"], slot_id)
+        if key not in self.asked:
+            self.asked[key] = await self.conn.fetchrow(
+                _IRR_WATER_SQL, run["id"], run["started_at"], run["ended_at"], slot_id
+            )
+        return self.asked[key]
+
+    async def delivered_after(self, line_id: str, slot_id: int, day: date, moment: datetime) -> bool:
+        """A run of the line brought its water on a later controller day, or on ``day`` from ``moment`` on."""
+        for run in self.rows:
+            if (
+                run["line_id"] == line_id
+                and run["outcome"] != "missed"
+                and (run["local_day"], run["started_at"]) >= (day, moment)
+                and (await self.water(run, slot_id))["delivered"]
+            ):
+                return True
+        return False
 
 
 async def _irrigation_view(conn) -> _IrrigationView:
@@ -1222,31 +1246,43 @@ def _irrigation_watched(
     return end - previous <= _IRR_CLIMATE_GAP
 
 
-async def _irrigation_reported_missed(conn, now: datetime) -> list[_MissedOccurrence]:
-    """Controller-confirmed misses persist until later relay AND meter delivery.
+async def _irrigation_ledger_missed(conn, ledger: _IrrigationLedger) -> list[_MissedOccurrence]:
+    """The ledger's misses without a later run that brought its water: what the controller reported missed, and each
+    scheduled drip or feed run whose valve opened while the meter showed too little water (a shut tap, an empty pipe).
 
-    Reconnects, disabled/deleted schedules and elapsed time do not erase a miss.
-    The fallback timestamp for a deleted slot is labelled by its controller day;
-    it does not infer a new missed occurrence.
+    A run that a person stopped, one with an unknown outcome and one the meter did not follow are not judged, and mist
+    never is: on some summer days the fogger runs so often that no reading would count. Reconnects, disabled/deleted
+    schedules and elapsed time do not erase a miss. The fallback timestamp for a deleted slot is labelled by its
+    controller day; it does not infer a new missed occurrence.
     """
-    rows = await conn.fetch(_IRR_MISSED_ROWS_SQL, now)
-    if not rows:
-        return []
-    slots = _schedule_specs(await conn.fetch(_IRR_SLOTS_SQL, sorted({row["slot_id"] for row in rows})))
+    rows = []
+    for row in ledger.rows:
+        rule, moment = "reported_missed", row["recorded_at"]
+        if row["outcome"] != "missed":
+            if (
+                row["slot_id"] is None
+                or row["outcome"] not in ("ok", "short", "preempted", "cap")
+                or LINE_KIND[row["line_id"]] not in ("drip", "fert_drip")
+            ):
+                continue
+            rule, moment = "no_water", row["ended_at"]
+        if await ledger.delivered_after(row["line_id"], row["slot_id"], row["local_day"], moment):
+            continue
+        if rule == "no_water":
+            water = await ledger.water(row, row["slot_id"])
+            if water["delivered"] or not water["metered"]:
+                continue
+        rows.append((row, rule, moment))
+    slots = (
+        _schedule_specs(await conn.fetch(_IRR_SLOTS_SQL, sorted({row["slot_id"] for row, *_ in rows}))) if rows else []
+    )
     by_id = {slot.slot_id: slot for slot in slots}
     found = []
-    for row in rows:
+    for row, rule, moment in rows:
         slot = by_id.get(row["slot_id"])
+        start = occurrence_start(slot.start, row["local_day"]) if slot is not None else moment
         found.append(
-            _MissedOccurrence(
-                row["line_id"],
-                row["slot_id"],
-                row["local_day"],
-                occurrence_start(slot.start, row["local_day"]) if slot is not None else row["recorded_at"],
-                row["recorded_at"],
-                "reported_missed",
-                row["reason"],
-            )
+            _MissedOccurrence(row["line_id"], row["slot_id"], row["local_day"], start, moment, rule, row["reason"])
         )
     return found
 
@@ -1325,7 +1361,8 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
     line without an enabled slot they stay on record as information: someone
     switched it off, so nobody waits for its water.
     """
-    candidates = await _irrigation_reported_missed(conn, now)
+    ledger = _IrrigationLedger(conn, await conn.fetch(_IRR_LEDGER_SQL, now))
+    candidates = await _irrigation_ledger_missed(conn, ledger)
     # An inferred miss was established under continuous observation once. Keep
     # that evidence in the existing alert row when its schedule changes or its
     # discovery window expires; do not infer historical misses from today's slot.
@@ -1362,12 +1399,12 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
     failures: dict[str, set[tuple[int, date]]] = {}
     pending: dict[str, dict[tuple[int, date], dict]] = {}
     for item in candidates:
-        if item.rule == "no_outcome" and await conn.fetchval(
-            _IRR_DELIVERED_SINCE_SQL, item.line_id, item.local_day, item.planned_start, item.slot_id
+        if item.rule == "no_outcome" and await ledger.delivered_after(
+            item.line_id, item.slot_id, item.local_day, item.planned_start
         ):
             continue
         if (
-            item.rule == "reported_missed"
+            item.rule != "no_outcome"
             or item.already_watched
             or _irrigation_watched(item.planned_start, item.watch_until, climate=climate, reconnects=reconnects)
         ):
@@ -1389,16 +1426,13 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
             words += await _irrigation_holder(conn, view.state, item)
         # A saved slot may have changed since this controller occurrence. Do not
         # label an old missed run with today's edited schedule time.
-        when = (
-            "scheduled"
-            if item.rule == "reported_missed"
-            else item.planned_start.astimezone(local_tz()).strftime("%H:%M")
-        )
-        what = (
-            "did not happen (the controller reported it missed" + (f": {words}" if words else "") + ")"
-            if item.rule == "reported_missed"
-            else "has no outcome 2 h after its planned start"
-        )
+        when = "scheduled" if item.rule != "no_outcome" else item.planned_start.astimezone(local_tz()).strftime("%H:%M")
+        because = f": {words}" if words else ""
+        what = {
+            "reported_missed": f"did not happen (the controller reported it missed{because})",
+            "no_water": "opened its valve, but the water meter shows no water or too little",
+            "no_outcome": "has no outcome 2 h after its planned start",
+        }[item.rule]
         alerts.append(
             {
                 "alert_type": "irrigation_run_missed",
@@ -2795,12 +2829,18 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         # insert, extension or early end applies on the next one.
         silences = await _active_alert_silences(conn)
 
+        refresh_only_keys = set(leak_refresh_only_keys)
+        if datetime.now(UTC) - _STARTED_AT < _td(minutes=10):
+            refresh_only_keys.update(
+                (a["alert_type"], a["sensor_id"]) for a in alerts if a["alert_type"] in PROBE_OFFLINE_ALERT_TYPES
+            )
+
         await _sync_monitor_alerts(
             conn,
             alerts,
             keep_open_keys=soil_keep_open_keys,
             unpotted_keys=soil_unpotted_keys,
-            refresh_only_keys=leak_refresh_only_keys,
+            refresh_only_keys=refresh_only_keys,
             silences=silences,
             # An open alert stays open while its read failed (state unknown).
             preserve_open_types=delivery_preserved | read_preserved | irrigation_preserved,
@@ -3019,8 +3059,9 @@ async def _sync_monitor_alerts(
     at once. ``now`` is the lifecycle clock
     (tests); it defaults to the current time. The leak alert never
     auto-resolves: only a person or agent resolve closes it (US-WAT-18, J6).
-    A ``refresh_only_keys`` envelope (the leak alert after its flag cleared)
-    only refreshes its open row and is never inserted.
+    A ``refresh_only_keys`` envelope (the leak alert after its flag cleared, an
+    offline alert just after a start) only refreshes its open row and is never
+    inserted.
 
     ``silences`` (the monitor's alert_silence rows, migration 289): a key
     one holds at ``now`` is not raised, its open row closes as suppressed with a
@@ -3187,8 +3228,8 @@ async def _sync_monitor_alerts(
                 await conn.execute("UPDATE alert_log SET disposition = $2 WHERE id = $1", existing["id"], "open")
             continue
         if key in refresh_only_keys:
-            # Raised only to refresh its open row, which closed after the
-            # producer read it (a person resolved the leak alert): insert nothing.
+            # Raised only to refresh an open row, and there is none (a person
+            # resolved the leak alert, or the ingestor has just started): insert nothing.
             continue
         reopen = None
         if probe:

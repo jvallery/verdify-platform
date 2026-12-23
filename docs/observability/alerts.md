@@ -1,0 +1,49 @@
+# Alerts
+
+What rings the owner's phone, what only shows on the dashboard, and what nobody is told. The checks in the code decide; this page is the map to them.
+
+## How an alert travels
+
+1. Every five minutes the ingestor checks the readings (`ingestor/tasks/alerts.py` and `coverage_alerts.py`). It keeps one row for each problem in `alert_log` and closes the row when the problem is over.
+2. A **critical** row rings. The operator API counts the open rows that nobody has acknowledged in the metric `verdify_alert_open`, and a rule outside this repository sends a message for each alert type that has been open for two minutes.
+3. A **warning** or an **info** row never rings. It is on [Activity](https://dashboard.verdify.ai/activity).
+4. An acknowledged row is quiet. It opens again when the problem becomes critical, or when a watering line misses one more run.
+
+No service here sends a message to a person by itself. The one exception is the lab's contact form, which mails the visitor's message to the owner.
+
+## What rings
+
+| Alert | When | Type |
+|---|---|---|
+| The house is dangerously cold or hot | average under 40 °F or over 100 °F | `temp_safety` |
+| [The house is cold](../runbooks/house-is-cold.md) | average under 55 °F for 15 minutes | `house_cold` |
+| The controller has no valid indoor reading | 2 minutes | `sensor_fault` |
+| Every wall probe is silent, only the one in the controller's case reports | 10 minutes | `case_sensor_only` |
+| No outdoor reading, and wall probes are missing too | 10 minutes | `outdoor_none_indoor_degraded` |
+| Water flows with every valve closed | next check | `leak_detected` |
+| A valve opened outside the watering program | next check | `irrigation_fence_breach` |
+| The plants missed their water | second missed run in a row of a line with a schedule | `irrigation_run_missed` |
+| The soil of a planted zone is too dry | under its wilt line for 2 hours | `soil_dryout` |
+| The hydroponic reservoir harms the plants | pH under 5.0 or over 7.5, or EC over 3,000 µS/cm, while a hydroponic planting is registered | `reservoir_out_of_range` |
+| A setting does not reach the controller | 45 minutes, or 15 minutes for a setting that is sent and not confirmed | `setpoint_delivery_stuck`, `setpoint_unconfirmed` |
+| The controller's clock is wrong | 2 minutes off, or not confirmed for 30 minutes | `clock_unconfirmed` |
+| The controller restarts by itself | third time in an hour | `esp32_reboot` |
+| The controller is short of memory | its own critical flag | `heap_pressure_critical` |
+| The lamps' light limits differ from the policy | next check | `lighting_cfg_threshold_drift` |
+| The daily reviewer wrote a climate value | next check | `reviewer_wrote_climate` |
+| The band cannot be calculated | next request to the API | `band_fn_null` |
+
+Rules outside this repository watch the services and ring by themselves: [the controller out of contact](../runbooks/controller-is-dead.md), crashed or without valid wall probes; more or fewer than one connection to it; the database down; its backup older than 26 hours; a public site down; and the alert path itself blind.
+
+## What nobody is told
+
+- **A lamp that stays dark.** The lamps have no power meter, and the indoor light reading is not reliable enough to judge by.
+- **A vent that does not move.** Nothing reports its position.
+- **Plants that do badly.** The sensors measure the air, the water and the soil, not the leaves.
+
+## To change an alert
+
+- The condition and the severity are in the check's own code, with a test beside it: `tests/test_coverage_alerts*.py` for the rules, `tests/test_dashboard_db_*alerts*.py` for the queries.
+- A new type or a new `rule` needs its name in `verdify_schemas/alerts.py`. An alert that does not fit the model is stored as `alert_validation_failed` with the same severity, so a critical one still rings, without its own words.
+- Its words for the dashboard and what to do first are in `dashboard/app/lib/words.ts` (`ALERT_TYPE`, `ALERT_ABOUT` and `ALERT_STEPS`). An alert that rings the phone always has first steps; a test compares them with the table above.
+- A new critical alert rings as soon as it is live. Its words on the phone are kept with the rule outside this repository; without them the phone shows the type's name.

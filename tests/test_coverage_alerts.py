@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +25,9 @@ def valid(envelope: dict, severity: str = "warning") -> AlertEnvelope:
     env = AlertEnvelope.model_validate(envelope)
     assert env.severity == severity
     return env
+
+
+T0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
 
 
 def relay(equipment, state, age_s):
@@ -76,6 +79,49 @@ def test_a_meter_channel_silent_for_30_minutes_raises():
     env = valid(cov.power_meter_alert({"ch0_age_s": None, "ch1_age_s": None}))
     assert env.details["channels"] == ["ch0", "ch1"]
     assert cov.power_meter_alert({"ch0_age_s": 1700.0, "ch1_age_s": 20.0}) is None
+
+
+def switch(minute, equipment, state):
+    return {"ts": T0 + timedelta(minutes=minute), "equipment": equipment, "state": state, "watts": None}
+
+
+def meter(minute, watts):
+    return {"ts": T0 + timedelta(minutes=minute), "equipment": None, "state": None, "watts": watts}
+
+
+def test_a_fan_without_power_or_power_with_all_off_raises_after_two_readings():
+    on = [switch(0, "fan1", True), meter(5, 0.0)]
+    env = valid(cov.fan_fog_power_alert([*on, meter(10, 0.0)]))
+    assert env.alert_type == "fan_fog_power_mismatch" and env.details["watts"] == {"fan 1": [0.0, 0.0]}
+    assert "0 W and then 0 W with fan 1 on" in env.message
+    assert cov.fan_fog_power_alert(on) is None
+    assert cov.fan_fog_power_alert([switch(0, "fan1", True), meter(5, 105.0), meter(10, 105.0)]) is None
+    assert cov.fan_fog_power_alert([*on, meter(10, 0.0), meter(15, 105.0)]) is None  # it turns again
+
+    off = [switch(0, "fog", True), switch(2, "fog", False)]
+    env = valid(cov.fan_fog_power_alert([*off, meter(5, 105.0), meter(10, 105.0)]))
+    assert env.details["watts"] == {"nothing": [105.0, 105.0]}
+    assert cov.fan_fog_power_alert([*off, meter(5, 0.0), meter(10, 0.0)]) is None
+
+
+def test_a_reading_counts_30_seconds_after_the_last_change_and_the_good_fan_does_not_hide_the_dead_one():
+    early = [switch(0, "fan2", True), meter(0.4, 0.0), meter(0.6, 0.0)]
+    assert cov.fan_fog_power_alert(early) is None
+    # The same state again, as after a reconnect, is no change.
+    assert cov.fan_fog_power_alert([*early, switch(4.8, "fan2", True), meter(5, 0.0)]) is not None
+    turns = []
+    for start, fan, watts in ((0, "fan1", 0.0), (20, "fan2", 105.0), (40, "fan1", 0.0), (60, "fan2", 105.0)):
+        turns += [switch(start, fan, True), meter(start + 3, watts), switch(start + 5, fan, False)]
+    assert valid(cov.fan_fog_power_alert(turns)).details["watts"] == {"fan 1": [0.0, 0.0]}
+
+
+def test_a_day_of_fog_without_a_gallon_raises():
+    row = {"day": date(2026, 2, 12), "minutes": 14.32, "gallons": 0.0}
+    env = valid(cov.fog_without_water_alert(row))
+    assert env.alert_type == "fog_without_water"
+    assert env.details == {"day": "2026-02-12", "minutes": 14.3, "gallons": 0.0}
+    assert cov.fog_without_water_alert({**row, "gallons": 1.0}) is None
+    assert cov.fog_without_water_alert(None) is None
 
 
 def test_yesterdays_record_missing_after_six_raises():

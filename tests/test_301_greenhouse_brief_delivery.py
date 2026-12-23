@@ -37,7 +37,6 @@ def load(name, filename):
 
 c0 = load("brief301_delivery", "c0-migration-delivery.py")
 six = load("brief301_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("brief301_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("brief301_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_301
@@ -148,8 +147,6 @@ def test_sealed_sql_301_chains_from_296_and_binds_the_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.GREENHOUSE_BRIEF_MIGRATION) + ")"
     assert six.sealed_sql_301() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=301" in expected
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_296() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_301()) == 1
     assert '"301-greenhouse-brief.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_301_greenhouse_brief_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

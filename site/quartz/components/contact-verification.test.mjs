@@ -17,20 +17,22 @@ test('nested actions placement, fail-closed submission, expiry, reset and cleanu
     addEventListener: (name, handler) => { events[name] = handler },
     removeEventListener: (name) => { delete events[name] },
   }
-  let options, cleaned, reset = 0, removed = 0
+  let options, cleaned, nav, reset = 0, removed = 0
   const document = {
     readyState: 'complete',
     getElementById: (id) => id === 'verdify-contact-form' ? form : null,
-    createElement: () => ({ setAttribute() {} }), addEventListener() {},
+    createElement: () => ({ setAttribute() {} }), addEventListener: (_name, handler) => { nav = handler },
   }
   const window = {
     turnstile: {
       render: (_slot, opts) => { options = opts; return 'widget' },
       reset: () => { reset++ }, remove: () => { removed++ },
     },
-    addCleanup: (fn) => { cleaned = fn },
   }
   runInNewContext(script, { document, window, URL, location: { href: 'https://lab.verdify.ai/start/contact' }, queueMicrotask: (fn) => fn() })
+  // The router brings addCleanup and then sends "nav". An error before that would end the script of the whole site.
+  window.addCleanup = (fn) => { cleaned = fn }
+  nav()
   assert.equal(button.disabled, true)
   let prevented = 0
   const event = { preventDefault: () => prevented++, stopImmediatePropagation() {} }

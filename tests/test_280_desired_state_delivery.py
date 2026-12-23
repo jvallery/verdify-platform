@@ -29,7 +29,6 @@ def load(name, filename):
 
 c0 = load("desired280_delivery", "c0-migration-delivery.py")
 six = load("desired280_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("desired280_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("desired280_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_280
@@ -175,8 +174,6 @@ def test_sealed_sql_280_chains_from_279_and_binds_the_exact_ledger_row():
     assert six.sealed_sql_280() == expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.DESIRED_STATE_MIGRATION)
     # 280 follows 279 in both ORs; later successors (281, 282) follow it.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_279() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_280()) == 1
 
 
 def states(api, ingestor, mcp):

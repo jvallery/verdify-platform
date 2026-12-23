@@ -62,9 +62,9 @@ export default (() => {
       if (widget !== undefined && window.turnstile) window.turnstile.remove(widget);
     });
   }
+  // Not at once: window.addCleanup comes with the router, which then sends "nav", also for the first page. All parts of
+  // the site are one script, so an error here would also stop the search and the router.
   document.addEventListener("nav", setup);
-  if (document.readyState !== "loading") setup();
-  else document.addEventListener("DOMContentLoaded", setup, { once: true });
 })();
 `
   return ContactVerification

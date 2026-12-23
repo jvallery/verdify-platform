@@ -21,7 +21,7 @@ hosts:
   # lab.verdify.ai visitors' browsers (#1351 row 8, accepted for now) and Quartz's optional plugins.
   fonts.googleapis.com: {scope: browser, decision: "#1351 row 8 accepted for now"}
   fonts.gstatic.com: {scope: browser, decision: "#1351 row 8 accepted for now"}
-  cdn.jsdelivr.net: {scope: browser, decision: "#1351 row 8 accepted for now"}
+  cdn.jsdelivr.net: {scope: browser, decision: "Quartz formula plugin, not enabled"}
   cdnjs.cloudflare.com: {scope: browser, decision: "#1351 row 8 accepted for now"}
   www.googletagmanager.com: {scope: browser, decision: "#1351 row 8 accepted for now (GA)"}
   analytics.umami.is: {scope: browser, decision: "Quartz analytics provider option, not configured"}

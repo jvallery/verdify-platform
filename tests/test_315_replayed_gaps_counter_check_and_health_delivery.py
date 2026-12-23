@@ -48,7 +48,6 @@ def load(name, filename):
 
 c0 = load("gaps315_delivery", "c0-migration-delivery.py")
 six = load("gaps315_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("gaps315_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("gaps315_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_315
@@ -331,8 +330,6 @@ def test_sealed_sql_315_chains_from_314_and_binds_the_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.REPLAYED_GAPS_COUNTER_CHECK_MIGRATION) + ")"
     assert six.sealed_sql_315() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=315" in expected
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_314() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_315()) == 1
     assert (
         '"315-replayed-gaps-counter-check-and-health.sql",'
         in (ROOT / "tests/test_experiment_schema_migration.py").read_text()

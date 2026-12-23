@@ -67,7 +67,7 @@ export default {
     },
     error: {
       title: "Not Found",
-      notFound: "Either this page is private or doesn't exist.",
+      notFound: "There is no page at this address.",
       home: "Return to Homepage",
     },
     folderContent: {

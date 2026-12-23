@@ -43,8 +43,7 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [irrigation-feedback-bringup.md](irrigation-feedback-bringup.md) | Bringing the south soil probe and the center feedback into service |
 | [derived-history-reconcile.md](derived-history-reconcile.md) | Recalculating derived history after a schema or scoring change |
 
-Alert coverage is mapped in [../observability/alert-coverage-matrix.md](../observability/alert-coverage-matrix.md);
-the rules themselves are kept outside this repository.
+What rings the phone, and what nobody is told: [../observability/alerts.md](../observability/alerts.md).
 
 `band-lineage-qualification.md` records a finished qualification. The other records of finished work
 (qualifications, cutovers, rehearsals, retired experiments) are at

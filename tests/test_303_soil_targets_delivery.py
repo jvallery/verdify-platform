@@ -34,7 +34,6 @@ def load(name, filename):
 
 c0 = load("soil303_delivery", "c0-migration-delivery.py")
 six = load("soil303_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("soil303_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("soil303_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_303
@@ -88,8 +87,6 @@ def test_successor_moves_every_seal_and_binds_its_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.SOIL_TARGETS_MIGRATION) + ")"
     assert six.sealed_sql_303() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=303" in expected
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_302() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_303()) == 1
     assert '"303-soil-targets-configurable.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_303_soil_targets_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

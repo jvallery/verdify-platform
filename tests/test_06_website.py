@@ -40,23 +40,6 @@ class TestWebsite:
         status = curl_get("https://127.0.0.1/", "lab.verdify.ai")
         assert status == 200, f"Homepage returned {status}"
 
-    def test_plans_page(self):
-        status = curl_get("https://127.0.0.1/plans/", "lab.verdify.ai")
-        assert status == 200, f"Plans page returned {status}"
-
-    def test_forecast_page(self):
-        """Sprint 20 Phase 7: auto-generated forecast page at /data/forecast/."""
-        status = curl_get("https://127.0.0.1/data/forecast/", "lab.verdify.ai")
-        assert status == 200, f"Forecast page returned {status}"
-
-    def test_todays_plan_page_served(self):
-        """Sprint 20 Phase 6: today's plan markdown should be served (auto-publish)."""
-        from datetime import datetime
-
-        today = datetime.now().strftime("%Y-%m-%d")
-        status = curl_get(f"https://127.0.0.1/plans/{today}", "lab.verdify.ai")
-        assert status == 200, f"Today's plan page ({today}) returned {status}"
-
     def test_static_assets(self):
         """CSS/JS must load."""
         status = curl_get("https://127.0.0.1/static/styles.css", "lab.verdify.ai")
@@ -74,7 +57,7 @@ class TestWebsite:
         assert location == "https://lab.verdify.ai/data/plans/"
 
     def test_labs_alias_serves_lab_site(self):
-        status = curl_get("https://127.0.0.1/reference/planner-contract", "labs.verdify.ai")
+        status = curl_get("https://127.0.0.1/climate", "labs.verdify.ai")
         assert status == 200, f"labs.verdify.ai returned {status}"
 
 

@@ -180,7 +180,7 @@ export interface paths {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** Open alerts by severity then age, or recently resolved ones, repeats merged, each with its runbook */
+        /** Open alerts by severity then age, or recently resolved ones, repeats merged */
         readonly get: operations["API-14"];
         readonly put?: never;
         readonly post?: never;
@@ -1281,8 +1281,6 @@ export interface components {
             /** Format: date-time */
             readonly resolved_at?: string | null;
             readonly resolved_by?: string | null;
-            /** @description Markdown from the alert runbook table */
-            readonly runbook?: string | null;
             /** @enum {string} */
             readonly severity: "critical" | "warning" | "info";
             /**

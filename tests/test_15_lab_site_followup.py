@@ -64,23 +64,6 @@ def _mapped_color(panel: dict, label: str, value: str) -> str | None:
     return None
 
 
-def test_overview_nav_promotes_greenhouse_evidence_pages():
-    nav = (REPO_ROOT / "site/quartz/components/SiteNav.tsx").read_text(encoding="utf-8")
-    overview_start = nav.index('title: "Overview"')
-    live_start = nav.index('title: "Live Evidence"')
-    overview = nav[overview_start:live_start]
-    greenhouse_start = nav.index('title: "Greenhouse"')
-    reference_start = nav.index('title: "Reference"')
-    greenhouse = nav[greenhouse_start:reference_start]
-
-    assert 'pageLink("Lighting", "greenhouse/lighting")' in overview
-    assert 'pageLink("Hydroponics", "greenhouse/hydroponics")' in overview
-    assert 'pageLink("Soil Sensors", "greenhouse/soil")' in overview
-    assert 'pageLink("Lighting", "greenhouse/lighting")' not in greenhouse
-    assert 'pageLink("Hydroponics", "greenhouse/hydroponics")' not in greenhouse
-    assert 'pageLink("Soil Sensors", "greenhouse/soil")' not in greenhouse
-
-
 def test_homepage_core_graphs_share_window_and_embed_scale():
     homepage = (VAULT_ROOT / "index.md").read_text(encoding="utf-8")
 

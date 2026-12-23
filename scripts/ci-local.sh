@@ -350,7 +350,6 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_prod_sync_order_and_claims.py
     tests/test_prod_sync_paused.py
     tests/test_psql_verdify_backend.py
-    tests/test_publish_site_content_guard.py
     tests/test_public_output_generators.py
     tests/test_public_output_guard.py
     tests/test_public_output_policy.py
@@ -635,6 +634,10 @@ if in_part rest; then
   step "every drop migration has its archive record (#1700)"
   $PY scripts/check-drop-archives.py
   $PY -m pytest -q tests/test_check_drop_archives.py
+
+  step "the page texts of lab.verdify.ai are sound (#2225)"
+  $PY scripts/check-lab-pages.py
+  $PY -m pytest -q tests/test_check_lab_pages.py
 fi
 
 # ── Diff-scoped gates (merge-base semantics from the retired PR workflows) ──
