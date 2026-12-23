@@ -21,7 +21,9 @@ help, the green board in the lower box has 16 small levers. The maker put them t
 its circuit plan they should work without the computer, as long as the board has power. Lever 11 is the gas furnace,
 lever 16 the electric heater. The red light beside a lever shows that its relay is on. Nobody has tried the levers here.
 
-- See that the vent is shut, and touch nothing in the box but the lever.
+- See that the vent is shut.
+- Dry hands, dry shoes, dry floor. Move the lever with a dry wooden or plastic pen, not with a finger, and touch nothing
+  else in the box. If anything in it is wet, leave it alone.
 - Stay there while a heater runs this way: no thermostat stops it.
 - Put the lever back before the controller returns, or the heater stays on.
 
