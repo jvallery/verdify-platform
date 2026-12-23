@@ -1655,18 +1655,18 @@ def test_mister_budget_emergency_uses_house_average_vpd():
     end = controls.index("static bool occupancy_water_interlock_prev", start)
     block = controls[start:end]
 
-    # Phase 3: the same terms (the house VPD and the three zone probes, the highest finite one) through
-    # climate_law::vpd_emergency(); the level is compiled, VPD_EMERGENCY_KPA (RULINGS B3: 2.5 kPa, the value
-    # safety_vpd_max_kpa held). Native test: engine_inputs.
+    # Phase 3: the house VPD and the three zone probes through climate_law::vpd_emergency(); the level is compiled,
+    # VPD_EMERGENCY_KPA (RULINGS B3: 2.5 kPa, the value safety_vpd_max_kpa held). #2184: of the zone probes the
+    # second-highest counts, so one alone raises nothing. Native test: engine_inputs.
     assert (
         "const double emergency_zone_vpd[ZONE_COUNT] = {\n"
         "              NAN, id(vpd_south).state, id(vpd_west).state, id(vpd_east).state};"
     ) in block
     assert "const bool climate_vpd_emergency = climate_law::vpd_emergency(VPD, emergency_zone_vpd);" in block
     emergency = _inline_fn(Path("firmware/lib/climate_law.h").read_text(), "inline bool vpd_emergency(")
-    assert "merge(house_vpd);" in emergency
-    assert "if (z != ZONE_CENTER) merge(zone_vpd[z]);" in emergency
-    assert "return std::isfinite(m) && m > VPD_EMERGENCY_KPA;" in emergency
+    assert "return std::isfinite(v) && v > VPD_EMERGENCY_KPA;" in emergency
+    assert "if (z != ZONE_CENTER && above(zone_vpd[z])) ++zones;" in emergency
+    assert "return above(house_vpd) || zones >= 2;" in emergency
     assert "const bool climate_water_budget_block =" in block
     assert "&& !climate_vpd_emergency;" in block
     assert "const bool budget_block = climate_water_budget_block;" in controls
@@ -2114,7 +2114,7 @@ def test_sensor_fault_is_final_relay_lock_above_manual_overrides():
 
 
 def test_law_humidity_rules_hold_on_the_case_sensor():
-    """RULINGS AG1 (plan 4.2): the law's humidity rules (fog, misters, drying) run on the wall averages only; on the
+    """RULINGS AG1 (plan 4.2): the law's humidity rules (fog, misters, drying) run on the wall probes only; on the
     case sensor (a wall-probe fault) they hold, 100 F included, while the HUMID press keeps the case dew point. Native
     test: law_case_sensor_holds_humidity_rules (through select_indoor_reading())."""
     controls = Path("firmware/greenhouse/controls.yaml").read_text()

@@ -8,8 +8,10 @@ sensor panel.
 """
 
 import hashlib
+import itertools
 import json
 import math
+import statistics
 import subprocess
 from pathlib import Path
 
@@ -68,6 +70,7 @@ def native_diagnostics(tmp_path_factory, record_testsuite_property):
 #if __has_include("probe_validity.h")
 #include "probe_validity.h"
 #endif
+#include "running_alone.h"  // wall_median()
 using std::isnan;
 #define id(x) x
 struct Sensor { float state = 0.0f; };
@@ -215,6 +218,10 @@ def test_recent_samples_remain_fresh_across_uint32_rollover(native_diagnostics):
     assert observe(native_diagnostics, now=15, overrides={p: {0: before_wrap} for p in PROBES}) == (4, "OK")
 
 
+def house_without(gone):
+    return tuple(statistics.median(v[field] for name, v in WALL_VALUES.items() if name != gone) for field in range(3))
+
+
 def observe_averages(native_diagnostics, *, now=NOW, overrides=None):
     return observe_averages_and_mask(native_diagnostics, now=now, overrides=overrides)[:3]
 
@@ -242,7 +249,7 @@ def observe_averages_and_mask(native_diagnostics, *, now=NOW, overrides=None):
 @pytest.mark.parametrize("invalid", ("nan", "inf", "-inf"))
 def test_nonfinite_contributor_does_not_contaminate_healthy_field_peers(native_diagnostics, probe, field, invalid):
     expected = list(AVERAGES)
-    expected[field - 1] = sum(values[field - 1] for name, values in WALL_VALUES.items() if name != probe) / 3
+    expected[field - 1] = statistics.median(v[field - 1] for name, v in WALL_VALUES.items() if name != probe)
     assert observe_averages(native_diagnostics, overrides={probe: {field: invalid}}) == pytest.approx(expected)
 
 
@@ -256,12 +263,30 @@ def test_no_finite_contributor_returns_nan_only_for_that_field(native_diagnostic
             assert actual[index] == pytest.approx(AVERAGES[index])
 
 
+@pytest.mark.parametrize("valid", [walls for n in (4, 3, 2, 1) for walls in itertools.combinations(WALL_VALUES, n)])
+def test_house_reading_is_the_median_of_whichever_probes_are_valid(native_diagnostics, valid):
+    # #2184: the south probe stands in heated air, 12 °F above the west one.
+    walls = {
+        "North": (67.2, 62.0, 0.86),
+        "West": (68.4, 60.0, 0.94),
+        "South": (80.4, 41.0, 2.08),
+        "East": (69.0, 59.0, 0.99),
+    }
+    overrides = {probe: dict(enumerate(values, 1)) for probe, values in walls.items()}
+    for silent in walls.keys() - set(valid):
+        overrides[silent][0] = 0
+    actual = observe_averages(native_diagnostics, overrides=overrides)
+    assert actual == pytest.approx([statistics.median(walls[probe][field] for probe in valid) for field in range(3)])
+    if len(valid) == 4:
+        assert actual == pytest.approx((68.7, 59.5, 0.965))
+
+
 def test_partial_probes_keep_their_other_valid_fields_in_each_aggregate(native_diagnostics):
     actual = observe_averages(
         native_diagnostics,
         overrides={"North": {1: "nan"}, "West": {2: "inf"}, "East": {3: "-inf"}},
     )
-    assert actual == pytest.approx((90.0, 220.0 / 3.0, 1.0))
+    assert actual == pytest.approx((90.0, 80.0, 1.0))
 
 
 @pytest.mark.parametrize("probe", PROBES[1:])
@@ -269,18 +294,13 @@ def test_partial_probes_keep_their_other_valid_fields_in_each_aggregate(native_d
 def test_aggregate_preserves_300_second_boundary_independent_of_health_warning(native_diagnostics, probe, age):
     expected = AVERAGES
     if age >= 300_000:
-        expected = tuple(
-            sum(values[field] for name, values in WALL_VALUES.items() if name != probe) / 3 for field in range(3)
-        )
+        expected = house_without(probe)
     assert observe_averages(native_diagnostics, overrides={probe: {0: NOW - age}}) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("probe", PROBES[1:])
 def test_missing_timestamp_excludes_all_fields_from_that_probe(native_diagnostics, probe):
-    expected = tuple(
-        sum(values[field] for name, values in WALL_VALUES.items() if name != probe) / 3 for field in range(3)
-    )
-    assert observe_averages(native_diagnostics, overrides={probe: {0: 0}}) == pytest.approx(expected)
+    assert observe_averages(native_diagnostics, overrides={probe: {0: 0}}) == pytest.approx(house_without(probe))
 
 
 @pytest.mark.parametrize("age", (299_999, 300_000))
@@ -296,10 +316,7 @@ def test_aggregate_freshness_boundary_survives_uint32_rollover(native_diagnostic
 
 def test_finite_recovery_rejoins_each_independent_aggregate(native_diagnostics):
     invalid = {"South": {1: "inf", 2: "-inf", 3: "nan"}}
-    expected = tuple(
-        sum(values[field] for name, values in WALL_VALUES.items() if name != "South") / 3 for field in range(3)
-    )
-    assert observe_averages(native_diagnostics, overrides=invalid) == pytest.approx(expected)
+    assert observe_averages(native_diagnostics, overrides=invalid) == pytest.approx(house_without("South"))
     assert observe_averages(native_diagnostics) == pytest.approx(AVERAGES)
 
 

@@ -10,11 +10,11 @@
  * stamped in each probe's on_value) decides freshness.
  *
  * Resolution for one zone:
- *   1. CENTER has no probe and always uses the house average (HOUSE).
+ *   1. CENTER has no probe and always uses the house reading (HOUSE).
  *   2. The zone's own probe, while fresh and finite (OWN).
  *   3. Otherwise the mean of the fresh, finite peer probes among SOUTH, WEST
  *      and EAST, the zone itself excluded (PEER).
- *   4. Otherwise the house average the caller passes (HOUSE).
+ *   4. Otherwise the house reading the caller passes (HOUSE).
  *
  * Pure C++17: no ESPHome or Arduino includes, no heap. The same code runs on
  * the ESP32 (controls.yaml zone choice) and in the native tests

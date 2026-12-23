@@ -116,7 +116,7 @@ inline RelayPass relay_pass(RelayState& r, const Output& request, const RelayInp
     return p;
 }
 
-// RULINGS AG1 (plan 4.2): the law's humidity rules (5 fog, 6 misters, 7 drying) run only on the wall averages with a
+// RULINGS AG1 (plan 4.2): the law's humidity rules (5 fog, 6 misters, 7 drying) run only on the wall probes with a
 // valid humidity; on the case sensor they hold and rules 1 to 4, 8 and 9 run. No exception at 100 F: the
 // protection's vent and fans run, the law's fog does not. A fogger press reads no humidity (AD1); the centre bursts
 // keep reading indoor.humidity_valid (the case dew point, G2).

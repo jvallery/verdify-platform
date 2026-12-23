@@ -156,9 +156,10 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   then 30, and latches on its third fault; a schedule-only zone, L08 or L10 latches on its first. A latch holds until
   local midnight or `clear_fault`; `irr_state` publishes each end time.
 - **Engine inputs.** `sensor_fault` is no valid indoor temperature after the boot wait; `safety_cool` is 100 F or
-  above; `vpd_emergency` is the highest house or zone VPD above 2.5 kPa; `climate_demand` is the law's fog or mist
-  request with every hold but the drips passing (`climate_law::climate_demand()`), so a request held by occupancy,
-  the water ceiling or the cold-house guard never makes a drip yield.
+  above; `vpd_emergency` is the house VPD, or the second-highest of the three zone probes, above 2.5 kPa, so one probe
+  in heated air raises none and with a single valid probe the house reading alone counts; `climate_demand` is the
+  law's fog or mist request with every hold but the drips passing (`climate_law::climate_demand()`), so a request held
+  by occupancy, the water ceiling or the cold-house guard never makes a drip yield.
 
 ## 9. Lighting
 

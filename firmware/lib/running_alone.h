@@ -23,12 +23,12 @@ constexpr float CASE_SENSOR_OFFSET_F = static_cast<float>(climate_law_k::CASE_SE
 constexpr uint32_t OUTDOOR_MAX_AGE_S = climate_law_k::OUTDOOR_MAX_AGE_S;
 // The age reported when there is no outdoor reading at all (today's sentinel).
 constexpr uint32_t OUTDOOR_AGE_NONE_S = 99999;
-// An indoor probe sample older than this is not used (the wall averages' window).
+// An indoor probe sample older than this is not used (the house reading's window).
 constexpr uint32_t INDOOR_PROBE_STALE_MS = 300000;
 // The indoor temperature range a reading must fall in (sensors_plausible()'s range).
 constexpr float INDOOR_TEMP_MIN_F = -20.0f;
 constexpr float INDOOR_TEMP_MAX_F = 140.0f;
-// An averaged wall humidity above 100 % and up to this is a sensor at saturation and
+// A wall humidity (the median) above 100 % and up to this is a sensor at saturation and
 // reads as 100 % (RULINGS G2). Above it, or below 0 %, there is no humidity reading.
 constexpr float WALL_RH_SATURATION_MAX_PCT = 110.0f;
 // After a boot the controller waits at most this long for all four wall probes to be in
@@ -103,7 +103,7 @@ inline BandCorridor band_corridor(const BandAnchors& temp_low, const BandAnchors
 }
 
 // ── 2. The indoor reading, with no substituted value (#1643, RULINGS G2) ──
-// Validity is split. A valid indoor TEMPERATURE is the wall-probe average, else the
+// Validity is split. A valid indoor TEMPERATURE is the wall probes' median, else the
 // controller-case probe (fresh sample) less the compiled offset; it is all the
 // temperature rules and the protection limits need. HUMIDITY is valid only with a
 // humidity from the same source: then the VPD and the dew point are computed from that
@@ -123,6 +123,20 @@ struct IndoorReading {
     IndoorSource source;
     bool humidity_valid;
 };
+
+// #2184: the house reading of one quantity is the median of the `n` wall probes valid for it (at most four; with an
+// even number the mean of the middle two), so one probe in heated air cannot steer the house. The entities keep the
+// name average_*. Sorts `v`; no valid probe is no reading (NaN).
+inline float wall_median(float* v, int n) noexcept {
+    if (n < 1) return NAN;
+    for (int i = 1; i < n; ++i) {
+        const float x = v[i];
+        int j = i;
+        for (; j > 0 && x < v[j - 1]; --j) v[j] = v[j - 1];
+        v[j] = x;
+    }
+    return 0.5f * (v[(n - 1) / 2] + v[n / 2]);
+}
 
 // The controller's own VPD formula (Magnus, b = 237.3; the former controls.yaml vpd_calc).
 inline float indoor_vpd_kpa(float temp_f, float rh_pct) noexcept {
@@ -160,7 +174,7 @@ inline IndoorReading select_indoor_reading(float avg_temp_f, float avg_rh_pct, f
     if (indoor_temp_valid(avg_temp_f)) {
         const float rh = humidity_reading_pct(avg_rh_pct, running_alone_k::WALL_RH_SATURATION_MAX_PCT);
         if (!std::isfinite(rh)) return {avg_temp_f, NAN, NAN, NAN, IndoorSource::kWall, false};
-        // The averages' own VPD and dew point while the humidity is the measured one;
+        // The house reading's own VPD and dew point while the humidity is the measured one;
         // computed from the pair when it reads at saturation or they are missing.
         const bool measured = rh == avg_rh_pct;
         const float vpd = measured && std::isfinite(avg_vpd_kpa) ? avg_vpd_kpa : indoor_vpd_kpa(avg_temp_f, rh);
@@ -181,7 +195,7 @@ inline IndoorReading select_indoor_reading(float avg_temp_f, float avg_rh_pct, f
     return {NAN, NAN, NAN, NAN, IndoorSource::kNone, false};
 }
 
-// VPD-chasing (humidify, drying, fog for humidity) runs only on the wall averages with
+// VPD-chasing (humidify, drying, fog for humidity) runs only on the wall probes with
 // a valid humidity; anything else is degraded sensing (SensorInputs.sensor_degraded).
 inline bool indoor_reading_degraded(const IndoorReading& r) noexcept {
     return r.source != IndoorSource::kWall || !r.humidity_valid;
@@ -288,12 +302,12 @@ inline RelayOutputs no_indoor_relays(NoIndoorBranch b, bool lead_is_fan1) noexce
 
 // ── 5. The boot and the relays at boot ────────────────────────────────────
 // Boot grace (RULINGS G3, F5): after a boot the controller waits until every wall
-// probe has reported into the wall averages once, at most BOOT_GRACE_MS. While it waits
+// probe has reported into the house reading once, at most BOOT_GRACE_MS. While it waits
 // no climate relay is switched, the mode is not a sensor fault (so the irrigation engine
 // sees none) and no alert is raised. The first probes on the bus are not the house: on
 // 2026-11-17 the law dried on north and west (0.82 kPa) while the four-wall average was
 // 0.96 to 0.98 kPa. When the grace runs out with a probe still silent, the law runs on
-// the probes it has (the averages of whatever is fresh, as after the grace); with no
+// the probes it has (the median of whatever is fresh, as after the grace); with no
 // temperature at all it is the state of decision 7. After the grace nothing changes.
 
 enum class IndoorGate : uint8_t { kRun, kBootWait, kNoIndoor };
@@ -302,7 +316,7 @@ struct BootGrace {
     bool over;
 };
 
-// `walls_complete`: every wall reading the law uses (the three averages and the dew
+// `walls_complete`: every wall reading the law uses (temperature, humidity, VPD and dew
 // point) was last computed over all four wall probes (controls.yaml: wall_avgs_full 15).
 inline IndoorGate indoor_gate(BootGrace& grace, bool temp_valid, bool walls_complete, uint32_t now_ms,
                               uint32_t grace_ms = running_alone_k::BOOT_GRACE_MS) noexcept {

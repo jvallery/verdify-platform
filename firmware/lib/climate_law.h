@@ -374,7 +374,7 @@ struct MisterState {
 struct MisterInputs {
     bool request;                     // the law's mister request with every hold of section 8.7 applied
     bool allowed[ZONE_COUNT];         // irr_climate_zone_allowed() per zone (east never: no mister)
-    double zone_vpd[ZONE_COUNT];      // each zone's VPD (centre: the house average); NaN unknown
+    double zone_vpd[ZONE_COUNT];      // each zone's VPD (centre: the house reading); NaN unknown
     double vpd_high;                  // the band's VPD high edge
     uint32_t since_fire_ms[ZONE_COUNT];  // since that zone's last climate pulse: a per-zone counter advanced by dt_ms
                                          // and saturating at UINT32_MAX, which is also its value at boot (never fired);
@@ -500,17 +500,15 @@ inline void mister_opened(MisterState& s, int zone, uint32_t pulse_ms) noexcept 
 }
 
 // -- Section 8.7 with ruling C2: what the irrigation engine reads from the climate path -------------
-// VPD emergency: the highest of the house and zone VPD readings above the compiled emergency level.
+// VPD emergency: the house VPD, or the second-highest of the three zone probes, above the compiled emergency level
+// (#2184): one probe in heated air raises none, and with a single valid probe the house reading alone counts.
 inline bool vpd_emergency(double house_vpd, const double (&zone_vpd)[ZONE_COUNT]) noexcept {
-    double m = std::numeric_limits<double>::quiet_NaN();
-    auto merge = [&](double v) {
-        if (std::isfinite(v)) m = std::isfinite(m) ? std::max(m, v) : v;
-    };
-    merge(house_vpd);
+    auto above = [](double v) { return std::isfinite(v) && v > VPD_EMERGENCY_KPA; };
+    int zones = 0;
     for (int z = 0; z < ZONE_COUNT; ++z) {
-        if (z != ZONE_CENTER) merge(zone_vpd[z]);
+        if (z != ZONE_CENTER && above(zone_vpd[z])) ++zones;
     }
-    return std::isfinite(m) && m > VPD_EMERGENCY_KPA;
+    return above(house_vpd) || zones >= 2;
 }
 
 // The zone gate's safety term: no occupancy, no feed hold, the house VPD above the band's high edge and the dew

@@ -1365,8 +1365,15 @@ static void mister_request() {
 
 // -- 8.7: the engine's inputs ---------------------------------------------
 static void engine_inputs() {
-  const double z[ZONE_COUNT] = {NAN, 1.0, VPD_EMERGENCY_KPA + 0.1, NAN};
-  CHECK(L::vpd_emergency(1.0, z), "VPD emergency from a zone reading");
+  // #2184: the second-highest of the three zone probes; the house reading alone while only one is valid
+  const double over = VPD_EMERGENCY_KPA + 0.1;
+  const double one[ZONE_COUNT] = {NAN, over, 1.0, 1.1}, two[ZONE_COUNT] = {NAN, over, 1.0, over};
+  CHECK(!L::vpd_emergency(1.0, one), "one zone probe above the level: no VPD emergency");
+  CHECK(L::vpd_emergency(1.0, two), "two zone probes above the level: VPD emergency");
+  const double at[ZONE_COUNT] = {NAN, over, VPD_EMERGENCY_KPA, NAN};
+  CHECK(!L::vpd_emergency(1.0, at), "the second probe at the level, not above it: no VPD emergency");
+  const double single[ZONE_COUNT] = {NAN, over, NAN, NAN};
+  CHECK(!L::vpd_emergency(1.0, single) && L::vpd_emergency(over, single), "one valid zone probe: the house alone counts");
   const double z2[ZONE_COUNT] = {NAN, NAN, NAN, NAN};
   CHECK(!L::vpd_emergency(VPD_EMERGENCY_KPA, z2) && L::vpd_emergency(VPD_EMERGENCY_KPA + 0.01, z2),
         "VPD emergency above the compiled level");
@@ -1524,11 +1531,11 @@ static void nonfinite_and_gaps() {
   const L::Band nb = L::check_band({70.0, NAN, 1.0, NAN}).band;
   CHECK(nb.high == 70.0 + BAND_MIN_WIDTH_F && std::fabs(nb.vpd_high - (1.0 + BAND_MIN_WIDTH_KPA)) < 1e-12,
         "m11: non-finite high edges");
-  // m11: vpd_emergency leaves out the centre zone (it is the house average)
-  const double zc[ZONE_COUNT] = {VPD_EMERGENCY_KPA + 0.1, NAN, NAN, NAN};
+  // m11: vpd_emergency leaves out the centre zone (it is the house reading)
+  const double zc[ZONE_COUNT] = {VPD_EMERGENCY_KPA + 0.1, VPD_EMERGENCY_KPA + 0.1, NAN, NAN};
   CHECK(!L::vpd_emergency(2.0, zc), "m11: the centre zone is not an emergency term");
-  const double zs[ZONE_COUNT] = {NAN, VPD_EMERGENCY_KPA + 0.1, NAN, NAN};
-  CHECK(L::vpd_emergency(2.0, zs), "m11: south is");
+  const double zs[ZONE_COUNT] = {NAN, VPD_EMERGENCY_KPA + 0.1, VPD_EMERGENCY_KPA + 0.1, NAN};
+  CHECK(L::vpd_emergency(2.0, zs), "m11: south and west are");
   // m11: fairness fires strictly after the overdue time
   L::MisterInputs m = mister_inputs(1.6);
   m.allowed[ZONE_SOUTH] = true;
@@ -2031,31 +2038,30 @@ static void glue_review_t1_t2_t3() {
 
 // -- F5: the boot grace waits for all four wall probes (third-flash boot, 2026-11-17 02:08:33Z) -------------
 // The wall readings of that boot (north, west, south, east): north is the wettest wall. Band 66.3 to 78.8,
-// VPD 0.80 to 1.33; 50 F outside. Each pass averages the probes that have reported, as the sensors.yaml lambdas
-// do, and the gate is told whether all four were in.
+// VPD 0.80 to 1.33; 50 F outside. Each pass takes the median of the probes that have reported, as the sensors.yaml
+// lambdas do (#2184), and the gate is told whether all four were in.
 struct F5Boot {
   int relay_passes = 0, first_relay_s = -1, dry_passes = 0;
   bool boot_wait_at_end = true;
 };
 static F5Boot f5_boot(const int report_s[4]) {
-  const double Tw[4] = {67.28, 68.90, 71.42, 71.96}, Vw[4] = {0.785, 0.856, 1.148, 1.132};
+  const float Tw[4] = {67.28f, 68.90f, 71.42f, 71.96f}, Vw[4] = {0.785f, 0.856f, 1.148f, 1.132f};
   L::State s;
   L::RelayState r = after_boot_wait();
   RelayOutputs phys{false, false, false, false, false, false};
   BootGrace grace{};
   F5Boot o;
   for (int sec = 0; sec < 90; ++sec) {
-    double T = 0, V = 0;
+    float T[4], V[4];
     int n = 0;
     for (int k = 0; k < 4; ++k)
       if (report_s[k] >= 0 && sec >= report_s[k]) {
-        T += Tw[k];
-        V += Vw[k];
-        ++n;
+        T[n] = Tw[k];
+        V[n++] = Vw[k];
       }
     const bool valid = n > 0;
     const bool wait = indoor_gate(grace, valid, n == 4, uint32_t(sec) * 1000u) == IndoorGate::kBootWait;
-    L::Inputs u = base_inputs(valid ? T / n : NAN, valid ? V / n : NAN);
+    L::Inputs u = base_inputs(wall_median(T, n), wall_median(V, n));
     u.band = L::Band{66.3, 78.8, 0.80, 1.33};
     u.temp_valid = !wait && valid;
     u.humidity_valid = u.temp_valid;
@@ -2084,8 +2090,8 @@ static F5Boot f5_boot(const int report_s[4]) {
 // temperature and humidity at 20 s, VPD at 35 s, the dew point (from the pair) at 50 s. Until every one is whole
 // the gate holds: no relay and no drying, and the grace ends at 50 s, not at 20 or 35.
 static void f5_boot_grace_skewed_readings() {
-  const double T4 = (67.28 + 68.90 + 71.42 + 71.96) / 4, T2 = (67.28 + 68.90) / 2;
-  const double V4 = (0.785 + 0.856 + 1.148 + 1.132) / 4, V2 = (0.785 + 0.856) / 2;
+  const double T4 = (68.90 + 71.42) / 2, T2 = (67.28 + 68.90) / 2;  // the medians of four and of two walls
+  const double V4 = (0.856 + 1.132) / 2, V2 = (0.785 + 0.856) / 2;
   L::State s;
   L::RelayState r = after_boot_wait();
   RelayOutputs phys{false, false, false, false, false, false};
@@ -2124,7 +2130,7 @@ static void f5_boot_grace_skewed_readings() {
 
 static void f5_boot_grace_all_walls() {
   // The hazard: north and west (the first two wall probes on the bus) are a drying request (VPD 0.82, under
-  // low + 0.05; 68.1 F, over low + 1.5); the four walls are not (0.98 kPa). North alone is under the start edge.
+  // low + 0.05; 68.1 F, over low + 1.5); the four walls are not (0.99 kPa). North alone is under the start edge.
   {
     L::State s;
     L::Inputs u = base_inputs((67.28 + 68.90) / 2, (0.785 + 0.856) / 2);  // north and west, first on the bus
@@ -2142,7 +2148,7 @@ static void f5_boot_grace_all_walls() {
     const int rep[4] = {3, 5, 20, 20};
     const F5Boot o = f5_boot(rep);
     CHECK((o.first_relay_s < 0 || o.first_relay_s >= 20) && o.dry_passes == 0 && !o.boot_wait_at_end,
-          "F5: no relay before the fourth probe; no drying run on the four-wall average");
+          "F5: no relay before the fourth probe; no drying run on the four walls");
   }
   // North at 3 s, west at 5 s, south at 20 s, east never: the grace ends at 60 s and the law runs on three.
   {

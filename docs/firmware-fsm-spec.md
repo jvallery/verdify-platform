@@ -47,20 +47,25 @@ compiled from `verdify_schemas/climate_law.yaml`.
 
 | Source | Temperature | Humidity, VPD, dew point |
 |---|---|---|
-| Wall probes (north, west, south, east), averaged | the average, if inside -20 to 140 F | from the average; an averaged humidity above 100 % and up to 110 % reads as 100 % (a sensor at saturation); outside 0 to 110 %: no humidity |
+| Wall probes (north, west, south, east) | the median of the valid probes, if inside -20 to 140 F | the medians, and the dew point of the median temperature and humidity; a humidity above 100 % and up to 110 % reads as 100 % (a sensor at saturation); outside 0 to 110 %: no humidity |
 | Case sensor, while fresh (the walls invalid) | the case reading less the compiled offset, 1.6 F (`CASE_SENSOR_OFFSET_F`) | from the case probe's own temperature and humidity |
 | Neither | none: the state of section 7 | none |
 
+- **The house is the median of the wall probes** (`wall_median()`, #2184), so one probe in heated air does not steer
+  it: with four valid probes the mean of the middle two, with three the middle one, with two their mean. A probe is
+  valid for a quantity while that value is finite and the probe answered in the last 300 s. When the fourth probe
+  drops out or comes back, the house reading moves by half the distance between the middle two. The entities keep the
+  name average.
 - **Temperature and humidity are valid apart.** A valid temperature is all rules 1 to 4, 8 and 9 need. With no
   valid humidity, fog, misters and drying hold and nothing is substituted.
-- **The law's humidity rules run on the wall average only** (`law_humidity_valid()`): on the case sensor alone rules
+- **The law's humidity rules run on the wall probes only** (`law_humidity_valid()`): on the case sensor alone rules
   5 to 7 hold, at 100 F included; rules 1 to 4, 8 and 9 run.
-- **No substituted values.** A missing reading is missing. A plausible but wrong wall probe stays in the average;
+- **No substituted values.** A missing reading is missing. A plausible but wrong wall probe stays one of the four;
   `probe_validity.h` reports a probe that steps more than 6 F between samples (JUMP) or holds an identical reading for
   60 minutes (FLAT) in `probe_health`, as text only.
 - Per-zone VPD for the mister zone choice uses `zone_vpd_with_fallback()` (`firmware/lib/zone_vpd.h`): the zone's
-  own fresh probe, else the mean of the fresh peer probes, else the house average; the centre always uses the house
-  average.
+  own fresh probe, else the mean of the fresh peer probes, else the house reading; the centre always uses the house
+  reading.
 
 ### 3.2 Outdoor reading (`select_outdoor_reading()`)
 
@@ -230,7 +235,7 @@ irrigation engine for one pulse at a time through `irr_vpd_grant()`:
 ### 7.1 Boot grace
 
 After a boot the controller waits (`indoor_gate()` in `firmware/lib/running_alone.h`). From the fourth flash
-(#1738) the boot grace ends when the indoor temperature is valid and every wall average the law reads was last
+(#1738) the boot grace ends when the indoor temperature is valid and every wall reading the law uses was last
 computed over all four wall probes, or 60 seconds after boot, whichever comes first; before it, at the first valid
 indoor temperature or 60 seconds. Until then no climate relay is switched. Meanwhile the label is not a sensor fault (so the irrigation engine sees none), no
 alert is raised and no state record is published; the manual runs still act. After the grace, a missing indoor

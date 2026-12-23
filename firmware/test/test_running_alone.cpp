@@ -10,6 +10,7 @@
 #include "probe_validity.h"
 #include "heap_diagnostics.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -239,6 +240,40 @@ TEST(fog_and_misters_work_on_the_corridor_with_no_clock) {
 }
 
 // ── 2. The indoor reading: validity split, no substituted value (RULINGS G2) ──
+
+static float median_of(std::vector<float> v) { return wall_median(v.data(), int(v.size())); }
+
+TEST(house_reading_is_the_median_of_the_valid_wall_probes) {
+    // #2184. The second probe stands in heated air, 12 F above the others.
+    ASSERT_NEAR(median_of({68.4f, 80.4f, 67.2f, 69.0f}), 68.7f, 1e-4f);  // four: the mean of the middle two
+    ASSERT_EQ(median_of({80.4f, 67.2f, 69.0f}), 69.0f);                  // three: the middle one
+    ASSERT_NEAR(median_of({80.4f, 67.2f}), 73.8f, 1e-4f);                // two: their mean
+    ASSERT_EQ(median_of({80.4f}), 80.4f);                                // one: itself
+    ASSERT_TRUE(std::isnan(median_of({})));                              // none: no reading, never 0
+    std::vector<float> walls = {67.2f, 68.4f, 69.0f, 80.4f};             // whichever probe stands where
+    do {
+        ASSERT_NEAR(median_of(walls), 68.7f, 1e-4f);
+    } while (std::next_permutation(walls.begin(), walls.end()));
+    // However far the one probe runs away, up or down, the house stays inside the other three.
+    for (float wrong : {-40.0f, 60.0f, 68.5f, 80.4f, 500.0f}) {
+        const float house = median_of({68.4f, wrong, 67.2f, 69.0f});
+        ASSERT_TRUE(house >= 67.2f && house <= 69.0f);
+    }
+    PASS();
+}
+
+TEST(a_wall_probe_that_comes_and_goes_moves_the_house_by_half_the_middle_gap) {
+    // #2184: the step when four valid probes become three, whichever one drops out: half the distance between the
+    // middle two (68.4 and 69.0), and never toward the probe in heated air.
+    const std::vector<float> walls = {67.2f, 68.4f, 69.0f, 80.4f};
+    const float four = median_of(walls);
+    for (size_t gone = 0; gone < walls.size(); ++gone) {
+        std::vector<float> three = walls;
+        three.erase(three.begin() + long(gone));
+        ASSERT_NEAR(median_of(three) - four, gone < 2 ? 0.3f : -0.3f, 1e-4f);
+    }
+    PASS();
+}
 
 TEST(wall_probes_are_used_while_their_temperature_is_valid) {
     const IndoorReading r = select_indoor_reading(70.0f, 55.0f, 1.10f, 52.0f, true, 75.0f, 40.0f);

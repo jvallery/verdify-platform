@@ -192,7 +192,7 @@ interval:
           }
           // Phase 2 (#1643, RULINGS G2): no substituted indoor value, and validity
           // split into temperature and humidity (select_indoor_reading(),
-          // lib/running_alone.h). The temperature is the wall average, else the
+          // lib/running_alone.h). The temperature is the wall median, else the
           // fresh case probe less the compiled offset; humidity only from the same
           // source (else NaN: humidity control holds, temperature control runs).
           // No valid temperature is SENSOR_FAULT and the outdoor rule of decision
@@ -206,7 +206,7 @@ interval:
           const float Tin = indoor.temp_f;
           const float RHin = indoor.rh_pct;
           // G3, F5: after a boot, wait until all four wall probes are in every wall
-          // reading the law uses (the three averages and the dew point: wall_avgs_full
+          // reading the law uses (temperature, humidity, VPD, dew point: wall_avgs_full
           // 15), at most 60 s: no climate relay is switched and the mode is not a sensor
           // fault. After 60 s the law runs on the probes it has.
           static BootGrace boot_grace{};
@@ -512,7 +512,7 @@ interval:
           law_in.dp_f = indoor.dew_point_f;
           law_in.band = {sv2_temp_low, sv2_temp_high, sv2_vpd_low, sv2_vpd_high};
           law_in.temp_valid = law_temp_valid;
-          // RULINGS AG1 (plan 4.2): the humidity rules run on the wall averages only; on the
+          // RULINGS AG1 (plan 4.2): the humidity rules run on the wall probes only; on the
           // case sensor they hold (no fog, mist or drying on the case air, 100 F included).
           law_in.humidity_valid = climate_law::law_humidity_valid(law_temp_valid, indoor);
           law_in.out_ok = outdoor.source != OutdoorSource::kNone && outdoor_data_fresh(outdoor.age_s);
@@ -633,7 +633,7 @@ interval:
           // water budget is exhausted. Include house and zone VPD so a
           // safety miss is not hidden by stale/missing local sensors.
           // Phase 3 (B3): the emergency level is compiled (VPD_EMERGENCY_KPA), the
-          // terms are today's (the house and the raw zone probes).
+          // terms are the house and the second-highest raw zone probe (#2184).
           const double emergency_zone_vpd[ZONE_COUNT] = {
               NAN, id(vpd_south).state, id(vpd_west).state, id(vpd_east).state};
           const bool climate_vpd_emergency = climate_law::vpd_emergency(VPD, emergency_zone_vpd);
