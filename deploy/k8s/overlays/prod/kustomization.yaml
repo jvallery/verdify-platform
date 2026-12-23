@@ -303,11 +303,11 @@ images:
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
     digest: sha256:e969c1eaed8baeedb38c24e8f3f97e64433c3b86c509659278b82780e121c306
-  # Lab publisher from 1b228ed915a3, GHA build run 51002647945: parse5 8.1.1 (#2152).
-  # Roll back to b72f86de86a5 (source ffc7cb7edc30, run 50965111206).
+  # Lab publisher from 6108560df3b1, GHA build run 51297346356: the pages from Git (#2228).
+  # The way back is a revert of the commit that set it: old image, schedule, volume and rules belong together.
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:7cd41a4b84f1f541b787d62d9ce7703f0ae503cd68e5babd488a6f527f22f6f9
+    digest: sha256:07847d79ac95a71364eaf1e81dda573f5d5c0d486e082ad019af6ebd52160152
 
 # Release pins: the digests production runs for the four actuator-managed
 # images. kustomize applies `transformers:` after `images:`, so these replace
