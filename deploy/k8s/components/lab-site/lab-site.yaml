@@ -49,6 +49,19 @@ data:
             add_header Cache-Control "no-cache, no-store, must-revalidate" always;
         }
 
+        # Addresses of the old site that its eleven pages cannot take over as
+        # aliases (docs/design/lab-site.md). The redirect is temporary, so the
+        # decision can be reversed.
+        location ~ ^/(data/)?plans(/|$) {
+            return 302 "/ai#daily-plans";
+        }
+        location ^~ /static/data/hourly-performance/ {
+            return 302 /data;
+        }
+        location ~ ^/tags(/|$) {
+            return 302 /;
+        }
+
         # Quartz emits <page>/index.html for folder notes; redirect a trailing
         # slash to the clean path when the folder index exists.
         location ~ ^(.+)/$ {
@@ -77,26 +90,6 @@ data:
             add_header Cache-Control "no-cache, no-store, must-revalidate" always;
             add_header Pragma "no-cache" always;
             add_header Expires "0" always;
-        }
-
-        # Self-hosted launch video streams.
-        location ~* \.m3u8$ {
-            types { application/vnd.apple.mpegurl m3u8; }
-            default_type application/vnd.apple.mpegurl;
-            add_header Cache-Control "public, max-age=300, must-revalidate" always;
-        }
-
-        location ~* \.ts$ {
-            types { video/mp2t ts; }
-            default_type video/mp2t;
-            add_header Cache-Control "public, max-age=2592000, immutable" always;
-        }
-
-        location ~* \.(mp4|m4v)$ {
-            types { video/mp4 mp4 m4v; }
-            default_type video/mp4;
-            add_header Cache-Control "public, max-age=2592000, immutable" always;
-            add_header Accept-Ranges bytes always;
         }
 
         # Cache media briefly, but do not mark same-path assets immutable while

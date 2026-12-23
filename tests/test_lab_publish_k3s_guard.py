@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -1199,7 +1200,6 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
     publisher_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     site_spec = deployment["spec"]["template"]["spec"]
 
-    assert cronjob["spec"]["startingDeadlineSeconds"] == 30
     assert publisher_spec["securityContext"]["fsGroupChangePolicy"] == "OnRootMismatch"
     assert site_spec["securityContext"]["fsGroupChangePolicy"] == "OnRootMismatch"
 
@@ -1257,37 +1257,40 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
     assert "alias /lab-cache/publisher/state/publish-status.json;" in nginx_default
     assert "root /usr/share/nginx/html;" not in nginx_default
     assert "try_files $uri $uri.html $uri/index.html =404;" in nginx_default
+    # The first pattern that fits wins, so the addresses that moved stand above the rule for a slash at the end.
+    moved = nginx_default.index('location ~ ^/(data/)?plans(/|$) {\n        return 302 "/ai#daily-plans";')
+    tags = nginx_default.index("location ~ ^/tags(/|$) {\n        return 302 /;")
+    assert moved < tags < nginx_default.index("location ~ ^(.+)/$")
+    assert "location ^~ /static/data/hourly-performance/ {\n        return 302 /data;" in nginx_default
     assert not any(volume["name"] == "bootstrap" for volume in site_spec["volumes"])
 
     publisher_container = publisher_spec["containers"][0]
     publisher_env = {item["name"]: item.get("value") for item in publisher_container["env"]}
-    assert cronjob["spec"]["schedule"] == "10,25,40,55 * * * *"
-    assert cronjob["spec"]["concurrencyPolicy"] == "Forbid"
-    assert cronjob["spec"]["startingDeadlineSeconds"] == 30
     assert publisher_env["LAB_WORK_ROOT"] == "/work/publisher"
-    step_timeout = int(publisher_env["VERDIFY_PUBLISH_STEP_TIMEOUT"])
-    rebuild_timeout = int(publisher_env["VERDIFY_PUBLISH_REBUILD_TIMEOUT"])
-    job_deadline = cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
-    assert step_timeout == 180
-    assert rebuild_timeout == 540
-    assert job_deadline == 835
+    assert cronjob["spec"]["concurrencyPolicy"] == "Forbid"
     assert cronjob["spec"]["jobTemplate"]["spec"]["backoffLimit"] == 0
+    # The database is open to the job from :10 to :31, also after the latest start.
+    assert cronjob["spec"]["schedule"] == "10 * * * *"
+    latest_start = cronjob["spec"]["startingDeadlineSeconds"]
+    assert latest_start == 600
+    # The pages come from Git, read-only, by the fixed name that deploy/k8s/lab-content renders.
+    assert publisher_env["LAB_PAGES_DIR"] == "/pages"
+    assert {"name": "pages", "mountPath": "/pages", "readOnly": True} in publisher_container["volumeMounts"]
+    assert {"name": "pages", "configMap": {"name": "verdify-lab-pages"}} in publisher_spec["volumes"]
     # Only a pod that was pushed off (drain, eviction, preemption) is replaced; every real error still ends the Job.
     assert cronjob["spec"]["jobTemplate"]["spec"]["podFailurePolicy"] == {
         "rules": [{"action": "Ignore", "onPodConditions": [{"type": "DisruptionTarget", "status": "True"}]}]
     }
-    assert publisher_env["VERDIFY_PUBLISH_STEP_RETRIES"] == "1"
     assert "statement_timeout=45000 " in publisher_env["PGOPTIONS"]
-    # Include both missed-tick tolerance and termination grace.
-    assert (
-        job_deadline
-        + cronjob["spec"]["startingDeadlineSeconds"]
-        + publisher_spec.get("terminationGracePeriodSeconds", 30)
-        < 15 * 60
-    )
     assert cronjob["spec"]["jobTemplate"]["spec"]["ttlSecondsAfterFinished"] == 3600
-    assert step_timeout < rebuild_timeout < job_deadline
-    assert job_deadline >= step_timeout + rebuild_timeout
+    # Every step can use its own time limit before the Job's ends the run, and the latest run ends before the next.
+    limits = re.findall(r"^(\w+)_TIMEOUT=(\d+)$", SCRIPT.read_text(encoding="utf-8"), re.MULTILINE)
+    assert {name for name, _ in limits} == {"DATABASE", "PHOTOS", "GUARD", "BUILD"}
+    steps = sum(int(seconds) * (2 if name in ("DATABASE", "PHOTOS") else 1) for name, seconds in limits)
+    prepare_cache, upload = 300, 360
+    job_deadline = cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
+    assert prepare_cache + steps + upload < job_deadline
+    assert latest_start + job_deadline + publisher_spec.get("terminationGracePeriodSeconds", 30) < 3600
 
     for pod_spec in (publisher_spec, site_spec):
         pod_security = pod_spec["securityContext"]
@@ -1369,7 +1372,6 @@ def test_rendered_prod_uses_only_the_cache_backed_quartz_runtime():
 
     assert "nodeSelector" not in publisher_pod
     assert "podAffinity" not in publisher_pod.get("affinity", {})
-    assert cronjob["spec"]["startingDeadlineSeconds"] == 30
     assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert pvc["spec"]["storageClassName"] == "longhorn-v1-rebuildable-rwo"
 
