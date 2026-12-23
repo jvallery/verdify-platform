@@ -161,11 +161,14 @@ def test_release_is_immutable(signed):
         release.write_manifest(directory.parent, SHA, "test-only", TOOLCHAIN)
 
 
-def archive(tmp_path, built):
+def archive(tmp_path, built, sources=()):
     """Run the archive script as the builder Job does, over a build directory that holds these files."""
     repo, build = tmp_path / "repo", tmp_path / "build/greenhouse/.pioenvs/greenhouse"
     write_files(build, built)
     repo.mkdir()
+    for name in sources:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(name)
     env = {
         "PATH": os.environ["PATH"],
         "HOME": str(tmp_path),
@@ -190,6 +193,20 @@ def test_a_new_release_keeps_the_full_image_and_names_its_hash(tmp_path):
     assert set(files) == FIVE
     built = (tmp_path / "build/greenhouse/.pioenvs/greenhouse/firmware.factory.bin").read_bytes()
     assert files["firmware.factory.bin"] == {"sha256": hashlib.sha256(built).hexdigest(), "bytes": len(built)}
+
+
+def test_a_release_keeps_the_sources_it_was_built_from(tmp_path):
+    sources = {
+        "firmware/greenhouse.yaml",
+        "firmware/greenhouse/controls.yaml",
+        "firmware/lib/climate_law.h",
+        "firmware/components/api_batch_patch/patch.py",
+    }
+    # Python writes __pycache__ when ESPHome loads the component; it is no source.
+    result = archive(tmp_path, FIVE, [*sources, "firmware/components/api_batch_patch/__pycache__/patch.pyc"])
+    assert result.returncode == 0, result.stderr
+    snapshot = tmp_path / "artifacts" / SHA / "source-snapshot"
+    assert {str(path.relative_to(snapshot)) for path in snapshot.rglob("*") if path.is_file()} == sources
 
 
 def test_a_build_without_the_full_image_is_not_archived(tmp_path):

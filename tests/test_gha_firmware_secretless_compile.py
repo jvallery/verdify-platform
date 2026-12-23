@@ -16,6 +16,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,7 +45,9 @@ class FirmwareProfileTest(unittest.TestCase):
         f = self.root / "firmware"
         f.mkdir()
         (f / "greenhouse.yaml").write_text("api:\n  services:\n    - service: example\n      then: []\n")
-        (f / "build_api_batch_patch.py").write_text("VERSION='2026.11.1'\n")
+        self.correction = self.root / MODULE.CORRECTION
+        self.correction.parent.mkdir(parents=True)
+        self.correction.write_text("VERSION='2026.11.1'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         self.commands = []
@@ -96,18 +99,12 @@ class FirmwareProfileTest(unittest.TestCase):
             for prefix in ("xtensa-esp-elf", "xtensa-esp32-elf", "xtensa-esp32s2-elf", "xtensa-esp32s3-elf"):
                 for suffix in ("as", "g++", "gcc", "ld"):
                     (pkg / "bin" / f"{prefix}-{suffix}").write_bytes(b"NONDEPLOYABLE compiler fixture")
-            shown = self.version_override or self.version
-            patch_line = "" if self.omit_patch_line else MODULE.PATCH_LINE.format(version=shown) + "\n"
             return subprocess.CompletedProcess(
-                cmd,
-                0,
-                f"{patch_line}RAM:   [=         ]  34.5% (used {self.ram_used} bytes from 327680 bytes)\n".encode(),
+                cmd, 0, f"RAM:   [=         ]  34.5% (used {self.ram_used} bytes from 327680 bytes)\n".encode()
             )
         return subprocess.CompletedProcess(cmd, 0)
 
     version = "2026.11.1"
-    omit_patch_line = False
-    version_override = None
 
     def invoke(self, runner=None, version="2026.11.1", bound=None):
         self.version = version
@@ -121,7 +118,8 @@ class FirmwareProfileTest(unittest.TestCase):
 
         def dispatch(cmd, **kw):
             # platform helpers shell out to uname/file on macOS; only ESPHome is faked.
-            return REAL_RUN(cmd, **kw) if cmd[0] in ("git", "uname", "file") else selected(cmd, **kw)
+            real = cmd[0] in ("git", "uname", "file", sys.executable)
+            return REAL_RUN(cmd, **kw) if real else selected(cmd, **kw)
 
         with (
             patch.dict(os.environ, env),
@@ -184,8 +182,7 @@ class FirmwareProfileTest(unittest.TestCase):
         receipt = self.invoke(version="2026.11.1")
         self.assertEqual(receipt["esphome_version"], "2026.11.1")
         self.assertEqual(receipt["toolchain_image"], MODULE.IMAGE)
-        # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain, which would skip the
-        # PlatformIO extra_script that applies the API correction; PlatformIO is selected.
+        # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain; PlatformIO is selected.
         esphome = [c for c, _ in self.commands if c[0] == "esphome"]
         self.assertTrue(esphome)
         for c in esphome:
@@ -196,16 +193,15 @@ class FirmwareProfileTest(unittest.TestCase):
             self.invoke(version="2026.6.5")
         self.assertFalse(self.commands)
 
-    def test_compile_without_the_verified_api_patch_is_refused(self):
-        self.omit_patch_line = True
-        with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
-            self.invoke(version="2026.11.1")
-
-    def test_patch_line_of_another_release_is_refused(self):
-        # The line must name the installed release: a 2026.6.5 line on a 2026.11.1 compile is refused.
-        self.version_override = "2026.6.5"
-        with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
-            self.invoke(version="2026.11.1")
+    def test_a_build_without_the_api_correction_is_refused(self):
+        # patch.py ends like this when the compiled sources are not the corrected ones (tests/test_api_deferred_batch_patch.py).
+        self.correction.write_text(
+            "import sys\nassert sys.argv[1].endswith('/build/greenhouse')\nsys.exit('2026.11.1')\n"
+        )
+        self.commit()
+        self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        with self.assertRaisesRegex(subprocess.CalledProcessError, "api_batch_patch/patch.py"):
+            self.invoke()
 
     def test_dummy_api_key_is_a_labelled_32_byte_non_zero_key(self):
         # ESPHome 2026.11.1 rejects the all-zeros key; the dummy must decode to 32 bytes and say what it is.
@@ -217,8 +213,8 @@ class FirmwareProfileTest(unittest.TestCase):
         self.assertEqual(raw, MODULE.DUMMY_API_KEY_TEXT)
         self.assertIn(b"CI-NONDEPLOYABLE", raw)
 
-    def test_patch_script_must_cover_every_accepted_toolchain(self):
-        (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.10.0'\n")
+    def test_the_correction_must_cover_every_accepted_toolchain(self):
+        self.correction.write_text("VERSION='2026.10.0'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         with self.assertRaisesRegex(RuntimeError, "toolchain contract mismatch"):

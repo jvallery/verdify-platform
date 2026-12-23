@@ -129,10 +129,8 @@ spec:
           automountServiceAccountToken: false
           initContainers:
           - name: builder
-            # ESPHome 2026.11.1 (#1990): the compile check's job image (ci/esphome-ci.Dockerfile), built on the
-            # upstream index eb1a5383 with PlatformIO 6.1.19 and the firmware's platform baked in
-            # /opt/verdify-platformio, so a release compiles in the image CI compiles in. Move it with that
-            # job image.
+            # The compile check's job image (ci/esphome-ci.Dockerfile, #1990), so a release compiles in the image
+            # CI compiles in. Move it with that job image.
             image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8
             securityContext:
               allowPrivilegeEscalation: false
@@ -232,8 +230,8 @@ spec:
               test "${ESPHOME_VERSION}" = "2026.11.1" || { echo "[builder] unreviewed ESPHome ${ESPHOME_VERSION}" >&2; exit 64; }
               cd /work/firmware
               echo "[builder] compiling with ESPHome ${ESPHOME_VERSION} on the PlatformIO toolchain (baked platform)"
-              # The PlatformIO toolchain runs the API correction (an extra_script); the native ESP-IDF build
-              # would skip it (#2084). Its verified line is required, as in the compile check.
+              # firmware/components/api_batch_patch writes the verified line when it puts the corrected API
+              # sources into the build. Without that line the build is refused.
               esphome --toolchain platformio -s fw_version "${FW_VERSION}" compile greenhouse.yaml 2>&1 | tee /tmp/compile.log
               grep -qF "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome${ESPHOME_VERSION}" /tmp/compile.log \
                 || { echo "[builder] compiled without the verified API correction patch" >&2; exit 65; }

@@ -1,30 +1,23 @@
 """Native fault/backpressure qualification for the actual firmware POD buffer."""
 
+import asyncio
+import hashlib
 import importlib.util
+import logging
 import os
 import shutil
 import subprocess
 import sys
+import types
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("batch_patch", ROOT / "firmware/build_api_batch_patch.py")
+COMPONENT = ROOT / "firmware/components/api_batch_patch"
+SPEC = importlib.util.spec_from_file_location("batch_patch", COMPONENT / "patch.py")
 PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
-
-
-def test_unreviewed_esphome_version_is_rejected(tmp_path):
-    # 2026.6.5 (retired in #1990) and any other unreviewed release fail closed before any write.
-    for version in ("2026.6.5", "2026.7.0"):
-        core = tmp_path / version / "src/esphome/core"
-        core.mkdir(parents=True)
-        (core / "version.h").write_text(f'#define ESPHOME_VERSION "{version}"\n')
-        try:
-            PATCH.apply(tmp_path / version)
-        except ValueError as exc:
-            assert "version mismatch" in str(exc)
-        else:
-            raise AssertionError(f"unreviewed ESPHome {version} accepted")
 
 
 # ESPHome 2026.11.1: the same guarantees on the exact upstream 2026.11.1 sources.
@@ -57,30 +50,22 @@ def _compile_and_run(tmp_path, name, source, extra=()):
     return subprocess.run([str(binary)], check=True, timeout=60)
 
 
-def _tree_2026_11_1(project):
-    root = project / "src/esphome"
-    (root / "core").mkdir(parents=True)
-    (root / "components/api").mkdir(parents=True)
-    (root / "core/version.h").write_text('#define ESPHOME_VERSION "2026.11.1"\n')
+def _upstream_2026_11_1(root):
+    """The guarded files as ESPHome 2026.11.1 has them, in its package or in a generated project."""
     for name in PATCH.UPSTREAM_HASHES_2026_11_1:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FIXTURE_2026_11_1 / Path(name).name, root / name)
     return root
 
 
-def _snapshot(root):
-    return {p: p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
-
-
 def test_2026_11_1_fixtures_are_the_bound_upstream_sources():
-    import hashlib
-
     for name, digest in PATCH.UPSTREAM_HASHES_2026_11_1.items():
         assert hashlib.sha256((FIXTURE_2026_11_1 / Path(name).name).read_bytes()).hexdigest() == digest
     # 2026.11.1 is the one reviewed release (#1990): the 2026.6.5 table and its patches are gone.
     assert PATCH.UPSTREAM_VERSION_2026_11_1 == "2026.11.1"
     for retired in ("UPSTREAM_VERSION", "UPSTREAM_HASHES", "PATCHED_HASHES", "transform", "transform_iterator"):
         assert not hasattr(PATCH, retired), retired
-    assert sorted(p.name for p in (ROOT / "firmware/patches").glob("*.inc")) == [
+    assert sorted(p.name for p in COMPONENT.glob("*.inc")) == [
         "api_heap_snapshot_2026_11_1.inc",
         "api_overflow_snapshot_2026_11_1.inc",
         "deferred_batch_2026_11_1.inc",
@@ -492,65 +477,94 @@ int main() {
     _compile_and_run(tmp_path, "backlog_2026_11_1", source)
 
 
-def test_exact_upstream_2026_11_1_patch_and_repeat_build(tmp_path, capsys):
-    import hashlib
+def _component(monkeypatch, tmp_path, version="2026.11.1", free=True):
+    """The component on stand-ins for the ESPHome names it uses, and the files it registers for the build."""
+    installed = _upstream_2026_11_1(tmp_path / "esphome")
+    registered = {}
 
-    root = _tree_2026_11_1(tmp_path)
-    PATCH.apply(tmp_path)
-    for name, digest in PATCH.PATCHED_HASHES_2026_11_1.items():
-        assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
-    assert "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome2026.11.1" in capsys.readouterr().out
-    deferred = (root / "components/api/api_deferred_batch.h").read_text()
+    def add_extra_build_file(name, path):
+        if free:
+            registered[name] = path
+        return free
+
+    class Core:
+        @staticmethod
+        def relative_internal_path(*parts):
+            return tmp_path.joinpath(".esphome", *parts)
+
+    for name, content in {
+        "esphome": {"__file__": str(installed / "__init__.py")},
+        "esphome.config_validation": {"Schema": dict},
+        "esphome.components": {},
+        "esphome.components.esp32": {"add_extra_build_file": add_extra_build_file},
+        "esphome.const": {"__version__": version},
+        "esphome.core": {"CORE": Core, "EsphomeError": type("EsphomeError", (Exception,), {})},
+    }.items():
+        module = types.ModuleType(name)
+        vars(module).update(content, __path__=[])
+        monkeypatch.setitem(sys.modules, name, module)
+    spec = importlib.util.spec_from_file_location("api_batch_patch", COMPONENT / "__init__.py")
+    component = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "api_batch_patch", component)
+    spec.loader.exec_module(component)
+    return component, installed, registered
+
+
+def test_the_component_puts_the_corrected_files_into_the_build(monkeypatch, tmp_path, caplog):
+    component, _, registered = _component(monkeypatch, tmp_path)
+    with caplog.at_level(logging.INFO):
+        asyncio.run(component.to_code({}))
+    upstream, patched = PATCH.UPSTREAM_HASHES_2026_11_1, PATCH.PATCHED_HASHES_2026_11_1
+    changed = [name for name in patched if patched[name] != upstream[name]]
+    assert len(changed) == 6
+    assert sorted(registered) == sorted(f"src/esphome/{name}" for name in changed)
+    assert "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome2026.11.1" in caplog.text
+    # ESPHome copies its own sources into the project first and the registered files after them.
+    project = tmp_path / "project"
+    _upstream_2026_11_1(project / "src/esphome")
+    for name, path in registered.items():
+        shutil.copyfile(path, project / name)
+    PATCH.verify(project)
+    root = project / "src/esphome/components/api"
+    deferred = (root / "api_deferred_batch.h").read_text()
     assert PATCH.replacement_batch_2026_11_1().rstrip() in deferred and "push_back" not in deferred
-    assert "recorder_snapshot(" in (root / "components/api/api_server.h").read_text()
-    assert "verdify_connection_id_" in (root / "components/api/api_connection.h").read_text()
-    # A second apply (a repeated PlatformIO compile) verifies and changes nothing.
-    before = _snapshot(tmp_path)
-    PATCH.apply(tmp_path)
-    assert _snapshot(tmp_path) == before
+    assert "recorder_snapshot(" in (root / "api_server.h").read_text()
+    assert "verdify_connection_id_" in (root / "api_connection.h").read_text()
 
 
-def test_2026_11_1_unknown_upstream_is_rejected_before_any_write(tmp_path):
-    root = _tree_2026_11_1(tmp_path)
-    # One reviewed file differs (the iterator header): nothing may be written.
-    (root / "core/component_iterator.h").write_text("unreviewed iterator")
-    before = _snapshot(tmp_path)
-    try:
-        PATCH.apply(tmp_path)
-    except ValueError as exc:
-        assert "hash mismatch" in str(exc)
-    else:
-        raise AssertionError("unknown upstream accepted")
-    assert _snapshot(tmp_path) == before
-    # A one-byte change to a transformed file (as another release's source would be) is refused the same way.
-    root = _tree_2026_11_1(tmp_path / "mixed")
-    connection = root / "components/api/api_connection.h"
-    connection.write_bytes(connection.read_bytes() + b"\n")
-    before = _snapshot(tmp_path / "mixed")
-    try:
-        PATCH.apply(tmp_path / "mixed")
-    except ValueError as exc:
-        assert "hash mismatch" in str(exc)
-    else:
-        raise AssertionError("altered source accepted for 2026.11.1")
-    assert _snapshot(tmp_path / "mixed") == before
+def test_an_unreviewed_release_or_source_is_refused_before_anything_is_written(monkeypatch, tmp_path):
+    def refused(folder, reason, change=None, **options):
+        component, installed, registered = _component(monkeypatch, tmp_path / folder, **options)
+        if change:
+            (installed / change).write_bytes((installed / change).read_bytes() + b"\n")
+        with pytest.raises(component.EsphomeError, match=reason):
+            asyncio.run(component.to_code({}))
+        assert not registered
+        return tmp_path / folder / ".esphome"
+
+    # 2026.6.5 was retired in #1990; 2026.12.2 is not reviewed yet.
+    for version in ("2026.6.5", "2026.12.2"):
+        assert not refused(version, "version mismatch", version=version).exists()
+    # One more byte, in a file that is only verified and in one that is corrected.
+    for change in ("core/component_iterator.h", "components/api/api_connection.h"):
+        assert not refused(Path(change).name, "upstream hash mismatch", change=change).exists()
+    refused("taken", "another component replaces", free=False)
 
 
-def test_2026_11_1_platformio_scons_without_file_global(tmp_path):
-    import hashlib
+def test_a_build_without_the_correction_is_refused(tmp_path):
+    # What a build has when the configuration does not name the component, whichever toolchain compiles it (#2223).
+    root = _upstream_2026_11_1(tmp_path / "src/esphome")
 
-    project = tmp_path / ".esphome/build/greenhouse"
-    root = _tree_2026_11_1(project)
-    (tmp_path / "patches").mkdir()
-    for snippet in (ROOT / "firmware/patches").glob("*.inc"):
-        shutil.copyfile(snippet, tmp_path / "patches" / snippet.name)
+    def check():
+        return subprocess.run([sys.executable, COMPONENT / "patch.py", tmp_path], capture_output=True, text=True)
 
-    class BuildEnv:
-        def subst(self, name):
-            assert name == "$PROJECT_DIR"
-            return str(project)
-
-    namespace = {"Import": lambda name: None, "env": BuildEnv()}
-    exec(compile((ROOT / "firmware/build_api_batch_patch.py").read_text(), "extra_script", "exec"), namespace)  # noqa: S102
-    for name, digest in PATCH.PATCHED_HASHES_2026_11_1.items():
-        assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
+    result = check()
+    assert result.returncode != 0
+    assert "built without the verified API correction: components/api/api_server.h" in result.stderr
+    corrected = PATCH.corrected_sources(root, "2026.11.1")
+    for name, data in corrected.items():
+        (root / name).write_bytes(data)
+    assert check().stdout == "The compiled API sources are the corrected ones of ESPHome 2026.11.1\n"
+    # One file less than all of them is no correction either.
+    shutil.copyfile(FIXTURE_2026_11_1 / "api_connection.cpp", root / "components/api/api_connection.cpp")
+    assert "components/api/api_connection.cpp" in check().stderr
