@@ -101,6 +101,10 @@
               {
                 "id": "custom.fillOpacity",
                 "value": 20
+              },
+              {
+                "id": "custom.axisSoftMin",
+                "value": 0
               }
             ]
           }
@@ -197,7 +201,8 @@
             "lineWidth": 2,
             "showPoints": "never",
             "spanNulls": true,
-            "axisLabel": "events/hour"
+            "axisLabel": "events/hour",
+            "axisSoftMin": 0
           },
           "unit": "short"
         },

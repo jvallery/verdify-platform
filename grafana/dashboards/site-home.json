@@ -660,7 +660,8 @@
             "stacking": {
               "mode": "normal"
             },
-            "barAlignment": 0
+            "barAlignment": 0,
+            "axisSoftMin": 0
           },
           "unit": "currencyUSD"
         },

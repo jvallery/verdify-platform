@@ -328,7 +328,8 @@
             "spanNulls": true,
             "stacking": {
               "mode": "normal"
-            }
+            },
+            "axisSoftMin": 0
           },
           "unit": "currencyUSD"
         },
@@ -460,7 +461,8 @@
             },
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "axisSoftMin": 0
           },
           "decimals": 2,
           "mappings": [],
@@ -729,7 +731,10 @@
               }
             ]
           },
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "custom": {
+            "axisSoftMin": 0
+          }
         }
       },
       "gridPos": {
@@ -829,7 +834,8 @@
             "axisPlacement": "auto",
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "axisSoftMin": 0
           }
         },
         "overrides": [
@@ -1044,7 +1050,7 @@
             "pointSize": 5,
             "lineInterpolation": "smooth",
             "spanNulls": true,
-            "axisLabel": "\u00b0F"
+            "axisLabel": ""
           },
           "unit": "fahrenheit"
         },
@@ -1704,7 +1710,8 @@
             "axisPlacement": "auto",
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "axisSoftMin": 0
           },
           "decimals": 2,
           "unit": "currencyUSD"

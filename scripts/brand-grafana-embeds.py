@@ -208,7 +208,7 @@ EXPECTED_SERIES_COLORS = {
     "Task WDT": BRAND["fault"],
     "Guru/Panic": BRAND["gas"],
     "Forecast Outdoor Temp": BRAND["gray"],
-    "Actual Indoor Temp (15-sample rolling avg)": BRAND["leaf"],
+    "Actual Indoor Temp": BRAND["leaf"],
     "Botrytis Risk %": BRAND["fault"],
     "Consecutive Hours": BRAND["gold"],
     "Plan Score": BRAND["leaf"],
@@ -1593,15 +1593,6 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
         sun_override = override_for_label(panel, "Sun")
         upsert_override_property(sun_override, "color", {"fixedColor": BRAND["gold"], "mode": "fixed"})
         upsert_override_property(sun_override, "mappings", lighting_sun_mapping())
-
-    if title in {"VPD Reconstructed House Band", "VPD Against the Band"} and panel.get("type") == "timeseries":
-        for target in panel.get("targets", []) or []:
-            raw_sql = target.get("rawSql")
-            if isinstance(raw_sql, str):
-                target["rawSql"] = raw_sql.replace(
-                    'AS "Actual Indoor VPD (30-sample rolling avg)"',
-                    'AS "Actual Indoor VPD"',
-                )
 
     if title == "VPD & Dew Point Spread" and panel.get("type") == "timeseries":
         for label in ("VPD (kPa)", "VPD Forecast"):

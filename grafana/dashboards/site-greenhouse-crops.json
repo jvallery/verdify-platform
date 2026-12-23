@@ -1149,7 +1149,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, vpd_south AS \"South VPD\" FROM climate WHERE ts > now() - interval '7 days' ORDER BY 1",
+          "rawSql": "SELECT ts AS time, vpd_south AS \"South VPD\" FROM climate WHERE $__timeFilter(ts) ORDER BY 1",
           "refId": "A",
           "sql": {
             "columns": [
@@ -1177,7 +1177,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, vpd_east AS \"East VPD\" FROM climate WHERE ts > now() - interval '7 days' ORDER BY 1",
+          "rawSql": "SELECT ts AS time, vpd_east AS \"East VPD\" FROM climate WHERE $__timeFilter(ts) ORDER BY 1",
           "refId": "B",
           "sql": {
             "columns": [
@@ -1205,7 +1205,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, vpd_west AS \"West VPD\" FROM climate WHERE ts > now() - interval '7 days' ORDER BY 1",
+          "rawSql": "SELECT ts AS time, vpd_west AS \"West VPD\" FROM climate WHERE $__timeFilter(ts) ORDER BY 1",
           "refId": "C",
           "sql": {
             "columns": [
@@ -1316,7 +1316,7 @@
             "lineInterpolation": "smooth",
             "showPoints": "never",
             "spanNulls": true,
-            "axisLabel": "Hours",
+            "axisLabel": "",
             "axisColorMode": "text",
             "axisPlacement": "auto",
             "thresholdsStyle": {
@@ -1347,6 +1347,10 @@
                   "fixedColor": "#FDD835",
                   "mode": "fixed"
                 }
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Hours"
               }
             ]
           },
@@ -1897,7 +1901,8 @@
             "lineWidth": 2,
             "showPoints": "never",
             "spanNulls": true,
-            "axisLabel": "Hours"
+            "axisLabel": "Hours",
+            "axisSoftMin": 0
           },
           "unit": "short"
         }
