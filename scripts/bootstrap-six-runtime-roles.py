@@ -1671,6 +1671,29 @@ def sealed_sql_330():
     )
 
 
+LAB_SITE_VIEWS_MIGRATION = (
+    331,
+    "331-lab-site-views.sql",
+    "5edb3a86d1b62ffe60f9c5f8691256f8303dfb89866cc225100d10f4d5d34033",
+)
+# Eight views in the lab publisher's own schema, for its role alone. No seal moves.
+SUCCESSOR_331 = SUCCESSOR_330
+
+
+def sealed_sql_331():
+    # Keep every 330 predicate and bind the exact 331 runner stamp with its seals.
+    predecessor = sealed_sql_330()
+    current = seal_profile_sql(330, SUCCESSOR_330)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(331, SUCCESSOR_331), 1)
+        + " AND "
+        + ledger_row_sql(*LAB_SITE_VIEWS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1775,6 +1798,8 @@ def sealed_sql():
         + sealed_sql_329()
         + " OR "
         + sealed_sql_330()
+        + " OR "
+        + sealed_sql_331()
         + ")"
     )
 

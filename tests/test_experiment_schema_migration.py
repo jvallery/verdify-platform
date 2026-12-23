@@ -424,6 +424,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "329-grafana-water-attribution-facade.sql",
         # The climate and energy retention policies go, forward only.
         "330-keep-climate-and-energy-readings.sql",
+        # Eight views for the lab site in the publisher's schema, forward only.
+        "331-lab-site-views.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

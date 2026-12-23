@@ -621,6 +621,11 @@ SUCCESSOR_330 = "330-keep-climate-and-energy-readings.sql"
 SUCCESSOR_330_SHA256 = "9b9c83954b493a9d6cdb6837c8ae99ca957dce8ab141315085723157d9e299db"
 SUCCESSOR_330_DIGESTS = SUCCESSOR_329_DIGESTS
 SUCCESSOR_330_MCP_DIGEST = SUCCESSOR_329_MCP_DIGEST
+# Exact331: eight views in the lab publisher's own schema, for its role alone. No seal moves. It follows 330.
+SUCCESSOR_331 = "331-lab-site-views.sql"
+SUCCESSOR_331_SHA256 = "5edb3a86d1b62ffe60f9c5f8691256f8303dfb89866cc225100d10f4d5d34033"
+SUCCESSOR_331_DIGESTS = SUCCESSOR_330_DIGESTS
+SUCCESSOR_331_MCP_DIGEST = SUCCESSOR_330_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -712,6 +717,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_328,
         SUCCESSOR_329,
         SUCCESSOR_330,
+        SUCCESSOR_331,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -790,6 +796,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_328_SHA256,
                 SUCCESSOR_329_SHA256,
                 SUCCESSOR_330_SHA256,
+                SUCCESSOR_331_SHA256,
             ),
             strict=True,
         ):
@@ -1116,6 +1123,7 @@ COMMIT;"""
         (SUCCESSOR_328, SUCCESSOR_328_DIGESTS),
         (SUCCESSOR_329, SUCCESSOR_329_DIGESTS),
         (SUCCESSOR_330, SUCCESSOR_330_DIGESTS),
+        (SUCCESSOR_331, SUCCESSOR_331_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1277,6 +1285,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_329_MCP_DIGEST
         if SUCCESSOR_330 in later:
             expected_mcp = SUCCESSOR_330_MCP_DIGEST
+        if SUCCESSOR_331 in later:
+            expected_mcp = SUCCESSOR_331_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

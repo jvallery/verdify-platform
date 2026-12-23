@@ -560,7 +560,8 @@ def test_retired_duty_guards_are_the_only_change_to_the_qualified_seal_chain():
         assert expected.count(before) > 0, helper
         expected = expected.replace(before, after)
     # The qualified helper ends at 329; a later migration only adds its own link.
-    assert module.sealed_sql() == expected[:-1] + " OR " + module.sealed_sql_330() + ")"
+    links = [expected[:-1], module.sealed_sql_330(), module.sealed_sql_331()]
+    assert module.sealed_sql() == " OR ".join(links) + ")"
     # Every active login keeps every predicate: only the retired ones are guarded.
     for login in ("api", "mcp", "ingestor", *module.ACTIVE_DUTIES):
         name = "verdify_" + login + "_runtime_login"
