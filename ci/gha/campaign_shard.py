@@ -9,7 +9,8 @@ near-equal in time and together run every file exactly once (#1984). Unset or
 empty runs the tool's full selection exactly as before.
 With CAMPAIGN_PROCESSES=p the split has n*p shards, and i/n runs the i-th p of
 them at the same time, on one PostgreSQL toolchain. Every line of their output
-starts with the shard's name, for example [4/6].
+starts with the shard's name, for example [4/6]. Their databases share /tmp, and
+a run in which it was full fails, also when every test passed.
 """
 
 import importlib.machinery
@@ -17,13 +18,17 @@ import importlib.util
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WEIGHTS = Path(__file__).with_name("campaign-shard-weights.json")
+# With less free space than this (two WAL segments) a server may already have been refused a new file.
+FULL = 32 * 2**20
 
 
 def partition(files, count, weights=None):
@@ -43,18 +48,21 @@ def partition(files, count, weights=None):
 
 
 def without_flushes(binaries, directory):
-    """The PostgreSQL programs of `binaries`, with an initdb whose servers never flush to disk.
+    """The PostgreSQL programs of `binaries`, with an initdb whose servers never flush to disk and keep little WAL.
 
     Every campaign database is deleted right after its tests, and a flush only protects against a crash of the
     whole machine. On a busy node one flush takes tens of milliseconds, and creating, using and stopping the
     servers needs thousands: the shards spent most of their time waiting for them.
+    The WAL has no reader either. By default a server lets it grow to 1 GiB before it deletes any; with these
+    limits it stayed under 100 MiB in a load that wrote 560 MiB of it.
     """
     directory.mkdir()
     for program in binaries.iterdir():
         if program.name != "initdb":
             (directory / program.name).symlink_to(program)
     initdb = directory / "initdb"
-    initdb.write_text(f'#!/bin/sh\nexec {shlex.quote(str(binaries / "initdb"))} --no-sync --set fsync=off "$@"\n')
+    settings = "--set fsync=off --set max_wal_size=64MB --set min_wal_size=32MB"
+    initdb.write_text(f'#!/bin/sh\nexec {shlex.quote(str(binaries / "initdb"))} --no-sync {settings} "$@"\n')
     initdb.chmod(0o755)
     return directory
 
@@ -66,10 +74,15 @@ def group(index, count, processes):
 
 
 def side_by_side(tool, module, shards):
-    """Run every shard in a process of its own at the same time; fails when one of them fails."""
+    """Run every shard in a process of its own at the same time; fails when one of them fails or the space ran out."""
     with tempfile.TemporaryDirectory(prefix="verdify-campaign-shared-") as directory:
         # postgres_bin also sets this process's LD_LIBRARY_PATH, which the shards inherit.
         binaries = module.postgres_bin(Path(directory), timescale=True)
+        free, refused, done = [shutil.disk_usage(directory).free], [], threading.Event()
+
+        def watch():
+            while not done.wait(0.2):
+                free.append(shutil.disk_usage(directory).free)
 
         def run(shard):
             environment = os.environ | {
@@ -84,12 +97,24 @@ def side_by_side(tool, module, shards):
             ) as process:
                 for line in process.stdout:
                     print(f"[{shard}] {line}", end="", flush=True)
+                    if "No space left on device" in line:
+                        refused.append(shard)
             return process.returncode
 
-        with ThreadPoolExecutor(len(shards)) as pool:
-            codes = list(pool.map(run, shards))
+        with ThreadPoolExecutor(len(shards) + 1) as pool:
+            pool.submit(watch)
+            try:
+                codes = list(pool.map(run, shards))
+            finally:
+                done.set()
     for shard, code in zip(shards, codes, strict=True):
         print(f"campaign shard {shard}: exit {code}", flush=True)
+    # Not the free space itself: this log is public, and /tmp can be on the disk of the machine.
+    print(f"campaign: the free space in /tmp fell by at most {(free[0] - min(free)) >> 20} MiB", flush=True)
+    if refused or min(free) < FULL:
+        # A test that expects an error of the database passes on this one too, so the exit codes do not show it.
+        print("::error::campaign: there was no space left for the test databases, so no result of this run counts")
+        return 1
     return 1 if any(codes) else 0
 
 

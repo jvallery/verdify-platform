@@ -11,9 +11,11 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -489,6 +491,25 @@ def _campaign_shard_module():
     return module
 
 
+def test_the_campaign_step_keeps_the_files_of_uv_out_of_tmp(tmp_path):
+    """uv can link its cache into .venv only on the checkout's file system, and /tmp belongs to the test databases."""
+    checkout = tmp_path / "work" / "checkout"
+    shutil.copytree(GHA, checkout / "ci" / "gha")
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    for program in ("uv", "python3"):
+        (programs / program).write_text('#!/bin/sh\necho "$UV_CACHE_DIR $UV_PYTHON_INSTALL_DIR"\n')
+        (programs / program).chmod(0o755)
+    result = subprocess.run(
+        ["bash", str(checkout / "ci" / "gha" / "registry-step.sh"), "campaign-qualification"],
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{programs}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert set(result.stdout.splitlines()) == {f"{tmp_path}/work/uv-cache {tmp_path}/work/uv-python"}
+
+
 def test_campaign_databases_never_flush_to_disk(tmp_path):
     """The tool's servers and the tests' own ones start from this initdb; without its flags a shard takes 15 minutes."""
     binaries = tmp_path / "bin"
@@ -501,7 +522,54 @@ def test_campaign_databases_never_flush_to_disk(tmp_path):
         program: subprocess.run([directory / program, "-D", "data"], check=True, capture_output=True, text=True).stdout
         for program in ("initdb", "pg_ctl")
     }
-    assert calls == {"initdb": "initdb --no-sync --set fsync=off -D data\n", "pg_ctl": "pg_ctl -D data\n"}
+    flags = "--no-sync --set fsync=off --set max_wal_size=64MB --set min_wal_size=32MB"
+    assert calls == {"initdb": f"initdb {flags} -D data\n", "pg_ctl": "pg_ctl -D data\n"}
+
+
+@pytest.mark.parametrize(
+    ("line", "free", "code"),
+    [("passed", 600, 0), ("ERROR:  could not extend file: No space left on device", 600, 1), ("passed", 20, 1)],
+)
+def test_a_campaign_run_without_space_fails_although_every_test_passed(tmp_path, monkeypatch, capsys, line, free, code):
+    """A test that expects an error of the database passes on a full /tmp too."""
+    (tmp_path / "tests").mkdir()
+    for letter in "ab":
+        (tmp_path / "tests" / f"test_dashboard_db_{letter}.py").write_text("")
+    (tmp_path / "tool.py").write_text(f"""
+import os, time
+
+def selection(select=None):
+    return ["tests/test_dashboard_db_a.py", "tests/test_dashboard_db_b.py"], []
+
+def postgres_bin(workspace, timescale=False):
+    return workspace
+
+def main():
+    for _ in range(1000):  # until the free space was read during the run
+        if os.path.exists("read-again"):
+            break
+        time.sleep(0.01)
+    print({line!r})
+    return 0
+""")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CAMPAIGN_PROCESSES", "2")
+    monkeypatch.delenv("CAMPAIGN_SHARD", raising=False)
+    module = _campaign_shard_module()
+    readings = []
+
+    def disk_usage(path):
+        readings.append(1000 if not readings else free)
+        if len(readings) > 1:
+            (tmp_path / "read-again").touch()
+        return SimpleNamespace(free=readings[-1] * 2**20)
+
+    monkeypatch.setattr(module.shutil, "disk_usage", disk_usage)
+    assert module.main(str(tmp_path / "tool.py")) == code
+    output = capsys.readouterr().out
+    assert "campaign shard 2/2: exit 0" in output
+    assert f"the free space in /tmp fell by at most {1000 - free} MiB" in output
+    assert ("::error::campaign: there was no space left" in output) is bool(code)
 
 
 @pytest.mark.parametrize(("ending", "code"), [("return 0", 0), ("return 3", 1), ("os.kill(os.getpid(), 9)", 1)])
