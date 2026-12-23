@@ -96,7 +96,7 @@ The rules are young. By December 22, 2026 the greenhouse had never needed rules 
 
 As far as we know the greenhouse has never frozen: up to December 22, 2026 the lowest reading at any wall was 40.1 F. In the next program for the controller the probes will work below 32 F too.
 
-When the greenhouse stays below 55 F for 15 minutes, falls below 40 F or rises above 100 F, the owner gets a message on the phone. If the gas fails in winter, no rule can hold the band: by our calculation the electric heater alone keeps the greenhouse only about 6 F above outdoors.
+When the greenhouse stays below 55 F for 15 minutes, falls below 40 F or rises above 100 F, the owner gets a message on the phone. Since December 23, 2026 another message comes earlier: when the furnace is on and the greenhouse still gets colder. If the gas fails in winter, no rule can hold the band: by our calculation the electric heater alone keeps the greenhouse only about 6 F above outdoors.
 
 ## One number for the whole greenhouse
 
