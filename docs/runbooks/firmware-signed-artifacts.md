@@ -22,6 +22,14 @@ literal in the generated `main.cpp` equals its Secret and appears in
 archive and the signature, because a Wi-Fi mismatch is the one failure an OTA
 rollback cannot reach.
 
+The revision must hold firmware that passed the climate law simulation over the full weather year.
+A pull request that changes the firmware or another input of the simulation runs the full year on
+its merge with the `main` of that moment. If another such pull request merged after that run, only
+a run of `ci` on `main` tests the two together: the nightly one, or one that you start with
+`gh workflow run ci.yml --ref main`. Then build the revision it passed on. The log of
+`validate-containment-firmware` ends with the form that ran: `mode=full` counts, `mode=quick` (two
+weeks of each season) does not.
+
 Prepare and inspect Jobs before submission:
 
 ```sh

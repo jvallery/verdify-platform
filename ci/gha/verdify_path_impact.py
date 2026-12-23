@@ -90,7 +90,7 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/views.py",
 )
 # Check flags beside the profile flags. They select the PR
-# checks that run on the exact checkout, not image builds; every fallback sets both.
+# checks that run on the exact checkout, not image builds; every fallback sets them all.
 CHECKS = {
     # The dashboard package, its contract and the sources its words table reads.
     "dashboard-check": (
@@ -108,7 +108,45 @@ CHECKS = {
         "ci/gha/**",
         ".github/workflows/**",
     ),
+    # The climate law simulation's full weather year in validate-containment-firmware
+    # (#2216): any path, unless climate_law_year() finds that all of them lie outside it.
+    "climate-law-year": ("**",),
 }
+# Paths outside the climate law simulation (firmware/test/climate_law_sim.py): it neither
+# reads nor compiles them, and nothing in them starts it. A pull request that changes
+# nothing else runs two weeks of each season instead of the weather year. The list names
+# what is outside, so a path nobody thought of runs the year. Left out on purpose:
+# firmware/, verdify_schemas/ (the law's constants), ci/, .github/, pyproject.toml, Makefile.
+# scripts/ holds the generator of the constants; the files the law reads are in the first two.
+# tests/test_climate_law_year.py runs the simulation, records every file it uses and
+# fails when one of them is listed here. The job image and the package versions of the day
+# are not paths of this repository: the nightly run, always the full year, covers them.
+OUTSIDE_SIMULATION = (
+    "*.md",
+    "api/**",
+    "config/**",
+    "dashboard/**",
+    "db/**",
+    "deploy/**",
+    "docs/**",
+    "grafana/**",
+    "hermes/**",
+    "ingestor/**",
+    "mcp/**",
+    "scripts/**",
+    "site/**",
+    "templates/**",
+    "tests/**",
+    "verdify_public/**",
+    "verdify_services/**",
+    "version-register.json",
+)
+# The reference simulator with its published figures, and the gate that starts the simulation.
+GATE_PATH = "scripts/ci-local.sh"
+OUTSIDE_SIMULATION_EXCEPT = ("docs/reviews/control-review-2026-11-15/**", GATE_PATH)
+# The gate also names every test file, one on a line, so each new test changes it. Such a
+# line does not touch the simulation; any other changed line of the gate runs the year.
+TEST_FILE_LINE = re.compile(r"\s+tests/test_\w+\.py(?: \\)?")
 # Carried inputs: files an image copies but never runs. A main push whose only
 # changes to an image are carried inputs publishes no candidate for it, so a
 # documentation or test merge opens no pin pull request; the next build of that
@@ -257,6 +295,24 @@ def checks_for(paths):
     }
 
 
+def outside_simulation(path):
+    """True for a path that cannot change what the climate law simulation computes (OUTSIDE_SIMULATION)."""
+    return any(glob_match(path, pattern) for pattern in OUTSIDE_SIMULATION) and not any(
+        glob_match(path, pattern) for pattern in OUTSIDE_SIMULATION_EXCEPT
+    )
+
+
+def _gate_without_test_files(root, revision):
+    return [line for line in blob(root, revision, GATE_PATH).splitlines() if not TEST_FILE_LINE.fullmatch(line)]
+
+
+def climate_law_year(root, base, head, paths):
+    """False only when every changed path is known to lie outside the climate law simulation."""
+    if not paths or not all(path == GATE_PATH or outside_simulation(path) for path in paths):
+        return True
+    return GATE_PATH in paths and _gate_without_test_files(root, base) != _gate_without_test_files(root, head)
+
+
 def pin_only(root, base, head, paths):
     if paths != [PIN_PATH]:
         return False
@@ -390,6 +446,7 @@ def classify(root, base, head, publish=False):
         )
         result["paths_sha256"] = hashlib.sha256(json.dumps(paths, separators=(",", ":")).encode()).hexdigest()
         checks = checks_for(paths)
+        checks["climate-law-year"] = climate_law_year(root, base, head, paths)
         result["light"] = light_class(root, base, head, paths)
         if pin_only(root, base, head, paths):
             result.update(

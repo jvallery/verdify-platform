@@ -225,6 +225,7 @@ def test_an_unknown_base_falls_back_to_the_full_run(repo, tmp_path):
     head = git(tmp_path, "rev-parse", "HEAD")
     result = IMPACT.classify(tmp_path, "f" * 40, head)
     assert result["light"] == "none" and "fallback" in result
+    assert all(result["checks"].values()), result["checks"]
 
 
 @pytest.mark.parametrize("path", ["api/main.py", "docs/notes/free.yaml", "README"])
@@ -310,7 +311,7 @@ def test_missing_base_falls_back_to_the_full_run(tmp_path):
     )
     result = IMPACT.classify(tmp_path, "", git(tmp_path, "rev-parse", "HEAD"))
     assert result["light"] == "none"
-    assert result["checks"]["firmware-check"] is True
+    assert all(result["checks"].values()), result["checks"]
 
 
 @pytest.mark.parametrize(

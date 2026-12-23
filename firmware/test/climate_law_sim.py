@@ -27,12 +27,14 @@ furnace's last switch-off is set one step before the start). G1 (no minimum time
 transcribed: instead every compared run must stay strictly between the two limits, which the harness asserts, so the
 rule never acts. The published-figures check uses the simulator exactly as committed.
 
-Heavy: about 80 simulated years (10 minutes of processor time, PROCESSES runs at once). CI asks for it explicitly
-(ci/gha/validate.sh sets CLIMATE_LAW_SIM=full for the validate-containment-firmware part and fails without the run's
-receipt); a workstation `make ci` runs it with --quick.
+Heavy: about 80 simulated years (10 minutes of processor time, PROCESSES runs at once). In CI ci/gha/validate.sh sets
+CLIMATE_LAW_SIM for the validate-containment-firmware part: full every night, in a run started by hand and on a pull
+request that changes the firmware or another input of this simulation, quick on any other pull request. It fails unless
+the receipt names the form it asked for. A workstation `make ci` runs --quick. No firmware release rests on a quick run
+(docs/runbooks/firmware-signed-artifacts.md).
 Full-year runs also print per-fan runtime and imbalance for each firmware-port scenario.
 
-Usage: python3 firmware/test/climate_law_sim.py (--full [--receipt PATH] | --quick)
+Usage: python3 firmware/test/climate_law_sim.py (--full | --quick) [--receipt PATH]
 """
 
 from __future__ import annotations
@@ -346,7 +348,7 @@ def main() -> int:
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--full", action="store_true", help="the weather year and the published-figures check (CI)")
     mode.add_argument("--quick", action="store_true", help="two weeks of each season: a smoke check of the harness")
-    ap.add_argument("--receipt", type=Path, help="with --full: write a receipt here when the full run passes")
+    ap.add_argument("--receipt", type=Path, help="write a receipt that names the form here when the run passes")
     args = ap.parse_args()
     print(f"climate law closed-loop simulation: mode {'quick' if args.quick else 'full'}")
     winter_span = summer_span = (YEAR_START, YEAR_END, SCORE_FROM)
@@ -374,13 +376,13 @@ def main() -> int:
                 print(line)
         print(f"port vs reference: {compared} runs compared ({traced_minutes} relay-trace minutes), {failures} fail")
         # 2. the reference with its own defaults reproduces the published monthly figures of the law
+        checked = 0
         if not args.quick:
             published_rows = {}
             with RESULTS.open() as f:
                 for r in csv.DictReader(f):
                     if r["scenario"] == "law" and r["period"][:2] == "20":
                         published_rows[(r["set"], r["period"])] = r
-            checked = 0
             cases = [(set_name, season) for set_name in SETS for season in ("winter", "summer")]
             outputs = pool.map(
                 lambda case: run(published, forcing, "law", *SETS[case[0]][case[1]], winter_span, {}), cases
@@ -405,8 +407,8 @@ def main() -> int:
                 failures += 1
                 print("FAIL: too few published months matched")
     print("climate law closed-loop simulation:", "FAIL" if failures else "PASS")
-    if args.full and args.receipt and not failures:
-        args.receipt.write_text(f"mode=full runs={compared} months_checked={checked}\n")
+    if args.receipt and not failures:
+        args.receipt.write_text(f"mode={'quick' if args.quick else 'full'} runs={compared} months_checked={checked}\n")
     return 1 if failures else 0
 
 
