@@ -1750,14 +1750,14 @@ def sealed_sql_335():
 RETIRED_PARTS_MIGRATION = (
     336,
     "336-retired-parts.sql",
-    "68b12dd39b92ee228e95b56acb664dc41a4f72bbf92d3c98432a55c04d63f45b",
+    "2fdaa7a2ded1d85ef28b1fa71d3da7efc3d2e60d89ae6a27f5c04885291100c4",
 )
 # #2118, #2203, #2187, #2279: retired parts leave. The digest function names three relations fewer and the MCP role loses
 # its grant on the alert runbook table, so all three seals move.
 SUCCESSOR_336 = {
-    "api": "a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336",
-    "ingestor": "b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336",
-    "mcp": "c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336",
+    "api": "a949149ec3ba951586f0d8ab63ff4dcb7b302d264304b0a99dc85d4d15fb63d8",
+    "ingestor": "5858089540bd2ca2723e93ccc820e47e5fe84c3e2ae2147c36631e417c5bc7fb",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b",
 }
 
 
@@ -1778,7 +1778,7 @@ def sealed_sql_336():
 DATABASE_LOGINS_MIGRATION = (
     337,
     "337-database-logins.sql",
-    "da9bd5a6f86dc5b033f336dab0b1bc04ee041c36cdd267fcd1e4d252133f9f4c",
+    "129a888bb45f4b524999f3e52069a00e2bfdff03b269f6094152188ed5411bd2",
 )
 # Three logins that no seal reads: the metrics exporter gets one, the planner's and agent are off. The seals stay 336's.
 SUCCESSOR_337 = SUCCESSOR_336
