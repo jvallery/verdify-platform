@@ -134,8 +134,8 @@ jobs:
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: validate-${{ matrix.part }}
-      # The firmware part builds its native tests with -O2 (ci/gha/optimized/g++).
-      run: ${{ matrix.part == 'containment-firmware' && 'PATH="$PWD/ci/gha/optimized:$PATH" ' || '' }}VALIDATE_PART=${{ matrix.part }} ci/gha/validate.sh
+      # The firmware part builds its native tests with -O2 (ci/gha/optimized/g++) and runs three of them at a time.
+      run: ${{ matrix.part == 'containment-firmware' && 'PATH="$PWD/ci/gha/optimized:$PATH" MAKEFLAGS="-j3 --output-sync=target" ' || '' }}VALIDATE_PART=${{ matrix.part }} ci/gha/validate.sh
       runner: verdify-platform-ci
       in-job-image: true
       timeout-minutes: 45

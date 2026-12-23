@@ -122,8 +122,8 @@ test-policy-engine: ## Firmware atomic policy engine: slots/staging/manifest/jou
 
 POLICY_RECOVERY_FIXTURE ?= /tmp/verdify-policy-recovery-journal
 
-test-policy-recovery: ## §8.10 recovery image host proof: -DPOLICY_ENGINE_RECOVERY build cannot resume/arm/actuate
-	cd firmware && g++ -std=c++17 -I lib -o test/test_policy_engine test/test_policy_engine.cpp
+# Its fixture comes from the program test-policy-engine builds: never both at once under make -j.
+test-policy-recovery: test-policy-engine ## §8.10 recovery image host proof: -DPOLICY_ENGINE_RECOVERY build cannot resume/arm/actuate
 	cd firmware && g++ -std=c++17 -DPOLICY_ENGINE_RECOVERY -I lib -o test/test_policy_recovery test/test_policy_recovery.cpp
 	./firmware/test/test_policy_engine --emit-recovery-fixture $(POLICY_RECOVERY_FIXTURE)
 	./firmware/test/test_policy_recovery $(POLICY_RECOVERY_FIXTURE)
