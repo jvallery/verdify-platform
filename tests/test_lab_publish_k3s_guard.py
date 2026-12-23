@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
@@ -1005,6 +1006,35 @@ def test_rendered_prod_uses_only_the_cache_backed_quartz_runtime():
     assert "podAffinity" not in publisher_pod.get("affinity", {})
     assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert pvc["spec"]["storageClassName"] == "longhorn-v1-rebuildable-rwo"
+
+
+def _names_in_code(path: Path) -> set[str]:
+    """Each file name in a script, and the file of each module that it imports; not comments or docstrings."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix != ".py":
+        return set(re.findall(r"[\w-]+\.\w+", re.sub(r"(?m)^\s*#.*", "", text)))
+    nodes = list(ast.walk(ast.parse(text)))
+    docstrings = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
+    texts = [
+        n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings
+    ]
+    modules = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names}
+    modules |= {node.module for node in nodes if isinstance(node, ast.ImportFrom)}
+    return set(re.findall(r"[\w-]+\.\w+", "\n".join(texts))) | {f"{module}.py" for module in modules}
+
+
+def test_publisher_image_copies_exactly_the_scripts_that_it_uses():
+    """The image and its manifests start some scripts by path, and these name the others in their code."""
+    scripts = {path.name: path for path in (REPO_ROOT / "scripts").iterdir() if path.is_file()}
+    recipe = (REPO_ROOT / "scripts" / "Dockerfile.lab-publisher").read_text(encoding="utf-8")
+    manifests = (REPO_ROOT / "deploy/k8s/components/lab-site").glob("*.yaml")
+    starts = "\n".join([recipe, *(path.read_text(encoding="utf-8") for path in manifests)])
+    used, todo = set(), set(re.findall(r"/app/scripts/([\w-]+\.\w+)", starts))
+    while todo:
+        name = todo.pop()
+        used.add(name)
+        todo |= (_names_in_code(scripts[name]) & scripts.keys()) - used
+    assert set(re.findall(r"^\s*(?:COPY )?scripts/(\S+)", recipe, re.MULTILINE)) == used
 
 
 def test_publisher_image_and_ci_own_the_canonical_cache_scanner_and_shared_package():

@@ -503,8 +503,10 @@ def classify(root, base, head, publish=False):
                     continue
                 inputs = copies(blob(root, revision, dockerfile))
                 ignore = blob(root, revision, ".dockerignore")
+                # The ignore file decides which files a COPY line finds: nothing for an image without one.
+                recipe = (dockerfile, ".dockerignore") if inputs else (dockerfile,)
                 for path in paths:
-                    if path in (dockerfile, ".dockerignore") or (
+                    if path in recipe or (
                         not ignored(path, ignore) and any(matches(path, source) for source in inputs)
                     ):
                         causes.add(path)
@@ -576,9 +578,9 @@ def buildcheck_lines(workflow):
 
 def buildcheck(root, base, head):
     """The images that a pull request builds, each with the changed paths that call for it: its
-    Dockerfile, an ignore file, a copied file that a RUN line depends on, and a copied file that is
-    gone (deleted, renamed, or no plain file any more). An unknown change and a change of the check
-    itself build every image."""
+    Dockerfile, an ignore file if it copies from the repository, a copied file that a RUN line depends
+    on, and a copied file that is gone (deleted, renamed, or no plain file any more). An unknown change
+    and a change of the check itself build every image."""
     everything = dict.fromkeys(PROFILES, ["unknown change"])
     if not SHA.fullmatch(base or ""):
         return everything
@@ -600,7 +602,7 @@ def buildcheck(root, base, head):
             ignore = blob(root, head, own_ignore if _mode(root, head, own_ignore) else ".dockerignore")
             sources = copies("\n".join(lines))
             copied = [path for path in paths if any(matches(path, s) for s in sources) and not ignored(path, ignore)]
-            causes = {dockerfile, own_ignore, ".dockerignore"}.intersection(paths)
+            causes = ({dockerfile, own_ignore, ".dockerignore"} if sources else {dockerfile}).intersection(paths)
             causes |= gone.intersection(copied) | read_by_run(lines, copied)
             if causes:
                 selected[name] = sorted(causes)

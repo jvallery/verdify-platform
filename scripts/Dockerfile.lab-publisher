@@ -25,7 +25,23 @@ COPY site/package.json site/package-lock.json ./
 RUN npm ci --no-audit --no-fund && npm cache clean --force
 
 COPY site/ ./
-COPY scripts/ /app/scripts/
+# Exactly the scripts that this image runs: build.yml builds an image when a file that it copies changes.
+# tests/test_lab_publish_k3s_guard.py compares the list with what the image, its manifests and these scripts name.
+COPY scripts/atomic-promote-directory.py \
+     scripts/check-public-output.py \
+     scripts/lab-export-csv.py \
+     scripts/lab-numbers.py \
+     scripts/lab-public-transfer.py \
+     scripts/lab-publish-k3s.sh \
+     scripts/lab-publish-receipt.py \
+     scripts/lab_cache_generation.py \
+     scripts/lab_public_bundle.py \
+     scripts/lab_publisher_db.py \
+     scripts/prepare-lab-cache-lock.py \
+     scripts/prepare-lab-cache.sh \
+     scripts/rebuild-site.sh \
+     scripts/sync-lab-serving-cache.py \
+     /app/scripts/
 COPY verdify_public/ /app/verdify_public/
 RUN python3 -c "import sys; sys.path.insert(0, '/app'); import verdify_public.output_policy"
 
