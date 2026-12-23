@@ -1585,6 +1585,11 @@ interval:
           {
             static LightingState gl_main_state = initial_lighting_state();
             static LightingState gl_grow_state = initial_lighting_state();
+            static LampCommand main_lamp;
+            static LampCommand grow_lamp;
+            static HomeAssistantLink ha_link;
+            const auto ha = id(ha_api).recorder_snapshot(is_home_assistant_client);
+            const bool ha_ready = home_assistant_ready(ha_link, ha.connection_id, ha.syncing != 0, now_ms);
             static bool prev_main_want_on = false;
             static bool prev_grow_want_on = false;
             static const char* prev_main_reason = "init";
@@ -1598,11 +1603,11 @@ interval:
             const bool lighting_heartbeat_due = (now_ms - id(gl_last_check_ms)) >= 60000;
             auto time = id(sntp_time).now();
             if(!time.is_valid()){
-              if(id(grow_light_main).state){
+              if(lamp_command_due(main_lamp, false, id(grow_light_main).state, ha_ready)){
                 id(grow_light_main).turn_off();
                 ESP_LOGW("grow_light","main OFF: time_invalid");
               }
-              if(id(grow_light_grow).state){
+              if(lamp_command_due(grow_lamp, false, id(grow_light_grow).state, ha_ready)){
                 id(grow_light_grow).turn_off();
                 ESP_LOGW("grow_light","grow OFF: time_invalid");
               }
@@ -1698,21 +1703,17 @@ interval:
                 light_in, grow_sp, gl_grow_state, id(grow_light_grow).state, now_ms, lighting_dt_s,
                 id(gl_grow_hold_until_ms), id(gl_grow_hold_on));
 
-              auto apply_light = [&](const char* label, esphome::switch_::Switch* sw, LightingDecision dec){
-                if(dec.want_on && !sw->state){
-                  sw->turn_on();
-                  ESP_LOGI("grow_light","%s ON: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
-                           label, dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
-                           dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
-                } else if(!dec.want_on && sw->state){
-                  sw->turn_off();
-                  ESP_LOGI("grow_light","%s OFF: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
-                           label, dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
-                           dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
-                }
+              auto apply_light = [&](const char* label, esphome::switch_::Switch* sw, LampCommand& lamp,
+                                     LightingDecision dec){
+                if(!lamp_command_due(lamp, dec.want_on, sw->state, ha_ready)) return;
+                if(dec.want_on) sw->turn_on();
+                else sw->turn_off();
+                ESP_LOGI("grow_light","%s %s: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
+                         label, dec.want_on ? "ON" : "OFF", dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
+                         dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
               };
-              apply_light("main", id(grow_light_main), main_dec);
-              apply_light("grow", id(grow_light_grow), grow_dec);
+              apply_light("main", id(grow_light_main), main_lamp, main_dec);
+              apply_light("grow", id(grow_light_grow), grow_lamp, grow_dec);
 
               const bool main_changed = main_dec.want_on != prev_main_want_on
                 || strcmp(prev_main_reason, main_dec.reason) != 0;

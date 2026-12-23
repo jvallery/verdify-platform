@@ -1,0 +1,127 @@
+"""Run the lighting block of the control loop, as controls.yaml has it, through starts and lost connections.
+
+The rule lamp_command_due() has its own tests (firmware/test/test_greenhouse_logic.cpp). Here its caller runs: which
+lamp is told what, when and how often. Only the clock, Home Assistant, the two switches and the text sensors are
+stand-ins; every setting has the value it has after a start.
+"""
+
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
+STAND_INS = r"""
+#include <cstdio>
+#include <string>
+#include "greenhouse_logic.h"
+#include "policy_rom_baseline_generated.h"
+using std::isnan;
+#define ESP_LOGI(...)
+#define ESP_LOGW(...)
+static uint32_t now_ms = 0;
+static const uint32_t dt_ms = 1000;
+static const SolarTimes sv2_solar{};  // the lamps' hours do not follow the sun after a start
+static float pol(uint8_t, float setting) { return setting; }
+
+struct Now { bool valid; int hour, minute; time_t timestamp; bool is_valid() const { return valid; } };
+struct Clock { bool valid = true; Now now() const { return {valid, 12, 0, 0}; } };
+static Clock clock_, *sntp_time = &clock_;
+
+struct Client { uint32_t connection_id; size_t syncing; };
+struct Api {  // the ingestor is connected all the time, and switches no lamp
+  Client home_assistant;
+  Client recorder_snapshot(bool (*wanted)(const char*)) const {
+    if (wanted("verdify-ingestor")) return {1, 0};
+    return wanted("Home Assistant 2026.12.1") ? home_assistant : Client{0, 0};
+  }
+};
+static Api api_{{0, 0}}, *ha_api = &api_;
+
+namespace esphome { namespace switch_ {
+struct Switch {  // like the real two, it shows what was asked
+  const char* lamp;
+  bool state;
+  void turn_on() { tell(true); }
+  void turn_off() { tell(false); }
+  void tell(bool on) { state = on; printf("%u %s %s\n", unsigned(now_ms / 1000), lamp, on ? "on" : "off"); }
+};
+} }
+static esphome::switch_::Switch main_{"main", false}, *grow_light_main = &main_;
+static esphome::switch_::Switch grow_{"grow", false}, *grow_light_grow = &grow_;
+
+struct Sensor { float state; void publish_state(const std::string&) {} };
+static Sensor sensor_{0.0f}, *greenhouse_light_lux = &sensor_, *gl_main_state_text = &sensor_,
+    *gl_grow_state_text = &sensor_, *gl_main_reason = &sensor_, *gl_grow_reason = &sensor_,
+    *gl_main_decision_epoch = &sensor_, *gl_grow_decision_epoch = &sensor_;
+"""
+
+SCENE = r"""
+int main(int argc, char** argv) {
+  for (int i = 1; i < argc; ++i) {
+    const std::string step = argv[i];
+    if (step == "dark") tempest_lux = 1000.0f;
+    else if (step == "bright") tempest_lux = 90000.0f;
+    else if (step == "no-clock") clock_.valid = false;
+    else if (step == "main-over") gl_main_sunset_hour = 12;  // it is 12:00
+    else if (step == "main-shows-on") main_.state = true;
+    else if (step == "grow-shows-on") grow_.state = true;
+    else if (step == "away") api_.home_assistant = {0, 0};
+    else if (step == "first-exchange") api_.home_assistant = {uint32_t(i + 1), 1};
+    else if (step == "connected") api_.home_assistant.syncing = 0;
+    else for (int n = std::stoi(step); n > 0; --n) { now_ms += 1000; pass(); }
+  }
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def controller(tmp_path_factory):
+    firmware = ROOT / "firmware/greenhouse"
+    controls = (firmware / "controls.yaml").read_text()
+    start = controls.index("/*** B6 ")
+    block = controls[start : controls.index("// Log a concise summary at debug level.", start)]
+    settings = {
+        item["id"]: item
+        for name in ("globals.yaml", "external_sensors.yaml")
+        for item in yaml.safe_load((firmware / name).read_text())["globals"]
+    }
+    used = sorted(settings.keys() & set(re.findall(r"\bid\((\w+)\)", block)))
+    values = "".join(f"static {settings[x]['type']} {x} = {settings[x]['initial_value']};\n" for x in used)
+    # What ESPHome makes of id(): a global is its value, everything else a pointer.
+    block = re.sub(r"\bid\((\w+)\)(\.?)", lambda m: m[1] + (m[2] if m[1] in settings or not m[2] else "->"), block)
+    work = tmp_path_factory.mktemp("lamps")
+    source, binary = work / "lamps.cpp", work / "lamps"
+    source.write_text(f"{STAND_INS}{values}static void pass() {{\n{block}\n}}\n{SCENE}")
+    # -Wno-narrowing: the block fills 32-bit fields from 1000UL, which has 64 bits here and 32 on the controller.
+    command = ["c++", "-std=c++17", "-Wno-narrowing", "-I", str(ROOT / "firmware/lib"), str(source), "-o", str(binary)]
+    subprocess.run(command, check=True, timeout=60)
+
+    def play(scene):
+        """Play the steps; a number is that many passes, one a second. Returns every call with its second."""
+        out = subprocess.run([str(binary), *scene.split()], check=True, capture_output=True, text=True, timeout=10)
+        return out.stdout.splitlines()
+
+    return play
+
+
+CONNECT = "first-exchange 4 connected"
+
+
+@pytest.mark.parametrize(
+    ("at_the_start", "main", "grow"),
+    (
+        ("dark main-shows-on grow-shows-on", "on", "on"),
+        ("bright", "off", "off"),
+        ("dark main-over grow-shows-on", "off", "on"),
+        ("dark no-clock", "off", "off"),
+    ),
+)
+def test_after_a_start_each_lamp_is_told_its_decision_once(controller, at_the_start, main, grow):
+    # The restored switches show the decision already, so there is no change to send. Home Assistant comes after 40 s
+    # and is ready 30 s after its first exchange of 4 s.
+    told = controller(f"{at_the_start} 40 {CONNECT} 3600 away 60 {CONNECT} 3600")
+    assert told == [f"74 main {main}", f"74 grow {grow}"]

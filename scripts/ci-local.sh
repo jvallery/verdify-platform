@@ -302,6 +302,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_grafana_saved_public.py
     tests/test_278_grafana_delivery.py
     tests/test_ha_light_writer_boundary.py
+    tests/test_lamp_commands_native.py
     tests/test_ha_trim.py
     tests/test_hydro_probe.py
     tests/test_ingestor_heartbeat.py

@@ -13,7 +13,7 @@ system overview in [`CONTROL-ARCHITECTURE.md`](CONTROL-ARCHITECTURE.md).
 | Kind | What | Where it comes from | Changed by |
 |---|---|---|---|
 | Compiled constant | Every number of the climate law: thresholds relative to the band, relay minimum times, protection limits, mister cadence, the values the irrigation engine and lighting read from the climate path (appendix E of the plan) | `verdify_schemas/climate_law.yaml`, generated into `firmware/lib/climate_law_constants_generated.h` | A firmware release |
-| Stored setting | The band anchors, the drying cost limit, the operator switches, `manual_override_timeout_min`, the soft water budget, the lighting settings, the irrigation program | The database, delivered by the ingestor, kept in flash on the controller | The owner on the dashboard (agents: operator switches only) |
+| Stored setting | The band anchors, the drying cost limit, the operator switches, `manual_override_timeout_min`, the soft water budget, the lighting settings, the irrigation program | The database, delivered by the ingestor, kept in flash on the controller. The numbers among the lighting settings (hours, light levels, minimum times) are not: after a start the built-in ones apply until the ingestor has written them | The owner on the dashboard (agents: operator switches only) |
 | Physics and calibration | Psychrometric coefficients, unit conversions, sensor plausibility ranges, the case sensor offset | The constants file where the law uses them; named constants in `firmware/lib/running_alone.h` for input selection | A firmware release |
 
 The law reads no climate setting except the band and the drying cost limit. There is no planner setting.
@@ -195,6 +195,17 @@ deadline is ahead, `evaluate_lighting_held()` reports the held state with the re
 when the deadline passes the schedule's decision applies at once, measured from the manual switch. Back to automatic
 sends `light_<c>_auto`, which zeroes the deadline; `clear` leaves light holds alone. A hold is not restored after a
 reboot, and invalid controller time still forces both relays OFF.
+
+### 9.3 Lamp commands (#2121)
+
+A lamp command is one call to Home Assistant over its API connection; the call is lost while that connection is away,
+and the controller's switch then shows what was asked, not what the lamp did. Every change of the decision is sent at
+once. After a start the current decision is also sent once, whatever the restored switch shows, as soon as Home
+Assistant is ready: 30 s after the first exchange on its own connection (the ingestor's does not count). The rule is
+`lamp_command_due()` in `firmware/lib/greenhouse_logic.h`.
+
+After a start in full sun both lamps burn for up to a minute and a half. Until the weather station has reported, the
+light sensor in the house counts, and it reads far too low; a lamp then stays on for at least 120 s.
 
 ## 10. Literals outside the constants file
 
