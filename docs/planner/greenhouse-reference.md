@@ -84,6 +84,18 @@ greenhouse's own power and water meters, December 2 to 23, 2026.
 - At or above 100 F: vent open, both fans, both heaters off.
 - At or below 40 F: vent closed, fans off, both heaters on, fog and misters off.
 
+## Light Meters
+
+- **PAR meter** (DFRobot SEN0641, first reading November 24, 2026, `climate.ppfd_umol_m2_s`): it counts the light that
+  plants use, and it alone makes the daily light sum. It needs no correction factor. In its best 15 minutes of a clear
+  December day it shows 0.41 to 0.47 of the light on the roof (roof lux x 0.0185), and by the maker's sheets the glazing
+  lets 0.50 to 0.57 through. Over the whole day it gets only 0.28 to 0.30, because shadows cross it. It can be off by
+  about 15%. After dark all lamps together add only about 1 umol/m2/s there.
+- **Older light meter** (analog, `climate.lux`): lux = volts at the pin x 5/3.3 x 65,535/5. A reading of 0 means 2,820 lx
+  or less, because its input cannot show less. It can be off by about 1,200 lx plus 20%. Stored values above 0 are
+  2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware built after December 24, 2026. Before that time the
+  lowest value is 2,820 instead of 0; with the new firmware no value lies between 0 and 2,820.
+
 ## Utility Rates
 
 - Electric: $0.111/kWh

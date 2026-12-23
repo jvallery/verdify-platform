@@ -207,7 +207,8 @@ when it is ready, but not while a manual light hold runs. Nothing else is repeat
 person's own switch. The rule is `lamp_command_due()` in `firmware/lib/greenhouse_logic.h`.
 
 After a start in full sun both lamps burn for up to a minute and a half. Until the weather station has reported, the
-light sensor in the house counts, and it reads far too low; a lamp then stays on for at least 120 s.
+light meter in the house counts. Its highest reading so far is 35,250 lx (April 28, 2026), and a lamp comes on below
+40,000 lx; it then stays on for at least 120 s.
 
 ## 10. Literals outside the constants file
 
