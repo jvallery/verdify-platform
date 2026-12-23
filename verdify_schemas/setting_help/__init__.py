@@ -1,9 +1,8 @@
 """Operator text for every setting (#1332): what it is, what the controller does with it, and what raising or
 lowering it does.
 
-One source for three surfaces: the dashboard (API-09 ``Setting.help``, the Settings rows, drawer and glossary),
-MCP ``settings`` (which serves API-09's rows) and the lab ai-tunables reference page
-(``scripts/generate-ai-tunables-page.py``). ``TunableDef.notes`` stays the developer rationale.
+One source for two surfaces: the dashboard (API-09 ``Setting.help``, the Settings rows, drawer and glossary) and
+MCP ``settings`` (which serves API-09's rows). ``TunableDef.notes`` stays the developer rationale.
 
 * ``HELP``: a ``HelpEntry`` for every ``REGISTRY`` row. The hand-written parts are one module per group
   (``_planner``, ``_safety``, ``_scheduled``, ``_reference``); the 48 crop-band anchor rows are generated here from
@@ -32,19 +31,14 @@ from verdify_schemas.tunable_registry import REGISTRY
 
 __all__ = [
     "HELP",
-    "LAB_REFERENCE_URL",
     "HelpEntry",
     "SettingHelp",
     "band_in_force_help",
     "band_in_force_sources",
-    "lab_reference_url",
     "setting_help",
     "setting_label",
     "source_params",
 ]
-
-# The generated lab page; each setting's entry carries its name as its HTML id.
-LAB_REFERENCE_URL = "https://lab.verdify.ai/reference/ai-tunables/"
 
 
 class SettingHelp(BaseModel):
@@ -52,8 +46,7 @@ class SettingHelp(BaseModel):
 
     ``raise`` and ``lower`` are null for a read-only row; for a switch they say what turning it on and off does.
     ``guardrail`` marks a hard safety limit: the dashboard shows ``caution`` and asks for a confirmation before it
-    saves one. No row has one since release 4 deleted the four rails (the controller fixes 40 °F and 100 °F). ``reference_url`` is the lab entry, null for a row
-    the lab page does not list.
+    saves one. No row has one since release 4 deleted the four rails (the controller fixes 40 °F and 100 °F).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True, serialize_by_alias=True)
@@ -64,7 +57,6 @@ class SettingHelp(BaseModel):
     lower: str | None = None
     caution: str | None = None
     guardrail: bool = False
-    reference_url: str | None = None
 
 
 # ── The 48 crop-band anchor rows, generated ──────────────────────────────────
@@ -241,11 +233,7 @@ def _merged() -> dict[str, HelpEntry]:
 HELP: Mapping[str, HelpEntry] = MappingProxyType(_merged())
 
 
-def lab_reference_url(name: str) -> str:
-    return f"{LAB_REFERENCE_URL}#{name}"
-
-
-def _served(entry: HelpEntry, reference_url: str | None) -> SettingHelp:
+def _served(entry: HelpEntry) -> SettingHelp:
     return SettingHelp(
         summary=entry.summary,
         effect=entry.effect,
@@ -253,13 +241,10 @@ def _served(entry: HelpEntry, reference_url: str | None) -> SettingHelp:
         lower=entry.lower,
         caution=entry.caution,
         guardrail=entry.guardrail,
-        reference_url=reference_url,
     )
 
 
-_SERVED: Mapping[str, SettingHelp] = MappingProxyType(
-    {name: _served(entry, lab_reference_url(name)) for name, entry in HELP.items()}
-)
+_SERVED: Mapping[str, SettingHelp] = MappingProxyType({name: _served(entry) for name, entry in HELP.items()})
 
 
 def setting_help(name: str) -> SettingHelp | None:
@@ -340,5 +325,4 @@ def band_in_force_help(zone: str, role: str) -> SettingHelp:
             "computes the same value on the chip; this row shows what it serves, refreshed each cycle."
         ),
         caution="Edit it under Crop band: change the anchors it is computed from.",
-        reference_url=None,
     )

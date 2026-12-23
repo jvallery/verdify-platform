@@ -3709,7 +3709,7 @@ export interface components {
             /** @description false with read_only_reason; the irrigation_site rows are writable before the engine firmware too (their writes wait, state_reason no_engine) */
             readonly writable: boolean;
         };
-        /** @description What a setting is and what changing it does to the controller (#1332). One source for the dashboard, MCP and the lab ai-tunables page. raise and lower are null on a read-only row; for a switch they say what turning it on and off does. */
+        /** @description What a setting is and what changing it does to the controller (#1332). One source for the dashboard and MCP. raise and lower are null on a read-only row; for a switch they say what turning it on and off does. */
         readonly SettingHelp: {
             /** @description An interaction or safety note */
             readonly caution?: string | null;
@@ -3724,8 +3724,6 @@ export interface components {
             readonly lower?: string | null;
             /** @description What happens to the greenhouse when the value goes up (a switch turned on) */
             readonly raise?: string | null;
-            /** @description The setting's entry on the lab ai-tunables reference page */
-            readonly reference_url?: string | null;
             /** @description One line */
             readonly summary: string;
         };

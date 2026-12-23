@@ -2112,9 +2112,8 @@ components:
     SettingHelp:
       type: object
       description: >-
-        What a setting is and what changing it does to the controller (#1332). One source for the dashboard, MCP and
-        the lab ai-tunables page. raise and lower are null on a read-only row; for a switch they say what turning it
-        on and off does.
+        What a setting is and what changing it does to the controller (#1332). One source for the dashboard and MCP.
+        raise and lower are null on a read-only row; for a switch they say what turning it on and off does.
       required: [summary, effect]
       properties:
         summary: {type: string, description: One line, what the setting is}
@@ -2123,7 +2122,6 @@ components:
         lower: {type: [string, 'null'], description: What happens when the value goes down (a switch turned off)}
         caution: {type: [string, 'null'], description: An interaction or safety note}
         guardrail: {type: boolean, default: false, description: 'A hard safety limit (Safety Min, Safety Max and the VPD pair): the dashboard shows caution and asks to confirm before saving'}
-        reference_url: {type: [string, 'null'], description: The setting's entry on the lab ai-tunables reference page}
     SettingWrite:
       type: object
       required: [value]
