@@ -1359,13 +1359,14 @@ class IrrigationUnverifiedOccurrence(_DetailsBase):
 
 
 class IrrigationRunMissedDetails(_DetailsBase):
-    # irrigation §6.3 (VD-42): the controller reported the occurrence missed, or it has
-    # no outcome 2 h after its planned start, under a window the ingestor fully watched.
+    # irrigation §6.3 (VD-42): the controller reported the occurrence missed, or a drip's
+    # valve opened and the meter showed too little water (#2263), or it has no outcome 2 h
+    # after its planned start, under a window the ingestor fully watched.
     line_id: _IrrigationLineId
     slot_id: int = Field(..., ge=1, le=65535)
     local_day: date
     planned_start: AwareDatetime
-    rule: Literal["reported_missed", "no_outcome"]
+    rule: Literal["reported_missed", "no_water", "no_outcome"]
     reason: str | None = None
     consecutive_misses: int = Field(default=1, ge=1)
     inferred_misses: list[IrrigationUnverifiedOccurrence] = Field(default_factory=list)

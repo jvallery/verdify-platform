@@ -440,7 +440,7 @@ const ALERT_ABOUT = {
   telemetry_stall: "The newest climate record is more than 10 minutes old.",
   deploy_override: "Someone flashed firmware past one of the pre-flight checks, with a written reason.",
   irrigation_fence_breach: "A fertilizer or center valve opened outside a program the controller applied.",
-  irrigation_run_missed: "A scheduled run was reported missed, or no outcome arrived for it.",
+  irrigation_run_missed: "A scheduled run was reported missed, its valve opened but the meter showed too little water, or no outcome arrived for it.",
   irrigation_line_faulted: "The controller latched a mister zone off after its watchdog tripped.",
   mcp_unreachable: "The service that gives the reviewer its tools failed several checks in a row.",
   planner_tool_dependency_failed: "One of the reviewer's tools failed because something it depends on did not answer.",
