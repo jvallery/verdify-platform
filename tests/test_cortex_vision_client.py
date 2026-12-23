@@ -45,9 +45,9 @@ class Database:
     def __init__(self):
         self.stored = []
 
-    async def fetch(self, sql, camera):
+    async def fetchval(self, sql, camera):
         assert "FROM camera_zone_map" in sql
-        return [{"zone": "south"}]
+        return "south"
 
     async def execute(self, sql, *values):
         table, columns = sql.split("INSERT INTO", 1)[1].split("VALUES", 1)[0].strip(" \n)").split("(")
@@ -69,6 +69,7 @@ def test_the_model_gets_the_prompt_and_the_picture_alone(monkeypatch, tmp_path):
     assert payload["model"] == "llm.primary.longctx"
     assert payload["max_tokens"] == 4096
     assert payload["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert "response_format" not in payload
     prompt = (ROOT / "templates/vision-analysis.j2").read_text()
     assert "{" not in prompt
     [message] = payload["messages"]

@@ -58,12 +58,6 @@ def camera_from_filename(filename: str) -> str:
     return "unknown"
 
 
-async def get_zone_mapping(conn, camera: str) -> list[str]:
-    """Get zones visible from a specific camera."""
-    rows = await conn.fetch("SELECT zone FROM camera_zone_map WHERE camera = $1 ORDER BY coverage_pct DESC", camera)
-    return [r["zone"] for r in rows]
-
-
 def cortex_vision_response(image_bytes: bytes, prompt: str) -> tuple[str, int | None]:
     """One bounded image request; no cloud fallback or implicit retry."""
     response = ai.get_client("vision").chat.completions.create(
@@ -95,11 +89,13 @@ def cortex_vision_response(image_bytes: bytes, prompt: str) -> tuple[str, int | 
 async def analyze_image(image_path: Path, conn, dry_run: bool = False) -> str | None:
     """Caption a single greenhouse snapshot via Cortex Vision."""
     camera = camera_from_filename(image_path.name)
-    zones = await get_zone_mapping(conn, camera)
-    if not zones:
+    zone = await conn.fetchval(
+        "SELECT zone FROM camera_zone_map WHERE camera = $1 ORDER BY coverage_pct DESC LIMIT 1", camera
+    )
+    if zone is None:
         log.warning("No zone mapping for camera %s", camera)
-        zones = ["unknown"]
-    prompt = ai.render_template("vision", "prompt")
+        zone = "unknown"
+    prompt = ai.load_template("vision", "prompt")
 
     # The successful Cortex image-input probe is recorded on #1021 / cortex #375.
     start = time.time()
@@ -118,7 +114,7 @@ async def analyze_image(image_path: Path, conn, dry_run: bool = False) -> str | 
         """,
             datetime.now(UTC),
             camera,
-            zones[0],
+            zone,
             str(image_path),
             ai.model_name("vision"),
             caption,
