@@ -22,7 +22,7 @@
  */
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
-import { shortTime } from "../../lib/format";
+import { dayTitle, shortTime } from "../../lib/format";
 import type { NowAnswer } from "../../lib/now-answer";
 import type { Alert, AlertPage, IrrigationLine, IrrigationStatus, Now } from "../../lib/operator-api";
 import { RESOLVED_24H, isClosed, personName } from "../../lib/activity";
@@ -126,15 +126,10 @@ export function emptyLine(coverage: string, resolved: number | null): NonNullabl
 /** The daily review's row: late (missed) or failed; null otherwise. */
 export function reviewRow(review: Now["review"] | null | undefined): { readonly tone: "warn" | "fault"; readonly title: string; readonly state: string } | null {
   if (!review) return null;
-  const day = shortDate(review.review_date);
+  const day = dayTitle(review.review_date, "short");
   if (review.status === "failed") return { tone: "fault", title: `Daily review failed for ${day}`, state: "The reviewer could not write it. Review says why and can ask again." };
   if (review.missed) return { tone: "warn", title: `Daily review late for ${day}`, state: "It was due after 07:00 and has not been written." };
   return null;
-}
-/** "Nov 1" from a local date. */
-function shortDate(date: string): string {
-  const parsed = Date.parse(`${date}T12:00:00Z`);
-  return Number.isFinite(parsed) ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(parsed) : date;
 }
 
 /** The line an `irrigation_line_faulted` alert names, when it does. */

@@ -15,15 +15,9 @@ export function decimals(value: number): number {
   const fraction = (mantissa.split(".")[1] ?? "").length;
   return exponent === undefined ? fraction : fraction + Number(exponent);
 }
-const FORMATS = new Map<number, Intl.NumberFormat>();
+const FORMATS = [0, 1, 2, 3, 4, 5, 6].map((places) => new Intl.NumberFormat("en-US", { minimumFractionDigits: places, maximumFractionDigits: places, useGrouping: false, signDisplay: "negative" }));
 function fixed(value: number, digits: number): string {
-  const places = Math.min(Math.max(0, digits), 6);
-  let format = FORMATS.get(places);
-  if (!format) {
-    format = new Intl.NumberFormat("en-US", { minimumFractionDigits: places, maximumFractionDigits: places, useGrouping: false, signDisplay: "negative" });
-    FORMATS.set(places, format);
-  }
-  return format.format(value).replace("-", MINUS);
+  return FORMATS[Math.min(Math.max(0, digits), 6)].format(value).replace("-", MINUS);
 }
 
 /** A value at its step's decimals ("0.50" for step 0.05, "60" for step 30); with no step, as written (up to 3). */

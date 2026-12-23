@@ -9,20 +9,25 @@ function instantDate(instant: string): Date | null {
   const date = new Date(instant);
   return Number.isNaN(date.getTime()) ? null : date;
 }
+// Every formatter in this module is made once. One holds about 30 KB that the garbage collector does not count, so made
+// per call they pile up by the thousand: 1 GB in a test that polls for minutes, and slow renders.
+const LOCAL_TIME = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "longOffset" });
 export function localTime(instant: string): string {
   const date = instantDate(instant);
   if (!date) return TIME_UNAVAILABLE;
-  return new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "longOffset" }).format(date);
+  return LOCAL_TIME.format(date);
 }
+const PLOT_TIME = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "longOffset" });
 export function plotTime(epochSeconds: number): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "longOffset" }).formatToParts(new Date(epochSeconds * 1000));
+  const parts = PLOT_TIME.formatToParts(new Date(epochSeconds * 1000));
   const part = (name: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === name)?.value || "";
   return `${part("month")}/${part("day")}/${part("year")}\n${part("hour")}:${part("minute")} ${part("timeZoneName")}`;
 }
+const DAY_KEY = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 export function localDate(instant: string): string {
   const date = instantDate(instant);
   if (!date) return TIME_UNAVAILABLE;
-  return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return DAY_KEY.format(date);
 }
 export function ageSeconds(observedAt: string | null, now: number): number | null {
   if (!observedAt) return null;
@@ -63,7 +68,6 @@ export function shortDateTime(instant: string): string {
   const date = instantDate(instant);
   return date ? withRepeatedOffset(date, DATE_CLOCK.format(date)) : TIME_UNAVAILABLE;
 }
-const DAY_KEY = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 const MONTH_DAY = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, month: "2-digit", day: "2-digit" });
 /** "10/27 06:42", America/Denver, always with its date; 24-hour, and a time in the repeated hour adds its offset. */
 export function monthDayClock(instant: string): string {
@@ -81,11 +85,13 @@ export function sinceClock(instant: string, now: number): string {
   const today = Number.isFinite(now) && DAY_KEY.format(new Date(now)) === DAY_KEY.format(date);
   return today ? withRepeatedOffset(date, CLOCK.format(date)) : shortDateTime(instant);
 }
+const DAY_LONG = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric", year: "numeric" });
+const DAY_SHORT = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 /** A calendar date (YYYY-MM-DD) as words: "Tuesday, Oct 27, 2026"; `short` drops the weekday and year. */
 export function dayTitle(value: string, style: "long" | "short" = "long"): string {
   const date = new Date(`${value}T12:00:00Z`);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("en-US", style === "long" ? { timeZone: "UTC", weekday: "long", month: "short", day: "numeric", year: "numeric" } : { timeZone: "UTC", month: "short", day: "numeric" }).format(date);
+  return (style === "long" ? DAY_LONG : DAY_SHORT).format(date);
 }
 /**
  * The dates the screens print, one style each (polish of 2026-11-04): a short day "Oct 27" (`dayTitle(value, "short")`),
@@ -136,9 +142,10 @@ export function compass(degrees: number | null): string | null {
   if (degrees === null || !Number.isFinite(degrees)) return null;
   return POINTS[Math.round((((degrees % 360) + 360) % 360) / 22.5) % 16];
 }
+const SHORT_OFFSET = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, timeZoneName: "shortOffset" });
 /** America/Denver's offset from UTC at epoch ms, in hours (−7 or −6). */
 function offsetHours(epochMs: number): number {
-  const name = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, timeZoneName: "shortOffset" }).formatToParts(new Date(epochMs)).find((part) => part.type === "timeZoneName")?.value || "GMT-7";
+  const name = SHORT_OFFSET.formatToParts(new Date(epochMs)).find((part) => part.type === "timeZoneName")?.value || "GMT-7";
   return Number(/GMT([+-]\d+)/.exec(name)?.[1] ?? -7);
 }
 /** The UTC instant of local midnight (America/Denver) starting a calendar date. */

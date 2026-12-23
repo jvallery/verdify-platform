@@ -11,7 +11,7 @@ import { useOutletContext, useSearchParams } from "react-router";
 import { causeWords } from "../charts/causes";
 import type { MinutesGroup } from "../charts/minutes-by-zone";
 import type { MinutesReport as BarsReport } from "../charts/types";
-import { TIME_UNAVAILABLE, TIME_ZONE, dateShift, duration, formatNumber, formatValue, localDate, localDayStart, shortDateTime, shortTime } from "./format";
+import { TIME_UNAVAILABLE, TIME_ZONE, dateShift, dayTitle, duration, formatNumber, formatValue, localDate, localDayStart, shortDateTime, shortTime } from "./format";
 import { LINES, ZONE_WORDS, lineById, lineDisplayName, minutesZone, nameLineCodes, type MinutesZone } from "./lines";
 import {
   CAUSES, OUTCOMES, groupPurpose, purposeOf, type IrrigationLine, type IrrigationStatus, type LawView, type Leak, type RecordDay, type MinutesReport, type Occupancy, type Occurrence,
@@ -1048,9 +1048,7 @@ export function shortfallWords(tally: Pick<RunsTally, "missed" | "short" | "cap"
 /** The newest shortfall in words: "Oct 31 West mister: no valid clock", its reason or else its outcome. */
 export function shortfallNote(run: Pick<Run, "started_at" | "line_id" | "outcome" | "reason"> | null): string | null {
   if (!run || !validTime(run.started_at)) return null;
-  const day = localDate(run.started_at);
-  const month = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T12:00:00Z`));
-  return `${month} ${lineDisplayName(run.line_id)}: ${nameLineCodes(run.reason) || words("run_outcome", run.outcome)}`;
+  return `${dayTitle(localDate(run.started_at), "short")} ${lineDisplayName(run.line_id)}: ${nameLineCodes(run.reason) || words("run_outcome", run.outcome)}`;
 }
 /** A period in words: "Last 7 days", "Last 365 days". */
 export const periodWords = (days: number): string => `Last ${days} days`;
