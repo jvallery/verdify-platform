@@ -67,6 +67,15 @@ def observe(object_id, value):
     ingestor.on_state_change(SimpleNamespace(key=1, state=value))
 
 
+COUNTERS_V2 = {**COUNTERS, "v": 2, "h1s": 700000, "h2s": 9000, "fgs": 54000, "vts": 120000}
+
+
+def test_both_versions_of_the_relay_counters_are_stored_as_they_were_sent():
+    observe("relay_counters", json.dumps(COUNTERS))
+    observe("relay_counters", json.dumps(COUNTERS_V2))
+    assert [json.loads(value) for _, value in ingestor.state.pending_states] == [COUNTERS, COUNTERS_V2]
+
+
 def test_relay_counters_are_stored_as_one_validated_system_state_row():
     observe("relay_counters", json.dumps(COUNTERS))
     assert len(ingestor.state.pending_states) == 1
@@ -81,7 +90,10 @@ def test_relay_counters_are_stored_as_one_validated_system_state_row():
 @pytest.mark.parametrize(
     "payload",
     [
-        {**COUNTERS, "v": 2},
+        {**COUNTERS, "v": 2},  # version 2 without its four new fields
+        {**COUNTERS_V2, "v": 1},  # version 1 with them
+        {**COUNTERS_V2, "v": 3},
+        {key: value for key, value in COUNTERS_V2.items() if key != "vts"},
         {key: value for key, value in COUNTERS.items() if key != "f2s"},
         {**COUNTERS, "h1": -1},
         {**COUNTERS, "h1": 1.5},
@@ -90,7 +102,7 @@ def test_relay_counters_are_stored_as_one_validated_system_state_row():
         [1, 2, 3],
     ],
 )
-def test_a_relay_counter_payload_that_is_not_version_1_is_dropped(payload):
+def test_a_relay_counter_payload_outside_its_contract_is_dropped(payload):
     observe("relay_counters", json.dumps(payload))
     observe("relay_counters", "not json")
     assert ingestor.state.pending_states == []

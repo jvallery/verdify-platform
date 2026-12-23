@@ -3619,7 +3619,7 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
                 try:
                     val = VERSIONED_TEXT_PAYLOADS[obj_id].model_validate_json(val).model_dump_json()
                 except ValidationError:
-                    _payload_rejected(obj_id, "not a version 1 object of its contract")
+                    _payload_rejected(obj_id, "not an object of its contract")
                     return
                 shared.payload_rejected_since.pop(obj_id, None)
             elif obj_id == "climate_law_constants":

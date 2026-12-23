@@ -59,6 +59,19 @@ def test_a_meter_step_back_counts_only_without_a_restart():
     assert cov.drying_meter_alert(rows, [{"ts": T0 - 9 * MIN, "uptime_s": 300}]) is None
 
 
+def test_relay_counters_of_both_versions_are_compared():
+    def counters(ts, **values):
+        return {"entity": "relay_counters", "ts": ts, "value": json.dumps(values)}
+
+    running = [{"ts": T0 - 9 * MIN, "uptime_s": 7200}]
+    first = counters(T0 - 20 * MIN, v=1, h1=10)
+    # The first record of version 2 has fields the one before it lacks: nothing to compare, so no alert.
+    assert cov.relay_counters_alert([first, counters(T0 - 10 * MIN, v=2, h1=11, h1s=500)], running) is None
+    # A step back in one of them is seen like any other.
+    rows = [counters(T0 - 20 * MIN, v=2, h1=10, h1s=900), counters(T0 - 10 * MIN, v=2, h1=11, h1s=100)]
+    assert cov.relay_counters_alert(rows, running)["details"]["backsteps"] == {"h1s": [900, 100]}
+
+
 def test_reviewer_write_is_critical_and_validates():
     row = {
         "cutover": T0 - 60 * MIN,

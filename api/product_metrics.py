@@ -125,9 +125,9 @@ DRYING_REFUSALS = frozenset(
 )
 BAND_EDGES = ("temp_low", "temp_high", "vpd_low", "vpd_high")
 DRYING_COST_UNAVAILABLE = 1e9
-# contracts/phase2-entities.md relay_counters: starts per relay, ON seconds per fan
+# relay_counters (verdify_schemas.telemetry): starts per relay; ON seconds of the fans, from version 2 of every relay
 RELAY_START_KEYS = {"h1": "heat1", "h2": "heat2", "f1": "fan1", "f2": "fan2", "fg": "fog", "vt": "vent"}
-RELAY_SECONDS_KEYS = {"f1s": "fan1", "f2s": "fan2"}
+RELAY_SECONDS_KEYS = {"f1s": "fan1", "f2s": "fan2", "h1s": "heat1", "h2s": "heat2", "fgs": "fog", "vts": "vent"}
 # contracts/phase3-entities.md climate_drying_meter
 DRYING_METER = {
     "s": "verdify_drying_seconds_total",
@@ -286,7 +286,7 @@ FAMILIES: dict[str, Family] = {
     "verdify_law_band_adjusted": Family("gauge", "1 when the controller's band check changed the band it received."),
     "verdify_band_edge": Family("gauge", "Band edges the law uses (temp in F, VPD in kPa)."),
     "verdify_relay_starts_total": Family("counter", "Relay starts counted from the controller's lifetime counters."),
-    "verdify_relay_on_seconds_total": Family("counter", "Fan ON seconds counted from the controller's counters."),
+    "verdify_relay_on_seconds_total": Family("counter", "Relay ON seconds counted from the controller's counters."),
     "verdify_drying_seconds_total": Family("counter", "Seconds with a drying run on and the vent open."),
     "verdify_drying_water_grams_total": Family("counter", "Water carried out by drying runs."),
     "verdify_drying_heat_wh_total": Family("counter", "Heat carried out by drying runs."),

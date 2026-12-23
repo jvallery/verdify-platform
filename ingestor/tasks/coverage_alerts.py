@@ -350,12 +350,12 @@ async def coverage_cycle(conn) -> tuple[list[dict], frozenset[str]]:
 
 
 def _law(value) -> dict | None:
-    """A climate_law_state / climate_drying_meter / relay_counters payload of version 1, else None."""
+    """A climate_law_state, climate_drying_meter or relay_counters payload of a known version, else None."""
     try:
         payload = json.loads(value) if isinstance(value, str) else value
     except ValueError:
         return None
-    return payload if isinstance(payload, dict) and payload.get("v") == 1 else None
+    return payload if isinstance(payload, dict) and payload.get("v") in (1, 2) else None
 
 
 def restarted_between(earlier: datetime, later: datetime, boots: Sequence[Mapping]) -> bool:
@@ -569,7 +569,7 @@ def drying_meter_alert(rows: Sequence[Mapping], boots: Sequence[Mapping]) -> dic
 
 
 # ── Gap 19: relay counters stepping back with no restart (info) ──────────────
-RELAY_COUNTER_KEYS = ("h1", "h2", "f1", "f2", "fg", "vt", "f1s", "f2s")
+RELAY_COUNTER_KEYS = ("h1", "h2", "f1", "f2", "fg", "vt", "f1s", "f2s", "h1s", "h2s", "fgs", "vts")
 RELAY_COUNTERS_SQL = """
 SELECT ts, value FROM system_state WHERE entity = 'relay_counters' AND ts > now() - interval '30 minutes' ORDER BY ts
 """

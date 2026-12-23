@@ -19,9 +19,18 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from .climate_intent import ClimateAction, ClimatePriorityAxis, MoistureAssistState, MoistureZone
 
@@ -425,6 +434,21 @@ class RelayCounters(BaseModel):
     f2s: int = Field(ge=0, le=_UINT32_MAX)
 
 
+class RelayCountersV2(RelayCounters):
+    """Version 2 (the firmware release of #2121): also the on-seconds of the electric heater (``h1s``), the furnace
+    (``h2s``), the fogger (``fgs``) and the vent (``vts``)."""
+
+    v: Literal[2]
+    h1s: int = Field(ge=0, le=_UINT32_MAX)
+    h2s: int = Field(ge=0, le=_UINT32_MAX)
+    fgs: int = Field(ge=0, le=_UINT32_MAX)
+    vts: int = Field(ge=0, le=_UINT32_MAX)
+
+
+class RelayCountersPayload(RootModel[Annotated[RelayCounters | RelayCountersV2, Field(discriminator="v")]]):
+    """``relay_counters`` in either version; stored as it was sent."""
+
+
 class ClimateLawState(BaseModel):
     """``climate_law_state`` (phase 3 firmware): the law's state record, published on every change and as a 60 s
     heartbeat. Stored as the ``climate_law_state`` row of ``system_state`` on every receipt, so a row younger than
@@ -467,7 +491,7 @@ class ClimateDryingMeter(BaseModel):
 # The versioned JSON text entities the ingestor validates before it stores them in system_state: any other
 # payload (another version, a missing or extra key, a value out of range) is dropped with a warning.
 VERSIONED_TEXT_PAYLOADS: dict[str, type[BaseModel]] = {
-    "relay_counters": RelayCounters,
+    "relay_counters": RelayCountersPayload,
     "climate_law_state": ClimateLawState,
     "climate_drying_meter": ClimateDryingMeter,
 }
