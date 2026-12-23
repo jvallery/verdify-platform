@@ -981,14 +981,14 @@ UPDATE public.daily_summary s
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '7b7964bb180472a11a5bd5a053d416ead89993ac63d6483739a35ae87df82c9d'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74'
         OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c'
         OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
             AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
     THEN RAISE EXCEPTION '335 refuses an unqualified successor'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('7b7964bb180472a11a5bd5a053d416ead89993ac63d6483739a35ae87df82c9d','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '335 missing api receipt'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '335 missing ingestor receipt'; END IF;
 END $successor$;

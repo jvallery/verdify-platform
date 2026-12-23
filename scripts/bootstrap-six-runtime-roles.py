@@ -1724,13 +1724,13 @@ def sealed_sql_334():
 WATER_POWER_MIGRATION = (
     335,
     "335-water-and-power-counted-right.sql",
-    "b0e7b58de8696c8cbe6e1e9dae1308ee949e03d85918035ac82c7caf858817c5",
+    "22f5fde1a21ffea1765afcad19c1f3fd67826f6d2a2bc26d0905fabdeea10d6d",
 )
 # #2118, #2200, #2201: the water materializer and both energy views change. The api and ingestor seals move.
 SUCCESSOR_335 = {
     **SUCCESSOR_334,
-    "api": "60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e",
-    "ingestor": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c",
+    "api": "7b7964bb180472a11a5bd5a053d416ead89993ac63d6483739a35ae87df82c9d",
+    "ingestor": "333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74",
 }
 
 
