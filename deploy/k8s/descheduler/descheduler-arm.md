@@ -43,7 +43,8 @@ jvallery/estate-platform declares the Application `verdify-descheduler`
 `verdify-descheduler`, because a product repository does not grant cluster RBAC. The Application tracks `main`
 of this repository, has no automatic sync and no resource-deletion finalizer. The AppProject allows
 only the kinds above; Secret, Job, Pod and Deployment are outside it. `CreateNamespace=false` stays; the
-Namespace manifest carries `Prune=false,Delete=false` and keeps its labels.
+Namespace manifest carries `Prune=false,Delete=false` and keeps its labels. The labels set the `restricted` Pod
+Security profile, as in `verdify-prod` and `verdify-dashboard`: a pod that does not meet it is not created.
 
 Argo CD is the only writer of these objects. Do not use `kubectl apply -k` as a second writer.
 
