@@ -108,10 +108,10 @@ also receives the gap log replay (`ingestor/gap_replay.py`, section 6).
 
 ### 2.3 Reviewer
 
-Iris runs once a day. It reads the open alerts, the watering lines, compliance, relay starts and run hours, utilities
-and the forecast, and writes its review to `planner_review` (migration 313): first what needs the owner, then the day.
-Where the record supports it, it proposes a band edit with its simulated price (plan 5.7); the owner applies it in the
-band editor or does not. Its inputs and outputs are in
+Iris runs once a day. It reads the open alerts, the watering lines, compliance, relay starts and run hours, utilities,
+the forecast and the weekly plant checks, and writes its review to `planner_review` (migration 313): first what needs
+the owner, then the day. Where the record supports it, it proposes a band edit with its simulated price (plan 5.7); the
+owner applies it in the band editor or does not. Its inputs and outputs are in
 [`planner/planner-io-schema.md`](planner/planner-io-schema.md).
 
 ---

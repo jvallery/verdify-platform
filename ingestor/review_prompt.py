@@ -88,7 +88,8 @@ What to do on this wake-up:
    When nothing is open, the whole first paragraph is "Nothing needs you."
    After an empty line comes the day: what happened, against the band, the seven days before and the reference period;
    what the relay starts, run hours, electricity, gas and water say; when drying was wanted and refused, and why;
-   anything wrong that no open item names.
+   anything wrong that no open item names. When a plant check was entered on the reviewed day, compare it with that
+   week's climate and water.
 3. If, and only if, the record supports it, propose ONE band edit: the new values of the band rows it changes and
    the price-list row(s) below that price it, quoted as written, with the season (year or winter). Say what the
    owner gives up for what. Never propose an edit the price list does not price. The owner applies it in the band
@@ -230,7 +231,8 @@ def render_context(context: Mapping[str, Any]) -> str:
     """The record as text. ``context`` keys: open (the alerts nobody has closed), lines (one row for each watering line),
     reservoir (its range, the last day in it and the days since), record (rows of RECORD_COLUMNS, newest first),
     reference (the same for REFERENCE_PERIOD), band (param -> value), drying (dr -> minutes wanted and refused; None when
-    the law did not report), forecast (rows of day, min_f, max_f, min_rh)."""
+    the law did not report), forecast (rows of day, min_f, max_f, min_rh), plant_checks (rows of planting_id, name, day,
+    alive, new_growth, trend; absent when the read failed)."""
     parts = []
     lines = context.get("lines") or []
     reservoir = context.get("reservoir") or {}
@@ -303,6 +305,12 @@ def render_context(context: Mapping[str, Any]) -> str:
     parts.append(
         "## Forecast, next 72 h (local days)\n\n"
         + (_table(("day", "min_f", "max_f", "min_rh"), forecast) if forecast else "Not available.")
+    )
+    checks = context.get("plant_checks")
+    columns = ("planting_id", "name", "day", "alive", "new_growth", "trend")
+    parts.append(
+        "## Weekly plant checks (the newest two of each planting, newest first; trend is against the week before)\n\n"
+        + (_table(columns, checks) if checks else "Not available." if checks is None else "None yet.")
     )
     return "\n\n".join(parts)
 

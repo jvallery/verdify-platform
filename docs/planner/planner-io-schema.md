@@ -55,6 +55,7 @@ The context is built in Python by `gather_review_context` in `ingestor/tasks/hea
 | The house band in force | `crop_band_anchors`, the 16 edge anchors as the dispatcher reads them | |
 | The law's state over the day | `system_state` `climate_law_state`: minutes with drying wanted, split by the refusal reason `dr` | "not reported" when the day has no state rows |
 | Forecast | `weather_forecast`, the next 72 h, one line per day (min and max temperature, min RH) | |
+| Weekly plant checks | `crop_events` rows of type `weekly_check`, the newest two of each active planting: plants alive, new growth, and better, same or worse than the week before | entered on the planting's page |
 | Band price list | plan section 5.7, committed text in the prompt | a proposal quotes its simulated price from it |
 
 During the run Iris may read more through its MCP tools. The one list of them is `tools.include` in

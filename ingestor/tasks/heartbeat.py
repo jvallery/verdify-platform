@@ -412,6 +412,23 @@ async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> 
         context["forecast"] = [tuple(row.values()) for row in rows]
     except asyncpg.PostgresError as exc:
         log.warning("review context: forecast read failed: %s", type(exc).__name__)
+    try:
+        rows = await conn.fetch(
+            """
+            SELECT c.id, c.name, (e.ts AT TIME ZONE 'America/Denver')::date AS day, e.count AS alive,
+                   (e.detail->>'new_growth')::boolean AS new_growth, e.detail->>'trend' AS trend
+              FROM crops c
+             CROSS JOIN LATERAL (
+                   SELECT ts, count, detail FROM crop_events
+                    WHERE crop_id = c.id AND event_type = 'weekly_check'
+                    ORDER BY ts DESC, id DESC LIMIT 2) e
+             WHERE c.is_active
+             ORDER BY c.name, c.id, e.ts DESC
+            """
+        )
+        context["plant_checks"] = [tuple(row.values()) for row in rows]
+    except asyncpg.PostgresError as exc:
+        log.warning("review context: plant check read failed: %s", type(exc).__name__)
     return context
 
 
