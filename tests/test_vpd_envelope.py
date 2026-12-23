@@ -19,6 +19,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = yaml.safe_load((ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
 # 2026-11-06 12:00 MST
 NOW = datetime(2026, 11, 6, 19, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def no_phase_kept(monkeypatch):
+    """The solar phases of this file are made up: no other test may find them."""
+    monkeypatch.setattr(s, "_PHASES", {})
+
+
 COEF = (5.0, 0.6, 0.1, 0.2)
 
 

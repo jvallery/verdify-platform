@@ -928,10 +928,11 @@ SELECT e.entity, s.value, s.ts
 
 # API-21's gallons, and whether the day is complete, from the rows of the asked days: v_water_meter_daily and
 # v_water_attribution_daily have no inner time bound, so they read the whole ledger for any window. A day is complete
-# where v_water_meter_daily gives it the quality ok, by the same rules.
+# where v_water_meter_daily gives it the quality ok, by the same rules. $4 holds the midnights: finding a reading's day
+# among them is cheaper than a time zone conversion for each of the 126,000 readings of 90 days.
 _WATER_DAYS_SQL = """
 WITH samples AS (
-    SELECT ts, (ts AT TIME ZONE 'America/Denver')::date AS date,
+    SELECT ts, width_bucket(ts, $4::timestamptz[]) AS day,
            COALESCE(ts - lag(ts) OVER earlier > interval '5 minutes'
                     AND water_total_gal <> lag(water_total_gal) OVER earlier
                     OR water_total_gal - lag(water_total_gal) OVER earlier > 25, true) AS moved_unseen
@@ -940,10 +941,9 @@ WITH samples AS (
        AND ts < ($3::date + 1)::timestamp AT TIME ZONE 'America/Denver'
     WINDOW earlier AS (ORDER BY ts)
 ), days AS (
-    SELECT date, date::timestamp AT TIME ZONE 'America/Denver' AS starts,
-           (date + 1)::timestamp AT TIME ZONE 'America/Denver' AS ends,
+    SELECT $2::date + day - 1 AS date, ($4::timestamptz[])[day] AS starts, ($4::timestamptz[])[day + 1] AS ends,
            min(ts) AS first_ts, max(ts) AS last_ts, bool_or(moved_unseen) AS moved_unseen
-      FROM samples WHERE date >= $2::date GROUP BY date
+      FROM samples WHERE day > 0 GROUP BY day
 )
 SELECT d.date,
        COALESCE(sum(e.delta_gal) FILTER (WHERE e.event_type = 'delta' AND e.quality_flag = 'ok'), 0)::integer AS gal,
@@ -961,6 +961,8 @@ SELECT d.date,
   FROM days AS d
   LEFT JOIN water_meter_events AS e
     ON e.greenhouse_id = $1 AND e.meter_id = 'main_pulse' AND e.ts >= d.starts AND e.ts < d.ends
+       AND e.ts >= $2::date::timestamp AT TIME ZONE 'America/Denver'
+       AND e.ts < ($3::date + 1)::timestamp AT TIME ZONE 'America/Denver'
  GROUP BY d.date, d.starts, d.ends, d.first_ts, d.last_ts, d.moved_unseen
 """
 
@@ -1569,6 +1571,13 @@ async def equipment(conn: asyncpg.Connection) -> Equipment:
 # ── API-21 ──────────────────────────────────────────────────────────────────
 
 
+def _midnights(first: date, days: int) -> list[datetime]:
+    """The America/Denver midnights that begin each of ``days`` days from ``first``, and the one that ends the last."""
+    return [
+        datetime.combine(first + timedelta(days=n), time(0), tzinfo=DENVER).astimezone(UTC) for n in range(days + 1)
+    ]
+
+
 async def water_daily(conn: asyncpg.Connection, days: int = 30) -> WaterUse:
     """API-21 ``GET /v1/water/daily``: the 30 or 90 America/Denver days ending today, today a partial day."""
     if days not in (30, 90):
@@ -1577,10 +1586,8 @@ async def water_daily(conn: asyncpg.Connection, days: int = 30) -> WaterUse:
         at = await conn.fetchval("SELECT now()")
         last = at.astimezone(DENVER).date()
         first = last - timedelta(days=days - 1)
-        midnights = [
-            datetime.combine(first + timedelta(days=n), time(0), tzinfo=DENVER).astimezone(UTC) for n in range(days + 1)
-        ]
-        meter = {row["date"]: row for row in await conn.fetch(_WATER_DAYS_SQL, GREENHOUSE_ID, first, last)}
+        midnights = _midnights(first, days)
+        meter = {row["date"]: row for row in await conn.fetch(_WATER_DAYS_SQL, GREENHOUSE_ID, first, last, midnights)}
         runs = await days_of_groups(conn, midnights, at)
     return WaterUse(from_=first, to=last, days=water_days(first, meter, runs))
 
