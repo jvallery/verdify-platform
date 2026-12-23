@@ -63,6 +63,12 @@ spec:
             - track_io_timing=on
             - -c
             - log_min_duration_statement=1000
+            # #2204: each line of the log names its user, and a session that waits longer than a second for a lock is
+            # logged. Set here, because the nightly backup refuses such a setting on a role or on the database.
+            - -c
+            - "log_line_prefix=%m [%p] %q%u "
+            - -c
+            - log_lock_waits=on
             # #1548: point-in-time recovery. Every WAL segment, and at least one
             # every 5 minutes, goes to the archive bucket with barman-cloud
             # (layout and drill: docs/runbooks/db-backup-pair-restore.md).

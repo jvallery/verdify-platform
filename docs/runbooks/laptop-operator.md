@@ -37,6 +37,9 @@ Start every ad-hoc session with `SET statement_timeout = '5s'; SET default_trans
 an unbounded `DISTINCT`. Killing the local `kubectl exec` does not stop the query on the server: find its pid in
 `pg_stat_activity` and call `pg_cancel_backend`.
 
+The log of `verdify-db-0` has every statement that took longer than a second, with its user, and every session that
+waited longer than a second for a lock (`still waiting for`).
+
 Reads worth knowing:
 
 ```bash
