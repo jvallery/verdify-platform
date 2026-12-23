@@ -1801,13 +1801,13 @@ def sealed_sql_337():
 API_RIGHTS_MIGRATION = (
     338,
     "338-api-login-loses-unused-rights.sql",
-    "db671bde0b81846f5ead0872bf14f6856c29d6be833a3710328cf20cbb0305e5",
+    "3065cea12d713fdc1fa96a94a75357a8216ba80d04480f7ef7156270b65c993b",
 )
 # #2210: the API's role keeps the rights of the routes that are left. The api and ingestor seals move.
 SUCCESSOR_338 = {
     **SUCCESSOR_337,
-    "api": "a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338",
-    "ingestor": "b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338",
+    "api": "a4cf2c7721c544a6d1287e5e91e759c86aa229a1850db0475302c0c657368477",
+    "ingestor": "8938ac1accf4d2d85f58621383f009c8fa63524f9daa406a0f3b1e2e91686950",
 }
 
 

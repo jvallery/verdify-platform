@@ -663,10 +663,10 @@ SUCCESSOR_337_MCP_DIGEST = SUCCESSOR_336_MCP_DIGEST
 # Exact338 (#2210): the API's role keeps the rights of the routes that are left and loses every other grant, so the api
 # and ingestor seals move. It follows 337.
 SUCCESSOR_338 = "338-api-login-loses-unused-rights.sql"
-SUCCESSOR_338_SHA256 = "db671bde0b81846f5ead0872bf14f6856c29d6be833a3710328cf20cbb0305e5"
+SUCCESSOR_338_SHA256 = "3065cea12d713fdc1fa96a94a75357a8216ba80d04480f7ef7156270b65c993b"
 SUCCESSOR_338_DIGESTS = {
-    "verdify_api_runtime_login": "a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338",
-    "verdify_ingestor_runtime_login": "b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338",
+    "verdify_api_runtime_login": "a4cf2c7721c544a6d1287e5e91e759c86aa229a1850db0475302c0c657368477",
+    "verdify_ingestor_runtime_login": "8938ac1accf4d2d85f58621383f009c8fa63524f9daa406a0f3b1e2e91686950",
 }
 SUCCESSOR_338_MCP_DIGEST = SUCCESSOR_337_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
