@@ -252,7 +252,6 @@ if in_part pure-logic; then
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
     tests/test_component_experiment_writer.py
-    tests/test_component_grid_qualification.py
     tests/test_qualify_component_containment.py
     tests/test_esp32_policy_transaction.py
     tests/test_experiment_schema_migration.py

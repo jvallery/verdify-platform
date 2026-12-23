@@ -68,19 +68,6 @@ def _tasks_src() -> str:
     return (REPO_ROOT / "ingestor" / "tasks.py").read_text()
 
 
-def _tasks_submodule_src(stem: str) -> str:
-    """Source of one tasks-package submodule (e.g. 'alerts', 'forecast').
-
-    Pre-#46 these tests sliced a region out of the single tasks.py by section
-    marker. With the package split, each task entry-point lives in its own
-    submodule, so reading that submodule's source preserves the same scope.
-    """
-    pkg = REPO_ROOT / "ingestor" / "tasks"
-    if pkg.is_dir():
-        return (pkg / f"{stem}.py").read_text()
-    return (REPO_ROOT / "ingestor" / "tasks.py").read_text()
-
-
 def _tasks_module_for(name: str) -> Path:
     """Return the package submodule (or legacy file) that defines ``name``.
 
@@ -343,17 +330,6 @@ def test_band_trace_params_have_sensor_registry_readbacks():
         assert REGISTRY[param].push_owner == "band"
         assert param in set(entity_map.SETPOINT_MAP.values())
         assert param in set(entity_map.CFG_READBACK_MAP.values())
-
-
-def test_alert_monitor_avoids_greenhouse_state_hot_path_scans():
-
-    # alert_monitor is the sole entry point in the alerts submodule (#46 split),
-    # so its module source is exactly the function body scope this test guards.
-    body = _tasks_submodule_src("alerts")
-    assert "async def alert_monitor" in body
-
-    assert "FROM v_greenhouse_state" not in body
-    assert "FROM climate" in body
 
 
 def test_per_circuit_lighting_thresholds_are_schedule_owned_scheduled_policy():

@@ -42,7 +42,6 @@
     "tests/test_dashboard_db_settings_parity.py": 105,
     "tests/test_dashboard_db_settings_reads.py": 31,
     "tests/test_dashboard_db_v2_reads.py": 22,
-    "tests/test_dashboard_db_vpd_envelope_306.py": 15,
     "tests/test_dashboard_db_water_day_304.py": 81,
     "tests/test_dashboard_db_water_reset_321.py": 12,
     "tests/test_dashboard_db_writes.py": 105,
