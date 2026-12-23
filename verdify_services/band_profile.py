@@ -111,7 +111,7 @@ _EDGE_ANCHOR = {"day": "sm", "night": "mid"}
 ENVELOPE_SQL = vpd_envelope.ENVELOPE_RANGE_SQL
 FORECAST_SQL = series.forecast_rows_sql(["temp_f", "dew_point_f", "vpd_kpa"])
 MEASURED_WINDOW = timedelta(hours=24)
-# API-04's gap-filled raw read of the house average: a0 is temp_avg, a1 vpd_avg.
+# API-04's gap-filled raw read of the house reading: a0 is temp_avg, a1 vpd_avg.
 MEASURED_SQL = series.raw_series_sql("climate", ["temp_avg", "vpd_avg"], day_buckets=False)
 
 
@@ -267,7 +267,7 @@ class ProfileFinding(_Model):
 
 
 class MeasuredOverlay(_Model):
-    """The last 24 h of the house average on the preview's steps, by America/Denver clock time."""
+    """The last 24 h of the house reading on the preview's steps, by America/Denver clock time."""
 
     window_start: int = Field(description="Epoch seconds: the oldest 10-min bucket read (24 h before window_end)")
     window_end: int = Field(description="Epoch seconds: the end of the bucket holding now")

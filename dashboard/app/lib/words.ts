@@ -111,7 +111,7 @@ const RUN_OUTCOME = {
 const VPD_SOURCE = {
   own: "VPD from its own probe",
   peer: "VPD from peer probes",
-  house: "VPD from the house average",
+  house: "VPD from the house reading",
 } as const satisfies Record<VpdSource, string>;
 
 /** `IrrigationLine.fault` (D-IRP-19): the mister watchdog's back-off or latch; its end time follows the words. */
@@ -207,7 +207,7 @@ const FOG_BLOCK_REASON = {
   wet_taper: "Wetting tapered off for the time of day",
   rh_ceiling: "Humidity at the fog ceiling",
   temp_low: "Too cold to fog",
-  vent_interlock: "Waiting for the vent to close",
+  vent_interlock: "Held while the house dries, and for 10 minutes after",
   relay_min_off: "Fog resting between runs",
   sensor_fault: "No indoor reading: equipment off",
   fert_master: "The fertilizer line is open",
@@ -225,7 +225,7 @@ const MOISTURE_BLOCK_REASON = {
   pulse_gap: "Resting between mist pulses",
   leak_detected: "Held: water flowing with every Verdify valve closed",
   water_budget: "Misting held: today's soft water budget is used",
-  vent_interlock: "Waiting for the vent to close",
+  vent_interlock: "Held while the house dries, and for 10 minutes after",
   no_humidity_demand: "Humidity in band: no misting needed",
   no_vpd_demand: "VPD in band: no misting needed",
   engage_delay: "Waiting out the misting engage delay",

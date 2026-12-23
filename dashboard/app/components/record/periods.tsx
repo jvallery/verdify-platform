@@ -109,6 +109,8 @@ export function periodLimits(baseline: RecordPeriod, since: RecordPeriod): strin
   return [
     edits,
     "Electricity counts only days with at least 70 % meter coverage.",
+    "The south probe was silent until 14 November 2026: before that day the house reading came from the north, east and west probes.",
+    "The band changed on 16 November 2026, and the daily mist for the orchids began on 18 November.",
     "The two periods are different weeks of the year, so the weather differs: the comparison is an indication, not a measurement.",
   ];
 }
