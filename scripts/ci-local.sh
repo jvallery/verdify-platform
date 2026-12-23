@@ -171,6 +171,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_qualify_migration_successor.py
     tests/test_verdify_services_core.py
     tests/test_verdify_services_settings.py
+    tests/test_law_owner_only_settings.py
     tests/test_verdify_services_alerts.py
     tests/test_operator_routes_reads.py
     tests/test_verdify_services_law.py
@@ -396,6 +397,20 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_climate_alerts_1_3.py
     tests/test_law_host_entities.py
     tests/test_public_output_numeric_windows.py
+    tests/test_bootstrap_wait_for_db.py
+    tests/test_build_hand_pinned_images.py
+    tests/test_ci_test_lists.py
+    tests/test_control_proof.py
+    tests/test_daily_summary_local_day.py
+    tests/test_db_pitr.py
+    tests/test_db_restore_drill.py
+    tests/test_firmware_template_entities_published.py
+    tests/test_gha_build_base_and_buildcheck.py
+    tests/test_gha_build_carried_inputs.py
+    tests/test_irrigation_schedule_conflicts.py
+    tests/test_lab_plantings_render.py
+    tests/test_product_metrics.py
+    tests/test_verdify_services_soil.py
   )
   case "$VALIDATE_PART" in
     pure-logic-1) shard=0 ;;
