@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""PR image build-check matrix (#1534): impacted profiles -> image-build inputs.
+"""PR image build-check matrix (#1534): images to build -> image-build inputs.
 
 Reads a path-impact receipt (ci/gha/verdify_path_impact.py) and prints a compact
 JSON list for `strategy.matrix.include` in ci.yml: one {image, dockerfile,
-build-args} entry per impacted profile. IMAGES mirrors the image and build-args
+build-args} entry per image whose recipe changed. IMAGES mirrors the image and build-args
 of each build.yml job; it must name exactly the classifier's PROFILES with the
 same Dockerfiles, or this script fails so the two cannot drift.
 """
@@ -37,7 +37,7 @@ def matrix(receipt: dict, sha: str) -> list[dict]:
     if set(IMAGES) != set(PROFILES):
         raise SystemExit(f"buildcheck IMAGES and PROFILES differ: {sorted(set(IMAGES) ^ set(PROFILES))}")
     entries = []
-    for name in receipt["profiles"]:
+    for name in receipt["buildcheck"]:
         image, git_sha = IMAGES[name]
         entries.append(
             {

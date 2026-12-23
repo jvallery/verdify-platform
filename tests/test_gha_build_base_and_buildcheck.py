@@ -107,7 +107,7 @@ class BuildcheckMatrixTest(unittest.TestCase):
         self.assertEqual(set(MATRIX.IMAGES), set(IMPACT.PROFILES))
 
     def test_matrix_entries(self):
-        entries = MATRIX.matrix({"profiles": ["api", "migrate"]}, HEAD)
+        entries = MATRIX.matrix({"buildcheck": {"api": [], "migrate": []}}, HEAD)
         self.assertEqual(
             entries,
             [
@@ -125,11 +125,11 @@ class BuildcheckMatrixTest(unittest.TestCase):
                 },
             ],
         )
-        self.assertEqual(MATRIX.matrix({"profiles": []}, HEAD), [])
+        self.assertEqual(MATRIX.matrix({"buildcheck": {}}, HEAD), [])
 
     def test_drift_between_images_and_profiles_fails(self):
         with patch.dict(MATRIX.IMAGES, {"extra": ("x", False)}), self.assertRaises(SystemExit):
-            MATRIX.matrix({"profiles": []}, HEAD)
+            MATRIX.matrix({"buildcheck": {}}, HEAD)
 
 
 if __name__ == "__main__":

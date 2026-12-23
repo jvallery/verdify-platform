@@ -19,7 +19,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / firmware-logic` | aggregate of the validate parts; `containment-firmware` runs the firmware logic, gap-log, override-replay, running-alone, climate-law and invariant suites |
 | `ci / firmware-secretless-compile` | aggregate of the two compile shards (`-greenhouse`, `-greenhouse-recovery`) |
 | `ci / campaign-qualification` | aggregate of the two `campaign-qualification-<i>of2` jobs; each runs three of the six shards at the same time, balanced by measured file time (`ci/gha/campaign-shard-weights.json`) |
-| `ci / buildcheck` | builds the impacted images without pushing; outside a pull request it reports the skipped impact as a pass |
+| `ci / buildcheck` | builds, without pushing, the images whose recipe the pull request changes ([below](#image-builds-of-a-pull-request)); outside a pull request it reports the skipped impact as a pass |
 | `ci / secret-scan` | gitleaks over the checked-out tree (`ci/gha/gitleaks.sh`, `.gitleaks.toml`); runs on every event, no path filter |
 
 Shard contexts are not required themselves; their aggregate is. Every job and shard should finish
@@ -37,7 +37,7 @@ still reports; a check that the class does not need passes as "not impacted":
 | Class | When | What runs |
 |---|---|---|
 | `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml`, `deploy/k8s/overlays/prod/release-pins.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | `validate-pins` in place of the validate parts (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape and release-pin tests), secret-scan, lint, buildcheck |
-| `docs` | every changed path is Markdown whose file name no file under `tests/`, `verdify_schemas/tests/`, `scripts/`, `ci/`, `.github/` or the `Makefile` mentions | secret-scan, lint, buildcheck (the ingestor image copies `docs/`), dashboard when its own flag selects it |
+| `docs` | every changed path is Markdown whose file name no file under `tests/`, `verdify_schemas/tests/`, `scripts/`, `ci/`, `.github/` or the `Makefile` mentions | secret-scan, lint, buildcheck, dashboard when its own flag selects it |
 | full | anything else, every classifier fallback, the nightly `schedule` run (09:17 UTC) and a run started by hand (`gh workflow run ci.yml`), both without a base | everything, as before |
 
 A pull request run tests its merge with `main`, so no run follows the merge. `main` itself
@@ -67,6 +67,25 @@ Placement (#1716, estate-ci#229 C3): `ci / trusted-precheck`, `ci / path-impact`
 run on `verdify-platform-ci-gate` (runner container only, warm, slot-free), so a docs-only
 or pin-only run no longer queues behind validate or campaign shards on
 `verdify-platform-ci` or `-ci-tools`.
+
+## Image builds of a pull request
+
+`ci / buildcheck` builds an image when the pull request changes its recipe, which is what decides
+whether the build works (`buildcheck()` in `ci/gha/verdify_path_impact.py`):
+
+- its Dockerfile or an ignore file;
+- a copied file that a `RUN` line depends on: the package and lock files, and for the lab publisher
+  all of `site/`, whose tests the build runs. `RUN_READS` lists the commands that do not depend on
+  every copied file; a command that is not in the list does;
+- a copied file that is deleted, renamed or no longer a plain file.
+
+Every image is built when the base is missing, when the change or a Dockerfile cannot be read, and
+when the check itself changes. A pull request that only changes files that an image copies builds
+nothing. What such a build would still find is checked elsewhere: `tests/test_image_imports.py`
+(in `pure-logic`) places the copied files as each Dockerfile says and runs its
+`python -c "import …"` lines there, with only the packages that the image installs, and the browser
+parts of `ci / dashboard` build the dashboard. On `main`, `build.yml` builds every image that copies
+a changed file; only `docs/` and the schema tests wait for the next build (`CARRIED_INPUTS`).
 
 ## STD-CI-03 exceptions
 

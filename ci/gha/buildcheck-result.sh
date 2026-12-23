@@ -2,7 +2,7 @@
 # Aggregate "ci / buildcheck" (#1534). Arguments: impact=<result> images=<result>
 # (GitHub Actions needs.<job>.result of buildcheck-impact and buildcheck-image).
 #   impact skipped        -> not a PR, or VERDIFY_BUILDCHECK is not "true": pass
-#   impact success        -> images must be success, or skipped (no image impacted)
+#   impact success        -> images must be success, or skipped (no image to build)
 #   anything else         -> fail
 set -euo pipefail
 impact="" images=""
@@ -20,8 +20,8 @@ case "$impact" in
     exit 0 ;;
   success)
     case "$images" in
-      success) echo "every impacted image built"; exit 0 ;;
-      skipped) echo "no image impacted"; exit 0 ;;
+      success) echo "every image whose recipe changed was built"; exit 0 ;;
+      skipped) echo "no image recipe changed"; exit 0 ;;
     esac ;;
 esac
 echo "::error::image build-check failed (impact ${impact}, images ${images})"

@@ -307,9 +307,11 @@ jobs:
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
-  # PR image build-check (#1534): every image whose Dockerfile inputs
-  # the PR changes is built without push on verdify-platform-buildcheck (Kaniko,
-  # no registry write credential), so a broken Dockerfile fails before merge.
+  # PR image build-check (#1534): every image whose recipe the PR changes (its
+  # Dockerfile, a package or lock file, anything else that decides whether it
+  # builds; docs/ci/ci-contexts.md) is built without push on
+  # verdify-platform-buildcheck (Kaniko, no registry write credential), so a
+  # broken Dockerfile fails before merge.
   # Off until the repository variable VERDIFY_BUILDCHECK is "true", which is set
   # once the estate-ci buildcheck set is live; "ci / buildcheck" then reports the
   # result and passes as "not enabled" before that.
