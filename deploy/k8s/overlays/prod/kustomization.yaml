@@ -280,7 +280,7 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:61cf741ccc3b13bfa63caa936721ce4d0bcbd01189101dcd3172eb177099fd37
+    digest: sha256:8cf5284519101acc8fa7baef16d343b5b12f33dc202db06e7de698fcd4ef3b76
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
     digest: sha256:557ef821a9c29e27fe609622a042a7aedbb31c754b4bf5dffb9637a35a969a95
@@ -299,4 +299,4 @@ images:
     digest: sha256:2aeb62b2b736d1acb3eb628a55f60b56779e75033f25acb5ca5084173a534185
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:91f078d11c4defd6bd6249668c7f786a7571624647f5909ed5a81b2f2b8d5fcf
+    digest: sha256:e2d83d89bf5abadb497c54cd3ff993ee024bf7b197267d97831a6236b82bcf38
