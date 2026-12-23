@@ -100,8 +100,6 @@ spec:
                 - prepare-lab-cache
                 - --root
                 - /work/publisher
-                - --legacy
-                - /work/public
               securityContext:
                 runAsNonRoot: true
                 runAsUser: 1000
@@ -157,11 +155,6 @@ spec:
                 - name: DB_USER
                   value: "verdify_lab_publisher_runtime_login"
                 - name: POSTGRES_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: verdify-lab-publisher-runtime-db
-                      key: password
-                - name: DB_PASS
                   valueFrom:
                     secretKeyRef:
                       name: verdify-lab-publisher-runtime-db

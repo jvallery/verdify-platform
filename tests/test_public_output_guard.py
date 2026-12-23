@@ -828,7 +828,6 @@ def test_guard_accepts_uncompressed_itxt_and_checked_in_images():
 
     assert guard._scan_png_bytes(png) == set()
     repo_root = Path(__file__).resolve().parents[1]
-    assert guard.scan_root(repo_root / "site" / "docs" / "images") == []
     assert guard.scan_root(repo_root / "site" / "quartz" / "static") == []
 
 
@@ -1872,11 +1871,10 @@ def test_rebuild_promotion_is_complete_or_leaves_live_unchanged(tmp_path):
     for failure_mode in ("generation", "guard", "success"):
         case = tmp_path / failure_mode
         bin_dir = case / "bin"
-        source = case / "source"
         runtime = case / "runtime"
         live = runtime / "public"
         state = case / "state"
-        for directory in (bin_dir, source, runtime, live, state):
+        for directory in (bin_dir, runtime, live, state):
             directory.mkdir(parents=True, exist_ok=True)
         (live / "index.html").write_text("old-index\n", encoding="utf-8")
         (live / "old-only.html").write_text("old-only\n", encoding="utf-8")
@@ -1897,22 +1895,6 @@ if [[ "${FIXTURE_REBUILD_FAILURE:-}" == 'generation' ]]; then exit 31; fi
             encoding="utf-8",
         )
         node.chmod(0o755)
-        rsync = bin_dir / "rsync"
-        rsync.write_text(
-            """#!/usr/bin/env bash
-set -euo pipefail
-source_dir="${@: -2:1}"
-destination="${@: -1}"
-mkdir -p "$destination"
-if [[ "${FIXTURE_REBUILD_FAILURE:-}" == 'rsync' ]]; then
-  printf 'partial\n' > "$destination/index.html"
-  exit 32
-fi
-cp -a "${source_dir%/}/." "${destination%/}/"
-""",
-            encoding="utf-8",
-        )
-        rsync.chmod(0o755)
         guard = case / "guard.py"
         guard.write_text(
             "import os\n"
@@ -1921,7 +1903,6 @@ cp -a "${source_dir%/}/." "${destination%/}/"
             f"os.execv(sys.executable, [sys.executable, {str(repo_root / 'scripts' / 'check-public-output.py')!r}, *sys.argv[1:]])\n",
             encoding="utf-8",
         )
-        marker = state / "marker"
         env = dict(os.environ)
         env.update(
             {
@@ -1929,14 +1910,8 @@ cp -a "${source_dir%/}/." "${destination%/}/"
                 "PYTHON": sys.executable,
                 "FIXTURE_REBUILD_FAILURE": failure_mode,
                 "VERDIFY_SCRIPT_ROOT": str(repo_root / "scripts"),
-                "VERDIFY_SITE_SOURCE": str(source),
                 "VERDIFY_SITE_RUNTIME": str(runtime),
                 "VERDIFY_SITE_PUBLIC": str(live),
-                "VERDIFY_SITE_BUILD_ROOT": str(runtime / "builds"),
-                "VERDIFY_SITE_BUILD_LOCK": str(state / "build.lock"),
-                "VERDIFY_SITE_BUILD_LOG": str(state / "build.log"),
-                "VERDIFY_SITE_BUILD_MARKER": str(marker),
-                "VERDIFY_SITE_CONTAINER": "",
                 "VERDIFY_PUBLIC_OUTPUT_GUARD": str(guard),
                 "VERDIFY_PUBLIC_OUTPUT_BUILD_REPORT": str(state / "report.json"),
             }
@@ -1956,13 +1931,11 @@ cp -a "${source_dir%/}/." "${destination%/}/"
             assert (live / "index.html").read_text(encoding="utf-8") == "new-index\n"
             assert (live / "new-only.html").read_text(encoding="utf-8") == "new-only\n"
             assert not (live / "old-only.html").exists()
-            assert marker.exists()
         else:
             assert proc.returncode != 0
             assert (live / "index.html").read_text(encoding="utf-8") == "old-index\n"
             assert (live / "old-only.html").read_text(encoding="utf-8") == "old-only\n"
             assert not (live / "new-only.html").exists()
-            assert not marker.exists()
 
 
 @linux_publication

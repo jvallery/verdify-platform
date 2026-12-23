@@ -31,8 +31,7 @@ __pycache__
 # --- heavy trees, mostly image-irrelevant ---
 # Firmware is ESP32 C++/ESPHome + a ~193k-row replay corpus. Python service
 # images ship only selected nonsecret contracts: the ingestor also needs the
-# owning solar header for independent C1 wire evidence. The lab-publisher uses
-# the public tunable YAML contract read by scripts/generate-ai-tunables-page.py.
+# owning solar header for independent C1 wire evidence.
 firmware
 !firmware
 firmware/*
@@ -42,9 +41,6 @@ firmware/lib/*
 !firmware/greenhouse
 firmware/greenhouse/*
 !firmware/greenhouse/controls.yaml
-!firmware/greenhouse/globals.yaml
-!firmware/greenhouse/sensors.yaml
-!firmware/greenhouse/tunables.yaml
 # Quartz static site + its build output.
 site
 !site
@@ -56,18 +52,15 @@ site/*
 !site/tsconfig.json
 !site/globals.d.ts
 !site/index.d.ts
-!site/nginx.conf
 !site/quartz
 !site/quartz/**
 site/quartz/.quartz-cache
 site/node_modules
-!site/docs
-!site/docs/**
 # Long-form docs ARE runtime for the ingestor image since #43/#400: the daily
 # site_content RAG refresh walks the in-repo docs tree (populate-site-content
 # SITE_DOC_ROOTS) now that the iris-VM vault mount is decommissioned. ~2 MB of
 # Markdown — negligible context weight. The tree is re-included after the
-# repo-wide `*.md` exclusion below (same kaniko-safe dance as site/docs; a bare
+# repo-wide `*.md` exclusion below (a bare
 # negation of one file under an excluded `docs` directory is exactly the kaniko
 # empty-COPY quirk documented at the db/ block).
 
@@ -138,10 +131,6 @@ db/ledger/*
 
 # --- top-level docs the images don't need ---
 *.md
-# The lab-publisher image builds Quartz from site/docs Markdown; this negation
-# must remain after the repo-wide Markdown exclusion above.
-!site/docs
-!site/docs/**
 # The ingestor image COPYs docs/ (site_content corpus, #43/#400);
 # re-include it after the repo-wide Markdown exclusion, kaniko-safe.
 !docs
