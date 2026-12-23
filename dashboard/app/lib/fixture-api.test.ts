@@ -411,7 +411,7 @@ test("each named fixture serves what the table says", () => {
   const series = set("series-400d")["API-04"];
   expect(series.bucket_s).toBe(86_400);
   expect(Date.parse(series.to) - Date.parse(series.from)).toBe(400 * 86_400_000);
-  for (const key of ["climate.temp_avg", "climate.vpd_avg", "climate.rh_avg"]) expect(series.series[key], key).toMatchObject({ source: "daily_summary", retained_from: new Date(NOW - 365 * 86_400_000).toISOString() });
+  for (const key of ["climate.temp_avg", "climate.vpd_avg", "climate.rh_avg"]) expect(series.series[key], key).toMatchObject({ source: "daily_summary", retained_from: null });
   // scorecard-30d: the scorecard's first API-04 request, 30 America/Denver day buckets with the 25-hour 2026-11-01,
   // whole-day time in band every day but the day with no row, the day/night split for the last 3 days, and the gallons'
   // reasons; API-IRR-10 covers the same 30 days with its outage day and today partial.

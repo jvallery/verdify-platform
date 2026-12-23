@@ -459,9 +459,9 @@ WATERING MINUTES BY ZONE · LAST 7 DAYS              today    cap
 
 - **Gaps:** `spanGaps: false` everywhere; nulls come from the server. Each panel's header row gives low, mean and high
   with times, in band % and the gaps (weather `seriesSummary`). A stale series stops at its last sample and the
-  chart's freshness line shows STALE; nothing is extended to now. Beyond raw retention (`climate` 365 days,
-  `diagnostics` 180, `setpoint_snapshot` 90) the chart shows daily summaries and says so; a gap the API explains (an
-  ingestor outage) carries that reason.
+  chart's freshness line shows STALE; nothing is extended to now. Beyond raw retention (`diagnostics` 180
+  days, `setpoint_snapshot` 90) the chart is shaded and says so; a gap the API explains (an ingestor outage) carries
+  that reason.
 - **Units** (fixed, canonical): temperature °F 1 dp; RH % 1 dp; VPD kPa 2 dp; water gal 0 dp, per run and per day (a
   whole-gallon meter: a run that moved no water reads "0 gal", and no run shows a rate or flow flag); run time min
   ("h min" from 120); the meter's flow gal/min 0 dp; lux, W/m², ppm, dBm, angles and heap kB 0 dp; other units 1 dp.

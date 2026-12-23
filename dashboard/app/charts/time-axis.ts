@@ -92,12 +92,6 @@ export function localDay(epochSeconds: number): string {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
-/** "11/02/2025", the America/Denver date. */
-export function localDateMDY(epochSeconds: number): string {
-  const p = localParts(epochSeconds);
-  return `${p.month}/${p.day}/${p.year}`;
-}
-
 /**
  * A span's own start and end, "02:10–02:40"; both carry the date when the span ends on another local day, so a span
  * from midnight to midnight reads "Oct 5, 00:00–Oct 6, 00:00", never "00:00–00:00".

@@ -1648,6 +1648,29 @@ def sealed_sql_329():
     )
 
 
+KEEP_READINGS_MIGRATION = (
+    330,
+    "330-keep-climate-and-energy-readings.sql",
+    "9b9c83954b493a9d6cdb6837c8ae99ca957dce8ab141315085723157d9e299db",
+)
+# Climate and energy readings are kept for good: their two retention policies go. No seal moves.
+SUCCESSOR_330 = SUCCESSOR_329
+
+
+def sealed_sql_330():
+    # Keep every 329 predicate and bind the exact 330 runner stamp with its seals.
+    predecessor = sealed_sql_329()
+    current = seal_profile_sql(329, SUCCESSOR_329)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(330, SUCCESSOR_330), 1)
+        + " AND "
+        + ledger_row_sql(*KEEP_READINGS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     return (
         "("
@@ -1750,6 +1773,8 @@ def sealed_sql():
         + sealed_sql_328()
         + " OR "
         + sealed_sql_329()
+        + " OR "
+        + sealed_sql_330()
         + ")"
     )
 

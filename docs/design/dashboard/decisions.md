@@ -116,7 +116,7 @@ These are answers to questions raised by the live-data audit.
 | A | Occupancy source: the MQTT Frigate topic has never reported a person in 60 days | Yes: use the Home Assistant occupancy sensor | The HA occupancy sensor (Frigate-backed) is the only input for the mist hold. The unused MQTT occupancy path is removed. |
 | B | The water meter resolves whole gallons (one pulse per gallon, 60 s updates) | Agree | Water is reported in whole gallons per run and per day, with no per-run flow flags. A higher-resolution meter is optional later. |
 | C | Alert noise: 33 open; `soil_sensor_offline` fired more than 1,000 times in 30 days | Agree | A cleanup issue auto-resolves alerts for long-offline probes and deduplicates them. Every surface uses one open-alert count. |
-| D | Raw retention: climate 365 days, diagnostics 180 days, readback 90 days | Accept | Graphs beyond retention show daily summaries and say so. |
+| D | Raw retention: climate 365 days, diagnostics 180 days, readback 90 days | Accept | Graphs beyond retention show daily summaries and say so. Changed on 2026-12-22: Jason keeps the climate readings, and the energy readings, which had the same 365-day rule, for good. Migration 330 removes both retention policies; diagnostics, readback and the device logs keep theirs. Graphs draw climate and energy readings at any age, and daily summaries only over 31 days. |
 | E | Mister fert paths L08 and L10; center drips L05 and L06 | L08 and L10 are plumbed. Center drips may be used later but are not used now; they are reserved for the future | L08 and L10 join the fertilizer bring-up. L05 and L06 stay schedulable but are reserved, with no bring-up now. |
 
 ## Open decisions

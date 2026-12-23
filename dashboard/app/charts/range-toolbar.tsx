@@ -41,7 +41,7 @@ export function futurePad(lengthSeconds: number): number {
 
 export type RangeToolbarProps = {
   presets: readonly RangePreset[];
-  /** Where ‹ and › go; null where the window cannot step (the far end of what the API keeps, or into the future). */
+  /** Where ‹ and › go; null where the window cannot step (into the future). */
   previous?: string | null;
   next?: string | null;
   /** The window's length in words, for the step buttons' names: "Previous 24 h", "Next 24 h". */

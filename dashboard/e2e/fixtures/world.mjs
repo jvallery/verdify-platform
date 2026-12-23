@@ -88,39 +88,39 @@ export const manifold = (kind) => ({ drip: "drip", fert_drip: "drip", mister: "m
 export const minutesZone = (line) => (line.zone === "house" ? "fog" : line.zone === "supply" ? null : line.zone);
 
 const METRICS = [
-  ["climate.temp_avg", "Indoor temperature", "house climate", "°F", 60, 365, "MEASURED", null, true],
-  ["climate.rh_avg", "Indoor relative humidity", "house climate", "%", 60, 365, "MEASURED", null, true],
-  ["climate.vpd_avg", "Indoor VPD", "house climate", "kPa", 60, 365, "MEASURED", null, true],
+  ["climate.temp_avg", "Indoor temperature", "house climate", "°F", 60, 400, "MEASURED", null, true],
+  ["climate.rh_avg", "Indoor relative humidity", "house climate", "%", 60, 400, "MEASURED", null, true],
+  ["climate.vpd_avg", "Indoor VPD", "house climate", "kPa", 60, 400, "MEASURED", null, true],
   ...["north", "east", "south", "west"].flatMap((zone) => {
     const name = `${zone[0].toUpperCase()}${zone.slice(1)}`;
     return [
-      [`climate.temp_${zone}`, `${name} temperature`, "zones", "°F", 60, 365, "MEASURED", zone, false],
-      [`climate.rh_${zone}`, `${name} relative humidity`, "zones", "%", 60, 365, "MEASURED", zone, false],
-      [`climate.vpd_${zone}`, `${name} VPD`, "zones", "kPa", 60, 365, "DERIVED", zone, false],
+      [`climate.temp_${zone}`, `${name} temperature`, "zones", "°F", 60, 400, "MEASURED", zone, false],
+      [`climate.rh_${zone}`, `${name} relative humidity`, "zones", "%", 60, 400, "MEASURED", zone, false],
+      [`climate.vpd_${zone}`, `${name} VPD`, "zones", "kPa", 60, 400, "DERIVED", zone, false],
     ];
   }),
   // The soil probes as verdify_services/series.py registers them: the moisture, temperature and conductivity columns.
-  ["climate.soil_moisture_south_1", "South soil moisture 1", "water and soil", "%", 60, 365, "MEASURED", "south", false],
-  ["climate.soil_temp_south_1", "South 1 soil temperature", "water and soil", "°F", 60, 365, "MEASURED", "south", false],
-  ["climate.soil_ec_south_1", "South 1 soil EC", "water and soil", "µS/cm", 60, 365, "MEASURED", "south", false],
-  ["climate.soil_moisture_south_2", "South 2 soil moisture", "water and soil", "%", 60, 365, "MEASURED", "south", false],
-  ["climate.soil_temp_south_2", "South 2 soil temperature", "water and soil", "°F", 60, 365, "MEASURED", "south", false],
-  ["climate.soil_moisture_west", "West soil moisture", "water and soil", "%", 60, 365, "MEASURED", "west", false],
-  ["climate.soil_temp_west", "West soil temperature", "water and soil", "°F", 60, 365, "MEASURED", "west", false],
-  ["climate.flow_gpm", "Site water flow", "water and soil", "gal/min", 60, 365, "MEASURED", null, false, "Main meter; whole gallons, one pulse per gallon"],
-  ["climate.outdoor_temp_f", "Outdoor temperature", "outdoor", "°F", 60, 365, "MEASURED", null, false],
-  ["climate.outdoor_rh_pct", "Outdoor relative humidity", "outdoor", "%", 60, 365, "MEASURED", null, false],
+  ["climate.soil_moisture_south_1", "South soil moisture 1", "water and soil", "%", 60, 400, "MEASURED", "south", false],
+  ["climate.soil_temp_south_1", "South 1 soil temperature", "water and soil", "°F", 60, 400, "MEASURED", "south", false],
+  ["climate.soil_ec_south_1", "South 1 soil EC", "water and soil", "µS/cm", 60, 400, "MEASURED", "south", false],
+  ["climate.soil_moisture_south_2", "South 2 soil moisture", "water and soil", "%", 60, 400, "MEASURED", "south", false],
+  ["climate.soil_temp_south_2", "South 2 soil temperature", "water and soil", "°F", 60, 400, "MEASURED", "south", false],
+  ["climate.soil_moisture_west", "West soil moisture", "water and soil", "%", 60, 400, "MEASURED", "west", false],
+  ["climate.soil_temp_west", "West soil temperature", "water and soil", "°F", 60, 400, "MEASURED", "west", false],
+  ["climate.flow_gpm", "Site water flow", "water and soil", "gal/min", 60, 400, "MEASURED", null, false, "Main meter; whole gallons, one pulse per gallon"],
+  ["climate.outdoor_temp_f", "Outdoor temperature", "outdoor", "°F", 60, 400, "MEASURED", null, false],
+  ["climate.outdoor_rh_pct", "Outdoor relative humidity", "outdoor", "%", 60, 400, "MEASURED", null, false],
   // The Tempest's light, which Graphs → Lighting draws (#1357).
-  ["climate.outdoor_lux", "Outdoor illuminance", "light", "lx", 60, 365, "MEASURED", null, false],
-  ["climate.solar_irradiance_w_m2", "Solar irradiance", "light", "W/m²", 60, 365, "MEASURED", null, false],
+  ["climate.outdoor_lux", "Outdoor illuminance", "light", "lx", 60, 400, "MEASURED", null, false],
+  ["climate.solar_irradiance_w_m2", "Solar irradiance", "light", "W/m²", 60, 400, "MEASURED", null, false],
   // The forecast keys as #1170 registers them: the newest weather_forecast issue per hour.
   ["forecast.temp_f", "Forecast temperature", "outdoor", "°F", 3600, 400, "DERIVED", null, false],
   ["forecast.rh_pct", "Forecast relative humidity", "outdoor", "%", 3600, 400, "DERIVED", null, false],
   ["forecast.vpd_kpa", "Forecast VPD", "outdoor", "kPa", 3600, 400, "DERIVED", null, false],
   ["forecast.solar_w_m2", "Forecast solar radiation", "outdoor", "W/m²", 3600, 400, "DERIVED", null, false],
   // The case probe inside the controller's enclosure, which Now's probes block reads (series.py's "controller" group).
-  ["climate.temp_case", "Case temperature", "controller", "°F", 60, 365, "MEASURED", null, false, "Inside the controller enclosure"],
-  ["climate.rh_case", "Case relative humidity", "controller", "%", 60, 365, "MEASURED", null, false, "Inside the controller enclosure"],
+  ["climate.temp_case", "Case temperature", "controller", "°F", 60, 400, "MEASURED", null, false, "Inside the controller enclosure"],
+  ["climate.rh_case", "Case relative humidity", "controller", "%", 60, 400, "MEASURED", null, false, "Inside the controller enclosure"],
   ["diagnostics.heap_free_kb", "Controller free heap", "controller", "kB", 60, 180, "MEASURED", null, false],
   ["diagnostics.heap_largest_block_kb", "Largest free heap block", "controller", "kB", 60, 180, "MEASURED", null, false],
   ["diagnostics.rssi_dbm", "Wi-Fi signal", "controller", "dBm", 60, 180, "MEASURED", null, false],
@@ -138,8 +138,8 @@ const METRICS = [
   ["diagnostics.restart_count", "Restarts", "controller", "count", 60, 180, "MEASURED", null, false],
   ["diagnostics.active_probes", "Active probes", "controller", "count", 60, 180, "MEASURED", null, false],
   ["diagnostics.sntp_sync_age_s", "Time since the clock synced", "controller", "s", 60, 180, "MEASURED", null, false],
-  ["energy.ch0_power_w", "Power, channel 0", "power", "W", 300, 365, "MEASURED", null, false],
-  ["energy.ch1_power_w", "Power, channel 1", "power", "W", 300, 365, "MEASURED", null, false],
+  ["energy.ch0_power_w", "Power, channel 0", "power", "W", 300, 400, "MEASURED", null, false],
+  ["energy.ch1_power_w", "Power, channel 1", "power", "W", 300, 400, "MEASURED", null, false],
   // The scorecard keys as VD-56's registry names them (v_daily_scorecard, kept 400 days).
   ["daily.temp_in_band_pct", "Temperature time in band, whole day", "daily", "%", 86_400, 400, "DERIVED", null, true],
   ["daily.vpd_in_band_pct", "VPD time in band, whole day", "daily", "%", 86_400, 400, "DERIVED", null, true],

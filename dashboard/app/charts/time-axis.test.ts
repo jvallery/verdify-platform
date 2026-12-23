@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { afterEach, expect, test, vi } from "vitest";
 import { media } from "./fixtures/uplot-mock";
-import { TIME_AXIS_PX, axisLabel, clockTime, dayWords, daySpanText, fitEdges, fullTime, isoLocal, localDateMDY, spanText, timeAxis, touchesRepeatedHour } from "./time-axis";
+import { TIME_AXIS_PX, axisLabel, clockTime, dayWords, daySpanText, fitEdges, fullTime, isoLocal, spanText, timeAxis, touchesRepeatedHour } from "./time-axis";
 
 afterEach(() => vi.unstubAllGlobals());
 const epoch = (instant: string) => Date.parse(instant) / 1000;
@@ -75,7 +75,6 @@ test("CSV, gap and retention times", () => {
   expect(daySpanText(epoch("2026-10-05T06:00:00Z"), epoch("2026-10-06T06:00:00Z"))).toBe("Oct 5");
   expect(daySpanText(epoch("2026-10-05T06:00:00Z"), epoch("2026-10-08T06:00:00Z"))).toBe("Oct 5–Oct 7");
   expect(clockTime(epoch("2026-11-01T08:20:00Z"))).toBe("01:20 GMT-07:00");
-  expect(localDateMDY(epoch("2025-11-02T06:00:00Z"))).toBe("11/02/2025");
   expect(touchesRepeatedHour(epoch("2026-11-01T06:00:00Z"), epoch("2026-11-01T06:30:00Z"))).toBe(false);
   expect(touchesRepeatedHour(epoch("2026-11-01T08:10:00Z"), epoch("2026-11-01T08:20:00Z"))).toBe(true);
 });

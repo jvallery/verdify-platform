@@ -223,7 +223,7 @@ test("the last-N ranges Zoom out writes: hours, then whole days from 4 d, at mos
   expect(parseGraphUrl("range=999d").notices).toEqual(["Removed unknown range 999d"]);
 });
 
-test("‹ and › step by the window's own length; Zoom out doubles it, a live window staying live; neither goes past now or 400 days", () => {
+test("‹ and › step by the window's own length; Zoom out doubles it, a live window staying live; neither goes past now, nor Zoom out past 400 days", () => {
   const at = (search: string) => { const spec = view(search).window; return { spec, window: graphWindow(spec, NOW) }; };
   // A range steps back to the exact window before it, and not forward past now.
   const day = at("range=24h");
@@ -257,10 +257,11 @@ test("‹ and › step by the window's own length; Zoom out doubles it, a live w
   const onNow = at("from=2026-11-02T17:00:00Z&to=2026-11-02T21:00:00Z");
   expect(stepSpec(onNow.spec, onNow.window, 1, NOW)).toBeNull();
   expect(zoomOutSpec(recent.spec, recent.window, NOW)).toMatchObject({ kind: "exact", start: NOW - 8 * 3600, end: NOW });
-  // Nothing steps back to a window wholly before the 400 days the API keeps (2025-09-28 here).
-  expect(stepSpec(at("from=2025-10-01&to=2025-10-05").spec, at("from=2025-10-01&to=2025-10-05").window, -1, NOW)).toEqual({ kind: "days", from: "2025-09-26", to: "2025-09-30" });
-  const oldest = at("from=2025-09-25&to=2025-09-27");
-  expect(stepSpec(oldest.spec, oldest.window, -1, NOW)).toBeNull();
+  // Readings are kept for good, so ‹ has no oldest day.
+  const old = at("from=2025-09-25&to=2025-09-27");
+  expect(stepSpec(old.spec, old.window, -1, NOW)).toEqual({ kind: "days", from: "2025-09-22", to: "2025-09-24" });
+  const oldExact = at("from=2025-09-25T08:00:00Z&to=2025-09-25T12:00:00Z");
+  expect(stepSpec(oldExact.spec, oldExact.window, -1, NOW)).toMatchObject({ kind: "exact", from: "2025-09-25T04:00:00Z", to: "2025-09-25T08:00:00Z" });
 });
 
 test("at most 400 days: the form says Up to 400 days; a URL past it is dropped with a notice; lanes stop past 31 days", () => {

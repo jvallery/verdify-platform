@@ -128,34 +128,29 @@ def test_sub_day_buckets_align_like_timescaledb_and_cover_a_partial_first_bucket
     assert len(starts) == s.bucket_count(at("2026-11-02T00:13:00+00:00"), at("2026-11-02T01:00:00+00:00"), 1500)
 
 
-def test_daily_mode_over_31_days_beyond_retention_or_for_a_daily_key():
-    temp, heap, card = (
-        s.METRICS["climate.temp_avg"],
-        s.METRICS["diagnostics.heap_free_kb"],
-        s.METRICS["daily.water_gal"],
-    )
+def test_daily_mode_over_31_days_or_for_a_daily_key():
+    temp, card = s.METRICS["climate.temp_avg"], s.METRICS["daily.water_gal"]
     to = NOW
-    assert not s.is_daily_mode([temp], to - timedelta(days=31), to, NOW)
-    assert s.is_daily_mode([temp], to - timedelta(days=31, seconds=1), to, NOW)
-    old_to = NOW - timedelta(days=380)
-    assert s.is_daily_mode([temp], old_to - timedelta(days=7), old_to, NOW)
-    # No daily binding: the old window keeps its points and is marked beyond retention instead.
-    assert not s.is_daily_mode([heap], old_to - timedelta(days=7), old_to, NOW)
-    assert s.is_daily_mode([card], to - timedelta(days=7), to, NOW)
+    assert not s.is_daily_mode([temp], to - timedelta(days=31), to)
+    assert s.is_daily_mode([temp], to - timedelta(days=31, seconds=1), to)
+    assert s.is_daily_mode([card], to - timedelta(days=7), to)
 
 
 def test_plan_reads_daily_summary_in_daily_mode_and_marks_raw_retention():
     old_to = NOW - timedelta(days=380)
     plan = s.plan_series(
-        ["climate.temp_avg", "diagnostics.heap_free_kb"], old_to - timedelta(days=7), old_to, 1500, now=NOW
+        ["climate.temp_avg", "diagnostics.heap_free_kb"], old_to - timedelta(days=32), old_to, 1500, now=NOW
     )
     assert plan.daily_mode and plan.bucket_s == s.DAY_S
     temp, heap = plan.reads
     assert (temp.source, temp.retained_from) == ("daily_summary", None)
     assert (heap.source, heap.retained_from) == ("raw", NOW - timedelta(days=180))
-    plan = s.plan_series(["climate.temp_avg"], NOW - timedelta(hours=24), NOW, 1500, now=NOW)
-    assert not plan.daily_mode and plan.bucket_s == 60 and plan.reads[0].source == "raw"
-    assert plan.reads[0].retained_from == NOW - timedelta(days=365)
+    # Climate and energy rows are kept for good (330): two years back they are still raw, at the window's own bucket.
+    old_to = NOW - timedelta(days=730)
+    keys = ["climate.temp_avg", "energy.ch0_power_w"]
+    plan = s.plan_series(keys, old_to - timedelta(hours=24), old_to, 1500, now=NOW)
+    assert not plan.daily_mode and plan.bucket_s == 60
+    assert [(read.source, read.retained_from) for read in plan.reads] == [("raw", None), ("raw", None)]
 
 
 def test_raw_columns_mark_buckets_before_retention_and_fill_empty_buckets_with_null():
@@ -175,12 +170,12 @@ def test_raw_columns_mark_buckets_before_retention_and_fill_empty_buckets_with_n
 
 
 # ─────────────────────────────────────────────────────────────── series() on a fake connection
-def test_a_week_ending_380_days_ago_reads_daily_summary_and_marks_the_rest_beyond_retention():
+def test_a_long_window_380_days_ago_reads_daily_summary_and_marks_diagnostics_beyond_retention():
     old_to = s.denver_midnight(date(2025, 10, 18))
-    from_ = s.denver_midnight(date(2025, 10, 11))
+    from_ = s.denver_midnight(date(2025, 9, 14))
     summary = [
         {
-            "date": date(2025, 10, 11) + timedelta(days=n),
+            "date": date(2025, 9, 14) + timedelta(days=n),
             "temp_avg": 65.0 + n,
             "temp_min": 55.0,
             "temp_max": 75.0,
@@ -190,19 +185,19 @@ def test_a_week_ending_380_days_ago_reads_daily_summary_and_marks_the_rest_beyon
         if n != 3  # a day with no summary row is a gap
     ]
     conn = FakeConnection([('"daily_summary"', summary), ("data_gaps", [])])
-    result = run(s.series(conn, ["climate.temp_avg", "climate.temp_north"], from_, old_to, now=NOW))
+    result = run(s.series(conn, ["climate.temp_avg", "diagnostics.heap_free_kb"], from_, old_to, now=NOW))
     assert conn.readonly is True
     assert conn.executed == ["SET LOCAL statement_timeout = '10s'; SET LOCAL plan_cache_mode = force_custom_plan"]
-    # temp_north's whole window is older than its 365 days: no raw query at all.
-    assert not any('"climate"' in sql for sql, _ in conn.fetches)
-    assert result.bucket_s == s.DAY_S and len(result.t) == 7
-    temp, north = result.series["climate.temp_avg"], result.series["climate.temp_north"]
+    # The whole window is older than diagnostics' 180 days: no raw query at all.
+    assert not any('"diagnostics"' in sql for sql, _ in conn.fetches)
+    assert result.bucket_s == s.DAY_S and len(result.t) == 34
+    temp, heap = result.series["climate.temp_avg"], result.series["diagnostics.heap_free_kb"]
     assert temp.source == "daily_summary" and temp.retained_from is None
-    assert temp.avg == [65.0, 66.0, 67.0, None, 69.0, 70.0, 71.0] and temp.count == [1, 1, 1, 0, 1, 1, 1]
-    assert north.source == "raw" and north.retained_from == NOW - timedelta(days=365)
-    assert north.avg == [None] * 7 and north.count == [0] * 7
+    assert temp.avg[:7] == [65.0, 66.0, 67.0, None, 69.0, 70.0, 71.0] and temp.count[:7] == [1, 1, 1, 0, 1, 1, 1]
+    assert heap.source == "raw" and heap.retained_from == NOW - timedelta(days=180)
+    assert heap.avg == [None] * 34 and heap.count == [0] * 34
     payload = result.model_dump(mode="json", by_alias=True)
-    assert "reason" not in payload["series"]["climate.temp_avg"] and payload["from"] == "2025-10-11T06:00:00Z"
+    assert "reason" not in payload["series"]["climate.temp_avg"] and payload["from"] == "2025-09-14T06:00:00Z"
     assert result.watermark == at("2026-06-12T17:00:00+00:00")
 
 
@@ -364,7 +359,7 @@ def test_registry_bindings_follow_the_issue():
     assert {item.group for item in items} == groups  # release C retired the targets group
     for binding in s.METRICS.values():
         if binding.key.startswith("climate."):
-            assert binding.raw.column == binding.key.removeprefix("climate.") and binding.retention_days == 365
+            assert binding.raw.column == binding.key.removeprefix("climate.") and binding.retention_days == 400
             assert binding.cadence_s == (300 if binding.raw.column.startswith("hydro_") else 60)
         elif binding.key.startswith("diagnostics."):
             assert binding.retention_days == 180 and binding.cadence_s == 60 and binding.group == "controller"
@@ -372,14 +367,14 @@ def test_registry_bindings_follow_the_issue():
             assert binding.raw.table == "v_dashboard_energy" and binding.raw.column == binding.key.removeprefix(
                 "energy."
             )
-            assert (binding.retention_days, binding.cadence_s, binding.group, binding.unit) == (365, 300, "power", "W")
+            assert (binding.retention_days, binding.cadence_s, binding.group, binding.unit) == (400, 300, "power", "W")
         elif binding.key.startswith("forecast."):
             assert binding.raw is None and binding.daily is None and binding.provenance == "DERIVED"
             assert binding.forecast.column == binding.key.removeprefix("forecast.")
             assert (binding.retention_days, binding.cadence_s, binding.group) == (400, 3600, "outdoor")
         elif binding.key == "daily.dli_mol_m2_day":  # #1184: binds its own view, v_dli_daily
             assert binding.raw is None and binding.daily.source == "scorecard"
-            assert (binding.retention_days, binding.cadence_s, binding.group) == (365, 86400, "light")
+            assert (binding.retention_days, binding.cadence_s, binding.group) == (400, 86400, "light")
             assert binding.daily.view == "v_dli_daily" and binding.daily.stamp is None
         else:
             assert binding.key.startswith("daily.") and binding.raw is None

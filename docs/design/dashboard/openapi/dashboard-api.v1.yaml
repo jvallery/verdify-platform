@@ -112,10 +112,10 @@ paths:
       summary: Downsampled series for uPlot
       description: >-
         time_bucket_gapfill over [from, to). The bucket is the smallest of 1 min, 5 min, 15 min, 1 h, 3 h and 1 d that
-        gives at most `points` buckets. Over 31 days, or when `from` is older than the raw retention of a requested
-        metric that has a daily binding, the bucket is 1 d and every metric with a daily binding reads `daily_summary` (its
-        `source` says so, and so does the chart); `daily.*` keys read `v_daily_scorecard`, except `daily.dli_mol_m2_day`,
-        which reads `v_dli_daily`. A request of `daily.*` keys alone is 1 d buckets on America/Denver days for any window.
+        gives at most `points` buckets. Over 31 days the bucket is 1 d and every metric with a daily binding reads
+        `daily_summary` (its `source` says so, and so does the chart); `daily.*` keys read `v_daily_scorecard`, except
+        `daily.dli_mol_m2_day`, which reads `v_dli_daily`. A request of `daily.*` keys alone is 1 d buckets on
+        America/Denver days for any window.
         Windows up to 400 days
         (else 422 `window_too_large`); buckets before a metric's `retained_from` are beyond its retention, not gaps.
         An unknown key is 422 `unknown_target`; the 10 s statement timeout is 503 `query_timeout`.
@@ -1417,7 +1417,7 @@ components:
         max: {$ref: '#/components/schemas/NullableNumbers'}
         count: {type: array, items: {type: integer}}
         source: {type: string, enum: [raw, daily_summary, scorecard, forecast], description: 'daily_summary: daily summaries, and the chart says so; forecast: weather_forecast, the newest issue per hour'}
-        retained_from: {type: [string, 'null'], format: date-time, description: 'Older buckets are beyond retention_days, not gaps'}
+        retained_from: {type: [string, 'null'], format: date-time, description: 'Older buckets are beyond retention_days, not gaps; null where no rule deletes the rows'}
         reason:
           type: array
           items: {type: [string, 'null']}
@@ -1709,10 +1709,10 @@ components:
         group: {type: string, examples: [house climate, zones, water and soil, light, outdoor, controller, power, daily]}
         unit: {type: string}
         cadence_s: {type: integer}
-        retention_days: {type: integer, description: 'Raw retention: climate 365, diagnostics 180, setpoint_snapshot 90'}
+        retention_days: {type: integer, description: 'Raw retention: diagnostics 180, setpoint_snapshot 90; 400, the widest window, where no rule deletes the rows (climate, energy)'}
         provenance: {type: string, enum: [MEASURED, DERIVED, PLANNED, MANUAL, AI]}
         zone: {type: [string, 'null']}
-        daily: {type: boolean, description: 'Has a daily_summary binding, used over 31 days and beyond raw retention'}
+        daily: {type: boolean, description: 'Has a daily_summary binding, used over 31 days'}
         note: {type: [string, 'null']}
     StateLanes:
       type: object

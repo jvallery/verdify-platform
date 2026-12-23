@@ -27,7 +27,7 @@ const RANGE = { from: FROM, to: TO };
 const iso = (at: number) => new Date(at * 1000).toISOString();
 /** An element's words with no-break spaces read as spaces. */
 const text = (node: Element) => (node.textContent ?? "").replaceAll("\u00a0", " ");
-const metric = (key: string, label: string, unit: string): MetricDef => ({ key, label, group: "house climate", unit, cadence_s: 60, retention_days: 365, provenance: "MEASURED", zone: null, daily: false, note: null });
+const metric = (key: string, label: string, unit: string): MetricDef => ({ key, label, group: "house climate", unit, cadence_s: 60, retention_days: 400, provenance: "MEASURED", zone: null, daily: false, note: null });
 const TEMP = metric("climate.temp_avg", "Indoor temperature", "°F");
 const OUTDOOR = metric("climate.outdoor_temp_f", "Outdoor temperature", "°F");
 const VPD = metric("climate.vpd_avg", "Indoor VPD", "kPa");

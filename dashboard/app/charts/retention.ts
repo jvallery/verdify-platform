@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import type { MetricDef, SeriesColumns, SeriesGap } from "./types";
-import { clockTime, daySpanText, epochOf, localDateMDY, localDay, spanText } from "./time-axis";
+import { clockTime, daySpanText, epochOf, localDay, spanText } from "./time-axis";
 
 /**
  * Retention, gaps and staleness (design system §5.4). A null bucket is never 0. Buckets older than a metric's raw
@@ -40,8 +40,7 @@ const bucketEnd = (t: readonly number[], index: number, bucketSeconds: number) =
 
 /** Buckets before this index start before `retained_from` on a raw series (a daily-summary series has no such span). */
 export function beyondRetention(t: readonly number[], columns: SeriesColumns | null): number {
-  if (!columns || columns.source === "daily_summary") return 0;
-  const retained = epochOf(columns.retained_from);
+  const retained = epochOf(columns?.retained_from);
   if (retained === null) return 0;
   let index = 0;
   while (index < t.length && t[index] < retained) index++;
@@ -105,19 +104,16 @@ export function runAt(runs: readonly NullRun[], index: number): NullRun | null {
 }
 
 /** The shaded span before `retained_from`, with its words. */
-export type RetentionNote = { from: number; to: number; text: string; daily: boolean };
+export type RetentionNote = { from: number; to: number; text: string };
 
 /**
- * When `retained_from` falls inside the window, the span before it is shaded and labelled. A daily-summary series
- * reads "Daily summaries before 11/02/2025: raw data kept 365 days"; a metric with no daily binding reads "beyond
- * retention (180 days kept)" and draws no line there.
+ * When `retained_from` falls inside the window, the span before it is shaded, reads "beyond retention (180 days kept)"
+ * and draws no line.
  */
 export function retentionNote(metric: MetricDef, columns: SeriesColumns | null, windowFrom: number, windowTo: number): RetentionNote | null {
   const retained = epochOf(columns?.retained_from);
-  if (!columns || retained === null || retained <= windowFrom) return null;
-  const daily = metric.daily && columns.source === "daily_summary";
-  const text = daily ? `Daily summaries before ${localDateMDY(retained)}: raw data kept ${metric.retention_days} days` : `beyond retention (${metric.retention_days} days kept)`;
-  return { from: windowFrom, to: Math.min(retained, windowTo), text, daily };
+  if (retained === null || retained <= windowFrom) return null;
+  return { from: windowFrom, to: Math.min(retained, windowTo), text: `beyond retention (${metric.retention_days} days kept)` };
 }
 
 /** Whether a trace stopped reporting before the window's data ends, and since when. */
