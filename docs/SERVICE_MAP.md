@@ -41,7 +41,7 @@ new validated issue.
 |---|---|---|---|---|---|
 | `verdify-db` | TimescaleDB/PostgreSQL system of record | `deploy/k8s/base/db-statefulset.yaml` | `timescale/timescaledb:2.25.2-pg16` | `5432`, headless ClusterIP | `verdify-app-secrets/POSTGRES_PASSWORD`; PVC `db-data`; schema in `db/schema.sql` and `db/migrations/`. |
 | `verdify-migrate` | `db/Dockerfile.migrate`, `/usr/local/bin/migrate.sh` | `deploy/k8s/base/migration-job.yaml` | `ghcr.io/verdifyconsultancy/verdify-migrate` | ArgoCD PreSync Job | Replays `db/schema.sql` plus migration bootstrap against `verdify-db`; not the prod data restore path. |
-| `verdify-api` | `api/main.py`, `uvicorn main:app --port 8080` | `deploy/k8s/base/api-deployment.yaml` | `ghcr.io/verdifyconsultancy/verdify-api` | `8080`, ClusterIP; prod `api.verdify.ai` | `verdify-config`; `verdify-app-secrets` keys `POSTGRES_PASSWORD`, `VERDIFY_WRITE_API_KEY`; TimescaleDB. |
+| `verdify-api` | `api/main.py`, `uvicorn main:app --port 8080` | `deploy/k8s/base/api-deployment.yaml` | `ghcr.io/verdifyconsultancy/verdify-api` | `8080`, ClusterIP; prod `api.verdify.ai` | `verdify-config`; `verdify-app-secrets/POSTGRES_PASSWORD`; TimescaleDB. |
 | `verdify-mcp` | `mcp/server.py`, FastMCP streamable HTTP | `deploy/k8s/base/mcp-deployment.yaml` | `ghcr.io/verdifyconsultancy/verdify-mcp` | `8000`, ClusterIP; prod `mcp.verdify.ai` | `verdify-config`; `verdify-app-secrets/POSTGRES_PASSWORD`; planner tool surface. |
 | `verdify-ingestor` | `ingestor/ingestor.py` | `deploy/k8s/base/ingestor-deployment.yaml` plus prod patches | `ghcr.io/verdifyconsultancy/verdify-ingestor` | No inbound service; connect-out worker | ESP32 on `6053` (also the outdoor Tempest data the ESP32 receives over UDP 50222), HA on `8123`, REST reads only (Lutron light readback, Frigate occupancy, YINMIK hydro probe until #1183), YINMIK hydro meter on `6668` (read-only), HAOS MQTT broker on `1883` (read-only subscription to Frigate's `frigate/greenhouse_zone/person`, #1370), in-cluster `verdify-mqtt` fan-out, TimescaleDB, Open-Meteo, Slack, Hermes. Single-writer invariant: replicas `1`, strategy `Recreate`. |
 | `verdify-planner` | Retired (#1652) | - | - | The idle LangGraph planner (`planner_graph/`) and its component were removed; its three empty tables stay. |
@@ -70,11 +70,8 @@ exclusive upstream light sender:
 | `verdify-setpoint-server` | HTTP `/lights/{main,grow}/{on,off}` → HA REST `/api/services/switch/turn_{on,off}` → the same Lutron switches. | Explicit manual/recovery light request. The handler allowlists both switches and confirms state before reporting success. |
 | HA exterior lights override | In `jvallery/homeassistant`, `packages/controls_global/lighting_master_override.yaml` includes `switch.greenhouse_grow_light_{main,grow}` ESPHome proxy switches in `switch.all_exterior_light_switches`; engage/enforce sends `homeassistant.turn_off` while `input_boolean.exterior_lights_override` is on. | House-wide user override, conditional and off after its 30-minute timer. It can request light off through the firmware's HA service route; it is not an ESP32 climate writer. |
 
-The Verdify API `POST /api/v1/greenhouses/{id}/lights/{circuit}/{action}`
-rejects direct commands with HTTP501 `light_control_unavailable` and writes no
-command or observation. It has no command transport; authenticated requests
-cannot fabricate equipment runtime. HA UI/manual calls to the Lutron switches
-remain possible through the existing owning routes. See [the read-only ownership check](runbooks/ha-grow-light-writer-ownership.md)
+HA UI/manual calls to the Lutron switches remain possible through the existing
+owning routes. See [the read-only ownership check](runbooks/ha-grow-light-writer-ownership.md)
 and `tests/test_ha_light_writer_boundary.py` before changing any route.
 
 In `equipment_state`, `grow_light_main` and `grow_light_grow` are only the Lutron
@@ -105,7 +102,7 @@ the drift guards in `verdify_schemas/tests/`.
 
 | Service | Primary tables, views, and functions |
 |---|---|
-| API | Crop and topology tables/views: `greenhouses`, `crops`, `crop_events`, `observations`, `harvests`, `zones`, `shelves`, `positions`, `crop_catalog`, `equipment`, `sensors`, `switches`, `v_position_current`, `v_zone_full`, `v_crop_lifecycle`, `v_crop_catalog_with_profiles`; public/status surfaces: `climate`, `equipment_state`, `system_state`, `alert_log`, `plan_journal`, `planner_lessons`, `public_contact_submissions`, `v_data_pipeline_health`, `v_data_trust_ledger`, `v_planner_trigger_health`, `fn_planner_scorecard`, `fn_band_trace`, `fn_lighting_policy`, `fn_lighting_minutes_policy`. |
+| API | Health: `climate`, `climate_action_log`, `system_state`, `setpoint_changes`, `alert_log`, `v_planner_performance`. Contact form: `public_contact_submissions` (its only writes) and `greenhouses.owner_email`. |
 | MCP | Planner/control state: `climate`, `system_state`, `equipment_state`, `weather_forecast`, `setpoint_changes`, `setpoint_plan`, `plan_delivery_log`, `plan_journal`, `planner_trigger_ledger`, `v_active_plan`, `v_plan_guardrail_scorecard`, `fn_planner_scorecard`. |
 | Ingestor | Live telemetry/control write path: `climate`, `equipment_state`, `system_state`, `diagnostics`, `daily_summary`, `setpoint_changes`, `setpoint_snapshot`, `weather_forecast`, `alert_log`, planner delivery tables, the HA hydro columns and Lutron readback, Shelly energy and the ESP32 Tempest outdoor columns. Entity routing starts in `ingestor/entity_map.py`. |
 | Planner graph (retired, #1652) | Planner run and memory state: `planner_graph_runs`, `planner_memory_items`, `planner_memory_embeddings`, `planner_memory_retrievals`, `plan_delivery_log`, `climate`, `weather_forecast`, `plan_journal`, `setpoint_plan`, `alert_log`, `setpoint_clamps`, `setpoint_snapshot`, `fn_planner_scorecard`. |

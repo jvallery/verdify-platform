@@ -1418,7 +1418,6 @@ def test_publisher_image_and_ci_own_the_canonical_cache_scanner_and_shared_packa
     assert len(ruff_lines) == 2
     assert all("verdify_public/" in line for line in ruff_lines)
     for test_file in (
-        "test_api_public_output_policy.py",
         "test_generate_daily_plan.py",
         "test_lab_publish_k3s_guard.py",
         "test_public_output_generators.py",

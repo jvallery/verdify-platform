@@ -1,5 +1,5 @@
-# Verdify FastAPI api — public crop catalog + setpoints, stateless, reads
-# TimescaleDB (handoff §3.1). Minimal FastAPI image (no agent toolchain).
+# Verdify public API: its health, chart and camera pictures and the contact form
+# of the lab site. Stateless. Minimal FastAPI image (no agent toolchain).
 #
 # SECURITY FIXES baked in here:
 #   - Retires the host 0.0.0.0:8300 all-interface bind (the gravity "bound
@@ -8,8 +8,6 @@
 #     behind Authentik (overlay), not a host bind. Binding 0.0.0.0 INSIDE the
 #     container is correct — the fix is that the surface is ClusterIP, not a
 #     host NIC.
-#   - VERDIFY_ALLOW_UNAUTHENTICATED_WRITES is NOT in verdify-config, so
-#     require_write_access() (api/main.py) fails CLOSED.
 #   - GIT_SHA is baked at build time (VERDIFY_GIT_SHA) and surfaced at a health
 #     endpoint so image==source is verifiable (#1 cross-cutting req, §3.1).
 #     Adding /health/detailed is an api-scope code change handled in the
@@ -99,12 +97,6 @@ spec:
                   name: verdify-grafana-secrets
                   key: GRAFANA_RENDERER_TOKEN
                   optional: true
-            # Public planner attribution must identify the effective Hermes
-            # transport profile. Keep this
-            # explicit as well as api/main.py's safe default so an older image
-            # cannot publish a stale label after a declarative rollout.
-            - name: VERDIFY_PLANNER_MODEL_LABEL
-              value: "hermes-iris/custom:gpt-6-luna/xhigh"
             # Existing two-camera credential, shared with vision; no admin API.
             - name: VERDIFY_FRIGATE_PUBLIC_BASE_URL
               value: https://frigate.frigate.svc.cluster.local:8971
@@ -117,21 +109,13 @@ spec:
                 secretKeyRef:
                   name: verdify-app-secrets
                   key: POSTGRES_PASSWORD
-            # api/main.py builds the DSN from DB_HOST/DB_NAME/DB_USER/DB_PASS
-            # (api/main.py:192-195); DB_PASS comes from the same Secret key.
+            # api/main.py builds the DSN from DB_HOST/DB_NAME/DB_USER/DB_PASS;
+            # DB_PASS comes from the same Secret key.
             - name: DB_PASS
               valueFrom:
                 secretKeyRef:
                   name: verdify-app-secrets
                   key: POSTGRES_PASSWORD
-            # Write/admin endpoints are guarded by this key (api/main.py:266).
-            # Present + non-empty → writes require auth. NO unauth-write escape
-            # hatch is set anywhere in this tree (it fails closed).
-            - name: VERDIFY_WRITE_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: verdify-app-secrets
-                  key: VERDIFY_WRITE_API_KEY
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -161,7 +145,7 @@ spec:
               exec:
                 command: ["sleep", "5"]
           # PROBE DECOUPLING (HA #231, Lane C — the "startup gap" fix). /health
-          # (api/main.py:911) does a DB roundtrip (SELECT ... FROM climate, etc).
+          # does a DB roundtrip (SELECT ... FROM climate, etc).
           # Using it for LIVENESS meant a slow/cold asyncpg pool or a transient DB
           # blip flap-RESTARTED the api (incident night). Fixed by separating the
           # two concerns:
@@ -180,6 +164,7 @@ spec:
             httpGet:
               path: /health/detailed
               port: http
+            timeoutSeconds: 5
             periodSeconds: 5
             failureThreshold: 30
           livenessProbe:
@@ -192,6 +177,7 @@ spec:
               path: /health/detailed
               port: http
             initialDelaySeconds: 15
+            timeoutSeconds: 5
             periodSeconds: 10
       # Endpoint-drain window for the preStop hooks above (HA #231). 30s is the
       # k8s default, pinned explicit so it is reviewable and survives a default

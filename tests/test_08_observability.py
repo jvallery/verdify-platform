@@ -1,10 +1,9 @@
 """
-Test 08: Tier 1 observability — override_events, setpoint_clamps, /setpoints fail-loud.
+Test 08: Tier 1 observability — override_events, setpoint_clamps.
 
 Smoke tests covering the 96h-review Tier 1 changes (migration 080 + dispatcher
-clamp logging + ESP32 push retry + /setpoints 503 on NULL band). Pre-migration,
-every query in TestSchema below fails — that's the "would fail without the
-change" gate per the fleet DoD.
+clamp logging + ESP32 push retry). Pre-migration, every query in TestSchema
+below fails — that's the "would fail without the change" gate per the fleet DoD.
 """
 
 import ast
@@ -652,12 +651,8 @@ class TestContractDriftGuardrails:
         assert "climate_action_log_age_seconds" in script
         assert "does not restart services and does not flash firmware" in script
 
-    def test_public_home_metrics_and_site_publish_have_traffic_backpressure_guards(self):
-        api_source = (REPO_ROOT / "api" / "main.py").read_text()
+    def test_site_publish_has_a_traffic_backpressure_guard(self):
         rebuild_source = (REPO_ROOT / "scripts" / "rebuild-site.sh").read_text()
-        assert "PUBLIC_HOME_METRICS_CACHE_TTL_S" in api_source
-        assert "_PUBLIC_HOME_METRICS_CACHE" in api_source
-        assert "time.monotonic()" in api_source
         # rsync (and its --timeout backpressure) was replaced by the bounded
         # public-output guard + atomic descriptor promotion (PR #458). The
         # backpressure guard is now the clamped guard timeout around the
@@ -1368,109 +1363,6 @@ def test_second_based_cfg_readback_rounding_does_not_force_repush():
             tasks_mod.shared.cfg_readback.pop("mister_pulse_on_s", None)
         else:
             tasks_mod.shared.cfg_readback["mister_pulse_on_s"] = original_readback
-
-
-class TestSetpointsFailLoud:
-    """API /setpoints must fail-loud on NULL band (Tier 1 #3)."""
-
-    API_PATH = str(REPO_ROOT / "api" / "main.py")
-
-    def test_api_raises_on_null_band(self):
-        with open(self.API_PATH) as f:
-            body = f.read()
-        assert "'band_fn_null'" in body, (
-            "/setpoints must insert alert_log row with alert_type='band_fn_null' "
-            "when fn_band_setpoints returns NULL (Tier 1 #3)"
-        )
-        assert "status_code=503" in body, "/setpoints must raise HTTP 503 when band_row is NULL (Tier 1 #3)"
-
-    def test_setpoints_still_200_under_normal_conditions(self):
-        """Under normal operation the endpoint must not regress to 503."""
-        target = os.environ.get("VERDIFY_API_SETPOINTS_URL", "https://127.0.0.1/setpoints")
-        result = subprocess.run(
-            [
-                "curl",
-                "-sk",
-                target,
-                "-H",
-                "Host: api.verdify.ai",
-                "-w",
-                "\n%{http_code}",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        status = int(result.stdout.strip().rsplit("\n", 1)[-1])
-        assert status == 200, (
-            f"/setpoints returned {status} under normal operation — Tier 1 #3 should only 503 when band_row IS NULL"
-        )
-
-    def test_null_band_row_raises_503(self):
-        """TE-3 (Sprint 19): direct-invoke the route handler with a mocked pool
-        that returns band_row=None. Must raise HTTPException(503) and insert a
-        band_fn_null alert_log row. Complements the structural test above by
-        proving the runtime path actually fires."""
-        import asyncio
-
-        api_dir = str(REPO_ROOT / "api")
-        sys.path.insert(0, api_dir)
-        import main as api_mod
-        from fastapi import HTTPException
-
-        alerts_inserted: list[tuple] = []
-
-        class FakeConn:
-            async def fetch(self, *_a, **_kw):
-                return []
-
-            async def fetchrow(self, sql, *_a, **_kw):
-                # fn_band_setpoints + fn_zone_vpd_targets both return None
-                if "fn_band_setpoints" in sql or "fn_zone_vpd_targets" in sql:
-                    return None
-                return None
-
-            async def fetchval(self, *_a, **_kw):
-                return None  # No existing open band_fn_null alert
-
-            async def execute(self, sql, *args):
-                if "INSERT INTO alert_log" in sql:
-                    alerts_inserted.append((sql, args))
-
-        class FakeAcquire:
-            async def __aenter__(self):
-                return FakeConn()
-
-            async def __aexit__(self, *_exc):
-                return False
-
-        class FakePool:
-            def acquire(self):
-                return FakeAcquire()
-
-        original_pool = api_mod.pool
-        api_mod.pool = FakePool()
-        try:
-            raised: list[HTTPException] = []
-
-            async def run():
-                try:
-                    await api_mod.get_setpoints()
-                except HTTPException as e:
-                    raised.append(e)
-
-            asyncio.run(run())
-
-            assert raised, "get_setpoints() should have raised HTTPException when band_row is NULL"
-            assert raised[0].status_code == 503, (
-                f"expected HTTP 503, got {raised[0].status_code} (detail={raised[0].detail!r})"
-            )
-            assert alerts_inserted, "/setpoints must insert a band_fn_null alert_log row on NULL band"
-            assert any("'band_fn_null'" in sql for sql, _ in alerts_inserted), (
-                "alert_log insert must use alert_type='band_fn_null'"
-            )
-        finally:
-            api_mod.pool = original_pool
 
 
 class TestClimateIntentControllerObservability:

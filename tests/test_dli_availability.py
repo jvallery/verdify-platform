@@ -107,7 +107,7 @@ def test_broken_dli_sensor_is_not_active_or_required_metadata():
     assert "v_sensor_staleness already filters active=true" in sql
 
 
-def test_mcp_and_api_use_typed_unavailable_contract():
+def test_mcp_uses_the_typed_unavailable_contract():
     mcp = (ROOT / "mcp/server.py").read_text()
     outcome = mcp.split("async def outcome_kpi", 1)[1].split("async def equipment_state", 1)[0]
     assert "FROM v_dli_daily" in outcome
@@ -115,13 +115,6 @@ def test_mcp_and_api_use_typed_unavailable_contract():
     assert "dli=dli_evidence" in outcome
     assert 'dli={"sensor_mol_m2_d"' not in outcome
     assert "dli_final" not in outcome
-
-    api = (ROOT / "api/main.py").read_text()
-    endpoint = api.split("async def get_dli_evidence", 1)[1].split("async def daily_resource_accounting", 1)[0]
-    assert "response_model=DliEvidence" in api
-    assert "FROM v_dli_current" in endpoint
-    assert "DliEvidence.model_validate" in endpoint
-    assert "dli_today" not in endpoint
 
 
 def test_firmware_publishes_unavailable_but_accumulates_real_elapsed_time():

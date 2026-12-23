@@ -4,9 +4,7 @@ import asyncio
 import threading
 from unittest.mock import Mock
 
-import httpx
 import pytest
-from test_api_public_output_policy import load_api
 
 from verdify_public.camera_cache import PublicCameraCache
 
@@ -77,31 +75,6 @@ def test_bad_response_does_not_enter_cache(payload):
         assert not cache.cached and not cache.pending
 
     asyncio.run(run())
-
-
-@pytest.mark.parametrize(
-    "path,param,bad",
-    [
-        ("/api/v1/observations/recent", "limit", 501),
-        ("/api/v1/crops/1/observations", "limit", 501),
-        ("/api/v1/crops/1/events", "limit", 501),
-        ("/api/v1/crops/1/health", "days", 366),
-        ("/api/v1/observations/recent", "limit", 0),
-        ("/api/v1/crops/1/health", "days", -1),
-    ],
-)
-def test_public_query_bounds_reject_before_database_access(path, param, bad):
-    api = load_api()
-
-    async def run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as client:
-            response = await client.get(path, params={param: bad})
-        assert response.status_code == 422
-
-    asyncio.run(run())
-    operation = api.app.openapi()["paths"][path.replace("/1/", "/{crop_id}/")]["get"]
-    schema = next(p["schema"] for p in operation["parameters"] if p["name"] == param)
-    assert schema["maximum"] == (365 if param == "days" else 500)
 
 
 def test_rate_limits_do_not_trust_forgeable_client_headers():

@@ -44,7 +44,7 @@ test("alerts group by status in API order: a status this build does not know sta
 test("each alert type opens the v2 page that explains it (A-02); a retired check and the lab site's have none", () => {
   const page = (alert_type: string, category = "system") => alertPage({ alert_type, category } as Alert)?.to ?? null;
   expect([
-    page("drying_refused_all_day"), page("drying_meter_fault"), page("law_state_stale"), page("band_fn_null"), page("esp32_reboot"), page("law_constants_mismatch"),
+    page("drying_refused_all_day"), page("drying_meter_fault"), page("law_state_stale"), page("band_anchor_db_read_failed"), page("esp32_reboot"), page("law_constants_mismatch"),
     page("setpoint_unconfirmed"), page("daily_record_missing"), page("telemetry_stall"), page("daily_review_missed"), page("leak_detected"),
     page("irrigation_run_missed"), page("soil_dryout"), page("lighting_cfg_threshold_drift"), page("relay_starts_high"), page("relay_counter_mismatch"),
     page("utility_out_of_baseline"),

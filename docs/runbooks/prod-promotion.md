@@ -64,8 +64,8 @@ KUBECONFIG=/path/to/verdify-agent.config scripts/dashboard-smoke.sh --sweep
 ```
 
 Set `API_BUILD_SHA` and `API_DIGEST` from the API build and the promoted `release-pins.yaml` before you run smoke.
-Smoke checks the exact API source and running digest; every public data route once (200 within six seconds, one line
-per route); the controller-decision proof (the law's
+Smoke checks the exact API source and running digest; every GET route of the public API once (200 within six seconds, a
+chart picture within a minute, one line per route); the controller-decision proof (the law's
 `climate_law_state` record under 120 s old, or the action log on a build without the law); fresh readbacks, judged
 by the `setpoint_snapshot_pass` marker because readbacks are stored on change; that every MCP replica authenticates
 and returns the exact Iris tool inventory; database health; and the operator API (Ready, the same digest, and

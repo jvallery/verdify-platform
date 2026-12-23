@@ -27,19 +27,7 @@ Gate P hold are documented in
 capture tool validates an artifact; its supplying collector must authenticate
 the underlying raw observations. It does not authenticate transport itself.
 
-## Public reader and deprecated SQL
-
-Forward migration 243 adds `fn_public_band_trace_v2` and the public API v2
-contract. It exposes reconstructed/desired comparisons and timestamped
-snapshots separately. Missing samples/axes/resolver output remain missing
-comparisons with explicit eligible counts. A known failing axis plus an unknown
-second axis is not a measured joint failure. Fractions are sample-weighted
-house-average diagnostics, not duration-weighted fixed-panel crop endpoints.
-
-Public `crop_*`, `fw_*`, bare `rb_*`, readback-match and ok-trace aliases are
-deprecated and null. A 900-second database capture lookback does not verify raw
-freshness. Public disposition remains unobservable and physical-proof
-eligibility false. An absent migration yields 503, never legacy fallback.
+## Deprecated SQL
 
 Legacy `fn_band_trace`, `fn_band_setpoint_provenance`,
 `fn_band_timeline`, and their views remain for compatibility. Their
@@ -120,12 +108,12 @@ separately bounded Gate R contract.
 Commit source plus verbatim planner ConfigMap and owning config-revision
 annotations. The mounted subPath script needs the declarative rollout trigger
 to reload. Build affected registered runtime inputs and deliver digests through
-the owning GitOps path. Install additive SQL before the v2 API image. Preserve
-prior pins, migration ledger/definition/owner/ACLs and failed evidence; require
-exact running source, Argo Synced + Healthy, live public/planner adoption and
-authenticated passive qualification before issue closure.
+the owning GitOps path. Preserve prior pins, migration
+ledger/definition/owner/ACLs and failed evidence; require exact running source,
+Argo Synced + Healthy, live planner adoption and authenticated passive
+qualification before issue closure.
 
 No manual pod bounce, unmanaged SQL, physical actuation or experimental launch
 is authorized by this document. Do not roll back to false proof: retain the
-hold/endpoint unavailability when the truthful contract cannot be served.
+hold when the truthful contract cannot be served.
 Applied migrations stay immutable; removal or correction is ledgered forward.

@@ -63,7 +63,6 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 | Secret | Key | Consumed by (ref type) |
 |---|---|---|
 | `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup` and `verdify-db-base-backup` (#1548) (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
-| `verdify-app-secrets` | `VERDIFY_WRITE_API_KEY` | api (`secretKeyRef`, req; write guard `api/main.py`) |
 | `verdify-app-secrets` | `MQTT_USER`, `MQTT_PASS` | ingestor (`secretKeyRef`, req); the HAOS broker login of the Frigate occupancy subscriber (`ingestor/occupancy_mqtt.py`, #1370, read-only) |
 | `verdify-app-secrets` | `ESP32_API_KEY` | ingestor (`secretKeyRef`, req) and the firmware builder (compiled into the signed image); **device-affecting** |
 | `verdify-app-secrets` | `VERDIFY_API_RUNTIME_DB_USER`, `VERDIFY_API_RUNTIME_DB_PASSWORD` | the API's ordinary database identity (migration 217 exact login); the runtime-role bootstrap hooks install it |
@@ -289,7 +288,7 @@ private policy takes a device away from its client and never opens anything.
 
 ## Public contact verification (#1008)
 
-`verdify-contact-turnstile` / `VERDIFY_TURNSTILE_SECRET` is rendered by agents central KSOPS into `verdify-prod`, consumed only by `verdify-api`. The public widget sitekey belongs in Quartz; hostname `lab.verdify.ai` and action `contact` are checked at Siteverify. No secret is stored in this repository.
+`verdify-contact-turnstile` / `VERDIFY_TURNSTILE_SECRET` is rendered by agents central KSOPS into `verdify-prod`, consumed only by `verdify-api`. The public widget sitekey belongs in Quartz; hostname `lab.verdify.ai` and action `contact` are checked at Siteverify. The same value keys the hash of the sender's address that a stored message carries for the hourly limit, so a new value starts that count again and changes nothing else. No secret is stored in this repository.
 
 ## Verdify local vision (#1021)
 

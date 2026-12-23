@@ -2189,16 +2189,11 @@ def test_guard_and_promoter_share_exact_scanned_descriptor_across_post_scan_swap
     assert payload["findings"] == []
 
 
-def test_api_and_publisher_images_copy_and_import_shared_policy():
+def test_publisher_image_copies_and_imports_the_policy():
     repo_root = Path(__file__).resolve().parents[1]
-    dockerfiles = [
-        (repo_root / "api" / "Dockerfile").read_text(encoding="utf-8"),
-        (repo_root / "scripts" / "Dockerfile.lab-publisher").read_text(encoding="utf-8"),
-    ]
-
-    for dockerfile in dockerfiles:
-        assert "COPY verdify_public/" in dockerfile
-        assert "import verdify_public.output_policy" in dockerfile
+    dockerfile = (repo_root / "scripts" / "Dockerfile.lab-publisher").read_text(encoding="utf-8")
+    assert "COPY verdify_public/" in dockerfile
+    assert "import verdify_public.output_policy" in dockerfile
 
 
 def test_nonfinite_prefilter_preserves_every_numeric_matcher_and_unicode_boundaries():

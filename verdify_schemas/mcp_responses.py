@@ -134,11 +134,11 @@ class ScorecardResponse(BaseModel):
     # ── ADR-0004 composite outcome score (schema-first, #388) ────────────
     # Grade on outcomes, not target-distance. Modelled BEFORE the #371 DB
     # function emits them (the migration-147-header / G8 pattern) so the
-    # extra='forbid' contract cannot 500 the public /api/v1/scorecard or the
-    # MCP scorecard() tool when the metrics appear. All Optional — they read
-    # as null until #371 populates them; the #365 planner consumer must treat
-    # null as "composite not yet computed", never as a zero score. Names are
-    # pinned by OUTCOME_COMPOSITE_METRICS above (no wire aliases, ever).
+    # extra='forbid' contract cannot break the MCP scorecard() tool when the
+    # metrics appear. All Optional — they read as null until #371 populates
+    # them; the #365 planner consumer must treat null as "composite not yet
+    # computed", never as a zero score. Names are pinned by
+    # OUTCOME_COMPOSITE_METRICS above (no wire aliases, ever).
     outcome_score_composite: float | None = None
     outcome_time_in_band: float | None = None
     outcome_dli_grade: float | None = None
@@ -189,7 +189,7 @@ class ScorecardResponse(BaseModel):
     @computed_field
     @property
     def metric_semantics(self) -> dict[str, Any]:
-        """Explicit limitations, also serialized for API and MCP readers."""
+        """Explicit limitations, also serialized for MCP readers."""
         return {
             "contract_version": self.scorecard_contract_version,
             "binary_fields_verified": self.scorecard_contract_version == SCORECARD_CONTRACT_VERSION,
@@ -203,26 +203,6 @@ class ScorecardResponse(BaseModel):
             "fixed_sensor_panel": False,
             "center_probe_measured": False,
             "crop_outcome_eligible": False,
-        }
-
-    def climate_evidence(self) -> dict[str, Any]:
-        """Public projection fails closed during a mixed-version rollout."""
-        verified = self.scorecard_contract_version == SCORECARD_CONTRACT_VERSION
-        return {
-            "metric_semantics": self.metric_semantics,
-            "physical_crop_band_evidence": self.physical_crop_band_evidence.model_dump(mode="json"),
-            "route_only_crop_band_evidence": self.route_only_crop_band_evidence.model_dump(mode="json"),
-            "native_fixed_panel_route_evidence": self.native_fixed_panel_route_evidence.model_dump(mode="json"),
-            "both_axis_compliance_pct": self.compliance_pct if verified else None,
-            "temp_compliance_pct": self.temp_compliance_pct if verified else None,
-            "vpd_compliance_pct": self.vpd_compliance_pct if verified else None,
-            "stress_axis_hours": self.total_stress_h if verified else None,
-            "stress_breakdown": {
-                "heat_h": self.heat_stress_h if verified else None,
-                "cold_h": self.cold_stress_h if verified else None,
-                "vpd_high_h": self.vpd_high_stress_h if verified else None,
-                "vpd_low_h": self.vpd_low_stress_h if verified else None,
-            },
         }
 
     @classmethod

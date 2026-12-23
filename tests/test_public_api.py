@@ -1,0 +1,126 @@
+"""The public API (api/main.py): its routes with the model of each answer, and what it says when a source is missing."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+from pathlib import Path
+
+import asyncpg
+import httpx
+import pytest
+
+ROUTES = {
+    "GET /": "ApiIndex",
+    "GET /health": "Health",
+    "GET /health/detailed": "DetailedHealth",
+    "GET /api/v1/public/cameras/{camera_id}/latest.jpg": "image/jpeg",
+    "POST /api/v1/public/contact": "ContactReceipt",
+    "GET /api/public/dashboards/{token}": "SavedDashboard",
+    "GET /render/d-solo/{uid}/{slug}": "image/png",
+}
+MESSAGE = {"name": "Visitor", "email": "visitor@example.org", "message": "A message long enough for the form."}
+
+
+def load_api():
+    spec = importlib.util.spec_from_file_location(
+        "verdify_public_api_under_test", Path(__file__).resolve().parents[1] / "api" / "main.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def ask(api, method, path, **options):
+    async def run():
+        transport = httpx.ASGITransport(app=api.app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.request(method, path, **options)
+
+    return asyncio.run(run())
+
+
+class Pool:
+    """Stands in for the pool and its connection: every age and count is 5, the score's read answers ``score``."""
+
+    def __init__(self, score=None, away=None):
+        self.score, self.away = score, away
+
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        if self.away:
+            raise self.away
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def fetchval(self, statement, *_args):
+        return 5 if statement.startswith(("SELECT extract", "SELECT count")) else None
+
+    async def fetchrow(self, *_statement):
+        if isinstance(self.score, Exception):
+            raise self.score
+        return self.score
+
+
+def test_openapi_lists_what_somebody_uses_and_names_every_answer():
+    answers = {}
+    for path, item in load_api().app.openapi()["paths"].items():
+        for method, operation in item.items():
+            success = next(value for code, value in operation["responses"].items() if code.startswith("2"))
+            ((media, content),) = success["content"].items()
+            answers[f"{method.upper()} {path}"] = (
+                content["schema"]["$ref"].rpartition("/")[2] if media == "application/json" else media
+            )
+    assert answers == ROUTES
+
+
+@pytest.mark.parametrize(
+    "away", [ConnectionRefusedError(), asyncpg.InterfaceError("closing"), asyncpg.QueryCanceledError("timeout")]
+)
+def test_a_missing_database_is_said_plainly(monkeypatch, away):
+    monkeypatch.delenv("VERDIFY_TURNSTILE_SECRET", raising=False)
+    api = load_api()
+    api.pool = Pool(away=away)
+    for response in (ask(api, "GET", "/health"), ask(api, "POST", "/api/v1/public/contact", json=MESSAGE)):
+        assert response.status_code == 503
+        assert response.json() == {"detail": "Unavailable right now. Please try again in a few minutes."}
+
+
+@pytest.mark.parametrize(
+    "score", [None, {"compliance_pct": None, "planner_score": None}, asyncpg.QueryCanceledError("timeout")]
+)
+def test_health_shows_null_and_no_zero_while_the_score_has_no_answer(score):
+    api = load_api()
+    api.pool = Pool(score=score)
+    response = ask(api, "GET", "/health")
+    assert response.status_code == 200
+    checks = response.json()["checks"]
+    assert checks["compliance_pct"] is None and checks["planner_score"] is None
+    assert checks["climate_age_seconds"] == 5
+
+
+def test_the_address_hash_is_the_same_in_every_pod_and_keyed_with_the_forms_own_secret(monkeypatch):
+    monkeypatch.setenv("VERDIFY_TURNSTILE_SECRET", "one")
+    pods = [load_api(), load_api()]
+    stored = {api._contact_ip_hash("203.0.113.7") for api in pods}
+    assert len(stored) == 1
+    monkeypatch.setenv("DB_PASS", "changed")
+    assert pods[0]._contact_ip_hash("203.0.113.7") in stored
+    assert pods[0]._contact_ip_hash("203.0.113.8") not in stored
+    monkeypatch.setenv("VERDIFY_TURNSTILE_SECRET", "two")
+    assert pods[0]._contact_ip_hash("203.0.113.7") not in stored
+    monkeypatch.delenv("VERDIFY_TURNSTILE_SECRET")
+    assert len(pods[0]._contact_ip_hash("203.0.113.7")) == 64
+
+
+@pytest.mark.parametrize(("document", "status"), [({"dashboard": {}, "meta": {}, "more": 1}, 200), ({"meta": {}}, 404)])
+def test_a_saved_dashboard_passes_whole_and_half_of_one_is_unavailable(monkeypatch, document, status):
+    api = load_api()
+    monkeypatch.setattr(api.grafana_public, "fetch_metadata", lambda _token: document)
+    response = ask(api, "GET", f"/api/public/dashboards/{next(iter(api.grafana_public.BY_TOKEN))}")
+    assert response.status_code == status
+    assert response.json() == (document if status == 200 else {"detail": "Saved public dashboard or panel unavailable"})

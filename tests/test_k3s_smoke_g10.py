@@ -86,8 +86,8 @@ def test_smoke_preflight_fails_loudly_without_python_modules(tmp_path):
         ("wrong_sha", 1, "baked git_sha differs from reviewed source"),
         ("wrong_digest", 1, "Deployment digest differs from reviewed"),
         ("stale_data", 1, "data freshness unavailable/degraded"),
-        ("route_fails", 1, "FAIL  api: GET /api/v1/crops/5/health (500)"),
-        ("route_without_example", 1, "FAIL  api: GET /api/v1/things/{thing_id}: no example for thing_id"),
+        ("route_fails", 1, "FAIL  api: GET /api/v1/public/cameras/greenhouse_2/latest.jpg (500)"),
+        ("route_without_example", 1, "FAIL  api: GET /api/v1/things/{thing_id}: no example"),
         ("no_route_list", 1, "FAIL  api: no route list at /openapi.json"),
         ("missing_tools", 1, "tool-list unavailable"),
         ("stalled_tools", 1, "tool-list unavailable"),
@@ -100,18 +100,15 @@ def test_smoke_preflight_fails_loudly_without_python_modules(tmp_path):
     ],
 )
 def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, own_time):
-    def route(*path_parameters):
-        return {"get": {"parameters": [{"name": name, "in": "path", "required": True} for name in path_parameters]}}
-
     routes = {
-        "/api/v1/crops": route(),
-        "/api/v1/crops/{crop_id}/health": route("crop_id"),
-        "/api/v1/crops/{crop_id}/clear": {"post": {}},
-        "/render/d/{uid}/{slug}": route("uid", "slug"),
-        "/setpoints": route(),
+        "/": {"get": {}},
+        "/api/v1/public/cameras/{camera_id}/latest.jpg": {"get": {}},
+        "/api/v1/public/contact": {"post": {}},
+        "/api/public/dashboards/{token}": {"get": {}},
+        "/render/d-solo/{uid}/{slug}": {"get": {}},
     }
     if case == "route_without_example":
-        routes["/api/v1/things/{thing_id}"] = route("thing_id")
+        routes["/api/v1/things/{thing_id}"] = {"get": {}}
     asked = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -120,9 +117,7 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, ow
             asked.append(self.path)
             if self.path == "/openapi.json":
                 body = {} if case == "no_route_list" else {"paths": routes}
-            elif self.path == "/api/v1/crops":
-                body = [{"id": 5}]
-            elif self.path == "/api/v1/crops/5/health" and case == "route_fails":
+            elif self.path == "/api/v1/public/cameras/greenhouse_2/latest.jpg" and case == "route_fails":
                 status, body = 500, {"detail": "BODY-VALUE"}
             elif self.path == "/readyz":
                 ready = case != "operator_not_ready"
@@ -237,8 +232,14 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, ow
         assert result.returncode == expected_code, result.stdout + result.stderr
         assert expected_text in result.stdout
         if case == "good":
-            assert "PASS  api: GET /api/v1/crops/5/health (200)" in result.stdout
-            assert not [path for path in asked if path.startswith(("/render/", "/setpoints")) or "clear" in path]
+            token = json.loads((ROOT / "verdify_public/grafana_catalog.json").read_text())["site-home"]["token"]
+            assert asked[asked.index("/openapi.json") + 1 :][:5] == [
+                "/",
+                f"/api/public/dashboards/{token}",
+                "/api/v1/public/cameras/greenhouse_1/latest.jpg",
+                "/api/v1/public/cameras/greenhouse_2/latest.jpg",
+                "/render/d-solo/site-home/site-home?panelId=30",
+            ]
     finally:
         server.shutdown()
         thread.join(timeout=2)

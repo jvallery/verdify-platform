@@ -52,7 +52,6 @@ AlertType = Literal[
     "alert_validation_failed",
     "band_anchor_db_read_failed",
     "band_device_db_divergence",
-    "band_fn_null",
     "esp32_push_failed",
     "esp32_reboot",
     "firmware_relief_ceiling",
@@ -138,7 +137,6 @@ ALERT_TYPES: tuple[str, ...] = (
     "alert_validation_failed",
     "band_anchor_db_read_failed",
     "band_device_db_divergence",
-    "band_fn_null",
     "esp32_push_failed",
     "esp32_reboot",
     "firmware_relief_ceiling",
@@ -692,13 +690,6 @@ class PlanContextFailedDetails(_DetailsBase):
     reason: str
     stderr: str = ""
     exit_code: int | None = None
-
-
-class BandFnNullDetails(_DetailsBase):
-    band_row_null: bool
-    zone_row_null: bool
-    house_row_null: bool = False
-    lighting_row_null: bool = False
 
 
 class AlertValidationFailedDetails(_DetailsBase):
@@ -1277,11 +1268,6 @@ class PlanContextFailedAlert(_AlertBase):
     details: PlanContextFailedDetails
 
 
-class BandFnNullAlert(_AlertBase):
-    alert_type: Literal["band_fn_null"]
-    details: BandFnNullDetails
-
-
 class AlertValidationFailedAlert(_AlertBase):
     alert_type: Literal["alert_validation_failed"]
     details: AlertValidationFailedDetails
@@ -1446,7 +1432,6 @@ AlertEnvelopeUnion = Annotated[
     | DailyReviewMissedAlert
     | BandAnchorDbReadFailedAlert
     | BandDeviceDbDivergenceAlert
-    | BandFnNullAlert
     | ESP32PushFailedAlert
     | ESP32RebootAlert
     | FirmwareReliefCeilingAlert

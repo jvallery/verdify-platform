@@ -52,7 +52,6 @@ from verdify_schemas.tunable_registry import (  # noqa: E402
     PLANNER_PUSHABLE_REG,
     REGISTRY,
     SCHEDULED_POLICY_REG,
-    SETPOINT_MAP_REG,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -257,45 +256,13 @@ def test_dispatcher_band_owned_contract_is_explicit():
     assert "param in BAND_DRIVEN_PARAMS" in src
 
 
-def test_api_setpoint_fallback_uses_computed_band_not_planner_band_rows():
-    """The ESP32 HTTP fallback must match the dispatcher for band-owned
-    values. Active-plan rows for crop bands are drift signals, not authority.
-    """
-    path = Path("api/main.py")
-    api = path.read_text()
-    module = runpy.run_path(str(path), run_name="_test_api_main")
-    start = api.index("async def get_setpoints")
-    end = api.index("\nasync def ", start + 1)  # release 4 removed the per-zone VPD target block that ended it
-    body = api[start:end]
-
-    assert "SETPOINT_MAP_REG" in api
-    assert set(module["FIRMWARE_SETPOINT_PARAMS"]) == set(SETPOINT_MAP_REG.values())
-    assert set(module["HOUSE_BAND_COMPUTED_PARAMS"]) == {"temp_low", "temp_high", "vpd_low", "vpd_high"}
-    assert "HOUSE_BAND_COMPUTED_PARAMS" in body
-    # #1477: the legacy shared lighting values left the firmware and the registry.
-    assert "LEGACY_LIGHTING_COMPUTED_PARAMS" not in api
-    # The fallback reads its band/lighting authority through explicit column
-    # lists (public-output allowlist discipline, PR #458); a reintroduced
-    # SELECT * would silently widen the public payload surface.
-    assert (
-        "SELECT temp_low, temp_high, vpd_low, vpd_high, temp_target, vpd_target FROM fn_band_setpoints(now())" in body
-    )
-    assert "fn_house_vpd_control_band" not in body  # #1734 CTL-26: all four edges from fn_band_setpoints
-
-    # MCP outcome_kpi: its band fallback reads fn_band_setpoints too (#1734 CTL-26, release 5 review R5-TEST-2).
+def test_mcp_outcome_kpi_band_fallback_reads_the_band_function():
+    """#1734 CTL-26 (release 5 review R5-TEST-2): all four edges come from fn_band_setpoints."""
     mcp_src = Path("mcp/server.py").read_text()
     kpi = mcp_src[mcp_src.index("async def outcome_kpi(") :]
     kpi = kpi[: kpi.index("\n@mcp.")] if "\n@mcp." in kpi else kpi[: kpi.index("\nasync def ", 1)]
     assert "fn_house_vpd_control_band" not in kpi
     assert "band.vpd_low" in kpi and "band.vpd_high" in kpi
-    assert "SELECT target_dli, sunrise_hour, cutoff_hour, target_light_hours FROM fn_lighting_policy(now(), $1)" in body
-    assert "fn_lighting_minutes_policy(now(), $1)" in body
-    assert "SELECT * FROM" not in body
-    assert "planner_band" not in body
-    assert 'params[param] = _round_half_up(float(band_row[param]), 1 if param.startswith("temp") else 2)' in body
-    # Climate refactor 4.2 (review M3): no plan is overlaid; lighting and direct-wet values always apply.
-    assert "v_active_plan" not in body and "plan_params" not in body
-    assert "params.update(lighting_values)" in body
 
 
 def test_setpoint_server_controls_real_lutron_switch_entities_and_confirms_state():
@@ -718,8 +685,6 @@ def test_lighting_automation_audit_checks_live_public_site():
     assert "live public home page" in src
     assert "live public lighting page" in src
     assert "live public tunables page" in src
-    assert "setpoint server retired shared lighting values" not in src  # #1656: the route is retired
-    assert "api retired shared lighting values" in src
     assert "Circuit Policy And Forecast Bands" in src
     assert "Firmware state and reason fields appear after the next ESP32 OTA" in src
     assert "gl_main_lux_threshold" in src
@@ -1031,7 +996,6 @@ def test_climate_action_scorecard_single_day_pushdown_contract():
 
 def test_health_checks_require_climate_action_log_freshness():
     api = (REPO_ROOT / "api" / "main.py").read_text()
-    api_schema = (REPO_ROOT / "verdify_schemas" / "api.py").read_text()
     health = (REPO_ROOT / "scripts" / "health-check.sh").read_text()
     liveness = (REPO_ROOT / "scripts" / "liveness-check.sh").read_text()
 
@@ -1043,38 +1007,8 @@ def test_health_checks_require_climate_action_log_freshness():
     assert "if age is None or age > 300:" in api
     assert "isinstance(climate_age, (int, float))" in api
     assert "isinstance(action_age, (int, float))" in api
-    assert "SELECT extract(epoch FROM now() - ts)::int AS age_s" in api
-    assert '_coerce_jsonb(dict(latest_action), "relay_truth", "sensor_status")' in api
-    assert "controller_climate_action=latest_action_data" in api
-    assert "controller_wet_assist_block_reason=latest_action_data" in api
-    assert "controller_fog_block_reason=latest_action_data" in api
-    assert "controller_relay_truth=latest_action_data" in api
-    for field in (
-        "climate_action_log_age_s",
-        "controller_climate_action",
-        "controller_priority_axis",
-        "controller_temp_target_delta_f",
-        "controller_vpd_target_delta_kpa",
-        "controller_temp_band_error_f",
-        "controller_vpd_band_error_kpa",
-        "controller_moisture_assist_state",
-        "controller_wet_assist_allowed",
-        "controller_wet_assist_block_reason",
-        "controller_fog_allowed",
-        "controller_fog_block_reason",
-        "controller_relay_truth",
-        "controller_sensor_status",
-    ):
-        assert field in api_schema
     assert 'checks["service_climate_action_log"] = (' in api
     assert "and action_age < 300 and not action_proof_missing else" in api
-    assert api.count('"check_name": "climate_action_log_freshness"') == 2
-    assert api.count('"controller decision/action snapshot age seconds"') == 2
-    assert api.count('"check_name": "climate_action_log_proof_complete"') == 2
-    assert api.count('"latest controller proof row has graphable target deltas and relay truth"') == 2
-    assert api.count("missing fields: {climate_action_proof_missing}") == 2
-    assert 'if not any(r["check_name"] == "climate_action_log_freshness" for r in check_rows)' in api
-    assert 'if not any(r["check_name"] == "climate_action_log_proof_complete" for r in check_rows)' in api
 
     assert "FROM climate_action_log" in health
     assert "Climate action log:" in health

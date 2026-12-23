@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 import yaml
-from test_api_public_output_policy import load_api
+from test_public_api import load_api
 
 ROOT = Path(__file__).resolve().parents[1]
 JPEG = b"\xff\xd8" + b"x" * 1100 + b"\xff\xd9"

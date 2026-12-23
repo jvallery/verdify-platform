@@ -93,8 +93,8 @@ def test_physical_crop_compliance_stays_separate_from_controller_credit_and_hous
         ]
     )
     card.physical_crop_band_evidence = physical
-    evidence = card.climate_evidence()
-    assert evidence["both_axis_compliance_pct"] == 6.1
+    evidence = card.model_dump(mode="json")
+    assert evidence["compliance_pct"] == 6.1
     assert not any(key.startswith("graded") for key in evidence)
     assert evidence["physical_crop_band_evidence"]["diagnostic"]["joint"]["in_band_pct"] == pytest.approx(100 * 2 / 96)
     rendered = _publisher().physical_crop_band_block(evidence["physical_crop_band_evidence"], DAY.isoformat())
@@ -191,7 +191,6 @@ def test_unpublished_default_does_not_substitute_for_authenticated_reader():
     assert held.availability == "unavailable"
     assert held.unavailable_reason == "publication_not_qualified"
     assert held.diagnostic is None
-    for path in ("api/main.py", "mcp/server.py"):
-        source = (ROOT / path).read_text()
-        assert "await read_physical_crop_band_evidence(conn," in source
-        assert "unpublished_physical_crop_band_evidence" not in source
+    source = (ROOT / "mcp/server.py").read_text()
+    assert "await read_physical_crop_band_evidence(conn," in source
+    assert "unpublished_physical_crop_band_evidence" not in source

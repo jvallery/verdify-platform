@@ -285,7 +285,6 @@ class TestResourceAccountingContractSources:
         ha = (REPO_ROOT / "ingestor/tasks/ha.py").read_text()
         ingestor = (REPO_ROOT / "ingestor/ingestor.py").read_text()
         mcp = (REPO_ROOT / "mcp/server.py").read_text()
-        api = (REPO_ROOT / "api/main.py").read_text()
         assert "FROM equipment_assets" not in daily
         assert "MAX(water_total_gal) - MIN(water_total_gal)" not in daily
         assert "water_gal = max(" not in daily
@@ -298,9 +297,6 @@ class TestResourceAccountingContractSources:
         assert "async def water_meter_materialize" in ha
         assert "fn_runtime_materialize_water_meter_events('vallery', now())" in ha
         assert '("water_meter_materialize", 60, water_meter_materialize)' in ingestor
-        assert '@app.get("/api/v1/resources/daily")' in api
-        assert "v_resource_accounting_health" in api
-        assert "water_today_available_for_scoring" in api
 
 
 class TestDataFreshness:

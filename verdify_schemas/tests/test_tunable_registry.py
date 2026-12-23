@@ -137,12 +137,6 @@ def tasks_py() -> str:
     return (REPO_ROOT / "ingestor" / "tasks.py").read_text()
 
 
-@pytest.fixture(scope="module")
-def api_main_py() -> str:
-    path = REPO_ROOT / "api" / "main.py"
-    return path.read_text()
-
-
 # ─── Drift Guard #1 — firmware clamps match registry ─────────────────────
 
 _SETPOINT_LITERAL_RE = re.compile(
@@ -812,17 +806,13 @@ class TestActivityDirectWetGuards:
         ):
             assert f"id: {retired_button}" not in tunables_yaml
 
-    def test_dispatcher_and_api_send_direct_wet_defaults_without_the_activity_mirror(
-        self, tasks_py: str, api_main_py: str
-    ) -> None:
+    def test_dispatcher_sends_direct_wet_defaults_without_the_activity_mirror(self, tasks_py: str) -> None:
         """#1477: the direct-wet gate defaults stay; the activity mirror is no longer derived or sent."""
         assert "_direct_wet_defaults" in tasks_py
         assert "DIRECT_WET_REQUIRED_OBJECT_IDS" in tasks_py
         assert "direct_wet_supported" in tasks_py
-        assert "_direct_wet_policy_values" in api_main_py
-        for text in (tasks_py, api_main_py):
-            for gone in ("_activity_defaults_from_lighting", "_mirror_activity_to_anchored_window", "mirrored["):
-                assert gone not in text, gone
+        for gone in ("_activity_defaults_from_lighting", "_mirror_activity_to_anchored_window", "mirrored["):
+            assert gone not in tasks_py, gone
 
 
 # L4 #346 AC4 — the AI planner CANNOT control deterministic target curves, hard

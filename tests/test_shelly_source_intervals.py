@@ -459,22 +459,6 @@ def test_resource_only_inventory_cannot_reach_legacy_runner(predecessor, tmp_pat
     assert attestation_probe(q) == {"api": "t", "ingestor": "t"}
 
 
-def test_public_resource_projection_keeps_scopes_and_unqualified_flags(database):
-    from test_api_public_output_policy import load_api
-
-    insert_many(database, [sample(), sample(NOW + timedelta(seconds=300))])
-    row = json.loads(
-        database(
-            "SELECT to_jsonb(e) FROM public.v_energy_estimate_reconciliation e WHERE greenhouse_id='vallery' AND date='2026-08-14'"
-        )
-    )
-    output = load_api()._project_energy_resource(row)
-    assert output["measured_kwh"] == 0.083
-    assert output["estimate_delta_kwh"] is None
-    assert output["measured_available_for_scoring"] is False
-    assert output["measured_scope"] == "partial_shelly_two_channels"
-
-
 @pytest.mark.parametrize("age,status", [(0, "fresh"), (1200, "stale"), (None, "unavailable")])
 def test_public_health_and_compatibility_agree_without_enabling_scoring(database, age, status):
     if age is not None:
@@ -496,8 +480,6 @@ def test_public_health_and_compatibility_agree_without_enabling_scoring(database
 
 
 def test_public_health_owns_power_calculation_not_private_compatibility(database):
-    from test_api_public_output_policy import load_api
-
     source = (ROOT / "db/migrations/194-scope-aware-resource-accounting.sql").read_text()
     old = source.split("CREATE OR REPLACE VIEW public.v_resource_accounting_health AS\n", 1)[1].split(
         "COMMENT ON VIEW public.v_resource_accounting_health", 1
@@ -515,9 +497,8 @@ def test_public_health_owns_power_calculation_not_private_compatibility(database
             "SET ROLE verdify_api_runtime; SELECT to_jsonb(h) FROM public.v_resource_accounting_health h WHERE resource='energy_partial_meter' AND greenhouse_id='vallery'"
         )
     )
-    output = load_api()._project_resource_health(row)
-    assert output["quality"] == "unavailable" and output["available_for_scoring"] is False
-    assert output["detail"]["scope"] == "partial_shelly_two_channels"
+    assert row["quality"] == "unavailable" and row["available_for_scoring"] is False
+    assert row["detail"]["scope"] == "partial_shelly_two_channels"
     before = database(
         "SELECT to_jsonb(h) FROM public.v_resource_accounting_health h WHERE resource='energy_partial_meter' AND greenhouse_id='vallery'"
     )

@@ -189,8 +189,8 @@ def test_now_reads_no_plan_no_mode_and_no_experiment():
     assert "daily_review_missed" not in reads._ALERT_FACTS_SQL
     assert "fn_mcp_armed_assignment_context" not in reads._CLOCK_SQL
     assert "mode_reason" not in reads._NOW_NEWEST_ENTITIES and "mode_reason" not in reads.REASON_ENTITIES
-    # Settings, Now, API-09 and the API's /setpoints route read no active plan (climate refactor 4.2).
-    for path in ("verdify_services/settings.py", "verdify_services/reads.py", "api/main.py"):
+    # Settings, Now and API-09 read no active plan (climate refactor 4.2).
+    for path in ("verdify_services/settings.py", "verdify_services/reads.py"):
         code = "\n".join(line for line in (ROOT / path).read_text().splitlines() if not line.lstrip().startswith("#"))
         assert "FROM v_active_plan" not in code, path
 
