@@ -89,6 +89,9 @@ DUMMY_API_KEY = base64.b64encode(DUMMY_API_KEY_TEXT).decode()
 DUMMY = (
     "wifi_ssid: CI-NONDEPLOYABLE\nwifi_password: CI-NONDEPLOYABLE-NOT-A-WLAN-PASSWORD\n"
     "ota_password: CI-NONDEPLOYABLE-NOT-AN-OTA-PASSWORD\napi_encryption_key: " + DUMMY_API_KEY + "\n"
+    # Documentation addresses (RFC 5737): the real ones are not in this repository.
+    "controller_ip: 192.0.2.10\ncontroller_gateway: 192.0.2.1\ncontroller_dns: 192.0.2.1\n"
+    "controller_ntp_1: 198.51.100.1\ncontroller_ntp_2: 203.0.113.1\n"
 )
 
 

@@ -163,10 +163,12 @@ wifi:
   fast_connect: true
   power_save_mode: none
   manual_ip:
-    static_ip: 192.168.10.111
-    gateway:   192.168.10.1
+    # The site's addresses are not in this repository: the release builder writes them to secrets.yaml
+    # from ConfigMap verdify-controller-network and refuses a set that cannot work.
+    static_ip: !secret controller_ip
+    gateway:   !secret controller_gateway
     subnet:    255.255.255.0
-    dns1:      192.168.10.1
+    dns1:      !secret controller_dns
   reboot_timeout: 0s  # never reboot for lost WiFi: the controller runs alone (decision 22)
   on_disconnect:
     - lambda: 'gh_note_wifi_disconnect();'  # RULINGS AF9(b) health counter
@@ -304,11 +306,11 @@ ota:
 time:
   - platform: sntp
     id: sntp_time
-    # #1364 (Jason, 2026-11-05): local NTP only, no internet hostname. The estate chrony
-    # (VM305) first, the Starlink dish second; 192.168.10.1 (the VLAN 10 gateway) serves no NTP.
+    # #1364 (Jason, 2026-11-05): local NTP only, no internet hostname. The site's time server first,
+    # its internet terminal second. The controller's gateway serves no NTP.
     servers:
-      - 192.168.7.54
-      - 192.168.100.1
+      - !secret controller_ntp_1
+      - !secret controller_ntp_2
     timezone: America/Denver
     on_time_sync:
       then:
