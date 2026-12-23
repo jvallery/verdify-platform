@@ -142,11 +142,14 @@ export function verdict(health: ControllerHealth): Verdict {
   }
   const { crossed: lowest } = item({
     key: "memory", label: "Free memory", value: health.heap.min_free_kb, unit: "kB", worse: "lower", warning: health.limits.heap_warning_kb, critical: health.limits.heap_critical_kb,
+    // One decimal: whole kB would turn 24.9 into "25 kB, under the warning line of 25 kB" until the next restart.
+    text: `${formatNumber(health.heap.min_free_kb, 1)}\u00a0kB`,
     what: (text, line) => `Since the last restart free memory fell to ${text}, under the ${line}`,
     meaning: { warn: "memory ran short", critical: "the controller was close to running out of memory" },
   });
-  const low = lowest ? ` ${lowest}` : "";
   const unknown = items.filter((row) => row.level === "unknown").length;
-  if (unknown > 0) return { level: "ok", title: "Healthy", text: `Every reported part of the hardware budget is inside its limits; ${unknown} ${unknown === 1 ? "value is" : "values are"} not reported.${low}`, more: 0 };
-  return { level: "ok", title: "Healthy", text: `Every part of the hardware budget is inside its limits.${low}`, more: 0 };
+  const inside = unknown > 0
+    ? `Every reported part of the hardware budget is inside its limits; ${unknown} ${unknown === 1 ? "value is" : "values are"} not reported.`
+    : "Every part of the hardware budget is inside its limits.";
+  return { level: "ok", title: "Healthy", text: lowest ? `${inside} ${lowest}` : inside, more: 0 };
 }

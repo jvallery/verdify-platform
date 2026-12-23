@@ -47,8 +47,9 @@ test("the healthy verdict names the lowest free memory since the restart when it
   const base = health();
   const said = (min_free_kb: number | null) => { const { level, text } = verdict({ ...base, heap: { ...base.heap, min_free_kb } }); return [level, plain(text)]; };
   const inside = "Every part of the hardware budget is inside its limits.";
-  expect(said(3.9)).toEqual(["ok", `${inside} Since the last restart free memory fell to 4 kB, under the critical line of 15 kB: the controller was close to running out of memory.`]);
-  expect(said(15)).toEqual(["ok", `${inside} Since the last restart free memory fell to 15 kB, under the warning line of 25 kB: memory ran short.`]);
+  expect(said(3.9)).toEqual(["ok", `${inside} Since the last restart free memory fell to 3.9 kB, under the critical line of 15 kB: the controller was close to running out of memory.`]);
+  expect(said(15)).toEqual(["ok", `${inside} Since the last restart free memory fell to 15.0 kB, under the warning line of 25 kB: memory ran short.`]);
+  expect(said(24.867)).toEqual(["ok", `${inside} Since the last restart free memory fell to 24.9 kB, under the warning line of 25 kB: memory ran short.`]);
   expect([said(25), said(null)]).toEqual([["ok", inside], ["ok", inside]]);
 });
 
