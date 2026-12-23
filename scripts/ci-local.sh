@@ -50,18 +50,19 @@ record_failure() {
 
 # VALIDATE_PART splits this gate across parallel CI jobs (#1459): ci / validate
 # is their aggregate. Unset or "all" runs every step in one process, as
-# `make ci` does. Steps stay serial inside each part, so wall-clock assertions
-# keep their own CPU (pytest-xdist broke them, #1448).
+# `make ci` does. Steps stay serial inside each part, but one CI job runs `rest`
+# and the shards of `pure-logic` side by side (ci/gha/side_by_side.py), so no
+# test may depend on how fast it runs; that file says how to write a time limit.
 #   containment-firmware  firmware native tests and the diff-scoped gates
 #                         (rules 6, 7, firmware replay diff); the private
 #                         component containment proof retired with experiment
 #                         generation 2 (#1649)
-#   pure-logic-1/2        the pure-logic / contract pytest list, files dealt
-#                         round-robin across the two parts
+#   pure-logic            the pure-logic / contract pytest list; with
+#                         PURE_LOGIC_SHARD=i/n one of n shards of it
 #   rest                  every other step
 VALIDATE_PART="${VALIDATE_PART:-all}"
 case "$VALIDATE_PART" in
-  all | containment-firmware | pure-logic-1 | pure-logic-2 | rest) ;;
+  all | containment-firmware | pure-logic | rest) ;;
   *) echo "unknown VALIDATE_PART=$VALIDATE_PART" >&2; exit 2 ;;
 esac
 in_part() { [ "$VALIDATE_PART" = all ] || [[ " $* " == *" $VALIDATE_PART "* ]]; }
@@ -104,7 +105,7 @@ if in_part rest; then
   $PY -m pytest -q tests/test_device_write_gate.py tests/test_replay_outdoor_device_age.py tests/test_replay_setpoint_export.py tests/test_replay_accepted_threshold.py
 fi
 
-if in_part pure-logic-1 pure-logic-2; then
+if in_part pure-logic; then
   step "pure-logic / contract tests"
   PURE_LOGIC_TESTS=(
     tests/test_setpoint_listener_reconnect.py
@@ -375,6 +376,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_bootstrap_wait_for_db.py
     tests/test_build_hand_pinned_images.py
     tests/test_ci_test_lists.py
+    tests/test_ci_side_by_side.py
     tests/test_control_proof.py
     tests/test_daily_summary_local_day.py
     tests/test_db_pitr.py
@@ -390,16 +392,12 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_verdify_services_soil.py
     tests/test_climate_law_year.py
   )
-  case "$VALIDATE_PART" in
-    pure-logic-1) shard=0 ;;
-    pure-logic-2) shard=1 ;;
-    *) shard=all ;;
-  esac
-  selected=()
-  for i in "${!PURE_LOGIC_TESTS[@]}"; do
-    if [ "$shard" = all ] || [ $((i % 2)) -eq "$shard" ]; then selected+=("${PURE_LOGIC_TESTS[$i]}"); fi
-  done
-  $PY -m pytest -q -rs "${selected[@]}"
+  if [ -n "${PURE_LOGIC_SHARD:-}" ]; then
+    # shellcheck disable=SC2207 # no file name has a space
+    PURE_LOGIC_TESTS=($($PY ci/gha/side_by_side.py "$PURE_LOGIC_SHARD" "${PURE_LOGIC_TESTS[@]}"))
+  fi
+  # Without a file pytest would run every test of the repository.
+  $PY -m pytest -q -rs "${PURE_LOGIC_TESTS[@]:?no test file selected}"
 fi
 
 if in_part rest; then

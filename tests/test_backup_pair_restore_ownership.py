@@ -156,10 +156,10 @@ def test_native_role_inventory_uses_transport_login_when_owner_is_peer_denied(pr
         text=True,
         capture_output=True,
         env=env,
-        timeout=30,
+        timeout=60,
     )
     assert denied.returncode != 0 and "could not connect to database" in denied.stderr
-    result = subprocess.run(["/bin/bash", "-c", export[0]], text=True, capture_output=True, env=env, timeout=30)
+    result = subprocess.run(["/bin/bash", "-c", export[0]], text=True, capture_output=True, env=env, timeout=60)
     assert result.returncode == 0, result.stderr
     assert "CREATE ROLE verdify;" in result.stdout
     assert "PASSWORD" not in result.stdout

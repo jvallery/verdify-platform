@@ -167,7 +167,7 @@ def observe(native_diagnostics, *, now=NOW, overrides=None):
         [str(binary), str(now), *(str(v) for probe in PROBES for v in values[probe])],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=60,
     )
     assert result.returncode == 0, f"{result.stderr}\n{json.dumps(manifest, sort_keys=True)}"
     count, health = result.stdout.strip().split("|", 1)
@@ -237,7 +237,7 @@ def observe_averages_and_mask(native_diagnostics, *, now=NOW, overrides=None):
         [str(binary), str(now), *(str(v) for probe in PROBES for v in values[probe]), "averages"],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=60,
     )
     assert result.returncode == 0, f"{result.stderr}\n{json.dumps(manifest, sort_keys=True)}"
     *averages, mask = result.stdout.strip().split("|")
@@ -343,7 +343,7 @@ def observe_mask_sequence(native_diagnostics, ops):
         [str(binary), str(NOW), *(str(v) for probe in PROBES for v in values[probe]), "seq", ops],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=60,
     )
     assert result.returncode == 0, f"{result.stderr}\n{json.dumps(manifest, sort_keys=True)}"
     return [int(v) for v in result.stdout.strip().split(",")]
@@ -422,7 +422,7 @@ uint8_t wall_avgs_full = 0;
     )
 
     def read(raw):
-        out = subprocess.run([str(binary), str(raw & 0xFFFF)], capture_output=True, text=True, timeout=5, check=True)
+        out = subprocess.run([str(binary), str(raw & 0xFFFF)], capture_output=True, text=True, timeout=60, check=True)
         *temps, heat1, heat2 = out.stdout.split()
         return [float(t) for t in temps], (heat1, heat2)
 

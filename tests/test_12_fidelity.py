@@ -445,7 +445,7 @@ def test_lighting_automation_audit_static_passes():
         [sys.executable, "scripts/audit-lighting-automation.py", "--static-only"],
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr

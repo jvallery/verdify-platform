@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -28,8 +29,8 @@ def _writer_state(monkeypatch):
     monkeypatch.setattr(shared, "esp32", {"client": None, "keys": {}, "services": {}})
     monkeypatch.setattr(esp32_push, "_MIN_COMMAND_INTERVAL_S", 0.0)
     monkeypatch.setattr(esp32_push, "_BATCH_PAUSE_S", 0.0)
-    monkeypatch.setattr(esp32_push, "_COMMAND_TIMEOUT_S", 0.2)
-    monkeypatch.setattr(esp32_push, "_LIFECYCLE_CALLBACK_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(esp32_push, "_COMMAND_TIMEOUT_S", 60)
+    monkeypatch.setattr(esp32_push, "_LIFECYCLE_CALLBACK_TIMEOUT_S", 60)
     monkeypatch.setattr(esp32_push, "_LIFECYCLE_RETRY_S", 0.0)
     monkeypatch.setattr(esp32_push, "_DEVICE_WRITE_DISABLED_LOGGED", False)
     monkeypatch.setattr(shared, "writer_fatal_event", asyncio.Event())
@@ -230,7 +231,7 @@ async def test_terminal_lifecycle_failure_is_bounded_and_fail_closes_writer(monk
 
 
 @pytest.mark.asyncio
-async def test_hung_terminal_lifecycle_callback_times_out_and_fail_closes(monkeypatch):
+async def test_hung_terminal_lifecycle_callback_times_out_and_fail_closes(monkeypatch, own_time):
     calls: list[int] = []
     terminal_attempts = 0
 
@@ -248,11 +249,13 @@ async def test_hung_terminal_lifecycle_callback_times_out_and_fail_closes(monkey
         terminal_attempts += 1
         await asyncio.Event().wait()
 
+    started = own_time()
     result = await asyncio.wait_for(
         esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number")], on_state=on_state),
-        timeout=0.1,
+        timeout=60,
     )
 
+    assert own_time() - started < 1  # two attempts of 0.01 s
     assert result.sent_count == 1
     assert result.fatal_error == "lifecycle_persistence_unavailable"
     assert terminal_attempts == 2
@@ -287,11 +290,11 @@ async def test_cancel_during_queued_persistence_never_sends_or_strands_worker():
             on_state=on_state,
         )
     )
-    await asyncio.wait_for(queued_entered.wait(), timeout=5.0)
+    await asyncio.wait_for(queued_entered.wait(), timeout=60)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    await asyncio.wait_for(terminal.wait(), timeout=5.0)
+    await asyncio.wait_for(terminal.wait(), timeout=60)
 
     assert calls == []
     assert [outcome.status for outcome in states] == ["cancelled"]
@@ -323,12 +326,12 @@ async def test_cancellation_keeps_inflight_truth_and_cancels_every_unsent_comman
             on_state=on_state,
         )
     )
-    await asyncio.wait_for(entered.wait(), timeout=5.0)
+    await asyncio.wait_for(entered.wait(), timeout=60)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     release.set()
-    await asyncio.wait_for(terminal.wait(), timeout=5.0)
+    await asyncio.wait_for(terminal.wait(), timeout=60)
 
     assert calls == [1]
     terminal_states = [outcome.status for outcome in states if outcome.status != "queued"]
@@ -369,14 +372,14 @@ async def test_timeout_has_same_truthful_terminalization_as_explicit_cancel():
                 [("cmd_1", 1.0, "number"), ("cmd_2", 2.0, "number")],
                 on_state=on_state,
             ),
-            timeout=0.01,
+            timeout=0.5,
         )
     )
-    await asyncio.wait_for(entered.wait(), timeout=5.0)
+    await asyncio.wait_for(entered.wait(), timeout=60)
     with pytest.raises(TimeoutError):
         await task
     release.set()
-    await asyncio.wait_for(terminal.wait(), timeout=5.0)
+    await asyncio.wait_for(terminal.wait(), timeout=60)
 
     terminal_states = [outcome.status for outcome in states if outcome.status != "queued"]
     assert terminal_states == ["sent", "cancelled"]
@@ -418,7 +421,7 @@ async def test_queued_request_cannot_cross_transport_generation():
 
     _install_number_client(command)
     task = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number"), ("cmd_2", 2.0, "number")]))
-    await asyncio.wait_for(entered.wait(), timeout=5.0)
+    await asyncio.wait_for(entered.wait(), timeout=60)
     shared.transport_generation = 5
     release.set()
     result = await task
@@ -466,7 +469,7 @@ async def test_lease_is_rechecked_after_pacing_inside_physical_lock(monkeypatch)
     monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
     monkeypatch.setattr(esp32_push, "_pace_command", pace)
     task = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number")]))
-    await asyncio.wait_for(pace_entered.wait(), timeout=5.0)
+    await asyncio.wait_for(pace_entered.wait(), timeout=60)
     lease["held"] = False
     release_pace.set()
     result = await task
@@ -493,7 +496,7 @@ async def test_round_robin_pause_lets_urgent_request_overtake_long_batch():
     long_task = asyncio.create_task(
         esp32_push.push_to_esp32_detailed([(f"cmd_{index}", float(index), "number") for index in range(1, 7)])
     )
-    await asyncio.wait_for(first_quantum.wait(), timeout=5.0)
+    await asyncio.wait_for(first_quantum.wait(), timeout=60)
     urgent_task = asyncio.create_task(esp32_push.push_to_esp32_detailed([("urgent", 1.0, "number")]))
     long_result, urgent_result = await asyncio.gather(long_task, urgent_task)
 
@@ -516,7 +519,7 @@ async def test_queue_bound_fails_closed_without_sending_overflow(monkeypatch):
     monkeypatch.setattr(esp32_push, "_MAX_PENDING_REQUESTS", 2)
 
     first = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number")]))
-    await asyncio.wait_for(first_entered.wait(), timeout=5.0)
+    await asyncio.wait_for(first_entered.wait(), timeout=60)
     second = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_2", 2.0, "number")]))
     await asyncio.sleep(0)
     overflow = await esp32_push.push_to_esp32_detailed([("cmd_3", 3.0, "number")])
@@ -542,7 +545,7 @@ async def test_newer_request_supersedes_only_older_unsent_same_parameter():
 
     _install_number_client(command)
     old = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number"), ("cmd_2", 2.0, "number")]))
-    await asyncio.wait_for(entered.wait(), timeout=5.0)
+    await asyncio.wait_for(entered.wait(), timeout=60)
     new = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_2", 20.0, "number")]))
     await asyncio.sleep(0)
     release.set()
@@ -616,23 +619,22 @@ async def test_real_long_batch_keeps_concurrent_heartbeat_below_twice_cadence(mo
     _install_number_client(command)
     monkeypatch.setattr(esp32_push, "_BATCH_PAUSE_S", 0.01)
     cadence = 0.02
-    starts: list[float] = []
 
-    async def heartbeat():
-        loop = asyncio.get_running_loop()
-        target = loop.time()
-        for _ in range(5):
-            target += cadence
-            await asyncio.sleep(max(0.0, target - loop.time()))
-            starts.append(loop.time())
+    async def longest_wait() -> float:
+        """The longest time that another task waited for its turn during one batch. It asks every millisecond."""
+        long_batch = asyncio.create_task(
+            esp32_push.push_to_esp32_detailed([(f"cmd_{index}", float(index), "number") for index in range(1, 13)])
+        )
+        longest, last = 0.0, time.perf_counter()
+        while not long_batch.done():
+            await asyncio.sleep(0.001)
+            now = time.perf_counter()
+            longest, last = max(longest, now - last), now
+        assert (await long_batch).sent_count == 12
+        return longest
 
-    long_batch = asyncio.create_task(
-        esp32_push.push_to_esp32_detailed([(f"cmd_{index}", float(index), "number") for index in range(1, 13)])
-    )
-    await heartbeat()
-    result = await long_batch
-
-    observed_intervals = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
-    assert result.sent_count == 12
-    assert observed_intervals
-    assert max(observed_intervals) < cadence * 2
+    # A heartbeat that waits less than its cadence stays below twice the cadence. A busy machine delays a turn now and
+    # then; a batch that holds the event loop does so every time.
+    deadline = time.monotonic() + 60
+    while (longest := await longest_wait()) >= cadence:
+        assert time.monotonic() < deadline, f"in every batch another task waits too long, last {longest:.3f} s"

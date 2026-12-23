@@ -50,12 +50,12 @@ def test_disconnected_caller_cannot_spawn_duplicate_upstream_work():
         def fetch():
             calls.append(True)
             started.set()
-            assert release.wait(2)
+            assert release.wait(60)
             return b"frame"
 
         cache = PublicCameraCache(frozenset({"a"}), 20, 100)
         first = asyncio.create_task(cache.get("a", fetch))
-        assert await asyncio.to_thread(started.wait, 1)
+        assert await asyncio.to_thread(started.wait, 60)
         first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first

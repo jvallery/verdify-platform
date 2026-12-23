@@ -370,7 +370,8 @@ def test_a_closed_database_window_ends_the_run_quietly(harness, minute):
 
 
 def test_a_script_that_the_window_cuts_off_ends_the_run_quietly(harness):
-    run = harness(FIXTURE_NOW=str(HOUR + 31 * 60 - 1), FIXTURE_HANG="lab-numbers.py")
+    # The first script must be through before the window closes, also on a busy worker: ten seconds are left.
+    run = harness(FIXTURE_NOW=str(HOUR + 31 * 60 - 10), FIXTURE_HANG="lab-numbers.py")
     assert run.returncode == 0, run.stdout + run.stderr
     assert "class=database_window_closed;" in run.stderr
     assert harness.log("steps.log") == ["lab-export-csv.py", "lab-numbers.py"] and not harness.log("aws.log")
@@ -444,7 +445,7 @@ def test_capture_deadline_is_independent_of_build_time():
 
 
 def _wait_for(path: Path) -> None:
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while not path.exists() and time.monotonic() < deadline:
         time.sleep(0.02)
     assert path.exists(), "the run never reached the store"
@@ -466,7 +467,7 @@ def test_outer_lock_ends_a_second_run_before_it_reads_anything(harness):
         assert busy["last_contention_at_utc"].endswith("Z") and busy["last_success"] is None
     finally:
         harness.block_release.touch()
-    out, err = winner.communicate(timeout=20)
+    out, err = winner.communicate(timeout=60)
     assert winner.returncode == 0, out + err
     finished = harness.status()
     assert finished["last_attempt"]["outcome"] == "succeeded"
@@ -656,7 +657,7 @@ def test_cache_lock_paths_fail_closed_without_following_or_mutating_outside_targ
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=60,
     )
 
     assert proc.returncode == 2
@@ -711,7 +712,7 @@ def test_cache_lock_reentry_rejects_forged_unrelated_descriptor_without_mutation
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=60,
     )
 
     assert proc.returncode == 2
@@ -758,7 +759,7 @@ def test_forged_unrelated_descriptor_never_creates_missing_cache_root(
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=60,
     )
 
     assert proc.returncode == 2
@@ -807,7 +808,7 @@ def test_cache_root_intermediate_symlink_preserves_outside_tree(
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=60,
     )
 
     assert proc.returncode == 2
@@ -1181,10 +1182,10 @@ def test_site_initializer_waits_for_active_publisher_lock(harness, tmp_path: Pat
     finally:
         harness.block_release.touch()
 
-    publisher_stdout, publisher_stderr = publisher.communicate(timeout=20)
+    publisher_stdout, publisher_stderr = publisher.communicate(timeout=60)
     assert publisher.returncode == 0, publisher_stdout + publisher_stderr
     assert initializer is not None
-    initializer_stdout, initializer_stderr = initializer.communicate(timeout=20)
+    initializer_stdout, initializer_stderr = initializer.communicate(timeout=60)
     assert initializer.returncode == 0, initializer_stdout + initializer_stderr
     assert "77.9 %" in (harness.work / "public" / "index.html").read_text(encoding="utf-8")  # not the fallback
 

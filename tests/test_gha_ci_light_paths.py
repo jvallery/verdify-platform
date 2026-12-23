@@ -551,7 +551,7 @@ def postgres_bin(workspace, timescale=False):
     return workspace
 
 def main():
-    for _ in range(1000):  # until the free space was read during the run
+    for _ in range(6000):  # until the free space was read during the run
         if os.path.exists("read-again"):
             break
         time.sleep(0.01)

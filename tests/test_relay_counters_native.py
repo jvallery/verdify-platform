@@ -81,7 +81,7 @@ static climate_law::RelayInputs law_relay_in{};
         """One run of the controller: its payloads, the fans' seconds that pick the lead, and the flash after it."""
         saved = [value if settings[name]["restore_value"] else 0 for name, value in FLASH.items()]
         command = [str(binary), str(seconds), end, *map(str, saved)]
-        out = subprocess.run(command, check=True, capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(command, check=True, capture_output=True, text=True, timeout=60).stdout
         *payloads, lead, flash = out.splitlines()
         return [json.loads(p) for p in payloads], lead.split(), dict(zip(FLASH, map(int, flash.split()), strict=True))
 

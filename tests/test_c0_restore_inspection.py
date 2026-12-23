@@ -46,7 +46,7 @@ def prepared(tmp_path):
     paths = {"work": work, "db": ROOT / "db", "scripts": ROOT / "scripts", "tmp": output}
     init, main = scripts()
     prep = relocate(section(init, "C0_INSPECTION_PREPARE"), paths)
-    result = subprocess.run(["sh", "-ec", prep], text=True, capture_output=True, timeout=30)
+    result = subprocess.run(["sh", "-ec", prep], text=True, capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr
     return paths, relocate(section(main, "C0_CATALOG_INSPECTION"), paths)
 
@@ -79,7 +79,7 @@ def test_changed_sql_refuses_before_database_process(prepared):
     sql = paths["work"] / "c0-inspection/verdify_api_runtime_login.sql"
     with sql.open("a") as stream:
         stream.write("\nSELECT 'unreviewed';\n")
-    result = subprocess.run(["bash", "-ec", script], text=True, capture_output=True, timeout=10)
+    result = subprocess.run(["bash", "-ec", script], text=True, capture_output=True, timeout=60)
     assert result.returncode == 1 and "missing or changed" in result.stderr
     assert "C0_CATALOG_BEGIN" not in result.stdout
 
@@ -215,7 +215,7 @@ def test_resource_only_inspection_preparation_does_not_skip_source_checks(tmp_pa
     # No packaged transition helper: detecting 248 must try the checked-source
     # path and fail, never report successful preparation with no inspection SQL.
     prep = relocate(section(scripts()[0], "C0_INSPECTION_PREPARE"), paths)
-    result = subprocess.run(["sh", "-ec", prep], text=True, capture_output=True, timeout=30)
+    result = subprocess.run(["sh", "-ec", prep], text=True, capture_output=True, timeout=60)
     assert result.returncode != 0
     assert not (paths["work"] / "c0-inspection").exists()
 
@@ -236,7 +236,7 @@ def test_component_stays_inactive_and_can_render_without_secret_resources(tmp_pa
         ["kustomize", "build", str(tmp_path), "--load-restrictor", "LoadRestrictionsNone"],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=60,
     )
     assert result.returncode == 0, result.stderr
     documents = [doc for doc in yaml.safe_load_all(result.stdout) if doc]

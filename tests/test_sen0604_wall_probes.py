@@ -17,7 +17,8 @@ from verdify_services.series import METRICS
         ("west_soil_probe", "9", ("west", "west_wall"), "west"),
     ],
 )
-def test_wall_probe_registers_have_end_to_end_bindings(controller, address, prefixes, zone):
+def test_wall_probe_registers_have_end_to_end_bindings(controller, address, prefixes, zone, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "ingestor"))
     from entity_map import CLIMATE_MAP
 
     soil_probes = [probe for probe in _controllers() if "soil_probe" in probe["id"]]

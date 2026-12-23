@@ -104,7 +104,7 @@ def controller(tmp_path_factory):
 
     def play(scene):
         """Play the steps; a number is that many passes, one a second. Returns every call with its second."""
-        out = subprocess.run([str(binary), *scene.split()], check=True, capture_output=True, text=True, timeout=10)
+        out = subprocess.run([str(binary), *scene.split()], check=True, capture_output=True, text=True, timeout=60)
         return out.stdout.splitlines()
 
     return play

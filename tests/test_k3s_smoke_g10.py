@@ -57,7 +57,7 @@ def _preflight(tmp_path, **overrides):
     env.pop("KUBECONFIG", None)
     env.update(overrides)
     args = ["bash", str(SCRIPT), "smoke", "--expected-api-sha", SHA, "--expected-api-digest", DIGEST]
-    return subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=20)
+    return subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
 
 
 def test_smoke_preflight_fails_loudly_without_kubeconfig(tmp_path):
@@ -99,7 +99,7 @@ def test_smoke_preflight_fails_loudly_without_python_modules(tmp_path):
         ("operator_wrong_sha", 1, "operator api: /readyz unavailable/not ready: source_revision differs"),
     ],
 )
-def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
+def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, own_time):
     def route(*path_parameters):
         return {"get": {"parameters": [{"name": name, "in": "path", "required": True} for name in path_parameters]}}
 
@@ -180,14 +180,14 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
             '  *" get deploy verdify-mcp -o jsonpath={.spec.replicas} "*) printf "1" ;;\n'
             '  *" get deploy verdify-mcp -o jsonpath={.status.readyReplicas} "*) printf "1" ;;\n'
             '  *" exec -i mcp-one -c mcp "*) if [ "$MOCK_MCP_OK" = 1 ]; then printf "authenticated inventory\\n"; '
-            'if [ "$MOCK_MCP_STALL" = 1 ]; then exec sleep 60; fi; else exit 1; fi ;;\n'
+            'if [ "$MOCK_MCP_STALL" = 1 ]; then exec sleep 600; fi; else exit 1; fi ;;\n'
             '  *" exec verdify-db-0 -c postgres "*) printf "%s\\n" "$MOCK_SNAPSHOT" ;;\n'
-            '  *" port-forward svc/verdify-api "*) sleep 30 ;;\n'
+            '  *" port-forward svc/verdify-api "*) exec sleep 600 ;;\n'
             '  *" get deploy verdify-operator-api -o jsonpath={.spec.replicas} "*) printf "1" ;;\n'
             '  *" get deploy verdify-operator-api -o jsonpath={.status.readyReplicas} "*) '
             'printf "%s" "$MOCK_OPERATOR_READY" ;;\n'
             '  *" get deploy verdify-operator-api "*) printf "%s" "$MOCK_OPERATOR_IMAGE" ;;\n'
-            '  *" port-forward svc/verdify-operator-api "*) sleep 30 ;;\n'
+            '  *" port-forward svc/verdify-operator-api "*) exec sleep 600 ;;\n'
             "  *) exit 1 ;;\n"
             "esac\n"
         )
@@ -210,6 +210,7 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
         )
         expected_sha = "d" * 40 if case == "wrong_sha" else SHA
         expected_digest = "sha256:" + "e" * 64 if case == "wrong_digest" else DIGEST
+        started = own_time()
         result = subprocess.run(
             [
                 "bash",
@@ -223,14 +224,16 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
                 expected_sha,
                 "--expected-api-digest",
                 expected_digest,
-                *(["--timeout", "1"] if case == "stalled_tools" else []),
+                *(["--timeout", "5"] if case == "stalled_tools" else []),
             ],
             cwd=ROOT,
             env=env,
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=60,
         )
+        # A stalled read ends at --timeout, and an error is not read again for a minute.
+        assert own_time() - started < 20
         assert result.returncode == expected_code, result.stdout + result.stderr
         assert expected_text in result.stdout
         if case == "good":
@@ -301,7 +304,7 @@ def test_dashboard_smoke_prints_only_check_lines_and_fails_closed(tmp_path, mock
         env=env,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
     )
     assert result.returncode == expected_code, result.stdout + result.stderr
     assert expected_text in result.stdout
@@ -340,7 +343,7 @@ def test_dashboard_smoke_prints_only_check_lines_and_fails_closed(tmp_path, mock
 )
 def test_dashboard_smoke_refuses_bad_usage(arguments):
     result = subprocess.run(
-        ["bash", str(DASHBOARD_SMOKE), *arguments], cwd=ROOT, capture_output=True, text=True, timeout=20
+        ["bash", str(DASHBOARD_SMOKE), *arguments], cwd=ROOT, capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 2
 
@@ -377,8 +380,8 @@ if "exec -i deploy/verdify-dashboard-web" in line:
         [
             ("http://127.0.0.1:3000", os.environ["MOCK_BFF"]),
             ("const POLL_MS = 5000;", "const POLL_MS = 5;"),
-            ("const CONFIRM_MS = 300000;", "const CONFIRM_MS = 400;"),
-            ("const LUTRON_MS = 30000;", "const LUTRON_MS = 400;"),
+            ("const CONFIRM_MS = 300000;", "const CONFIRM_MS = " + os.environ["MOCK_WAIT_MS"] + ";"),
+            ("const LUTRON_MS = 30000;", "const LUTRON_MS = " + os.environ["MOCK_WAIT_MS"] + ";"),
         ],
     )
 if "exec -i deploy/verdify-mcp" in line:
@@ -747,6 +750,9 @@ def fake_mcp(
     return answer
 
 
+WAIT_ENDS = {"MOCK_WAIT_MS": "400"}
+
+
 def run_leg(tmp_path, world, *arguments, mcp=None, **mocks):
     """The real script with the stand-in kubectl, the fake BFF and, for the parity read, the fake MCP."""
     kubectl = tmp_path / "kubectl"
@@ -770,6 +776,7 @@ def run_leg(tmp_path, world, *arguments, mcp=None, **mocks):
             OPERATOR_API_TOKEN=OPERATOR_VALUE,
             VERDIFY_MCP_TOKEN_IRIS=IRIS_VALUE,
             DASHBOARD_WRITES_ENABLED="true" if world.me_writes else "false",
+            MOCK_WAIT_MS="60000",  # a busy machine is slow; a test in which the wait must end in vain passes WAIT_ENDS
         )
         env.update(mocks)
         result = subprocess.run(
@@ -1012,7 +1019,7 @@ def test_write_legs_refuse_to_start_and_write_nothing(tmp_path, arguments, optio
 @needs_node
 def test_operator_leg_releases_a_write_that_never_confirms(tmp_path):
     world = FakeDashboard(never_confirms=True)
-    result, _, _ = run_leg(tmp_path, world, "--role", "operator")
+    result, _, _ = run_leg(tmp_path, world, "--role", "operator", **WAIT_ENDS)
     assert result.returncode == 1
     assert (
         "FAIL  API-09 reads mister_engage_delay_s confirmed within 0.4 s (last read not_confirmed, no_match)"
@@ -1044,7 +1051,7 @@ def test_operator_leg_is_not_green_when_someone_else_released_its_write(tmp_path
 @needs_node
 def test_operator_leg_fails_when_the_device_stays_on_the_checks_value(tmp_path):
     world = FakeDashboard(device_stays=True)
-    result, _, _ = run_leg(tmp_path, world, "--role", "operator")
+    result, _, _ = run_leg(tmp_path, world, "--role", "operator", **WAIT_ENDS)
     assert result.returncode == 1
     assert "FAIL  the device leaves the check's mister_engage_delay_s within 0.4 s" in result.stdout
 
@@ -1136,7 +1143,7 @@ def test_lights_leg_prints_a_503s_result_and_passes_on_the_late_readback(tmp_pat
 @needs_node
 def test_lights_leg_fails_on_the_readback_and_still_goes_back_to_automatic(tmp_path):
     world = FakeDashboard(lutron_never=True)
-    result, _, _ = run_leg(tmp_path, world, "--role", "operator", "--lights")
+    result, _, _ = run_leg(tmp_path, world, "--role", "operator", "--lights", **WAIT_ENDS)
     assert result.returncode == 1
     assert "FAIL  API-13 reads Lutron off on the main light within 0.4 s (last read on)" in result.stdout
     # The light never left the intent, so no second switch; the automatic switch is still written and released.
@@ -1147,7 +1154,7 @@ def test_lights_leg_fails_on_the_readback_and_still_goes_back_to_automatic(tmp_p
 @pytest.mark.parametrize("status", [500, 200])
 def test_lights_leg_goes_back_to_automatic_after_any_answer_but_a_4xx_because_it_may_have_switched(tmp_path, status):
     world = FakeDashboard(statuses={"/api/v1/equipment/lights/main/off": status})
-    result, _, _ = run_leg(tmp_path, world, "--role", "operator", "--lights")
+    result, _, _ = run_leg(tmp_path, world, "--role", "operator", "--lights", **WAIT_ENDS)
     assert result.returncode == 1
     assert f"API-20 main off has no confirmation yet, and Lutron may still switch late ({status})" in result.stdout
     assert [call["method"] for call in world.calls_writing()] == ["POST", "PUT", "DELETE"]
@@ -1394,7 +1401,7 @@ def run_agent_program(answer, **env):
             env={**agent_env(mcp.url), **env},
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=60,
         )
 
 
@@ -1403,13 +1410,14 @@ def test_agent_program_writes_one_step_releases_and_prints_only_states_and_codes
     calls = []
     result = run_agent_program(fake_mcp(calls, row=AGENT_ROW, stream=stream))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.splitlines() == [
+    # The program reads at once after the release, not after its pause of five seconds.
+    assert re.sub(r"read [0-4] s after", "read at once after", result.stdout).splitlines() == [
         "PASS sw_gl_grow_out_of_service can take the check: its newest desired row is absent or released",
         "WRITING",
         "PASS set_setting answers state requested",
         "PASS set_setting(release=true) answers state released",
         "PASS sw_gl_grow_out_of_service reads its registry default 0 on the device again: "
-        "readback 0 observed at 2026-12-06T18:00:00Z, read 0 s after the release",
+        "readback 0 observed at 2026-12-06T18:00:00Z, read at once after the release",
     ]
     tools = [call["params"] for call in calls if call["method"] == "tools/call"]
     # The second settings read is the check before the release, the third the readback after it.
@@ -1486,19 +1494,21 @@ def test_agent_program_prints_a_refusals_code_and_releases_nothing():
 
 
 def test_agent_program_retries_its_first_connect():
+    # The program tells when it waits, so the server starts after a refused connect, also on a slow machine.
+    told = "import time\n_sleep = time.sleep\ntime.sleep = lambda s: (print('waits', s, flush=True), _sleep(s))\n"
     with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
+        probe.bind(("127.0.0.1", 0))  # held, so that no other process takes the port meanwhile
         port = probe.getsockname()[1]
-    process = subprocess.Popen(
-        [sys.executable, "-c", agent_program()],
-        env=agent_env(f"http://127.0.0.1:{port}"),
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    # Nothing listens for the first second, as the CNI can refuse a brand-new pod.
-    time.sleep(1)
+        process = subprocess.Popen(
+            [sys.executable, "-c", told + agent_program()],
+            env=agent_env(f"http://127.0.0.1:{port}"),
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        # Nothing listens yet, as the CNI can refuse a brand-new pod. Linux says so at once, macOS after 8 s.
+        assert process.stdout.readline() == "waits 2\n"
     with _Serve(fake_mcp([], row=AGENT_ROW), port=port):
-        stdout, _ = process.communicate(timeout=20)
+        stdout, _ = process.communicate(timeout=60)
     assert process.returncode == 0, stdout
     assert "PASS set_setting(release=true) answers state released" in stdout
 
@@ -1514,7 +1524,7 @@ def test_agent_program_refused_key_says_so_and_never_prints_it():
     assert "KEY-VALUE" not in result.stdout + result.stderr
 
 
-def test_agent_program_releases_on_sigterm_after_the_write():
+def test_agent_program_releases_on_sigterm_after_the_write(own_time):
     calls = []
     writing = threading.Event()
 
@@ -1529,9 +1539,11 @@ def test_agent_program_releases_on_sigterm_after_the_write():
         process = subprocess.Popen(
             [sys.executable, "-c", agent_program()], env=agent_env(mcp.url), stdout=subprocess.PIPE, text=True
         )
-        assert writing.wait(timeout=15)
+        assert writing.wait(timeout=60)
         process.send_signal(signal.SIGTERM)
-        stdout, _ = process.communicate(timeout=25)
+        signalled = own_time()
+        stdout, _ = process.communicate(timeout=60)
+    assert own_time() - signalled < 25  # Kubernetes kills the Pod 30 s after the signal
     assert process.returncode == 143
     assert "PASS set_setting(release=true) answers state released" in stdout
     assert len(agent_released(calls)) == 1
@@ -1591,10 +1603,11 @@ def test_agent_program_waits_through_a_readback_still_at_1_until_it_reads_0():
                 message["result"]["content"][0]["text"] = json.dumps({"items": [current]})
         return status, message
 
-    result = run_agent_program(first_read_still_at_1, SMOKE_BACK_WAIT_S="20")
+    result = run_agent_program(first_read_still_at_1, SMOKE_BACK_WAIT_S="60")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "FAIL" not in result.stdout
-    assert "readback 0 observed at 2026-12-06T18:00:40Z, read 5 s after the release" in result.stdout
+    # The second read, after one pause of five seconds.
+    assert re.search(r"readback 0 observed at 2026-12-06T18:00:40Z, read [5-9] s after the release", result.stdout)
     names = [call["params"]["name"] for call in calls if call["method"] == "tools/call"]
     assert names == ["settings", "set_setting", "settings", "set_setting", "settings", "settings"]
 

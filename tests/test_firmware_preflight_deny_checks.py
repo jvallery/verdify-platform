@@ -70,7 +70,7 @@ def run_preflight(
         }
     )
     return subprocess.run(
-        ["bash", str(PREFLIGHT)], capture_output=True, text=True, timeout=30, cwd=str(tmp_path), env=env
+        ["bash", str(PREFLIGHT)], capture_output=True, text=True, timeout=60, cwd=str(tmp_path), env=env
     )
 
 

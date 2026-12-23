@@ -67,7 +67,7 @@ def _source_and_run(snippet: str, env: dict[str, str] | None = None) -> subproce
         ["bash", "-c", f'. "{LIB}"; {snippet}'],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=60,
         env=_clean_env(env),
     )
 
@@ -82,7 +82,7 @@ def test_lib_exists_and_sources_clean():
 
 
 def test_lib_has_no_bash_syntax_errors():
-    res = subprocess.run(["bash", "-n", str(LIB)], capture_output=True, text=True, timeout=15)
+    res = subprocess.run(["bash", "-n", str(LIB)], capture_output=True, text=True, timeout=60)
     assert res.returncode == 0, res.stderr
 
 
@@ -306,7 +306,7 @@ def test_preflight_resolves_psql_not_docker_on_socketless_runner(tmp_path):
         ["bash", str(PREFLIGHT)],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=60,
         cwd=str(REPO_ROOT),
         env=env,
     )

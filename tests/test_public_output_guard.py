@@ -760,9 +760,9 @@ def test_iso_bmff_many_mdat_sample_validation_is_linear(tmp_path):
     artifact = tmp_path / "many-mdats.mp4"
     artifact.write_bytes(iso_bmff_many_mdat_fixture())
 
-    started = time.perf_counter()
+    started = time.process_time()
     findings = guard.scan_root(tmp_path)
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started  # not the time that other processes took
 
     assert findings == []
     # The former nested containment and gap walks took more than 20 seconds
@@ -1540,9 +1540,9 @@ def test_guard_has_linear_zero_and_png_fast_paths(tmp_path, monkeypatch):
         return original(value)
 
     monkeypatch.setattr(guard, "_value_reasons", counted)
-    started = time.perf_counter()
+    started = time.process_time()
     findings = guard.scan_root(tmp_path)
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started  # not the time that other processes took
 
     assert findings == []
     assert calls <= zero_size // guard.BINARY_CHUNK_SIZE + 3
@@ -1948,7 +1948,7 @@ cp -a "${source_dir%/}/." "${destination%/}/"
             capture_output=True,
             text=True,
             check=False,
-            timeout=20,
+            timeout=60,
         )
 
         if failure_mode == "success":
@@ -2087,7 +2087,7 @@ for _request in sys.stdin:
             assert request() == release
     finally:
         reader.terminate()
-        reader.wait(timeout=10)
+        reader.wait(timeout=60)
 
 
 def test_atomic_promoter_rejects_post_scan_path_swap_and_hardlink_before_exchange(tmp_path):

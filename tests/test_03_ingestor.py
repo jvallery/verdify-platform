@@ -487,7 +487,7 @@ async def test_long_writer_does_not_delay_short_periodic_task_past_cadence():
 
     started = ingestor._launch_due_tasks(pool, tasks, last_run, running, 400.0, {"setpoint_dispatch": 300.0})
     assert started == ["setpoint_dispatch", "planning_heartbeat"]
-    await asyncio.wait_for(writer_started.wait(), timeout=0.2)
+    await asyncio.wait_for(writer_started.wait(), timeout=60)
     await asyncio.sleep(0)
     assert len(heartbeat_starts) == 1
     assert not running["setpoint_dispatch"].done()
@@ -535,6 +535,7 @@ async def test_real_writer_queue_contention_does_not_starve_periodic_confirmatio
     )
     monkeypatch.setattr(esp32_push, "_MIN_COMMAND_INTERVAL_S", 0.0)
     monkeypatch.setattr(esp32_push, "_BATCH_PAUSE_S", 0.0)
+    monkeypatch.setattr(esp32_push, "_COMMAND_TIMEOUT_S", 600)  # the held command never frees the queue by itself
 
     async def dispatcher(_pool):
         return await esp32_push.push_to_esp32_detailed([(f"cmd_{i}", float(i), "number") for i in range(1, 7)])
@@ -560,7 +561,7 @@ async def test_real_writer_queue_contention_does_not_starve_periodic_confirmatio
             "setpoint_confirmation",
             "planning_heartbeat",
         ]
-        await asyncio.wait_for(first_command_entered.wait(), timeout=0.2)
+        await asyncio.wait_for(first_command_entered.wait(), timeout=60)
 
         async def on_urgent_state(outcomes):
             if all(outcome.status == "queued" for outcome in outcomes):
@@ -569,7 +570,7 @@ async def test_real_writer_queue_contention_does_not_starve_periodic_confirmatio
         urgent = asyncio.create_task(
             esp32_push.push_to_esp32_detailed([("urgent", 1.0, "number")], on_state=on_urgent_state)
         )
-        await asyncio.wait_for(urgent_queued.wait(), timeout=0.2)
+        await asyncio.wait_for(urgent_queued.wait(), timeout=60)
 
         for tick in (401.1, 402.2, 403.3):
             await asyncio.gather(running["setpoint_confirmation"], running["planning_heartbeat"])

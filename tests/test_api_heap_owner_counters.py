@@ -41,7 +41,7 @@ def compile_and_run(tmp_path, name, source):
         check=True,
         timeout=60,
     )
-    subprocess.run([str(binary)], check=True, timeout=15)
+    subprocess.run([str(binary)], check=True, timeout=60)
 
 
 def test_selected_source_snapshot_no_allocations_or_mutation(tmp_path):

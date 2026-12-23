@@ -215,7 +215,7 @@ def test_catalog_drift_while_waiting_for_migration_lock_is_not_blessed(qualified
         await owner.execute("SELECT pg_advisory_lock(hashtext('verdify-schema-migrations'))")
         pending = asyncio.create_task(asyncio.to_thread(execute, sql))
         try:
-            async with asyncio.timeout(10):
+            async with asyncio.timeout(60):
                 while not await owner.fetchval("""SELECT EXISTS(SELECT 1 FROM pg_stat_activity
                     WHERE pid<>pg_backend_pid() AND wait_event='advisory'
                       AND query LIKE '%verdify-schema-migrations%')"""):

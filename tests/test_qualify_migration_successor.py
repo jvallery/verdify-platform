@@ -671,7 +671,7 @@ time.sleep(600)  # the exec stream that does not end with its inner psql
 """
 
 
-def test_a_killed_inner_psql_makes_the_tool_refuse_within_ten_seconds(tmp_path):
+def test_a_killed_inner_psql_makes_the_tool_refuse_within_ten_seconds(tmp_path, own_time):
     import os
     import signal
     import threading
@@ -682,17 +682,17 @@ def test_a_killed_inner_psql_makes_the_tool_refuse_within_ten_seconds(tmp_path):
     killed = {}
 
     def kill_inner():
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 60
         while not pidfile.exists() or not pidfile.read_text():
             assert time.monotonic() < deadline
             time.sleep(0.05)
         os.kill(int(pidfile.read_text()), signal.SIGKILL)
-        killed["at"] = time.monotonic()
+        killed["at"] = own_time()
 
     threading.Thread(target=kill_inner, daemon=True).start()
     with pytest.raises(qualifier.QualificationError, match="inner psql exited .* did not end"):
         qualifier.run([sys.executable, str(outer), str(pidfile)], "SELECT 1;\n")
-    assert time.monotonic() - killed["at"] < 10
+    assert own_time() - killed["at"] < 10
 
 
 def test_a_session_whose_inner_psql_exits_cleanly_reads_as_before(tmp_path):
