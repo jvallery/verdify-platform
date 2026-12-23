@@ -112,7 +112,7 @@ change it or clear the mark, logged with who did it (last write wins; plan secti
   circuits' out-of-service switches) and answers `forbidden` for every other row, the band rows and the drying cost
   limit included (`tests/test_dashboard_db_mcp_settings.py`, `tests/test_law_owner_only_settings.py`).
 - **The band and the drying cost limit.** Owner only (`OWNER_ONLY_PARAMS`): written only from the dashboard under
-  a signed-in operator. The house band has no agent write tool; `band_profile` and `band_profile_preview` read it
+  the owner's own sign-in. The house band has no agent write tool; `band_profile` and `band_profile_preview` read it
   and evaluate a draft.
 - **Plans.** Nothing writes `plan_journal`, `setpoint_plan`, `plan_delivery_log` or `planner_trigger_ledger`, every
   `setpoint_plan` row is inactive, and no read or push treats a plan as in force. The tables stay because the public

@@ -71,7 +71,7 @@ shown. Nothing sends a policy vector.
 
 - **Owner only** (`OWNER_ONLY_PARAMS` in `verdify_schemas/tunable_registry.py`): the band rows (house and zone), the
   zone priorities, the drying cost limit and `manual_override_timeout_min`. `verdify_services.settings` refuses a
-  write or a release of one from any actor but a signed-in dashboard operator. The set is named member by member and
+  write or a release of one from any actor but the owner on the dashboard. The set is named member by member and
   asserted against the registry's band rows, so it cannot grow silently.
 - **Agents** (`AGENT_SETTABLE_PARAMS`): `sw_occupancy_inhibit`, `sw_gl_main_out_of_service` and
   `sw_gl_grow_out_of_service`. MCP `set_setting` refuses everything else for an agent. A test checks that an agent's

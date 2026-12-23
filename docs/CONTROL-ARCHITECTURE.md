@@ -290,7 +290,7 @@ and shown on the estate's generated dashboards.
 | To change | Do this | Firmware release? |
 |---|---|---|
 | The band | The band editor on the dashboard (`PUT /band/profile`), which writes `crop_band_anchors` | No |
-| The drying cost limit | The setting `dry_cost_limit_kwh_per_kg`, written by a signed-in dashboard operator | No |
+| The drying cost limit | The setting `dry_cost_limit_kwh_per_kg`, written by the owner on the dashboard | No |
 | Occupancy inhibit, out-of-service switches | The dashboard (agents may write only these operator switches) | No |
 | A manual run | The panel buttons, or the dashboard's timed manual actions | No |
 | Irrigation programs, schedules, lines, the soft water budget | The dashboard water pages or the MCP irrigation tools | No |
@@ -299,8 +299,9 @@ and shown on the estate's generated dashboards.
 | Firmware logic | Edit `firmware/**`, run the gates in [`firmware-fsm-spec.md`](firmware-fsm-spec.md) section 12, then the signed flash path ([`runbooks/firmware-signed-artifacts.md`](runbooks/firmware-signed-artifacts.md)) | Yes |
 
 The band rows, the zone priorities, the drying cost limit and `manual_override_timeout_min` are owner-only: the
-settings service refuses a write from anyone but a signed-in dashboard operator (`OWNER_ONLY_PARAMS` in
-`verdify_schemas/tunable_registry.py`). An agent may write only `AGENT_SETTABLE_PARAMS`: the occupancy inhibit and
+settings service refuses a write from anyone but the dashboard operator whose sign-in the deployment names as the
+owner's (`OWNER_ONLY_PARAMS` in `verdify_schemas/tunable_registry.py`, `check_owner` in
+`verdify_services/settings.py`). An agent may write only `AGENT_SETTABLE_PARAMS`: the occupancy inhibit and
 the two light circuits' out-of-service switches.
 
 ---

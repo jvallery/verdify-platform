@@ -90,6 +90,10 @@ def test_the_deployment_runs_the_verdify_api_image_as_operator_api_on_8090(rende
             "name": "OPERATOR_API_TOKEN",
             "valueFrom": {"secretKeyRef": {"name": NAME, "key": "operator-api-token"}},
         },
+        {
+            "name": "OWNER_SIGN_IN",
+            "valueFrom": {"secretKeyRef": {"name": NAME, "key": "owner-sign-in", "optional": True}},
+        },
     ]
     assert container["resources"] == {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}}
     assert container["readinessProbe"]["httpGet"] == {"path": "/readyz", "port": "http"}

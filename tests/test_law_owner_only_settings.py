@@ -2,7 +2,7 @@
 
 The registry row takes its default, range and step from the constants module; the dispatcher sends it only to a
 controller that lists its entity; and verdify_services.settings refuses a write or release of it, or of any band row,
-from every actor but a signed-in dashboard operator (``forbidden``), which covers API-10/11, MCP set_setting and the
+from every actor but the owner on the dashboard (``forbidden``), which covers API-10/11, MCP set_setting and the
 band editor's API-24. MCP set_tunable's refusal is in tests/test_mcp_settings_tools.py. No database.
 """
 
@@ -32,7 +32,14 @@ from verdify_services.problems import ServiceError
 
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = DRY_COST_LIMIT_PARAM
-NOT_OWNERS = [AGENT, IRIS, Actor.agent("admin"), Actor.system("planner_study"), Actor.person("caretaker", "viewer")]
+NOT_OWNERS = [
+    AGENT,
+    IRIS,
+    Actor.agent("admin"),
+    Actor.system("planner_study"),
+    Actor.person("caretaker", "viewer"),
+    Actor.person("caretaker", "operator"),
+]
 
 
 def test_the_row_takes_its_numbers_from_the_constants_module():
@@ -139,7 +146,7 @@ def test_the_limit_outside_its_range_is_refused(value):
     assert (problem.code, problem.min, problem.max) == ("out_of_range", 0.0, 1.5)
 
 
-@pytest.mark.parametrize("actor", NOT_OWNERS, ids=lambda actor: f"{actor.source}:{actor.name}")
+@pytest.mark.parametrize("actor", NOT_OWNERS, ids=lambda actor: f"{actor.source}:{actor.name}:{actor.role}")
 def test_anyone_but_the_owner_is_refused_and_nothing_is_stored(actor):
     db = FakeDB()
     house = db.add_anchor("house", "temp_low", "sr", "all", 62.5)

@@ -37,7 +37,7 @@ from verdify_services.problems import ServiceError
 ROOT = Path(__file__).resolve().parents[1]
 OPENAPI = yaml.safe_load((ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
 NOW = datetime(2026, 11, 2, 18, 0, tzinfo=UTC)
-PERSON = Actor.person("jason", "operator")
+PERSON = Actor.person("jason", "operator", owner=True)
 IRIS = Actor.iris()
 AGENT = Actor.agent("steward")
 # Agents may write only an operator switch (climate refactor 4.2); the manual and range rules are shown on one.

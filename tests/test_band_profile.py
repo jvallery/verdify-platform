@@ -439,7 +439,7 @@ class SaveHarness:
 
 
 def save(patch=None, overrides=None, actor=None):
-    actor = actor or Actor.person("jason", "operator")
+    actor = actor or Actor.person("jason", "operator", owner=True)
     return asyncio.run(bp.write(None, actor, patch, overrides, True, "Warmer nights", None))
 
 
@@ -502,7 +502,9 @@ def stored_band(band):
 
 
 def set_one(db, param, value):
-    return asyncio.run(settings.write(db, Actor.person("jason", "operator"), param, value, True, None, None))
+    return asyncio.run(
+        settings.write(db, Actor.person("jason", "operator", owner=True), param, value, True, None, None)
+    )
 
 
 def anchor_value(db, name):

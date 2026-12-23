@@ -1169,15 +1169,11 @@ async def _check_writable(
 
 
 def check_owner(actor: Actor, param: str) -> None:
-    """Only the owner writes or releases an ``OWNER_ONLY_PARAMS`` setting (the band rows and the drying cost limit):
-    a signed-in dashboard operator. Any other actor (an MCP agent, Iris, the system) is refused with ``forbidden``."""
-    if param in OWNER_ONLY_PARAMS and not (actor.source == "dashboard" and actor.role == "operator"):
+    """Only the owner writes or releases an ``OWNER_ONLY_PARAMS`` setting (the band rows and the drying cost limit).
+    Any other actor (another operator, an MCP agent, Iris, the system) is refused with ``forbidden``."""
+    if param in OWNER_ONLY_PARAMS and not actor.owner:
         raise ServiceError(
-            problem(
-                "forbidden",
-                f"Only the owner sets {setting_label(param)}, from the dashboard; {actor.source} may not",
-                field="param",
-            )
+            problem("forbidden", f"Only the owner sets {setting_label(param)}, from the dashboard", field="param")
         )
 
 
@@ -1285,7 +1281,7 @@ async def _validate(conn: asyncpg.Connection, actor: Actor, param: str, value: o
 async def validate(conn: asyncpg.Connection, actor: Actor, param: str, value: float) -> ValidatedSetting:
     """Architecture §5.3, the only validator for desired state: the first failure raises ``ServiceError``.
 
-    1a. Owner only: a band row or the drying cost limit from anyone but a dashboard operator (``forbidden``).
+    1a. Owner only: a band row or the drying cost limit from anyone but the owner (``forbidden``).
     1b. Agents: Iris or an MCP agent may write only an operator switch (``forbidden``).
        1a and 1b run first for a known, writable setting, before the readback read.
     1. Known and writable (``unknown_target``; ``read_only`` with the reason, a crop-band setting included

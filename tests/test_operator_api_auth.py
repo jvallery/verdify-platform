@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import hashlib
 import json
 import re
@@ -150,7 +151,7 @@ PROBE = APIRouter()
 @PROBE.api_route("/probe", methods=["GET", "HEAD", *WRITE_METHODS])
 async def probe(request: Request) -> dict:
     actor: Actor = request.state.actor
-    return {"source": actor.source, "name": actor.name, "role": actor.role}
+    return actor.model_dump()
 
 
 @PROBE.get("/probe/timeout")
@@ -470,9 +471,18 @@ def test_the_actor_comes_from_the_session_row_and_x_authentik_headers_are_ignore
         "X-Authentik-Email": "jason@example.com",
     }
     body = client.get("/v1/probe", headers={**signed_in(viewer), **claims}).json()
-    assert body == {"source": "dashboard", "name": "caretaker", "role": "viewer"}
+    assert body == Actor.person("caretaker", "viewer").model_dump()
     assert_problem(client.post("/v1/probe", headers={**signed_in(viewer), **claims}), 403, "forbidden")
     assert_problem(client.get("/v1/me", headers={**with_bearer(), **claims}), 401, "unauthenticated")
+
+
+@pytest.mark.parametrize(("owner", "is_owner"), [("jason", True), ("caretaker", False), ("", False)])
+def test_the_owner_is_the_person_whose_sign_in_the_settings_name(db, owner, is_owner):
+    app = operator_api.create_app(settings=dataclasses.replace(SETTINGS, owner_sign_in=owner), pool=FakePool(db))
+    operator_api.include_v1(app, PROBE)
+    token = add_session(db, role="operator", username="jason")
+    with TestClient(app) as client:
+        assert client.get("/v1/probe", headers=signed_in(token)).json()["owner"] is is_owner
 
 
 def test_a_found_session_is_cached_for_30_seconds_and_a_deleted_row_ends_it_within_them(client, db):
@@ -663,6 +673,8 @@ def test_settings_come_from_the_environment_and_the_baked_revision(tmp_path):
         TOKEN, "verdify-db", "verdify", operator_api.DASHBOARD_LOGIN, PASSWORD, REVISION
     )
     assert TOKEN not in repr(settings) and PASSWORD not in repr(settings)
+    named = operator_api.Settings.from_env({**ENV, "OWNER_SIGN_IN": "the-owner"}, receipt)
+    assert named == dataclasses.replace(settings, owner_sign_in="the-owner") and "the-owner" not in repr(named)
     receipt.write_text("ref: refs/heads/main\n")
     assert operator_api.Settings.from_env(ENV, receipt).source_revision == "unknown"
     receipt.unlink()

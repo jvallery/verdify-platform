@@ -489,6 +489,12 @@ test("two presses before a render send one request with one key: Save, Run and S
   expect(new Set(sent.map((row) => row.idempotency_key)).size).toBe(3);
 });
 
+test("C: forbidden reads the API's sentence, so an operator learns that only the owner sets the band", () => {
+  const forbidden = { type: "about:blank", title: "Forbidden", status: 403, code: "forbidden", retryable: false, min: null, max: null, current: null };
+  expect(problemMessage({ ...forbidden, detail: "Only the owner sets Drying Cost Limit, from the dashboard" })).toBe("Only the owner sets Drying Cost Limit, from the dashboard");
+  expect(problemMessage(forbidden)).toBe(words("problem_code", "forbidden"));
+});
+
 test("C: manifold_busy reads the API's sentence naming the holder; a detail with no end time gains one from retry_after_s", () => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);

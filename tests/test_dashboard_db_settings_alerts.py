@@ -27,7 +27,7 @@ from verdify_services import alerts, settings
 from verdify_services.actor import Actor
 from verdify_services.problems import ServiceError
 
-PERSON = Actor.person("jason", "operator")
+PERSON = Actor.person("jason", "operator", owner=True)
 IRIS = Actor.iris()
 AGENT = Actor.agent("db-test")
 MIGRATIONS = (

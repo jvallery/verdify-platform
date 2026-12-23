@@ -11,6 +11,7 @@ PostgreSQL as the dashboard login.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import math
@@ -53,7 +54,7 @@ from verdify_services.problems import ServiceError, problem  # noqa: E402
 SPEC = yaml.safe_load((ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
 AT = datetime(2026, 11, 2, 18, 0, tzinfo=UTC)
 KEY = "6f9619ff-8b86-4011-b42d-00c04fc964ff"
-JASON = Actor.person("jason", "operator")
+JASON = Actor.person("jason", "operator", owner=True)
 KPA = "mister_hysteresis_kpa"  # release 4 (#1633): a kPa setting on a 0.01 grid, bounds 0.05-0.5
 SETTING = f"/v1/settings/{KPA}"
 ACK = "/v1/alerts/7/ack"
@@ -146,7 +147,8 @@ def db() -> FakeDb:
 
 @pytest.fixture
 def client(db):
-    with TestClient(operator_api.create_app(settings=SETTINGS, pool=FakePool(db))) as client:
+    settings = dataclasses.replace(SETTINGS, owner_sign_in=JASON.name)
+    with TestClient(operator_api.create_app(settings=settings, pool=FakePool(db))) as client:
         yield client
 
 

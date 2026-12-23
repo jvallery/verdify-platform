@@ -790,7 +790,7 @@ Values live in the agents KSOPS lanes and are sealed by Jason.
 | Secret | Namespace | Keys | Used by |
 |---|---|---|---|
 | `verdify-dashboard-web` | `verdify-dashboard` | `oidc-client-secret`, `cookie-secret`, `operator-api-token` | BFF |
-| `verdify-operator-api` | `verdify-prod` | `operator-api-token` (same value; one agents PR changes both, then both pods restart) | operator API |
+| `verdify-operator-api` | `verdify-prod` | `operator-api-token` (same value; one agents PR changes both, then both pods restart), `owner-sign-in` (the one name that may save the band and the drying cost limit) | operator API |
 | `verdify-dashboard-runtime-db` | `verdify-prod` | `password` (user `verdify_dashboard_runtime_login`; rotated by an owner-run `ALTER ROLE`, since the bootstrap never rotates) | operator API and its role bootstrap |
 | `verdify-mcp-agents` | `verdify-prod` | one key per agent name, mounted as an optional volume and re-read within 60 s (§5.6) | MCP |
 

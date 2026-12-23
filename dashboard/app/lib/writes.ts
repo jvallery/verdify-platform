@@ -75,9 +75,9 @@ function manifoldBusyText(problem: Problem): string {
 /**
  * A Problem in words. `out_of_range` reads "Must be 0.50–2.50 kPa" from `min`, `max` and the field's unit;
  * `writes_disabled` "Changes are switched off"; `unavailable` API-20's `result` in words ("Lutron did not reach the
- * state"), else its detail ("arrives with the irrigation firmware"); `manifold_busy` the holder and until when. Any other
- * code reads through `words("problem_code", code)`; until #1124 fills that family, a code without words reads as the
- * Problem's own detail (plain words), else raw.
+ * state"), else its detail ("arrives with the irrigation firmware"); `manifold_busy` the holder and until when;
+ * `forbidden` the API's own sentence. Any other code reads through `words("problem_code", code)`; until #1124 fills
+ * that family, a code without words reads as the Problem's own detail (plain words), else raw.
  */
 export function problemMessage(problem: Problem, units: FieldUnits = {}): string {
   // A person reads the line's name, never its relay code (#1341), whichever API build wrote the detail.
@@ -91,6 +91,7 @@ function problemWords(problem: Problem, units: FieldUnits): string {
   if (problem.code === "unavailable" && problem.result) return words("light_result", problem.result);
   if (problem.code === "unavailable") return problem.detail || problem.title;
   if (problem.code === "manifold_busy") return manifoldBusyText(problem);
+  if (problem.code === "forbidden" && problem.detail) return problem.detail;
   // A planting refusal's own sentence names the cells and who holds them, or the places a text could mean (#1330).
   if ((problem.code === "position_occupied" || problem.code === "ambiguous_position") && problem.detail) return problem.detail;
   if (hasWords("problem_code", problem.code)) return words("problem_code", problem.code);

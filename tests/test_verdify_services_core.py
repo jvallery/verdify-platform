@@ -67,12 +67,17 @@ def test_actor_constructors_give_the_r4_vocabulary():
         "source": "dashboard",
         "name": "jason",
         "role": "operator",
+        "owner": False,
     }
+    assert Actor.person("jason", "operator", owner=True).owner
     assert Actor.person("caretaker", "viewer").role == "viewer"
-    assert Actor.iris().model_dump() == {"source": "iris", "name": "iris", "role": None}
-    assert Actor.agent("steward").model_dump() == {"source": "agent:steward", "name": "steward", "role": None}
-    assert Actor.agent("admin").model_dump() == {"source": "agent:admin", "name": "admin", "role": None}
-    assert Actor.system("forecast-engine").model_dump() == {"source": "system", "name": "forecast-engine", "role": None}
+    for actor, source, name in (
+        (Actor.iris(), "iris", "iris"),
+        (Actor.agent("steward"), "agent:steward", "steward"),
+        (Actor.agent("admin"), "agent:admin", "admin"),
+        (Actor.system("forecast-engine"), "system", "forecast-engine"),
+    ):
+        assert actor.model_dump() == {"source": source, "name": name, "role": None, "owner": False}
     assert Actor.agent("a" * 63).name == "a" * 63  # MCP's longest agent name ([a-z0-9][a-z0-9_-]{0,62})
     assert Actor.iris().ref() == ActorRef(source="iris", name="iris")
 

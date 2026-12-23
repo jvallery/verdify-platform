@@ -171,6 +171,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_qualify_migration_successor.py
     tests/test_verdify_services_core.py
     tests/test_verdify_services_settings.py
+    tests/test_law_owner_only_settings.py
     tests/test_verdify_services_alerts.py
     tests/test_operator_routes_reads.py
     tests/test_verdify_services_law.py

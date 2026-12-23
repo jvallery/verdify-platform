@@ -18,6 +18,7 @@ planner_tool_dependency_failed, the refusals with their bounds, and the insert t
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import sys
 import uuid
@@ -116,7 +117,8 @@ def client(dsn):
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(operator_api, "create_pool", dashboard_pool)
-        with TestClient(operator_api.create_app(settings=SETTINGS)) as client:
+        settings = dataclasses.replace(SETTINGS, owner_sign_in="jason")
+        with TestClient(operator_api.create_app(settings=settings)) as client:
             yield client
 
 
