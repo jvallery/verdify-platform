@@ -394,15 +394,6 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         daily=_summary("vpd_avg", "vpd_min", "vpd_max"),
     ),
     _climate(
-        "co2_ppm",
-        "CO₂",
-        _HOUSE,
-        "ppm",
-        zone="house",
-        daily=_summary("co2_avg"),
-        note="Unreliable: the CO₂ sensor's readings have not been checked and are not trusted",
-    ),
-    _climate(
         "temp_control",
         "Control temperature",
         _HOUSE,
@@ -694,6 +685,7 @@ _NO_SOURCE = "No source in 90 days and no probe planned (TEL-F6, RULINGS AF11)"
 # Release C (docs/design/dashboard/v2/api.md §7): the plan-era targets group retired; the law has one band (API-06).
 _NO_TARGETS = "Release C: the on-chip targets group retired; the law has one band, read through API-06"
 EXCLUDED_COLUMNS: dict[str, str] = {
+    "co2_ppm": "Stuck near 3,100 ppm since June 2026; no longer stored (#2118)",
     "lux": _NO_DLI,
     "dli_today": _NO_DLI,
     "ppfd": _NO_DLI,

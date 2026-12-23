@@ -63,8 +63,7 @@ CLIMATE_MAP: dict[str, str] = {
     "dew_point___f_": "dew_point",
     "abs_humidity__g_m__": "abs_humidity",
     "enthalpy____kj_kg_": "enthalpy_delta",
-    # Air quality
-    "co___ppm_": "co2_ppm",
+    # Air quality: the CO2 sensor (co___ppm_) has been stuck near 3,100 ppm since June 2026 and is not stored.
     # Light
     "light__lx_": "lux",
     "dli__mol_m___day___": "dli_today",

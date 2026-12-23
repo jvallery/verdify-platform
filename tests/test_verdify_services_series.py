@@ -406,7 +406,6 @@ def test_registry_bindings_follow_the_issue():
         "climate.temp_avg": ("temp_avg", "temp_min", "temp_max"),
         "climate.rh_avg": ("rh_avg", "rh_min", "rh_max"),
         "climate.vpd_avg": ("vpd_avg", "vpd_min", "vpd_max"),
-        "climate.co2_ppm": ("co2_avg", None, None),
         "climate.outdoor_temp_f": (None, "outdoor_temp_min", "outdoor_temp_max"),
     }
     reasons = {key: b.daily.reason for key, b in s.METRICS.items() if key.startswith("daily.")}
@@ -1036,7 +1035,3 @@ def test_a_power_read_queries_the_projection_once_with_the_magnitude():
     assert len(energy_sql) == 1 and 'avg(abs("ch1_power_w"))' in energy_sql[0]
     assert result.series["energy.ch1_power_w"].avg[0] == 1416.0 and result.series["energy.ch0_power_w"].avg[0] == 120.0
     assert not any('"climate"' in sql or '"diagnostics"' in sql for sql, _ in conn.fetches)
-
-
-def test_the_unreliable_and_unreported_climate_keys_say_so():
-    assert "Unreliable" in s.METRICS["climate.co2_ppm"].note
