@@ -85,7 +85,8 @@ nothing. What such a build would still find is checked elsewhere: `tests/test_im
 (in `pure-logic`) places the copied files as each Dockerfile says and runs its
 `python -c "import …"` lines there, with only the packages that the image installs, and the browser
 parts of `ci / dashboard` build the dashboard. On `main`, `build.yml` builds every image that copies
-a changed file; only `docs/` and the schema tests wait for the next build (`CARRIED_INPUTS`).
+a changed file; only `docs/` (except `docs/planner/`) and the schema tests wait for the next build
+(`CARRIED_INPUTS`).
 
 ## STD-CI-03 exceptions
 
