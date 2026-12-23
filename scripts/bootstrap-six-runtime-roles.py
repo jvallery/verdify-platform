@@ -9,12 +9,12 @@ import re
 import subprocess
 import tempfile
 
-DUTIES = ("grafana", "planner", "setpoint_server", "ha_backfill", "lab_publisher", "vision")
+DUTIES = ("grafana", "planner", "setpoint_server", "lab_publisher", "vision")
 # Duties whose login has no consumer (RULINGS R2). The hook neither receives, installs nor attests their credential.
 # A retired duty retires in two steps (#2073): its login first loses its credential (328), then a migration drops its
 # roles (#1543). So the role contract checks a retired login only for absence, or for no verifier and no session, and
 # every seal predicate that names it holds while the role does not exist (retired_guard_sql).
-RETIRED_DUTIES = ("ha_backfill",)
+RETIRED_DUTIES = ()
 ACTIVE_DUTIES = tuple(d for d in DUTIES if d not in RETIRED_DUTIES)
 PREDECESSORS = {
     "api": "ad619765f93959500d7ed438f90000ceaf614b2f744553d4a4e269a7b15103d3",
@@ -172,7 +172,6 @@ def native_reader_scope_sql():
             ("ingestor", False),
             ("planner", False),
             ("setpoint_server", False),
-            ("ha_backfill", False),
             ("lab_publisher", False),
             ("vision", False),
         )
@@ -1744,6 +1743,34 @@ def sealed_sql_335():
         + predecessor.replace(current, seal_profile_sql(335, SUCCESSOR_335), 1)
         + " AND "
         + ledger_row_sql(*WATER_POWER_MIGRATION)
+        + ")"
+    )
+
+
+RETIRED_PARTS_MIGRATION = (
+    336,
+    "336-retired-parts.sql",
+    "f6f89a69dcaa7ea4975cd41c61c1f60082cb006a679005c0c7d3c5b104f3947d",
+)
+# #2118, #2203, #2187, #2279: retired parts leave. The digest function names three relations fewer and the MCP role loses
+# its grant on the alert runbook table, so all three seals move.
+SUCCESSOR_336 = {
+    "api": "a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336",
+    "ingestor": "b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336",
+    "mcp": "c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336",
+}
+
+
+def sealed_sql_336():
+    # Keep every 334 predicate and bind the exact 336 runner stamp with its seals.
+    predecessor = sealed_sql_334()
+    current = seal_profile_sql(334, SUCCESSOR_334)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(336, SUCCESSOR_336), 1)
+        + " AND "
+        + ledger_row_sql(*RETIRED_PARTS_MIGRATION)
         + ")"
     )
 

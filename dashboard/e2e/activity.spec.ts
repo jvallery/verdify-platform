@@ -65,7 +65,7 @@ test("Acknowledge in one tap with a note: one API-15, who and when, the acknowle
   expect(sent.map((item) => [item.path, item.body])).toEqual([["/v1/alerts/101/ack", { note: "On it" }]]);
   // The entry is in the log, on its own tab.
   await page.getByRole("navigation", { name: "Activity views" }).getByRole("link", { name: "Log" }).click();
-  await expect(logRow(page, "Acknowledged “Relay stuck”").first().locator(".event-reason")).toHaveText("“On it”");
+  await expect(logRow(page, "Acknowledged “A fan or the fogger does not follow its command”").first().locator(".event-reason")).toHaveText("“On it”");
 });
 
 test("an expanded alert: Resolve with a note sends one API-16, and the alert moves to the resolved group", async ({ page, request }) => {

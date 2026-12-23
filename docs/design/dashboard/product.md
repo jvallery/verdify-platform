@@ -182,7 +182,7 @@ US-ACT-02 to 04, US-AUTH-01.
    plan OK, and Needs someone holds the 1 warning.
 4. Water today: center misted 03:58 (VPD), 14 of 120 min; no flow with the valves closed; SAF-4 21 of 360 gal.
    "Running and next" shows nothing running and the wall drip next at 07:30 (sunrise + 60 min, 12 min).
-5. Tap the warning's "Details ›" (`relay_stuck` on fan2): Activity → Alerts opens it in place with the fan2 state and
+5. Tap the warning's "Details ›" (`fan_fog_power_mismatch` on fan2): Activity → Alerts opens it in place with the fan2 state and
    what to do first, and "Open in Graphs" shows the fan2 lane; acknowledge with a note.
 6. Done in under a minute; nothing needed a laptop.
 

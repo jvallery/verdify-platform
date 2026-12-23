@@ -60,7 +60,6 @@ READS_OBJECTS = (
     ("alert_log id", "DEFAULT"),
     ("alert_log alert_log_pkey", "CONSTRAINT"),
     ("idx_alert_log_type", "INDEX"),
-    ("slack_alert_runbooks", "TABLE"),
     ("setpoint_snapshot", "TABLE"),
     ("setpoint_snapshot_ts_idx", "INDEX"),
     ("idx_snapshot_param", "INDEX"),
@@ -78,7 +77,6 @@ SHARED_READS = (
     "setpoint_changes",
     "setpoint_clamps",
     "setpoint_snapshot",
-    "slack_alert_runbooks",
     "system_state",
     "v_active_plan",
 )

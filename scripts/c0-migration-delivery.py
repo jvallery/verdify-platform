@@ -645,6 +645,15 @@ SUCCESSOR_335_DIGESTS = {
     "verdify_ingestor_runtime_login": "333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74",
 }
 SUCCESSOR_335_MCP_DIGEST = SUCCESSOR_334_MCP_DIGEST
+# Exact336 (#2118, #2203, #2187, #2279): retired parts leave. fn_runtime_ordinary_boundary_digest names three relations
+# fewer and the MCP role loses its grant on the alert runbook table, so all three seals move. It follows 334.
+SUCCESSOR_336 = "336-retired-parts.sql"
+SUCCESSOR_336_SHA256 = "f6f89a69dcaa7ea4975cd41c61c1f60082cb006a679005c0c7d3c5b104f3947d"
+SUCCESSOR_336_DIGESTS = {
+    "verdify_api_runtime_login": "a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336",
+    "verdify_ingestor_runtime_login": "b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336",
+}
+SUCCESSOR_336_MCP_DIGEST = "c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336"
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -739,6 +748,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_331,
         SUCCESSOR_334,
         SUCCESSOR_335,
+        SUCCESSOR_336,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -820,6 +830,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_331_SHA256,
                 SUCCESSOR_334_SHA256,
                 SUCCESSOR_335_SHA256,
+                SUCCESSOR_336_SHA256,
             ),
             strict=True,
         ):
@@ -1149,6 +1160,7 @@ COMMIT;"""
         (SUCCESSOR_331, SUCCESSOR_331_DIGESTS),
         (SUCCESSOR_334, SUCCESSOR_334_DIGESTS),
         (SUCCESSOR_335, SUCCESSOR_335_DIGESTS),
+        (SUCCESSOR_336, SUCCESSOR_336_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1316,6 +1328,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_334_MCP_DIGEST
         if SUCCESSOR_335 in later:
             expected_mcp = SUCCESSOR_335_MCP_DIGEST
+        if SUCCESSOR_336 in later:
+            expected_mcp = SUCCESSOR_336_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

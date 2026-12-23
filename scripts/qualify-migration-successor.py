@@ -1315,7 +1315,10 @@ def _sql_literal(text: str) -> str:
 
 
 def prelock_sql(plan: Sequence[tuple[str, str]]) -> str:
-    """Lock the plan's existing relations in order (an index locks its table), each within PRELOCK_TIMEOUT."""
+    """Lock the plan's existing relations in order, each within PRELOCK_TIMEOUT.
+
+    An index locks its table; LOCK TABLE takes no materialized view or foreign table.
+    """
     if not plan:
         return ""
     rows = ",\n            ".join(
@@ -1334,7 +1337,7 @@ BEGIN
             {rows}) AS want(ord, name, mode)
           JOIN pg_catalog.pg_class c ON c.oid = pg_catalog.to_regclass(want.name)
           LEFT JOIN pg_catalog.pg_index x ON x.indexrelid = c.oid
-         WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'i', 'I')
+         WHERE c.relkind IN ('r', 'p', 'v', 'i', 'I')
          ORDER BY want.ord
     LOOP
         EXECUTE pg_catalog.format('LOCK TABLE %s IN %s MODE', target.rel::regclass, target.mode);

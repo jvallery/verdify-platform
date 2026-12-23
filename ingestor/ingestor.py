@@ -90,7 +90,6 @@ from tasks import (
     hydro_probe_sync,
     ingestor_heartbeat,
     irrigation_sync,
-    matview_refresh,
     readback_abs_tolerance,
     record_engine_capability,
     setpoint_confirmation_monitor,
@@ -4676,7 +4675,6 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         ("ingestor_heartbeat", 60, ingestor_heartbeat),
         ("water_flowing", 60, water_flowing_sync),
         ("water_meter_materialize", 60, water_meter_materialize),
-        ("matview_refresh", 300, matview_refresh),
         ("shelly_sync", 300, shelly_sync),
         ("ha_sensor_sync", 300, ha_sensor_sync),
         # VD-70: read-only YINMIK hydro meter over Tuya local TCP 6668; idle until

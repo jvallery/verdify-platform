@@ -46,7 +46,7 @@ test("each alert type opens the v2 page that explains it (A-02); a retired check
   expect([
     page("drying_refused_all_day"), page("drying_meter_fault"), page("law_state_stale"), page("band_fn_null"), page("esp32_reboot"), page("law_constants_mismatch"),
     page("setpoint_unconfirmed"), page("daily_record_missing"), page("telemetry_stall"), page("daily_review_missed"), page("leak_detected"),
-    page("irrigation_run_missed"), page("soil_dryout"), page("lighting_cfg_threshold_drift"), page("relay_stuck"), page("relay_counter_mismatch"),
+    page("irrigation_run_missed"), page("soil_dryout"), page("lighting_cfg_threshold_drift"), page("relay_starts_high"), page("relay_counter_mismatch"),
     page("utility_out_of_baseline"),
   ]).toEqual([
     "/climate/drying", "/climate/drying", "/climate", "/climate", "/system/controller", "/system/controller", "/system/data", "/system/data", "/system/data", "/review",
@@ -144,7 +144,7 @@ test("irrigation rows: the action in words with its line, a run's length, the fi
   // Each API-20 call is one row: a confirmed one needs no words, and one Lutron did not confirm says so.
   expect(entryFacts(entry({ action: "light.on", target: "grow_light_main", detail: { light: "main", state: "on", result: "confirmed" } }), CATALOG)).toEqual([]);
   expect(entryFacts(entry({ action: "light.on", target: "grow_light_main", detail: { light: "main", state: "on", result: "not_confirmed" } }), CATALOG)).toEqual(["Lutron did not reach the state"]);
-  expect(entryTitle(entry({ action: "alert.ack", target: "88", detail: { alert_type: "relay_stuck" } }), CATALOG)).toBe("Acknowledged “Relay stuck”");
+  expect(entryTitle(entry({ action: "alert.ack", target: "88", detail: { alert_type: "relay_stuck" } }), CATALOG)).toBe("Acknowledged “Relay stuck (retired check)”");
   expect(entryTitle(entry({ action: "alert.resolve", target: "88" }), CATALOG)).toBe("Resolved alert 88");
   expect(entryTitle(entry({ action: "planting.note", target: "12" }), CATALOG)).toBe("Added a note to planting 12");
 });

@@ -16,6 +16,8 @@ import Activity, { clientLoader } from "./activity";
 import ActivityLog, { LOG_STATUS } from "./activity-log";
 
 const BUILD = "fedcba9876543210fedcba9876543210fedcba98";
+/** The title of alert 101 in the alerts-merged fixture. */
+const FAN_ALERT = "A fan or the fogger does not follow its command";
 function Where() {
   const location = useLocation();
   return <p data-testid="where">{`${location.pathname}${location.search}`}</p>;
@@ -105,7 +107,7 @@ test("alerts-merged: the status line states the count once; Needs action in API 
   // The head does not count again: the status line says it.
   expect(within(needsAction()).getByRole("heading", { level: 2 }).textContent).toBe("Needs action");
   expect(openList()).toEqual(["alert-101", "alert-102"]);
-  expect(text(alertRow(101).querySelector("h3"))).toBe("Relay stuck");
+  expect(text(alertRow(101).querySelector("h3"))).toBe(FAN_ALERT);
   expect(text(alertRow(101).querySelector(".alert-facts"))).toBe("Fan 2 · ×3 since 06:02 · last 06:40");
   expect(text(alertRow(102).querySelector(".alert-facts"))).toBe("South · ×12 since Oct 30, 03:10 · last 10:22");
   const acknowledged = group(/^Acknowledged, still open/)!;
@@ -166,7 +168,7 @@ test("Acknowledge in one tap with an optional note: one API-15 with the note, wh
   const item = alertRow(101);
   fireEvent.click(within(item).getByText("Add a note"));
   fireEvent.change(within(item).getByLabelText("Note (optional)"), { target: { value: "On it" } });
-  const acknowledge = within(item).getByRole("button", { name: "Acknowledge Relay stuck" });
+  const acknowledge = within(item).getByRole("button", { name: `Acknowledge ${FAN_ALERT}` });
   fireEvent.click(acknowledge);
   fireEvent.click(acknowledge);
   await advance(0);
@@ -175,7 +177,7 @@ test("Acknowledge in one tap with an optional note: one API-15 with the note, wh
   expect(sent[0]).toMatchObject({ method: "POST", path: "/api/v1/alerts/101/ack", body: { note: "On it" } });
   expect(sent[0].idempotency_key).toMatch(UUID);
   await advance(0);
-  expect(politeToasts()).toEqual(["“Relay stuck” acknowledged by Jason · 10:42"]);
+  expect(politeToasts()).toEqual([`“${FAN_ALERT}” acknowledged by Jason · 10:42`]);
   // The row reads who and when at once, under the acknowledged group, which opens to show it.
   expect(text(alertRow(101))).toContain("Acknowledged by Jason · 10:42");
   expect(text(group(/^Acknowledged/)!.querySelector("summary"))).toBe("Acknowledged, still open (2)");
@@ -186,7 +188,7 @@ test("Acknowledge in one tap with an optional note: one API-15 with the note, wh
   expect(status()).toBe("1 open · 2 acknowledged");
   // The log, on its own tab, has the alert.ack entry with the note as its reason.
   await toLog();
-  const entry = logRow("Acknowledged “Relay stuck”");
+  const entry = logRow(`Acknowledged “${FAN_ALERT}”`);
   expect(writtenBy(entry)).toBe("Jason · dashboard");
   expect(text(entry.querySelector(".event-reason"))).toBe("“On it”");
 });
@@ -230,7 +232,7 @@ test("Acknowledge on a collapsed row sends only its own note, never one typed wh
 
 test("a refused Acknowledge says why beside its row and moves nothing; with changes off the note, Acknowledge and Resolve are disabled", async () => {
   await open("/activity", { fixture: "alerts-merged", fail: { "API-15": 503 } });
-  fireEvent.click(within(alertRow(101)).getByRole("button", { name: "Acknowledge Relay stuck" }));
+  fireEvent.click(within(alertRow(101)).getByRole("button", { name: `Acknowledge ${FAN_ALERT}` }));
   await advance(0);
   expect(text(within(alertRow(101)).getByRole("alert"))).toBe("The fixture fails API-15 with 503");
   expect(openList()).toEqual(["alert-101", "alert-102"]);
@@ -413,7 +415,7 @@ test("activity-mixed: one line an entry, who wrote in R4's words, AI for the rev
   expect(status()).toBe(LOG_STATUS);
   expect(logLines()).toEqual([
     "Outdoor Staleness Max 660 → 630 s · requested 640 · set by hand", "Settings written before the climate law · 3 changes", "Changed line Wall drip · Daily cap 60 → 45 min · no longer set by hand",
-    "Acknowledged “Relay stuck”", "Forecast rule “hot afternoon” · Mister Min Off 45 → 60 s", "Ran Wall drip · 12 min",
+    "Acknowledged “Relay stuck (retired check)”", "Forecast rule “hot afternoon” · Mister Min Off 45 → 60 s", "Ran Wall drip · 12 min",
   ]);
   const ai = (node: Element) => node.querySelector(".event-by [data-badge=ai]") !== null;
   const dashboard = logRow("Outdoor Staleness Max");

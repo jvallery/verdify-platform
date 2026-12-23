@@ -44,7 +44,6 @@ class TestSchemaIntegrity:
         "v_plan_accuracy",
         "v_plan_compliance",
         "v_climate_latest",
-        "v_relay_stuck",
         "v_sensor_staleness",
         "v_data_trust_ledger",
         "v_required_sensor_coverage",

@@ -459,7 +459,7 @@ export const FIXTURES = {
   "alerts-merged": (world) => {
     const at = clock(world.now);
     openAlert(world, {
-      id: 101, alert_type: "relay_stuck", category: "system", severity: "warning", message: "Fan 2 relay stuck: on with no command", details: { equipment: "fan2" },
+      id: 101, alert_type: "fan_fog_power_mismatch", category: "system", severity: "warning", message: "Fan 2 draws power with no command", details: { equipment: "fan2" },
       first_seen_at: iso(at("06:02")), last_seen_at: iso(at("06:40")), count: 3,
     });
     openAlert(world, {

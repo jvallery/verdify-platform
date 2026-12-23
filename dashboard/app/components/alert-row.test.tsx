@@ -12,7 +12,7 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(denver("06:42")
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const ALERT: Alert = {
-  id: 41, alert_type: "relay_stuck", category: "equipment", severity: "warning", message: "Fan 2 relay on with no command",
+  id: 41, alert_type: "fan_fog_power_mismatch", category: "equipment", severity: "warning", message: "Fan 2 relay on with no command",
   zone: null, details: { equipment: "fan2" }, status: "open", first_seen_at: denver("06:02"), last_seen_at: denver("06:02"), count: 1,
 };
 const row = (props: Omit<Partial<AlertRowProps>, "alert"> & { alert?: Partial<Alert> } = {}, role: "operator" | "viewer" = "operator", apiDown = false) =>
@@ -34,7 +34,7 @@ test("an ObjectRow with the severity's rule (fault for critical, amber for a war
 
 test("plain title from the words table (raw for a type it lacks), the place in words, first seen with its age, and the message", () => {
   const { container } = row();
-  expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("Relay stuck");
+  expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("A fan or the fogger does not follow its command");
   expect(text(container.querySelector(".alert-facts"))).toBe("Fan 2 · since 06:02 (40 min)");
   expect(text(container.querySelector(".alert-message"))).toBe("Fan 2 relay on with no command");
   // A screen that says the message live itself leaves it out.
@@ -69,7 +69,7 @@ test("the Acknowledge slot shows for an operator and never for a viewer; Details
   const acknowledge = <Button write wide>Acknowledge</Button>;
   row({ acknowledge, openTo: "/activity?alert=41", action: <span data-action="">Stop</span> });
   expect(screen.getByRole("button", { name: "Acknowledge" }).closest(".alert-ack")).not.toBeNull();
-  expect(screen.getByRole("link", { name: "Details of Relay stuck" }).getAttribute("href")).toBe("/activity?alert=41");
+  expect(screen.getByRole("link", { name: "Details of A fan or the fogger does not follow its command" }).getAttribute("href")).toBe("/activity?alert=41");
   // The actions sit at the row's end: what it calls for, then Details.
   expect([...document.querySelector(".object-row-actions")!.children].map((node) => node.getAttribute("data-action") ?? node.className)).toEqual(["", "alert-open"]);
   cleanup();

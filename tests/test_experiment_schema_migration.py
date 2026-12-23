@@ -430,6 +430,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "334-review-reads-weekly-checks.sql",
         # Water and power rules and the stored days that follow them, forward only.
         "335-water-and-power-counted-right.sql",
+        # The retired roles, views and table go, forward only.
+        "336-retired-parts.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

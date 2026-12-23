@@ -132,15 +132,6 @@ async def water_meter_materialize(pool: asyncpg.Pool) -> None:
         log.info(message, *args)
 
 
-# ═════════════════════════════════════════════════════════════════
-# 2. MATERIALIZED VIEW REFRESH (every 300s)
-# ═════════════════════════════════════════════════════════════════
-async def matview_refresh(pool: asyncpg.Pool) -> None:
-    async with pool.acquire() as conn:
-        await conn.execute("SELECT public.fn_runtime_refresh_materialized_views()")
-    log.debug("Materialized views refreshed")
-
-
 def _load_site_content_populator():
     """Import scripts/populate-site-content.py as a module.
 

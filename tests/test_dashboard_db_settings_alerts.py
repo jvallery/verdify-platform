@@ -43,7 +43,6 @@ MCP_PRIVILEGES = {
     "setpoint_changes": {"SELECT"},
     "setpoint_clamps": {"SELECT"},
     "setpoint_snapshot": {"SELECT"},
-    "slack_alert_runbooks": {"SELECT"},
     "system_state": {"SELECT"},
     "v_active_plan": {"SELECT"},
 }

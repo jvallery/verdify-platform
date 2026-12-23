@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from verdify_schemas.activity import ActivityLogRow, DesiredStateRow
-from verdify_schemas.alerts import AlertLogRow, AlertRunbookRow
+from verdify_schemas.alerts import AlertLogRow
 from verdify_schemas.crop_profiles import CropTargetProfile
 from verdify_schemas.crops import Crop, CropEvent, CropTaskRow, Observation
 from verdify_schemas.daily import DailySummaryRow
@@ -217,9 +217,8 @@ DB_BACKED = [
     (SensorRegistry, "sensor_registry"),
     (ESP32LogRow, "esp32_logs"),
     (DataGap, "data_gaps"),
-    # Operator rows: crop tasks and the dashboard's alert runbooks (table renamed in a later migration, #1352)
+    # Operator rows: crop tasks
     (CropTaskRow, "crop_tasks"),
-    (AlertRunbookRow, "slack_alert_runbooks"),
     # Migration 280 (VD-30): the dashboard's write record. Skips until 280 is in the DB it reads.
     (ActivityLogRow, "activity_log"),
     (DesiredStateRow, "desired_state"),

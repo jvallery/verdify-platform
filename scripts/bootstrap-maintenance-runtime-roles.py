@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Initial-only custody for the two fixed #643 maintenance duties and, when its Secret holds a value, the dashboard
+"""Initial-only custody for the fixed #643 maintenance duty and, when its Secret holds a value, the dashboard
 login (#1143): set a password only while it is NULL, attest as the login, and refuse a mismatch. Nothing rotates."""
 
 from __future__ import annotations
@@ -17,26 +17,12 @@ _ordinary = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_ordinary)
 BootstrapError = _ordinary.BootstrapError
 psql = _ordinary.psql
-DUTIES = ("writer_watchdog", "matview_refresh")
-# The writer watchdog retired (#998) and its login has no consumer (RULINGS R2): the hook neither receives, installs
-# nor attests its credential. As in the six-role contract (#2073), a retired duty's login is checked only for absence,
-# or for no verifier and no session, and its functions are no longer bound, so a migration can drop its roles (#1543).
-RETIRED_DUTIES = ("writer_watchdog",)
-ACTIVE_DUTIES = tuple(d for d in DUTIES if d not in RETIRED_DUTIES)
-# Exact bodies are bound from migration276. No arbitrary role/function argument. A retired duty's entries stay listed,
-# for the record of what 276 created, but contract_sql() skips them (retired_function).
+DUTIES = ("matview_refresh",)
+# Exact bodies are bound from migration276. No arbitrary role/function argument.
 FUNCTIONS = {
-    "verdify_writer_watchdog_runtime.fn_attest_login()": (
-        "0e9f2537fcd731c1fcb590499ac68b9ef766bd2f82f9f4c01e495c4dbc731715",
-        False,
-    ),
     "verdify_matview_refresh_runtime.fn_attest_login()": (
         "c85d97f4d25545f2909c6a650d4fd21a389a34b0c0f301eb40053e3abbc197d1",
         False,
-    ),
-    "verdify_writer_watchdog_runtime.fn_sweep(text,bigint)": (
-        "a1ffe27b41489c311d2059d0a387a913599f1106d5fc3a0cb5aa24d63e34eee0",
-        True,
     ),
     "verdify_matview_refresh_runtime.fn_refresh_mv_band_curve()": (
         "ece76e4b881969b892cabcabc6bceefae9a640645174f740d0e6102ef2b42c44",
@@ -95,10 +81,6 @@ def duty_checks(duty):
     ]
 
 
-def retired_function(signature):
-    return any(signature.startswith("verdify_" + duty + "_runtime.") for duty in RETIRED_DUTIES)
-
-
 def function_check(signature, body_sha, definer):
     role = signature.split(".")[0]
     return (
@@ -123,8 +105,7 @@ def function_check(signature, body_sha, definer):
 
 def contract_sql():
     checks = [_ordinary.sealed_sql()]
-    checks.extend(_ordinary.retired_login_sql(duty) for duty in RETIRED_DUTIES)
-    for duty in ACTIVE_DUTIES:
+    for duty in DUTIES:
         login = "verdify_" + duty + "_runtime_login"
         checks.extend(duty_checks(duty))
         for table in (
@@ -150,8 +131,7 @@ def contract_sql():
                 ]
             )
     for signature, (body_sha, definer) in FUNCTIONS.items():
-        if not retired_function(signature):
-            checks.append(function_check(signature, body_sha, definer))
+        checks.append(function_check(signature, body_sha, definer))
     return "(" + " AND ".join(checks) + ")"
 
 
@@ -164,7 +144,7 @@ def bootstrap():
     admin = os.environ.get("DB_ADMIN_PASSWORD", "")
     if os.environ.get("DB_ADMIN_USER") != "verdify" or not os.environ.get("DB_NAME") or not admin:
         raise BootstrapError("owner/configured database custody required")
-    credentials = {d: os.environ.get(d.upper() + "_DB_PASSWORD", "") for d in ACTIVE_DUTIES}
+    credentials = {d: os.environ.get(d.upper() + "_DB_PASSWORD", "") for d in DUTIES}
     dashboard = os.environ.get(DASHBOARD_DUTY.upper() + "_DB_PASSWORD", "")
     if dashboard:
         credentials[DASHBOARD_DUTY] = dashboard

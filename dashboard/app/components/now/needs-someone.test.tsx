@@ -37,7 +37,7 @@ test("alerts-merged: the unacknowledged rows, warning before info, Details links
   // The answer reads "2 things need someone", so the head does not count again (redesign §2.5).
   expect(title()).toBe("Needs you");
   expect(rows().map((row) => row.getAttribute("data-severity"))).toEqual(["warning", "info"]);
-  expect(rows().map((row) => text(row.querySelector("h3")))).toEqual(["Relay stuck", "Soil probe offline"]);
+  expect(rows().map((row) => text(row.querySelector("h3")))).toEqual(["A fan or the fogger does not follow its command", "Soil probe offline"]);
   expect(text(rows()[0].querySelector(".alert-facts"))).toBe("Fan 2 · ×3 since 06:02 · last 06:40");
   expect(within(rows()[0]).getByRole("link", { name: /^Details/ }).getAttribute("href")).toBe("/activity?alert=101");
   expect(within(panel()).getByRole("link", { name: /All alerts/ }).getAttribute("href")).toBe("/activity");

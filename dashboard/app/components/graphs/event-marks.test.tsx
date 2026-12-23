@@ -27,7 +27,7 @@ test("an entry's title: the action in words and what it changed, a setting by it
   expect(eventTitle(entry("setting.write", "no_such_param"), labels)).toBe("Set no_such_param");
   expect(isPlanWrite(entry("plan.write", "iris-20261102-0702"))).toBe(true);
   expect(isPlanWrite(entry("setting.write", "mister_hysteresis_kpa"))).toBe(false);
-  expect(eventTitle(entry("alert.ack", "88", { alert_type: "relay_stuck" }), labels)).toBe(`${eventTitle(entry("alert.ack", "x"), labels).replace(/ x$/, "")} “Relay stuck”`);
+  expect(eventTitle(entry("alert.ack", "88", { alert_type: "relay_stuck" }), labels)).toBe(`${eventTitle(entry("alert.ack", "x"), labels).replace(/ x$/, "")} “Relay stuck (retired check)”`);
   expect(eventTitle(entry("irrigation.stop", "all"), labels)).toMatch(/ every line$/);
 });
 
