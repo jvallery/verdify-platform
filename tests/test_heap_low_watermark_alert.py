@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = {"_HEAP_LOW_WATERMARK_KB", "_heap_low_watermark_episode"}
+NAMES = {"_HEAP_LOW_WATERMARK_KB", "_HEAP_LOW_WATERMARK_OPEN_S", "_heap_low_watermark_episode"}
 
 
 def _episode_fn():
@@ -67,22 +67,31 @@ def test_one_healthy_sample_keeps_it_open():
 
 
 def test_resolves_after_consecutive_healthy_samples_while_mark_stays_low():
-    recovered = [sample(m, 66.0, 2.5, 54.0) for m in range(7, 12)]
+    recovered = [sample(m, 66.0, 2.5, 54.0) for m in range(7, 17)]
     episode = run(BEFORE + DIP + recovered)
     assert episode["active"] is False
     assert episode["event_low_kb"] == 2.5
-    assert episode["healthy_after"] == 5
+    assert episode["healthy_after"] == 10
+
+
+def test_a_new_low_between_two_rounds_of_the_monitor_is_seen():
+    # 18 December 2026: the mark fell from 7.0 to 3.9 kB while every current sample was healthy, and no row was written.
+    before = [sample(m, 66.0, 7.0, 54.0) for m in range(6)]
+    after = [sample(m, 66.0, 3.9, 54.0) for m in range(6, 17)]
+    for last in range(1, 11):
+        assert run(before + after[:last])["active"] is True, last
+    assert run(before + after)["active"] is False
 
 
 def test_unhealthy_sample_resets_the_run():
-    tail = [sample(7, 66.0, 2.5, 54.0), sample(8, 20.0, 2.5, 54.0), sample(9, 66.0, 2.5, 14.0)]
+    tail = [sample(7, 66.0, 2.5, 54.0), sample(16, 20.0, 2.5, 54.0), sample(17, 66.0, 2.5, 14.0)]
     assert run(BEFORE + DIP + tail)["active"] is True
 
 
 def test_an_unchanged_low_mark_does_not_re_raise_but_a_lower_one_does():
-    recovered = [sample(m, 66.0, 2.5, 54.0) for m in range(7, 12)]
-    assert run(BEFORE + DIP + recovered + [sample(12, 66.0, 2.5, 54.0)])["active"] is False
-    again = run(BEFORE + DIP + recovered + [sample(12, 18.0, 1.9, 15.0)])
+    recovered = [sample(m, 66.0, 2.5, 54.0) for m in range(7, 17)]
+    assert run(BEFORE + DIP + recovered + [sample(17, 66.0, 2.5, 54.0)])["active"] is False
+    again = run(BEFORE + DIP + recovered + [sample(17, 18.0, 1.9, 15.0)])
     assert again["active"] is True
     assert again["event_low_kb"] == 1.9
 
@@ -97,7 +106,7 @@ def test_reboot_rearms_and_healthy_boot_has_no_event():
 
 
 def test_partial_rows_without_current_heap_do_not_break_the_healthy_run():
-    tail = [sample(7, 66.0, 2.5, 54.0), sample(8, None, 2.5, 52.0), sample(9, 66.0, 2.5, 54.0)]
+    tail = [sample(7, 66.0, 2.5, 54.0), sample(8, None, 2.5, 52.0), sample(16, 66.0, 2.5, 54.0)]
     episode = run(BEFORE + DIP + tail)
     assert episode["active"] is False
     assert episode["healthy_after"] == 2
