@@ -26,7 +26,7 @@ FIRMWARE_STATE_DIR ?= $(HOME)/.verdify/state
 REPLAY_CORPUS_GZ := firmware/test/data/replay_overrides.csv.gz
 REPLAY_CORPUS_TMP ?= /tmp/verdify-replay-overrides.csv
 
-.PHONY: help setup venv-check tool-check test test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay firmware-recovery-check lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
+.PHONY: help setup venv-check tool-check test test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -195,9 +195,6 @@ test-v: ## Run tests with verbose output
 
 firmware-check: ## Compile ESP32 firmware from this git worktree (validate only, no deploy)
 	$(FIRMWARE_ESPHOME) compile
-
-firmware-recovery-check: ## Compile the §8.10 RECOVERY image (greenhouse-recovery.yaml: policy actuation fail-closed, consumers permanently legacy)
-	FIRMWARE_CONFIG=firmware/greenhouse-recovery.yaml $(FIRMWARE_ESPHOME) compile
 
 firmware-check-worktree: firmware-check ## Back-compat alias; firmware-check already uses this worktree
 

@@ -574,8 +574,10 @@ def _id_writes(code: str) -> set[str]:
 
 
 def _firmware_yaml_docs() -> dict[str, dict]:
-    paths = [REPO_ROOT / "firmware" / "greenhouse.yaml", REPO_ROOT / "firmware" / "greenhouse-recovery.yaml"]
-    paths += sorted((REPO_ROOT / "firmware" / "greenhouse").glob("*.yaml"))
+    paths = [
+        REPO_ROOT / "firmware" / "greenhouse.yaml",
+        *sorted((REPO_ROOT / "firmware" / "greenhouse").glob("*.yaml")),
+    ]
     return {path.name: yaml.safe_load(path.read_text()) or {} for path in paths}
 
 
@@ -913,7 +915,7 @@ def test_zone_choice_reads_zone_vpd_through_peer_fallback():
     root_yaml = (REPO_ROOT / "firmware" / "greenhouse.yaml").read_text()
     raw_reads = ("id(vpd_south).state", "id(vpd_west).state", "id(vpd_east).state")
 
-    # The header ships in the image; greenhouse-recovery.yaml packages this file.
+    # The header ships in the image.
     includes = re.findall(r"^\s*-\s+(lib/[A-Za-z0-9_]+\.h)\s*$", root_yaml, re.M)
     assert "lib/zone_vpd.h" in includes
     assert includes.index("lib/greenhouse_solar.h") < includes.index("lib/zone_vpd.h")
