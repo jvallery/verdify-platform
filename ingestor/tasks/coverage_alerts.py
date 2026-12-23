@@ -13,6 +13,8 @@ import statistics
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
+from shared import WET_RELAYS
+
 log = logging.getLogger("ingestor.alerts.coverage")
 
 _READ_FAILED = object()
@@ -205,6 +207,115 @@ def power_meter_alert(row: Mapping | None) -> dict | None:
     )
 
 
+# ── The fans and the fogger against the power they draw (#2187) ──────────────
+# All three hang on the meter's first channel: 0 W with all off, 100 W and more with any of them on. A reading counts
+# from 30 s after their last change: the meter follows within a second, and the fogger runs for only 2 minutes, so 90 s
+# would lose two of its three readings. It counts only between two controller rows within 2 minutes of it: with the link
+# down the relay rows are old.
+FAN_FOG_NAMES = {"fan1": "fan 1", "fan2": "fan 2", "fog": "the fogger"}
+FAN_FOG_LIMIT_W = 50.0
+FAN_FOG_SETTLE = timedelta(seconds=30)
+FAN_FOG_SQL = """
+SELECT ts, equipment, state, NULL::double precision AS watts
+  FROM equipment_state
+ WHERE equipment = ANY($1::text[]) AND ts > now() - interval '7 days'
+UNION ALL
+SELECT ts, NULL, NULL, abs(ch0_power_w)
+  FROM energy e
+ WHERE ts > now() - interval '7 days' AND ch0_quality = 'ok' AND ch0_power_w IS NOT NULL
+   AND EXISTS (SELECT 1 FROM climate c WHERE c.ts > now() - interval '7 days'
+                  AND c.ts > e.ts - interval '2 minutes' AND c.ts <= e.ts)
+   AND EXISTS (SELECT 1 FROM climate c WHERE c.ts > now() - interval '7 days'
+                  AND c.ts > e.ts AND c.ts <= e.ts + interval '2 minutes')
+ ORDER BY ts
+"""
+
+
+def fan_fog_power_alert(rows: Sequence[Mapping]) -> dict | None:
+    """Raised when the last two readings with the same ones of the three on are both wrong. The fans take turns, so the
+    good runs of one would otherwise hide that the other is dead."""
+    on: set[str] = set()
+    changed = None
+    last: dict[str, list[float]] = {}
+    for row in rows:
+        relay = row["equipment"]
+        if relay is not None:
+            if row["state"] != (relay in on):
+                on ^= {relay}
+                changed = row["ts"]
+        elif changed is not None and row["ts"] - changed >= FAN_FOG_SETTLE:
+            running = " and ".join(name for key, name in FAN_FOG_NAMES.items() if key in on) or "nothing"
+            last[running] = [*last.get(running, [])[-1:], round(row["watts"], 1)]
+    wrong = {
+        running: watts
+        for running, watts in last.items()
+        if len(watts) == 2 and (min(watts) > FAN_FOG_LIMIT_W if running == "nothing" else max(watts) < FAN_FOG_LIMIT_W)
+    }
+    if not wrong:
+        return None
+    return _warning(
+        "fan_fog_power_mismatch",
+        "equipment.fans_fog",
+        "equipment",
+        "The meter of the fans and the fogger does not fit their commands: "
+        + "; ".join(f"{a:.0f} W and then {b:.0f} W with {relays} on" for relays, (a, b) in wrong.items()),
+        {"watts": wrong},
+        None,
+        FAN_FOG_LIMIT_W,
+    )
+
+
+# ── The fogger without water (#2187) ─────────────────────────────────────────
+# Its power does not show it: almost dry in February 2026, it still drew about 290 W. The newest of the last 7 days with
+# 10 minutes of fog and no other water. The counter is stored once a minute and up to 2 minutes late: a run's gallons go
+# from the last reading before it to 2 minutes after it, and a run with other water within 2 minutes does not count, nor
+# does one in which the counter starts again at 0. A run ends with the controller's newest row, because with the link
+# down nobody knows when it stopped.
+FOG_WATER_MIN_GAL = 1.0
+FOG_WATER_SQL = """
+WITH edge AS (
+    SELECT ts, equipment = 'fog' AS fog,
+           state::int - COALESCE(lag(state::int) OVER (PARTITION BY equipment ORDER BY ts), 0) AS step
+      FROM equipment_state
+     WHERE equipment = ANY($1::text[]) AND ts > now() - interval '7 days'
+), span AS (
+    SELECT ts AS since, lead(ts, 1, now()) OVER w AS until, sum(step) FILTER (WHERE fog) OVER w AS fog,
+           COALESCE(sum(step) FILTER (WHERE NOT fog) OVER w, 0) AS others
+      FROM edge WINDOW w AS (ORDER BY ts)
+)
+SELECT (since AT TIME ZONE 'America/Denver')::date AS day,
+       EXTRACT(EPOCH FROM sum(least(until, newest) - since))::double precision / 60 AS minutes, sum(gallons) AS gallons
+  FROM span
+ CROSS JOIN LATERAL (
+       SELECT max(ts) AS newest, (array_agg(water_total_gal ORDER BY ts DESC))[1]
+              - (array_agg(water_total_gal ORDER BY ts))[1] AS gallons
+         FROM climate
+        WHERE water_total_gal IS NOT NULL AND ts > now() - interval '7 days'
+          AND ts BETWEEN since - interval '1 minute' AND until + interval '2 minutes') m
+ WHERE fog = 1 AND others = 0 AND newest > since AND gallons >= 0
+   AND NOT EXISTS (SELECT 1 FROM span o WHERE o.others > 0 AND o.until > span.since - interval '2 minutes'
+                      AND o.since < span.until + interval '2 minutes')
+ GROUP BY 1
+HAVING sum(least(until, newest) - since) >= interval '10 minutes'
+ ORDER BY 1 DESC LIMIT 1
+"""
+
+
+def fog_without_water_alert(row: Mapping | None) -> dict | None:
+    if not row or row["gallons"] >= FOG_WATER_MIN_GAL:
+        return None
+    return _warning(
+        "fog_without_water",
+        "equipment.fog",
+        "equipment",
+        f"On {row['day']} the fogger ran alone for {row['minutes']:.0f} minutes and the water meter counted "
+        f"{row['gallons']:.0f} gallons",
+        {"day": row["day"].isoformat(), "minutes": round(row["minutes"], 1), "gallons": row["gallons"]},
+        row["gallons"],
+        FOG_WATER_MIN_GAL,
+    )
+
+
 # ── Gap 8: yesterday's daily record or compliance row missing after 06:00 local ──
 DAILY_RECORD_SQL = """
 SELECT (now() AT TIME ZONE 'America/Denver')::time >= time '06:00' AS after_six,
@@ -312,6 +423,8 @@ COVERAGE_TYPES = (
     "case_sensor_only",
     "boot_stuck",
     "power_meter_stale",
+    "fan_fog_power_mismatch",
+    "fog_without_water",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -323,6 +436,8 @@ _CHECKS = (
     ("case_sensor_only", CASE_ONLY_SQL, (), False, case_only_alert),
     ("boot_stuck", BOOT_STUCK_SQL, (), False, boot_stuck_alert),
     ("power_meter_stale", POWER_METER_SQL, (), False, power_meter_alert),
+    ("fan_fog_power_mismatch", FAN_FOG_SQL, (list(FAN_FOG_NAMES),), True, fan_fog_power_alert),
+    ("fog_without_water", FOG_WATER_SQL, (["fog", *WET_RELAYS],), False, fog_without_water_alert),
     ("daily_record_missing", DAILY_RECORD_SQL, (), False, daily_record_alert),
     ("house_temp_band_drift", TEMP_BAND_SQL, (TEMP_BAND_MARGIN_F,), False, temp_band_alert),
     ("relay_starts_high", RELAY_STARTS_SQL, (sorted(RELAY_START_LIMITS),), True, relay_starts_alert),

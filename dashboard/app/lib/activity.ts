@@ -131,6 +131,7 @@ const ALERT_VIEW: Readonly<Record<string, ViewId>> = {
   outdoor_source_none: "climate-law", outdoor_intake_only: "climate-law", outdoor_none_indoor_degraded: "climate-law", climate_action_proof_stale: "climate-law",
   relay_stuck: "system-equipment", relay_pair_forbidden: "system-equipment", relay_starts_high: "system-equipment", heat_no_power: "system-equipment",
   heat_manual_override: "system-equipment",
+  fan_fog_power_mismatch: "system-equipment", fog_without_water: "system-equipment",
   esp32_reboot: "system-controller", heap_pressure_warning: "system-controller", heap_pressure_critical: "system-controller", firmware_version_mismatch: "system-controller",
   law_constants_mismatch: "system-controller", clock_unconfirmed: "system-controller", boot_stuck: "system-controller", firmware_relief_ceiling: "system-controller",
   firmware_vent_latched: "system-controller", deploy_override: "system-controller",

@@ -26,7 +26,7 @@ PROBE = ("soil_sensor_offline", "soil.west")
 WEST = ("soil_moisture_west", "soil_temp_west")
 
 
-def cycle(ns, log, when, *, silent=(), zones=("south", "west"), extra=()):
+def cycle(ns, log, when, *, silent=(), zones=("south", "west"), extra=(), refresh_only=frozenset()):
     """One alert_monitor pass: the soil section's scan, any extra envelopes, then the sync."""
     log.now = when
     alerts, keep_open, unpotted = ns["_soil_probe_offline_scan"](
@@ -38,6 +38,7 @@ def cycle(ns, log, when, *, silent=(), zones=("south", "west"), extra=()):
             [*alerts, *extra],
             keep_open_keys=keep_open,
             unpotted_keys=unpotted,
+            refresh_only_keys=refresh_only,
             now=when,
         )
     )
@@ -295,6 +296,25 @@ def test_stale_sensor_flaps_keep_one_row_but_the_forecast_feed_keeps_its_lifecyc
     assert hydro["resolution"] == "auto-resolved: probe reporting again"
     forecast = log.of("sensor_offline", "system.weather_forecast")
     assert len(forecast) == 5 and {row["resolution"] for row in forecast} == {"auto-resolved"}
+
+
+def test_just_after_a_start_an_offline_alert_opens_no_row_and_an_open_one_stays():
+    ns = load_alert_lifecycle()
+    log = AlertLog(local(0, 8))
+    wind, hydro = stale_sensor("climate.wind_speed_mph"), stale_sensor("device.hydro_probe", "hydroponic")
+    cycle(ns, log, local(0, 8), extra=[wind, hydro])
+    cycle(ns, log, local(0, 9), extra=[hydro])  # the wind reading is back
+    [closed] = log.of("sensor_offline", "climate.wind_speed_mph")
+    [still_open] = log.of("sensor_offline", "device.hydro_probe")
+
+    raised = [wind, hydro, forecast_stale()]
+    keys = {(a["alert_type"], a["sensor_id"]) for a in raised}
+    cycle(ns, log, local(0, 10), extra=raised, refresh_only=keys)
+    assert closed["resolved_at"] is not None and still_open["resolved_at"] is None
+    assert log.of("sensor_offline", "system.weather_forecast") == []
+
+    cycle(ns, log, local(0, 10, 10), extra=raised)  # still silent after the wait
+    assert closed["resolved_at"] is None and len(log.of("sensor_offline", "system.weather_forecast")) == 1
 
 
 def test_lookup_reads_only_when_a_raised_probe_has_no_open_row():

@@ -59,6 +59,7 @@ def monitor_pass(monkeypatch, conn: Conn) -> dict[str, list[dict]]:
         captured.extend(envelopes)
         conn.preserved = kwargs["preserve_open_types"]
         conn.kept = kwargs["keep_open_keys"]
+        conn.refresh_only = kwargs["refresh_only_keys"]
 
     class Pool:
         @contextlib.asynccontextmanager
@@ -72,6 +73,16 @@ def monitor_pass(monkeypatch, conn: Conn) -> dict[str, list[dict]]:
         AlertEnvelope.model_validate(envelope)
         by_type.setdefault(envelope["alert_type"], []).append(envelope)
     return by_type
+
+
+@pytest.mark.parametrize(("minutes", "opens"), [(9, False), (11, True)])
+def test_nothing_opens_as_offline_for_10_minutes_after_a_start(monkeypatch, minutes, opens):
+    monkeypatch.setattr(alerts, "_STARTED_AT", datetime.now(UTC) - timedelta(minutes=minutes))
+    stale = {"sensor_id": "climate.vpd_avg", "type": "humidity", "staleness_ratio": 2.4}
+    conn = Conn(rows={"FROM v_sensor_staleness": [stale]})
+    offline = {(a["alert_type"], a["sensor_id"]) for a in monitor_pass(monkeypatch, conn)["sensor_offline"]}
+    assert offline == {("sensor_offline", "climate.vpd_avg"), ("sensor_offline", "system.weather_forecast")}
+    assert conn.refresh_only == (set() if opens else offline)
 
 
 TEMP_SQL = "SELECT ts, temp_avg FROM climate WHERE temp_avg IS NOT NULL AND ts >= now() - interval '10 minutes'"
