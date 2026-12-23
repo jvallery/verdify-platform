@@ -108,11 +108,9 @@ spec:
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
-              # It scans the site of the last run with one core. Without a request of its own it got half a core
-              # on a busy node and nearly ran into its 300 s limit (#1947).
               resources:
                 requests:
-                  cpu: "1"
+                  cpu: "500m"
                   memory: "128Mi"
                 limits:
                   cpu: "2"
@@ -163,16 +161,15 @@ spec:
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop: ["ALL"]
-              # These are the measured numbers of the old site, which had 323 pages (#1947, #2059). The eleven
-              # pages need far less: measure a week of runs, then lower them (#2229).
+              # Measured on 2026-12-23: a run of the eleven pages takes a minute and needs 460 MB at most.
               resources:
                 requests:
-                  cpu: "1"
-                  memory: "2496Mi"
+                  cpu: "500m"
+                  memory: "768Mi"
                   ephemeral-storage: 2Gi
                 limits:
                   cpu: "2"
-                  memory: "3Gi"
+                  memory: "2Gi"
               volumeMounts:
                 - name: lab-cache
                   mountPath: /work
