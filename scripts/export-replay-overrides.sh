@@ -39,6 +39,9 @@ fi
 #   outdoor_dewpoint_f    — computed from Tempest temp+rh
 #   outdoor_data_age_s    — exact device-reported age + elapsed original callback time;
 #                           historical rows retain conservative_change_observation.
+#                           The database keeps these events for 35 days (342). Older rows keep the outdoor columns
+#                           of the export that is already in OUTDIR, and the script names the rows for which it finds
+#                           neither: one refresh a month loses nothing.
 # Native callback timestamps are receive clocks, not invented raw Tempest timestamps.
 # First-generation callback, gaps, malformed/missing/sentinel values remain stale.
 #   solar_irradiance_w_m2 — Tempest, for sunrise-ramp invariants
@@ -288,10 +291,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[3])
-from replay_outdoor_age import OutdoorAge, instant
+from replay_outdoor_age import EarlierExport, OutdoorAge, instant
 
 tmp = Path(sys.argv[1])
 outfile = Path(sys.argv[2])
+earlier = EarlierExport(outfile)  # read before the file is written again
 
 base_fields = [
     "ts",
@@ -479,7 +483,7 @@ try:
             for name in equipment_names:
                 output[f"eq_{name}"] = "1" if equipment.get(name, False) else "0"
 
-            output.update(weather.project(climate))
+            output.update(earlier.fill(climate, weather.project(climate)))
             hold = config.get("sw_dehum_vent_hold_enabled", "")
             output["sp_dehum_vent_hold_enabled"] = "" if hold is None else hold
             writer.writerow(output)
@@ -488,6 +492,8 @@ finally:
     sys_handle.close()
     eq_handle.close()
     weather_handle.close()
+for line in earlier.report():
+    print(line)
 PY
 
 ROWS=$(wc -l < "$OUTFILE")
