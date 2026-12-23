@@ -55,15 +55,12 @@ constexpr uint8_t CLIMATE_PER_LINE = 5;  // one 5-minute part (W11)
 // The recorder (review GL-1): the API client whose session the log keys on. Liveness (Q_LIVE), the 60 s
 // connected-and-quiet condition and the replay session follow THAT client's connection, never "any client": Home
 // Assistant is a standing client (the grow lights), so "any client" would mark an ingestor outage live. A client is
-// the recorder when the client_info of its Hello is exactly "aioesphomeapi" (the library default; the release 3
-// ingestor sends no client_info of its own) or starts with "verdify-ingestor". Home Assistant sends "Home Assistant
-// <version>". This is the one list; the API patch's recorder_snapshot() takes this function as its test.
-constexpr const char* RECORDER_EXACT = "aioesphomeapi";
+// the recorder when the client_info of its Hello starts with "verdify-ingestor". Any other name is not: a script that
+// sets none announces the library's default, "aioesphomeapi", and would hide an outage just the same. The API patch's
+// recorder_snapshot() takes this function as its test.
 constexpr const char* RECORDER_PREFIX = "verdify-ingestor";
 inline bool is_recorder_client(const char* client_info) {
-    if (client_info == nullptr) return false;
-    if (std::strcmp(client_info, RECORDER_EXACT) == 0) return true;
-    return std::strncmp(client_info, RECORDER_PREFIX, std::strlen(RECORDER_PREFIX)) == 0;
+    return client_info != nullptr && std::strncmp(client_info, RECORDER_PREFIX, std::strlen(RECORDER_PREFIX)) == 0;
 }
 
 struct Climate {

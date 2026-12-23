@@ -316,9 +316,9 @@ While the host is away there is no anchor reconciliation and no live telemetry. 
   ring. A power cut or panic loses at most the open quarter; a clean restart loses nothing.
 - **Time.** A quarter written while the clock is trusted carries epoch seconds and the offset from uptime; one
   written without a trusted clock carries uptime seconds, and the host places it from an offset of the same boot.
-- **Liveness.** The recorder is the API client whose `client_info` is exactly the library default (`aioesphomeapi`)
-  or starts with `verdify-ingestor`, keyed on its connection id; Home Assistant is not the recorder. A quarter is
-  live when the same recorder connection was up for all of it. Live quarters are never replayed.
+- **Liveness.** The recorder is the API client whose `client_info` starts with `verdify-ingestor`, keyed on its
+  connection id; Home Assistant, a tool or a client without a name of its own is not the recorder. A quarter is live
+  when the same recorder connection was up for all of it. Live quarters are never replayed.
 - **Replay.** A pass starts while there is a quarter to send and the recorder has been connected for 60 s, its
   connection has nothing queued, and the free heap is at least 20 KB with a minute low of at least 24 KB. It sends
   `G1` lines (a begin line, each quarter's header, climate and transition lines, an end line) on the text sensor

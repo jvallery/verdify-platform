@@ -184,11 +184,11 @@ int main() {
   const auto *items = a.deferred_batch_.items;
   // Review GL-1: the recorder among the clients, by its Hello name; the oldest of several, never a removed one.
   for (size_t i = 0; i < 20; ++i) server.clients[i]->verdify_connection_id_ = uint32_t(100 + i);
-  auto is_rec = [](const char *n) { return std::strcmp(n, "aioesphomeapi") == 0; };
+  auto is_rec = [](const char *n) { return std::strcmp(n, "verdify-ingestor") == 0; };
   assert(server.recorder_snapshot(+is_rec).connection_id == 0);
-  b.helper_->client_name_ = "aioesphomeapi";  // removed: not the recorder
-  a.helper_->client_name_ = "aioesphomeapi";
-  server.clients[7]->helper_->client_name_ = "aioesphomeapi";
+  b.helper_->client_name_ = "verdify-ingestor";  // removed: not the recorder
+  a.helper_->client_name_ = "verdify-ingestor";
+  server.clients[7]->helper_->client_name_ = "verdify-ingestor";
   for (size_t repeat = 0; repeat < 10000; ++repeat) {
     auto rec = server.recorder_snapshot(+is_rec);
     assert(rec.connection_id == 100 && rec.syncing == 1 && rec.batch_items == 10);

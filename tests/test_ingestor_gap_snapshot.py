@@ -322,10 +322,9 @@ def test_the_ingestor_is_the_recorder_by_name_and_the_tools_are_not():
 
     header = (ROOT / "firmware" / "lib" / "gap_log.h").read_text()
     prefix = re.search(r'RECORDER_PREFIX = "([^"]+)"', header).group(1)
-    exact = re.search(r'RECORDER_EXACT = "([^"]+)"', header).group(1)
     source = (ROOT / "ingestor" / "ingestor.py").read_text()
     assert source.count('client_info="verdify-ingestor"') == 1
     assert "verdify-ingestor".startswith(prefix)
     tool = (ROOT / "scripts" / "validate-irrigation-feedback.py").read_text()
     assert 'client_info="verdify-tool"' in tool
-    assert not "verdify-tool".startswith(prefix) and "verdify-tool" != exact
+    assert not "verdify-tool".startswith(prefix)
