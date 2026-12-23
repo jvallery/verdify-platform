@@ -6,11 +6,11 @@ import json
 import os
 import re
 import shlex
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "db/migrations/276-ordinary-maintenance-runtime-boundaries.sql"
@@ -418,14 +418,7 @@ def test_maintenance_packaging_detects_missing_entrypoint_or_sibling(missing):
 
 
 def test_retired_product_watchdog_objects_cannot_reenter_the_production_render():
-    rendered = subprocess.run(
-        ["kustomize", "build", "deploy/k8s/overlays/prod"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    objects = {(d["kind"], d["metadata"]["name"]) for d in yaml.safe_load_all(rendered) if d}
+    objects = {(d["kind"], d["metadata"]["name"]) for d in rendered_objects()}
     retired = {
         (kind, name)
         for kind in ["CronJob", "ServiceAccount", "Role", "RoleBinding"]

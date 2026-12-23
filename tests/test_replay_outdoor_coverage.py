@@ -14,7 +14,7 @@ SOURCE = ROOT / "firmware/test/replay_overrides.cpp"
 def native_replay(tmp_path_factory):
     output = tmp_path_factory.mktemp("outdoor-coverage") / "replay"
     subprocess.run(
-        ["g++", "-std=c++17", "-O2", "-I", str(ROOT / "firmware/lib"), "-o", str(output), str(SOURCE)],
+        ["g++", "-std=c++17", "-I", str(ROOT / "firmware/lib"), "-o", str(output), str(SOURCE)],
         check=True,
         capture_output=True,
     )
@@ -52,7 +52,7 @@ def native_coverage_gate(tmp_path_factory):
     )
     output = directory / "gate"
     subprocess.run(
-        ["g++", "-std=c++17", "-O2", "-I", str(ROOT / "firmware/lib"), "-o", str(output), str(cpp)],
+        ["g++", "-std=c++17", "-I", str(ROOT / "firmware/lib"), "-o", str(output), str(cpp)],
         check=True,
         capture_output=True,
     )

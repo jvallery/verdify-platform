@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import copy
 import importlib.util
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("verdify_file_routes", ROOT / "scripts/generate-verdify-traefik-file.py")
@@ -18,8 +18,7 @@ SPEC.loader.exec_module(MODULE)
 
 @pytest.fixture(scope="module")
 def documents():
-    rendered = subprocess.check_output(["kustomize", "build", "deploy/k8s/overlays/prod"], cwd=ROOT, text=True)
-    return [d for d in yaml.safe_load_all(rendered) if d]
+    return rendered_objects()
 
 
 def test_generated_projection_and_all_routes_are_current(documents):

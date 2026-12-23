@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from conftest import rendered_objects
 
 _INGESTOR_PATH = str(Path(__file__).resolve().parents[1] / "ingestor")
 if _INGESTOR_PATH not in sys.path:
@@ -150,9 +151,9 @@ def test_occupancy_passes_through_when_enabled(mock_client, monkeypatch):
 )
 def test_current_k3s_contract_rejects_real_drift(broken):
     """Native CI runs this file; each negative also has a genuine-render control."""
-    from test_01_infrastructure import production_documents, validate_delivery
+    from test_01_infrastructure import validate_delivery
 
-    documents = production_documents()
+    documents = rendered_objects()
     validate_delivery(documents)
     objects = {(x["kind"], x["metadata"]["name"]): x for x in documents}
     writer = objects[("Deployment", "verdify-ingestor")]

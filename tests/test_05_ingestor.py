@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import db_query
+from conftest import db_query, rendered_objects
 
 INGESTOR_PATH = str(Path(__file__).resolve().parent.parent / "ingestor")
 if INGESTOR_PATH not in sys.path:
@@ -80,9 +80,9 @@ class TestIngestorService:
     """Offline deployment contract; live process health uses k3s-smoke.sh."""
 
     def test_delivery_contract(self):
-        from test_01_infrastructure import production_documents, validate_delivery
+        from test_01_infrastructure import validate_delivery
 
-        validate_delivery(production_documents())
+        validate_delivery(rendered_objects())
 
 
 class TestESP32Connection:

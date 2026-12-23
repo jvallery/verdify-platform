@@ -4,13 +4,10 @@ A device client gets its devices from policies kept outside this repository (dep
 "Device endpoints"), so the policies in this repository must hold without them."""
 
 import ipaddress
-import subprocess
-from pathlib import Path
 
 import pytest
-import yaml
+from conftest import rendered_objects
 
-ROOT = Path(__file__).resolve().parents[1]
 SITE = ipaddress.ip_network("192.168.0.0/16")
 # Some host on the site's own network. Its real hosts are not in this repository, so a check that a
 # pod cannot reach "the controller" or "the NAS" is a check that it cannot reach any host there.
@@ -49,13 +46,7 @@ def allowed(policy, address, port):
 
 @pytest.fixture(scope="module")
 def rendered():
-    return [
-        x
-        for x in yaml.safe_load_all(
-            subprocess.check_output(["kustomize", "build", "deploy/k8s/overlays/prod"], cwd=ROOT, text=True)
-        )
-        if x
-    ]
+    return rendered_objects()
 
 
 def policies(rendered):

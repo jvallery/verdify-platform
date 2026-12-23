@@ -13,6 +13,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -1063,13 +1064,7 @@ def test_actual_python3_liveness_probe_replaces_unacknowledged_disconnect_or_fat
 
 
 def test_rendered_prod_hermes_supervision_preserves_singleton_exact_pin_and_both_probes():
-    rendered = subprocess.run(
-        ["kustomize", "build", "deploy/k8s/overlays/prod"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    resources = [resource for resource in yaml.safe_load_all(rendered) if isinstance(resource, dict)]
+    resources = rendered_objects()
     workload = next(
         resource
         for resource in resources
@@ -1140,13 +1135,7 @@ def test_rendered_prod_hermes_supervision_preserves_singleton_exact_pin_and_both
 
 
 def test_prod_source_cannot_recreate_retired_hermes_claim():
-    rendered = subprocess.run(
-        ["kustomize", "build", "deploy/k8s/overlays/prod"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    resources = [resource for resource in yaml.safe_load_all(rendered) if isinstance(resource, dict)]
+    resources = rendered_objects()
     pvc_names = {
         resource["metadata"]["name"] for resource in resources if resource.get("kind") == "PersistentVolumeClaim"
     }

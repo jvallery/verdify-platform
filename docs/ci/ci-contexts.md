@@ -31,7 +31,7 @@ Shard contexts are not required themselves; their aggregate is. Every job and sh
 within 15 minutes (STD-CI-03). The campaign shards and the dashboard parts were split for that
 budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when a shard nears it
 (each line of a campaign log starts with its shard, for example `[4/6]`). `validate-tests` runs
-five processes at the same time: the `rest` part of `scripts/ci-local.sh` and four shards of its
+several processes at the same time: the `rest` part of `scripts/ci-local.sh` and the shards of its
 pure-logic list. Its log ends with the time of each; when one shard is much longer than the others,
 correct the few figures in `ci/gha/side_by_side.py`. The processes slow each other down, so a test
 must not depend on its speed: a limit that only ends a hang is 60 seconds or more, and a bound that

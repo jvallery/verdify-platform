@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "deploy/k8s/components/operator-api"
@@ -52,7 +53,7 @@ def rendered() -> list[dict]:
 
 @pytest.fixture(scope="module")
 def prod() -> list[dict]:
-    return render(PROD)
+    return rendered_objects()
 
 
 def test_the_component_renders_its_five_objects_and_no_secret_route_or_egress_policy(rendered):

@@ -9,14 +9,9 @@ nor an Application delete removes a claim and its data.
 
 from __future__ import annotations
 
-import subprocess
-from pathlib import Path
-
 import pytest
-import yaml
+from conftest import rendered_objects
 
-ROOT = Path(__file__).resolve().parents[1]
-PROD = ROOT / "deploy/k8s/overlays/prod"
 WAVE = "argocd.argoproj.io/sync-wave"
 SYNC_OPTIONS = "argocd.argoproj.io/sync-options"
 WORKLOAD_KINDS = {"Deployment", "StatefulSet"}
@@ -24,8 +19,7 @@ WORKLOAD_KINDS = {"Deployment", "StatefulSet"}
 
 @pytest.fixture(scope="module")
 def prod() -> list[dict]:
-    output = subprocess.run(["kustomize", "build", str(PROD)], check=True, capture_output=True, text=True).stdout
-    return [document for document in yaml.safe_load_all(output) if document]
+    return rendered_objects()
 
 
 def wave(document: dict) -> int:
