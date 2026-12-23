@@ -26,6 +26,8 @@ The lamps are on no meter. The table takes the watts on their labels and the hou
 
 Gas is the weakest number. It is counted in therms, the unit on the gas bill: one is 100,000 BTU. The table takes the furnace at its label, 75,000 BTU an hour. That is probably too much, because in the thin air up here the burner gives about a fifth less. How much heat reaches the greenhouse is not settled either: our estimates run from about 30,000 to about 60,000 BTU for each hour of burning. The rest is gas that was never burned, or heat that was lost on the way. How much of each, only a reading of the gas meter can tell.
 
+The water for the mist runs through a heater that burns gas too. None of these numbers counts that gas.
+
 ## Heat
 
 The electric heater goes first. That is the owner's choice, because it does not depend on gas and the property has solar power. At the prices under the table, heat from gas would be cheaper. But the electric heater is small. By our calculation it alone keeps the greenhouse only about 6 F above outdoors. From December 1 to 21, 2026 it ran 20 of 24 hours, and the furnace still had to help.
