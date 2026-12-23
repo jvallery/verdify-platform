@@ -25,6 +25,11 @@ case "$step" in
   campaign-qualification)
     # The native report path (/workspace) does not exist on ARC; keep it private.
     export CI_TEST_REPORT="${CI_TEST_REPORT:-$HOME/ci-test-report.json}"
+    # uv keeps its cache and the Python that it downloads beside the checkout, on the file system of .venv: it links
+    # the packages into .venv there instead of writing them a second time. $HOME is a folder in /tmp here (lib.sh);
+    # /tmp belongs to the test databases and can be a small volume in memory.
+    export UV_CACHE_DIR="${UV_CACHE_DIR:-${PWD%/*}/uv-cache}"
+    export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-${PWD%/*}/uv-python}"
     # The tool's default qualification selection (never the campaign job's
     # dashboard-db one), optionally one CAMPAIGN_SHARD=i/n of it: the workflow's
     # campaign-qualification-shard matrix (#1535) runs every n-th file
