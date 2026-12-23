@@ -192,7 +192,7 @@ def test_intake_only_warns_after_half_an_hour():
     assert cov.intake_only_alert({**row, "current": "station"}) is None
 
 
-FURNACE = {"known": True, "on_fraction": 0.95, "lo": 58.0, "house": 56.5, "house_rows": 10}
+FURNACE = {"known": True, "on_fraction": 0.95, "lo": 58.0, "house": 56.5, "house_rows": 10, "outdoor": 8.0}
 
 
 def test_furnace_saturated_warns_only_on_both_legs():
@@ -204,6 +204,18 @@ def test_furnace_saturated_warns_only_on_both_legs():
     assert cov.furnace_alert({**FURNACE, "known": False}) is None
     assert cov.furnace_alert({**FURNACE, "house_rows": 2}) is None  # controller dark
     assert cov.furnace_alert({**FURNACE, "lo": None}) is None
+
+
+def test_furnace_on_for_a_whole_mild_hour_warns_although_the_house_is_warm():
+    """vp#2368: the electric heater holds the house, and the furnace runs on without a flame."""
+    mild = {**FURNACE, "on_fraction": 1.0, "house": 60.5, "outdoor": 35.0}
+    env = cov.furnace_alert(mild)
+    AlertEnvelope.model_validate(env)
+    assert env["severity"] == "warning" and env["alert_type"] == "furnace_saturated"
+    assert "35 F outdoors" in env["message"] and env["details"]["outdoor_f"] == 35.0
+    assert cov.furnace_alert({**mild, "on_fraction": 59 / 60}) is None  # one minute off within the hour
+    assert cov.furnace_alert({**mild, "outdoor": 20.0}) is None  # in the cold a whole hour can be right
+    assert cov.furnace_alert({**mild, "outdoor": None}) is None  # nobody knows how cold it is
 
 
 def test_furnace_saturation_links_its_issue():
