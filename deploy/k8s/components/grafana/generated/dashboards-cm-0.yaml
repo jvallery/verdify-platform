@@ -7576,7 +7576,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "A simple cost anchor chart for explaining what one hour of action actually costs.",
+          "description": "What one hour of each machine costs at 11.1 cents a kWh, 83 cents a therm and 0.48 cents a gallon. Measured: the heater (1,434 watts) and the fogger (771 watts and 52 gallons). By their labels: the furnace (75,000 BTU, probably less) and the lamps (1,446 watts).",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -7628,7 +7628,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "\nSELECT action, value FROM (\n  SELECT 'Electric heat (1 hr)'::text AS action, 0.167::double precision AS value\n  UNION ALL SELECT 'Gas heat (1 hr)', 0.623\n  UNION ALL SELECT 'Fog (1 hr)', 0.182\n  UNION ALL SELECT 'Lights (1 hr)', 0.161\n  UNION ALL SELECT 'Hot day total', 2.52\n) s\n",
+              "rawSql": "SELECT action, value FROM (\n  SELECT 'Electric heat (1 hr)'::text AS action, (1.434 * 0.111)::double precision AS value\n  UNION ALL SELECT 'Gas heat (1 hr)', 0.75 * 0.83\n  UNION ALL SELECT 'Fog (1 hr)', 0.771 * 0.111 + 52 * 0.00484\n  UNION ALL SELECT 'Lights (1 hr)', 1.446 * 0.111\n) s",
               "refId": "A",
               "sql": {
                 "columns": [
