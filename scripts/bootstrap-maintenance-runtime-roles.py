@@ -221,6 +221,8 @@ def contract_sql():
         + _ordinary.sealed_sql_329()
         + " OR "
         + _ordinary.sealed_sql_330()
+        + " OR "
+        + _ordinary.sealed_sql_331()
         + ")"
     ]
     checks.extend(_ordinary.retired_login_sql(duty) for duty in RETIRED_DUTIES)

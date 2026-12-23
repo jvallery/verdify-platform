@@ -160,6 +160,9 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_328_retired_runtime_logins_delivery.py
     tests/test_329_grafana_water_attribution_facade_delivery.py
     tests/test_330_keep_climate_and_energy_readings_delivery.py
+    tests/test_331_lab_site_views_delivery.py
+    tests/test_lab_export_csv.py
+    tests/test_lab_numbers.py
     tests/test_sen0604_wall_probes.py
     tests/test_metric_registry_completeness.py
     tests/test_par_meter.py
