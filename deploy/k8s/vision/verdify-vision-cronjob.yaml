@@ -6,7 +6,10 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: vision
 spec:
-  schedule: "0 15,18,21,0 * * *"
+  # #2162: use the greenhouse's daylight hours, including in winter. Without
+  # timeZone the controller's local zone silently decides when images are taken.
+  schedule: "0 11,12,14,15 * * *"
+  timeZone: America/Denver
   # Resumed (#1885) after a one-shot canary analysed both cameras through
   # `llm.primary.longctx.mm`; it was suspended from 2026-11-27 while the model was
   # paused. If the route stops serving again, suspend here with the reason and
