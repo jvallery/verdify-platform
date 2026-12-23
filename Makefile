@@ -495,9 +495,6 @@ greenhouse-quiet-status: ## Show recording quiet-mode status
 
 # ── Planner (event-driven via Iris agent) ────────────────────────────
 
-planner-publish: ## Publish today's plan to lab.verdify.ai
-	bash scripts/publish-daily-plan.sh
-
 planner-dry: ## Render the daily review's prompt from a fixture (no DB, no API call) and check its invariants
 	@$(PYTHON) scripts/planner-dry.py
 

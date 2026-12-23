@@ -11,7 +11,7 @@ export default ((opts?: Options) => {
     const links = opts?.links ?? []
     return (
       <footer class={`${displayClass ?? ""}`}>
-        <p>Copyright {year} Verdify Lab. Public greenhouse telemetry from Longmont, Colorado.</p>
+        <p>Copyright {year} Verdify. A real greenhouse in Longmont, Colorado, run in the open.</p>
         <ul>
           {Object.entries(links).map(([text, link]) => (
             <li>

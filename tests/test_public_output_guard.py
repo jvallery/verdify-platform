@@ -1848,10 +1848,10 @@ def test_guard_rejects_special_entries_and_unreadable_directories_without_openin
 
 def test_publish_and_rebuild_scripts_guard_one_same_filesystem_candidate_before_promotion():
     repo_root = Path(__file__).resolve().parents[1]
-    publish = (repo_root / "scripts" / "publish-site-content.sh").read_text(encoding="utf-8")
+    publish = (repo_root / "scripts" / "lab-publish-k3s.sh").read_text(encoding="utf-8")
     rebuild = (repo_root / "scripts" / "rebuild-site.sh").read_text(encoding="utf-8")
 
-    assert publish.index("check-public-output.py") < publish.index('if [[ "$REBUILD" == true ]]')
+    assert publish.index('"$PYTHON" "$GUARD" --root "$SOURCE_DIR"') < publish.index('"$BUILD_SCRIPT" ||')
     assert rebuild.count('"$PUBLIC_OUTPUT_GUARD"') == 1
     assert 'mktemp -d "$live_parent/.${live_name}.candidate.XXXXXXXX"' in rebuild
     build = 'node ./quartz/bootstrap-cli.mjs build --output "$staging"'

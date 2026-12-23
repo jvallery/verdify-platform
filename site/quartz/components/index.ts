@@ -25,6 +25,7 @@ import Comments from "./Comments"
 import Flex from "./Flex"
 import ConditionalRender from "./ConditionalRender"
 import GrafanaEmbeds from "./GrafanaEmbeds"
+import ContactForm from "./ContactForm"
 import ContactVerification from "./ContactVerification"
 
 export {
@@ -55,5 +56,6 @@ export {
   Flex,
   ConditionalRender,
   GrafanaEmbeds,
+  ContactForm,
   ContactVerification,
 }

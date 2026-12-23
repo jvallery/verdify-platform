@@ -26,6 +26,20 @@ test("approved panels retain interactive time selection and the cached PNG path"
   assert.match(String(output.properties["data-image-src"]), /\/render\/d-solo\/site-home\//)
 })
 
+test("the fallback picture has an address that the renderer answers", () => {
+  // The pages leave out the board's name, and a tall panel would ask for more than 1600 px.
+  const output = transform({ type: "element", tagName: "iframe", properties: {
+    src: "https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=30&theme=light&from=now-24h&to=now%2B48h",
+    height: "460",
+  }, children: [] })
+  const url = new URL(String(output.properties["data-image-src"]))
+  assert.equal(url.pathname, "/render/d-solo/site-home/site-home")
+  assert.equal(url.searchParams.get("panelId"), "30")
+  assert.equal(url.searchParams.get("to"), "now+48h")
+  assert.equal(url.searchParams.get("width"), "1600")
+  assert.equal(url.searchParams.get("height"), "460")
+})
+
 test("full dashboard links use only the approved native share", () => {
   const output = transform({ type: "element", tagName: "a", properties: {
     href: "https://graphs.verdify.ai/d/site-climate/climate?from=now-1d&to=now",

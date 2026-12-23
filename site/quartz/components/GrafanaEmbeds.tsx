@@ -238,9 +238,8 @@ export default (() => {
 
     // The public homepage has only two camera snapshots. Ask every browser to
     // fetch them immediately instead of relying on divergent native lazy-load
-    // heuristics, especially Safari's treatment of below-the-fold images. The
-    // legacy static refresher sees no data-camera-src after this enhancement;
-    // replacements are preloaded here and swapped atomically instead.
+    // heuristics, especially Safari's treatment of below-the-fold images.
+    // Replacements are preloaded here and swapped atomically.
     cameraSnapshots.forEach(function (img) {
       var cameraSrc = img.getAttribute('data-camera-src');
       if (!cameraSrc) return;

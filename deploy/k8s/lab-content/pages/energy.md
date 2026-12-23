@@ -1,0 +1,65 @@
+---
+title: Heat, light and money
+description: What the greenhouse uses in electricity, gas and water, what that costs, and how sure each number is.
+aliases:
+  - greenhouse/lighting
+  - climate/lighting
+  - start/resource-use
+  - start/resource-cost
+  - resource-cost
+  - data/economics
+  - evidence/economics
+  - economics
+---
+
+A day in December 2026 cost about 11 dollars, almost four times as much as a day in summer. Heat makes the difference. Gas for the furnace is the largest single item of the year, and it is also the number we trust least, because it is calculated and not measured.
+
+<!-- block: months-use -->
+
+## What is measured and what is calculated
+
+Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. Over 55 days the meter and the calculation differed by 4%.
+
+The lamps are on no meter. The table takes the watts on their labels and the hours they were on. Even their number is uncertain: one list of the equipment counts 34 lamps over the shelves, another counts 15. The table goes by 34. With 15, the lamps would use about two fifths of the electricity instead of half.
+
+Gas is the weakest number. The table takes the furnace at its label, 75,000 BTU an hour. That is probably too much, because in the thin air up here the burner gives about a fifth less. How much heat reaches the greenhouse is not settled either: our estimates run from about 30,000 to about 50,000 BTU for each hour of burning. The rest is gas that was never burned, or heat that was lost on the way. How much of each, only a reading of the gas meter can tell.
+
+## Heat
+
+The electric heater goes first. That is the owner's choice, because it does not depend on gas and the property has solar power. At the prices under the table, heat from gas would be cheaper. But the electric heater is small. By our calculation it alone keeps the greenhouse only about 6 F above outdoors. From December 1 to 21, 2026 it ran 20 of 24 hours, and the furnace still had to help.
+
+The furnace warms the greenhouse twelve times as fast, 19.4 F an hour against 1.65. So it works in short burns. From November 19 to December 21, 2026 it started 43 times a day and typically burned for about 11.5 minutes.
+
+The new rules need more gas than the old ones. In the same weather the furnace runs two to three hours a day longer than it did before November 16, 2026, by our estimate. The extra hours go hand in hand with fog, mist and the open vent. Water takes up heat when it evaporates, and then the vent lets the warm, damp air out and cold air in. [What works and what does not](/record) shows what the greenhouse gets in return.
+
+Look for the cold days in the next chart: gas moves the cost most.
+
+<iframe class="home-panel-card__iframe" title="Cost of each day for electricity, gas and water, last 30 days" src="https://graphs.verdify.ai/d-solo/site-evidence-economics/?orgId=1&panelId=312&theme=light&from=now-30d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
+
+The gas in it is the same estimate, probably too high. The last bar is a day that is not over, and its electricity is missing.
+
+The second chart sets the furnace against the sun. When the sun is strong, the furnace rests.
+
+<iframe class="home-panel-card__iframe" title="Gas for the furnace against the sun, last 7 days" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=127&theme=light&from=now-7d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
+
+This gas is calculated from the run time of the furnace, not measured.
+
+## Light
+
+There are two circuits, the main lamps and the lamps over the shelves. Both go on when it is darker than 40,000 lux outdoors, and off above 48,000. The main lamps may run from 7 AM to 8 PM, the shelf lamps from 7 AM to 10 PM. Together they took about half of the electricity of 2026, and a good third in December, when the heater works most.
+
+<figure class="media-figure"><a href="/static/photos/interior-cannas-hydro-growlights.jpg"><img src="/static/photos/interior-cannas-hydro-growlights.jpg" alt="Rows of bright tube lamps over yellow canna lilies, with a hydroponic rack full of green plants beside them." loading="lazy" style="object-position: top"></a><figcaption>The lamps over canna lilies and the rack, March 2024.</figcaption></figure>
+
+A light meter adds up the light of each day.
+
+<!-- block: light -->
+
+After dark, with all lamps on, this meter shows less than 1 micromole per square meter a second. On a clear day in December the sun brings it to about 550. So the lamps light what stands below them, but not the place of the meter. Nobody has recorded where that place is, so the light that [the orchids](/plants) get may be quite different.
+
+## What would save money
+
+Three things are open. We name no amount, because nobody could check it yet.
+
+- End the orchid mist in the afternoon. Water that evaporates after sunset costs heat twice: once to evaporate it, and once to warm the outside air that replaces the damp air.
+- Do not run the fogger while the vent is open to dry the greenhouse.
+- Read the gas meter while only the furnace burns. That takes a few minutes and would correct the largest number on this page.

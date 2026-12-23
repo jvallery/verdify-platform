@@ -15,6 +15,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 _CLASS = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+# How long a publication counts as fresh, from the start of its run. The job runs once an hour, so two runs in a row
+# may fail or be skipped.
+FRESH_SECONDS = 3 * 3600
 
 
 def _now() -> datetime:
@@ -30,19 +33,16 @@ def _digest_file_hashes(files: dict[str, str]) -> str:
     return "sha256:" + hashlib.sha256(canonical).hexdigest()
 
 
-def _manifest_hash(path: Path) -> str:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    files = data["files"]
-    if (
-        data["version"] != 1
-        or not isinstance(files, dict)
-        or not all(
-            isinstance(key, str) and isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
-            for key, value in files.items()
-        )
-    ):
-        raise ValueError("invalid committed publication manifest")
-    return _digest_file_hashes(files)
+def _files(root: Path) -> dict[str, str]:
+    """Every file below root with its SHA-256."""
+    files = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            with path.open("rb") as stream:
+                files[path.relative_to(root).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
+    if not files:
+        raise ValueError("a publication needs files")
+    return files
 
 
 def _fresh_until(attempt: dict, now: datetime, seconds: int) -> datetime:
@@ -98,20 +98,22 @@ def main() -> int:
     parser.add_argument("--state-dir", required=True, type=Path)
     parser.add_argument("--class", dest="failure_class")
     parser.add_argument("--candidate", type=Path)
-    parser.add_argument("--public-dir", type=Path, help="legacy option, unpublished files never set the served hash")
-    parser.add_argument("--content-manifest", type=Path)
-    parser.add_argument("--public-manifest", type=Path)
+    parser.add_argument("--content-dir", type=Path)
+    parser.add_argument("--public-dir", type=Path)
+    parser.add_argument("--public-manifest", type=Path, help="written by success: the files of --public-dir")
     parser.add_argument("--source-uri")
-    parser.add_argument("--freshness-seconds", type=int, default=1800)
+    parser.add_argument("--freshness-seconds", type=int, default=FRESH_SECONDS)
     args = parser.parse_args()
     if args.event == "failure" and (not args.failure_class or not _CLASS.fullmatch(args.failure_class)):
         parser.error("failure requires a fixed class label")
-    if args.event in ("success", "commit") and (args.candidate is None or not 60 <= args.freshness_seconds <= 1800):
-        parser.error("success and commit require a private candidate path and bounded freshness")
-    if args.event == "success" and (
-        args.content_manifest is None or args.public_manifest is None or not args.source_uri
+    if args.event in ("success", "commit") and (
+        args.candidate is None or not 60 <= args.freshness_seconds <= FRESH_SECONDS
     ):
-        parser.error("success requires manifests and source identity")
+        parser.error("success and commit require a private candidate path and bounded freshness")
+    if args.event == "success" and not (
+        args.content_dir and args.public_dir and args.public_manifest and args.source_uri
+    ):
+        parser.error("success requires both trees, a path for the public manifest and the source identity")
 
     state_dir = args.state_dir
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -158,12 +160,15 @@ def main() -> int:
             value = candidate
         else:
             deadline = _fresh_until(value["last_attempt"], now, args.freshness_seconds)
-            public_hash = _manifest_hash(args.public_manifest)
+            public = _files(args.public_dir)
+            public_hash = _digest_file_hashes(public)
+            args.public_manifest.write_text(json.dumps({"version": 1, "files": public}), encoding="utf-8")
             value["last_success"] = {
                 "at_utc": _stamp(now),
                 "fresh_until_utc": _stamp(deadline),
-                "content_sha256": _manifest_hash(args.content_manifest),
+                "content_sha256": _digest_file_hashes(_files(args.content_dir)),
                 "public_sha256": public_hash,
+                # A fixed word of the bundle format: servers of an older release accept no other (lab_public_bundle.py).
                 "source": "s3_content_prefix",
                 "source_identity_sha256": "sha256:" + hashlib.sha256(args.source_uri.encode()).hexdigest(),
             }
@@ -173,8 +178,6 @@ def main() -> int:
                 raise ValueError("receipt candidate must be outside mirrored state")
             status_path = args.candidate
         _store(status_path, value)
-        if args.event == "start":
-            print(int(now.timestamp()))
     return 0
 
 

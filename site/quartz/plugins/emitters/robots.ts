@@ -10,8 +10,6 @@ export const RobotsTxt: QuartzEmitterPlugin = () => ({
     const body = [
       "User-agent: *",
       "Allow: /",
-      "Disallow: /static/vision/",
-      "Disallow: /greenhouse/lessons/raw",
       `Sitemap: https://${baseUrl}/sitemap.xml`,
       "",
     ].join("\n")
