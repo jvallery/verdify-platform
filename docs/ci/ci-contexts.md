@@ -22,6 +22,11 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / buildcheck` | builds, without pushing, the images whose recipe the pull request changes ([below](#image-builds-of-a-pull-request)); outside a pull request it reports the skipped impact as a pass |
 | `ci / secret-scan` | gitleaks over the checked-out tree (`ci/gha/gitleaks.sh`, `.gitleaks.toml`); runs on every event, no path filter |
 
+The campaign runs on the TimescaleDB version of production: the one to which the last migration with
+a first-command line moves it (323: 2.29.2), so a pull request that moves production runs its own
+campaign on the new version. When the campaign's image does not have that version, the job fails and
+says so; the image comes first ([how](../runbooks/laptop-operator.md#arming-the-migrate-hook-for-a-first-command-migration)).
+
 Shard contexts are not required themselves; their aggregate is. Every job and shard should finish
 within 15 minutes (STD-CI-03). The campaign shards and the dashboard parts were split for that
 budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when a shard nears it
