@@ -10,11 +10,19 @@ If you smell gas, go outside and call a professional.
 5. If no heater runs, or the dashboard gets no new readings, go to the page
    "[The controller is dead](controller-is-dead.md)".
 
+Two messages on the phone lead here:
+
+- "The greenhouse furnace is on, but the house is getting colder" comes about 18 minutes after the furnace should have
+  started. The gas is off, the furnace does not burn, or the vent is open.
+- "The greenhouse is under 55 °F" comes when it has been that cold for 15 minutes.
+
 The time runs from the moment the heat fails, not from now: the house is under 55 °F after 1 to 6 hours, under 40 °F
 after about 2 hours at the earliest and under 32 °F after about 4 (simulated on last winter's weather).
 
 - With the gas off, the electric heater alone lifts the house by only 5.5 to 10.7 °F. A second small heater is not
   enough either.
+- With only the electric heater out, the furnace is enough. In January 2026 it alone held 62 °F at 10 °F outside and
+  58 °F at -4 °F.
 - Under 32 °F the controller reads no temperature and keeps the gas furnace off, even with the gas back on. The next
   controller release corrects that.
 - How to run the electric heater without the controller: not checked yet.
