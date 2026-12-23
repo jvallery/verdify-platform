@@ -204,7 +204,13 @@ A migration whose first line declares `-- verdify-migrate: first-command <statem
 323, TimescaleDB 2.25.2 to 2.29.2) runs only when the hook is armed for exactly that statement. The hook is unarmed
 by default and is disarmed again once the migration is stamped. The armed state of #1830 is in #1955
 (`deploy/k8s/overlays/prod/migration-ledger.patch.yaml` and `deploy/k8s/overlays/prod/migrate-pause-check.yaml` at
-its merge commit), and the disarm is in #1963. Re-arm by one pull request that restores, for the new target:
+its merge commit), and the disarm is in #1963.
+
+The campaign (`ci / campaign`) runs on the version that the last such first line names. So the campaign's image must
+have the new version before the pull request with the migration can pass: `images/ci-tools/README.md` in
+jvallery/estate-ci says how to add it.
+
+Re-arm by one pull request that restores, for the new target:
 
 1. **The hook environment** (`migration-ledger.patch.yaml`):
    - `VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE` (the target) and `VERDIFY_MIGRATE_EXTENSION_FROM` (the live version);
