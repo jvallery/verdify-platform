@@ -176,7 +176,7 @@ READER_CHECK = ROOT / "db/qualification/compressed-chunk-readers.sql"
 # reports its exit on stderr, and a kubectl exec stream that stays open after it is ended.
 INNER_EXIT = "verdify-qualify-inner-exit"
 WATCHDOG_GRACE_SECONDS = 5.0
-SESSION_TIMEOUT_SECONDS = 300
+SESSION_TIMEOUT_SECONDS = 900  # a session may hold two migrations that rewrite tables (342 after 341)
 PSQL_FLAGS = ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"]
 BOUNDS = "SET LOCAL statement_timeout = '120s';\nSET LOCAL lock_timeout = '10s';\n"
 STATE = """SELECT 'QUALIFY {label} ' || pg_catalog.json_build_object(

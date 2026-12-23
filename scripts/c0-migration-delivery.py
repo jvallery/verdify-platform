@@ -694,6 +694,12 @@ SUCCESSOR_341_DIGESTS = {
     "verdify_ingestor_runtime_login": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
 }
 SUCCESSOR_341_MCP_DIGEST = "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
+# Exact342 (#2204): the ingestor's four ledgers keep 35 days, and the owner can read which queries are slow. No login
+# may read either, so no seal moves. It follows 341.
+SUCCESSOR_342 = "342-short-ledgers.sql"
+SUCCESSOR_342_SHA256 = "8d20cb62aafaffb0f202ee2b46037ee8ca3efa2011a8df4be7062dd5563cec1a"
+SUCCESSOR_342_DIGESTS = SUCCESSOR_341_DIGESTS
+SUCCESSOR_342_MCP_DIGEST = SUCCESSOR_341_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -794,6 +800,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_339,
         SUCCESSOR_340,
         SUCCESSOR_341,
+        SUCCESSOR_342,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -881,6 +888,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_339_SHA256,
                 SUCCESSOR_340_SHA256,
                 SUCCESSOR_341_SHA256,
+                SUCCESSOR_342_SHA256,
             ),
             strict=True,
         ):
@@ -1216,6 +1224,7 @@ COMMIT;"""
         (SUCCESSOR_339, SUCCESSOR_339_DIGESTS),
         (SUCCESSOR_340, SUCCESSOR_340_DIGESTS),
         (SUCCESSOR_341, SUCCESSOR_341_DIGESTS),
+        (SUCCESSOR_342, SUCCESSOR_342_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1395,6 +1404,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_340_MCP_DIGEST
         if SUCCESSOR_341 in later:
             expected_mcp = SUCCESSOR_341_MCP_DIGEST
+        if SUCCESSOR_342 in later:
+            expected_mcp = SUCCESSOR_342_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")
