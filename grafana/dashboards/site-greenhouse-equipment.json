@@ -421,7 +421,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT now() AS time, ROUND(SUM(on_minutes)::numeric / 60.0, 2) AS \"Grow Light\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)",
+          "rawSql": "SELECT now() AS time, ROUND(SUM(h)::numeric, 2) AS \"Grow Light\"\nFROM (SELECT MAX(on_minutes) / 60.0 AS h FROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day) d",
           "format": "table",
           "refId": "A"
         }
@@ -465,7 +465,8 @@
         "colorMode": "value",
         "graphMode": "none"
       },
-      "transparent": true
+      "transparent": true,
+      "description": "Hours in the chosen time, counting the longer of the two lamp circuits each day."
     },
     {
       "id": 10,
@@ -542,7 +543,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT now() AS time, ROUND(SUM(on_minutes)::numeric / 60.0, 2) AS \"Grow Light\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)",
+          "rawSql": "SELECT now() AS time, ROUND(SUM(h)::numeric, 2) AS \"Grow Light\"\nFROM (SELECT MAX(on_minutes) / 60.0 AS h FROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day) d",
           "format": "table",
           "refId": "G"
         },

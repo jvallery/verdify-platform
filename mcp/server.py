@@ -62,9 +62,6 @@ from verdify_schemas.realized_dryout import (  # noqa: E402
 )
 from verdify_schemas.route_only_crop_band_reader import read_route_only_crop_band_evidence  # noqa: E402
 from verdify_schemas.telemetry import DliEvidence  # noqa: E402
-from verdify_schemas.tunable_registry import (  # noqa: E402
-    TIER1_REG,
-)
 from verdify_services import activity as activity_service  # noqa: E402
 from verdify_services import alerts as alerts_service  # noqa: E402
 from verdify_services import crops as crop_service  # noqa: E402
@@ -128,10 +125,6 @@ async def _attest_mcp_runtime_connection(conn: asyncpg.Connection) -> None:
 
 
 _validate_mcp_runtime_dsn()
-SITE_PUBLISH_TRIGGER_PATH = os.environ.get(
-    "VERDIFY_SITE_PUBLISH_TRIGGER_PATH",
-    "/var/local/verdify/state/plan-publish-trigger",
-).strip()
 MCP_DB_STATEMENT_TIMEOUT_MS = max(
     1000,
     int(os.environ.get("VERDIFY_MCP_DB_STATEMENT_TIMEOUT_MS", "15000")),
@@ -139,9 +132,6 @@ MCP_DB_STATEMENT_TIMEOUT_MS = max(
 # The single-day action scorecard performs four historical setpoint lookups per
 # decision. Keep its read bounded without widening every MCP query's DB budget.
 KPI_ACTION_SCORECARD_TIMEOUT_MS = 30_000
-# The planner writes no setting (climate refactor 4.2). PLAN_REQUIRED_PARAMS stays assigned because the public
-# site's AI tunables generator parses it from this file (plan section 8.10).
-PLAN_REQUIRED_PARAMS = TIER1_REG
 
 
 def _json(obj):
@@ -215,6 +205,8 @@ _BEARER_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9._~+/\-]+=*")
 _TOOL_AUTH_LOGGER = logging.getLogger("verdify.mcp.auth")
 _TOOL_AUDIT_LOGGER = logging.getLogger("verdify.mcp.audit")
 _TOOL_AUDIT_LOGGER.setLevel(logging.INFO)
+# MCPTransportAuthMiddleware writes the line of a refused call; the web server's own would only repeat it.
+logging.getLogger("uvicorn.access").addFilter(lambda record: record.args[-1] != 401)
 _MCP_PATH = "/mcp"
 
 
@@ -551,6 +543,7 @@ class MCPTransportAuthMiddleware:
     def __init__(self, app, *, mcp_path: str = _MCP_PATH) -> None:
         self.app = app
         self.mcp_path = mcp_path.rstrip("/") or "/"
+        self.next_missing_token_line = 0.0
 
     async def __call__(self, scope, receive, send) -> None:
         path = str(scope.get("path", "")).rstrip("/") or "/"
@@ -569,17 +562,22 @@ class MCPTransportAuthMiddleware:
             return
 
         enforced = mode == "enforce" or denial["reason"] == "duplicate_token_configuration"
-        _TOOL_AUTH_LOGGER.warning(
-            "%s",
-            _json(
-                {
-                    "event": "mcp_transport_authn_denial",
-                    "mode": mode,
-                    "enforced": enforced,
-                    **denial,
-                }
-            ),
-        )
+        # Probes call without a token every few seconds: one line an hour stands for all of them.
+        if denial["reason"] != "missing_token" or time.monotonic() >= self.next_missing_token_line:
+            if denial["reason"] == "missing_token":
+                self.next_missing_token_line = time.monotonic() + 3600
+            _TOOL_AUTH_LOGGER.warning(
+                "%s",
+                _json(
+                    {
+                        "event": "mcp_transport_authn_denial",
+                        "mode": mode,
+                        "enforced": enforced,
+                        "peer_ip": (scope.get("client") or [None])[0],
+                        **denial,
+                    }
+                ),
+            )
         if enforced:
             await _send_transport_unauthorized(send)
             return
@@ -1075,13 +1073,11 @@ def _time_argument(name: str, value: str | None) -> datetime | None:
 
 
 _KPI_FANOUT_POOL_MAX_SIZE = 4
-# Annotations quoted: schema-only CI imports this module with a lightweight
-# asyncpg stub that has no Pool attribute (see _install_mcp_runtime_import_stubs).
-_kpi_fanout_pool: "asyncpg.Pool | None" = None
+_kpi_fanout_pool: asyncpg.Pool | None = None
 _kpi_fanout_pool_lock = asyncio.Lock()
 
 
-async def _kpi_fanout_pool_get() -> "asyncpg.Pool":
+async def _kpi_fanout_pool_get() -> asyncpg.Pool:
     global _kpi_fanout_pool
     if _kpi_fanout_pool is None:
         async with _kpi_fanout_pool_lock:
@@ -1110,15 +1106,7 @@ async def _fetch_kpi_action_scorecard(conn: asyncpg.Connection, sql: str, target
         return await conn.fetch(sql, target_day, greenhouse_id)
 
 
-def _custom_route(path: str, *, methods: list[str]):
-    """Register a FastMCP route while keeping schema-only import stubs usable."""
-    custom_route = getattr(mcp, "custom_route", None)
-    if custom_route is None:
-        return lambda func: func
-    return custom_route(path, methods=methods)
-
-
-@_custom_route("/readyz", methods=["GET"])
+@mcp.custom_route("/readyz", methods=["GET"])
 async def mcp_ready(_request):
     """Tool-level readiness used by Hermes and release acceptance.
 
@@ -2742,7 +2730,7 @@ async def history(metric: str = "climate", hours: int = 24, resolution_min: int 
             GROUP BY 1 ORDER BY 1""",
         "energy": """
             SELECT time_bucket($1::interval, ts) AS time,
-                   round(avg(watts_total)::numeric, 0) AS watts
+                   round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS watts
             FROM energy WHERE ts > now() - $2::interval
             GROUP BY 1 ORDER BY 1""",
         "outdoor": """
@@ -3579,7 +3567,7 @@ async def topology() -> str:
     Use this when you need to know the physical layout: what zones exist,
     what shelves each zone contains, and what position slots are
     defined. The planner uses this to validate setpoint scope (e.g.,
-    per-zone VPD targets) and the website uses it for navigation.
+    per-zone VPD targets).
     """
     conn = await _db()
     try:

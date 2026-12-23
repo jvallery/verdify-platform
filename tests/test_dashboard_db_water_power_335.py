@@ -21,6 +21,8 @@ import asyncpg
 import pytest
 from test_dashboard_db_band_compliance import private_dsn
 
+from verdify_services import reads
+
 ROOT = Path(__file__).resolve().parents[1]
 DENVER = ZoneInfo("America/Denver")
 BODY = (ROOT / "db/migrations/335-water-and-power-counted-right.sql").read_text()
@@ -429,6 +431,28 @@ def test_a_gap_spoils_the_day_only_when_the_counter_moved_across_it(world):
     assert (new["cost_water"], new["mister_water_gal"], new["cost_total"]) == (0.01, 3, 3.23)
     filled = on(world.after.water, FILLED_GAP)
     assert (filled["ledger_quality"], filled["available_for_scoring"]) == ("discontinuous", False)
+
+
+def test_the_dashboard_reads_the_same_days_from_their_own_rows(world):
+    async def read(first):
+        conn = await asyncpg.connect(world.dsn)
+        try:
+            return await conn.fetch(reads._WATER_DAYS_SQL, "vallery", first, max(READINGS))
+        finally:
+            await conn.close()
+
+    view = {
+        row["date"]: (
+            row["quality_filtered_meter_gal"],
+            row["manual_or_unattributed_gal"],
+            row["available_for_scoring"],
+        )
+        for row in world.after.water
+    }
+    days = {row["date"]: tuple(row)[1:] for row in asyncio.run(read(min(view)))}
+    assert days == view and {complete for *_, complete in days.values()} == {True, False}
+    # The first day of a window knows the sample before its midnight: here one ends a gap, and there none is missing.
+    assert [asyncio.run(read(first))[0]["complete"] for first in (AFTER_MIDNIGHT, PLAIN)] == [False, True]
 
 
 def test_the_two_counter_day_gets_the_missing_gallons_in_one_row(world):

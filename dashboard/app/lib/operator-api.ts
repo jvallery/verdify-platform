@@ -301,7 +301,8 @@ const soilTarget = z.object({
   probe: maybe(text), sensor_id: maybe(text), occupancy_zone: maybe(text),
   updated_at: maybe(text), updated_by: maybe(actor), reason: maybe(text),
 });
-const soilTargets = z.object({ targets: z.array(soilTarget) });
+// An API from before the marks sends no list.
+const soilTargets = z.object({ targets: z.array(soilTarget), untrusted: z.array(text).default([]) });
 const bandProfileEdges = z.object({
   temp_low_day: num, temp_high_day: num, temp_low_night: num, temp_high_night: num,
   vpd_low_day: num, vpd_high_day: num, vpd_low_night: num, vpd_high_night: num,
@@ -336,7 +337,7 @@ const bandProfilePreview = z.object({
 
 /** A setting's operator text (#1332); a server older than it sends none. */
 const settingHelp = z.object({
-  summary: text, effect: text, raise: maybe(text), lower: maybe(text), caution: maybe(text), guardrail: flag.optional(), reference_url: maybe(text),
+  summary: text, effect: text, raise: maybe(text), lower: maybe(text), caution: maybe(text), guardrail: flag.optional(),
 });
 const setting = z.object({
   param: text, label: text, control_class: code, group: code, kind: code, unit: maybe(text), min: maybe(num), max: maybe(num), step: maybe(num),

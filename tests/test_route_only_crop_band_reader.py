@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -77,20 +76,6 @@ def test_missing_day_is_unavailable_and_physical_field_is_not_promoted():
     assert evidence == RouteOnlyCropBandEvidence(
         day=DAY, greenhouse_id="vallery", unavailable_reason="not_published", served_at=absent["served_at"]
     )
-
-
-def test_site_labels_route_observation_and_keeps_physical_block_unavailable():
-    spec = importlib.util.spec_from_file_location("route_publisher", ROOT / "scripts/update-evidence-snapshots.py")
-    assert spec and spec.loader
-    publisher = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(publisher)
-    evidence = parse_route_only_crop_band_row(row(), DAY)
-    rendered = publisher.route_only_crop_band_block(evidence.model_dump(mode="json"), DAY.isoformat())
-    assert "Route-only fixed-panel observation" in rendered
-    assert "0.0% joint" in rendered
-    assert "not continuous exposure, physical crop efficacy" in rendered
-    assert publisher.route_only_crop_band_block(evidence.model_dump(mode="json"), "2026-11-03") == ""
-    assert "Unavailable" in publisher.physical_crop_band_block(None, DAY.isoformat())
 
 
 class Transaction:

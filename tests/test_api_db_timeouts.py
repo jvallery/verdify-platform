@@ -58,7 +58,7 @@ async def test_a_new_connection_is_refused_unless_the_database_attests_its_login
     monkeypatch.setenv(main.API_RUNTIME_DB_ROLE_REQUIRED_ENV, "1")
     conn = _LoginConnection(True)
     await main._init_db_connection(conn)
-    assert conn.executed == [LOGIN_CHECK, "SET jit = off"]
+    assert conn.executed == [LOGIN_CHECK]
     for answer in (False, None):
         with pytest.raises(asyncpg.InterfaceError, match="role attestation failed"):
             await main._init_db_connection(_LoginConnection(answer))

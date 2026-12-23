@@ -23,7 +23,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT zone_path, enabled, start_time, clean_duration_min, fert_duration_min, flush_min, days_mask, fert_days_mask, schedule_source, notes FROM v_irrigation_schedule_current ORDER BY schedule_id",
+          "rawSql": "SELECT zone AS \"Zone\", replace(replace(kind, 'mister', 'mist'), 'fert_', 'fertilized ') AS \"Water\",\n  CASE days WHEN 127 THEN 'every day' ELSE (SELECT string_agg(name, ', ' ORDER BY n) FROM\n    unnest(ARRAY['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) WITH ORDINALITY w(name, n) WHERE days >> (n::int - 1) & 1 = 1) END AS \"Days\",\n  CASE WHEN start_kind = 'clock' THEN to_char(time '00:00' + make_interval(mins => start_min), 'HH24:MI')\n    ELSE abs(start_min) || CASE WHEN start_min < 0 THEN ' min before ' ELSE ' min after ' END || replace(start_kind, '_', ' ') END AS \"Start\",\n  count AS \"Bursts\", on_s AS \"Seconds each\", CASE WHEN count > 1 THEN gap_s END AS \"Pause (s)\"\nFROM watering_schedule ORDER BY zone, start_kind, start_min",
           "format": "table",
           "refId": "A"
         }
@@ -52,7 +52,8 @@
           "fields": ""
         }
       },
-      "transparent": true
+      "transparent": true,
+      "description": "The watering programs that the controller runs."
     },
     {
       "id": 2,
@@ -366,7 +367,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT (date + time '12:00')::timestamptz AS time, meter_delta_gal AS \"fertigation gallons\", fertigation_events AS \"events\", flagged_events AS \"flagged\" FROM v_irrigation_program_daily WHERE $__timeFilter((date + time '12:00')::timestamptz) ORDER BY 1",
+          "rawSql": "SELECT (date + time '12:00')::timestamptz AS time, wall_irrigation_gal + wall_fertigation_gal AS \"Wall gallons\" FROM v_water_attribution_daily WHERE $__timeFilter((date + time '12:00')::timestamptz) ORDER BY 1",
           "format": "time_series",
           "refId": "A"
         }
@@ -389,43 +390,13 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "fertigation gallons"
+              "options": "Wall gallons"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "fixedColor": "#2196F3",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "events"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FDD835",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "flagged"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#EF5350",
                   "mode": "fixed"
                 }
               }
@@ -445,7 +416,8 @@
           "sort": "none"
         }
       },
-      "transparent": true
+      "transparent": true,
+      "description": "Gallons a day through the drip line of the south and west walls, from the water meter."
     },
     {
       "id": 8,
@@ -651,9 +623,20 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS \"South Wall\", soil_moisture_west AS \"West Wall\", moisture_center AS \"center\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS \"South Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
           "format": "time_series",
           "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT ts AS time, soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
+          "format": "time_series",
+          "refId": "B",
           "editorMode": "code",
           "rawQuery": true
         }
@@ -691,43 +674,13 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "south 2"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FDD835",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "west"
+              "options": "West Wall"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "fixedColor": "#F48FB1",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "center"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#AB47BC",
                   "mode": "fixed"
                 }
               }
@@ -747,7 +700,8 @@
           "sort": "none"
         }
       },
-      "transparent": true
+      "transparent": true,
+      "description": "Soil moisture at the south and west walls. A probe that is not trusted is left out."
     },
     {
       "id": 11,
@@ -855,7 +809,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT feedback_key, zone, signal, status, latest_value, last_sample_ts AT TIME ZONE 'America/Denver' AS local_last_sample, required_action FROM v_irrigation_sensor_feedback_status ORDER BY zone, signal",
+          "rawSql": "SELECT feedback_key, zone, signal, status, latest_value, last_sample_ts AT TIME ZONE 'America/Denver' AS local_last_sample, CASE WHEN status <> 'ok' THEN required_action END AS required_action FROM v_irrigation_sensor_feedback_status ORDER BY zone, signal",
           "format": "table",
           "refId": "A"
         }
@@ -906,7 +860,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "WITH wanted(requirement_id, equipment) AS (VALUES ('south_soil_probe_1_repair', 'south_soil_probe_1'), ('center_root_zone_runoff_feedback', 'center_root_zone_runoff_feedback')) SELECT wanted.requirement_id, wanted.equipment, COALESCE(ir.current_status, 'missing') AS status, COALESCE(ml.service_type, '-') AS service_type, ml.next_due, COALESCE(ml.description, ir.recommended_source) AS field_work, COALESCE(ml.notes, ir.blocks_story) AS evidence FROM wanted LEFT JOIN instrumentation_requirements ir USING (requirement_id) LEFT JOIN LATERAL (SELECT service_type, description, next_due, notes FROM maintenance_log WHERE maintenance_log.equipment = wanted.equipment AND maintenance_log.greenhouse_id = 'vallery' ORDER BY ts DESC, id DESC LIMIT 1) ml ON true ORDER BY wanted.requirement_id",
+          "rawSql": "WITH wanted(requirement_id, equipment) AS (VALUES ('south_soil_probe_1_repair', 'south_soil_probe_1'), ('center_root_zone_runoff_feedback', 'center_root_zone_runoff_feedback')) SELECT wanted.requirement_id, wanted.equipment, COALESCE(ir.current_status, 'missing') AS status, COALESCE(ml.service_type, '-') AS service_type, ml.next_due, COALESCE(ml.description, ir.recommended_source) AS field_work, COALESCE(ml.notes, ir.blocks_story) AS evidence FROM wanted LEFT JOIN instrumentation_requirements ir USING (requirement_id) LEFT JOIN LATERAL (SELECT service_type, description, next_due, notes FROM maintenance_log WHERE maintenance_log.equipment = wanted.equipment AND maintenance_log.greenhouse_id = 'vallery' AND next_due IS NOT NULL ORDER BY ts DESC, id DESC LIMIT 1) ml ON true ORDER BY wanted.requirement_id",
           "format": "table",
           "refId": "A"
         }
@@ -1008,7 +962,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "WITH feedback AS (SELECT 1 AS sort_group, 'feedback_status'::text AS category, feedback_key AS item, status, concat('value=', COALESCE(latest_value::text, '-'), ' last=', COALESCE(last_sample_ts::text, '-')) AS evidence, required_action AS detail FROM v_irrigation_sensor_feedback_status), alerts AS (SELECT 2 AS sort_group, 'open_alert'::text AS category, sensor_id AS item, disposition AS status, severity AS evidence, message AS detail FROM alert_log WHERE alert_type = 'irrigation_feedback_gap' AND resolved_at IS NULL), field_requirements AS (SELECT 3 AS sort_group, 'field_requirement'::text AS category, requirement_id AS item, current_status AS status, COALESCE(updated_at::text, '-') AS evidence, recommended_source AS detail FROM instrumentation_requirements WHERE requirement_id IN ('south_soil_probe_1_repair', 'center_root_zone_runoff_feedback')), registry AS (WITH expected(source_column) AS (VALUES ('soil_moisture_south_1'::text), ('soil_ec_south_1'::text), ('soil_temp_south_1'::text), ('moisture_center'::text), ('ph_runoff_center'::text), ('ec_runoff_center'::text)) SELECT 4 AS sort_group, 'registry_target'::text AS category, e.source_column AS item, CASE WHEN sr.sensor_id IS NULL THEN 'missing' WHEN sr.active IS TRUE AND sr.installed_date IS NOT NULL THEN 'validated' WHEN sr.active IS TRUE THEN 'active_uninstalled' ELSE 'inactive' END AS status, concat('sensor=', COALESCE(sr.sensor_id, '-'), ' installed=', COALESCE(sr.installed_date::text, '-')) AS evidence, COALESCE(sr.notes, '') AS detail FROM expected e LEFT JOIN sensor_registry sr ON sr.source_table = 'climate' AND sr.source_column = e.source_column), validation_logs AS (WITH expected(equipment, description) AS (VALUES ('south_soil_probe_1'::text, 'South soil probe 1 irrigation feedback validation passed.'::text), ('center_root_zone_runoff_feedback'::text, 'Center root-zone and runoff feedback validation passed.'::text)) SELECT 5 AS sort_group, 'validation_log'::text AS category, e.equipment AS item, CASE WHEN ml.id IS NULL THEN 'missing' ELSE 'present' END AS status, COALESCE(ml.ts::text, '-') AS evidence, e.description AS detail FROM expected e LEFT JOIN LATERAL (SELECT id, ts FROM maintenance_log WHERE equipment = e.equipment AND service_type = 'validation' AND description = e.description ORDER BY ts DESC, id DESC LIMIT 1) ml ON true) SELECT category, item, status, evidence, detail FROM (SELECT * FROM feedback UNION ALL SELECT * FROM alerts UNION ALL SELECT * FROM field_requirements UNION ALL SELECT * FROM registry UNION ALL SELECT * FROM validation_logs) rows ORDER BY sort_group, item",
+          "rawSql": "WITH feedback AS (SELECT 1 AS sort_group, 'feedback_status'::text AS category, feedback_key AS item, status, concat('value=', COALESCE(latest_value::text, '-'), ' last=', COALESCE(last_sample_ts::text, '-')) AS evidence, CASE WHEN status <> 'ok' THEN required_action END AS detail FROM v_irrigation_sensor_feedback_status), alerts AS (SELECT 2 AS sort_group, 'open_alert'::text AS category, sensor_id AS item, disposition AS status, severity AS evidence, message AS detail FROM alert_log WHERE alert_type = 'irrigation_feedback_gap' AND resolved_at IS NULL), field_requirements AS (SELECT 3 AS sort_group, 'field_requirement'::text AS category, requirement_id AS item, current_status AS status, COALESCE(updated_at::text, '-') AS evidence, recommended_source AS detail FROM instrumentation_requirements WHERE requirement_id IN ('south_soil_probe_1_repair', 'center_root_zone_runoff_feedback')), registry AS (WITH expected(source_column) AS (VALUES ('soil_moisture_south_1'::text), ('soil_ec_south_1'::text), ('soil_temp_south_1'::text), ('moisture_center'::text), ('ph_runoff_center'::text), ('ec_runoff_center'::text)) SELECT 4 AS sort_group, 'registry_target'::text AS category, e.source_column AS item, CASE WHEN sr.sensor_id IS NULL THEN 'missing' WHEN sr.active IS TRUE AND sr.installed_date IS NOT NULL THEN 'validated' WHEN sr.active IS TRUE THEN 'active_uninstalled' ELSE 'inactive' END AS status, concat('sensor=', COALESCE(sr.sensor_id, '-'), ' installed=', COALESCE(sr.installed_date::text, '-')) AS evidence, COALESCE(sr.notes, '') AS detail FROM expected e LEFT JOIN sensor_registry sr ON sr.source_table = 'climate' AND sr.source_column = e.source_column), validation_logs AS (WITH expected(equipment, description) AS (VALUES ('south_soil_probe_1'::text, 'South soil probe 1 irrigation feedback validation passed.'::text), ('center_root_zone_runoff_feedback'::text, 'Center root-zone and runoff feedback validation passed.'::text)) SELECT 5 AS sort_group, 'validation_log'::text AS category, e.equipment AS item, CASE WHEN ml.id IS NULL THEN 'missing' ELSE 'present' END AS status, COALESCE(ml.ts::text, '-') AS evidence, e.description AS detail FROM expected e LEFT JOIN LATERAL (SELECT id, ts FROM maintenance_log WHERE equipment = e.equipment AND service_type = 'validation' AND description = e.description ORDER BY ts DESC, id DESC LIMIT 1) ml ON true) SELECT category, item, status, evidence, detail FROM (SELECT * FROM feedback UNION ALL SELECT * FROM alerts UNION ALL SELECT * FROM field_requirements UNION ALL SELECT * FROM registry UNION ALL SELECT * FROM validation_logs) rows ORDER BY sort_group, item",
           "format": "table",
           "refId": "A"
         }

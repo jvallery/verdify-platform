@@ -144,15 +144,6 @@ def main() -> None:
     for retired in ("set_plan", "set_tunable", "climate_intent"):
         if retired in review_prompt:
             _fail(f"the review prompt names a retired plan surface: {retired}")
-    generator = (REPO_ROOT / "scripts" / "generate-ai-tunables-page.py").read_text()
-    for marker in (
-        "## ClimateIntent AI Surface",
-        "## Dispatcher-Owned Climate Targets",
-        "materialized_knobs",
-        "planner_guidance",
-    ):
-        if marker not in generator:
-            _fail(f"AI tunables page generator missing marker: {marker}")
 
     print(f"climate_intent_fields={len(CLIMATE_INTENT_FIELDS)}")
     print(f"climate_actions={len(CLIMATE_ACTIONS)}")

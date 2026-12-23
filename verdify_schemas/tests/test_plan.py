@@ -11,7 +11,6 @@ from verdify_schemas.plan import (
     Conditions,
     ParamRationale,
     Plan,
-    PlanEvaluation,
     PlanHypothesisStructured,
     PlanTransition,
     StressWindow,
@@ -212,33 +211,3 @@ class TestPlanHypothesisStructured:
                 forecast_anchor="a",
                 expected_effect="b",
             )
-
-
-class TestPlanEvaluation:
-    def test_valid(self):
-        ev = PlanEvaluation(
-            plan_id="iris-20260418-1200",
-            outcome_score=7,
-            actual_outcome="held VPD within band 92% of daylight hours",
-        )
-        assert ev.outcome_score == 7
-
-    def test_rejects_score_out_of_range(self):
-        with pytest.raises(ValidationError):
-            PlanEvaluation(
-                plan_id="iris-20260418-1200",
-                outcome_score=11,
-                actual_outcome="x",
-            )
-
-    def test_rejects_score_zero(self):
-        with pytest.raises(ValidationError):
-            PlanEvaluation(
-                plan_id="iris-20260418-1200",
-                outcome_score=0,
-                actual_outcome="x",
-            )
-
-    def test_rejects_empty_actual_outcome(self):
-        with pytest.raises(ValidationError):
-            PlanEvaluation(plan_id="iris-20260418-1200", outcome_score=5, actual_outcome="")

@@ -29,7 +29,6 @@ from verdify_schemas.alerts import AlertLogRow
 from verdify_schemas.crop_profiles import CropTargetProfile
 from verdify_schemas.crops import Crop, CropEvent, CropTaskRow, Observation
 from verdify_schemas.daily import DailySummaryRow
-from verdify_schemas.forecast import ForecastHour
 from verdify_schemas.greenhouse_brief import GreenhouseBriefRow
 from verdify_schemas.irrigation import IrrigationCommandRow, IrrigationLedgerRow, IrrigationPushRow
 from verdify_schemas.mcp_responses import OUTCOME_COMPOSITE_METRICS, ScorecardResponse
@@ -197,7 +196,6 @@ DB_BACKED = [
     (PlanJournalRow, "plan_journal"),
     (PlanDeliveryLogRow, "plan_delivery_log"),
     (DailySummaryRow, "daily_summary"),
-    (ForecastHour, "weather_forecast"),
     (AlertLogRow, "alert_log"),
     (GreenhouseBriefRow, "greenhouse_brief"),
     (Crop, "crops"),

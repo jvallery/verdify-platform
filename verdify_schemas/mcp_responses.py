@@ -9,7 +9,7 @@ at the boundary instead of silently returning a smaller shape.
 
 Skipped intentionally:
 - `query` — generic SELECT escape hatch; cannot be typed.
-- `set_*` and `*_evaluate` write tools — already typed via Plan / PlanEvaluation.
+- `set_*` and `*_evaluate` write tools — already typed via Plan.
 - `plan_run` — fire-and-forget trigger, returns {"ok", "note"}; trivial.
 - `alerts list` — already structured; can add later if useful.
 """
@@ -101,8 +101,8 @@ class ScorecardResponse(BaseModel):
     of metrics. Unknown metric keys raise ValidationError — if the DB
     function grows a new metric, this schema fails loud instead of silently
     dropping it. Wire format preserves the historical `7d_avg_*` JSON keys
-    via aliases; downstream consumers (Iris prompt, daily-plan renderer,
-    Grafana panels) keep reading the same shape.
+    via aliases; downstream consumers (Iris prompt, Grafana panels) keep
+    reading the same shape.
 
     Contract 3 (migration 309, #1623): every temperature/VPD field grades the
     dynamic served house band (band_house_* audit rows, migration 290's

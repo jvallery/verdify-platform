@@ -34,7 +34,7 @@ SIX = [
     "climate.temp_avg",
     "climate.rh_avg",
     "climate.vpd_avg",
-    "climate.co2_ppm",
+    "climate.temp_north",
     "climate.flow_gpm",
     "diagnostics.heap_free_kb",
 ]
@@ -181,12 +181,11 @@ async def _fill(conn: asyncpg.Connection) -> Fixture:
     await conn.execute(support.energy_view_sql(grants=False))  # 248 and 312: the energy.* keys
     # 31 days at 60 s with a 30-minute outage; solar_altitude_deg set so the solar trigger stays idle.
     await conn.execute(
-        """INSERT INTO public.climate (ts, greenhouse_id, temp_avg, temp_north, rh_avg, vpd_avg, co2_ppm,
+        """INSERT INTO public.climate (ts, greenhouse_id, temp_avg, temp_north, rh_avg, vpd_avg,
                                       flow_gpm, outdoor_temp_f, water_total_gal, solar_altitude_deg)
         SELECT ts, 'vallery',
                75 + 8 * sin(extract(epoch FROM ts) / 13751.0), 74 + 8 * sin(extract(epoch FROM ts) / 13751.0),
                60 + 10 * cos(extract(epoch FROM ts) / 13751.0), 1.0 + 0.3 * sin(extract(epoch FROM ts) / 13751.0),
-               600 + 50 * sin(extract(epoch FROM ts) / 7000.0),
                CASE WHEN extract(minute FROM ts) < 5 THEN 1 ELSE 0 END,
                50 + 15 * sin(extract(epoch FROM ts) / 13751.0),
                CASE WHEN (ts AT TIME ZONE 'America/Denver')::date = $3::date THEN NULL

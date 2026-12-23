@@ -712,6 +712,24 @@ class TestTransportAuthentication:
         assert all("wrong-secret" not in record.message for record in caplog.records)
         assert all("tok-secret-value" not in record.message for record in caplog.records)
 
+    def test_calls_without_a_token_leave_one_line_an_hour(self, mcp_server, monkeypatch, caplog):
+        _configure(monkeypatch, mode="enforce", iris="tok-iris")
+        app = mcp_server.MCPTransportAuthMiddleware(_InventoryASGIApp())
+        wrong = "Bearer tok-wrong"
+        with caplog.at_level(logging.WARNING, logger="verdify.mcp.auth"):
+            for second, token in ((9, None), (10, None), (11, wrong), (12, wrong), (3608, None), (3609, None)):
+                monkeypatch.setattr(mcp_server, "time", SimpleNamespace(monotonic=lambda now=second: now))
+                assert _transport_request(app, "initialize", authorization=token)[0] == 401
+        reasons = [json.loads(record.message)["reason"] for record in caplog.records]
+        assert reasons == ["missing_token", "unknown_token", "unknown_token", "missing_token"]
+
+    def test_the_web_server_writes_no_line_of_its_own_for_a_refused_call(self, mcp_server, caplog):
+        access = logging.getLogger("uvicorn.access")
+        with caplog.at_level(logging.INFO, logger=access.name):
+            for status in (200, 401):
+                access.info('%s - "%s %s HTTP/%s" %d', "peer", "POST", "/mcp", "1.1", status)
+        assert [record.args[-1] for record in caplog.records] == [200]
+
     def test_duplicate_configuration_is_transport_fatal_even_in_log_mode(self, mcp_server, monkeypatch):
         _configure(monkeypatch, mode="log", iris="shared", admin="shared")
         downstream = _InventoryASGIApp()

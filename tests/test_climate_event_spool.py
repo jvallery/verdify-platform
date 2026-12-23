@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from datetime import UTC, datetime
@@ -144,6 +145,30 @@ def test_fifo_replay_and_original_callback_provenance():
     assert '"connection_generation": 2' in pool.calls[1][6]
 
 
+def test_a_soil_probe_out_of_the_soil_is_stored_as_null():
+    """#2118 G: such a probe reports 0 % and the temperature of the air. The other probe keeps its values."""
+    pool = Pool()
+    south = ("south_1_soil_moisture____", "south_1_soil_temp___f_", "south_1_soil_ec___s_cm_", "south_wall_soil_ph")
+    west = {"west_soil_moisture____": 100.0, "west_wall_soil_ec": 0.0}
+    for minute, values in enumerate([(39.1, 60.1, 24.0, 3.1), (0.0, 65.3, 0.0, 7.0), (38.9, 60.4, 25.0, 3.1)]):
+        for sensor, value in {**dict(zip(south, values, strict=True)), **west}.items():
+            assert ingestor._record_climate_sensor(sensor, value)
+        asyncio.run(ingestor.write_climate(pool, datetime(2026, 12, 23, 12, minute, tzinfo=UTC)))
+    rows = [json.loads(call[5]) for call in pool.calls]
+    columns = ("soil_moisture_south_1", "soil_temp_south_1", "soil_ec_south_1", "soil_ph_south_1")
+    assert [tuple(row[column] for column in columns) for row in rows] == [
+        (39.1, 60.1, 24.0, 3.1),
+        (None, None, None, None),
+        (38.9, 60.4, 25.0, 3.1),
+    ]
+    assert all((row["soil_moisture_west"], row["soil_ec_west"]) == (100.0, 0.0) for row in rows)
+
+
+def test_the_stuck_co2_sensor_is_not_stored():
+    assert not ingestor._record_climate_sensor("co___ppm_", 3128.5)
+    assert ingestor.state.climate == {}
+
+
 def test_legacy_jsonl_is_preserved_and_blocks_activation(tmp_path, monkeypatch):
     legacy = tmp_path / "legacy.jsonl"
     legacy.write_text('{"ts":"2000-01-01T00:00:00Z","temp_avg":72}\n')
@@ -153,7 +178,6 @@ def test_legacy_jsonl_is_preserved_and_blocks_activation(tmp_path, monkeypatch):
 
 
 def test_periodic_health_reports_stopped_backlog_and_failure_without_payload(caplog, monkeypatch):
-    import json
     import logging
 
     monkeypatch.setattr(ingestor, "CLIMATE_SPOOL_MAX_ROWS", 1)

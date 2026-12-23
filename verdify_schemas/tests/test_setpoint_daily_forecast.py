@@ -1,4 +1,4 @@
-"""SetpointChange + DailySummaryRow + ForecastHour schema tests."""
+"""SetpointChange + DailySummaryRow schema tests."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import pytest
 from pydantic import ValidationError
 
 from verdify_schemas.daily import DailySummaryRow
-from verdify_schemas.forecast import ForecastHour
 from verdify_schemas.setpoint import SetpointChange
 
 
@@ -92,42 +91,3 @@ class TestDailySummaryRow:
             {"date": date(2026, 4, 18), "new_future_column": 123},
         )
         assert row.date == date(2026, 4, 18)
-
-
-class TestForecastHour:
-    def test_valid(self):
-        hour = ForecastHour(
-            ts=datetime(2026, 4, 18, 15, tzinfo=UTC),
-            fetched_at=datetime(2026, 4, 18, 12, tzinfo=UTC),
-            temp_f=72.0,
-            rh_pct=15.0,
-            vpd_kpa=2.3,
-            solar_w_m2=870.0,
-        )
-        assert hour.temp_f == 72.0
-
-    def test_rejects_rh_over_100(self):
-        with pytest.raises(ValidationError):
-            ForecastHour(
-                ts=datetime(2026, 4, 18, tzinfo=UTC),
-                fetched_at=datetime(2026, 4, 18, tzinfo=UTC),
-                rh_pct=110.0,
-            )
-
-    def test_rejects_negative_precip(self):
-        with pytest.raises(ValidationError):
-            ForecastHour(
-                ts=datetime(2026, 4, 18, tzinfo=UTC),
-                fetched_at=datetime(2026, 4, 18, tzinfo=UTC),
-                precip_in=-0.5,
-            )
-
-    def test_tolerates_extra(self):
-        hour = ForecastHour.model_validate(
-            {
-                "ts": datetime(2026, 4, 18, tzinfo=UTC),
-                "fetched_at": datetime(2026, 4, 18, tzinfo=UTC),
-                "some_new_field": "value",
-            },
-        )
-        assert hour.ts.hour == 0

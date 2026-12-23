@@ -3,7 +3,7 @@
 // and its time, reporting, silent and never, the moisture against the range, and the page's summary.
 import { expect, test } from "vitest";
 import type { Series } from "../../lib/operator-api";
-import { SILENT_AFTER_S, moistureLine, newestReading, probeState, probeWords, rangeRelation, readingOlder, soilAnswer, soilKeys, soilSummary, soilValue, zoneLabel } from "./soil-model";
+import { SILENT_AFTER_S, moistureLine, newestReading, probeState, probeWords, rangeRelation, readingOlder, soilAnswer, soilKeys, soilSummary, soilValue, stuckAt, zoneLabel } from "./soil-model";
 
 const NOW = 1_800_000_000;
 const RANGE = { wilt_pct: 20, min_pct: 40, max_pct: 60 };
@@ -57,6 +57,36 @@ test("moisture against the range: below wilt, below or above the range, in range
   expect(rangeRelation(50, RANGE, "silent")).toEqual({ status: "neutral", text: "Last reading in range" });
   expect(rangeRelation(null, RANGE, "never")).toEqual({ status: "neutral", text: "No reading" });
   expect(rangeRelation(0, RANGE, "never")).toEqual({ status: "neutral", text: "No reading" });
+});
+
+test("a reading that is the same all week is stuck; one that moved, has a day less, or is only marked has no stuck value (#2197)", () => {
+  const key = "climate.soil_moisture_west";
+  const day = 86_400;
+  expect(stuckAt(series(key, Array(7).fill(100), day), key)).toBe(100);
+  expect(stuckAt(series(key, [100, null, 100, 100, 100, 100, 100], day), key)).toBe(100);
+  expect(stuckAt(series(key, [99, 100, 100, 100, 100, 100, 100], day), key)).toBeNull();
+  expect(stuckAt(series(key, [null, 100, 100, 100, 100, 100, 100], day), key)).toBeNull();
+  expect(stuckAt(series(key, Array(7).fill(null), day), key)).toBeNull();
+  expect(stuckAt(undefined, key)).toBeNull();
+  // One bucket whose average is 100 and whose lowest reading is not.
+  const moved = series(key, Array(7).fill(100), day);
+  expect(stuckAt({ ...moved, series: { [key]: { ...moved.series[key], min: [100, 100, 96, 100, 100, 100, 100] } } }, key)).toBeNull();
+});
+
+test("a probe that is not trusted says why, has no verdict, and leaves the page's answer", () => {
+  expect(probeState(NOW - 60, NOW, true, true, false)).toBe("untrusted");
+  expect(probeState(NOW - SILENT_AFTER_S - 1, NOW, true, true, false)).toBe("untrusted");
+  expect(probeState(null, NOW, true, true, false)).toBe("never");
+  const ago = (seconds: number) => `${seconds} s ago`;
+  expect(probeWords("untrusted", NOW - 60, ago, NOW, 100)).toBe("Stuck at 100.0% for 7 days: not trusted. The probe last answered 60 s ago.");
+  expect(probeWords("untrusted", NOW - 60, ago, NOW)).toBe("Its moisture reading is not trusted. The probe last answered 60 s ago.");
+  const relation = rangeRelation(100, RANGE, "untrusted");
+  expect(relation).toEqual({ status: "neutral", text: "Not trusted" });
+  const west = { zone: "west", state: "untrusted" as const, relation };
+  const south = { zone: "south_1", state: "reporting" as const, relation: { status: "ok" as const, text: "In range" } };
+  expect(soilAnswer([south, west])).toBe("South Wall is in its moisture range.");
+  expect(soilAnswer([west])).toBe("No moisture reading can be trusted now.");
+  expect(soilSummary([south, west])).toBe("2 probe zones · 1 reporting · 1 not trusted");
 });
 
 test("the summary counts zones, those reporting and those reporting outside their range", () => {

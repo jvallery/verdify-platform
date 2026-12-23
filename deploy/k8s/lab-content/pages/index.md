@@ -28,11 +28,11 @@ This list writes itself from the readings.
 
 ## The last 24 hours
 
-The green line is the temperature in the greenhouse, and the pale green area is the band. The gray line is the temperature outdoors, the yellow area the sun. The orange and red bars show when the electric heater and the gas furnace ran, the marks at the top when vent, fans, fog and mist did.
+The green line is the temperature in the greenhouse, and the pale green area is the band. The gray line is the temperature outdoors, the yellow area the sun. The orange and red bars show when the electric heater and the gas furnace ran, the marks at the top when vent, fans, fog and mist did. On December 23, 2026 a bar was missing or too short when its machine had run for many hours without a pause.
 
 <iframe class="home-panel-card__iframe" title="Temperature against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=30&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
-The chart does not show the single walls. And the dashed line in the middle is not a target, although the chart calls it one: the controller acts only at the edges of the band.
+The chart does not show the single walls.
 
 ## Two cameras
 

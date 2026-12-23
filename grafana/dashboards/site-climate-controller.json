@@ -208,7 +208,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT COUNT(*) AS \"Reboots\" FROM v_reboot_log",
+          "rawSql": "SELECT count(*) AS \"Reboots\" FROM (SELECT uptime_s < lag(uptime_s) OVER (ORDER BY ts) AS restarted FROM diagnostics WHERE ts > now() - interval '30 days' AND uptime_s IS NOT NULL) d WHERE restarted",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -319,6 +319,10 @@
               {
                 "id": "custom.axisPlacement",
                 "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "dBm"
               }
             ]
           }
@@ -330,7 +334,7 @@
             "spanNulls": true,
             "lineWidth": 1
           },
-          "unit": "currencyUSD"
+          "unit": "kbytes"
         }
       },
       "options": {
@@ -458,7 +462,7 @@
             "spanNulls": true,
             "lineWidth": 1
           },
-          "unit": "currencyUSD"
+          "unit": "short"
         }
       },
       "options": {
@@ -2154,7 +2158,7 @@
     {
       "id": 211,
       "type": "state-timeline",
-      "title": "Economiser Activity",
+      "title": "Vent State",
       "gridPos": {
         "h": 6,
         "w": 12,
@@ -2165,15 +2169,6 @@
         {
           "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'Open' ELSE 'Closed' END AS \"Vent\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays (vent stayed open 10h on 2026-07-12) have no\n  -- transitions inside short windows; carry the state at window start\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE equipment='vent' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts",
           "refId": "A",
-          "format": "time_series",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          }
-        },
-        {
-          "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'Blocked' ELSE 'Available' END AS \"Economiser\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='economiser_blocked' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays (vent stayed open 10h on 2026-07-12) have no\n  -- transitions inside short windows; carry the state at window start\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE equipment='economiser_blocked' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts",
-          "refId": "B",
           "format": "time_series",
           "datasource": {
             "uid": "verdify-tsdb",

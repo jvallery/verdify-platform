@@ -28,19 +28,18 @@ export function probeAge(age: number | null | undefined): string {
 // ---------------------------------------------------------------------------------------------------- probes (B6)
 type Probe = DataContinuity["probes"][number];
 /** What a probe measures, for grouping the silent ones: "7 soil probes". */
-export type ProbeKind = "soil" | "air" | "outdoor" | "co2" | "light" | "other";
+export type ProbeKind = "soil" | "air" | "outdoor" | "light" | "other";
 export function probeKind(sensor: string): ProbeKind {
   const column = sensor.replace(/^[a-z]+\./, "");
   if (column.startsWith("soil_")) return "soil";
   if (column.startsWith("outdoor_")) return "outdoor";
-  if (column.startsWith("co2")) return "co2";
   if (column === "lux") return "light";
   if (/^(temp|rh)_|_rh$/.test(column)) return "air";
   return "other";
 }
 const KIND_NOUNS: Readonly<Record<ProbeKind, readonly [string, string]>> = {
   soil: ["soil probe", "soil probes"], air: ["air probe", "air probes"], outdoor: ["outdoor probe", "outdoor probes"],
-  co2: ["CO₂ probe", "CO₂ probes"], light: ["light probe", "light probes"], other: ["probe", "probes"],
+  light: ["light probe", "light probes"], other: ["probe", "probes"],
 };
 const DAY_S = 86_400;
 

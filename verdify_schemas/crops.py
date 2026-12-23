@@ -3,7 +3,6 @@
 Shared by:
 - MCP crops tool (server.py: @mcp.tool() crops): wraps its free-form
   `(action, data: str)` contract in CropAction / ObservationAction envelopes.
-- Website renderers: Crop / Observation as read-only row shapes.
 """
 
 from __future__ import annotations

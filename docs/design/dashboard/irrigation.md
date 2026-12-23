@@ -875,8 +875,7 @@ Three things stay.
 | Hydroponic probe | `_HYDRO_MAP` (`_common.py:813-826`), read by `ha_sensor_sync` until the direct reader lands |
 
 After the cleanup, `ha_sensor_sync` reads only lights, occupancy and the hydro probe. Update
-`docs/SERVICE_MAP.md`, `docs/runbooks/health-coverage-keys.md` and `scripts/health-check.sh:180-189`
-(its outdoor check names the ESP32 Tempest path) in the same PRs.
+`docs/SERVICE_MAP.md` and `docs/runbooks/health-coverage-keys.md` in the same PRs.
 
 As built (VD-48): the two `grow_light_*_intent` streams are outside the stream list of the durable
 equipment receipt function (`fn_record_equipment_state_source_receipt`, migration 216), which rejects any

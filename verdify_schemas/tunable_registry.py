@@ -154,7 +154,7 @@ class TunableDef(BaseModel):
         "readback_context",
         "retired",
     ]:
-        """Canonical cleanup class used by planner/MCP/site surfaces."""
+        """Canonical cleanup class used by the dispatcher, MCP and the dashboard."""
         return tunable_control_class(self.name, self)
 
 
@@ -2428,10 +2428,10 @@ def tunable_control_class(
 ]:
     """Classify a tunable for the cleanup contract.
 
-    This is the single policy split used by MCP, planner context, and the
-    public AI Tunables page. It deliberately separates visibility from
-    writeability: non-policy rows stay documented and searchable, but planner
-    may only write `planner_policy` rows.
+    This is the single policy split used by the dispatcher, MCP and the
+    dashboard. It deliberately separates visibility from writeability:
+    non-policy rows stay documented and searchable, but planner may only
+    write `planner_policy` rows.
 
     `scheduled_policy` is the lighting/irrigation *schedule* layer
     (`push_owner="schedule"`): per-circuit `gl_main_*`/`gl_grow_*` lighting
@@ -2485,10 +2485,6 @@ def _delivery_class(name: str, spec: TunableDef) -> str:
     if name in NO_EFFECT_RETIRED_REG:
         return _unretired_control_class(name, spec)
     return spec.control_class
-
-
-def _contract_classes() -> dict[str, str]:
-    return {n: d.control_class for n, d in REGISTRY.items()}
 
 
 def _all_tunables() -> frozenset[str]:
@@ -2600,7 +2596,6 @@ ALL_TUNABLES_REG: frozenset[str] = _all_tunables()
 ACTIVE_TUNABLES_REG: frozenset[str] = _active_tunables()
 TIER1_REG: frozenset[str] = _tier1()
 PLANNER_PUSHABLE_REG: frozenset[str] = _planner_pushable()
-TUNABLE_CONTRACT_CLASSES_REG: dict[str, str] = _contract_classes()
 CROP_BAND_REG: frozenset[str] = _crop_band()
 SCHEDULED_POLICY_REG: frozenset[str] = _scheduled_policy()
 LEGACY_SHARED_LIGHTING_REG: frozenset[str] = _legacy_shared_lighting()

@@ -1828,6 +1828,56 @@ def sealed_sql_338():
     return "(" + state + " AND " + ledger_row_sql(*API_RIGHTS_MIGRATION) + ")"
 
 
+FAST_READS_MIGRATION = (
+    339,
+    "339-fast-reads.sql",
+    "4e30cfff3fa9d19940ff9237f2575ed55332a4db77d7693a5154a8cb35f8a56f",
+)
+# #2118, #2235: the lighting reads, the health score and one right of the dashboard. The api and ingestor seals move.
+SUCCESSOR_339 = {
+    **SUCCESSOR_338,
+    "api": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
+    "ingestor": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
+}
+
+
+def sealed_sql_339():
+    # Keep every 338 predicate and bind the exact 339 runner stamp with its seals.
+    predecessor = sealed_sql_338()
+    current = seal_profile_sql(338, SUCCESSOR_338)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(339, SUCCESSOR_339), 1)
+        + " AND "
+        + ledger_row_sql(*FAST_READS_MIGRATION)
+        + ")"
+    )
+
+
+TRUE_CHARTS_MIGRATION = (
+    340,
+    "340-true-charts.sql",
+    "600e1ced1eab7c49ad4c3d963eca81f2aa43f27f189e385581e6b29549c5863d",
+)
+# #2197, #2118, #2235: a mark in the sensor registry and a view for Grafana, which no seal reads. The seals stay 339's.
+SUCCESSOR_340 = SUCCESSOR_339
+
+
+def sealed_sql_340():
+    # Keep every 339 predicate and bind the exact 340 runner stamp with its seals.
+    predecessor = sealed_sql_339()
+    current = seal_profile_sql(339, SUCCESSOR_339)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(340, SUCCESSOR_340), 1)
+        + " AND "
+        + ledger_row_sql(*TRUE_CHARTS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""

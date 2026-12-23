@@ -116,8 +116,8 @@ const NOW_MS = Date.parse(NOW);
 const probe = (sensor: string, age_s: number | null, last_seen_at: string | null) => ({ sensor, age_s, last_seen_at }) as never;
 
 test("probe kinds come from the column", () => {
-  expect(["climate.soil_ec_south_1", "climate.temp_north", "climate.outdoor_temp", "climate.co2_ppm", "climate.lux", "climate.bus_7"].map(probeKind))
-    .toEqual(["soil", "air", "outdoor", "co2", "light", "other"]);
+  expect(["climate.soil_ec_south_1", "climate.temp_north", "climate.outdoor_temp", "climate.lux", "climate.bus_7"].map(probeKind))
+    .toEqual(["soil", "air", "outdoor", "light", "other"]);
 });
 
 test("probes not answering: grouped by kind and day, a stop of today first and counted; the long silent are known; none seen is 30 days", () => {

@@ -41,10 +41,10 @@ def ask(api, method, path, **options):
 
 
 class Pool:
-    """Stands in for the pool and its connection: every age and count is 5, the score's read answers ``score``."""
+    """Stands in for the pool and its connection: every age and count is 5."""
 
-    def __init__(self, score=None, away=None):
-        self.score, self.away = score, away
+    def __init__(self, away=None):
+        self.away = away
 
     def acquire(self):
         return self
@@ -59,11 +59,6 @@ class Pool:
 
     async def fetchval(self, statement, *_args):
         return 5 if statement.startswith(("SELECT extract", "SELECT count")) else None
-
-    async def fetchrow(self, *_statement):
-        if isinstance(self.score, Exception):
-            raise self.score
-        return self.score
 
 
 def test_openapi_lists_what_somebody_uses_and_names_every_answer():
@@ -110,17 +105,14 @@ def test_a_character_that_no_table_can_hold_is_refused_and_is_no_outage():
         )
 
 
-@pytest.mark.parametrize(
-    "score", [None, {"compliance_pct": None, "planner_score": None}, asyncpg.QueryCanceledError("timeout")]
-)
-def test_health_shows_null_and_no_zero_while_the_score_has_no_answer(score):
+def test_health_answers_without_the_retired_score():
     api = load_api()
-    api.pool = Pool(score=score)
+    api.pool = Pool()
     response = ask(api, "GET", "/health")
     assert response.status_code == 200
     checks = response.json()["checks"]
-    assert checks["compliance_pct"] is None and checks["planner_score"] is None
     assert checks["climate_age_seconds"] == 5
+    assert not {"compliance_pct", "planner_score"} & checks.keys()
 
 
 def test_the_address_hash_is_the_same_in_every_pod_and_keyed_with_the_forms_own_secret(monkeypatch):

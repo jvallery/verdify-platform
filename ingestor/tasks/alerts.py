@@ -718,6 +718,7 @@ def _leak_alert(flag, open_row, readings, episode=None):
 
 
 _HEAP_LOW_WATERMARK_KB = 10.0
+_HEAP_LOW_WATERMARK_OPEN_S = 600.0  # two rounds of the alert monitor, so that no new low passes between them
 
 
 def _heap_low_watermark_episode(samples, *, healthy_free_kb, healthy_largest_kb, healthy_samples):
@@ -729,7 +730,8 @@ def _heap_low_watermark_episode(samples, *, healthy_free_kb, healthy_largest_kb,
     and cannot itself say when the controller recovered. An event is a NEW
     low under _HEAP_LOW_WATERMARK_KB: the mark falls below its previous sample
     or below the threshold for the first time in the window, or a reboot
-    (uptime going backwards) re-arms it. The event stays active until
+    (uptime going backwards) re-arms it. The event stays active for
+    _HEAP_LOW_WATERMARK_OPEN_S, and until
     ``healthy_samples`` consecutive later samples show current free heap and
     largest block at or above the recovery thresholds; the mark staying low
     afterwards does not hold it open, and rows without a current free-heap
@@ -762,7 +764,8 @@ def _heap_low_watermark_episode(samples, *, healthy_free_kb, healthy_largest_kb,
             prev_uptime = uptime
     if event is None:
         return None
-    return {**event, "healthy_after": healthy_run, "active": healthy_run < healthy_samples}
+    fresh = (samples[-1]["ts"] - event["event_ts"]).total_seconds() < _HEAP_LOW_WATERMARK_OPEN_S
+    return {**event, "healthy_after": healthy_run, "active": fresh or healthy_run < healthy_samples}
 
 
 async def _leak_cycle_alert(conn, now=None):

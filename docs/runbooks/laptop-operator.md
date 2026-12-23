@@ -73,8 +73,10 @@ scripts/climate-law-report.py --before 2026-10-17 2026-11-13 --after 2026-11-18 
 - **The gated prod sync (the ONLY step that touches the live writer):**
   Pre-check with `kustomize build deploy/k8s/overlays/prod | kubectl diff -f -` and confirm the ingestor Deployment
   (strategy Recreate, never two writers) changes only when you intend it. A sync applies every OutOfSync resource,
-  not only yours. For **every new full sync**, submit the exact intended revision and clear the previous terminal
-  operation state atomically, even when the previous operation was full and had no selectors:
+  not only yours. The Application compares server-side: a field or an annotation that Git no longer sets reads
+  `OutOfSync` as well, and the sync removes it. For **every new full sync**, submit the exact intended revision and
+  clear the previous terminal operation state atomically, even when the previous operation was full and had no
+  selectors:
   ```bash
   set -euo pipefail
   SYNC_REVISION='<exact-main-sha>'

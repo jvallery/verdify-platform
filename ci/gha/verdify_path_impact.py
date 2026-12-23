@@ -60,7 +60,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/daily.py",
     "verdify_schemas/external.py",
     "verdify_schemas/fixed_panel_native_route.py",
-    "verdify_schemas/forecast.py",
     "verdify_schemas/irrigation.py",
     "verdify_schemas/mcp_responses.py",
     "verdify_schemas/media.py",
@@ -82,7 +81,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/topology.py",
     "verdify_schemas/tunable_registry.py",
     "verdify_schemas/tunables.py",
-    "verdify_schemas/vault.py",
     "verdify_schemas/views.py",
 )
 # Check flags beside the profile flags. They select the PR
@@ -171,8 +169,8 @@ RUN_READS = (
     # Python 3.13 that the images have, and finds a module that would get in the way of pip. The lab
     # publisher has Python 3.11, so the package that it imports also builds it.
     (IMPORT_LINE, ""),
-    (r"(/opt/venv/bin/)?python -m pip uninstall -y pip", ""),
-    (r'/opt/venv/bin/python -c "[^"]*; import verdify_public\.output_policy"', "verdify_public/**"),
+    (r"python -m pip uninstall -y pip", ""),
+    (r'python3 -c "[^"]*; import verdify_public\.output_policy"', "verdify_public/**"),
     # The dashboard job builds the application on every change below dashboard/. The files directly
     # in that folder configure pnpm and the build.
     (r"pnpm (build|prune --prod --ignore-scripts)", "dashboard/*"),

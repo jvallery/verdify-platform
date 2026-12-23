@@ -127,25 +127,3 @@ class CropProfileHour(BaseModel):
     vpd_stress_high: float = Field(..., ge=0, le=20)
     dli_target_mol: float | None = Field(default=None, ge=0)
     source: str = "horticultural_reference"
-
-
-class CropStageTarget(BaseModel):
-    """Aggregated target for a (crop, stage) pair across 24 hours.
-
-    Computed view-level projection used by the website's crop-profile page
-    and by the planner when it needs "what does tomatoes-flowering want on
-    average". Not a table — derived from CropProfileHour.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    crop_catalog_id: int
-    crop_slug: CropCatalogId
-    growth_stage: CropGrowthStage
-    season: CropSeason
-    temp_ideal_min_24h: float
-    temp_ideal_max_24h: float
-    vpd_ideal_min_24h: float
-    vpd_ideal_max_24h: float
-    dli_target_mol: float | None = None
-    hours_covered: int = Field(..., ge=0, le=24)

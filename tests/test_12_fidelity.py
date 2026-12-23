@@ -29,8 +29,6 @@ import os
 import re
 import runpy
 import sys
-import zlib
-from datetime import date
 from pathlib import Path
 
 import pytest  # noqa: F401  (used by @pytest.fixture in some runs)
@@ -402,41 +400,19 @@ def test_per_circuit_lighting_thresholds_are_schedule_owned_scheduled_policy():
 
 def test_lighting_automation_audit_static_passes():
     """The lighting audit is the prompt-to-artifact guard for the per-circuit
-    lighting control story. Static mode must stay green without requiring live
-    services or an ESP32 OTA.
+    lighting control story.
     """
     import subprocess
     import sys
 
     result = subprocess.run(
-        [sys.executable, "scripts/audit-lighting-automation.py", "--static-only"],
+        [sys.executable, "scripts/audit-lighting-automation.py"],
         capture_output=True,
         text=True,
         timeout=60,
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_lighting_automation_audit_enforces_post_ota_proof():
-    """The strict live lighting gate must require more than source wiring.
-    Completion needs readbacks, confirmed setpoint delivery, firmware telemetry,
-    and Lutron state evidence after OTA.
-    """
-    src = Path("scripts/audit-lighting-automation.py").read_text()
-
-    assert "post-OTA cfg readbacks" in src
-    assert "post-OTA setpoint confirmations" in src
-    assert "post-OTA Lutron state evidence" in src
-    assert "confirmed_at IS NOT NULL" in src
-    assert "firmware state/reason or decision timestamp blank until OTA" in src
-    assert "firmware_telemetry_fresh" in src
-    assert "v_lighting_traceability_now" in src
-    assert "equipment_ts" in src
-    assert "matching firmware telemetry" in src
-    assert "per-circuit cfg readbacks are live; firmware supports per-circuit lighting pushes" in src
-    assert "confirmed_at >= COALESCE(latest_fw.first_ts" in src
-    assert "'cfg_readback' AS kind" in src
 
 
 def test_firmware_lighting_telemetry_fails_closed_when_time_invalid():
@@ -649,48 +625,6 @@ def test_firmware_heap_churn_sources_stay_removed():
     assert "result += " not in probe_block
 
 
-def test_lighting_automation_audit_renders_public_panels():
-    """The live audit should prove the public lighting embeds render, not just
-    that Grafana dashboard JSON contains the expected SQL.
-    """
-    src = Path("scripts/audit-lighting-automation.py").read_text()
-
-    assert "def render_panel(" in src
-    assert 'body.startswith(b"\\x89PNG")' in src
-    assert '("site-home", 36, 1680, 420)' in src
-    assert '("site-climate-lighting", 16, 1360, 340)' in src
-    assert '("site-climate-lighting", 17, 1680, 420)' in src
-    assert "rendered Grafana panel" in src
-
-
-def test_lighting_completion_make_target_requires_ota_proof():
-    """The final lighting proof command should fail missing post-OTA evidence
-    instead of accepting a BLOCKED result as close-enough.
-    """
-    makefile = Path("Makefile").read_text()
-
-    assert "lighting-audit-complete:" in makefile
-    assert "scripts/audit-lighting-automation.py --live --require-ota" in makefile
-
-
-def test_lighting_automation_audit_checks_live_public_site():
-    """The live lighting proof should verify the served lab.verdify.ai pages, not
-    only local build artifacts.
-    """
-    src = Path("scripts/audit-lighting-automation.py").read_text()
-
-    assert 'PUBLIC_SITE_BASE = "https://lab.verdify.ai"' in src
-    assert 'f"{PUBLIC_SITE_BASE}/greenhouse/lighting/"' in src
-    assert 'f"{PUBLIC_SITE_BASE}/reference/ai-tunables/"' in src
-    assert "live public home page" in src
-    assert "live public lighting page" in src
-    assert "live public tunables page" in src
-    assert "Circuit Policy And Forecast Bands" in src
-    assert "Firmware state and reason fields appear after the next ESP32 OTA" in src
-    assert "gl_main_lux_threshold" in src
-    assert "MCP rejects planner writes" in src
-
-
 def test_lighting_automation_audit_checks_state_graph_labels():
     """The lighting proof separates the simple home state fades from the
     detailed forecast panel's shaded hysteresis bands.
@@ -748,33 +682,6 @@ def test_lighting_automation_audit_checks_tunable_and_lutron_contracts():
     assert '"switch.greenhouse_grow": "grow_light_grow"' in src
     assert '"light.greenhouse_main"' in src
     assert '"light.greenhouse_grow"' in src
-
-
-def test_plans_index_includes_in_progress_plan_pages(tmp_path):
-    module = runpy.run_path(
-        str(REPO_ROOT / "scripts" / "generate-plans-index.py"), run_name="_test_generate_plans_index"
-    )
-    content_root = tmp_path / "content"
-    plans_dir = content_root / "plans"
-    plans_dir.mkdir(parents=True)
-    (plans_dir / "2026-05-22.md").write_text("---\ntitle: May 22, 2026\n---\n", encoding="utf-8")
-    (plans_dir / "2026-05-21.md").write_text("---\ntitle: May 21, 2026\n---\n", encoding="utf-8")
-    (plans_dir / "index.md").write_text("ignore aliases\n", encoding="utf-8")
-    module["merge_plan_page_dates"].__globals__["CONTENT_ROOT"] = content_root
-
-    rows = module["merge_plan_page_dates"](
-        [
-            ["2026-05-21", "3", "62-80", "2.1", "6.19", "Experiment", "7"],
-            ["2026-05-20", "0", "-", "0.0", "-", "No cycle", "-"],
-        ]
-    )
-    rendered = module["render"](rows, date(2026, 5, 22))
-
-    assert rows[0][0] == "2026-05-22"
-    assert "| [2026-05-22](/plans/2026-05-22) | 0 | - | 0.0h | - | In progress | - |" in rendered
-    assert "| [2026-05-21](/plans/2026-05-21) | 3 | 62-80°F | 2.1h | $6.19 | Experiment | 7 |" in rendered
-    assert "| 2026-05-20 *(planner-cycle page unavailable)* | 0 | - | 0.0h | - | No cycle | - |" in rendered
-    assert "/plans/2026-05-20" not in rendered
 
 
 def test_grafana_dashboard_provider_poll_interval_avoids_sqlite_lock_churn():
@@ -931,17 +838,10 @@ def test_firmware_misters_have_no_standalone_zone_stress_path():
 def test_site_content_populator_corpus_roots_are_post_vm_decommission():
     """#43/#400: the RAG corpus source of truth must never point at the dead
     iris-VM vault mount again. The always-live root is the in-repo docs tree
-    (packaged into the ingestor image); a website corpus is opt-in via env."""
+    (packaged into the ingestor image)."""
     script = Path("scripts/populate-site-content.py").read_text()
     assert "/mnt/iris" not in script  # grep proof, per the #400 acceptance
     assert '(REPO_ROOT / "docs", REPO_ROOT),' in script
-    assert 'WEBSITE_ROOT_ENV = "VERDIFY_SITE_WEBSITE_ROOT"' in script
-
-
-def test_k3s_mcp_disables_vm_only_site_publish_file_trigger():
-    deployment = (REPO_ROOT / "deploy" / "k8s" / "base" / "mcp-deployment.yaml").read_text()
-    assert "VERDIFY_SITE_PUBLISH_TRIGGER_PATH" in deployment
-    assert 'value: ""' in deployment
 
 
 def test_climate_action_scorecard_single_day_pushdown_contract():
@@ -996,8 +896,6 @@ def test_climate_action_scorecard_single_day_pushdown_contract():
 
 def test_health_checks_require_climate_action_log_freshness():
     api = (REPO_ROOT / "api" / "main.py").read_text()
-    health = (REPO_ROOT / "scripts" / "health-check.sh").read_text()
-    liveness = (REPO_ROOT / "scripts" / "liveness-check.sh").read_text()
 
     assert "climate_action_log_age_seconds" in api
     assert "CLIMATE_ACTION_PROOF_MISSING_SQL" in api
@@ -1009,32 +907,6 @@ def test_health_checks_require_climate_action_log_freshness():
     assert "isinstance(action_age, (int, float))" in api
     assert 'checks["service_climate_action_log"] = (' in api
     assert "and action_age < 300 and not action_proof_missing else" in api
-
-    assert "FROM climate_action_log" in health
-    assert "Climate action log:" in health
-    assert "<300s" in health
-    assert "stale: ${aa:-no data}s" in health
-    assert "Climate action proof complete" in health
-    assert "incomplete: $ap" in health
-    assert 'ap="query_failed"' in health
-    assert "API_HEALTH_URL" in health
-    assert "VERDIFY_DB_STATEMENT_TIMEOUT_MS" in health
-    assert "statement_timeout=${DB_STATEMENT_TIMEOUT_MS}" in health
-    assert "API /health controller proof" in health
-    assert "API /health lacks climate_action_log_proof_missing; restart/deploy verdify-api" in health
-    assert "service_climate_action_log" in health
-
-    assert "ACTION_AGE=" in liveness
-    assert "VERDIFY_DB_STATEMENT_TIMEOUT_MS" in liveness
-    assert "statement_timeout=${DB_STATEMENT_TIMEOUT_MS}" in liveness
-    assert "ACTION_PROOF_MISSING=" in liveness
-    assert "FROM climate_action_log" in liveness
-    assert 'check "climate-action-log"' in liveness
-    assert 'check "climate-action-proof"' in liveness
-    assert "stale ${ACTION_AGE:-null}s" in liveness
-    assert "incomplete ${ACTION_PROOF_MISSING:-missing}" in liveness
-    assert 'ACTION_PROOF_MISSING="query_failed"' in liveness
-    assert 'exit "$FAIL"' in liveness
 
     preflight = (REPO_ROOT / "scripts" / "firmware-deploy-preflight.sh").read_text()
     assert "VERDIFY_DB_STATEMENT_TIMEOUT_MS" in preflight
@@ -2391,15 +2263,11 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "make irrigation-feedback-finalize" in src
     assert "make irrigation-feedback-proof-json" in src
     assert "make irrigation-sensor-health-proof" in src
-    assert "make irrigation-stack-proof" in src
-    assert "make irrigation-completion-audit-proof" in src
-    assert "make irrigation-completion-audit" in src
     assert "make irrigation-full-acceptance" in src
     assert "make irrigation-post-deploy-acceptance-plan" in src
     assert "make irrigation-post-deploy-acceptance" in src
     assert "Finalize target runs dry-run before mutation" in src
     assert "persisted field watch" in src
-    assert "completion audit proof, and strict completion audit" in src
     assert "Full/post-deploy acceptance adds lint, tests, and migration replay before the same final gate." in src
     assert "Plan target is print-only; it does not run checks, wait on sensors, or invoke the finalizer." in src
     assert "expected_open_feedback_alerts_after_finalize=0" in src
@@ -2422,7 +2290,6 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
         "IRRIGATION_FIELD_SENSOR_HEALTH_PROOF ?= /srv/verdify/state/irrigation-field-sensor-health-proof.txt"
         in makefile
     )
-    assert "$(MAKE) irrigation-completion-audit-proof" in makefile
     assert "$(MAKE) irrigation-feedback-discovery-proof" in makefile
     assert "$(MAKE) irrigation-feedback-finalize-dry-run-proof" in makefile
     field_diagnostics_block = makefile[
@@ -2433,13 +2300,12 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert (
         field_diagnostics_block.index("$(MAKE) irrigation-field-sensor-health-proof")
         < field_diagnostics_block.index("$(MAKE) irrigation-feedback-work-order-proof")
-        < field_diagnostics_block.index("$(MAKE) irrigation-completion-audit-proof")
         < field_diagnostics_block.index("$(MAKE) irrigation-feedback-discovery-proof")
         < field_diagnostics_block.index("$(MAKE) irrigation-feedback-finalize-dry-run-proof")
     )
     field_sensor_health_proof_block = makefile[
         makefile.index("irrigation-field-sensor-health-proof:") : makefile.index(
-            "irrigation-stack-software-check:", makefile.index("irrigation-field-sensor-health-proof:")
+            "irrigation-feedback-check:", makefile.index("irrigation-field-sensor-health-proof:")
         )
     ]
     assert "$(MAKE) sensor-health SINCE='2 minutes'" in field_sensor_health_proof_block
@@ -2569,20 +2435,6 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "$(MAKE) sensor-health SINCE='5 minutes'" in sensor_health_proof_block
     assert "2>&1" in sensor_health_proof_block
     assert 'tee "$(IRRIGATION_SENSOR_HEALTH_PROOF)"' in sensor_health_proof_block
-    assert "irrigation-stack-proof" in makefile
-    assert "IRRIGATION_STACK_PROOF ?= /srv/verdify/state/irrigation-stack-proof.txt" in makefile
-    stack_proof_block = makefile[
-        makefile.index("irrigation-stack-proof:") : makefile.index(
-            "irrigation-acceptance:", makefile.index("irrigation-stack-proof:")
-        )
-    ]
-    assert "set -o pipefail" in stack_proof_block
-    assert "$(MAKE) site-doctor" in stack_proof_block
-    assert "scripts/validate-irrigation-stack.py --live-site" in stack_proof_block
-    assert 'tee "$(IRRIGATION_STACK_PROOF)"' in stack_proof_block
-    assert stack_proof_block.index("$(MAKE) site-doctor") < stack_proof_block.index(
-        "scripts/validate-irrigation-stack.py --live-site"
-    )
     assert "irrigation-migration-proof" in makefile
     assert "IRRIGATION_MIGRATION_PROOF ?= /srv/verdify/state/irrigation-migration-proof.txt" in makefile
     migration_proof_block = makefile[
@@ -2606,8 +2458,6 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "$(MAKE) irrigation-feedback-discovery-proof" in acceptance_block
     assert "$(MAKE) irrigation-sensor-health-proof" in acceptance_block
     assert "$(MAKE) irrigation-feedback-proof-json" in acceptance_block
-    assert "$(MAKE) irrigation-stack-proof" in acceptance_block
-    assert "scripts/validate-irrigation-stack.py --live-site" in makefile
     assert acceptance_block.index("$(MAKE) irrigation-feedback-watch-field-proof") < acceptance_block.index(
         "$(MAKE) irrigation-feedback-discovery-proof"
     )
@@ -2619,9 +2469,6 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     )
     assert acceptance_block.index("$(MAKE) irrigation-feedback-finalize") < acceptance_block.index(
         "$(MAKE) irrigation-feedback-proof-json"
-    )
-    assert acceptance_block.index("$(MAKE) irrigation-feedback-proof-json") < acceptance_block.index(
-        "$(MAKE) irrigation-stack-proof"
     )
     assert "irrigation-full-acceptance" in makefile
     full_acceptance_block = makefile[
@@ -2641,7 +2488,7 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "irrigation-post-deploy-acceptance-plan: ## Print non-mutating post-deploy acceptance sequence" in makefile
     assert "Post-deploy irrigation acceptance plan (prints only; does not run checks)" in makefile
     assert "irrigation-post-deploy-acceptance: irrigation-full-acceptance" in makefile
-    assert "Post-deploy production proof after merge/restart/site publish" in makefile
+    assert "Post-deploy production proof after merge/restart" in makefile
 
     runbook = Path("docs/runbooks/irrigation-feedback-bringup.md").read_text()
     for object_id in (
@@ -2674,7 +2521,6 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "## Acceptance Gate and Live Proofs" in runbook
     assert "Current proof artifacts are authoritative" in runbook
     assert "do not treat the static snapshot below as fresher than those files" in runbook
-    assert "/srv/verdify/state/irrigation-completion-audit.json" in runbook
     assert "/srv/verdify/state/irrigation-work-order.txt" in runbook
     assert re.search(r"Representative point-in-time snapshot, 20\d{2}-\d{2}-\d{2} \d{2}:\d{2} UTC", runbook)
     assert "Do not run `make irrigation-feedback-finalize` until `make irrigation-feedback-check` exits 0" in runbook
@@ -2683,19 +2529,15 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "make sensor-health SINCE='2 minutes'" in runbook
     assert "make irrigation-feedback-watch-field" in runbook
     assert "make irrigation-sensor-health-proof" in runbook
-    assert "make irrigation-stack-proof" in runbook
     assert "make irrigation-feedback-work-order" in runbook
     assert "make irrigation-feedback-discovery-proof" in runbook
     assert "field actions and pass criteria" in runbook
-    assert "final acceptance captures DB status plus ESPHome and site/Grafana evidence" in runbook
     assert "make sensor-health SINCE='5 minutes'" in runbook
     assert "ESP32/Modbus health" in runbook
     assert "/srv/verdify/state/irrigation-sensor-health-proof.txt" in runbook
     assert "IRRIGATION_SENSOR_HEALTH_PROOF=/path/to/sensor-health.txt" in runbook
     assert "/srv/verdify/state/irrigation-field-sensor-health-proof.txt" in runbook
     assert "IRRIGATION_FIELD_SENSOR_HEALTH_PROOF=/path/to/field-sensor-health.txt" in runbook
-    assert "/srv/verdify/state/irrigation-stack-proof.txt" in runbook
-    assert "IRRIGATION_STACK_PROOF=/path/to/stack-proof.txt" in runbook
     assert "/srv/verdify/state/irrigation-discovery-proof.txt" in runbook
     assert "IRRIGATION_DISCOVERY_PROOF=/path/to/discovery-proof.txt" in runbook
     assert "ESPHome/DB" in runbook
@@ -2713,12 +2555,9 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "center_drain_ec_us_cm" in runbook
     assert "center_drain_ec___s_cm_" in runbook
     assert "make irrigation-field-diagnostics" in runbook
-    assert "make irrigation-stack-check" in runbook
-    assert "make irrigation-stack-software-check" in runbook
     assert "make irrigation-migration-proof" in runbook
     assert "/srv/verdify/state/irrigation-migration-proof.txt" in runbook
     assert "IRRIGATION_MIGRATION_PROOF=/path/to/migration-proof.txt" in runbook
-    assert "That target runs `make site-doctor` before the software audit" in runbook
     assert "make irrigation-feedback-finalize" in runbook
     assert "make irrigation-feedback-finalize-dry-run" in runbook
     assert "make irrigation-feedback-proof-json" in runbook
@@ -2745,14 +2584,12 @@ def test_irrigation_feedback_validator_covers_physical_acceptance_paths():
     assert "explicit post-deploy alias for `make irrigation-full-acceptance`" in runbook
     assert "make lint`, `make test`, and `make irrigation-migration-proof`" in runbook
     assert "then calls `make irrigation-feedback-finalize`" in runbook
-    assert "runs `make site-doctor` before the strict live stack audit" in runbook
     assert "watches only the physical feedback status rows" in runbook
     assert "sudo systemctl restart verdify-ingestor" in runbook
     assert "Alias-only irrigation feedback changes do not require `verdify-mcp`" in runbook
     assert "Do not run this restart from a dirty shared worktree" in runbook
     assert "Final acceptance is a post-deploy proof, not a deploy target" in runbook
     assert "Run it only after the branch is merged" in runbook
-    assert "the generated public site is live" in runbook
     assert "Run this after merge/deploy on the production host" in runbook
     assert "it proves the deployed state, it does not deploy the state" in runbook
     assert "Do not map a dissolved-solids estimate into `ec_runoff_center`" in runbook
@@ -3001,7 +2838,6 @@ def test_irrigation_feedback_work_order_prints_south_probe_failure_evidence(caps
     assert "Do not restart from a dirty shared worktree" in output
     assert "Final acceptance is a post-deploy proof, not a deploy target" in output
     assert "required services are restarted" in output
-    assert "public site/dashboard artifacts are live" in output
     assert "Tracking records that must close" in output
     assert "south_soil_probe_1_repair: status=needed" in output
     assert "moisture_center: sensor_id=climate.moisture_center active=false" in output
@@ -3013,211 +2849,9 @@ def test_irrigation_feedback_work_order_prints_south_probe_failure_evidence(caps
     assert "make irrigation-feedback-watch-field-proof" in output
     assert "make irrigation-feedback-proof-json" in output
     assert "make irrigation-sensor-health-proof" in output
-    assert "make irrigation-stack-proof" in output
-    assert "make irrigation-completion-audit-proof" in output
-    assert "make irrigation-completion-audit" in output
     assert "make irrigation-post-deploy-acceptance-plan" in output
     assert "make irrigation-post-deploy-acceptance" in output
-    assert "completion audit proof, and strict completion audit" in output
     assert "Plan target is print-only" in output
-
-
-def test_irrigation_completion_audit_maps_objective_and_physical_blocker():
-    module = runpy.run_path(
-        str(REPO_ROOT / "scripts" / "irrigation-completion-audit.py"),
-        run_name="_test_irrigation_completion_audit",
-    )
-    src = Path("scripts/irrigation-completion-audit.py").read_text()
-    makefile = Path("Makefile").read_text()
-
-    assert "evaluate_objectives" in src
-    assert "Make one canonical irrigation schedule/log source" in src
-    assert "feedback rows not ok" in src
-    assert "wall_serves=south,west" in src
-    assert "live public irrigation page" in src
-    assert "live public irrigation discoverability" in src
-    assert "live graphs DNS routing" in src
-    assert "live irrigation dashboard render" in src
-    assert "discover_esphome=True" in src
-    for removed in ("include_ha=", "discover_ha=", "discover_mqtt=", "discover_mqtt_all=", "--mqtt-live-timeout-s"):
-        assert removed not in src, removed
-    assert "--allow-physical-blocker" in src
-    assert "only_physical_feedback_blocked" in src
-    assert '"physical_blocker_only": physical_blocker_only' in src
-    assert "FEEDBACK_DIAGNOSTIC_DETAIL_KEYS" in src
-    assert "FEEDBACK_HISTORY_COLUMNS" in src
-    assert "include_db_history=True" in src
-    assert "_feedback_source_history_evidence" in src
-    assert "db history {column}" in src
-    assert "_feedback_detail_evidence" in src
-    assert "south_2_reference_positive_samples_24h" in src
-    assert "soil_ec_south_1_last_positive_ts" in src
-    assert "_feedback_source_evidence" in src
-    assert "ha {key}" not in src
-    assert "mqtt {key}" not in src
-    assert "esphome {key}" in src
-    assert "_feedback_discovery_evidence" in src
-    assert "ha_discovered_feedback_candidates" not in src
-    assert "mqtt_discovered_feedback_candidates" not in src
-    assert "esphome_discovered_feedback_entities" in src
-    assert "discovered near_miss" in src
-    assert (
-        'scripts/irrigation-completion-audit.py --json --live-site --allow-physical-blocker | tee "$(IRRIGATION_COMPLETION_AUDIT_PROOF)"'
-        in makefile
-    )
-    assert "scripts/validate-irrigation-feedback.py --json --discover-esphome --include-db-history" in makefile
-    assert "IRRIGATION_COMPLETION_AUDIT_PROOF" in makefile
-    assert "$(MAKE) irrigation-completion-audit" in makefile
-
-    class Check:
-        def __init__(self, name: str, status: str = "pass", detail: str = "ok"):
-            self.name = name
-            self.status = status
-            self.detail = detail
-
-    checks = [
-        Check("legacy schedule/log retired"),
-        Check("data trust ledger canonical irrigation logging"),
-        Check("current schedule view", detail="rows=2 wall_serves=south,west"),
-        Check("planner context canonical irrigation source"),
-        Check("schema contract legacy irrigation retired"),
-        Check("schema snapshot irrigation contract"),
-        Check("equipment-derived fertigation runs"),
-        Check("fertigation run reconstruction coherence"),
-        Check("irrigation setpoint confirmations"),
-        Check("daily runtime/water accounting"),
-        Check("irrigation dashboard/site artifacts"),
-        Check("irrigation page discoverability"),
-        Check("live public irrigation page"),
-        Check("live public irrigation discoverability"),
-        Check("live graphs DNS routing"),
-        Check("live irrigation dashboard render"),
-        Check("irrigation acceptance tooling"),
-    ]
-    report = {
-        "db_status": {
-            "south_soil_probe_1": {
-                "status": "stuck_zero",
-                "latest_value": "0",
-                "last_sample_ts": "2026-05-22 10:21:57+00",
-                "required_action": "Repair or replace south SEN0601/address-7 probe.",
-                "details": {
-                    "positive_samples_24h": 0,
-                    "last_positive_ts": "2026-05-16T17:31:03+00:00",
-                    "soil_ec_south_1_last_positive_ts": "2026-05-16T16:00:49+00:00",
-                    "soil_temp_south_1": 62.1,
-                    "soil_ec_south_1": 0,
-                    "south_2_reference_positive_samples_24h": 893,
-                    "south_2_reference_last_positive_ts": "2026-05-22T07:34:13+00:00",
-                    "soil_moisture_south_2_reference": 0,
-                },
-            },
-            "center_root_zone_moisture": {"status": "missing", "latest_value": None, "last_sample_ts": None},
-            "center_runoff_ph": {"status": "missing", "latest_value": None, "last_sample_ts": None},
-            "center_runoff_ec": {"status": "missing", "latest_value": None, "last_sample_ts": None},
-        },
-        "open_feedback_alerts": [{"sensor_id": "irrigation.feedback.south_soil_probe_1"}],
-        "field_work_items": [
-            {"requirement_id": "south_soil_probe_1_repair", "current_status": "needed", "service_type": "repair"},
-            {
-                "requirement_id": "center_root_zone_runoff_feedback",
-                "current_status": "needed",
-                "service_type": "install",
-            },
-        ],
-        "sensor_registry_feedback_targets": [
-            {"source_column": "moisture_center", "active": False, "sensor_id": "climate.moisture_center"},
-            {"source_column": "soil_moisture_south_1", "active": True, "sensor_id": "climate.soil_moisture_south_1"},
-        ],
-        "db_source_history": {
-            "soil_moisture_south_1": {
-                "last_sample_ts": "2026-05-22 10:21:57+00",
-                "last_valid_ts": "2026-05-16 17:31:03+00",
-                "lifetime_samples": 77480,
-                "samples_24h": 1422,
-                "valid_samples_24h": 0,
-            },
-            "soil_ec_south_1": {
-                "last_sample_ts": "2026-05-22 10:21:57+00",
-                "last_valid_ts": "2026-05-16 16:00:49+00",
-                "lifetime_samples": 77480,
-                "samples_24h": 1422,
-                "valid_samples_24h": 0,
-            },
-            "soil_temp_south_1": {
-                "last_sample_ts": "2026-05-22 10:21:57+00",
-                "last_valid_ts": "2026-05-22 10:21:57+00",
-                "lifetime_samples": 77480,
-                "samples_24h": 1422,
-                "valid_samples_24h": 1422,
-            },
-            "moisture_center": {
-                "last_sample_ts": None,
-                "last_valid_ts": None,
-                "lifetime_samples": 0,
-                "samples_24h": 0,
-                "valid_samples_24h": 0,
-            },
-        },
-        "esphome_candidates": {
-            "south_soil_probe_1": [
-                {
-                    "object_id": "south_1_soil_moisture____",
-                    "present": True,
-                    "state": 0.0,
-                    "missing_state": False,
-                }
-            ],
-            "center_root_zone_moisture": [
-                {
-                    "object_id": "center_root_zone_moisture____",
-                    "present": False,
-                    "state": None,
-                    "missing_state": None,
-                }
-            ],
-        },
-        "esphome_discovered_feedback_entities": [
-            {
-                "object_id": "west_soil_moisture____",
-                "accepted_for": [],
-            },
-            {
-                "object_id": "south_1_soil_moisture____",
-                "accepted_for": ["south_soil_probe_1"],
-            },
-        ],
-    }
-
-    results = module["evaluate_objectives"](checks, report)
-    by_id = {result.id: result for result in results}
-
-    assert by_id[1].status == "pass"
-    assert by_id[2].status == "pass"
-    assert by_id[3].status == "pass"
-    assert by_id[4].status == "pass"
-    assert by_id[5].status == "blocked"
-    assert by_id[6].status == "pass"
-    assert by_id[7].status == "pass"
-    assert module["only_physical_feedback_blocked"](results) is True
-    assert any("live irrigation dashboard render" in line for line in by_id[7].evidence)
-    assert any("feedback rows not ok" in blocker for blocker in by_id[5].blockers)
-    assert any("open irrigation_feedback_gap alerts" in blocker for blocker in by_id[5].blockers)
-    assert any("registry targets not active: moisture_center" in blocker for blocker in by_id[5].blockers)
-    assert any("south_soil_probe_1 action: Repair or replace south SEN0601" in line for line in by_id[5].evidence)
-    assert any("south_2_reference_positive_samples_24h=893" in line for line in by_id[5].evidence)
-    assert any("soil_ec_south_1_last_positive_ts=2026-05-16T16:00:49+00:00" in line for line in by_id[5].evidence)
-    assert any("db history soil_moisture_south_1: lifetime_samples=77480" in line for line in by_id[5].evidence)
-    assert any("db history moisture_center: lifetime_samples=0" in line for line in by_id[5].evidence)
-    assert any("esphome south_soil_probe_1" in line for line in by_id[5].evidence)
-    assert any("esphome center_root_zone_moisture: accepted object IDs absent" in line for line in by_id[5].evidence)
-    assert any("esphome discovered near_miss" in line for line in by_id[5].evidence)
-    assert any("west_soil_moisture____" in line for line in by_id[5].evidence)
-    assert not any(line.startswith(("ha ", "mqtt ")) for line in by_id[5].evidence)
-
-    regressed = list(results)
-    regressed[0] = module["ObjectiveResult"](1, by_id[1].requirement, "fail", [], ["software regression"])
-    assert module["only_physical_feedback_blocked"](regressed) is False
 
 
 _VALID_IRRIGATION_FEEDBACK_VIEWDEF = """
@@ -3974,322 +3608,6 @@ def test_irrigation_feedback_finalizer_rolls_back_if_alerts_remain(monkeypatch):
     assert pool.conn.transaction_enters == 1
     assert pool.conn.transaction_exits == 1
     assert pool.conn.rolled_back is True
-
-
-def test_irrigation_stack_validator_audits_full_objective_surface():
-    src = Path("scripts/validate-irrigation-stack.py").read_text()
-
-    for token in (
-        "v_irrigation_schedule_current",
-        "v_irrigation_fertigation_runs",
-        "fertigation run reconstruction coherence",
-        "planner context canonical irrigation source",
-        "schema contract legacy irrigation retired",
-        "schema snapshot irrigation contract",
-        "canonical_log_view_ok",
-        "retired_view_deps",
-        "pg_depend",
-        "pg_rewrite",
-        "data trust ledger canonical irrigation logging",
-        "v_data_trust_ledger",
-        "irrigation_logging_14d",
-        "canonical run rows",
-        "fertigation starts in equipment_state without canonical run rows",
-        "LEGACY_IRRIGATION_RETIREMENT_TS",
-        "legacy_log_rows_since_retirement",
-        "_psql_exec",
-        "write_guard_triggers",
-        "write_guard_behavior_ok",
-        "guard_function_ok",
-        "block_retired_irrigation_schedule_write",
-        "block_retired_irrigation_log_write",
-        "prevent_retired_irrigation_compat_write",
-        "replace(pg_get_viewdef('v_irrigation_log'::regclass, true), E'\\\\n', ' ')",
-        "pg_get_viewdef('v_irrigation_log'::regclass, true)",
-        "runtime_drip_wall_fert_h double precision",
-        "COMMENT ON COLUMN public.daily_summary.fertigation_water_gal",
-        "CREATE VIEW public.v_irrigation_schedule_current AS",
-        "CREATE VIEW public.v_irrigation_fertigation_runs AS",
-        "CREATE VIEW public.v_water_budget AS",
-        "Daily water decomposition including equipment-derived fertigation gallons",
-        "v_irrigation_schedule_current",
-        "v_irrigation_fertigation_runs",
-        "FROM irrigation_schedule",
-        "count(DISTINCT run_id)",
-        "missing_pairs",
-        "bad_sequence",
-        "bad_master_overlap",
-        "bad_meter_delta",
-        "irrigation_log",
-        "Retired compatibility",
-        "IRRIGATION_SCHEDULE_PARAMS",
-        "setpoint_snapshot",
-        "irrigation setpoint confirmations",
-        "active_unconfirmed",
-        "should_be_confirmed",
-        "open_unconfirmed_alerts",
-        "setpoint_unconfirmed",
-        "open_alert_sensors",
-        "older_than_5m",
-        "delivery_status",
-        "runtime_irrigation_fert_h",
-        "runtime_fert_master_h",
-        "reconciled_rows",
-        "fert_runtime_mismatch",
-        "master_runtime_mismatch",
-        "irrigation_water_mismatch",
-        "fertigation_water_mismatch",
-        "irrigation feedback valid-range gate",
-        "irrigation feedback alias alignment",
-        "_literal_assignment",
-        "_check_feedback_alias_alignment",
-        "ESPHOME_CANDIDATES",
-        "ESPHOME_FEEDBACK_MAP",
-        "tds_accepted",
-        "mismatches",
-        "center_moisture_last_valid_ts",
-        "center_ph_last_valid_ts",
-        "center_ec_last_valid_ts",
-        "latest_raw_value",
-        "'invalid'::text",
-        "v_irrigation_sensor_feedback_status",
-        "FEEDBACK_FIELD_REQUIREMENTS",
-        "FEEDBACK_REGISTRY_COLUMNS",
-        "FEEDBACK_VALIDATION_EQUIPMENT",
-        "current_status <> 'complete'",
-        "installed_date IS NULL",
-        "service_type = 'validation'",
-        "open_field_requirements",
-        "registry_not_validated",
-        "missing_validation_logs",
-        "REQUIRED_DASHBOARD_PANELS",
-        "generate_series",
-        "state_seed",
-        "state_timeline",
-        "state_segments",
-        "COALESCE(seed.state, false)",
-        "relay_mapping_labels_blank",
-        "Canonical Schedule",
-        "Master Overlap",
-        "Latest Fertigation Runs",
-        "Daily Irrigation Runtime",
-        "Relay State",
-        "Root-Zone Response",
-        "Flow And Meter",
-        "Feedback Sensor Gaps",
-        "Feedback Field Work",
-        "Feedback Registry Targets",
-        "Feedback Acceptance Closure",
-        "irrigation acceptance tooling",
-        "irrigation-feedback-finalize-dry-run",
-        "irrigation-feedback-finalize-dry-run-proof",
-        "irrigation-feedback-finalize-proof",
-        "irrigation-feedback-proof-json",
-        "irrigation-feedback-watch-field-proof",
-        "irrigation-feedback-work-order-proof",
-        "irrigation-feedback-discovery-proof",
-        "irrigation-completion-audit",
-        "irrigation-completion-audit-proof",
-        "irrigation-full-acceptance",
-        "irrigation-post-deploy-acceptance-plan",
-        "irrigation-post-deploy-acceptance",
-        "dry_run_before_finalize",
-        "acceptance_calls_finalize",
-        "acceptance_persists_field_watch",
-        "acceptance_persists_discovery",
-        "acceptance_runs_sensor_health",
-        "acceptance_emits_feedback_json",
-        "acceptance_runs_stack_proof",
-        "acceptance_emits_completion_audit_json",
-        "acceptance_runs_completion_audit",
-        "acceptance_site_before_live",
-        "stack_check_site_before_live",
-        "software_check_runs_direct_audit",
-        "feedback_proof_persisted",
-        "field_watch_proof_persisted",
-        "finalizer_dry_run_proof_persisted",
-        "finalizer_proof_persisted",
-        "work_order_proof_persisted",
-        "field_sensor_health_proof_persisted",
-        "diagnostics_persists_sensor_health",
-        "diagnostics_persists_work_order",
-        "diagnostics_persists_completion_audit",
-        "diagnostics_persists_discovery",
-        "diagnostics_persists_finalizer_dry_run",
-        "discovery_proof_persisted",
-        "sensor_health_proof_persisted",
-        "stack_proof_persisted",
-        "completion_audit_proof_persisted",
-        "--allow-physical-blocker",
-        "migration_proof_persisted",
-        "full_acceptance_includes_tests",
-        "post_deploy_acceptance_plan_prints_only",
-        "post_deploy_acceptance_aliases_full",
-        "runbook_ingestor_restart_doc",
-        "runbook_post_deploy_acceptance_doc",
-        "runbook_post_deploy_plan_doc",
-        "runbook_static_snapshot_boundary_doc",
-        "expected_open_feedback_alerts_after_finalize",
-        "--include-db-history",
-        "source IS DISTINCT FROM 'system'",
-        "transaction rollback guard",
-        "instrumentation_requirements",
-        "maintenance_log",
-        "sensor_registry",
-        "provisioned_matches",
-        "fert_master_valve",
-        "relay_style_ok",
-        "site-irrigation.json",
-        "irrigation page discoverability",
-        "sitemap.xml",
-        'href="/greenhouse/irrigation">Irrigation',
-        "climate/irrigation",
-        "water/irrigation",
-        "url=../greenhouse/irrigation",
-        "panelId=9",
-        "panelId=12",
-        "panelId=13",
-        "panelId=14",
-        "panelId=15",
-        "PUBLIC_SITE_BASES",
-        "PUBLIC_DNS_RESOLVERS",
-        "https://lab.verdify.ai/greenhouse/irrigation",
-        "https://labs.verdify.ai",
-        "live public irrigation page",
-        "live public irrigation discoverability",
-        "live graphs DNS routing",
-        "gateway.verdify.ai.",
-        "data-image-src",
-        "html.unescape",
-        "min_png_bytes",
-        "_relay_state_png_visual_check",
-        "_decode_png_rgb_rows",
-        "zlib.decompress",
-        "relay_visual_gray_pct",
-        "relay_visual_white_pct",
-        "dig",
-        "irrigation_feedback_gap",
-        "--software-only",
-        "--live-site",
-        "--retry",
-        "--retry-all-errors",
-        "--resolve",
-        "curl_rc",
-    ):
-        assert token in src
-
-    makefile = Path("Makefile").read_text()
-    assert "irrigation-migration-check" in makefile
-    assert "db/migrations/134-irrigation-fertigation-canonical.sql" in makefile
-    assert "ROLLBACK;" in makefile
-    assert "ON_ERROR_STOP=1" in makefile
-    assert "irrigation-migration-proof" in makefile
-    assert "IRRIGATION_MIGRATION_PROOF" in makefile
-    assert "irrigation-feedback-work-order-proof" in makefile
-    assert "IRRIGATION_WORK_ORDER_PROOF" in makefile
-    assert '2>&1 | tee "$(IRRIGATION_WORK_ORDER_PROOF)"' in makefile
-    assert 'tee "$(IRRIGATION_WORK_ORDER_PROOF)"' in makefile
-    assert "irrigation-feedback-watch-field-proof" in makefile
-    assert "IRRIGATION_FIELD_WATCH_PROOF" in makefile
-    assert 'tee "$(IRRIGATION_FIELD_WATCH_PROOF)"' in makefile
-    assert "irrigation-feedback-discovery-proof" in makefile
-    assert "IRRIGATION_DISCOVERY_PROOF" in makefile
-    assert 'tee "$(IRRIGATION_DISCOVERY_PROOF)"' in makefile
-    assert "irrigation-feedback-finalize-proof" in makefile
-    assert "IRRIGATION_FINALIZER_PROOF" in makefile
-    assert 'tee "$(IRRIGATION_FINALIZER_PROOF)"' in makefile
-    assert "scripts/validate-irrigation-feedback.py --status-only --discover-esphome --include-db-history" in makefile
-    assert "IRRIGATION_COMPLETION_AUDIT_PROOF" in makefile
-    assert "scripts/irrigation-completion-audit.py --json --live-site --allow-physical-blocker" in makefile
-    assert "\t$(MAKE) irrigation-completion-audit\n" in makefile
-    assert "irrigation-post-deploy-acceptance-plan:" in makefile
-    assert "prints only; does not run checks" in makefile
-    assert "irrigation-post-deploy-acceptance: irrigation-full-acceptance" in makefile
-    acceptance_block = makefile[
-        makefile.index("irrigation-acceptance:") : makefile.index(
-            "irrigation-full-acceptance:", makefile.index("irrigation-acceptance:")
-        )
-    ]
-    assert (
-        acceptance_block.index("$(MAKE) irrigation-stack-proof")
-        < acceptance_block.index("$(MAKE) irrigation-completion-audit-proof")
-        < acceptance_block.index("\t$(MAKE) irrigation-completion-audit\n")
-    )
-    assert (
-        acceptance_block.index("$(MAKE) irrigation-feedback-watch-field-proof")
-        < acceptance_block.index("$(MAKE) irrigation-feedback-discovery-proof")
-        < acceptance_block.index("$(MAKE) irrigation-sensor-health-proof")
-    )
-    migration = Path("db/migrations/134-irrigation-fertigation-canonical.sql").read_text()
-    assert "south_2_reference_positive_samples_24h" in migration
-    assert "soil_moisture_south_2_reference" in migration
-    assert "center_moisture_last_valid_ts" in migration
-    assert "center_ph_last_valid_ts" in migration
-    assert "center_ec_last_valid_ts" in migration
-    assert "latest_raw_value" in migration
-    assert "moisture_center >= 0 AND moisture_center <= 100" in migration
-    assert "ph_runoff_center >= 0 AND ph_runoff_center <= 14" in migration
-    assert "ec_runoff_center >= 0" in migration
-    assert "prioritize probe/media contact or channel failure" in migration
-    assert "irrigation-stack-software-check" in makefile
-    assert "scripts/validate-irrigation-stack.py --software-only" in makefile
-    software_check_block = makefile[
-        makefile.index("irrigation-stack-software-check:") : makefile.index(
-            "irrigation-stack-check:",
-            makefile.index("irrigation-stack-software-check:"),
-        )
-    ]
-    assert "$(MAKE) site-doctor" not in software_check_block
-    assert "irrigation-stack-check" in makefile
-    assert "scripts/validate-irrigation-stack.py --live-site" in makefile
-    assert "$(MAKE) site-doctor" in makefile
-    stack_check_block = makefile[
-        makefile.index("irrigation-stack-check:") : makefile.index(
-            "irrigation-feedback-check:",
-            makefile.index("irrigation-stack-check:"),
-        )
-    ]
-    assert stack_check_block.index("$(MAKE) site-doctor") < stack_check_block.index(
-        "scripts/validate-irrigation-stack.py --live-site"
-    )
-
-
-def test_irrigation_relay_visual_check_reads_png_without_external_image_dependency():
-    module = runpy.run_path(
-        str(REPO_ROOT / "scripts" / "validate-irrigation-stack.py"),
-        run_name="_test_validate_irrigation_stack",
-    )
-
-    def png_from_pixels(pixels: list[tuple[int, int, int]]) -> bytes:
-        width = len(pixels)
-        ihdr = width.to_bytes(4, "big") + (1).to_bytes(4, "big") + bytes([8, 2, 0, 0, 0])
-        raw = b"\x00" + b"".join(bytes(pixel) for pixel in pixels)
-        return (
-            b"\x89PNG\r\n\x1a\n"
-            + len(ihdr).to_bytes(4, "big")
-            + b"IHDR"
-            + ihdr
-            + b"\x00\x00\x00\x00"
-            + len(zlib.compress(raw)).to_bytes(4, "big")
-            + b"IDAT"
-            + zlib.compress(raw)
-            + b"\x00\x00\x00\x00"
-            + (0).to_bytes(4, "big")
-            + b"IEND"
-            + b"\x00\x00\x00\x00"
-        )
-
-    good_png = png_from_pixels([(130, 130, 130), (140, 140, 140), (40, 150, 240), (255, 255, 255)])
-    white_png = png_from_pixels([(255, 255, 255)] * 4)
-
-    ok, detail = module["_relay_state_png_visual_check"](good_png)
-    assert ok is True
-    assert "relay_visual_gray_pct=0.500" in detail
-    assert "relay_visual_white_pct=0.250" in detail
-
-    ok, detail = module["_relay_state_png_visual_check"](white_png)
-    assert ok is False
-    assert "relay_visual_white_pct=1.000" in detail
 
 
 def test_irrigation_relay_state_panel_uses_dense_timeline():

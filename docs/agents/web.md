@@ -11,8 +11,6 @@ The site `lab.verdify.ai` and the public endpoints of the API. [docs/design/lab-
 - `deploy/k8s/components/lab-site/`: the CronJob, the web server with its redirects, and the origin.
 - `api/`: the public endpoints and their response models.
 
-The generators and checks of the old site (most of `scripts/generate-*.py`, `site-doctor.py`, `lint_public_site.py`) are still here, but nothing in production calls them (#2229).
-
 ## Checks for a change here
 
 - A page: `.venv/bin/python scripts/check-lab-pages.py`. A new page also needs its line in the menu.

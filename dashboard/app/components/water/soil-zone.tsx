@@ -9,7 +9,7 @@ import { StatusBadge } from "../badge";
 import { agoDuration, useClockValue, useServerSkew } from "../freshness";
 import { EmptyState, Panel, type PanelState } from "../panel";
 import {
-  SOIL_MEASURES, SOIL_NOW_S, SOIL_WINDOW_S, moistureLine, newestReading, probeState, probeWords, rangeRelation, readingOlder, soilKeys, soilValue, zoneLabel,
+  SOIL_MEASURES, SOIL_NOW_S, SOIL_WINDOW_S, moistureLine, newestReading, probeState, probeWords, rangeRelation, readingOlder, soilKeys, soilValue, stuckAt, zoneLabel,
   type ProbeState, type RangeRelation, type SoilMeasure,
 } from "./soil-model";
 import { SoilRange } from "./soil-targets";
@@ -38,9 +38,10 @@ const unitOf = (metric: Pick<MetricDef, "unit"> | undefined) => metric?.unit ?? 
  * against the range, as a badge), then the probe measurements with their ages (API-04, a 3-hour
  * window at minute resolution), a 7-day chart of moisture against the range's wilt, low and high lines, the range with
  * Edit for an operator (API-SOIL-01, API-SOIL-02), and when the probe last answered. A probe silent for 2 hours, or with
- * nothing in 7 days, says so and is not drawn; a measure the probe does not have is left out.
+ * nothing in 7 days, says so and is not drawn; a measure the probe does not have is left out. A measure whose key is in
+ * `untrusted`, or that has read one value all week, says "not trusted" and shows no value.
  */
-export function SoilZone({ target, registry, onReport }: { target: SoilTarget; registry: readonly MetricDef[]; onReport: (report: ZoneReport) => void }) {
+export function SoilZone({ target, registry, untrusted, onReport }: { target: SoilTarget; registry: readonly MetricDef[]; untrusted: readonly string[]; onReport: (report: ZoneReport) => void }) {
   const keys = useMemo(() => soilKeys(target, registry), [target, registry]);
   const list = useMemo(() => SOIL_MEASURES.flatMap(({ measure }) => (keys[measure] ? [keys[measure]] : [])), [keys]);
   const week = useSoilSeries(list, SOIL_WINDOW_S);
@@ -49,7 +50,9 @@ export function SoilZone({ target, registry, onReport }: { target: SoilTarget; r
   const loaded = week.data !== undefined && recent.data !== undefined;
   const newest = (measure: SoilMeasure) => newestReading(recent.data, keys[measure], now) ?? newestReading(week.data, keys[measure], now);
   const moisture = newest("moisture");
-  const state = probeState(moisture?.at ?? null, now, loaded, Boolean(keys.moisture));
+  const stuck = useMemo(() => Object.fromEntries(SOIL_MEASURES.map(({ measure }) => [measure, stuckAt(week.data, keys[measure])])), [week.data, keys]);
+  const trusted = (measure: SoilMeasure) => stuck[measure] === null && !untrusted.includes(keys[measure] ?? "");
+  const state = probeState(moisture?.at ?? null, now, loaded, Boolean(keys.moisture), trusted("moisture"));
   const relation = rangeRelation(moisture?.value ?? null, target, state);
   const name = zoneLabel(target.zone);
   const { status, text } = relation;
@@ -57,21 +60,23 @@ export function SoilZone({ target, registry, onReport }: { target: SoilTarget; r
   const failed = (week.isError && week.data === undefined) || (recent.isError && recent.data === undefined);
   const panelState: PanelState = failed ? "error" : !loaded && keys.moisture ? "loading" : state === "silent" ? "stale" : "ready";
   const line = moistureLine(week.data, keys.moisture);
-  const drawn = state !== "never" && line !== null && line.values.some((value) => value !== null);
+  const drawn = state !== "never" && state !== "untrusted" && line !== null && line.values.some((value) => value !== null);
   const from = now - SOIL_WINDOW_S;
   const silent = state === "silent";
   return <Panel title={name} thing={`the ${name} probe`} state={panelState} headingLevel={3} reserve="lg"
     observedAt={moisture ? new Date(moisture.at * 1000).toISOString() : undefined}
     pill={<StatusBadge status={relation.status} size="sm">{relation.text}</StatusBadge>}
     onRetry={() => { void week.refetch(); void recent.refetch(); }}
-    foot={probeWords(state, moisture?.at ?? null, agoDuration, now)}>
+    foot={probeWords(state, moisture?.at ?? null, agoDuration, now, stuck.moisture)}>
     <dl className="wat-soil-now" data-probe={state}>
       {SOIL_MEASURES.filter(({ measure }) => keys[measure]).map(({ measure, label }) => {
         const reading = newest(measure);
         const unit = unitOf(registry.find((metric) => metric.key === keys[measure]));
         return <div key={measure} className="wat-soil-stat" data-measure={measure}>
           <dt>{label}</dt>
-          <dd>{silent && reading
+          <dd>{reading && !trusted(measure)
+            ? <><span className="wat-soil-value">—</span><span className="meta wat-soil-age">not trusted</span></>
+            : silent && reading
             // A silent probe's last number is never shown as if it were current (design review B10); the card's one
             // line above says when it last answered, so each reading is only a dash.
             ? <span className="wat-soil-value" title={`No reading since ${shortDateTime(new Date(reading.at * 1000).toISOString())}`}>—</span>
@@ -88,7 +93,8 @@ export function SoilZone({ target, registry, onReport }: { target: SoilTarget; r
       ? <ThresholdSeries title={`${name} moisture, last 7 days`} unit="%" t={line.t} values={line.values} token="--eq-water" range={{ from, to: now }}
         thresholds={[{ value: target.wilt_pct, label: "Wilt", tone: "critical" }, { value: target.min_pct, label: "Low end", tone: "warn" }, { value: target.max_pct, label: "High end", tone: "warn" }]}
         format={(value) => formatValue(value, "%")} size="sm" syncKey="water-soil" />
-      : <EmptyState message={keys.moisture ? "No moisture readings in the last 7 days, so nothing is drawn." : "This zone's probe is not in the list of measured values, so nothing is drawn."} />}
+      : <EmptyState message={state === "untrusted" ? "The moisture reading is not trusted, so nothing is drawn."
+        : keys.moisture ? "No moisture readings in the last 7 days, so nothing is drawn." : "This zone's probe is not in the list of measured values, so nothing is drawn."} />}
     <SoilRange target={target} />
   </Panel>;
 }
