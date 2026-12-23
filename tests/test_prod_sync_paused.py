@@ -103,7 +103,11 @@ else:
     sys.exit(f"unexpected kubectl {args}")
 """
 
-HOOKS_ONLY = [{"kind": "Job", "name": "verdify-migrate", "hookType": "PreSync", "hookPhase": "Succeeded"}]
+# The namespace comes first and is no hook, as in the release of December 23, 2026.
+HOOKS_ONLY = [
+    {"kind": "Namespace", "name": "verdify-prod", "status": "Synced", "hookPhase": "Succeeded", "syncPhase": "PreSync"},
+    {"kind": "Job", "name": "verdify-migrate", "hookType": "PreSync", "hookPhase": "Succeeded", "syncPhase": "PreSync"},
+]
 FAILED = {"operationState": {"phase": "Failed", "syncResult": {"resources": HOOKS_ONLY}}}
 STALLED = {"operationState": {"phase": "Running", "syncResult": {"resources": HOOKS_ONLY}}}
 # Seconds after which a call that hangs (for 600 s) is given up. The calls that answer start a Python within the
@@ -256,7 +260,9 @@ def test_restore_happens_once_presync_is_done_while_the_sync_still_runs(stub, gi
     running = {
         "operationState": {
             "phase": "Running",
-            "syncResult": {"resources": [*HOOKS_ONLY, {"kind": "Deployment", "name": "verdify-api"}]},
+            "syncResult": {
+                "resources": [*HOOKS_ONLY, {"kind": "Deployment", "name": "verdify-api", "syncPhase": "Sync"}]
+            },
         }
     }
     path, command = stub(running, max_wait="120")
