@@ -72,6 +72,8 @@ int main(int argc, char** argv) {
     else if (step == "away") api_.home_assistant = {0, 0};
     else if (step == "first-exchange") api_.home_assistant = {uint32_t(i + 1), 1};
     else if (step == "connected") api_.home_assistant.syncing = 0;
+    else if (step == "hold-main-off") gl_main_hold_until_ms = manual_override_deadline_ms(now_ms, 15);
+    else if (step == "hold-grow-off") gl_grow_hold_until_ms = manual_override_deadline_ms(now_ms, 15);
     else for (int n = std::stoi(step); n > 0; --n) { now_ms += 1000; pass(); }
   }
 }
@@ -125,3 +127,15 @@ def test_after_a_start_each_lamp_is_told_its_decision_once(controller, at_the_st
     # and is ready 30 s after its first exchange of 4 s.
     told = controller(f"{at_the_start} 40 {CONNECT} 3600 away 60 {CONNECT} 3600")
     assert told == [f"74 main {main}", f"74 grow {grow}"]
+
+
+@pytest.mark.parametrize(
+    ("hold", "told_again"), (("", ["main", "grow"]), ("hold-main-off", ["grow"]), ("hold-grow-off", ["main"]))
+)
+def test_a_lost_command_goes_out_once_more_but_not_during_a_manual_hold(controller, hold, told_again):
+    # 17 November and 7 December: the decision turned to off while Home Assistant was away, and the lamps burned on.
+    lost = f"dark main-shows-on grow-shows-on {CONNECT} 600 away 20 bright 100"
+    told = controller(f"{lost} {hold} {CONNECT} 3600 away 60 {CONNECT} 3600")
+    assert told[:2] == ["34 main on", "34 grow on"]  # the command of the start
+    assert told[2:4] == ["625 main off", "625 grow off"]  # lost
+    assert told[4:] == [f"758 {lamp} off" for lamp in told_again]

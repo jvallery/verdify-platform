@@ -3008,7 +3008,8 @@ inline bool is_home_assistant_client(const char* client_info) noexcept {
 }
 
 // Home Assistant subscribes to the calls only after it has read the entities, and nobody has tested how soon after
-// that it takes one. So a connection is ready this long after its first exchange.
+// that it takes one. So a connection is ready this long after its first exchange. (On a connection older than 49.7
+// days the difference wraps, and for this long a command goes out twice, which changes nothing.)
 constexpr uint32_t HOME_ASSISTANT_SETTLE_MS = 30000u;
 struct HomeAssistantLink {
     uint32_t connection_id = 0;  // new after every reconnect; 0 while Home Assistant is away
@@ -3022,14 +3023,21 @@ inline bool home_assistant_ready(HomeAssistantLink& link, uint32_t connection_id
 }
 
 // A lamp is told every change of its decision at once. After a start it is also told the current decision, once, as
-// soon as Home Assistant is ready and whatever the switch shows (#2121).
+// soon as Home Assistant is ready and whatever the switch shows (#2121). The same holds for a command that went out
+// while Home Assistant was not ready (#2190): it may be lost, so the lamp is told once more, with the decision of that
+// moment, unless a person holds the lamp by hand. Nothing compares the lamp with its decision and repeats in a loop:
+// that would fight a person's own switch.
 struct LampCommand {
     bool pending = true;
 };
-inline bool lamp_command_due(LampCommand& lamp, bool want_on, bool switch_on, bool ready) noexcept {
-    const bool due = want_on != switch_on || (lamp.pending && ready);
-    if (ready) lamp.pending = false;
-    return due;
+inline bool lamp_command_due(LampCommand& lamp, bool want_on, bool switch_on, bool ready, bool held) noexcept {
+    if (want_on != switch_on) {
+        lamp.pending = !ready;
+        return true;
+    }
+    if (!lamp.pending || !ready) return false;
+    lamp.pending = false;
+    return !held;
 }
 
 // Whether the fan->vent interlock should force the vent OPEN this cycle. The

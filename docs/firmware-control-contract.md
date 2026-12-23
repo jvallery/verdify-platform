@@ -196,13 +196,15 @@ when the deadline passes the schedule's decision applies at once, measured from 
 sends `light_<c>_auto`, which zeroes the deadline; `clear` leaves light holds alone. A hold is not restored after a
 reboot, and invalid controller time still forces both relays OFF.
 
-### 9.3 Lamp commands (#2121)
+### 9.3 Lamp commands (#2121, #2190)
 
 A lamp command is one call to Home Assistant over its API connection; the call is lost while that connection is away,
 and the controller's switch then shows what was asked, not what the lamp did. Every change of the decision is sent at
 once. After a start the current decision is also sent once, whatever the restored switch shows, as soon as Home
-Assistant is ready: 30 s after the first exchange on its own connection (the ingestor's does not count). The rule is
-`lamp_command_due()` in `firmware/lib/greenhouse_logic.h`.
+Assistant is ready: 30 s after the first exchange on its own connection (the ingestor's does not count). A command
+that went out while Home Assistant was not ready is treated the same way: the decision of that moment is sent once
+when it is ready, but not while a manual light hold runs. Nothing else is repeated, because a loop would fight a
+person's own switch. The rule is `lamp_command_due()` in `firmware/lib/greenhouse_logic.h`.
 
 After a start in full sun both lamps burn for up to a minute and a half. Until the weather station has reported, the
 light sensor in the house counts, and it reads far too low; a lamp then stays on for at least 120 s.

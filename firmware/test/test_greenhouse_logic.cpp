@@ -5051,13 +5051,14 @@ struct LampRig {
     bool lamp_on = false;
     uint32_t connection = 0;  // 0 = Home Assistant is away
     bool syncing = false;
+    bool held = false;        // a manual hold runs
     uint32_t now = 8000;
     int calls = 0;
 
     void run(int passes, bool want_on) {
         for (; passes > 0; --passes, now += 1000) {
             const bool ready = home_assistant_ready(link, connection, syncing, now);
-            if (!lamp_command_due(command, want_on, switch_on, ready)) continue;
+            if (!lamp_command_due(command, want_on, switch_on, ready, held)) continue;
             ++calls;
             switch_on = want_on;
             if (connection != 0 && !syncing) lamp_on = want_on;
@@ -5081,8 +5082,8 @@ TEST(lamp_follows_the_decision_in_the_first_pass_after_a_start) {
         ASSERT_EQ(dec.want_on, dark);
         LampCommand lamp{};
         // The restored switch shows the decision already, and Home Assistant is ready.
-        ASSERT_TRUE(lamp_command_due(lamp, dec.want_on, dec.want_on, true));
-        ASSERT_FALSE(lamp_command_due(lamp, dec.want_on, dec.want_on, true));  // once
+        ASSERT_TRUE(lamp_command_due(lamp, dec.want_on, dec.want_on, true, false));
+        ASSERT_FALSE(lamp_command_due(lamp, dec.want_on, dec.want_on, true, false));  // once
     }
     PASS();
 }
@@ -5124,6 +5125,74 @@ TEST(lamp_change_goes_out_at_once_and_does_not_replace_the_command_of_a_start) {
     ASSERT_TRUE(rig.lamp_on);
     rig.run(600, true);
     ASSERT_EQ(rig.calls, 3);
+    PASS();
+}
+
+// A rig an hour after its start: the lamp is on and Home Assistant has been there all the time.
+static LampRig running_lamp_rig() {
+    LampRig rig;
+    rig.connect(7, true);
+    rig.run(3600, true);
+    rig.calls = 0;
+    return rig;
+}
+
+// #2190: on 17 November and 7 December the command "off" was lost with the connection, and the lamps stayed on for hours.
+TEST(lamp_command_without_home_assistant_is_repeated_once_when_it_returns) {
+    LampRig rig = running_lamp_rig();
+    rig.connection = 0;
+    rig.run(20, true);
+    rig.run(100, false);
+    ASSERT_EQ(rig.calls, 1);
+    ASSERT_TRUE(rig.lamp_on);  // lost
+    rig.connect(8, false);
+    rig.run(29, false);
+    ASSERT_EQ(rig.calls, 1);
+    rig.run(1, false);
+    ASSERT_EQ(rig.calls, 2);
+    ASSERT_FALSE(rig.lamp_on);
+    rig.run(3600, false);
+    rig.connection = 0;
+    rig.run(60, false);
+    rig.connect(9, false);
+    rig.run(3600, false);
+    ASSERT_EQ(rig.calls, 2);  // neither again nor after the next reconnect
+    PASS();
+}
+
+TEST(lamp_command_is_not_repeated_during_a_manual_hold) {
+    LampRig rig = running_lamp_rig();
+    rig.connection = 0;
+    rig.run(20, false);  // lost
+    rig.held = true;
+    rig.connect(8, false);
+    rig.run(600, false);
+    rig.held = false;  // the hold ends and the decision stays
+    rig.run(600, false);
+    ASSERT_EQ(rig.calls, 1);
+    rig.run(1, true);  // the next change goes out as ever
+    ASSERT_EQ(rig.calls, 2);
+    ASSERT_TRUE(rig.lamp_on);
+    PASS();
+}
+
+TEST(newer_lamp_command_replaces_the_lost_one) {
+    LampRig rig = running_lamp_rig();
+    rig.connection = 0;
+    rig.run(20, false);
+    rig.run(20, true);  // newer, and lost too
+    rig.connect(8, true);
+    rig.run(600, true);
+    ASSERT_EQ(rig.calls, 3);
+    ASSERT_TRUE(rig.lamp_on);
+    // The decision changes in the pass in which the repeat would go out: one call, and it is the newer one.
+    rig.connection = 0;
+    rig.run(20, false);
+    rig.connect(9, false);
+    rig.run(29, false);
+    rig.run(600, true);
+    ASSERT_EQ(rig.calls, 5);
+    ASSERT_TRUE(rig.lamp_on);
     PASS();
 }
 

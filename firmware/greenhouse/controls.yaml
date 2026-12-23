@@ -1603,11 +1603,11 @@ interval:
             const bool lighting_heartbeat_due = (now_ms - id(gl_last_check_ms)) >= 60000;
             auto time = id(sntp_time).now();
             if(!time.is_valid()){
-              if(lamp_command_due(main_lamp, false, id(grow_light_main).state, ha_ready)){
+              if(lamp_command_due(main_lamp, false, id(grow_light_main).state, ha_ready, false)){
                 id(grow_light_main).turn_off();
                 ESP_LOGW("grow_light","main OFF: time_invalid");
               }
-              if(lamp_command_due(grow_lamp, false, id(grow_light_grow).state, ha_ready)){
+              if(lamp_command_due(grow_lamp, false, id(grow_light_grow).state, ha_ready, false)){
                 id(grow_light_grow).turn_off();
                 ESP_LOGW("grow_light","grow OFF: time_invalid");
               }
@@ -1704,16 +1704,18 @@ interval:
                 id(gl_grow_hold_until_ms), id(gl_grow_hold_on));
 
               auto apply_light = [&](const char* label, esphome::switch_::Switch* sw, LampCommand& lamp,
-                                     LightingDecision dec){
-                if(!lamp_command_due(lamp, dec.want_on, sw->state, ha_ready)) return;
+                                     LightingDecision dec, bool held){
+                if(!lamp_command_due(lamp, dec.want_on, sw->state, ha_ready, held)) return;
                 if(dec.want_on) sw->turn_on();
                 else sw->turn_off();
                 ESP_LOGI("grow_light","%s %s: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
                          label, dec.want_on ? "ON" : "OFF", dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
                          dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
               };
-              apply_light("main", id(grow_light_main), main_lamp, main_dec);
-              apply_light("grow", id(grow_light_grow), grow_lamp, grow_dec);
+              apply_light("main", id(grow_light_main), main_lamp, main_dec,
+                          manual_latch_active(id(gl_main_hold_until_ms), now_ms));
+              apply_light("grow", id(grow_light_grow), grow_lamp, grow_dec,
+                          manual_latch_active(id(gl_grow_hold_until_ms), now_ms));
 
               const bool main_changed = main_dec.want_on != prev_main_want_on
                 || strcmp(prev_main_reason, main_dec.reason) != 0;
