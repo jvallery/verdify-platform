@@ -44,8 +44,8 @@ constexpr uint32_t kClaimsPrefKey = 0x56495243u;
 static_assert(std::is_trivially_default_constructible<IrrRtcBlock>::value,
               "RTC_NOINIT: no constructor may overwrite the block at boot");
 
-// The RTC no-init block (irrigation §4.5): it survives soft resets (heap guard, WiFi reboot
-// loop, panic, watchdog), never a power cut. irr_rtc_validate() decides what it is worth.
+// The RTC no-init block (irrigation §4.5): it survives soft resets (a restart, a panic, the
+// watchdog), never a power cut. irr_rtc_validate() decides what it is worth.
 static RTC_NOINIT_ATTR IrrRtcBlock irr_rtc_block;
 
 struct IrrEspBindings {
