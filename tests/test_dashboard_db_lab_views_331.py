@@ -211,7 +211,7 @@ def test_every_query_of_both_scripts_runs_as_the_publisher(rows, tmp_path, monke
     assert "| May 2026 (11 days) | 80.0% | 60.0 | 80.0 | 22 |" in shown["months-band"]
     # Heater from the 23rd without the 25th 8 * 1.45, lamps 11 * 1.446, air 11 * (0.775 + 2 * 0.0945 + 2 * 0.023),
     # gas 11 * 2 * 0.75; the water of every day counts.
-    assert "| May 2026 (11 days) | 12 | 16 | 11 | 17 | 120 | 19 |" in shown["months-use"]
+    assert "| May 2026 (11 days) | 19 | 12 | 16 | 11 | 17 | 120 |" in shown["months-use"]
     assert "| May 2026 (12 days) | 120 | 10 |" in shown["months-water"]
     assert "| May 31 | 80.0% | 60.0 | 80.0 | 30.0 | 134 | 2.0 | 10 |" in shown["days"]
     assert "| 30 days, May 2 to 31, 2026 | 4.00 | 4.00 | 4.00 | 1 | 29 |" in shown["light"]
