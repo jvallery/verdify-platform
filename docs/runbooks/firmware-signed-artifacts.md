@@ -56,6 +56,12 @@ table. It is for a spare board or one that no longer starts, not for the running
 controller: it is written at offset 0 over a USB cable, and no Job sends it.
 Older releases lack it and stay valid.
 
+An update over the air replaces only the application. The controller keeps its
+boot loader and its partition table, so `firmware/partitions.csv` is the table it
+has, and the compile check refuses a build with another table or with other
+settings for the boot loader (`FIRMWARE_PARTITION_TABLE` and `FIRMWARE_SDKCONFIG`
+in its log).
+
 Select action `flash` only for a release whose build and verify Jobs passed.
 Complete the firmware preflight and keep the rollback artifact first. The flasher uploads the verified private binary without
 recompiling; the operator then performs the existing database-backed version

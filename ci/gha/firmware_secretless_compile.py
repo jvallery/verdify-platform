@@ -41,6 +41,30 @@ STATIC_DRAM_LIMIT = 114128
 # It prints one FIRMWARE_IMAGE_SIZE line. Static DRAM's budget line is 120,000 B; the gate above holds it tighter.
 OTA_SLOT_BYTES = 0x1C0000
 IMAGE_LIMIT_BYTES = OTA_SLOT_BYTES * 85 // 100
+# A release goes out over the air: it replaces the application, never the partition table or the boot loader on the
+# controller. So a build must have the controller's own table (firmware/partitions.csv) and must leave the settings
+# below as they are: the start of the application, its rollback after a bad update and the stored settings (NVS)
+# depend on them. None: the option is off.
+PARTITION_TABLE_SHA256 = "44e11987bb63688eb3fd048bb6560019238ebea4506d618f0958d444b2cef07a"
+BOOT_SETTINGS = {
+    "CONFIG_IDF_TARGET": '"esp32"',
+    "CONFIG_ESP32_REV_MIN_FULL": "0",
+    "CONFIG_ESPTOOLPY_FLASHMODE": '"dio"',
+    "CONFIG_ESPTOOLPY_FLASHFREQ": '"40m"',
+    "CONFIG_ESPTOOLPY_FLASHSIZE": '"4MB"',
+    "CONFIG_PARTITION_TABLE_OFFSET": "0x8000",
+    "CONFIG_PARTITION_TABLE_MD5": "y",
+    "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE": "y",
+    "CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK": None,
+    # The application stops the watchdog that the boot loader started.
+    "CONFIG_BOOTLOADER_WDT_DISABLE_IN_USER_CODE": None,
+    "CONFIG_SECURE_BOOT": None,
+    "CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT": None,
+    "CONFIG_SECURE_FLASH_ENC_ENABLED": None,
+    "CONFIG_NVS_ENCRYPTION": None,
+    # An older boot loader does not start an application with code in this memory.
+    "CONFIG_ESP_SYSTEM_ESP32_SRAM1_REGION_AS_IRAM": None,
+}
 RAM_LINE = re.compile(rb"RAM:\s+\[[^\]]*\]\s+[0-9.]+%\s+\(used (\d+) bytes from (\d+) bytes\)")
 
 
@@ -72,6 +96,30 @@ def image_size_gate(image_bytes):
             f"image {image_bytes} B above {IMAGE_LIMIT_BYTES} B, 85 % of the {OTA_SLOT_BYTES} B OTA slot"
         )
     return image_bytes
+
+
+def partition_table_gate(path):
+    """Print the hash of the built partition table and refuse any other table than the controller's."""
+    found = digest(path)
+    verdict = "PASS" if found == PARTITION_TABLE_SHA256 else "FAIL"
+    print(f"FIRMWARE_PARTITION_TABLE target={TARGET} sha256={found} {verdict}", flush=True)
+    if verdict == "FAIL":
+        raise RuntimeError(f"not the controller's partition table, whose sha256 is {PARTITION_TABLE_SHA256}")
+    return found
+
+
+def sdkconfig_gate(path):
+    """Print the generated sdkconfig and its hash, and refuse a change of the settings above."""
+    text = path.read_text()
+    options = dict(line.split("=", 1) for line in text.splitlines() if line.startswith("CONFIG_"))
+    wrong = {name: options.get(name) for name, value in BOOT_SETTINGS.items() if options.get(name) != value}
+    verdict = "FAIL" if wrong else "PASS"
+    # The whole file, folded in the log: when the hash changes, two runs show which options did.
+    print(f"::group::{path.name}\n{text}\n::endgroup::")
+    print(f"FIRMWARE_SDKCONFIG target={TARGET} sha256={digest(path)} {verdict}", flush=True)
+    if wrong:
+        raise RuntimeError(f"settings that must not change with an update over the air: {wrong}")
+    return digest(path)
 
 
 # CI dummy API key: it protects nothing and is never flashed (this check builds non-deployable
@@ -216,11 +264,19 @@ def main():
             raise subprocess.CalledProcessError(compiled.returncode, compiled.args)
         project = firmware / ".esphome/build/greenhouse"
         subprocess.run([sys.executable, str(tree / CORRECTION), str(project)], env=env, check=True)
+        built = json.loads((firmware / ".esphome/storage/greenhouse.yaml.json").read_text())
+        print(
+            f"FIRMWARE_BUILD target={TARGET} esphome={built['esphome_version']} toolchain={built['toolchain']} "
+            f"esp_idf={built['framework_version']}",
+            flush=True,
+        )
         static_dram = static_dram_gate(compiled.stdout)
         binary = project / ".pioenvs/greenhouse/firmware.ota.bin"
         if not binary.is_file() or not binary.stat().st_size:
             raise RuntimeError("compiler succeeded without OTA-format binary")
         image_size_gate(binary.stat().st_size)
+        partition_table = partition_table_gate(project / ".pioenvs/greenhouse/partitions.bin")
+        sdkconfig = sdkconfig_gate(project / "sdkconfig.greenhouse")
         report["targets"].append(
             {
                 "target": TARGET,
@@ -230,8 +286,11 @@ def main():
                         {k: hashlib.sha256(v).hexdigest() for k, v in sorted(files.items())}, sort_keys=True
                     ).encode()
                 ).hexdigest(),
+                "toolchain": built["toolchain"],
                 "generated_cpp_sha256": digest(project / "src/main.cpp"),
                 "platformio_ini_sha256": digest(project / "platformio.ini"),
+                "partition_table_sha256": partition_table,
+                "sdkconfig_sha256": sdkconfig,
                 "binary_sha256": digest(binary),
                 "binary_bytes": binary.stat().st_size,
                 "static_dram_bytes": static_dram,

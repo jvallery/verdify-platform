@@ -1,7 +1,9 @@
 # Package 2.4: controller hardware budget (design note, 2026-11-16; measured values added 2026-11-17; partition table and NVS confirmed 2026-11-18)
 
 The budget note for #1719. The CI gates that keep a build inside it are in `ci/gha/firmware_secretless_compile.py`:
-`FIRMWARE_STATIC_DRAM` and `FIRMWARE_IMAGE_SIZE` (at most 85 % of the 1,835,008 B OTA slot).
+`FIRMWARE_STATIC_DRAM` and `FIRMWARE_IMAGE_SIZE` (at most 85 % of the 1,835,008 B OTA slot). Two more refuse a build
+that does not fit what the controller keeps through an update over the air (#2223): `FIRMWARE_PARTITION_TABLE` (its
+partition table) and `FIRMWARE_SDKCONFIG` (the settings its boot loader depends on).
 
 Every number below is labelled:
 - **[F]** a fact read from a named source;
@@ -43,7 +45,7 @@ Sources:
 | Heap | ESP-IDF builds the heap from the DRAM left after static data, plus further DRAM regions after start-up reservations. It is split into several non-contiguous regions; WiFi, lwIP and the API allocate from it at run time. `heap_free` counts 8-bit capable memory. | [D] ESP-IDF heap model |
 | Why the largest block matters | An allocation needs one contiguous block. The API's batch buffer (measured up to 8 KB), the overflow buffer and an OTA need a block, not a total. The repository's pre-OTA floor is free >= 32 KB and largest >= 16 KB (`lib/heap_diagnostics.h` lines 12-13). | [F] code and logs |
 | Flash, partitions | 4 MB. Offsets printed: bootloader 0x1000, partition table 0x8000, ota data 0x9000, app at 0x10000. The app partition is 1,835,008 B = 0x1C0000 ("Flash: used 1109003 bytes from 1835008"). | [F] log |
-| NVS | Confirmed on the device: otadata 0x9000/0x2000, phy_init 0xB000/0x1000, app0 0x10000/0x1C0000, app1 0x1D0000/0x1C0000, nvs 0x390000/0x6D000 (446,464 B = 436 KB, 109 pages). `nvs_get_stats`: 13,734 entries in total, 2,179 used (16 %), 11,555 free, 5 namespaces. Flash chip id 0x5E4016, 4,194,304 B. This is ESPHome's generated ESP-IDF 4 MB table, not a 20 KB Arduino table. | [F] the controller's `flash_profile` log lines (`esp32_logs`, every 15 min) on the fifth flash 2026.11.18.0103.edd30c2d, first read 2026-11-18T01:38:15Z |
+| NVS | Confirmed on the device: otadata 0x9000/0x2000, phy_init 0xB000/0x1000, app0 0x10000/0x1C0000, app1 0x1D0000/0x1C0000, nvs 0x390000/0x6D000 (446,464 B = 436 KB, 109 pages). `nvs_get_stats`: 13,734 entries in total, 2,179 used (16 %), 11,555 free, 5 namespaces. Flash chip id 0x5E4016, 4,194,304 B. `firmware/partitions.csv` is this table (#2223); without it, ESPHome 2026.11.1 would generate one with an nvs of 0x70000. | [F] the controller's `flash_profile` log lines (`esp32_logs`, every 15 min) on the fifth flash 2026.11.18.0103.edd30c2d, first read 2026-11-18T01:38:15Z |
 | OTA slot vs image | image 1,109,259 B of 1,835,008 B (60.4%), 725,749 B headroom; two slots; `enable_ota_rollback: true` | [F] log and config dump |
 | Task stacks | loop task 8,192 B (`loop_task_stack_size: 8192`). The API, the UDP listener, Modbus (UART), the interval lambdas and the 1 s control lambda all run in the loop task. lwIP tcpip task 3,072 B, WiFi task about 3.5 KB, event loop 2,304 B. | loop task [F] config dump; the rest [D] |
 | Watchdogs | task watchdog 5 s and interrupt watchdog 300 ms. Our guards: the heap pressure flag sets below 15 KB and restarts nothing; the bus watchdog restarts when no probe answered for 3,600 s. | IDF values [D]; ours [F] |
@@ -168,7 +170,7 @@ Margins we accept:
 - After the ESPHome compile, parse the memory table.
 - Fail when the image > 85% of the app slot or DRAM > 120,000 B.
 - Print both to the job summary and as a JSON artifact (`firmware-size.json`: image, slot, dram, bss, data, iram, entities, commit) that a metric can scrape (U5).
-- The NVS size is settled on the device (section 2, confirmed 2026-11-18); printing `partitions.csv` in CI is no longer needed.
+- The NVS size is settled on the device (section 2, confirmed 2026-11-18). The compile check compares the table it built with the device's (#2223).
 
 **b. Controller readings, third flash only (U3b).**
 - Each new sensor entity costs about 150-200 B static [E] plus bytes in the reconnect burst. Fold them into one diagnostic text or JSON entity of about 120 B where possible: one entity, about 300 B in all [E].

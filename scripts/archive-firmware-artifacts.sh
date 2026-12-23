@@ -114,13 +114,14 @@ git diff --binary -- . > "$PROVENANCE_DIR/git-diff.patch"
 git diff --cached --binary -- . > "$PROVENANCE_DIR/git-diff-cached.patch"
 git ls-files --others --exclude-standard -z -- \
     firmware/greenhouse.yaml \
+    firmware/partitions.csv \
     firmware/greenhouse \
     firmware/lib \
     firmware/components \
     > "$PROVENANCE_DIR/untracked-source-files.z"
 tr '\0' '\n' < "$PROVENANCE_DIR/untracked-source-files.z" > "$PROVENANCE_DIR/untracked-source-files.txt"
 
-for path in firmware/greenhouse.yaml firmware/greenhouse firmware/lib firmware/components; do
+for path in firmware/greenhouse.yaml firmware/partitions.csv firmware/greenhouse firmware/lib firmware/components; do
     if [[ -e "$path" ]]; then
         mkdir -p "$SOURCE_SNAPSHOT_DIR/$(dirname "$path")"
         cp -a "$path" "$SOURCE_SNAPSHOT_DIR/$path"

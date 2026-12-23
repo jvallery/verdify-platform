@@ -198,6 +198,7 @@ def test_a_new_release_keeps_the_full_image_and_names_its_hash(tmp_path):
 def test_a_release_keeps_the_sources_it_was_built_from(tmp_path):
     sources = {
         "firmware/greenhouse.yaml",
+        "firmware/partitions.csv",
         "firmware/greenhouse/controls.yaml",
         "firmware/lib/climate_law.h",
         "firmware/components/api_batch_patch/patch.py",
