@@ -78,7 +78,8 @@ ESPHome configuration (`firmware/greenhouse.yaml`, `firmware/greenhouse/*.yaml`)
 - `climate_law.h`: the law (rules 1 to 9), the controller's band check, the relay layer, the lead fan, the mister
   pulse request, the drying meter, the published labels and the inputs the irrigation engine reads.
 - `climate_law_glue.h`: one relay pass (the relay layer, then the manual runs and the interlocks over its result),
-  the protection clear of the manual runs, the law's humidity and fog dew-margin gates, the state record cadence.
+  the protection clear of the manual runs, the law's humidity and fog dew-margin gates, the hold on its fog and mist
+  while the house dries, the state record cadence.
 - `climate_law_constants_generated.h`: the compiled constants, generated from `verdify_schemas/climate_law.yaml`.
 - `running_alone.h`: the band's clock trust and the no-clock corridor, the indoor and outdoor reading selection with
   no substituted values, the no-indoor-temperature state, the boot grace, relay counters, the sensor-bus restart.
@@ -174,12 +175,13 @@ now:
 | 8 At or above 100 F | vent open, both fans, both heaters off | |
 | 9 At or below 40 F | vent closed, fans off, both heaters on, fog and misters off | |
 
-No fog or mist while the house is below `low`. The law's own fog also waits while the indoor temperature is less
-than 8 F above the dew point. Fog, misters and drying run only on the wall probes' humidity, not on the case sensor
+No fog or mist while the house is below `low`. The law's own fog also waits while the indoor temperature is less than
+8 F above the dew point. The law starts no fog and no mist while the house dries with outdoor air, or for ten minutes
+after, unless it is cooling. Fog, misters and drying run only on the wall probes' humidity, not on the case sensor
 alone. A drying run starts only while the outdoor air is fresh and drier (dew point at least 3 F below indoor, more
-than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the
-heat carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. The law has no
-modes, no clock, season or zone branch, and no setting a planner can change.
+than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the heat
+carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. The law has no modes,
+no clock, season or zone branch, and no setting a planner can change.
 
 **Relay layer.** Minimum on and off times of 300 s for the heaters, fans and vent and 120 s for the fogger. Every
 relay is available as soon as the boot grace ends except the furnace, which waits 300 s (at or below 40 F it starts at once).

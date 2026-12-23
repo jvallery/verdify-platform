@@ -722,6 +722,11 @@ interval:
           // SENSOR_FAULT, under WET_DEW_MARGIN_F the request drops); the engine's fog demand
           // below reads the same gated request.
           if (!climate_law::law_fog_dew_margin_ok(mode, Tin, indoor.dew_point_f)) law_request.fog = false;
+          // #2185: no fog and no climate mist of the law's own from the start of the drying air
+          // until ten minutes after it, except while cooling.
+          static uint32_t drying_wet_hold_ms = 0;
+          const bool drying_wet_hold =
+              climate_law::drying_wet_hold(drying_wet_hold_ms, law_request, law_relays.drying_air, raw_dt_ms);
           climate_law::RelayInputs law_relay_in{};
           law_relay_in.fan1_run_s = relay_counters.fan_run_s[0];
           law_relay_in.fan2_run_s = relay_counters.fan_run_s[1];
@@ -953,7 +958,7 @@ interval:
             const bool irrigation_block = irrigation_water_conflict;
             // The pulse request with every hold of plan 8.7 (SAF-4 and the watchdog act
             // through the zone gate above).
-            const bool mister_request = law.mist && !budget_block && !occupancy_blocks && !irrigation_block;
+            const bool mister_request = law_request.mist && !budget_block && !occupancy_blocks && !irrigation_block;
             static climate_law::MisterState mister_law;
             static uint32_t mister_since_fire_ms[ZONE_COUNT] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
             for (int z = 0; z < ZONE_COUNT; z++) {
@@ -1033,6 +1038,8 @@ interval:
               snprintf(moisture_block_reason, sizeof(moisture_block_reason), "occupancy");
             } else if (irrigation_block) {
               snprintf(moisture_block_reason, sizeof(moisture_block_reason), "irrigation");
+            } else if (drying_wet_hold) {
+              snprintf(moisture_block_reason, sizeof(moisture_block_reason), "vent_interlock");
             } else if (!any_mister_wet_allowed) {
               snprintf(moisture_block_reason, sizeof(moisture_block_reason),
                        wet_dew_margin_f < climate_law::WET_DEW_MARGIN_F ? "dew_margin" : "no_zone_available");
@@ -1077,7 +1084,7 @@ interval:
               // Phase 3: the law's request in place of the mode's; the zone and global
               // stress terms read retired climate settings and the law's request implies
               // them (house VPD above vpd_high + 0.30), so they are dropped (wiring note 6).
-              const bool climate_mist_wanted = law.mist && any_mister_wet_allowed
+              const bool climate_mist_wanted = law_request.mist && any_mister_wet_allowed
                   && !budget_block && !occupancy_blocks && wall_clock_valid;
               irr_in.climate_demand = climate_mist_wanted || climate_fog_wanted;
               irr_in.occupied = occupancy_moisture_block;
@@ -1137,10 +1144,10 @@ interval:
             } else if(id(fog_rly)->state) {
               snprintf(fog_block_reason, sizeof(fog_block_reason), "served");
             } else {
-              // Phase 3: the law's fog waiting the fogger's minimum off time, held by the
-              // dew-point margin (RULINGS AG2, phase 2's "dew_margin"), or not asked for.
+              // Phase 3: the law's fog waiting the fogger's minimum off time, held by the drying
+              // air (#2185) or the dew-point margin (RULINGS AG2), or not asked for.
               snprintf(fog_block_reason, sizeof(fog_block_reason), "%s",
-                       climate_law::law_fog_wait_word(law.fog, law_request.fog));
+                       climate_law::law_fog_wait_word(law.fog, law_request.fog, drying_wet_hold));
             }
           }
           // Phase 3 (contract phase3-entities): the drying meter, the law's state record

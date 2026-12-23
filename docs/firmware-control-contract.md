@@ -148,6 +148,9 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
 - **Occupancy.** A confirmed occupancy (pushed by the ingestor, expiring after 60 minutes) holds the law's fog, the
   misters, scheduled and run-now mist and the fog run-once; unknown occupancy holds nothing; drips never read it; the
   law's fans and vent run with a person inside.
+- **Drying.** From the start of the drying air until ten minutes after it the law's fog and mister requests are
+  dropped, unless the law asks for cooling (`climate_law::drying_wet_hold()`), and no drip yields to a dropped request.
+  A fogger press, a fog run-once and the engine's scheduled mist run on.
 - **Water.** SAF-4 and the soft budget count the site meter whenever a mister relay or the fogger is on, whatever
   opened it. The soft budget holds the law's fog and the misters except in a VPD emergency (2.5 kPa, compiled).
 - **Leak.** `leak_detected` raises the leak alert and nothing else.
@@ -200,6 +203,7 @@ reboot, and invalid controller time still forces both relays OFF.
 | Indoor plausibility (-20 to 140 F), wall humidity read as 100 % up to 110 %, probe staleness (300 s), boot grace (at most 60 s), no-indoor hysteresis (1.0 F), counter save times | `firmware/lib/running_alone.h` (`running_alone_k`) | Named constants, host-tested in `firmware/test/test_running_alone.cpp` |
 | The doubly blind restart windows (10 and 60 minutes) | `running_alone.h` | Named there so the constants hash does not move; ratified by the owner |
 | State record cadence (5 s on change, 60 s heartbeat) | `climate_law_glue.h` | Presentation, not control |
+| The hold on the law's fog and mist after a drying run (10 minutes, `DRYING_WET_HOLD_MS`) | `climate_law_glue.h` | Named there so the constants hash does not move (#2185); host-tested in `firmware/test/test_climate_law.cpp` |
 | Gap log format, ring size, arming and stopping gates, replay conditions | `firmware/lib/gap_log.h` | Named constants, host-tested in `firmware/test/test_gap_log.cpp` |
 | Manual run minutes (1 to 120) | `greenhouse_logic.h` (`manual_override_minutes()`) | The same range as the registry row and the service |
 | Psychrometric constants of the law | `climate_law.yaml` | Compiled with the law |

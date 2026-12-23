@@ -592,6 +592,13 @@ def test_controller_time_failure_is_final_fog_rail():
     # before relay_pass(); the engine's demand above reads the same gated request. Native test: law_fog_wet_rails.
     dew_gate = "if (!climate_law::law_fog_dew_margin_ok(mode, Tin, indoor.dew_point_f)) law_request.fog = false;"
     assert final_gate.index(dew_gate) < final_gate.index("const climate_law::RelayPass pass_out")
+    # #2185: the drying air, and ten minutes after it, drop the law's fog and mist from the same request, so neither the
+    # relay nor the engine sees one; never through fog_hold, which would stop a fogger press too. The time left is RAM.
+    # Native test: drying_holds_the_laws_wetting.
+    drying_hold = "climate_law::drying_wet_hold(drying_wet_hold_ms, law_request, law_relays.drying_air, raw_dt_ms);"
+    assert final_gate.index(drying_hold) < final_gate.index("const climate_law::RelayPass pass_out")
+    assert "static uint32_t drying_wet_hold_ms = 0;" in final_gate
+    assert "drying" not in final_gate[: final_gate.index("const bool fog_hold =")]
     assert "law, manual_force, fog_forced_off(" not in controls
     glue = Path("firmware/lib/climate_law_glue.h").read_text()
     margin = _inline_fn(glue, "inline bool law_fog_dew_margin_ok(")
@@ -601,7 +608,9 @@ def test_controller_time_failure_is_final_fog_rail():
         "return ((law_or_run_once_fog && !law_rails_but_drips_force_off) || (press_fog && !press_holds_but_drips)) &&\n"
         "           wall_clock_valid;"
     ) in fog_wanted
-    assert "&& wall_clock_valid;" in controls[controls.index("const bool climate_mist_wanted =") :]
+    mist_wanted = controls[controls.index("const bool climate_mist_wanted =") :]
+    mist_wanted = mist_wanted[: mist_wanted.index(";") + 1]
+    assert "= law_request.mist && any_mister_wet_allowed" in mist_wanted and "&& wall_clock_valid;" in mist_wanted
     for retired in (
         "!fog_forced_off(mode, fog_rails_but_drips) && wall_clock_valid;",
         "if (fog_forced_off(mode, fog_rails)) {",
@@ -976,13 +985,14 @@ def test_single_path_policy_docs_do_not_reintroduce_alternate_rollout():
 
 def test_firmware_misters_have_no_standalone_zone_stress_path():
     """A climate mister pulse needs the house humidity request; a stressed zone only chooses where the pulse goes.
-    Phase 3 (#1671, plan 4.8): the request is the law's (law.mist), the pulse train climate_law::mister_step(),
-    which asks for nothing without the request or an allowed zone; zone stress is read only in
-    mister_choose_zone(). sw_mister_closes_vent is inert (RULINGS T7 item 4, decision 20)."""
+    Phase 3 (#1671, plan 4.8): the request is the law's (law_request.mist, which the drying hold drops, #2185), the
+    pulse train climate_law::mister_step(), which asks for nothing without the request or an allowed zone; zone stress
+    is read only in mister_choose_zone(). sw_mister_closes_vent is inert (RULINGS T7 item 4, decision 20)."""
     controls = Path("firmware/greenhouse/controls.yaml").read_text()
     law = Path("firmware/lib/climate_law.h").read_text()
     assert (
-        "const bool mister_request = law.mist && !budget_block && !occupancy_blocks && !irrigation_block;" in controls
+        "const bool mister_request = law_request.mist && !budget_block && !occupancy_blocks && !irrigation_block;"
+        in controls
     )
     assert "mister_in.request = mister_request;" in controls
     assert "const climate_law::MisterCommand mister_cmd = climate_law::mister_step(mister_law, mister_in);" in controls
@@ -1640,7 +1650,8 @@ def test_irrigation_engine_holds_the_water_for_its_drip_runs():
     assert "const bool irrigation_block = irrigation_water_conflict;" in controls
     # Phase 3: the hold is a term of mister_step()'s request (mist) and of the fog rails (fog).
     assert (
-        "const bool mister_request = law.mist && !budget_block && !occupancy_blocks && !irrigation_block;" in controls
+        "const bool mister_request = law_request.mist && !budget_block && !occupancy_blocks && !irrigation_block;"
+        in controls
     )
     rails = controls[controls.index("const FogForceOffInputs fog_rails{") :]
     assert "              irrigation_water_conflict,\n" in rails[: rails.index("};")]
@@ -1822,7 +1833,8 @@ def test_occupancy_inhibit_is_final_fog_force_off():
     assert "occupancy" not in press_holds
     # VPD mist: the request and the zone gate both read it.
     assert (
-        "const bool mister_request = law.mist && !budget_block && !occupancy_blocks && !irrigation_block;" in controls
+        "const bool mister_request = law_request.mist && !budget_block && !occupancy_blocks && !irrigation_block;"
+        in controls
     )
     assert "climate_law::zone_gate_safety_ok(\n              occupancy_moisture_block," in controls
 
@@ -2130,18 +2142,33 @@ def test_law_humidity_rules_hold_on_the_case_sensor():
     assert '"Wall averages missing: case probe alone (less %.1f°F); humidity control held (AG1)"' in controls
 
 
-def test_law_fog_dew_margin_hold_is_named_in_the_telemetry():
+def test_the_holds_of_the_laws_fog_are_named_in_the_telemetry():
     """RULINGS AG2 (review finding AG2-telemetry): a dew-margin hold of the law's fog is named `dew_margin` in
-    fog_block_reason, as phase 2 did, and the vent-assist status and its reason selector read the gated request.
-    Native test: law_fog_wet_rails."""
+    fog_block_reason, as phase 2 did, and the drying hold `vent_interlock` (#2185), there and in
+    moisture_block_reason; the vent-assist status and its reason selector read the gated request. Native tests:
+    law_fog_wet_rails, drying_holds_the_laws_wetting."""
     controls = Path("firmware/greenhouse/controls.yaml").read_text()
     glue = Path("firmware/lib/climate_law_glue.h").read_text()
     fog_start = controls.index("char fog_block_reason")
     fog_block = controls[fog_start : controls.index("static char last_fog_block_reason", fog_start)]
-    assert "climate_law::law_fog_wait_word(law.fog, law_request.fog));" in fog_block
+    assert "climate_law::law_fog_wait_word(law.fog, law_request.fog, drying_wet_hold));" in fog_block
     assert fog_block.index('"served"') < fog_block.index("law_fog_wait_word")
     word = _inline_fn(glue, "inline const char* law_fog_wait_word(")
-    assert word.index('if (request_fog) return "relay_min_off";') < word.index('if (law_fog) return "dew_margin";')
+    words = (
+        '(request_fog) return "relay_min_off";',
+        '(law_fog && drying_hold) return "vent_interlock";',
+        '(law_fog) return "dew_margin";',
+    )
+    assert sorted(words, key=word.index) == list(words)
+    # The misters' ladder has the same order: the rails, the drying hold, the zone gate with its dew margin.
+    ladder = controls[controls.index("} else if (!law.mist) {") : controls.index("// Water tracking (F6, #1161)")]
+    rungs = (
+        "(irrigation_block)",
+        "(drying_wet_hold) {\n              snprintf(moisture_block_reason, "
+        'sizeof(moisture_block_reason), "vent_interlock");',
+        "(!any_mister_wet_allowed)",
+    )
+    assert sorted(rungs, key=ladder.index) == list(rungs)
     assert "climate_law::vent_assist_status(legacy, id(vent_rly)->state, law_request, wet_on);" in controls
     assert "law_request.fog && !law_request.mist ? fog_block_reason : moisture_block_reason);" in controls
     for retired in ("vent_assist_status(legacy, id(vent_rly)->state, law, wet_on)", "law.fog && !law.mist ?"):

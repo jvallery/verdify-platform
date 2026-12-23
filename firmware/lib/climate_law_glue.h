@@ -131,11 +131,29 @@ inline bool law_fog_dew_margin_ok(Mode mode, double temp_f, double dew_point_f) 
     return mode == SENSOR_FAULT || (temp_f - dew_point_f >= WET_DEW_MARGIN_F);
 }
 
+// #2185: the fogger and the drying vent undo each other, so the law's own fog and climate mist wait from the start of
+// the drying air (RelayState::drying_air) until DRYING_WET_HOLD_MS after it. A cooling request ends the hold in the
+// same pass; a dryness emergency does not. Only the two requests drop: a running fogger finishes its minimum on time,
+// and a fogger press, a fog run-once and the engine's scheduled mist are not the law's. The caller runs it before
+// relay_pass() and feeds the same request to the misters and to the engine's demand. `left_ms` is RAM and counts the
+// passes' elapsed time down, so a restart leaves no wait and the wrap of millis() does not matter.
+constexpr uint32_t DRYING_WET_HOLD_MS = 600000;
+inline bool drying_wet_hold(uint32_t& left_ms, Output& request, bool drying_air, uint32_t dt_ms) noexcept {
+    if (request.cooling) left_ms = 0;
+    else if (drying_air) left_ms = DRYING_WET_HOLD_MS;
+    else left_ms = left_ms > dt_ms ? left_ms - dt_ms : 0;
+    if (left_ms == 0) return false;
+    request.fog = request.mist = false;
+    return true;
+}
+
 // The fog_block_reason ladder's last rungs (after the rails, the press's safety block and `served`): the law's fog
-// waiting the fogger's minimum off time, the law's fog held by the dew-point margin (RULINGS AG2; phase 2's word), or
-// no fog asked for. `request_fog` is the gated law_request.fog.
-inline const char* law_fog_wait_word(bool law_fog, bool request_fog) noexcept {
+// waiting the fogger's minimum off time, the law's fog held by the drying air or the ten minutes after it (#2185), the
+// law's fog held by the dew-point margin (RULINGS AG2; phase 2's word), or no fog asked for. `request_fog` is the gated
+// law_request.fog.
+inline const char* law_fog_wait_word(bool law_fog, bool request_fog, bool drying_hold) noexcept {
     if (request_fog) return "relay_min_off";
+    if (law_fog && drying_hold) return "vent_interlock";
     if (law_fog) return "dew_margin";
     return "none";
 }

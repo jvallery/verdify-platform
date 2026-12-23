@@ -429,6 +429,13 @@ def test_every_firmware_fog_block_word_is_a_known_reason() -> None:
     holds = logic[logic.index("inline const char* manual_fog_hold_reason(") :]
     holds = holds[: holds.index("\n}\n")]
     words |= set(re.findall(r'return "([a-z_]+)";', holds))
+    # The last rungs, the waits of the law's own fog, are law_fog_wait_word()'s.
+    glue = (REPO_ROOT / "firmware" / "lib" / "climate_law_glue.h").read_text()
+    assert "climate_law::law_fog_wait_word(" in ladder
+    waits = glue[glue.index("inline const char* law_fog_wait_word(") :]
+    waits = set(re.findall(r'return "([a-z_]+)";', waits[: waits.index("\n}\n")]))
+    assert {"relay_min_off", "vent_interlock", "dew_margin"} <= waits
+    words |= waits
 
     unknown = sorted(words - set(FOG_BLOCK_REASONS))
     assert not unknown, f"firmware fog_block_reason words missing from FOG_BLOCK_REASONS: {unknown}"
