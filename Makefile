@@ -26,7 +26,7 @@ FIRMWARE_STATE_DIR ?= $(HOME)/.verdify/state
 REPLAY_CORPUS_GZ := firmware/test/data/replay_overrides.csv.gz
 REPLAY_CORPUS_TMP ?= /tmp/verdify-replay-overrides.csv
 
-.PHONY: help setup venv-check tool-check test test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
+.PHONY: help setup venv-check tool-check test test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -77,23 +77,6 @@ test-fast: venv-check ## Run tests excluding slow planner tests
 climate-intent-replay-report: ## Replay ClimateIntent actions over the firmware corpus
 	$(PYTHON) scripts/climate_intent_replay_evaluator.py --csv $(REPLAY_CORPUS_GZ)
 
-test-policy-vector: ## Cross-language policy-vector codec goldens vs Python (Lane A, #582)
-	cd firmware && g++ -std=c++17 -I lib -o test/test_policy_vector test/test_policy_vector.cpp && ./test/test_policy_vector
-
-test-policy-engine: ## Firmware atomic policy engine: slots/staging/manifest/journal/power-loss (Lane E, #586)
-	cd firmware && g++ -std=c++17 -I lib -o test/test_policy_engine test/test_policy_engine.cpp && ./test/test_policy_engine
-
-POLICY_RECOVERY_FIXTURE ?= /tmp/verdify-policy-recovery-journal
-
-# Its fixture comes from the program test-policy-engine builds: never both at once under make -j.
-test-policy-recovery: test-policy-engine ## §8.10 recovery image host proof: -DPOLICY_ENGINE_RECOVERY build cannot resume/arm/actuate
-	cd firmware && g++ -std=c++17 -DPOLICY_ENGINE_RECOVERY -I lib -o test/test_policy_recovery test/test_policy_recovery.cpp
-	./firmware/test/test_policy_engine --emit-recovery-fixture $(POLICY_RECOVERY_FIXTURE)
-	./firmware/test/test_policy_recovery $(POLICY_RECOVERY_FIXTURE)
-
-test-policy-injection: ## Replay-harness full-48 policy-vector injection surface (firmware/test/policy_injection.h)
-	cd firmware && g++ -std=c++17 -I lib -o test/test_policy_injection test/test_policy_injection.cpp && ./test/test_policy_injection
-
 test-zone-vpd: ## F8 peer-probe VPD fallback for mister zone choice: own probe, fresh peers, house average (D-IRP-13)
 	cd firmware && g++ -std=c++17 -I lib -o test/test_zone_vpd test/test_zone_vpd.cpp && ./test/test_zone_vpd
 
@@ -119,7 +102,7 @@ climate-law-replay: ## The band-edge law over the recorded corpus: interlocks, G
 	cd firmware && g++ -std=c++17 -O2 -I lib -o test/test_climate_law_replay test/test_climate_law_replay.cpp
 	gzip -cd $(REPLAY_CORPUS_GZ) | ./firmware/test/test_climate_law_replay
 
-test-firmware: test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-gap-log test-climate-law ## Run native C++ logic tests + replay against golden CSV (same code as ESP32)
+test-firmware: test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-gap-log test-climate-law ## Run native C++ logic tests + replay against golden CSV (same code as ESP32)
 	# OBS-1e (Sprint 16) — replay validation against 8 months of real telemetry.
 	# Replay validation complements unit tests because unit tests alone
 	# cannot catch structural flag regressions (e.g. the shipped-and-caught

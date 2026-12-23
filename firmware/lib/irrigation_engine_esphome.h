@@ -1,6 +1,5 @@
 // irrigation_engine_esphome.h — ESP32/ESPHome glue for the irrigation engine
-// (irrigation §5 F1-F5, F11, F14; VD-45, #1160), the way policy_journal_esphome.h serves the
-// policy engine.
+// (irrigation §5 F1-F5, F11, F14; VD-45, #1160).
 //
 // firmware/lib/irrigation_program.h holds the engine and the pure half of the wiring (the
 // text formats, the grant plan, the program staging, the command arguments), all covered by
@@ -21,7 +20,7 @@
 // services log and ignore the call (the ingestor's 60 s pass pushes again).
 //
 // Host builds compile this header to nothing: everything device-specific is guarded by
-// ESP_PLATFORM, as in policy_journal_esphome.h and heap_diagnostics.h.
+// ESP_PLATFORM, as in heap_diagnostics.h.
 #pragma once
 
 #include "irrigation_program.h"

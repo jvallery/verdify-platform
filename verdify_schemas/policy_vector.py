@@ -1,8 +1,8 @@
 """Canonical policy-vector wire codec (Lane A of #582; audit §8.9).
 
 One 48-field planner policy vector has exactly one byte encoding, one
-content hash, and one activation hash — identical here, in the generated
-firmware header (`firmware/lib/policy_vector_generated.h`), and in the twin.
+content hash, and one activation hash. Only the retired experiment's host code
+and its database rows use it: the controller no longer has a decoder (#2188).
 
 Wire format, version 2 (all integers big-endian; v2 retired wire_id 6,
 `direct_wet_stress_latest_hour`, per the #588 decision — retired ids are
@@ -43,8 +43,7 @@ encoded as a null sentinel.
 The wire-manifest digest is SHA-256 over an RFC-8785-style canonical JSON
 serialization of `wire_manifest()` (sorted object keys, minimal string
 escapes, shortest number forms; implemented locally — the value domain here
-needs no exponent notation). The generated C++ header embeds the digest as a
-constant, so both languages pin the identical manifest.
+needs no exponent notation).
 """
 
 from __future__ import annotations
@@ -97,12 +96,11 @@ def live_wire_fields() -> tuple[TunableDef, ...]:
     return tuple(d for d in _WIRE_FIELDS if d.name in LIVE_WIRE_FIELDS)
 
 
-# FROZEN LAYOUT (#1633 release 4, coordinator shape B). The 48 slots stay exactly what the firmware's generated
-# policy_vector headers, goldens and consumer manifest carry, so release 4 needs no flash. Five slots are live settings:
-# mister_engage_delay_s, mister_min_off_s, mister_water_budget_gal, outdoor_staleness_max_s and
-# sw_direct_wet_gate_enabled. The other 43 are RESERVED (tunable_registry.RESERVED_WIRE_SLOTS): never written, never
-# read, never shown; they only keep the layout. Nothing sends a policy vector today. Shrinking the wire is a carry for
-# the next firmware change. verdify_schemas/tests/test_policy_vector.py pins this split.
+# FROZEN LAYOUT (#1633 release 4, coordinator shape B). The 48 slots stay as the retired experiment defined them.
+# Five slots are live settings: mister_engage_delay_s, mister_min_off_s, mister_water_budget_gal,
+# outdoor_staleness_max_s and sw_direct_wet_gate_enabled. The other 43 are RESERVED
+# (tunable_registry.RESERVED_WIRE_SLOTS): never written, never read, never shown; they only keep the layout. Nothing
+# sends or receives a policy vector. verdify_schemas/tests/test_policy_vector.py pins this split.
 _WIRE_FIELDS: tuple[TunableDef, ...] = tuple(sorted(WIRE_SLOT_DEFS.values(), key=lambda d: d.wire_id or 0))
 assert len(_WIRE_FIELDS) == POLICY_WIRE_FIELD_COUNT
 

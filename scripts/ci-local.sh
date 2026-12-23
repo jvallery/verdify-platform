@@ -517,16 +517,13 @@ if in_part containment-firmware; then
     SIM_PID=$!
   fi
 
-  step "firmware native tests: policy engine + §8.10 recovery-image proof (#586), zone VPD fallback, climate logic, replay invariants"
-  # Tranche 2 (#586): the policy engine and its journal are on the control path
-  # of every consumer read, and the recovery image must provably not resume or
-  # actuate an experiment. Both suites are small native binaries (< 5 s).
+  step "firmware native tests: zone VPD fallback, climate logic, irrigation program, replay invariants"
   # The peer-probe zone VPD fallback, the climate logic, the gap log and the
   # replay-corpus checks run here and gate every full run; "ci / firmware-logic"
   # is an aggregate of these parts since the CI audit (C2, #1716). Later suites
   # append their make targets to this list.
   if command -v g++ >/dev/null; then
-    make test-policy-engine test-policy-recovery test-zone-vpd test-greenhouse-logic test-running-alone test-gap-log firmware-invariants test-irrigation-program test-climate-law climate-law-replay
+    make test-zone-vpd test-greenhouse-logic test-running-alone test-gap-log firmware-invariants test-irrigation-program test-climate-law climate-law-replay
     # The override evaluator over the recorded corpus (formerly the registry firmware-logic step).
     gzip -cd firmware/test/data/replay_overrides.csv.gz > "${TMPDIR:-/tmp}/verdify-replay-overrides-ci.csv"
     (cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_overrides test/replay_overrides.cpp)

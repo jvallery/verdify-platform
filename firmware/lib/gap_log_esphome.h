@@ -2,7 +2,7 @@
 // gap_log_esphome.h - the gap log's device side (contracts/gap-log.md): arming at boot, the quarter writes to NVS
 // namespace "gaplog", the clean-shutdown flush, and the replay pump with its drained-mark handshake. Every decision
 // is gap_log.h's (host-tested in test/test_gap_log.cpp); this file only does the NVS I/O and the sequencing.
-// Host builds see an empty file, as with policy_journal_esphome.h. No heap: static buffers only.
+// Host builds see an empty file. No heap: static buffers only.
 
 #include "gap_log.h"
 

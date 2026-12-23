@@ -23,45 +23,6 @@ interval:
     then:
       - lambda: |-
           const uint32_t control_loop_started_us = micros();
-          /*************** POLICY ENGINE SNAPSHOT (Lane E, #586) *****************/
-          // ONE by-value policy snapshot at the top of the control tick
-          // (audit §8.9). Until an experiment manifest is armed through the
-          // policy_* api services, psnap.experiment_active is false and every
-          // gated read below falls through to the legacy global — behavior is
-          // bit-identical to pre-Lane-E firmware (feature-off equivalence).
-          // Lazy one-time boot init: bind the NVS journal and resolve the
-          // persisted policy once the clock is valid, or conservatively boot
-          // the ROM baseline after a 5-minute SNTP grace window.
-          {
-            static bool policy_boot_done = false;
-            if (!policy_boot_done) {
-              auto boot_now = id(sntp_time).now();
-              const bool boot_clock_valid = boot_now.is_valid();
-              if (boot_clock_valid || millis() > 300000UL) {
-                verdify_policy::policy_engine().bind_storage(&esp_policy_journal());
-                const uint32_t boot_day = boot_clock_valid
-                    ? uint32_t(boot_now.year) * 1000UL + uint32_t(boot_now.day_of_year) : 0UL;
-                const verdify_policy::ResetEvent reset_ev = verdify_policy::policy_engine().boot_init(
-                    boot_clock_valid ? uint32_t(boot_now.timestamp) : 0UL, boot_clock_valid, boot_day);
-                ESP_LOGI("policy", "boot_init outcome=%d gen=%u manifest=%d water_consumed=%d",
-                         (int) reset_ev.outcome, (unsigned) reset_ev.resumed_generation,
-                         (int) reset_ev.manifest_rearmed, (int) reset_ev.water_budget_marked_consumed);
-                policy_boot_done = true;
-              }
-            }
-          }
-          auto policy_now = id(sntp_time).now();
-          const bool policy_clock_valid = policy_now.is_valid();
-          const uint32_t policy_day = policy_clock_valid
-              ? uint32_t(policy_now.year) * 1000UL + uint32_t(policy_now.day_of_year) : 0UL;
-          const verdify_policy::PolicySnapshot psnap = verdify_policy::policy_engine().on_tick(
-              policy_clock_valid ? uint32_t(policy_now.timestamp) : 0UL, policy_clock_valid, policy_day);
-          // Journal-visible daily water high-water mark (§8.9 conservative
-          // reboot rule): never rolls backward; only a journaled same-day
-          // mark lifts the consumed flag after a reboot.
-          if (policy_clock_valid) {
-              verdify_policy::policy_engine().note_water_high_water(policy_day, id(mister_water_today));
-          }
           /*************** CONFIG CONSTANTS **************************************/
           // Package 4.3: the relay minimum times, the lead rotation and the stage-3
           // delta of the old controller are gone; the law's relay layer holds the

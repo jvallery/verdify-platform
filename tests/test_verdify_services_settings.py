@@ -1466,7 +1466,6 @@ def test_no_control_source_reads_a_global_on_the_list(global_id):
     for path in CONTROL_SOURCES:
         text = path.read_text()
         assert f"id({global_id})" not in text, (path.name, global_id)
-        assert f"kPF_{global_id}" not in text or path.name.startswith("policy_"), (path.name, global_id)
 
 
 def test_the_zone_curves_and_house_targets_reach_only_published_telemetry():

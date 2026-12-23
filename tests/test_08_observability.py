@@ -338,20 +338,6 @@ class TestHeapPressureObservability:
         assert "bool force_on,bool force_off=false" in body
         assert "check_16_heat2_requires_heat1" in invariants
 
-    def test_band_first_open_vent_fog_assist_not_blocked_by_generic_interlock(self):
-        body = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
-        assert "open_vent_fog_assist" in body
-        assert "open_vent_mister_assist" in body
-        assert "open_vent_fog_assist_permitted(mode, relay_out)" in body
-        assert (
-            "polb(verdify_policy::kPF_sw_fog_closes_vent, id(fog_closes_vent)) && vent_is_open && !open_vent_fog_assist"
-            in body
-        )
-        assert (
-            "open_vent_mister_assist || !polb(verdify_policy::kPF_sw_mister_closes_vent, id(mister_closes_vent)) || !vent_is_open"
-            in body
-        )
-
     def test_greenhouse_state_refresh_registered(self):
         migration = (REPO_ROOT / "db/migrations/098-greenhouse-state-refresh.sql").read_text()
         assert "CREATE OR REPLACE FUNCTION refresh_greenhouse_state" in migration
@@ -509,25 +495,6 @@ class TestContractDriftGuardrails:
         assert "(vent_is_open || willVent)" in controls_source
         assert "willHeat1 = false;" in controls_source
         assert "willHeat2 = false;" in controls_source
-
-    def test_fan_vent_interlock_does_not_blanket_block_vented_moisture(self):
-        controls_source = (REPO_ROOT / "firmware" / "greenhouse" / "controls.yaml").read_text()
-        assert "vent_blocks_moisture" not in controls_source
-        assert "open_vent_fog_assist" in controls_source
-        assert "open_vent_mister_assist" in controls_source
-        assert (
-            "polb(verdify_policy::kPF_sw_fog_closes_vent, id(fog_closes_vent)) && vent_is_open && !open_vent_fog_assist"
-            in controls_source
-        )
-        assert (
-            "const bool mister_vent_ok = open_vent_mister_assist || !polb(verdify_policy::kPF_sw_mister_closes_vent, id(mister_closes_vent)) || !vent_is_open;"
-            in controls_source
-        )
-        assert (
-            "((mode == SEALED_MIST) && fsm_escalated_to_misters) || ctl_state.vent_mist_assist_active;"
-            in controls_source
-        )
-        assert "bool humidity_demand = climate_wet_assist_demand && mister_vent_ok;" in controls_source
 
     def test_post_boot_readback_repair_covers_static_and_planner_paths(self):
         ingestor_source = (REPO_ROOT / "ingestor" / "ingestor.py").read_text()
