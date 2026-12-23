@@ -20,9 +20,9 @@ The gallons are the same as on [Water](/water), which also says which months are
 
 ## What is measured and what is calculated
 
-Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. On the 61 days with a full reading from October 21 to December 22, 2026 the calculation gave 3% more than the meter.
+Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. On the 61 days with a full reading from October 21 to December 22, 2026 the calculation gave 3% more than the meter. Most of that is a fault of the metering: while the electric heater runs, the meter takes off what the fogger, the vent and standby use on the same line, about 0.7 kWh a day.
 
-The lamps are on no meter. The table takes the watts on their labels and the hours they were on. Even their number was uncertain in December 2026: one list of the equipment counted 34 lamps over the shelves, another 15. The table goes by 34. With 15, the lamps would use about two fifths of the electricity instead of half.
+The lamps are on no meter. The table takes the watts on their labels and the hours they were on: 15 main lamps of 42 watts and 34 lamps of 24 watts over the shelves and the hydroponic rack. These numbers are from the owner's list of the equipment.
 
 Gas is the weakest number. It is counted in therms, the unit on the gas bill: one is 100,000 BTU. The table takes the furnace at its label, 75,000 BTU an hour. That is probably too much, because in the thin air up here the burner gives about a fifth less. How much heat reaches the greenhouse is not settled either: our estimates run from about 30,000 to about 60,000 BTU for each hour of burning. The rest is gas that was never burned, or heat that was lost on the way. How much of each, only a reading of the gas meter can tell.
 
