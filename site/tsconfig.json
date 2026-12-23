@@ -26,5 +26,5 @@
     "index.d.ts",
     "./package.json"
   ],
-  "exclude": ["build/**/*.d.ts", "content/**", "public/**", ".builds/**", "node_modules/**"]
+  "exclude": ["build/**/*.d.ts", "content/**", "public/**", "node_modules/**"]
 }

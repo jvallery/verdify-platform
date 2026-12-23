@@ -41,7 +41,7 @@ Series colors are not forced into the site palette. They stay domain-coded:
 
 ## Embedded Panel Rules
 
-- Site markdown is the source of truth for embedded panel IDs: `/mnt/iris/verdify-vault/website/**/*.md`.
+- The site's pages are the source of truth for embedded panel IDs: `deploy/k8s/lab-content/pages/*.md`.
 - Only panels embedded with `https://graphs.verdify.ai/d-solo/...panelId=...` are automatically branded.
 - Embedded panels use transparent Grafana panel chrome on the active light/dark Grafana theme. Quartz `.grafana-embed` / `.pg` wrappers are layout only.
 - Any embedded panel whose SQL uses Grafana's `$__timeFilter` must carry an explicit `from=...&to=...` range in the site URL. Do not rely on the dashboard default range for public embeds.
@@ -92,8 +92,6 @@ Validate the live Grafana DB copy that the public embeds actually render:
 ```bash
 make grafana-brand-check-live
 ```
-
-`make site-doctor` also runs the brand check after the normal site/Grafana embed audit.
 
 For k3s/GitOps deploys, edit `grafana/dashboards/site-*.json`, run
 `python3 scripts/gen-grafana-dashboard-cms.py`, and commit the regenerated

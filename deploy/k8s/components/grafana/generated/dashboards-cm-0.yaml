@@ -1103,7 +1103,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. Includes feels-like and dew point.",
+          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. The dew point is computed from the observed outdoor temperature and humidity.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -1187,25 +1187,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Feels Like"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FFA726",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "Dew Point"
                 },
                 "properties": [
@@ -1219,35 +1200,6 @@ data:
                   {
                     "id": "custom.lineWidth",
                     "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Wet Bulb"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#26A69A",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "dash": [
-                        2,
-                        4
-                      ],
-                      "fill": "dot"
-                    }
                   }
                 ]
               }
@@ -1296,29 +1248,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), feels_like_f AS \"Feels Like\" FROM climate WHERE $__timeFilter(ts) AND feels_like_f IS NOT NULL ORDER BY ts",
-              "refId": "C"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), dew_point AS \"Dew Point\" FROM climate WHERE $__timeFilter(ts) AND dew_point IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), 32 + 427.14 * g / (17.27 - g) AS \"Dew Point\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts",
               "refId": "D"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), wet_bulb_temp_f AS \"Wet Bulb\" FROM climate WHERE $__timeFilter(ts) AND wet_bulb_temp_f IS NOT NULL ORDER BY ts",
-              "refId": "E"
             }
           ],
-          "title": "Indoor vs Outdoor Temperature",
+          "title": "Outdoor Temperature \u2014 Observed vs Forecast",
           "type": "timeseries",
           "transparent": true
         },
@@ -2879,6 +2813,10 @@ data:
                       "mode": "fixed",
                       "fixedColor": "#F44336"
                     }
+                  },
+                  {
+                    "id": "unit",
+                    "value": "suffix: therms"
                   }
                 ]
               },
@@ -3730,7 +3668,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. Includes feels-like and dew point.",
+          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. The dew point is computed from the observed outdoor temperature and humidity.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -3814,25 +3752,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Feels Like"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FFA726",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "Dew Point"
                 },
                 "properties": [
@@ -3846,35 +3765,6 @@ data:
                   {
                     "id": "custom.lineWidth",
                     "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Wet Bulb"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#26A69A",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "dash": [
-                        2,
-                        4
-                      ],
-                      "fill": "dot"
-                    }
                   }
                 ]
               }
@@ -3923,29 +3813,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), feels_like_f AS \"Feels Like\" FROM climate WHERE $__timeFilter(ts) AND feels_like_f IS NOT NULL ORDER BY ts",
-              "refId": "C"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), dew_point AS \"Dew Point\" FROM climate WHERE $__timeFilter(ts) AND dew_point IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), 32 + 427.14 * g / (17.27 - g) AS \"Dew Point\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts",
               "refId": "D"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), wet_bulb_temp_f AS \"Wet Bulb\" FROM climate WHERE $__timeFilter(ts) AND wet_bulb_temp_f IS NOT NULL ORDER BY ts",
-              "refId": "E"
             }
           ],
-          "title": "Indoor vs Outdoor Temperature",
+          "title": "Outdoor Temperature \u2014 Observed vs Forecast",
           "type": "timeseries",
           "transparent": true
         },
@@ -5588,7 +5460,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Shows operating cost behavior for this part of the greenhouse system.",
+          "description": "What electricity, gas and water cost yesterday, estimated from run times and the water meter. A day has a total only when it is over.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -5642,11 +5514,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT now() AS time, cost_total_est AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+              "rawSql": "SELECT now() AS time, cost_total_est AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "refId": "A"
             }
           ],
-          "title": "Cost Today (est)",
+          "title": "Cost Yesterday (est)",
           "type": "stat",
           "transparent": true
         },
@@ -6385,7 +6257,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time,\n  MAX(on_minutes) FILTER (WHERE equipment='heat1')/60.0 AS \"Heat 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='heat2')/60.0 AS \"Heat 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan1')/60.0 AS \"Fan 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan2')/60.0 AS \"Fan 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fog')/60.0 AS \"Fog\",\n  MAX(on_minutes) FILTER (WHERE equipment='vent')/60.0 AS \"Vent\",\n  SUM(on_minutes) FILTER (WHERE equipment IN ('grow_light_main','grow_light_grow'))/60.0 AS \"Grow Lights\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_south')/60.0 AS \"Mister South\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_west')/60.0 AS \"Mister West\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_center')/60.0 AS \"Mister Center\"\nFROM mv_equipment_runtime_daily WHERE is_deploy_gate_eligible AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day ORDER BY day",
+              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time,\n  MAX(on_minutes) FILTER (WHERE equipment='heat1')/60.0 AS \"Heat 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='heat2')/60.0 AS \"Heat 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan1')/60.0 AS \"Fan 1\",\n  MAX(on_minutes) FILTER (WHERE equipment='fan2')/60.0 AS \"Fan 2\",\n  MAX(on_minutes) FILTER (WHERE equipment='fog')/60.0 AS \"Fog\",\n  MAX(on_minutes) FILTER (WHERE equipment='vent')/60.0 AS \"Vent\",\n  MAX(on_minutes) FILTER (WHERE equipment IN ('grow_light_main','grow_light_grow'))/60.0 AS \"Grow Lights\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_south')/60.0 AS \"Mister South\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_west')/60.0 AS \"Mister West\",\n  MAX(on_minutes) FILTER (WHERE equipment='mister_center')/60.0 AS \"Mister Center\"\nFROM mv_equipment_runtime_daily WHERE is_deploy_gate_eligible AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day ORDER BY day",
               "format": "time_series",
               "refId": "A"
             }
@@ -6640,6 +6512,10 @@ data:
                       "mode": "fixed",
                       "fixedColor": "#F44336"
                     }
+                  },
+                  {
+                    "id": "unit",
+                    "value": "suffix: therms"
                   }
                 ]
               },
@@ -7855,7 +7731,7 @@ data:
         {
           "id": 6,
           "type": "stat",
-          "title": "Cost Today",
+          "title": "Cost Yesterday (est)",
           "description": "Informational nominal-model estimate; never part of the planner score.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
@@ -7876,7 +7752,7 @@ data:
               },
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, value AS cost FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date) WHERE metric='cost_total'",
+              "rawSql": "SELECT now() AS time, cost_total_est AS cost FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "editorMode": "code"
             }
           ],
@@ -7919,7 +7795,7 @@ data:
         {
           "id": 7,
           "type": "stat",
-          "title": "Water Today",
+          "title": "Water Yesterday (est)",
           "description": "Planning water: climate wetting + wall irrigation + wall fertigation. House and hose water (manual or unattributed meter gallons) is excluded and reported separately on the Water dashboard.",
           "datasource": {
             "type": "grafana-postgresql-datasource",
@@ -7940,7 +7816,7 @@ data:
               },
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, value AS gal FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date) WHERE metric='water_gal'",
+              "rawSql": "SELECT now() AS time, water_gal_est AS gal FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "editorMode": "code"
             }
           ],
@@ -12448,7 +12324,7 @@ data:
           }
         },
         {
-          "description": "Shows current soil moisture conditions across the monitored greenhouse zones.",
+          "description": "Shows current soil moisture conditions across the monitored greenhouse zones. A probe that is not trusted is left out.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -12534,7 +12410,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
               "refId": "C"
             }
           ],
@@ -12915,7 +12791,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Hours of grow light operation per day from daily_summary",
+          "description": "Hours of grow light per day: the longer of the two lamp circuits.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -12960,7 +12836,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time, SUM(on_minutes) / 60.0 AS \"Grow Light Hours\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)\nGROUP BY day ORDER BY day",
+              "rawSql": "SELECT (day::date + time '12:00')::timestamptz AS time, MAX(on_minutes) / 60.0 AS \"Grow Light Hours\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)\nGROUP BY day ORDER BY day",
               "refId": "A"
             }
           ],
@@ -15383,7 +15259,7 @@ data:
         {
           "id": 113,
           "type": "stat",
-          "title": "Today Cost (est)",
+          "title": "Cost Yesterday (est)",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
@@ -15400,7 +15276,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+              "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "format": "table",
               "refId": "A"
             }
@@ -15424,7 +15300,7 @@ data:
             "colorMode": "value",
             "graphMode": "none"
           },
-          "description": "Current local-day utility cost only when all resource terms are scoring-eligible; otherwise no scalar is shown.",
+          "description": "What electricity, gas and water cost yesterday, estimated from run times and the water meter. A day has a total only when it is over.",
           "transparent": true
         },
         {
@@ -15880,7 +15756,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(watts_total)::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
+              "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
               "refId": "A"
             },
             {
@@ -16251,7 +16127,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Database reconstruction from v_band_curve (materialized cache); refresh age is not established here. Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. The edges are the full low..high band the controller enforces (the band tracking fraction is retired with the third flash); device acceptance is not shown here. Temperature uses °F and VPD uses kPa; measured climate and recorded relay series are separate.",
+          "description": "Temperature in the greenhouse and outdoors. The green area is the band the controller holds; it acts only at the edges. The lanes show when each machine ran.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -16544,59 +16420,6 @@ data:
                   {
                     "id": "custom.gradientMode",
                     "value": "none"
-                  },
-                  {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "legend": false,
-                      "tooltip": false,
-                      "viz": false
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Reconstructed Target"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "rgba(46, 125, 50, 0.4)",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "line"
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineInterpolation",
-                    "value": "smooth"
-                  },
-                  {
-                    "id": "custom.fillOpacity",
-                    "value": 0
-                  },
-                  {
-                    "id": "custom.showPoints",
-                    "value": "never"
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        6,
-                        4
-                      ]
-                    }
                   },
                   {
                     "id": "custom.hideFrom",
@@ -17446,7 +17269,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\",\n    temp_target AS \"Reconstructed Target\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
               "refId": "C",
               "sql": {
                 "columns": [
@@ -17803,7 +17626,7 @@ data:
               "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 50.8::float8 ELSE 48.4::float8 END AS \"Heat 2 (Gas)\", 48.4::float8 AS \"Heat 2 (Gas) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts) ORDER BY ts"
             }
           ],
-          "title": "Temperature Reconstructed Tracking Band",
+          "title": "Temperature Against the Band",
           "type": "timeseries",
           "transparent": true
         },
@@ -17812,7 +17635,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Database reconstruction from v_band_curve (materialized cache); refresh age is not established here. Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. The edges are the full low..high band the controller enforces (the band tracking fraction is retired with the third flash); device acceptance is not shown here. Temperature uses °F and VPD uses kPa; measured climate and recorded relay series are separate.",
+          "description": "Vapor pressure deficit, the drying power of the air, in the greenhouse and outdoors. The green area is the band the controller holds; it acts only at the edges. The lanes show when each machine ran.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -18105,59 +17928,6 @@ data:
                   {
                     "id": "custom.gradientMode",
                     "value": "none"
-                  },
-                  {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "legend": false,
-                      "tooltip": false,
-                      "viz": false
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Reconstructed Target"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "rgba(46, 125, 50, 0.4)",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "line"
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineInterpolation",
-                    "value": "smooth"
-                  },
-                  {
-                    "id": "custom.fillOpacity",
-                    "value": 0
-                  },
-                  {
-                    "id": "custom.showPoints",
-                    "value": "never"
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        6,
-                        4
-                      ]
-                    }
                   },
                   {
                     "id": "custom.hideFrom",
@@ -19003,7 +18773,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n    vpd_low AS \"Band Low\",\n    vpd_high AS \"Band High\",\n    vpd_target AS \"Reconstructed Target\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n    vpd_low AS \"Band Low\",\n    vpd_high AS \"Band High\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
               "refId": "C",
               "sql": {
                 "columns": [
@@ -19360,7 +19130,7 @@ data:
               "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.8::float8 ELSE -0.96::float8 END AS \"Heat 2 (Gas)\", -0.96::float8 AS \"Heat 2 (Gas) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts) ORDER BY ts"
             }
           ],
-          "title": "VPD Reconstructed Tracking Band",
+          "title": "VPD Against the Band",
           "type": "timeseries",
           "transparent": true
         },
@@ -19972,7 +19742,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Rolling 30-day eligible electric cost; unavailable days remain absent, never zero-filled.",
+          "description": "Rolling 30-day eligible gas cost; unavailable days remain absent, never zero-filled.",
           "fieldConfig": {
             "defaults": {
               "unit": "currencyUSD",
@@ -20634,7 +20404,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "WITH raw_bounds AS (\n  SELECT $__timeFrom()::timestamptz AS from_ts, $__timeTo()::timestamptz AS to_ts\n),\nbounds AS MATERIALIZED (\n  SELECT GREATEST(from_ts, to_ts - interval '7 days') AS from_ts, to_ts AS to_ts,\n    LEAST(to_ts, now()) AS state_to_ts, interval '10 minutes' AS step\n  FROM raw_bounds\n),\nsolar_actual AS MATERIALIZED (\n  SELECT time_bucket((SELECT step FROM bounds), c.ts) AS time, 'Solar'::text AS metric,\n    avg(COALESCE(c.outdoor_lux, c.lux))::double precision AS value\n  FROM climate c\n  WHERE c.ts >= (SELECT from_ts FROM bounds) AND c.ts <= (SELECT state_to_ts FROM bounds)\n    AND COALESCE(c.outdoor_lux, c.lux) IS NOT NULL\n  GROUP BY 1\n),\nsolar_forecast_seed AS MATERIALIZED (\n  SELECT time, 'Solar Forecast'::text AS metric, value FROM solar_actual\n  WHERE (SELECT to_ts FROM bounds) > (SELECT state_to_ts FROM bounds)\n  ORDER BY time DESC LIMIT 1\n),\nsolar_forecast AS MATERIALIZED (\n  SELECT DISTINCT ON (time_bucket((SELECT step FROM bounds), wf.ts))\n    time_bucket((SELECT step FROM bounds), wf.ts) AS time, 'Solar Forecast'::text AS metric,\n    (wf.solar_w_m2 * 120.0)::double precision AS value\n  FROM weather_forecast wf\n  WHERE wf.ts > (SELECT state_to_ts FROM bounds) AND wf.ts >= (SELECT from_ts FROM bounds)\n    AND wf.ts <= (SELECT to_ts FROM bounds) AND wf.solar_w_m2 IS NOT NULL\n  ORDER BY time_bucket((SELECT step FROM bounds), wf.ts), wf.fetched_at DESC\n)\nSELECT time, metric, value\nFROM (\n  SELECT time, metric, value FROM solar_actual\n  UNION ALL SELECT time, metric, value FROM solar_forecast_seed\n  UNION ALL SELECT time, metric, value FROM solar_forecast\n) series\nORDER BY time,\n  CASE metric WHEN 'Solar' THEN 0 WHEN 'Solar Forecast' THEN 1 ELSE 2 END, metric",
+              "rawSql": "WITH raw_bounds AS (\n  SELECT $__timeFrom()::timestamptz AS from_ts, $__timeTo()::timestamptz AS to_ts\n),\nbounds AS MATERIALIZED (\n  SELECT GREATEST(from_ts, to_ts - interval '7 days') AS from_ts, to_ts AS to_ts,\n    LEAST(to_ts, now()) AS state_to_ts, interval '10 minutes' AS step\n  FROM raw_bounds\n),\nsolar_actual AS MATERIALIZED (\n  SELECT time_bucket((SELECT step FROM bounds), c.ts) AS time, 'Solar'::text AS metric,\n    avg(c.outdoor_lux)::double precision AS value\n  FROM climate c\n  WHERE c.ts >= (SELECT from_ts FROM bounds) AND c.ts <= (SELECT state_to_ts FROM bounds)\n    AND c.outdoor_lux IS NOT NULL\n  GROUP BY 1\n),\nsolar_forecast_seed AS MATERIALIZED (\n  SELECT time, 'Solar Forecast'::text AS metric, value FROM solar_actual\n  WHERE (SELECT to_ts FROM bounds) > (SELECT state_to_ts FROM bounds)\n  ORDER BY time DESC LIMIT 1\n),\nsolar_forecast AS MATERIALIZED (\n  SELECT DISTINCT ON (time_bucket((SELECT step FROM bounds), wf.ts))\n    time_bucket((SELECT step FROM bounds), wf.ts) AS time, 'Solar Forecast'::text AS metric,\n    (wf.solar_w_m2 * 120.0)::double precision AS value\n  FROM weather_forecast wf\n  WHERE wf.ts > (SELECT state_to_ts FROM bounds) AND wf.ts >= (SELECT from_ts FROM bounds)\n    AND wf.ts <= (SELECT to_ts FROM bounds) AND wf.solar_w_m2 IS NOT NULL\n  ORDER BY time_bucket((SELECT step FROM bounds), wf.ts), wf.fetched_at DESC\n)\nSELECT time, metric, value\nFROM (\n  SELECT time, metric, value FROM solar_actual\n  UNION ALL SELECT time, metric, value FROM solar_forecast_seed\n  UNION ALL SELECT time, metric, value FROM solar_forecast\n) series\nORDER BY time,\n  CASE metric WHEN 'Solar' THEN 0 WHEN 'Solar Forecast' THEN 1 ELSE 2 END, metric",
               "refId": "A"
             },
             {
@@ -20658,7 +20428,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Database reconstruction from v_band_curve (materialized cache); refresh age is not established here. Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. The edges are the full low..high band the controller enforces (the band tracking fraction is retired with the third flash); device acceptance is not shown here. Temperature uses °F and VPD uses kPa; measured climate and recorded relay series are separate.",
+          "description": "Temperature at each wall and in the center. The green area is the band the controller holds; it acts only at the edges.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -20792,49 +20562,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Reconstructed Target"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FF9830",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "line"
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 2
-                  },
-                  {
-                    "id": "custom.lineInterpolation",
-                    "value": "smooth"
-                  },
-                  {
-                    "id": "custom.fillOpacity",
-                    "value": 0
-                  },
-                  {
-                    "id": "custom.showPoints",
-                    "value": "never"
-                  },
-                  {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "legend": false,
-                      "tooltip": false,
-                      "viz": false
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "North"
                 },
                 "properties": [
@@ -20905,7 +20632,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "West (Lime)"
+                  "options": "West"
                 },
                 "properties": [
                   {
@@ -20940,7 +20667,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "East (Pepper)"
+                  "options": "East"
                 },
                 "properties": [
                   {
@@ -20975,7 +20702,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Center (Vanda)"
+                  "options": "Center"
                 },
                 "properties": [
                   {
@@ -21037,7 +20764,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\",\n    temp_target AS \"Reconstructed Target\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
               "refId": "A"
             },
             {
@@ -21070,7 +20797,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n  avg(temp_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West (Lime)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_west IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n  avg(temp_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_west IS NOT NULL ORDER BY ts",
               "refId": "D"
             },
             {
@@ -21081,7 +20808,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n  avg(temp_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East (Pepper)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_east IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n  avg(temp_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_east IS NOT NULL ORDER BY ts",
               "refId": "E"
             },
             {
@@ -21092,11 +20819,11 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"Center (Vanda)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"Center\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
               "refId": "F"
             }
           ],
-          "title": "Zone Temperature vs Reconstructed Tracking Band",
+          "title": "Zone Temperature Against the Band",
           "type": "timeseries",
           "transparent": true
         },
@@ -21227,7 +20954,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "West (Lime)"
+                  "options": "West"
                 },
                 "properties": [
                   {
@@ -21262,7 +20989,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "East (Pepper)"
+                  "options": "East"
                 },
                 "properties": [
                   {
@@ -21569,7 +21296,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n  avg(vpd_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West (Lime)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_west IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n  avg(vpd_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_west IS NOT NULL ORDER BY ts",
               "refId": "D"
             },
             {
@@ -21580,7 +21307,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT ts AS time,\n  avg(vpd_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East (Pepper)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_east IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT ts AS time,\n  avg(vpd_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_east IS NOT NULL ORDER BY ts",
               "refId": "E"
             }
           ],
@@ -22875,7 +22602,7 @@ data:
           },
           "targets": [
             {
-              "rawSql": "SELECT $__time(ts), heap_bytes / 1024.0 AS \"Heap kB\" FROM diagnostics WHERE $__timeFilter(ts) AND heap_bytes IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), heap_bytes AS \"Heap kB\" FROM diagnostics WHERE $__timeFilter(ts) AND heap_bytes IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "A",
               "datasource": {
@@ -22980,7 +22707,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT zone_path, enabled, start_time, clean_duration_min, fert_duration_min, flush_min, days_mask, fert_days_mask, schedule_source, notes FROM v_irrigation_schedule_current ORDER BY schedule_id",
+              "rawSql": "SELECT zone AS \"Zone\", replace(replace(kind, 'mister', 'mist'), 'fert_', 'fertilized ') AS \"Water\",\n  CASE days WHEN 127 THEN 'every day' ELSE (SELECT string_agg(name, ', ' ORDER BY n) FROM\n    unnest(ARRAY['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) WITH ORDINALITY w(name, n) WHERE days >> (n::int - 1) & 1 = 1) END AS \"Days\",\n  CASE WHEN start_kind = 'clock' THEN to_char(time '00:00' + make_interval(mins => start_min), 'HH24:MI')\n    ELSE abs(start_min) || CASE WHEN start_min < 0 THEN ' min before ' ELSE ' min after ' END || replace(start_kind, '_', ' ') END AS \"Start\",\n  count AS \"Bursts\", on_s AS \"Seconds each\", CASE WHEN count > 1 THEN gap_s END AS \"Pause (s)\"\nFROM watering_schedule ORDER BY zone, start_kind, start_min",
               "format": "table",
               "refId": "A"
             }
@@ -23009,7 +22736,8 @@ data:
               "fields": ""
             }
           },
-          "transparent": true
+          "transparent": true,
+          "description": "The watering programs that the controller runs."
         },
         {
           "id": 2,
@@ -23323,7 +23051,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time, meter_delta_gal AS \"fertigation gallons\", fertigation_events AS \"events\", flagged_events AS \"flagged\" FROM v_irrigation_program_daily WHERE $__timeFilter((date + time '12:00')::timestamptz) ORDER BY 1",
+              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time, wall_irrigation_gal + wall_fertigation_gal AS \"Wall gallons\" FROM v_water_attribution_daily WHERE $__timeFilter((date + time '12:00')::timestamptz) ORDER BY 1",
               "format": "time_series",
               "refId": "A"
             }
@@ -23346,43 +23074,13 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "fertigation gallons"
+                  "options": "Wall gallons"
                 },
                 "properties": [
                   {
                     "id": "color",
                     "value": {
                       "fixedColor": "#2196F3",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "events"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FDD835",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "flagged"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#EF5350",
                       "mode": "fixed"
                     }
                   }
@@ -23402,7 +23100,8 @@ data:
               "sort": "none"
             }
           },
-          "transparent": true
+          "transparent": true,
+          "description": "Gallons a day through the drip line of the south and west walls, from the water meter."
         },
         {
           "id": 8,
@@ -23608,9 +23307,20 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS \"South Wall\", soil_moisture_west AS \"West Wall\", moisture_center AS \"center\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS \"South Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
               "format": "time_series",
               "refId": "A",
+              "editorMode": "code",
+              "rawQuery": true
+            },
+            {
+              "datasource": {
+                "uid": "verdify-tsdb",
+                "type": "grafana-postgresql-datasource"
+              },
+              "rawSql": "SELECT ts AS time, soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
+              "format": "time_series",
+              "refId": "B",
               "editorMode": "code",
               "rawQuery": true
             }
@@ -23648,43 +23358,13 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "south 2"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FDD835",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "west"
+                  "options": "West Wall"
                 },
                 "properties": [
                   {
                     "id": "color",
                     "value": {
                       "fixedColor": "#F48FB1",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "center"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#AB47BC",
                       "mode": "fixed"
                     }
                   }
@@ -23704,7 +23384,8 @@ data:
               "sort": "none"
             }
           },
-          "transparent": true
+          "transparent": true,
+          "description": "Soil moisture at the south and west walls. A probe that is not trusted is left out."
         },
         {
           "id": 11,
@@ -23812,7 +23493,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT feedback_key, zone, signal, status, latest_value, last_sample_ts AT TIME ZONE 'America/Denver' AS local_last_sample, required_action FROM v_irrigation_sensor_feedback_status ORDER BY zone, signal",
+              "rawSql": "SELECT feedback_key, zone, signal, status, latest_value, last_sample_ts AT TIME ZONE 'America/Denver' AS local_last_sample, CASE WHEN status <> 'ok' THEN required_action END AS required_action FROM v_irrigation_sensor_feedback_status ORDER BY zone, signal",
               "format": "table",
               "refId": "A"
             }
@@ -23863,7 +23544,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "WITH wanted(requirement_id, equipment) AS (VALUES ('south_soil_probe_1_repair', 'south_soil_probe_1'), ('center_root_zone_runoff_feedback', 'center_root_zone_runoff_feedback')) SELECT wanted.requirement_id, wanted.equipment, COALESCE(ir.current_status, 'missing') AS status, COALESCE(ml.service_type, '-') AS service_type, ml.next_due, COALESCE(ml.description, ir.recommended_source) AS field_work, COALESCE(ml.notes, ir.blocks_story) AS evidence FROM wanted LEFT JOIN instrumentation_requirements ir USING (requirement_id) LEFT JOIN LATERAL (SELECT service_type, description, next_due, notes FROM maintenance_log WHERE maintenance_log.equipment = wanted.equipment AND maintenance_log.greenhouse_id = 'vallery' ORDER BY ts DESC, id DESC LIMIT 1) ml ON true ORDER BY wanted.requirement_id",
+              "rawSql": "WITH wanted(requirement_id, equipment) AS (VALUES ('south_soil_probe_1_repair', 'south_soil_probe_1'), ('center_root_zone_runoff_feedback', 'center_root_zone_runoff_feedback')) SELECT wanted.requirement_id, wanted.equipment, COALESCE(ir.current_status, 'missing') AS status, COALESCE(ml.service_type, '-') AS service_type, ml.next_due, COALESCE(ml.description, ir.recommended_source) AS field_work, COALESCE(ml.notes, ir.blocks_story) AS evidence FROM wanted LEFT JOIN instrumentation_requirements ir USING (requirement_id) LEFT JOIN LATERAL (SELECT service_type, description, next_due, notes FROM maintenance_log WHERE maintenance_log.equipment = wanted.equipment AND maintenance_log.greenhouse_id = 'vallery' AND next_due IS NOT NULL ORDER BY ts DESC, id DESC LIMIT 1) ml ON true ORDER BY wanted.requirement_id",
               "format": "table",
               "refId": "A"
             }
@@ -23965,7 +23646,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "WITH feedback AS (SELECT 1 AS sort_group, 'feedback_status'::text AS category, feedback_key AS item, status, concat('value=', COALESCE(latest_value::text, '-'), ' last=', COALESCE(last_sample_ts::text, '-')) AS evidence, required_action AS detail FROM v_irrigation_sensor_feedback_status), alerts AS (SELECT 2 AS sort_group, 'open_alert'::text AS category, sensor_id AS item, disposition AS status, severity AS evidence, message AS detail FROM alert_log WHERE alert_type = 'irrigation_feedback_gap' AND resolved_at IS NULL), field_requirements AS (SELECT 3 AS sort_group, 'field_requirement'::text AS category, requirement_id AS item, current_status AS status, COALESCE(updated_at::text, '-') AS evidence, recommended_source AS detail FROM instrumentation_requirements WHERE requirement_id IN ('south_soil_probe_1_repair', 'center_root_zone_runoff_feedback')), registry AS (WITH expected(source_column) AS (VALUES ('soil_moisture_south_1'::text), ('soil_ec_south_1'::text), ('soil_temp_south_1'::text), ('moisture_center'::text), ('ph_runoff_center'::text), ('ec_runoff_center'::text)) SELECT 4 AS sort_group, 'registry_target'::text AS category, e.source_column AS item, CASE WHEN sr.sensor_id IS NULL THEN 'missing' WHEN sr.active IS TRUE AND sr.installed_date IS NOT NULL THEN 'validated' WHEN sr.active IS TRUE THEN 'active_uninstalled' ELSE 'inactive' END AS status, concat('sensor=', COALESCE(sr.sensor_id, '-'), ' installed=', COALESCE(sr.installed_date::text, '-')) AS evidence, COALESCE(sr.notes, '') AS detail FROM expected e LEFT JOIN sensor_registry sr ON sr.source_table = 'climate' AND sr.source_column = e.source_column), validation_logs AS (WITH expected(equipment, description) AS (VALUES ('south_soil_probe_1'::text, 'South soil probe 1 irrigation feedback validation passed.'::text), ('center_root_zone_runoff_feedback'::text, 'Center root-zone and runoff feedback validation passed.'::text)) SELECT 5 AS sort_group, 'validation_log'::text AS category, e.equipment AS item, CASE WHEN ml.id IS NULL THEN 'missing' ELSE 'present' END AS status, COALESCE(ml.ts::text, '-') AS evidence, e.description AS detail FROM expected e LEFT JOIN LATERAL (SELECT id, ts FROM maintenance_log WHERE equipment = e.equipment AND service_type = 'validation' AND description = e.description ORDER BY ts DESC, id DESC LIMIT 1) ml ON true) SELECT category, item, status, evidence, detail FROM (SELECT * FROM feedback UNION ALL SELECT * FROM alerts UNION ALL SELECT * FROM field_requirements UNION ALL SELECT * FROM registry UNION ALL SELECT * FROM validation_logs) rows ORDER BY sort_group, item",
+              "rawSql": "WITH feedback AS (SELECT 1 AS sort_group, 'feedback_status'::text AS category, feedback_key AS item, status, concat('value=', COALESCE(latest_value::text, '-'), ' last=', COALESCE(last_sample_ts::text, '-')) AS evidence, CASE WHEN status <> 'ok' THEN required_action END AS detail FROM v_irrigation_sensor_feedback_status), alerts AS (SELECT 2 AS sort_group, 'open_alert'::text AS category, sensor_id AS item, disposition AS status, severity AS evidence, message AS detail FROM alert_log WHERE alert_type = 'irrigation_feedback_gap' AND resolved_at IS NULL), field_requirements AS (SELECT 3 AS sort_group, 'field_requirement'::text AS category, requirement_id AS item, current_status AS status, COALESCE(updated_at::text, '-') AS evidence, recommended_source AS detail FROM instrumentation_requirements WHERE requirement_id IN ('south_soil_probe_1_repair', 'center_root_zone_runoff_feedback')), registry AS (WITH expected(source_column) AS (VALUES ('soil_moisture_south_1'::text), ('soil_ec_south_1'::text), ('soil_temp_south_1'::text), ('moisture_center'::text), ('ph_runoff_center'::text), ('ec_runoff_center'::text)) SELECT 4 AS sort_group, 'registry_target'::text AS category, e.source_column AS item, CASE WHEN sr.sensor_id IS NULL THEN 'missing' WHEN sr.active IS TRUE AND sr.installed_date IS NOT NULL THEN 'validated' WHEN sr.active IS TRUE THEN 'active_uninstalled' ELSE 'inactive' END AS status, concat('sensor=', COALESCE(sr.sensor_id, '-'), ' installed=', COALESCE(sr.installed_date::text, '-')) AS evidence, COALESCE(sr.notes, '') AS detail FROM expected e LEFT JOIN sensor_registry sr ON sr.source_table = 'climate' AND sr.source_column = e.source_column), validation_logs AS (WITH expected(equipment, description) AS (VALUES ('south_soil_probe_1'::text, 'South soil probe 1 irrigation feedback validation passed.'::text), ('center_root_zone_runoff_feedback'::text, 'Center root-zone and runoff feedback validation passed.'::text)) SELECT 5 AS sort_group, 'validation_log'::text AS category, e.equipment AS item, CASE WHEN ml.id IS NULL THEN 'missing' ELSE 'present' END AS status, COALESCE(ml.ts::text, '-') AS evidence, e.description AS detail FROM expected e LEFT JOIN LATERAL (SELECT id, ts FROM maintenance_log WHERE equipment = e.equipment AND service_type = 'validation' AND description = e.description ORDER BY ts DESC, id DESC LIMIT 1) ml ON true) SELECT category, item, status, evidence, detail FROM (SELECT * FROM feedback UNION ALL SELECT * FROM alerts UNION ALL SELECT * FROM field_requirements UNION ALL SELECT * FROM registry UNION ALL SELECT * FROM validation_logs) rows ORDER BY sort_group, item",
               "format": "table",
               "refId": "A"
             }

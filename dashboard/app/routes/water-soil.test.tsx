@@ -66,6 +66,25 @@ test("Soil: the answer first, conductivity in whole µS/cm, and a silent probe's
   expect(text(document.querySelector("[data-answer]"))).toContain("South Wall has not answered for over 2 hours.");
 });
 
+test("Soil: a moisture that stood still all week and a marked pH are not trusted: no value, no line, not in the answer (#2197)", async () => {
+  open("/water/soil", { fixture: ["in-band", "soil-not-trusted"] });
+  await load();
+  const west = panel("West Wall");
+  expect(text(west)).toContain("Not trusted");
+  expect(text(west)).toContain("Stuck at 100.0% for 7 days: not trusted. The probe last answered");
+  expect(text(west)).toContain("The moisture reading is not trusted, so nothing is drawn.");
+  expect(text(west.querySelector('[data-measure="moisture"] dd'))).toBe("—not trusted");
+  // Its other measures are read as before.
+  expect(text(west.querySelector('[data-measure="ph"] .wat-soil-value'))).toMatch(/^4\.\d/);
+  expect(text(panel("South Wall").querySelector('[data-measure="ph"] dd'))).toBe("—not trusted");
+  expect(text(document.querySelector("[data-answer]"))).not.toContain("West Wall");
+  expect(text(document.querySelector(".wat-summary"))).toContain("1 not trusted");
+  // The trends leave a marked reading out.
+  const ph = text(within(panel("Probe trends")).getByRole("region", { name: "pH" }));
+  expect(ph).toContain("West Wall");
+  expect(ph).not.toContain("South Wall");
+});
+
 test("Soil: an operator edits a zone's range in place and sends only what changed; a viewer sees no Edit", async () => {
   const api = open("/water/soil", { fixture: "in-band" });
   await load();

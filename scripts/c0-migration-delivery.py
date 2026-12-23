@@ -669,6 +669,22 @@ SUCCESSOR_338_DIGESTS = {
     "verdify_ingestor_runtime_login": "8938ac1accf4d2d85f58621383f009c8fa63524f9daa406a0f3b1e2e91686950",
 }
 SUCCESSOR_338_MCP_DIGEST = SUCCESSOR_337_MCP_DIGEST
+# Exact339 (#2118, #2235): the lighting reads take only the rows that decide, the health score reads the newest row that
+# has each figure, and the dashboard may read how far the water ledger is booked. The ordinary seals hash all of these,
+# so both move. It follows 338.
+SUCCESSOR_339 = "339-fast-reads.sql"
+SUCCESSOR_339_SHA256 = "4e30cfff3fa9d19940ff9237f2575ed55332a4db77d7693a5154a8cb35f8a56f"
+SUCCESSOR_339_DIGESTS = {
+    "verdify_api_runtime_login": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
+    "verdify_ingestor_runtime_login": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
+}
+SUCCESSOR_339_MCP_DIGEST = SUCCESSOR_338_MCP_DIGEST
+# Exact340 (#2197, #2118, #2235): the registry marks a sensor that is not trusted, and Grafana reads the watering
+# programs. No role behind a seal may read either, so no seal moves. It follows 339.
+SUCCESSOR_340 = "340-true-charts.sql"
+SUCCESSOR_340_SHA256 = "600e1ced1eab7c49ad4c3d963eca81f2aa43f27f189e385581e6b29549c5863d"
+SUCCESSOR_340_DIGESTS = SUCCESSOR_339_DIGESTS
+SUCCESSOR_340_MCP_DIGEST = SUCCESSOR_339_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -766,6 +782,8 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_336,
         SUCCESSOR_337,
         SUCCESSOR_338,
+        SUCCESSOR_339,
+        SUCCESSOR_340,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -850,6 +868,8 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_336_SHA256,
                 SUCCESSOR_337_SHA256,
                 SUCCESSOR_338_SHA256,
+                SUCCESSOR_339_SHA256,
+                SUCCESSOR_340_SHA256,
             ),
             strict=True,
         ):
@@ -1182,6 +1202,8 @@ COMMIT;"""
         (SUCCESSOR_336, SUCCESSOR_336_DIGESTS),
         (SUCCESSOR_337, SUCCESSOR_337_DIGESTS),
         (SUCCESSOR_338, SUCCESSOR_338_DIGESTS),
+        (SUCCESSOR_339, SUCCESSOR_339_DIGESTS),
+        (SUCCESSOR_340, SUCCESSOR_340_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1355,6 +1377,10 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_337_MCP_DIGEST
         if SUCCESSOR_338 in later:
             expected_mcp = SUCCESSOR_338_MCP_DIGEST
+        if SUCCESSOR_339 in later:
+            expected_mcp = SUCCESSOR_339_MCP_DIGEST
+        if SUCCESSOR_340 in later:
+            expected_mcp = SUCCESSOR_340_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

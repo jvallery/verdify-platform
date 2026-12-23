@@ -15,7 +15,6 @@ from verdify_schemas import (
     CropCatalogCreate,
     CropCatalogEntry,
     CropProfileHour,
-    CropStageTarget,
     Equipment,
     EquipmentAlias,
     EquipmentCreate,
@@ -455,37 +454,6 @@ class TestCropProfileHour:
             vpd_stress_high=2.0,
         )
         assert p.crop_catalog_id is None
-
-
-class TestCropStageTarget:
-    def test_valid(self):
-        t = CropStageTarget(
-            crop_catalog_id=1,
-            crop_slug="tomatoes",
-            growth_stage="fruiting",
-            season="warm",
-            temp_ideal_min_24h=70.0,
-            temp_ideal_max_24h=85.0,
-            vpd_ideal_min_24h=0.8,
-            vpd_ideal_max_24h=1.2,
-            dli_target_mol=25.0,
-            hours_covered=24,
-        )
-        assert t.hours_covered == 24
-
-    def test_hours_capped_at_24(self):
-        with pytest.raises(ValidationError):
-            CropStageTarget(
-                crop_catalog_id=1,
-                crop_slug="tomatoes",
-                growth_stage="fruiting",
-                season="warm",
-                temp_ideal_min_24h=70.0,
-                temp_ideal_max_24h=85.0,
-                vpd_ideal_min_24h=0.8,
-                vpd_ideal_max_24h=1.2,
-                hours_covered=25,
-            )
 
 
 class TestCrossModuleComposition:

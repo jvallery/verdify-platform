@@ -101,13 +101,10 @@ SELECT current_user = session_user
 
 
 async def _init_db_connection(conn: asyncpg.Connection) -> None:
-    # v_planner_performance is small but complex enough for Postgres JIT to
-    # spend seconds compiling it. The DB still uses JIT for other clients.
     if _api_runtime_db_role_required():
         attested = await conn.fetchval(_ORDINARY_RUNTIME_ROLE_ATTESTATION_SQL)
         if attested is not True:
             raise asyncpg.InterfaceError("ordinary API database role attestation failed")
-    await conn.execute("SET jit = off")
 
 
 async def _setup_db_connection(conn: asyncpg.Connection) -> None:
@@ -198,42 +195,6 @@ CLIMATE_AGE_RECENT_SQL = (
     "SELECT extract(epoch FROM now() - max(ts))::int FROM climate WHERE ts > now() - interval '1 day'"
 )
 CLIMATE_AGE_SQL = "SELECT extract(epoch FROM now() - max(ts))::int FROM climate"
-# v_planner_performance's date is the greenhouse's local day; CURRENT_DATE is the server's UTC day, which turns
-# over at 17:00 MST (18:00 MDT) and left /health without the two numbers every evening (TEL-26).
-HEALTH_SCORECARD_SQL = (
-    "SELECT compliance_pct, planner_score FROM v_planner_performance "
-    "WHERE date = (now() AT TIME ZONE 'America/Denver')::date"
-)
-# v_planner_performance aggregates the whole history (~1 s per read), and /health is
-# probed several times a minute, so its two scorecard numbers are served from a
-# per-process cache refreshed in the background once they are older than this.
-HEALTH_SCORECARD_TTL_SECONDS = 60.0
-_health_scorecard: dict = {"value": None, "at": None, "task": None}
-
-
-async def _refresh_health_scorecard() -> None:
-    try:
-        async with pool.acquire() as conn:
-            row = await conn.fetchrow(HEALTH_SCORECARD_SQL)
-        _health_scorecard["value"] = {
-            key: value if value is None else float(value) for key, value in (row or {}).items()
-        }
-    except Exception:  # keep serving the last value; the next stale read retries
-        log.warning("health scorecard refresh failed", exc_info=True)
-    _health_scorecard["at"] = time.monotonic()
-
-
-async def _health_scorecard_checks() -> dict:
-    """The /health scorecard numbers: read once, then stale-while-revalidate. Without an answer /health shows null."""
-
-    if _health_scorecard["at"] is None:
-        await _refresh_health_scorecard()
-    task = _health_scorecard["task"]
-    if time.monotonic() - _health_scorecard["at"] > HEALTH_SCORECARD_TTL_SECONDS and (task is None or task.done()):
-        _health_scorecard["task"] = asyncio.create_task(_refresh_health_scorecard())
-    return dict(_health_scorecard["value"] or {})
-
-
 CLIMATE_ACTION_PROOF_MISSING_SQL = """
 WITH latest AS (
     SELECT climate_action,
@@ -777,9 +738,6 @@ async def health():
             "SELECT value FROM system_state WHERE entity = 'greenhouse_state' ORDER BY ts DESC LIMIT 1"
         )
         checks["greenhouse_mode"] = mode
-
-    # Scorecard (cached; see HEALTH_SCORECARD_TTL_SECONDS), read after the connection above is released.
-    checks.update(await _health_scorecard_checks())
 
     # Service health inferred from data freshness (API runs inside Docker — no systemctl/host access)
     climate_age = checks.get("climate_age_seconds", 999)

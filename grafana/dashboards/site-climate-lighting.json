@@ -963,7 +963,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(c.ts), CASE\n  WHEN EXTRACT(hour FROM c.ts AT TIME ZONE 'America/Denver')::int >= p.sunrise_hour\n   AND EXTRACT(hour FROM c.ts AT TIME ZONE 'America/Denver')::int < p.cutoff_hour\n  THEN 'Window open' ELSE 'Window closed' END AS \"Policy Window\"\nFROM climate c CROSS JOIN LATERAL fn_lighting_policy(c.ts, 'vallery') p\nWHERE $__timeFilter(c.ts) ORDER BY c.ts",
+          "rawSql": "SELECT h AS time, CASE\n  WHEN EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') >= p.sunrise_hour\n   AND EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') < p.cutoff_hour\n  THEN 'Window open' ELSE 'Window closed' END AS \"Policy Window\"\nFROM generate_series(date_trunc('hour', $__timeFrom()::timestamptz), LEAST($__timeTo()::timestamptz, now()), interval '1 hour') h\nCROSS JOIN LATERAL fn_lighting_policy(h, 'vallery') p ORDER BY h",
           "refId": "C"
         },
         {

@@ -57,16 +57,17 @@ export default function WaterSoil() {
     </div>;
   }
   const metrics = registry.data.items;
+  const untrusted = targets.data?.untrusted ?? [];
   // The answer first (design review A4), then the zones side by side, three a row at 1440 px, under one key for their charts (A3).
   return <div className="wat-soil">
     <p className="page-answer wat-answer" data-answer="">{answer ?? "Reading the soil probes…"}</p>
     <ChartGroup label="Moisture against each zone's range" items={SOIL_KEY} className="wat-soil-group">
       <div className="wat-soil-grid">
         {zones.map((target) => <PanelErrorBoundary key={target.zone} thing={`the ${target.zone} probe`}>
-          <SoilZone target={target} registry={metrics} onReport={onReport} />
+          <SoilZone target={target} registry={metrics} untrusted={untrusted} onReport={onReport} />
         </PanelErrorBoundary>)}
       </div>
     </ChartGroup>
-    <SoilTrends targets={zones} registry={metrics} />
+    <SoilTrends targets={zones} registry={metrics.filter((metric) => !untrusted.includes(metric.key))} />
   </div>;
 }

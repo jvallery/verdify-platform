@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import sys
 from collections import Counter
 from copy import deepcopy
@@ -262,19 +263,32 @@ def _cached_panel(panel_id):
     return next(p for p in _iter_panels(dashboard) if p.get("id") == panel_id)
 
 
-def test_all_cached_curve_consumers_have_explicit_nonphysical_provenance():
+def test_all_cached_curve_consumers_are_known_and_reconstructions_say_so():
     brand = _brand()
-    found = []
+    kinds = {}
     for path in _dashboard_paths():
         for panel in _iter_panels(json.loads(path.read_text())):
             if "v_band_curve" not in _panel_sql(panel):
                 continue
-            found.append((path.name, panel["id"]))
+            kinds[path.name, panel["id"]] = brand.cached_band_kind(panel)
             assert not brand.check_cached_band_lineage(str(path), panel)
-    assert set(found) == {("site-home.json", i) for i in (30, 31, 40, 41, 42)}
+    edges_only = {("site-home.json", i): None for i in (30, 31, 40)}
+    assert kinds == edges_only | {("site-home.json", 41): "zones", ("site-home.json", 42): "delta"}
 
 
-@pytest.mark.parametrize("panel_id", [30, 31, 40, 41, 42])
+@pytest.mark.parametrize(("panel_id", "axis"), [(30, "temp"), (31, "vpd"), (40, "temp")])
+def test_edges_of_the_band_are_drawn_without_a_middle_line(panel_id, axis):
+    brand = _brand()
+    panel = _cached_panel(panel_id)
+    assert panel["title"].endswith("Against the Band")
+    assert not re.search("_target|reconstruct", json.dumps(panel), re.I)
+    assert brand.override_props(panel, "Band High")["custom.fillBelowTo"] == "Band Low"
+    curve = next(t for t in panel["targets"] if "v_band_curve" in t["rawSql"])
+    curve["rawSql"] = curve["rawSql"].replace(f"{axis}_low", f'{axis}_target AS "Middle", {axis}_low')
+    assert brand.check_cached_band_lineage("middle line", panel)
+
+
+@pytest.mark.parametrize("panel_id", [41, 42])
 def test_cached_normalizer_preserves_calculations_styles_and_general_brand_lineage(panel_id):
     brand = _brand()
     panel = _cached_panel(panel_id)
@@ -301,13 +315,9 @@ def test_cached_normalizer_preserves_calculations_styles_and_general_brand_linea
     brand.normalize_public_panel_schema(legacy)
     brand.brand_field_config(legacy, "site-home")
     assert not brand.check_cached_band_lineage("branded", legacy)
-    if panel_id in (30, 31):
-        props = brand.override_props(legacy, "Reconstructed Target")
-        assert props["color"]["fixedColor"] == brand.HOMEPAGE_TARGET_LINE_COLOR
-        assert props["custom.lineStyle"] == brand.HOMEPAGE_TARGET_LINE_STYLE
 
 
-@pytest.mark.parametrize("panel_id", [30, 31, 40, 41, 42])
+@pytest.mark.parametrize("panel_id", [41, 42])
 @pytest.mark.parametrize("regression", ["old_title", "old_alias", "claim", "hidden", "missing_series", "unknown_query"])
 def test_cached_lineage_checker_rejects_false_proof_and_missing_labels(panel_id, regression):
     brand = _brand()

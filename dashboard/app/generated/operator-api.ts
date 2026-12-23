@@ -1021,7 +1021,7 @@ export interface paths {
         };
         /**
          * Every probe zone's soil-moisture target (#1345)
-         * @description One row per probe zone (south_1, south_2, west) from soil_moisture_targets (migration 303): wilt_pct, min_pct, max_pct and saturation_pct in percent, always 0 <= wilt < min < max < saturation <= 100; the note; the probe (climate column) and sensor it applies to and the crops.zone whose plantings let soil_dryout page; who last changed it, when and why. No crop name: targets are plant-agnostic.
+         * @description One row per probe zone (south_1, south_2, west) from soil_moisture_targets (migration 303): wilt_pct, min_pct, max_pct and saturation_pct in percent, always 0 <= wilt < min < max < saturation <= 100; the note; the probe (climate column) and sensor it applies to and the crops.zone whose plantings let soil_dryout page; who last changed it, when and why. No crop name: targets are plant-agnostic. Beside the rows, the sensors that sensor_registry marks as not trusted (migration 340).
          */
         readonly get: operations["API-SOIL-01"];
         readonly put?: never;
@@ -3709,7 +3709,7 @@ export interface components {
             /** @description false with read_only_reason; the irrigation_site rows are writable before the engine firmware too (their writes wait, state_reason no_engine) */
             readonly writable: boolean;
         };
-        /** @description What a setting is and what changing it does to the controller (#1332). One source for the dashboard, MCP and the lab ai-tunables page. raise and lower are null on a read-only row; for a switch they say what turning it on and off does. */
+        /** @description What a setting is and what changing it does to the controller (#1332). One source for the dashboard and MCP. raise and lower are null on a read-only row; for a switch they say what turning it on and off does. */
         readonly SettingHelp: {
             /** @description An interaction or safety note */
             readonly caution?: string | null;
@@ -3724,8 +3724,6 @@ export interface components {
             readonly lower?: string | null;
             /** @description What happens to the greenhouse when the value goes up (a switch turned on) */
             readonly raise?: string | null;
-            /** @description The setting's entry on the lab ai-tunables reference page */
-            readonly reference_url?: string | null;
             /** @description One line */
             readonly summary: string;
         };
@@ -3809,6 +3807,8 @@ export interface components {
         };
         readonly SoilTargets: {
             readonly targets: readonly components["schemas"]["SoilTarget"][];
+            /** @description The metric keys (API-03) whose sensor reports values that are known to be wrong */
+            readonly untrusted?: readonly string[];
         };
         /** @description The thresholds or note to change; at least one. The merged row must stay ordered. */
         readonly SoilTargetWrite: {

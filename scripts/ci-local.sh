@@ -168,6 +168,8 @@ if in_part pure-logic; then
     tests/test_336_retired_parts_delivery.py
     tests/test_337_database_logins_delivery.py
     tests/test_338_api_login_loses_unused_rights_delivery.py
+    tests/test_339_fast_reads_delivery.py
+    tests/test_340_true_charts_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_sen0604_wall_probes.py
@@ -207,7 +209,6 @@ if in_part pure-logic; then
     tests/test_dashboard_db_next_reads.py
     tests/test_13_grafana_band_traceability.py
     tests/test_14_shadow_mode.py
-    tests/test_14_site_doctor.py
     tests/test_16_writer_lifecycle.py
     tests/test_17_planner_health_surface.py
     tests/test_cnpg_s2_profile.py
@@ -279,7 +280,6 @@ if in_part pure-logic; then
     tests/test_growlight_boundary_episodes.py
     tests/test_firmware_provisional_rollback.py
     tests/test_firmware_crop_agnostic_guard.py
-    tests/test_generate_daily_plan.py
     tests/test_grafana_cm_check.py
     tests/test_grafana_manifest_security.py
     tests/test_grafana_saved_public.py
@@ -327,10 +327,8 @@ if in_part pure-logic; then
     tests/test_prod_sync_order_and_claims.py
     tests/test_prod_sync_paused.py
     tests/test_psql_verdify_backend.py
-    tests/test_public_output_generators.py
     tests/test_public_output_guard.py
     tests/test_public_output_policy.py
-    tests/test_public_zone_renderer.py
     tests/test_release_dockerfile_base_pins.py
     tests/test_route_only_crop_band_reader.py
     tests/test_runtime_role_cutover_manifests.py
@@ -389,7 +387,6 @@ if in_part pure-logic; then
     tests/test_gha_buildcheck_recipe.py
     tests/test_image_imports.py
     tests/test_irrigation_schedule_conflicts.py
-    tests/test_lab_plantings_render.py
     tests/test_product_metrics.py
     tests/test_verdify_services_soil.py
     tests/test_climate_law_year.py
@@ -421,6 +418,7 @@ if in_part rest; then
   $PY -m pytest -q -rs \
     tests/test_01_infrastructure.py \
     tests/test_12_fidelity.py \
+    tests/test_15_lab_site_followup.py \
     tests/test_18_hermes_run_reconcile.py \
     tests/test_260_scorecard_repair.py \
     tests/test_261_outcome_kpi_acl.py \
@@ -436,7 +434,6 @@ if in_part rest; then
     tests/test_cortex_vision_client.py \
     tests/test_db_solar_sql_contract.py \
     tests/test_dli_availability.py \
-    tests/test_dli_lesson_suppression.py \
     tests/test_experiment_v2_credential_bootstrap.py \
     tests/test_experiment_v2_direct_launch.py \
     tests/test_experiment_v2_direct_physical_proof.py \
@@ -463,7 +460,6 @@ if in_part rest; then
     tests/test_mcp_tool_audit.py \
     tests/test_migration_rollback_safety.py \
     tests/test_native_route_grafana.py \
-    tests/test_no_committed_db_password.py \
     tests/test_occupancy_mqtt.py \
     tests/test_outcome_kpi_cycle_reconciliation.py \
     tests/test_physical_crop_band_evidence.py \
@@ -485,15 +481,13 @@ if in_part rest; then
   # Intentionally NOT collected by this gate:
   # - Live stack / production (curl through Traefik, kubectl exec into
   #   verdify-db-0, docker exec): tests/test_02_database.py, test_03_api.py,
-  #   test_05_ingestor.py, test_06_website.py,
-  #   test_08_observability.py, test_13_operational_recovery.py. Several mix in
-  #   offline classes; split those out before adding them here.
+  #   test_05_ingestor.py, test_08_observability.py,
+  #   test_13_operational_recovery.py. Several mix in offline classes; split
+  #   those out before adding them here.
   # - Private database fixtures run by other CI steps: tests/test_dashboard_db_*.py
   #   (verdify-platform-ci campaign step, private TimescaleDB).
   # - Private PostgreSQL only, every test skips without a *_TEST_PG_BIN / DSN:
   #   tests/test_daily_climate_metric_revisions.py.
-  # - tests/test_15_lab_site_followup.py reads the Iris vault site content
-  #   (VERDIFY_SITE_VAULT or /mnt/iris/verdify-vault/website), which is not in this repo.
 
   step "migration rollback safety classification"
   $PY scripts/check_migration_rollback_safety.py

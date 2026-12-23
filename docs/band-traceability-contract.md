@@ -56,13 +56,12 @@ exact Argo revision is Synced + Healthy, loaded dashboard JSON has the new
 contract, and representative temperature/VPD panels actually render legible
 titles, legend and tooltip. A cached PNG or healthy old revision is insufficient.
 
-The five `site-home` cached-curve panels have a separate reconstruction contract:
+The `site-home` panels 30, 31 and 40 draw only the two edges of the band from
+`v_band_curve`, the full low..high range at which the controller acts. They have
+plain titles and no line in the middle; the check refuses a chart that draws one.
 
-- Panels 30/31/40 plot materialized house-anchor curves narrowed by the latest
-  cached `band_track_fraction` (or default 0.25), plus the reconstructed target.
-  Their labels are Reconstructed Track Low/High and Reconstructed Target. This
-  is not the full low..high envelope; the fraction is applied across the whole
-  window without establishing historical validity, cache age or device acceptance.
+The two other `site-home` cached-curve panels have a separate reconstruction contract:
+
 - Panel 41 labels cached per-zone target curves as reconstructed zone targets,
   not time-frozen crop-profile history or observed device targets.
 - Panel 42 labels its normalized climate-minus-cached-target calculation as a
@@ -72,7 +71,7 @@ The five `site-home` cached-curve panels have a separate reconstruction contract
   Its legacy climate aggregation is not greenhouse-filtered and remains diagnostic
   only; this label repair does not qualify that query for outcome measurement.
 
-The cached consumers retain their SQL calculations and recorded state/relay
+These two panels retain their SQL calculations and recorded state/relay
 series, with cache-age and physical-proof limitations stated in each description.
 All reconstructed/reference labels remain visible in legend and tooltip. These
 checks do not certify the complete Grafana/site styling, live loaded source or

@@ -373,7 +373,7 @@ def test_data_continuity_from_live_rows():
     ]
     freshness = dict.fromkeys(sh.FLOW_TABLES, 4.0) | {"setpoint_changes": None}
     flow = dict.fromkeys(sh.FLOW_TABLES, 5) | {"setpoint_changes": 0}
-    probes = dict.fromkeys(sh.PROBES, 30.0) | {"co2_ppm": None}
+    probes = dict.fromkeys(sh.PROBES, 30.0) | {"rh_case": None}
     rows = {
         sh.HEALTH_SQL: HEALTH_ROW | {"gap_log_state": "off: nvs_slow"},
         sh.OUTAGES_SQL: outages,
@@ -382,7 +382,7 @@ def test_data_continuity_from_live_rows():
         sh.FRESHNESS_SQL: freshness,
         sh.FLOW_SQL: flow,
         sh.PROBES_SQL: probes,
-        sh.probe_last_seen_sql(["co2_ppm"]): {"co2_ppm": NOW - timedelta(days=3)},
+        sh.probe_last_seen_sql(["rh_case"]): {"rh_case": NOW - timedelta(days=3)},
         sh.STATE_ROWS_SQL: STATE,
     }
     conn = FakeConn(rows)
@@ -398,10 +398,10 @@ def test_data_continuity_from_live_rows():
     assert [t["table"] for t in body["tables"]] == list(sh.FLOW_TABLES)
     assert body["tables"][-1] == {"table": "setpoint_changes", "last_row_age_s": None, "rows_5m": 0}
     probe = {p["sensor"]: p["age_s"] for p in body["probes"]}
-    assert probe["climate.temp_north"] == 30.0 and probe["climate.co2_ppm"] == 7200
+    assert probe["climate.temp_north"] == 30.0 and probe["climate.rh_case"] == 7200
     seen = {p["sensor"]: p["last_seen_at"] for p in body["probes"]}
-    assert seen["climate.temp_north"] is None and seen["climate.co2_ppm"] == "2026-11-14T16:00:00Z"
-    assert conn.calls.index((sh.probe_last_seen_sql(["co2_ppm"]), ())) > conn.calls.index((sh.PROBES_SQL, ()))
+    assert seen["climate.temp_north"] is None and seen["climate.rh_case"] == "2026-11-14T16:00:00Z"
+    assert conn.calls.index((sh.probe_last_seen_sql(["rh_case"]), ())) > conn.calls.index((sh.PROBES_SQL, ()))
     assert body["ingestor"] == {
         "heartbeat_age_s": 9.0,
         "reconnects": 0,
@@ -413,13 +413,13 @@ def test_data_continuity_from_live_rows():
 
 
 def test_a_silent_probe_says_when_it_last_answered():
-    # Live-shaped: the seven soil probes silent since 2026-11-14, co2 out of the window an hour ago, the rest fresh.
+    # Live-shaped: the seven soil probes silent since 2026-11-14, rh_case out of the window an hour ago, the rest fresh.
     soil = [probe for probe in sh.PROBES if probe.startswith("soil_")]
-    row = dict.fromkeys(sh.PROBES, 42.0) | dict.fromkeys([*soil, "co2_ppm"])
-    assert sh.unseen_probes(row) == ["co2_ppm", *soil]  # PROBES order
+    row = dict.fromkeys(sh.PROBES, 42.0) | dict.fromkeys([*soil, "rh_case"])
+    assert sh.unseen_probes(row) == ["rh_case", *soil]  # PROBES order
     last_seen = dict.fromkeys(soil, NOW - timedelta(days=3)) | {
         "soil_ec_south_1": None,
-        "co2_ppm": NOW - timedelta(hours=3),
+        "rh_case": NOW - timedelta(hours=3),
     }
     ages = {probe.sensor: probe for probe in sh.probe_ages(row, last_seen)}
     assert len(ages) == len(sh.PROBES)
@@ -428,8 +428,8 @@ def test_a_silent_probe_says_when_it_last_answered():
         "age_s": 42.0,
         "last_seen_at": None,
     }
-    assert ages["climate.co2_ppm"].model_dump() == {
-        "sensor": "climate.co2_ppm",
+    assert ages["climate.rh_case"].model_dump() == {
+        "sensor": "climate.rh_case",
         "age_s": 7200,
         "last_seen_at": NOW - timedelta(hours=3),
     }
@@ -443,13 +443,13 @@ def test_a_silent_probe_says_when_it_last_answered():
 
 
 def test_the_last_seen_statement_is_built_from_the_probes_alone_and_bounded():
-    sql = sh.probe_last_seen_sql(["co2_ppm", "soil_ec_south_1"])
+    sql = sh.probe_last_seen_sql(["rh_case", "soil_ec_south_1"])
     assert sql == (
-        "SELECT max(ts) FILTER (WHERE co2_ppm IS NOT NULL) AS co2_ppm, "
+        "SELECT max(ts) FILTER (WHERE rh_case IS NOT NULL) AS rh_case, "
         "max(ts) FILTER (WHERE soil_ec_south_1 IS NOT NULL) AS soil_ec_south_1 "
         "FROM climate WHERE ts > now() - interval '30 days'"
     )
-    for bad in ([], ["co2_ppm; DROP TABLE climate"], ["temp_avg"], ["co2_ppm", "ts"]):
+    for bad in ([], ["rh_case; DROP TABLE climate"], ["temp_avg"], ["rh_case", "ts"]):
         with pytest.raises(ValueError):
             sh.probe_last_seen_sql(bad)
     # PROBES_SQL, which /metrics runs too, is unchanged: one 2 h pass of ages.

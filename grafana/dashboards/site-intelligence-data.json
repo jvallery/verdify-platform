@@ -518,7 +518,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT $__time(ts), heap_bytes / 1024.0 AS \"Heap kB\" FROM diagnostics WHERE $__timeFilter(ts) AND heap_bytes IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), heap_bytes AS \"Heap kB\" FROM diagnostics WHERE $__timeFilter(ts) AND heap_bytes IS NOT NULL ORDER BY ts",
           "format": "time_series",
           "refId": "A",
           "datasource": {

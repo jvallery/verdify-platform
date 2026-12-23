@@ -1,28 +1,16 @@
 #!/usr/bin/env bash
-# Initialize the shared Lab cache without exposing a partially copied tree.
+# Check the publisher's work folder and the site of the last run before a run.
 #
-# Both the publisher CronJob and the Lab Deployment run this exact helper from
-# the publisher image.  The persistent wrapper lock serializes migration,
-# optional bootstrap seeding, and the publisher's later scan/promote phase.
+# The persistent wrapper lock keeps it apart from the publisher's scan/promote phase.
 set -euo pipefail
 
 ORIGINAL_ARGS=("$@")
 ROOT="/work/publisher"
-LEGACY="/work/public"
-BOOTSTRAP=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --root)
       ROOT="$2"
-      shift 2
-      ;;
-    --legacy)
-      LEGACY="$2"
-      shift 2
-      ;;
-    --bootstrap)
-      BOOTSTRAP="$2"
       shift 2
       ;;
     *)
@@ -54,7 +42,6 @@ umask 077
 
 READY="$ROOT/.layout-v2-scanned-ready"
 PUBLIC="$ROOT/public"
-OLD="$ROOT/.layout-v1-old"
 
 if [[ ! -f "$CACHE_LOCK_HELPER" ]]; then
   echo "Lab cache lock initialization failed" >&2
@@ -72,31 +59,14 @@ if ! "$CACHE_PYTHON" "$CACHE_LOCK_HELPER" --root "$ROOT" --fd 9 --verify-held >/
   exit 2
 fi
 
-SCAN_COUNT=0
-SCAN_SECONDS=0
 INIT_STARTED=$SECONDS
 
-validate_public_tree() {
-  local scan_started=$SECONDS
-  local source="$1"
-  local diagnostic="${2:-Lab cache public tree validation failed}"
-  local attestation="${3:-}"
-  local -a guard_args=(--root "$source")
-
-  if [[ -n "$attestation" ]]; then
-    guard_args+=(--attestation-report "$attestation")
-  fi
-
+# Scans the public tree and leaves the report of a clean scan in MARKER.
+validate_public_tree() { # MARKER
   if [[ ! -f "$PUBLIC_OUTPUT_GUARD" ]] \
       || ! timeout --kill-after=5s "${PUBLIC_OUTPUT_GUARD_TIMEOUT}s" \
-        "$PUBLIC_OUTPUT_PYTHON" "$PUBLIC_OUTPUT_GUARD" "${guard_args[@]}" >/dev/null 2>&1; then
-    if [[ -n "$attestation" ]]; then
-      rm -f -- "$attestation"
-    fi
-    echo "$diagnostic" >&2
-    return 1
-  fi
-  if [[ -n "$attestation" ]] && ! "$CACHE_PYTHON" -c '
+        "$PUBLIC_OUTPUT_PYTHON" "$PUBLIC_OUTPUT_GUARD" --root "$PUBLIC" --attestation-report "$1" >/dev/null 2>&1 \
+      || ! "$CACHE_PYTHON" -c '
 import json
 import re
 import sys
@@ -115,25 +85,16 @@ if not all(re.fullmatch(r"sha256:[0-9a-f]{64}", value[key]) for key in ("root_id
 canonical = json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n"
 if raw != canonical:
     raise ValueError
-' "$attestation" >/dev/null 2>&1; then
-    rm -f -- "$attestation"
-    echo "$diagnostic" >&2
+' "$1" >/dev/null 2>&1; then
+    rm -f -- "$1"
+    echo "Lab cache public tree validation failed" >&2
     return 1
   fi
-  SCAN_COUNT=$((SCAN_COUNT + 1))
-  SCAN_SECONDS=$((SCAN_SECONDS + SECONDS - scan_started))
 }
 
-path_exists_nofollow() {
-  [[ -L "$1" || -e "$1" ]]
-}
-
-require_real_directory() {
-  local path="$1"
-  local diagnostic="$2"
-
-  if [[ -L "$path" || ! -d "$path" ]]; then
-    echo "$diagnostic" >&2
+require_public_directory() {
+  if [[ -L "$PUBLIC" || ! -d "$PUBLIC" ]]; then
+    echo "Lab cache public root is not a directory" >&2
     return 1
   fi
 }
@@ -157,173 +118,26 @@ finally:
   fi
 }
 
-# Validate sources that can be installed before recovery or public mutation.
-# A populated v2 public tree never consumes the obsolete legacy directory;
-# rescanning that unserved residue wastes a full scan on every warm CronJob.
-# The scanner owns symlink/hardlink/special-entry and content policy; diagnostics
-# stay fixed and non-reflective so an unsafe filename or value is never logged.
-if [[ -L "$LEGACY" || -e "$LEGACY" ]] \
-    && ! { [[ ! -L "$PUBLIC" && -d "$PUBLIC" ]] \
-      && [[ -n "$(find "$PUBLIC" -mindepth 1 -print -quit)" ]]; }; then
-  validate_public_tree "$LEGACY"
-fi
-if [[ -n "$BOOTSTRAP" ]]; then
-  validate_public_tree "$BOOTSTRAP"
-fi
-
-# Classify both rename endpoints without following links.  If both names exist,
-# validate the still-served live tree before touching the old residue.  Every
-# old residue is independently validated before it can be renamed or removed.
-public_present=false
-old_present=false
-if path_exists_nofollow "$PUBLIC"; then
-  require_real_directory "$PUBLIC" "Lab cache public root is not a directory"
-  public_present=true
-fi
-if path_exists_nofollow "$OLD"; then
-  require_real_directory "$OLD" "Lab cache recovery residue validation failed"
-  old_present=true
-fi
-if [[ "$public_present" == true && "$old_present" == true ]]; then
-  validate_public_tree "$PUBLIC"
-fi
-if [[ "$old_present" == true ]]; then
-  validate_public_tree "$OLD" "Lab cache recovery residue validation failed"
-fi
-
-# Recover either side of an interrupted two-rename replacement only after the
-# exact old tree has passed the canonical scanner.  A new pod does not start
-# until init completes; nginx resolves publisher/public by pathname.
-if [[ "$public_present" == false && "$old_present" == true ]]; then
-  mv -- "$OLD" "$PUBLIC"
-  public_present=true
-elif [[ "$public_present" == true && "$old_present" == true ]]; then
-  rm -rf -- "$OLD"
-fi
-find "$ROOT" -mindepth 1 -maxdepth 1 -type d \
-  \( -name '.layout-v1-init.*' -o -name '.layout-v2-init.*' \) \
-  -user "$(id -u)" -exec rm -rf -- {} +
-
-tree_has_entries() {
-  [[ ! -L "$1" && -d "$1" ]] && [[ -n "$(find "$1" -mindepth 1 -print -quit)" ]]
-}
-
-has_regular_homepage() {
-  [[ ! -L "$PUBLIC/index.html" && -f "$PUBLIC/index.html" ]]
-}
-
-# The baked fallback is only a fallback if it is actually THIS site.  The
-# verdify-lab image is built in verdify-site-legacy, and when its Quartz build
-# runs without the Verdify content tree it emits Quartz's own upstream docs
-# ("Welcome to Quartz 4", philosophy/, migrating-from-Quartz-3/...).  The
-# content-policy scanner passes that tree happily — nothing in it is
-# prohibited, it is simply the wrong site — so on 2026-07-26 an emptied cache
-# PVC seeded it and lab.verdify.ai served Quartz's documentation under the
-# Verdify brand.
-#
-# Neither directory names nor homepage metadata discriminate.  `advanced/`,
-# `features/`, `plugins/`, `images/`, `static/` and `tags/` exist in BOTH trees,
-# and quartz.config.ts stamps og:site_name "Verdify Lab" plus the Verdify
-# description onto a contentless build too.  Only content-derived routes do:
-# four of the pages in deploy/k8s/lab-content/pages.
-LAB_IDENTITY_ROUTES=(
-  "greenhouse.html"
-  "climate.html"
-  "record.html"
-  "start/contact.html"
-)
-
-is_lab_site_tree() {
-  local source="$1"
-  local route
-
-  [[ ! -L "$source/index.html" && -f "$source/index.html" ]] || return 1
-
-  # Require the whole route set, not one marker: a single dummy page dropped
-  # into a stock Quartz tree must not be able to satisfy this.
-  for route in "${LAB_IDENTITY_ROUTES[@]}"; do
-    [[ ! -L "$source/$route" && -f "$source/$route" ]] || return 1
-  done
-}
-
-replace_public_from() {
-  local source="$1"
-  local candidate
-
-  candidate="$(mktemp -d "$ROOT/.layout-v2-init.XXXXXX")"
-  if ! cp -a -- "$source"/. "$candidate"/ >/dev/null 2>&1; then
-    rm -rf -- "$candidate"
-    echo "Lab cache public candidate copy failed" >&2
-    return 1
-  fi
-  # BSD chmod (the operator Mac) does not accept GNU's post-mode `--` form.
-  # `candidate` is an absolute mktemp path, so no option ambiguity exists.
-  chmod 0755 "$candidate"
-  if ! validate_public_tree "$candidate"; then
-    rm -rf -- "$candidate"
-    return 1
-  fi
-  # Identity is checked on the exact tree about to be installed, never only on
-  # the pre-copy source: the candidate is what becomes the public site, and a
-  # source-only check leaves a window where the two differ.  This covers the
-  # legacy promotion path too — on 2026-07-26 the legacy directory was itself
-  # the stock Quartz tree, so promoting it unchecked would have republished it.
-  if ! is_lab_site_tree "$candidate"; then
-    rm -rf -- "$candidate"
-    echo "Lab cache candidate is not a Verdify Lab build; refusing to install it" >&2
-    return 1
-  fi
-
-  if path_exists_nofollow "$OLD"; then
-    echo "Lab cache recovery residue validation failed" >&2
-    return 1
-  fi
-  if path_exists_nofollow "$PUBLIC"; then
-    require_real_directory "$PUBLIC" "Lab cache public root is not a directory"
-    mv -- "$PUBLIC" "$OLD"
-  fi
-  mv -- "$candidate" "$PUBLIC"
-  rm -rf -- "$OLD"
-}
-
 # The marker records layout state only.  It is never consulted as content trust:
 # every invocation rescans the current public tree and atomically refreshes the
 # marker with the scanner's root identity plus canonical inventory digest.
-if ! tree_has_entries "$PUBLIC" && tree_has_entries "$LEGACY"; then
-  replace_public_from "$LEGACY"
-elif ! path_exists_nofollow "$PUBLIC"; then
+if [[ ! -L "$PUBLIC" && ! -e "$PUBLIC" ]]; then
   mkdir -- "$PUBLIC"
 fi
-require_real_directory "$PUBLIC" "Lab cache public root is not a directory"
-# A bootstrap replacement still validates the old live tree before mutation;
-# a warm tree has no replacement and needs only the final binding scan.
-if [[ -n "$BOOTSTRAP" ]] && ! has_regular_homepage && tree_has_entries "$BOOTSTRAP"; then
-  validate_public_tree "$PUBLIC"
-fi
+require_public_directory
 chmod_public_directory
-
-# Only the Lab Deployment supplies a baked bootstrap.  It is installed while
-# holding the same lock used by the publisher main process, and only when the
-# completed live tree has no homepage.  Thus pod order is irrelevant.
-# Refuse a foreign tree rather than publish it.  replace_public_from validates
-# the copied candidate and returns non-zero, so `set -e` fails init here: that
-# keeps an already-serving pod in place (maxUnavailable: 0) and makes an
-# unusable bootstrap a loud, alertable rollout failure instead of a silently
-# wrong public site.
-if [[ -n "$BOOTSTRAP" ]] && ! has_regular_homepage && tree_has_entries "$BOOTSTRAP"; then
-  replace_public_from "$BOOTSTRAP"
-fi
 
 # Validate the exact current pathname before success.  Any permission change
 # used an O_NOFOLLOW directory descriptor;
 # this final pass binds the marker to the final served state.
-require_real_directory "$PUBLIC" "Lab cache public root is not a directory"
+require_public_directory
 ready_tmp="$(mktemp "$ROOT/.layout-v2-scanned-ready.XXXXXX")"
-validate_public_tree "$PUBLIC" "Lab cache public tree validation failed" "$ready_tmp"
+scan_started=$SECONDS
+validate_public_tree "$ready_tmp"
+scan_seconds=$((SECONDS - scan_started))
 
-# Do not certify an empty publisher-only cache: the later site initializer must
-# validate its baked bootstrap (or a publisher-generated homepage) first.
-if has_regular_homepage; then
+# Do not certify an empty cache.
+if [[ ! -L "$PUBLIC/index.html" && -f "$PUBLIC/index.html" ]]; then
   chmod 0600 "$ready_tmp"
   mv -f -- "$ready_tmp" "$READY"
 else
@@ -331,5 +145,4 @@ else
 fi
 
 # Emit only fixed phase names and integer durations; never tree paths/content.
-printf "Lab cache initialization: scans=%s scan_seconds=%s total_seconds=%s\n" \
-  "$SCAN_COUNT" "$SCAN_SECONDS" "$((SECONDS - INIT_STARTED))"
+printf "Lab cache initialization: scan_seconds=%s total_seconds=%s\n" "$scan_seconds" "$((SECONDS - INIT_STARTED))"

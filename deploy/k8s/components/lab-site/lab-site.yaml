@@ -10,8 +10,7 @@
 # nginx. To preserve the non-root posture used across the web tier (runAsNonRoot,
 # readOnlyRootFilesystem, drop ALL caps) nginx runs as a non-root UID (the
 # official nginx 1.30.9 image; pid in an emptyDir /run, temp paths in
-# /var/cache/nginx) and must LISTEN ON 8080 — NOT the privileged :80 the in-repo site/nginx.conf currently
-# uses. The pinned generic nginx runtime is content-free; the ConfigMap below
+# /var/cache/nginx) and must LISTEN ON 8080. The pinned generic nginx runtime is content-free; the ConfigMap below
 # owns the static-site location/try_files rules. The container :8080 + Service
 # targetPort + probe all stay in lockstep on 8080, the same contract Traefik's
 # kubernetescrd provider resolves against (Service port).

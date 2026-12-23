@@ -1,6 +1,6 @@
-"""Plan, PlanTransition, PlanHypothesisStructured, PlanEvaluation.
+"""Plan, PlanTransition, PlanHypothesisStructured.
 
-Maps 1:1 onto the MCP `set_plan` / `plan_evaluate` tool contracts and the
+Maps 1:1 onto the MCP `set_plan` tool contract and the
 `setpoint_plan` + `plan_journal` DB tables. Validation happens at the MCP
 boundary so malformed planner output fails loud instead of partial-writing
 to the database.
@@ -209,31 +209,14 @@ class PlanClimateIntentSegment(BaseModel):
     reason: str | None = None
 
 
-# ── Plan evaluation (later — next-plan runs this after the outcome settles) ──
-
-
-class PlanEvaluation(BaseModel):
-    """Retrospective evaluation of a plan — written into plan_journal by the
-    next planner cycle or by the PL-1 backfill script."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    plan_id: PlanId
-    outcome_score: int = Field(..., ge=1, le=10)
-    actual_outcome: str = Field(..., min_length=1, max_length=20000)
-    lesson_extracted: str | None = Field(default=None, max_length=20000)
-
-
 # ── Full plan_journal row shape (persisted, read-only for consumers) ──────
 
 
 class PlanJournalRow(BaseModel):
     """plan_journal table row — full persisted shape.
 
-    Used by website renderers (generate-daily-plan.py) and the planner's
-    reflection step to read prior plans. Created via set_plan, updated via
-    plan_evaluate. `hypothesis_structured` is the PlanHypothesisStructured
-    JSONB companion added in Sprint 20 migration 084.
+    `hypothesis_structured` is the PlanHypothesisStructured JSONB companion
+    added in Sprint 20 migration 084.
     """
 
     model_config = ConfigDict(extra="ignore")

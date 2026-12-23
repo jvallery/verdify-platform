@@ -35,10 +35,11 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
+from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal, get_args
 from zoneinfo import ZoneInfo
 
@@ -57,7 +58,7 @@ from verdify_schemas.tunable_registry import desired_write_rule
 from verdify_schemas.tunable_registry import get as registry_get
 from verdify_services import activity, alerts, brief, settings
 from verdify_services.actor import ActorRef as ActorRef  # re-exported: the OpenAPI Actor of DesiredSetting
-from verdify_services.irrigation.runs import run_causes
+from verdify_services.irrigation.runs import DayGroup, days_of_groups, run_causes
 from verdify_services.labels import EQUIPMENT_LABELS, EQUIPMENT_LINE_IDS
 
 DENVER = ZoneInfo("America/Denver")
@@ -925,26 +926,42 @@ SELECT e.entity, s.value, s.ts
                       ORDER BY ts DESC LIMIT 1) AS s ON true
 """
 
-# API-21. Neither view has an inner time bound, so each statement filters by day and reads the whole ledger beneath it.
-_WATER_METER_SQL = """
-SELECT (day AT TIME ZONE 'America/Denver')::date AS date, quality, round(used_gal::numeric)::integer AS gal
-  FROM v_water_meter_daily
- WHERE greenhouse_id = $1 AND meter_id = 'main_pulse'
-   AND day >= $2::date::timestamp AT TIME ZONE 'America/Denver'
-   AND day < ($3::date + 1)::timestamp AT TIME ZONE 'America/Denver'
-"""
-
-_WATER_NO_VALVE_SQL = """
-SELECT date, round(manual_or_unattributed_gal::numeric)::integer AS gal
-  FROM v_water_attribution_daily
- WHERE greenhouse_id = $1 AND date >= $2::date AND date <= $3::date
-"""
-
-# M4's reader for v_irrigation_minutes_daily's rows, with its equipment_state scan bounded by the days.
-_WATER_RUNS_SQL = """
-SELECT local_day, line_id, cause, gal
-  FROM fn_irrigation_minutes_daily($2::date, $3::date)
- WHERE greenhouse_id = $1
+# API-21's gallons, and whether the day is complete, from the rows of the asked days: v_water_meter_daily and
+# v_water_attribution_daily have no inner time bound, so they read the whole ledger for any window. A day is complete
+# where v_water_meter_daily gives it the quality ok, by the same rules.
+_WATER_DAYS_SQL = """
+WITH samples AS (
+    SELECT ts, (ts AT TIME ZONE 'America/Denver')::date AS date,
+           COALESCE(ts - lag(ts) OVER earlier > interval '5 minutes'
+                    AND water_total_gal <> lag(water_total_gal) OVER earlier
+                    OR water_total_gal - lag(water_total_gal) OVER earlier > 25, true) AS moved_unseen
+      FROM climate
+     WHERE water_total_gal IS NOT NULL AND ts >= ($2::date - 1)::timestamp AT TIME ZONE 'America/Denver'
+       AND ts < ($3::date + 1)::timestamp AT TIME ZONE 'America/Denver'
+    WINDOW earlier AS (ORDER BY ts)
+), days AS (
+    SELECT date, date::timestamp AT TIME ZONE 'America/Denver' AS starts,
+           (date + 1)::timestamp AT TIME ZONE 'America/Denver' AS ends,
+           min(ts) AS first_ts, max(ts) AS last_ts, bool_or(moved_unseen) AS moved_unseen
+      FROM samples WHERE date >= $2::date GROUP BY date
+)
+SELECT d.date,
+       COALESCE(sum(e.delta_gal) FILTER (WHERE e.event_type = 'delta' AND e.quality_flag = 'ok'), 0)::integer AS gal,
+       COALESCE(sum(e.delta_gal) FILTER (
+           WHERE e.event_type = 'delta' AND e.quality_flag = 'ok'
+             AND COALESCE(e.attribution_class, 'manual_or_unattributed') = 'manual_or_unattributed'
+       ), 0)::integer AS no_valve_gal,
+       d.date < (now() AT TIME ZONE 'America/Denver')::date
+           AND d.first_ts <= d.starts + interval '10 minutes' AND d.last_ts >= d.ends - interval '10 minutes'
+           AND NOT d.moved_unseen
+           AND count(*) FILTER (WHERE e.quality_flag <> 'ok' AND e.event_type <> 'gap'
+                                   OR e.event_type = 'delta' AND e.prior_ts IS NULL) = 0
+           AND d.last_ts <= (SELECT max(last_source_ts) FROM water_meter_materializer_state WHERE greenhouse_id = $1)
+           AS complete
+  FROM days AS d
+  LEFT JOIN water_meter_events AS e
+    ON e.greenhouse_id = $1 AND e.meter_id = 'main_pulse' AND e.ts >= d.starts AND e.ts < d.ends
+ GROUP BY d.date, d.starts, d.ends, d.first_ts, d.last_ts, d.moved_unseen
 """
 
 # The open leak rows and the stuck-delivery flag, from alert_log under v_open_alerts'
@@ -1263,65 +1280,39 @@ def reason_state(track: Track | None, rep: Reporting) -> ReasonState:
     )
 
 
-def water_coverage(quality: str | None) -> Literal["complete", "partial", "no_data"]:
-    """API-21's coverage from ``v_water_meter_daily.quality``: ``unavailable``, or no row, is no_data."""
-    if quality is None or quality == "unavailable":
-        return "no_data"
-    return "complete" if quality == "ok" else "partial"
-
-
 def water_days(
-    first: date,
-    last: date,
-    meter: Mapping[date, Mapping[str, Any]],
-    runs: Iterable[Mapping[str, Any]],
-    no_valve: Mapping[date, int | None],
+    first: date, meter: Mapping[date, Mapping[str, Any]], runs: Iterable[Iterable[DayGroup]]
 ) -> list[WaterDay]:
-    """API-21's days, oldest first, in whole gallons (pure). ``meter`` is keyed by day (``quality``, ``gal``), ``runs``
-    are the minutes rows (``local_day``, ``line_id``, ``cause``, ``gal``) and ``no_valve`` the attribution view's
-    gallons by day. A no_data day is null throughout, never 0, though the views coalesce to 0. A day with data and no
-    run has empty splits. A run with no gallons (L03, or no meter data) adds nothing. Nothing is rescaled, so the parts
-    can sit a gallon off the total."""
-    by_line: dict[date, dict[str, int]] = {}
-    by_cause: dict[date, dict[str, int]] = {}
-    by_purpose: dict[date, dict[str, int]] = {}
-    for run in runs:
-        if run["gal"] is None:
-            continue
-        lines = by_line.setdefault(run["local_day"], {})
-        lines[run["line_id"]] = lines.get(run["line_id"], 0) + run["gal"]
-        causes = by_cause.setdefault(run["local_day"], {})
-        causes[run["cause"]] = causes.get(run["cause"], 0) + run["gal"]
-        purposes = by_purpose.setdefault(run["local_day"], {})
-        purpose = purpose_of(run["line_id"], run["cause"]).value
-        purposes[purpose] = purposes.get(purpose, 0) + run["gal"]
+    """API-21's days from ``first`` on, in whole gallons (pure). ``meter`` is keyed by day (``gal``, ``no_valve_gal``,
+    ``complete``) and ``runs`` has each day's groups. A day without a meter sample is no_data and null throughout, never
+    0. A day with data and no run has empty splits. A run with no gallons (L03, or no meter data) adds nothing. Nothing
+    is rescaled, so the parts can sit a gallon off the total."""
     days: list[WaterDay] = []
-    for offset in range((last - first).days + 1):
+    for offset, groups in enumerate(runs):
         day = first + timedelta(days=offset)
         row = meter.get(day)
-        coverage = water_coverage(row["quality"] if row is not None else None)
-        if coverage == "no_data":
+        if row is None:
             days.append(
-                WaterDay(
-                    date=day,
-                    coverage=coverage,
-                    meter_gal=None,
-                    by_line=None,
-                    by_cause=None,
-                    by_purpose=None,
-                    no_valve_gal=None,
-                )
+                WaterDay(date=day, coverage="no_data", meter_gal=None, by_line=None, by_cause=None, no_valve_gal=None)
             )
             continue
+        by_line: dict[str, int] = defaultdict(int)
+        by_cause: dict[str, int] = defaultdict(int)
+        by_purpose: dict[str, int] = defaultdict(int)
+        for group in groups:
+            if group.gal is not None:
+                by_line[group.line_id] += group.gal
+                by_cause[group.cause] += group.gal
+                by_purpose[purpose_of(group.line_id, group.cause).value] += group.gal
         days.append(
             WaterDay(
                 date=day,
-                coverage=coverage,
+                coverage="complete" if row["complete"] else "partial",
                 meter_gal=row["gal"],
-                by_line=by_line.get(day, {}),
-                by_cause=by_cause.get(day, {}),
-                by_purpose=by_purpose.get(day, {}),
-                no_valve_gal=no_valve.get(day),
+                by_line=by_line,
+                by_cause=by_cause,
+                by_purpose=by_purpose,
+                no_valve_gal=row["no_valve_gal"],
             )
         )
     return days
@@ -1583,22 +1574,15 @@ async def water_daily(conn: asyncpg.Connection, days: int = 30) -> WaterUse:
     if days not in (30, 90):
         raise ValueError("days must be 30 or 90")
     async with _snapshot(conn):
-        last: date = (await conn.fetchval("SELECT now()")).astimezone(DENVER).date()
+        at = await conn.fetchval("SELECT now()")
+        last = at.astimezone(DENVER).date()
         first = last - timedelta(days=days - 1)
-        meter = await conn.fetch(_WATER_METER_SQL, GREENHOUSE_ID, first, last)
-        no_valve = await conn.fetch(_WATER_NO_VALVE_SQL, GREENHOUSE_ID, first, last)
-        runs = await conn.fetch(_WATER_RUNS_SQL, GREENHOUSE_ID, first, last)
-    return WaterUse(
-        from_=first,
-        to=last,
-        days=water_days(
-            first,
-            last,
-            {row["date"]: row for row in meter},
-            runs,
-            {row["date"]: row["gal"] for row in no_valve},
-        ),
-    )
+        midnights = [
+            datetime.combine(first + timedelta(days=n), time(0), tzinfo=DENVER).astimezone(UTC) for n in range(days + 1)
+        ]
+        meter = {row["date"]: row for row in await conn.fetch(_WATER_DAYS_SQL, GREENHOUSE_ID, first, last)}
+        runs = await days_of_groups(conn, midnights, at)
+    return WaterUse(from_=first, to=last, days=water_days(first, meter, runs))
 
 
 # ── API-09 ──────────────────────────────────────────────────────────────────

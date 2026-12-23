@@ -279,6 +279,8 @@ function inBand(now) {
       zone, wilt_pct, min_pct, max_pct, saturation_pct, notes: null, probe, sensor_id: `soil.${zone}`, occupancy_zone,
       updated_at: null, updated_by: null, reason: null,
     })),
+    // The metric keys whose sensor the registry marks as wrong (#2197, migration 340).
+    untrusted: [],
     fallback_active: false,
     irrFreshness: { observed_at: iso(at("07:12")), age_s: Math.round((now - at("07:12")) / 1000), stale: false },
     // The seeded sensor-fault backup slots (irrigation §4.3): L04 around solar noon, only while VPD sensing is degraded.

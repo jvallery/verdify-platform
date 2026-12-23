@@ -219,7 +219,7 @@ data:
           },
           "targets": [
             {
-              "rawSql": "SELECT COUNT(*) AS \"Reboots\" FROM v_reboot_log",
+              "rawSql": "SELECT count(*) AS \"Reboots\" FROM (SELECT uptime_s < lag(uptime_s) OVER (ORDER BY ts) AS restarted FROM diagnostics WHERE ts > now() - interval '30 days' AND uptime_s IS NOT NULL) d WHERE restarted",
               "refId": "A",
               "format": "table",
               "datasource": {
@@ -330,6 +330,10 @@ data:
                   {
                     "id": "custom.axisPlacement",
                     "value": "right"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "dBm"
                   }
                 ]
               }
@@ -341,7 +345,7 @@ data:
                 "spanNulls": true,
                 "lineWidth": 1
               },
-              "unit": "currencyUSD"
+              "unit": "kbytes"
             }
           },
           "options": {
@@ -469,7 +473,7 @@ data:
                 "spanNulls": true,
                 "lineWidth": 1
               },
-              "unit": "currencyUSD"
+              "unit": "short"
             }
           },
           "options": {
@@ -2165,7 +2169,7 @@ data:
         {
           "id": 211,
           "type": "state-timeline",
-          "title": "Economiser Activity",
+          "title": "Vent State",
           "gridPos": {
             "h": 6,
             "w": 12,
@@ -2176,15 +2180,6 @@ data:
             {
               "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'Open' ELSE 'Closed' END AS \"Vent\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays (vent stayed open 10h on 2026-07-12) have no\n  -- transitions inside short windows; carry the state at window start\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE equipment='vent' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts",
               "refId": "A",
-              "format": "time_series",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              }
-            },
-            {
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 'Blocked' ELSE 'Available' END AS \"Economiser\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='economiser_blocked' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays (vent stayed open 10h on 2026-07-12) have no\n  -- transitions inside short windows; carry the state at window start\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE equipment='economiser_blocked' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts",
-              "refId": "B",
               "format": "time_series",
               "datasource": {
                 "uid": "verdify-tsdb",
@@ -3617,7 +3612,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(c.ts), CASE\n  WHEN EXTRACT(hour FROM c.ts AT TIME ZONE 'America/Denver')::int >= p.sunrise_hour\n   AND EXTRACT(hour FROM c.ts AT TIME ZONE 'America/Denver')::int < p.cutoff_hour\n  THEN 'Window open' ELSE 'Window closed' END AS \"Policy Window\"\nFROM climate c CROSS JOIN LATERAL fn_lighting_policy(c.ts, 'vallery') p\nWHERE $__timeFilter(c.ts) ORDER BY c.ts",
+              "rawSql": "SELECT h AS time, CASE\n  WHEN EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') >= p.sunrise_hour\n   AND EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') < p.cutoff_hour\n  THEN 'Window open' ELSE 'Window closed' END AS \"Policy Window\"\nFROM generate_series(date_trunc('hour', $__timeFrom()::timestamptz), LEAST($__timeTo()::timestamptz, now()), interval '1 hour') h\nCROSS JOIN LATERAL fn_lighting_policy(h, 'vallery') p ORDER BY h",
               "refId": "C"
             },
             {
@@ -5366,7 +5361,7 @@ data:
           }
         },
         {
-          "description": "Shows current soil moisture conditions across the monitored zones.",
+          "description": "Shows current soil moisture conditions across the monitored zones. A probe that is not trusted is left out.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -5452,7 +5447,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
               "refId": "C"
             }
           ],
@@ -5465,7 +5460,7 @@ data:
           }
         },
         {
-          "description": "Shows current soil moisture conditions across the monitored greenhouse zones.",
+          "description": "Shows current soil moisture conditions across the monitored greenhouse zones. A probe that is not trusted is left out.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -5551,7 +5546,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
               "refId": "C"
             }
           ],
@@ -5698,7 +5693,7 @@ data:
           "id": 218,
           "type": "timeseries",
           "title": "Soil Moisture vs VPD",
-          "description": "Root-zone moisture plotted against atmospheric demand. VPD is scaled to percent-like units (kPa \u00d7 25) so drawdown can be visually compared on one axis.",
+          "description": "Root-zone moisture plotted against atmospheric demand. VPD is scaled to percent-like units (kPa \u00d7 25) so drawdown can be visually compared on one axis. A probe that is not trusted is left out.",
           "gridPos": {
             "h": 8,
             "w": 16,
@@ -5725,7 +5720,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall moisture\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall moisture\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
               "refId": "C"
             },
             {
@@ -7735,7 +7730,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. Includes feels-like and dew point.",
+          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. The dew point is computed from the observed outdoor temperature and humidity.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -7801,25 +7796,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Feels Like"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FFA726",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "Dew Point"
                 },
                 "properties": [
@@ -7833,35 +7809,6 @@ data:
                   {
                     "id": "custom.lineWidth",
                     "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Wet Bulb"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#26A69A",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "dash": [
-                        2,
-                        4
-                      ],
-                      "fill": "dot"
-                    }
                   }
                 ]
               }
@@ -7915,29 +7862,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), feels_like_f AS \"Feels Like\" FROM climate WHERE $__timeFilter(ts) AND feels_like_f IS NOT NULL ORDER BY ts",
-              "refId": "C"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), dew_point AS \"Dew Point\" FROM climate WHERE $__timeFilter(ts) AND dew_point IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), 32 + 427.14 * g / (17.27 - g) AS \"Dew Point\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts",
               "refId": "D"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), wet_bulb_temp_f AS \"Wet Bulb\" FROM climate WHERE $__timeFilter(ts) AND wet_bulb_temp_f IS NOT NULL ORDER BY ts",
-              "refId": "E"
             }
           ],
-          "title": "Indoor vs Outdoor Temperature",
+          "title": "Outdoor Temperature \u2014 Observed vs Forecast",
           "type": "timeseries",
           "transparent": true
         },
@@ -8055,7 +7984,7 @@ data:
               "refId": "B"
             }
           ],
-          "title": "Indoor vs Outdoor Humidity",
+          "title": "Outdoor Humidity \u2014 Observed vs Forecast",
           "type": "timeseries",
           "transparent": true
         },
@@ -10112,7 +10041,7 @@ data:
           }
         },
         {
-          "description": "Shows current soil moisture conditions across the monitored zones.",
+          "description": "Shows current soil moisture conditions across the monitored zones. A probe that is not trusted is left out.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -10198,7 +10127,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
               "refId": "C"
             }
           ],
@@ -12431,7 +12360,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. Includes feels-like and dew point.",
+          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. The dew point is computed from the observed outdoor temperature and humidity.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -12497,25 +12426,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Feels Like"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FFA726",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "Dew Point"
                 },
                 "properties": [
@@ -12529,35 +12439,6 @@ data:
                   {
                     "id": "custom.lineWidth",
                     "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Wet Bulb"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#26A69A",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "dash": [
-                        2,
-                        4
-                      ],
-                      "fill": "dot"
-                    }
                   }
                 ]
               }
@@ -12606,29 +12487,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), feels_like_f AS \"Feels Like\" FROM climate WHERE $__timeFilter(ts) AND feels_like_f IS NOT NULL ORDER BY ts",
-              "refId": "C"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), dew_point AS \"Dew Point\" FROM climate WHERE $__timeFilter(ts) AND dew_point IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), 32 + 427.14 * g / (17.27 - g) AS \"Dew Point\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts",
               "refId": "D"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), wet_bulb_temp_f AS \"Wet Bulb\" FROM climate WHERE $__timeFilter(ts) AND wet_bulb_temp_f IS NOT NULL ORDER BY ts",
-              "refId": "E"
             }
           ],
-          "title": "Indoor vs Outdoor Temperature",
+          "title": "Outdoor Temperature \u2014 Observed vs Forecast",
           "type": "timeseries",
           "transparent": true
         },
@@ -13303,7 +13166,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Today's operating cost so far. Informational nominal-model estimate; never part of the planner score.",
+          "description": "Yesterday's operating cost. Informational nominal-model estimate; never part of the planner score.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -13357,11 +13220,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT now() AS time, cost_total AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+              "rawSql": "SELECT now() AS time, cost_total_est AS \"Cost\" FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
               "refId": "A"
             }
           ],
-          "title": "Cost Today",
+          "title": "Cost Yesterday (est)",
           "type": "stat",
           "transparent": true
         },
@@ -14397,7 +14260,7 @@ data:
           "type": "row"
         },
         {
-          "description": "Seven-day state timeline for the ESP32 surface mode plus derived temperature and VPD/moisture axes from the firmware mode_reason trace.",
+          "description": "Shows the sequence of controller states.",
           "fieldConfig": {
             "defaults": {
               "custom": {
@@ -14464,76 +14327,6 @@ data:
                       "text": "Mist watch",
                       "color": "#80CBC4",
                       "index": 10
-                    },
-                    "TEMP_IDLE": {
-                      "text": "Temp idle",
-                      "color": "#81C784",
-                      "index": 11
-                    },
-                    "HEAT_S1": {
-                      "text": "Heat 1 (Electric)",
-                      "color": "#FFB74D",
-                      "index": 12
-                    },
-                    "HEAT_S2": {
-                      "text": "Heat 2 (Gas)",
-                      "color": "#F4511E",
-                      "index": 13
-                    },
-                    "COOL_S1": {
-                      "text": "Cooling",
-                      "color": "#64B5F6",
-                      "index": 14
-                    },
-                    "DWELL_HOLD": {
-                      "text": "Dwell hold",
-                      "color": "#FFE082",
-                      "index": 15
-                    },
-                    "VPD_IDLE": {
-                      "text": "VPD idle",
-                      "color": "#A5D6A7",
-                      "index": 16
-                    },
-                    "VPD_LOW": {
-                      "text": "VPD low / dehum",
-                      "color": "#BA68C8",
-                      "index": 17
-                    },
-                    "VPD_RESOLVED": {
-                      "text": "VPD resolved",
-                      "color": "#80CBC4",
-                      "index": 18
-                    },
-                    "HUMID_S1": {
-                      "text": "Humidify enter",
-                      "color": "#26A69A",
-                      "index": 19
-                    },
-                    "HUMIDIFY": {
-                      "text": "Humidify",
-                      "color": "#00897B",
-                      "index": 20
-                    },
-                    "MIST_BACKOFF": {
-                      "text": "Mist backoff",
-                      "color": "#FFCA28",
-                      "index": 21
-                    },
-                    "MOISTURE_BLOCKED": {
-                      "text": "Moisture blocked",
-                      "color": "#BDBDBD",
-                      "index": 22
-                    },
-                    "TEMP_PREEMPT": {
-                      "text": "Temp preempts VPD",
-                      "color": "#F57C00",
-                      "index": 23
-                    },
-                    "SUMMER_VENT": {
-                      "text": "Summer vent",
-                      "color": "#29B6F6",
-                      "index": 24
                     }
                   }
                 },
@@ -14544,7 +14337,7 @@ data:
                     "result": {
                       "text": "No data",
                       "color": "transparent",
-                      "index": 25
+                      "index": 11
                     }
                   }
                 }
@@ -14592,27 +14385,9 @@ data:
               "format": "time_series",
               "rawSql": "SELECT $__time(ts), value AS \"Controller Mode\"\nFROM system_state\nWHERE entity = 'greenhouse_state' AND $__timeFilter(ts)\nORDER BY ts",
               "refId": "A"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts),\n  CASE\n    WHEN value IN ('v2_sensor_fault', 'sensor_fault') THEN 'SENSOR_FAULT'\n    WHEN value IN ('v2_safety_heat', 'safety_heat') THEN 'SAFETY_HEAT'\n    WHEN value IN ('v2_safety_cool', 'safety_cool') THEN 'SAFETY_COOL'\n    WHEN value IN ('v2_heat_stage2', 'heat_stage2') THEN 'HEAT_S2'\n    WHEN value IN ('v2_heat_stage1', 'heat_stage1') THEN 'HEAT_S1'\n    WHEN value IN ('v2_temp_high', 'temp_high', 'v2_summer_vent', 'summer_vent', 'v2_temp_preempts_humidify', 'temp_preempts_humidify', 'v2_solar_preventive_cool', 'solar_preventive_cool') THEN 'COOL_S1'\n    WHEN value IN ('v2_dwell_hold', 'dwell_hold') THEN 'DWELL_HOLD'\n    ELSE 'TEMP_IDLE'\n  END AS \"Temperature Axis\"\nFROM system_state\nWHERE entity = 'mode_reason' AND $__timeFilter(ts)\nORDER BY ts",
-              "refId": "B"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts),\n  CASE\n    WHEN value IN ('v2_vpd_low', 'vpd_low', 'v2_dehum_continue', 'dehum_continue') THEN 'VPD_LOW'\n    WHEN value IN ('v2_humidify_enter', 'humidify_enter') THEN 'HUMID_S1'\n    WHEN value IN ('v2_humidify_continue', 'humidify_continue') THEN 'HUMIDIFY'\n    WHEN value IN ('v2_humidify_resolved', 'humidify_resolved') THEN 'VPD_RESOLVED'\n    WHEN value IN ('v2_mist_backoff', 'mist_backoff') THEN 'MIST_BACKOFF'\n    WHEN value IN ('v2_moisture_blocked', 'moisture_blocked') THEN 'MOISTURE_BLOCKED'\n    WHEN value IN ('v2_temp_preempts_humidify', 'temp_preempts_humidify') THEN 'TEMP_PREEMPT'\n    WHEN value IN ('v2_summer_vent', 'summer_vent') THEN 'SUMMER_VENT'\n    ELSE 'VPD_IDLE'\n  END AS \"VPD Axis\"\nFROM system_state\nWHERE entity = 'mode_reason' AND $__timeFilter(ts)\nORDER BY ts",
-              "refId": "C"
             }
           ],
-          "title": "Multi-Axis Controller Timeline",
+          "title": "Controller State Timeline",
           "type": "state-timeline",
           "maxDataPoints": 10000,
           "transparent": true,
@@ -16245,7 +16020,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT now() AS time, ROUND(SUM(on_minutes)::numeric / 60.0, 2) AS \"Grow Light\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)",
+              "rawSql": "SELECT now() AS time, ROUND(SUM(h)::numeric, 2) AS \"Grow Light\"\nFROM (SELECT MAX(on_minutes) / 60.0 AS h FROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day) d",
               "format": "table",
               "refId": "A"
             }
@@ -16289,7 +16064,8 @@ data:
             "colorMode": "value",
             "graphMode": "none"
           },
-          "transparent": true
+          "transparent": true,
+          "description": "Hours in the chosen time, counting the longer of the two lamp circuits each day."
         },
         {
           "id": 10,
@@ -16366,7 +16142,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT now() AS time, ROUND(SUM(on_minutes)::numeric / 60.0, 2) AS \"Grow Light\"\nFROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz)",
+              "rawSql": "SELECT now() AS time, ROUND(SUM(h)::numeric, 2) AS \"Grow Light\"\nFROM (SELECT MAX(on_minutes) / 60.0 AS h FROM mv_equipment_runtime_daily\nWHERE equipment IN ('grow_light_main','grow_light_grow') AND $__timeFilter((day::date + time '12:00')::timestamptz) GROUP BY day) d",
               "format": "table",
               "refId": "G"
             },

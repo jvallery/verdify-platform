@@ -113,42 +113,19 @@ Key facts:
 
 ## 3. The homepage climate compliance-band panels
 
-`site-home.json` panels: **id 30 "Temperature Compliance Band"**, **id 31 "VPD
-Compliance Band"**, **id 40 "Zone Temperature vs House Band"**. The two
-compliance panels (30/31) are the canonical pattern; keep them mutually
-consistent.
+`site-home.json` panels: **id 30 "Temperature Against the Band"**, **id 31 "VPD
+Against the Band"**, **id 40 "Zone Temperature Against the Band"**. The first two
+(30/31) are the canonical pattern; keep them mutually consistent.
 
 ### Hero layers (the focus — keep these the loudest objects)
-- **Target Band** — translucent green corridor that rides the diurnal curve.
-  It is the **pinched** band: `low + f·(target−low)` … `high − f·(high−target)`
-  where `f = band_track_fraction` (live **0.25**), sourced from `v_band_curve`
-  (15-min grid, **projects ~4 days into the future**) + the live `frac` from
-  `setpoint_snapshot`.
-- **Target** — dashed centerline (`#2E7D32`), the setpoint curve.
+- **Band Low / Band High** — translucent green corridor that rides the diurnal
+  curve: the two edges at which the controller acts, sourced from `v_band_curve`
+  (15-min grid, **projects ~4 days into the future**). There is no line in the
+  middle, because the controller holds no setpoint there. Change the band itself in
+  the dashboard's band editor, not in the graph; see `docs/band-traceability-contract.md`.
 - **Greenhouse** — actual temp / VPD trace (the hero line).
 - **Outdoor** + **Outdoor Forecast** (grey solid/dashed), **Solar** + **Solar
   Forecast** (yellow fill on a *hidden* 0–1200 axis).
-
-**The graphed pinched band IS the running device's control band.** The device
-runs `2026.6.17.2042.dcc6078` (band-compliance, verified from
-`diagnostics.firmware_version`) where the pinch is **wired** into band-first
-actuation (`apply_band_track_pinch` feeds `determine_mode_band_first` +
-`resolve_equipment`: `firmware/lib/greenhouse_logic.h` ~1326/1338/1350/1672/2255)
-with `band_track_fraction = 0.25` live — so the controller actively tracks the
-pinched band toward the target. (Don't be fooled by `firmware/artifacts/last-good.version`
-= `cc1bb19`: that's the rollback floor, which lags the running binary until a
-release is promoted.)
-
-When climate sits *outside* the pinched band with actuators idle, it's the
-**cooling-priority arbitration** (can't seal-and-mist while venting for heat),
-not a wider tolerance — visible on the temp panel firing at the same timestamps.
-Change the band itself by editing `crop_band_anchors` / `band_track_fraction`
-(the dispatcher pushes to device NVS — no OTA), not the dashboard. The ADR-0004
-direction is `band_track_fraction → 0` (#377); the graph reads it live, so a flip
-to 0 auto-widens the shaded band to the full crop-tolerance corridor (and the
-device floats it). See `docs/band-traceability-contract.md`,
-`docs/adr/0004-floating-corridor-control.md`, project memory
-`band-single-source-of-truth`, and `docs/reviews/control-and-graphs-state-2026-06-18.md`.
 
 ### Equipment overlay
 Every climate actuator is drawn as a **fixed-y wide stripe** that blinks on/off —

@@ -105,6 +105,7 @@ def test_keys_and_reasons_name_real_columns_and_never_overlap():
 
 def test_exclusions_are_exactly_the_written_reasons():
     assert set(series.EXCLUDED_COLUMNS) == {
+        "co2_ppm",
         "lux",
         "dli_today",
         "ppfd",

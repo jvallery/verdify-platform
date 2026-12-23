@@ -32,7 +32,7 @@ The green line is the temperature in the greenhouse, and the pale green area is 
 
 <iframe class="home-panel-card__iframe" title="Temperature against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=30&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
-The chart does not show the single walls. And the dashed line in the middle is not a target, although the chart calls it one: the controller acts only at the edges of the band.
+The chart does not show the single walls.
 
 ## Two cameras
 

@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -29,6 +30,8 @@ from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.tunable_registry import REGISTRY
 from verdify_services import activity, alerts, law, reads, settings
 from verdify_services.actor import ActorRef
+from verdify_services.irrigation import runs as irrigation_runs
+from verdify_services.irrigation.runs import DayGroup
 from verdify_services.labels import EQUIPMENT_LABELS, EQUIPMENT_LINE_IDS, LINE_NAMES, name_line_codes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -721,40 +724,31 @@ def test_the_reasons_are_controller_entities_the_ingestor_writes():
 # ── API-21 ──────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    ("quality", "coverage"),
-    [
-        ("ok", "complete"),
-        ("unavailable", "no_data"),
-        (None, "no_data"),
-        ("partial_day", "partial"),
-        ("discontinuous", "partial"),
-        ("incomplete", "partial"),
-        ("ledger_incomplete", "partial"),
-    ],
-)
-def test_water_coverage_follows_the_meter_views_quality(quality, coverage):
-    assert reads.water_coverage(quality) == coverage
-
-
 def water_fixture():
     first = date(2026, 10, 29)
     meter = {
-        date(2026, 10, 29): {"quality": "ok", "gal": 78},
-        date(2026, 10, 30): {"quality": "unavailable", "gal": 0},  # the view coalesces it to 0
-        date(2026, 11, 1): {"quality": "discontinuous", "gal": 2},
-        date(2026, 11, 2): {"quality": "partial_day", "gal": 8},
+        date(2026, 10, 29): {"gal": 78, "no_valve_gal": 41, "complete": True},
+        date(2026, 11, 1): {"gal": 2, "no_valve_gal": 1, "complete": False},
+        date(2026, 11, 2): {"gal": 8, "no_valve_gal": 0, "complete": False},
     }
+
+    def group(line_id, cause, gal):
+        return DayGroup(line_id, cause, slot_id=None, minutes=Decimal(1), pulses=1, gal=gal)
+
     runs = [
-        {"local_day": date(2026, 10, 29), "line_id": "L11", "cause": "vpd", "gal": 37},
-        {"local_day": date(2026, 10, 29), "line_id": "L01", "cause": "schedule", "gal": 4},
-        {"local_day": date(2026, 10, 29), "line_id": "L01", "cause": "run_now", "gal": 1},
-        {"local_day": date(2026, 10, 29), "line_id": "L04", "cause": "vpd", "gal": 0},
-        {"local_day": date(2026, 10, 29), "line_id": "L03", "cause": "feed", "gal": None},  # the supply valve
-        {"local_day": date(2026, 10, 30), "line_id": "L11", "cause": "vpd", "gal": 3},
+        [
+            group("L11", "vpd", 37),
+            group("L01", "schedule", 4),
+            group("L01", "run_now", 1),
+            group("L04", "vpd", 0),
+            group("L03", "feed", None),  # the supply valve
+        ],
+        [group("L11", "vpd", 3)],  # a day without a meter sample
+        [],
+        [],
+        [],
     ]
-    no_valve = {date(2026, 10, 29): 41, date(2026, 10, 30): 0, date(2026, 11, 1): 1, date(2026, 11, 2): 0}
-    return first, date(2026, 11, 2), meter, runs, no_valve
+    return first, meter, runs
 
 
 def test_water_days_are_oldest_first_with_the_no_valve_gallons_apart_and_gaps_null():
@@ -769,8 +763,8 @@ def test_water_days_are_oldest_first_with_the_no_valve_gallons_apart_and_gaps_nu
         "no_valve_gal": 41,
     }
     nothing = {"meter_gal": None, "by_line": None, "by_cause": None, "by_purpose": None, "no_valve_gal": None}
-    assert days[1].model_dump(exclude={"date"}) == {"coverage": "no_data", **nothing}  # unavailable: never 0
-    assert days[2].model_dump(exclude={"date"}) == {"coverage": "no_data", **nothing}  # no row
+    for no_sample in days[1:3]:
+        assert no_sample.model_dump(exclude={"date"}) == {"coverage": "no_data", **nothing}  # never 0
     assert days[3].model_dump(exclude={"date"}) == {
         "coverage": "partial",
         "meter_gal": 2,
@@ -782,33 +776,33 @@ def test_water_days_are_oldest_first_with_the_no_valve_gallons_apart_and_gaps_nu
     assert days[4].coverage == "partial" and days[4].meter_gal == 8
 
 
-def test_water_daily_reads_each_view_by_day_in_one_snapshot():
-    first, last, meter, runs, no_valve = water_fixture()
-    window = []
+def test_water_daily_reads_only_the_asked_days_in_one_snapshot():
+    def edge(ts, state):
+        return {"equipment": "fog", "ts": ts, "state": state, "conflicting_state": False}
 
-    def meter_rows(greenhouse, low, high):
-        window.append((greenhouse, low, high))
-        return [{"date": day, **row} for day, row in meter.items()]
-
+    gallon = {"water_event_id": 1, "ts": den(1, 9, 1), "prior_ts": den(1, 9), "delta_gal": 1.0}
     conn = ReadsConn(
         {
-            reads._WATER_METER_SQL: meter_rows,
-            reads._WATER_NO_VALVE_SQL: [{"date": day, "gal": gal} for day, gal in no_valve.items()],
-            reads._WATER_RUNS_SQL: runs,
+            reads._WATER_DAYS_SQL: [{"date": day, **row} for day, row in water_fixture()[1].items()],
+            irrigation_runs._SEED_SQL: [edge(den(1, 0) - timedelta(days=100), False)],
+            irrigation_runs._EDGES_SQL: [edge(den(1, 9), True), edge(den(1, 10), False)],
+            irrigation_runs._LEDGER_SQL: [],
+            irrigation_runs._DELTAS_SQL: [gallon | {"attribution_class": "meter_attributed"}],
         }
     )
     result = asyncio.run(reads.water_daily(conn, days=30))
     today = AT.astimezone(DENVER).date()
-    assert (result.from_, result.to) == (today - timedelta(days=29), today) and len(result.days) == 30
-    assert result.days[-1].date == today == last and result.days[0].date == today - timedelta(days=29)
-    assert window == [("vallery", today - timedelta(days=29), today)]
-    assert {args[1:] for _, args in conn.sent} == {(today - timedelta(days=29), today)}
+    first = today - timedelta(days=29)
+    assert (result.from_, result.to) == (first, today) and len(result.days) == 30
+    assert (result.days[0].date, result.days[-1].date) == (first, today)
+    assert result.days[-2].by_line == {"L11": 1} and result.days[-1].by_line == {}
+    sent = dict(conn.sent)
+    assert sent[reads._WATER_DAYS_SQL] == ("vallery", first, today)
+    starts, ends = sent[irrigation_runs._EDGES_SQL][1:3]
+    assert set(starts) == {reads.local_midnight(den(2, 12) - timedelta(days=29))} and set(ends) == {den(3, 0)}
     assert len(asyncio.run(reads.water_daily(conn, days=90)).days) == 90
     with pytest.raises(ValueError):
         asyncio.run(reads.water_daily(conn, days=45))
-    for sql in (reads._WATER_METER_SQL, reads._WATER_NO_VALVE_SQL, reads._WATER_RUNS_SQL):
-        assert "$2::date" in sql and "$3::date" in sql, sql  # bounded by day
-    assert "meter_id = 'main_pulse'" in reads._WATER_METER_SQL
     spec = yaml.safe_load(OPENAPI.read_text())["components"]
     errors = jsonschema.Draft202012Validator({"$ref": "#/components/schemas/WaterUse", "components": spec}).iter_errors(
         result.model_dump(mode="json", by_alias=True)

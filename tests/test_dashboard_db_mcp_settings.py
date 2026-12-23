@@ -233,7 +233,6 @@ def tools(server, dsn, monkeypatch):  # noqa: F811
         return conn
 
     monkeypatch.setattr(server, "_db", db)
-    monkeypatch.setattr(server, "SITE_PUBLISH_TRIGGER_PATH", "")
     for name in (
         "VERDIFY_POLICY_VECTOR_MODE",
         "VERDIFY_COMPONENT_EXPERIMENT_ENABLED",

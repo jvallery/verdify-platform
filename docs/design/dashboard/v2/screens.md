@@ -132,7 +132,9 @@ per-line totals, with the record as the stated source of the day's number (API-3
 
 Per zone: moisture, conductivity and temperature now with their ages, the target range with Edit (operators), a
 7-day chart of moisture against the range, and when the probe last answered. A probe that has not reported says
-so; it is not drawn as zero. Reads API-04, API-SOIL-01; writes API-SOIL-02. The soil targets leave Settings.
+so; it is not drawn as zero. A reading that the registry marks as wrong, or that has been the same for all seven
+days, says "not trusted": it is neither shown nor drawn, and the answer leaves it out. Reads API-04, API-SOIL-01;
+writes API-SOIL-02. The soil targets leave Settings.
 
 ---
 

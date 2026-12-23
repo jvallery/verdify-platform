@@ -45,7 +45,6 @@ PROBES = (
     "intake_rh",
     "outdoor_temp_f",
     "outdoor_rh_pct",
-    "co2_ppm",
     "lux",
     "soil_moisture_south_1",
     "soil_temp_south_1",

@@ -1,17 +1,15 @@
 # Irrigation Feedback Bring-Up
 
-This runbook is for closing the remaining irrigation acceptance gap: south soil probe 1 must report credible nonzero moisture/EC, and the center path must have root-zone moisture plus runoff pH/EC feedback.
+This runbook is for closing the remaining irrigation acceptance gap: south soil probe 1 must report credible nonzero moisture/EC, and the center path must have root-zone moisture plus runoff pH/EC feedback. The south probe was replaced on November 25, 2026, and migration 340 marks its row `complete`, so only the center path remains.
 
 Since VD-48 feedback reaches the database only through the controller's Native API (ESPHome): probes join the ESP32 Modbus bus (irrigation design §7, HA-06). The Home Assistant and MQTT feedback paths, their discovery flags and the retained-topic cleanup targets are gone.
 
 ## Acceptance Gate and Live Proofs
 
-Current proof artifacts are authoritative. Run `make irrigation-field-diagnostics` to refresh `/srv/verdify/state/irrigation-completion-audit.json`, `/srv/verdify/state/irrigation-work-order.txt`, `/srv/verdify/state/irrigation-discovery-proof.txt`, `/srv/verdify/state/irrigation-field-sensor-health-proof.txt`, and `/srv/verdify/state/irrigation-finalizer-dry-run-proof.txt`; do not treat the static snapshot below as fresher than those files.
+Current proof artifacts are authoritative. Run `make irrigation-field-diagnostics` to refresh `/srv/verdify/state/irrigation-work-order.txt`, `/srv/verdify/state/irrigation-discovery-proof.txt`, `/srv/verdify/state/irrigation-field-sensor-health-proof.txt`, and `/srv/verdify/state/irrigation-finalizer-dry-run-proof.txt`; do not treat the static snapshot below as fresher than those files.
 
 Representative point-in-time snapshot, 2026-05-22 14:55 UTC:
 
-- Software, dashboard, public site, retired-table write guards, canonical data-trust-ledger logging, and live Grafana render checks pass. `make test` passes with `485 passed, 2 skipped, 1 xfailed`; `/srv/greenhouse/.venv/bin/python scripts/irrigation-completion-audit.py --json --live-site` proves objective items 1, 2, 3, 4, 6, and 7 and stops only at the physical feedback gate. `make irrigation-field-diagnostics` refreshed the field proof files in `/srv/verdify/state/`.
-- The retired `irrigation_schedule` and `irrigation_log` tables are DB-level read-only compatibility surfaces. The current audit verifies `legacy_log_rows_since_retirement=0`, `canonical_log_view_ok=True`, `retired_view_deps=-`, and `write_guard_behavior_ok=True`. The live relay trace render passes the dense timeline visual check with `relay_visual_gray_pct=0.612`, `relay_visual_white_pct=0.370`, blue relay-state pixels present, and no ON/OFF text labels.
 - `south_soil_probe_1` remains `stuck_zero`: DB moisture and EC are `0`, ESPHome/HA moisture is `0.0`, ESPHome/HA EC is `0.0`, while south-1 temperature is live around `69-70°F`. The status view reports `positive_samples_24h=0` for south-1, `south_2_reference_positive_samples_24h=880`, south-2 last positive at `2026-05-22T07:34:13Z`, south-1 moisture last positive at `2026-05-16T17:31:03Z`, and south-1 EC last positive at `2026-05-16T16:00:49Z`. DB source history shows south-1 moisture/EC have `77,576` lifetime samples but `0` valid samples in the last 24 hours, while south-1 temperature has `1,423` valid samples in the last 24 hours. `make irrigation-field-sensor-health-proof` reports no Modbus timeouts and 4/4 active zone probes, so prioritize south-1 probe/media contact or channel failure over shared ingestion or bus failure.
 - Center feedback remains physically absent/unmapped: `moisture_center`, `ph_runoff_center`, and `ec_runoff_center` have zero lifetime DB samples, no accepted HA entities, no accepted MQTT retained/live topics, and no accepted ESPHome object IDs. `make irrigation-field-diagnostics` found no unmapped center-like HA, MQTT, or ESPHome sources to add to ingestion; it only found the known south-1 zero readings, nearby south/west references, and hydroponic/reservoir chemistry near-misses that must not be used as center runoff feedback.
 - `make irrigation-feedback-finalize-dry-run-proof` correctly refuses to mutate closure rows with `not_ok=south_soil_probe_1:stuck_zero,center_root_zone_moisture:missing,center_runoff_ph:missing,center_runoff_ec:missing`.
@@ -38,7 +36,7 @@ sudo systemctl restart verdify-ingestor
 
 Alias-only irrigation feedback changes do not require `verdify-mcp` to restart unless the PR also touches schemas or `mcp/server.py`. Do not run this restart from a dirty shared worktree that contains unrelated changes; use the normal validated deploy path, then rerun `make irrigation-feedback-discover` and `make irrigation-feedback-check`.
 
-Final acceptance is a post-deploy proof, not a deploy target. Run it only after the branch is merged, any required services are restarted, the generated public site is live, and the Grafana dashboard artifacts being validated are the deployed artifacts.
+Final acceptance is a post-deploy proof, not a deploy target. Run it only after the branch is merged and any required services are restarted.
 
 For a concise repair/install checklist instead of full diagnostics:
 
@@ -71,20 +69,6 @@ make irrigation-feedback-check
 ```
 
 The gate passes only when all rows in `v_irrigation_sensor_feedback_status` are `ok` and there are no open `irrigation_feedback_gap` alerts. The target includes DB source-column history by default so a failed gate preserves lifetime/24-hour sample context for the south probe and center feedback channels.
-
-The full irrigation/fertigation completion audit is:
-
-```bash
-make irrigation-stack-check
-```
-
-While hardware is still pending, this proves the software/dashboard side without passing the physical gate:
-
-```bash
-make irrigation-stack-software-check
-```
-
-That target runs `make site-doctor` before the software audit, so it verifies the published irrigation page, Grafana iframe inventory, source dashboard branding, and live Grafana branding while the physical feedback gate remains blocked.
 
 For unattended validation after hardware work:
 
@@ -120,18 +104,15 @@ One-command final acceptance after hardware work:
 make irrigation-acceptance
 ```
 
-This runs the persisted field watch first via `make irrigation-feedback-watch-field-proof`, then persists the full discovery sweep via `make irrigation-feedback-discovery-proof`, then runs a fresh sensor-health proof via `make irrigation-sensor-health-proof`, then calls `make irrigation-feedback-finalize`, emits `make irrigation-feedback-proof-json`, runs the strict live stack proof via `make irrigation-stack-proof`, persists `make irrigation-completion-audit-proof`, and finally runs the strict completion audit via `make irrigation-completion-audit`. Final acceptance captures DB status plus ESPHome, ESP32/Modbus health, finalizer closure counts, and site/Grafana evidence before and after the dry-run/finalizer closure; the direct finalizer proof also captures DB and ESPHome source evidence before its dry-run and mutation steps. The stack proof runs `make site-doctor` before the strict live stack audit so the site, iframe inventory, and source/live Grafana brand checks are still proven if the final stack audit stops on a later gate.
-In short, final acceptance captures DB status plus ESPHome and site/Grafana evidence in one command.
+This runs the persisted field watch first via `make irrigation-feedback-watch-field-proof`, then persists the full discovery sweep via `make irrigation-feedback-discovery-proof`, then runs a fresh sensor-health proof via `make irrigation-sensor-health-proof`, then calls `make irrigation-feedback-finalize`, and emits `make irrigation-feedback-proof-json`. Final acceptance captures DB status plus ESPHome, ESP32/Modbus health and finalizer closure counts; the direct finalizer proof also captures DB and ESPHome source evidence before its dry-run and mutation steps.
 
 `make irrigation-field-sensor-health-proof` runs `make sensor-health SINCE='2 minutes'`, writes `/srv/verdify/state/irrigation-field-sensor-health-proof.txt`, and exits nonzero if the ESP32/Modbus health sweep fails. Override the proof path with `IRRIGATION_FIELD_SENSOR_HEALTH_PROOF=/path/to/field-sensor-health.txt`.
 
-`make irrigation-feedback-work-order-proof` is the explicit field-checklist artifact target used by `make irrigation-field-diagnostics`; it writes `/srv/verdify/state/irrigation-work-order.txt` and exits 0 even while the physical gate is blocked. Field diagnostics runs `make irrigation-field-sensor-health-proof` first so the handoff preserves the short-window bus/ESP32 health evidence, then runs `make irrigation-completion-audit-proof` after the work-order proof so the current seven-item objective audit is refreshed alongside the field handoff. It then runs `make irrigation-feedback-discovery-proof`, which writes the full ESPHome discovery sweep to `/srv/verdify/state/irrigation-discovery-proof.txt` by default, and `make irrigation-feedback-finalize-dry-run-proof`, which persists the closure preflight refusal while the physical gate is blocked. Override the discovery proof path with `IRRIGATION_DISCOVERY_PROOF=/path/to/discovery-proof.txt`.
+`make irrigation-feedback-work-order-proof` is the explicit field-checklist artifact target used by `make irrigation-field-diagnostics`; it writes `/srv/verdify/state/irrigation-work-order.txt` and exits 0 even while the physical gate is blocked. Field diagnostics runs `make irrigation-field-sensor-health-proof` first so the handoff preserves the short-window bus/ESP32 health evidence. After the work-order proof it runs `make irrigation-feedback-discovery-proof`, which writes the full ESPHome discovery sweep to `/srv/verdify/state/irrigation-discovery-proof.txt` by default, and `make irrigation-feedback-finalize-dry-run-proof`, which persists the closure preflight refusal while the physical gate is blocked. Override the discovery proof path with `IRRIGATION_DISCOVERY_PROOF=/path/to/discovery-proof.txt`.
 
 `make irrigation-feedback-watch-field-proof` is the strict field-watch artifact used by `make irrigation-acceptance`; it writes `/srv/verdify/state/irrigation-field-watch-proof.txt` and exits nonzero until all four physical feedback rows are healthy.
 
 `make irrigation-sensor-health-proof` runs `make sensor-health SINCE='5 minutes'`, writes the transcript to `/srv/verdify/state/irrigation-sensor-health-proof.txt` by default, and exits nonzero if the ESP32/Modbus health sweep fails. Override the proof path with `IRRIGATION_SENSOR_HEALTH_PROOF=/path/to/sensor-health.txt`.
-
-`make irrigation-stack-proof` runs `make site-doctor` and `/srv/greenhouse/.venv/bin/python scripts/validate-irrigation-stack.py --live-site`, writes the transcript to `/srv/verdify/state/irrigation-stack-proof.txt` by default, and exits nonzero if any strict live stack gate fails. Override the proof path with `IRRIGATION_STACK_PROOF=/path/to/stack-proof.txt`.
 
 Full final proof for this irrigation objective:
 
@@ -140,7 +121,7 @@ make irrigation-post-deploy-acceptance-plan
 make irrigation-post-deploy-acceptance
 ```
 
-Run this after merge/deploy on the production host; it proves the deployed state, it does not deploy the state. `make irrigation-post-deploy-acceptance-plan` is a print-only preview and does not run checks, wait on sensors, or invoke the finalizer. `make irrigation-post-deploy-acceptance` is an explicit post-deploy alias for `make irrigation-full-acceptance`. It adds `make lint`, `make test`, and `make irrigation-migration-proof` before the same field watch, finalizer, persisted proof artifacts, and strict live stack audit sequence. `make irrigation-migration-proof` replays migration 134 inside a rollback transaction, writes the transcript to `/srv/verdify/state/irrigation-migration-proof.txt` by default, and exits nonzero if the migration no longer replays cleanly. Override the proof path with `IRRIGATION_MIGRATION_PROOF=/path/to/migration-proof.txt`.
+Run this after merge/deploy on the production host; it proves the deployed state, it does not deploy the state. `make irrigation-post-deploy-acceptance-plan` is a print-only preview and does not run checks, wait on sensors, or invoke the finalizer. `make irrigation-post-deploy-acceptance` is an explicit post-deploy alias for `make irrigation-full-acceptance`. It adds `make lint`, `make test`, and `make irrigation-migration-proof` before the same field watch, finalizer, and persisted proof artifacts. `make irrigation-migration-proof` replays migration 134 inside a rollback transaction, writes the transcript to `/srv/verdify/state/irrigation-migration-proof.txt` by default, and exits nonzero if the migration no longer replays cleanly. Override the proof path with `IRRIGATION_MIGRATION_PROOF=/path/to/migration-proof.txt`.
 
 ## South Soil Probe 1
 
@@ -260,10 +241,6 @@ make irrigation-feedback-finalize
 make irrigation-feedback-proof-json
 make irrigation-feedback-check
 make irrigation-migration-proof
-make irrigation-stack-check
-make irrigation-stack-proof
-make irrigation-completion-audit-proof
-make site-doctor
 make irrigation-acceptance
 make irrigation-full-acceptance
 docker exec verdify-timescaledb psql -U verdify -d verdify -c \
@@ -280,4 +257,3 @@ Completion requires `make irrigation-feedback-check` to exit 0, every status row
 `make irrigation-feedback-finalize-dry-run-proof` writes the non-mutating finalizer preflight to `/srv/verdify/state/irrigation-finalizer-dry-run-proof.txt`. Before hardware repair it should show the physical-blocker refusal; after hardware repair it should show `expected_open_feedback_alerts_after_finalize=0`.
 `make irrigation-feedback-watch-field-proof` writes the final repair/install watch transcript to `/srv/verdify/state/irrigation-field-watch-proof.txt`. That proof must show all four physical feedback rows healthy before the finalizer and JSON feedback proof are allowed to run, and it includes the DB source-column history used to distinguish repaired channels from newly installed channels.
 `make irrigation-feedback-finalize` writes the DB source-column history, dry-run, mutating finalizer, and post-finalizer feedback-check transcript to `/srv/verdify/state/irrigation-finalizer-proof.txt`. That proof must show `expected_open_feedback_alerts_after_finalize=0`, the closed alert count, registry activation count, and validation-log count.
-`make irrigation-completion-audit-proof` writes `/srv/verdify/state/irrigation-completion-audit.json`, mapping the original seven objective items to current evidence and blockers. Its feedback item includes DB status, DB source-column history, open alerts, field requirements, registry targets, accepted ESPHome source evidence, and discovered ESPHome near-misses for the south probe plus center feedback channels. The proof target exits 0 only when the stack is complete or item 5 is the sole blocked objective; software, site, dashboard, schema, or accounting regressions still fail the proof target. Final acceptance persists that JSON proof after the live stack proof, then runs the strict completion audit.

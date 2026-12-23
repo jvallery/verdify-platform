@@ -3,11 +3,13 @@
 The CI campaign step runs each tests/test_dashboard_db_*.py file against a fresh loopback PostgreSQL with
 TimescaleDB and hands it over in VERDIFY_ISOLATED_TEST_DSN; without one this file skips. test_dashboard_db_284's
 ``install`` builds the database and runs migration 284's body, so every read below runs as
-``verdify_dashboard_runtime_login`` under exactly M2's grants, and a grant these reads need and M2 lacks fails here.
+``verdify_dashboard_runtime_login`` under M2's grants and 339's one, and a grant these reads need and both lack fails
+here.
 
-Covers what needs PostgreSQL: API-06 with ``zone=south``, API-19's ``current`` against ``fn_crop_band_value`` at every
-step, API-21's no-valve gallons and its gaps, the forecast's newest issue and ``issued_at``, API-13's reasons, and
-API-20's activity row. The fixture replaces 284's sample rows with its own, placed relative to the server's now().
+Covers what needs PostgreSQL: API-06's crop band against ``fn_band_setpoints`` and API-19's ``current`` against
+``fn_crop_band_value`` at every step, API-21's no-valve gallons and its gaps, the forecast's newest issue and
+``issued_at``, API-13's reasons, and API-20's activity row. The fixture replaces 284's sample rows with its own, placed
+relative to the server's now().
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import irrigation_db_support as support
 import pytest
@@ -27,6 +30,9 @@ from verdify_services.actor import Actor
 from verdify_services.problems import ServiceError
 
 pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST_DSN (campaign private PostgreSQL)")
+
+LEDGER_STATE_GRANT = "GRANT SELECT ON public.water_meter_materializer_state TO verdify_dashboard_runtime;"
+assert LEDGER_STATE_GRANT in (Path(__file__).parents[1] / "db/migrations/339-fast-reads.sql").read_text()
 
 SEASONS = ("spring", "summer", "fall", "winter")
 HOUSE = {
@@ -181,10 +187,12 @@ async def _prepare() -> World:
     conn = await connect()
     try:
         # 314's ledger and view, which the series reads use for outages (after 284, which test_dashboard_db_284
-        # checks grant by grant; this adds only the view's SELECT for the dashboard).
+        # checks grant by grant; this adds only the view's SELECT for the dashboard). 339 lets it read how far the
+        # meter's ledger has got.
         await conn.execute("SET ROLE verdify")
         try:
             await conn.execute(support.gap_ledger_sql())
+            await conn.execute(LEDGER_STATE_GRANT)
         finally:
             await conn.execute("RESET ROLE")
         for table in CLEARED:
@@ -245,6 +253,26 @@ def test_the_house_band_is_the_one_band_served(world):
     house = as_login(work)
     assert house.step_s == 300 and len(house.t) >= 12
     assert {value for value in house.band.temp_low if value is not None} == {70.0}
+
+
+def test_the_crop_band_and_its_target_equal_fn_band_setpoints_at_every_step(world):
+    steps = s.aligned_starts(world.now - timedelta(hours=48), world.now, 300)
+
+    async def work(conn):
+        anchors = await conn.fetch(s.ANCHOR_ROWS_SQL, reads.GREENHOUSE_ID, "house", list(s.CROP_SERIES))
+        rows = s.crop_rows(await conn.fetch(s.PHASES_SQL, steps), s.resolve_anchors(anchors))
+        function = await conn.fetch(
+            "SELECT step.ts, band.* FROM unnest($1::timestamptz[]) AS step(ts), public.fn_band_setpoints(step.ts) AS band",
+            steps,
+        )
+        return rows, {row["ts"]: row for row in function}
+
+    rows, function = as_login(work)
+    assert [row["ts"] for row in rows] == steps
+    assert len({row["temp_low"] for row in rows}) > 100  # a curve, not one value
+    for name in s.CROP_SERIES:
+        expected = [function[row["ts"]][name] for row in rows]
+        assert [row[name] for row in rows] == pytest.approx(expected, abs=1e-9), name
 
 
 # ── API-19: current against fn_crop_band_value at every step ────────────────

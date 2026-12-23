@@ -2,22 +2,21 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { Setting } from "../../lib/operator-api";
-import { Chevron } from "../layout/chevron";
 import { anchorWords, ownerPage, settingEffect, settingLabel, type SettingEffect } from "../../lib/settings-context";
 
 /**
  * What each setting does and what Settings' words mean (dashboard v2 screens §10.4, issue C28). A setting's text is
- * API-09's `help` (verdify_schemas.setting_help, which MCP and the lab reference page also serve), except where that
- * text describes the settings model the climate law replaced: the band's points, the band in force, the old fixed
- * limits, the lights' daily minutes and automatic switch, the drying cost limit and a few more are rewritten here to say
- * what the setting does to the controller or the host now, and a setting nothing reads says so instead of its old text.
+ * API-09's `help` (verdify_schemas.setting_help, which MCP also serves), except where that text describes the settings
+ * model the climate law replaced: the band's points, the band in force, the old fixed limits, the lights' daily minutes
+ * and automatic switch, the drying cost limit and a few more are rewritten here to say what the setting does to the
+ * controller or the host now, and a setting nothing reads says so instead of its old text.
  */
 
 // ---------------------------------------------------------------------------------------------------- the text
 /** The parts of a setting's explanation, as `Setting.help` carries them. */
 export type HelpText = {
   readonly summary: string; readonly effect: string; readonly raise?: string | null; readonly lower?: string | null;
-  readonly caution?: string | null; readonly guardrail?: boolean; readonly reference_url?: string | null;
+  readonly caution?: string | null; readonly guardrail?: boolean;
 };
 type HelpShape = Pick<Setting, "param" | "label" | "group" | "control_class" | "help"> & { readonly effect?: string | null };
 
@@ -155,9 +154,8 @@ const NO_EFFECT_HELP: HelpText = {
  */
 export function settingHelp(row: HelpShape): HelpText | null {
   const served = row.help ?? null;
-  const reference = served?.reference_url ?? null;
   const own = ownHelp(row);
-  if (own) return { ...own, guardrail: served?.guardrail ?? false, reference_url: reference };
+  if (own) return { ...own, guardrail: served?.guardrail ?? false };
   return served;
 }
 function ownHelp(row: HelpShape): HelpText | null {
@@ -232,9 +230,9 @@ export const STATE_WORDS: Readonly<Record<string, StateWords>> = {
 
 // ---------------------------------------------------------------------------------------------------- the drawer's panel
 /**
- * The drawer's explanation, above the field: what it is, what it does, raising and lowering it, the caution and the lab
- * reference entry; for a row the drawer does not change, why; for a derived row, the settings it is worked out from,
- * each opening its own drawer (`editTo`).
+ * The drawer's explanation, above the field: what it is, what it does, raising and lowering it and the caution; for a
+ * row the drawer does not change, why; for a derived row, the settings it is worked out from, each opening its own
+ * drawer (`editTo`).
  */
 export function SettingHelpPanel({ setting, editTo, labelOf }: {
   setting: HelpShape & Pick<Setting, "kind" | "writable" | "read_only_kind" | "read_only_reason" | "source_params">;
@@ -268,7 +266,6 @@ export function SettingHelpPanel({ setting, editTo, labelOf }: {
         ? <Link to={editTo(param)} preventScrollReset>{labelOf?.(param) ?? param}</Link>
         : <span>{labelOf?.(param) ?? param}</span>}</span>)}
     </p>}
-    {help?.reference_url && <p className="ctl-help-ref"><a href={help.reference_url} target="_blank" rel="noreferrer">Full reference entry<Chevron /></a></p>}
   </section>;
 }
 

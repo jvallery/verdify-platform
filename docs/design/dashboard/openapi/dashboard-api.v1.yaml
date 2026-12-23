@@ -457,7 +457,8 @@ paths:
         One row per probe zone (south_1, south_2, west) from soil_moisture_targets (migration 303): wilt_pct, min_pct,
         max_pct and saturation_pct in percent, always 0 <= wilt < min < max < saturation <= 100; the note; the probe
         (climate column) and sensor it applies to and the crops.zone whose plantings let soil_dryout page; who last
-        changed it, when and why. No crop name: targets are plant-agnostic.
+        changed it, when and why. No crop name: targets are plant-agnostic. Beside the rows, the sensors that
+        sensor_registry marks as not trusted (migration 340).
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/SoilTargets'}}}}
         default: {$ref: '#/components/responses/Problem'}
@@ -2049,6 +2050,10 @@ components:
       required: [targets]
       properties:
         targets: {type: array, items: {$ref: '#/components/schemas/SoilTarget'}}
+        untrusted:
+          type: array
+          items: {type: string, examples: [climate.soil_moisture_west]}
+          description: The metric keys (API-03) whose sensor reports values that are known to be wrong
     SoilTargetWrite:
       type: object
       additionalProperties: false
@@ -2112,9 +2117,8 @@ components:
     SettingHelp:
       type: object
       description: >-
-        What a setting is and what changing it does to the controller (#1332). One source for the dashboard, MCP and
-        the lab ai-tunables page. raise and lower are null on a read-only row; for a switch they say what turning it
-        on and off does.
+        What a setting is and what changing it does to the controller (#1332). One source for the dashboard and MCP.
+        raise and lower are null on a read-only row; for a switch they say what turning it on and off does.
       required: [summary, effect]
       properties:
         summary: {type: string, description: One line, what the setting is}
@@ -2123,7 +2127,6 @@ components:
         lower: {type: [string, 'null'], description: What happens when the value goes down (a switch turned off)}
         caution: {type: [string, 'null'], description: An interaction or safety note}
         guardrail: {type: boolean, default: false, description: 'A hard safety limit (Safety Min, Safety Max and the VPD pair): the dashboard shows caution and asks to confirm before saving'}
-        reference_url: {type: [string, 'null'], description: The setting's entry on the lab ai-tunables reference page}
     SettingWrite:
       type: object
       required: [value]

@@ -45,10 +45,6 @@ analytics/umami-admin.txt
 # Archived / deprecated
 archive/
 
-# Quartz site (separate build, too large for main repo)
-verdify-site/
-site/public
-
 # OS
 .DS_Store
 @eaDir/

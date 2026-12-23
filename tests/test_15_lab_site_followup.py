@@ -2,29 +2,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
-import re
 from pathlib import Path
 
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
-
-def _vault_root() -> Path:
-    candidates = [
-        os.environ.get("VERDIFY_SITE_VAULT"),
-        "/mnt/iris/verdify-vault/website",
-        str(Path.home() / "Iris/verdify-vault/website"),
-        "/Users/jason/Iris/verdify-vault/website",
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).exists():
-            return Path(candidate)
-    return Path("/mnt/iris/verdify-vault/website")
-
-
-VAULT_ROOT = _vault_root()
 
 
 def _dashboard(path: str) -> dict:
@@ -62,39 +44,6 @@ def _mapped_color(panel: dict, label: str, value: str) -> str | None:
         if isinstance(option, dict):
             return option.get("color")
     return None
-
-
-def test_homepage_core_graphs_share_window_and_embed_scale():
-    homepage = (VAULT_ROOT / "index.md").read_text(encoding="utf-8")
-
-    for panel_id in (30, 31, 36):
-        match = re.search(
-            rf'<iframe[^>]+panelId={panel_id}[^>]+from=now-72h&to=now%2B72h[^>]+width="100%"[^>]+height="620"',
-            homepage,
-        )
-        assert match, f"homepage panel {panel_id} does not use the shared 72h/620px embed scale"
-
-
-def test_homepage_resource_graphs_follow_lighting_before_cameras():
-    homepage = (VAULT_ROOT / "index.md").read_text(encoding="utf-8")
-
-    lighting_index = homepage.index("panelId=36&theme=light&from=now-72h&to=now%2B72h")
-    electric_index = homepage.index("panelId=310&theme=light&from=now-72h&to=now")
-    gas_index = homepage.index("panelId=127&theme=light&from=now-72h&to=now")
-    water_index = homepage.index("panelId=128&theme=light&from=now-72h&to=now")
-    cost_index = homepage.index("panelId=312&theme=light&from=now-30d&to=now")
-    cameras_index = homepage.index("## Live Greenhouse Cameras")
-
-    assert lighting_index < electric_index < gas_index < water_index < cost_index < cameras_index
-    assert '<div class="media-grid media-grid-3 home-resource-panel-row">' in homepage
-    assert "site-evidence-economics/?orgId=1&panelId=310" in homepage
-    assert "site-home/?orgId=1&panelId=127" in homepage
-    assert "site-home/?orgId=1&panelId=128" in homepage
-    assert "site-evidence-economics/?orgId=1&panelId=312" in homepage
-    assert "diurnal pressure" in homepage
-    assert "mitigating that sun-driven pressure" in homepage
-    assert homepage.count('style="--home-panel-height: 300px;"') == 3
-    assert 'style="--home-panel-height: 320px;"' in homepage
 
 
 def test_homepage_lighting_state_is_on_only_policy_placed_fill():
@@ -188,21 +137,8 @@ def test_homepage_lighting_brand_normalizer_removes_threshold_output():
         assert props["custom.spanNulls"] is False
 
 
-def test_resource_use_restores_individual_solar_alignment_panels():
-    page = (VAULT_ROOT / "start/resource-use.md").read_text(encoding="utf-8")
-
-    assert "panelId=310" in page, "electric-vs-solar panel missing"
-    assert "panelId=127" in page, "gas-vs-solar panel missing"
-    assert "panelId=128" in page, "water-vs-solar panel missing"
-    assert "panelId=310&theme=light&from=now-7d&to=now" in page
-    assert "panelId=127&theme=light&from=now-7d&to=now" in page
-    assert "panelId=128&theme=light&from=now-7d&to=now" in page
-    assert "Solar vs Resource Use" not in page
-
-
 def test_resource_use_cost_panels_use_canonical_runtime_cost_fields():
     economics = _dashboard("grafana/dashboards/site-evidence-economics.json")
-    baseline_page = (VAULT_ROOT / "data/baseline-vs-iris.md").read_text(encoding="utf-8")
     daily_cost = _panel(economics, 312)
     monthly_cost = _panel(economics, 10)
     solar_load = _panel(economics, 310)
@@ -216,8 +152,6 @@ def test_resource_use_cost_panels_use_canonical_runtime_cost_fields():
     assert "Runtime Load (W)" in solar_load["targets"][0]["rawSql"]
     assert "energy e" not in solar_load["targets"][0]["rawSql"]
     assert monthly_cost["options"]["showValue"] == "never"
-    assert "Runtime-modeled electric energy/day" in baseline_page
-    assert "Metered electric energy/day" not in baseline_page
 
 
 def test_lighting_dashboard_visual_contract():
@@ -225,7 +159,6 @@ def test_lighting_dashboard_visual_contract():
     lux_panel = _panel(lighting, 9)
     altitude_panel = _panel(lighting, 14)
     decision_panel = _panel(lighting, 16)
-    lighting_page = (VAULT_ROOT / "greenhouse/lighting.md").read_text(encoding="utf-8")
 
     assert _override_props(lux_panel, "Indoor Lux")["custom.fillOpacity"] == 85
     assert _override_props(lux_panel, "Outdoor Lux")["custom.fillOpacity"] == 55
@@ -238,7 +171,6 @@ def test_lighting_dashboard_visual_contract():
     assert _mapped_color(decision_panel, "Occupancy", "empty") == "rgba(253,216,53,0.30)"
     assert _mapped_color(decision_panel, "Sun", "Day") == "#FDD835"
     assert _mapped_color(decision_panel, "Sun", "Night") == "#112231"
-    assert "panelId=10&theme=light&from=now-30d&to=now" in lighting_page
 
 
 def test_site_grafana_panels_use_transparent_chrome():
@@ -335,30 +267,6 @@ def test_resource_dashboards_never_promote_legacy_daily_summary_scalars():
                 nodes.extend(node)
 
 
-def test_snapshot_and_metrics_preserve_resource_unavailability():
-    snapshot = (REPO_ROOT / "scripts/daily-summary-snapshot.py").read_text(encoding="utf-8")
-    metrics = (REPO_ROOT / "scripts/verdify-metrics.py").read_text(encoding="utf-8")
-
-    assert "Resource totals/costs" in snapshot
-    for legacy_writer_token in (
-        "WATTAGE",
-        "ELECTRIC_RATE",
-        "WATER_RATE",
-        "THERM_RATE",
-        "kwh_estimated=$",
-        "cost_total=$",
-        "water_used_gal=$",
-    ):
-        assert legacy_writer_token not in snapshot
-
-    assert "else None" in metrics
-    assert 'scorecard.get("cost_total")' in metrics
-    assert "if cost_total is not None:" in metrics
-    assert "scorecard.get('cost_total', 0)" not in metrics
-    assert "verdify_resource_terms_available" in metrics
-    assert "verdify_planner_score_resource_weight_pct" in metrics
-
-
 def test_grafana_brand_generator_preserves_resource_accounting_gates():
     script_path = REPO_ROOT / "scripts/brand-grafana-embeds.py"
     spec = importlib.util.spec_from_file_location("brand_grafana_embeds_resource_test", script_path)
@@ -428,15 +336,3 @@ def test_quartz_graphs_and_cameras_autoload_interactively_on_every_browser():
     assert "probe.decode().then(commitProbe, releaseProbe)" in embeds
     assert "state.inFlight" in embeds
     assert "img.removeAttribute('data-camera-src')" in embeds
-
-
-def test_architecture_page_removes_stale_sections_and_svg_return_path_is_behind_ingestor():
-    architecture = (VAULT_ROOT / "reference/architecture.md").read_text(encoding="utf-8")
-    svg = (VAULT_ROOT / "static/verdify-architecture.svg").read_text(encoding="utf-8")
-
-    for stale in ("Homelab Compute", "Agent Fleet", "MQTT", "Not Production Safe"):
-        assert stale not in architecture
-
-    return_path_index = svg.index('d="M990 500 C850 585 650 535 280 235"')
-    ingestor_label_index = svg.index(">Ingestor<")
-    assert return_path_index < ingestor_label_index

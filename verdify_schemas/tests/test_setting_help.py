@@ -1,7 +1,7 @@
 """Operator text for every setting (#1332, #1333): coverage, plain words, and code references that exist.
 
-``verdify_schemas.setting_help`` is the one source the dashboard, MCP and the lab ai-tunables page read. A new
-registry row with no text fails here, as does a ``refs`` item whose file or token is gone.
+``verdify_schemas.setting_help`` is the one source the dashboard and MCP read. A new registry row with no text fails
+here, as does a ``refs`` item whose file or token is gone.
 """
 
 from __future__ import annotations
@@ -89,9 +89,8 @@ def test_the_served_text_is_the_entry_without_its_refs():
     entry = HELP["mister_engage_delay_s"]
     assert served is not None
     body = served.model_dump(mode="json")
-    assert set(body) == {"summary", "effect", "raise", "lower", "caution", "guardrail", "reference_url"}
+    assert set(body) == {"summary", "effect", "raise", "lower", "caution", "guardrail"}
     assert (body["summary"], body["raise"], body["lower"]) == (entry.summary, entry.raise_, entry.lower)
-    assert body["reference_url"].endswith("/reference/ai-tunables/#mister_engage_delay_s")
     assert setting_help("not_a_setting") is None
 
 

@@ -546,7 +546,7 @@
       "type": "row"
     },
     {
-      "description": "Seven-day state timeline for the ESP32 surface mode plus derived temperature and VPD/moisture axes from the firmware mode_reason trace.",
+      "description": "Shows the sequence of controller states.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -613,76 +613,6 @@
                   "text": "Mist watch",
                   "color": "#80CBC4",
                   "index": 10
-                },
-                "TEMP_IDLE": {
-                  "text": "Temp idle",
-                  "color": "#81C784",
-                  "index": 11
-                },
-                "HEAT_S1": {
-                  "text": "Heat 1 (Electric)",
-                  "color": "#FFB74D",
-                  "index": 12
-                },
-                "HEAT_S2": {
-                  "text": "Heat 2 (Gas)",
-                  "color": "#F4511E",
-                  "index": 13
-                },
-                "COOL_S1": {
-                  "text": "Cooling",
-                  "color": "#64B5F6",
-                  "index": 14
-                },
-                "DWELL_HOLD": {
-                  "text": "Dwell hold",
-                  "color": "#FFE082",
-                  "index": 15
-                },
-                "VPD_IDLE": {
-                  "text": "VPD idle",
-                  "color": "#A5D6A7",
-                  "index": 16
-                },
-                "VPD_LOW": {
-                  "text": "VPD low / dehum",
-                  "color": "#BA68C8",
-                  "index": 17
-                },
-                "VPD_RESOLVED": {
-                  "text": "VPD resolved",
-                  "color": "#80CBC4",
-                  "index": 18
-                },
-                "HUMID_S1": {
-                  "text": "Humidify enter",
-                  "color": "#26A69A",
-                  "index": 19
-                },
-                "HUMIDIFY": {
-                  "text": "Humidify",
-                  "color": "#00897B",
-                  "index": 20
-                },
-                "MIST_BACKOFF": {
-                  "text": "Mist backoff",
-                  "color": "#FFCA28",
-                  "index": 21
-                },
-                "MOISTURE_BLOCKED": {
-                  "text": "Moisture blocked",
-                  "color": "#BDBDBD",
-                  "index": 22
-                },
-                "TEMP_PREEMPT": {
-                  "text": "Temp preempts VPD",
-                  "color": "#F57C00",
-                  "index": 23
-                },
-                "SUMMER_VENT": {
-                  "text": "Summer vent",
-                  "color": "#29B6F6",
-                  "index": 24
                 }
               }
             },
@@ -693,7 +623,7 @@
                 "result": {
                   "text": "No data",
                   "color": "transparent",
-                  "index": 25
+                  "index": 11
                 }
               }
             }
@@ -741,27 +671,9 @@
           "format": "time_series",
           "rawSql": "SELECT $__time(ts), value AS \"Controller Mode\"\nFROM system_state\nWHERE entity = 'greenhouse_state' AND $__timeFilter(ts)\nORDER BY ts",
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts),\n  CASE\n    WHEN value IN ('v2_sensor_fault', 'sensor_fault') THEN 'SENSOR_FAULT'\n    WHEN value IN ('v2_safety_heat', 'safety_heat') THEN 'SAFETY_HEAT'\n    WHEN value IN ('v2_safety_cool', 'safety_cool') THEN 'SAFETY_COOL'\n    WHEN value IN ('v2_heat_stage2', 'heat_stage2') THEN 'HEAT_S2'\n    WHEN value IN ('v2_heat_stage1', 'heat_stage1') THEN 'HEAT_S1'\n    WHEN value IN ('v2_temp_high', 'temp_high', 'v2_summer_vent', 'summer_vent', 'v2_temp_preempts_humidify', 'temp_preempts_humidify', 'v2_solar_preventive_cool', 'solar_preventive_cool') THEN 'COOL_S1'\n    WHEN value IN ('v2_dwell_hold', 'dwell_hold') THEN 'DWELL_HOLD'\n    ELSE 'TEMP_IDLE'\n  END AS \"Temperature Axis\"\nFROM system_state\nWHERE entity = 'mode_reason' AND $__timeFilter(ts)\nORDER BY ts",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts),\n  CASE\n    WHEN value IN ('v2_vpd_low', 'vpd_low', 'v2_dehum_continue', 'dehum_continue') THEN 'VPD_LOW'\n    WHEN value IN ('v2_humidify_enter', 'humidify_enter') THEN 'HUMID_S1'\n    WHEN value IN ('v2_humidify_continue', 'humidify_continue') THEN 'HUMIDIFY'\n    WHEN value IN ('v2_humidify_resolved', 'humidify_resolved') THEN 'VPD_RESOLVED'\n    WHEN value IN ('v2_mist_backoff', 'mist_backoff') THEN 'MIST_BACKOFF'\n    WHEN value IN ('v2_moisture_blocked', 'moisture_blocked') THEN 'MOISTURE_BLOCKED'\n    WHEN value IN ('v2_temp_preempts_humidify', 'temp_preempts_humidify') THEN 'TEMP_PREEMPT'\n    WHEN value IN ('v2_summer_vent', 'summer_vent') THEN 'SUMMER_VENT'\n    ELSE 'VPD_IDLE'\n  END AS \"VPD Axis\"\nFROM system_state\nWHERE entity = 'mode_reason' AND $__timeFilter(ts)\nORDER BY ts",
-          "refId": "C"
         }
       ],
-      "title": "Multi-Axis Controller Timeline",
+      "title": "Controller State Timeline",
       "type": "state-timeline",
       "maxDataPoints": 10000,
       "transparent": true,

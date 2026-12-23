@@ -95,7 +95,7 @@ def test_a_documentation_or_test_merge_publishes_no_image(repo, paths):
 def test_the_receipt_names_the_images_that_held_carried_inputs(repo):
     result = repo(["docs/notes/guide.md", "verdify_schemas/tests/test_schema.py"])
     assert result["carried"]["ingestor"] == 2
-    assert set(result["carried"]) >= {"api", "mcp", "ingestor", "setpoint-server", "lab-publisher"}
+    assert set(result["carried"]) >= {"api", "mcp", "ingestor", "setpoint-server"}
 
 
 @pytest.mark.parametrize(
@@ -123,7 +123,7 @@ def test_a_source_change_beside_documentation_publishes_and_lists_both(repo):
 
 
 def test_other_images_follow_their_own_inputs(repo):
-    assert repo(["mcp/server.py"])["profiles"] == ["mcp", "lab-publisher"]
+    assert repo(["mcp/server.py"])["profiles"] == ["mcp"]
     assert repo(["scripts/other-tool.py"])["profiles"] == ["lab-publisher"]
     assert repo(["api/main.py"])["profiles"] == ["api"]
     assert repo(["uv.lock"])["profiles"] == ["api", "mcp", "ingestor"]
