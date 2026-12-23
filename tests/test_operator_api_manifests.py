@@ -5,7 +5,7 @@ admits only the dashboard web pods and one that admits Prometheus's scrape of /m
 no IngressRoute and no egress policy. In the prod overlay (R1's wiring
 PR, #1143), the operator API runs the verdify-api release digest, allow-db-from-app admits it and
 egress-local-only covers it, and the overlay still renders no Secret.
-Renders with kustomize, as tests/test_egress_deny_management.py renders the prod overlay.
+Renders with kustomize, as tests/test_egress_boundary.py renders the prod overlay.
 """
 
 from __future__ import annotations

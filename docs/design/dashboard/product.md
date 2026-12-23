@@ -793,7 +793,7 @@ the audiences by [architecture](architecture.md) §5.6.
 #### US-PLAT-01 · Its own namespace and Argo app
 *P4 · MVP · platform.* As the platform maintainer, I want the dashboard in its own namespace with its own Argo app, so that UI releases never ride the device-gated `verdify-prod-dark` sync.
 - Namespace `verdify-dashboard` renders `deploy/k8s/dashboard/` through an auto-synced Application and AppProject declared in jvallery/agents; syncing it never touches `verdify-prod` or the ingestor.
-- PSA restricted, and NetworkPolicies in the network-infra#839 pattern already on `verdify-prod`: `egress-deny-management` plus the allows the web needs (traefik-apps to web; web to the operator API, auth.vallery.net through traefik-apps, and DNS).
+- PSA restricted, and NetworkPolicies as on `verdify-prod`: default-deny ingress with an allow from traefik-apps to web, and `egress-local-only`, which keeps every pod inside the cluster (the operator API, auth.vallery.net through traefik-apps, and DNS).
 
 #### US-PLAT-02 · dashboard.verdify.ai reaches the dashboard
 *P4 · MVP · platform.* As the platform maintainer, I want the hostname routed to the dashboard and nowhere else, so that it works from the internet and the LAN.
