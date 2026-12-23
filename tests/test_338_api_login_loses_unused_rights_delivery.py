@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PREDECESSOR = 334
+PREDECESSOR = 337
 API, INGESTOR = "verdify_api_runtime_login", "verdify_ingestor_runtime_login"
 READERS = ("fn_fixed_panel_native_route_measurement", "fn_physical_crop_band_evidence")
 
@@ -37,7 +37,7 @@ MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_338
 SOURCE = MIGRATION.read_text()
 NATIVE = ROOT / "db/qualification/338-api-login-loses-unused-rights-fixture.sql"
 FIXTURE = ROOT / "tests/fixtures/338-api-login-loses-unused-rights-native-qualification.json"
-NUMBERS = [*range(255, 292), 293, 294, 296, *range(301, 330), 330, 331, 334, 338]
+NUMBERS = [*range(255, 292), 293, 294, 296, *range(301, 330), 330, 331, 334, 335, 336, 337, 338]
 PRED_BLOCK = SOURCE[SOURCE.index("DO $predecessor$") : SOURCE.index("END $predecessor$;")]
 BODY = SOURCE.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
 SUCCESSOR_BLOCK = SOURCE[SOURCE.index("DO $successor$") :]
@@ -162,7 +162,8 @@ def test_native_qualification_is_recorded():
     assert evidence["migration"] == c0.SUCCESSOR_338
     assert evidence["exact_final_migration_sha256"] == c0.SUCCESSOR_338_SHA256
     assert evidence["qualified_successor"] == registered(338) == qualifier.successor_literals(SOURCE)
-    assert evidence["after_rollback"] == registered(PREDECESSOR)
+    assert evidence["before"] == evidence["after_rollback"]
+    assert evidence.get("applied_first_seals", evidence["before"]) == registered(PREDECESSOR)
     assert evidence["final_migration_rollback_verified"] is True
     assert evidence["inside_transaction_receipts_match"] is True
     assert evidence["native_fixture_sha256"] == hashlib.sha256(NATIVE.read_bytes()).hexdigest()

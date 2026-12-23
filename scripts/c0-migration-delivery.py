@@ -661,14 +661,14 @@ SUCCESSOR_337_SHA256 = "129a888bb45f4b524999f3e52069a00e2bfdff03b269f6094152188e
 SUCCESSOR_337_DIGESTS = SUCCESSOR_336_DIGESTS
 SUCCESSOR_337_MCP_DIGEST = SUCCESSOR_336_MCP_DIGEST
 # Exact338 (#2210): the API's role keeps the rights of the routes that are left and loses every other grant, so the api
-# and ingestor seals move. It follows 334.
+# and ingestor seals move. It follows 337.
 SUCCESSOR_338 = "338-api-login-loses-unused-rights.sql"
-SUCCESSOR_338_SHA256 = "e0da327fcb4111c767e20ebd2bdebc17166f30ed2665056ff35e0ded3880b75d"
+SUCCESSOR_338_SHA256 = "db671bde0b81846f5ead0872bf14f6856c29d6be833a3710328cf20cbb0305e5"
 SUCCESSOR_338_DIGESTS = {
     "verdify_api_runtime_login": "a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338",
     "verdify_ingestor_runtime_login": "b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338",
 }
-SUCCESSOR_338_MCP_DIGEST = SUCCESSOR_334_MCP_DIGEST
+SUCCESSOR_338_MCP_DIGEST = SUCCESSOR_337_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this

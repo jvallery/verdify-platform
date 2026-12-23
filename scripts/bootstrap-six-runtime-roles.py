@@ -1801,21 +1801,21 @@ def sealed_sql_337():
 API_RIGHTS_MIGRATION = (
     338,
     "338-api-login-loses-unused-rights.sql",
-    "e0da327fcb4111c767e20ebd2bdebc17166f30ed2665056ff35e0ded3880b75d",
+    "db671bde0b81846f5ead0872bf14f6856c29d6be833a3710328cf20cbb0305e5",
 )
 # #2210: the API's role keeps the rights of the routes that are left. The api and ingestor seals move.
 SUCCESSOR_338 = {
-    **SUCCESSOR_334,
+    **SUCCESSOR_337,
     "api": "a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338a338",
     "ingestor": "b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338b338",
 }
 
 
 def sealed_sql_338():
-    # Keep every 334 predicate, but close the two readers that the API's login had to be able to call, and bind the exact
+    # Keep every 337 predicate, but close the two readers that the API's login had to be able to call, and bind the exact
     # 338 runner stamp with its seals.
-    predecessor = sealed_sql_334()
-    current = seal_profile_sql(334, SUCCESSOR_334)
+    predecessor = sealed_sql_337()
+    current = seal_profile_sql(337, SUCCESSOR_337)
     assert predecessor.count(current) == 1
     state = predecessor.replace(current, seal_profile_sql(338, SUCCESSOR_338), 1)
     for reader in ("fn_fixed_panel_native_route_measurement", "fn_physical_crop_band_evidence"):
