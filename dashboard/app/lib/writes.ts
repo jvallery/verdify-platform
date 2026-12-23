@@ -10,7 +10,7 @@
  * - **R** `useRecordWrite`: API-15 and API-16.
  * - **B** `useBandWrite`: API-24, the band editor's one Save of every changed house anchor.
  * - `useStop`: API-IRR-07 and its result toast.
- * - `useCropWrite`: API-CROP-07 to -12, the planting records (#1330).
+ * - `useCropWrite`: API-CROP-07 to -13, the planting records (#1330).
  * - `useSoilTargetWrite`: API-SOIL-02, one zone's soil-moisture thresholds (#1345).
  *
  * One action, one key: `crypto.randomUUID()` when Save, Run, Stop or Acknowledge is pressed, used for that request only.
@@ -526,10 +526,10 @@ export function useBandWrite() {
 
 // ---------------------------------------------------------------------------------------------------- crops
 export type CropOperationId =
-  "API-CROP-07" | "API-CROP-08" | "API-CROP-09" | "API-CROP-10" | "API-CROP-11" | "API-CROP-12";
+  "API-CROP-07" | "API-CROP-08" | "API-CROP-09" | "API-CROP-10" | "API-CROP-11" | "API-CROP-12" | "API-CROP-13";
 /**
- * A planting write (API-CROP-07 to -12): plant, move, harvest, remove, edit and note. Records only: no device write and no
- * readback, so a 2xx is the end state. On success it refetches the map, the plantings, the open planting and cell
+ * A planting write (API-CROP-07 to -13): plant, move, harvest, remove, edit, note and weekly check. Records only: no device write
+ * and no readback, so a 2xx is the end state. On success it refetches the map, the plantings, the open planting and cell
  * reads and Activity; a refusal (`position_occupied`, `ambiguous_position`, a field) keeps the form open with `error`.
  */
 export function useCropWrite<K extends CropOperationId>(operation: K) {

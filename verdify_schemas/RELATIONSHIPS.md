@@ -214,7 +214,7 @@ Soft relationships (no FK; joins happen by well-known column matching):
 | `weather_forecast.ts,parameter` | `forecast_deviation_log.ts,parameter` | time+parameter match | hourly comparison |
 | `override_events.override_type` | `v_override_activity_24h.override_type` | group by | view-only rollup |
 | `setpoint_clamps.parameter` | `v_clamp_activity_24h.parameter` | group by | view-only rollup |
-| `crop_events.event_type` | `CropEventType` literal | string | 10 valid types per `verdify_schemas/crops.py` |
+| `crop_events.event_type` | `CropEventType` literal | string | 12 valid types per `verdify_schemas/crops.py`, and `weekly_check`, which only `verdify_services/crops.py` writes |
 | `alert_log.alert_type` | (no enum) | string | ~15 types in use; see alerts.py for severity enum |
 
 ## Self-referential chains

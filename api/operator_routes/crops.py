@@ -1,4 +1,5 @@
-"""The Crops reads and writes: API-CROP-01 to -12 (#1327, #1330; API-CROP-12 is the dashboard's planting note).
+"""The Crops reads and writes: API-CROP-01 to -13 (#1327, #1330; -12 is the dashboard's planting note, -13 its weekly
+check).
 
 No auth and no SQL: ``api/operator_api.py`` includes ``router`` under ``/v1`` with its bearer, session and role checks
 (every method but GET and HEAD for operators only) and sets ``request.state.actor``. Each route calls one
@@ -21,6 +22,7 @@ from pydantic import AwareDatetime
 from operator_routes.irrigation_writes import Caller, IdempotencyKey
 from operator_routes.reads import Connection
 from verdify_schemas.crops import (
+    PlantingCheck,
     PlantingCreate,
     PlantingEnd,
     PlantingHarvest,
@@ -59,7 +61,7 @@ async def get_plantings(
     "/crops/plantings/{planting_id}", operation_id="API-CROP-03", tags=["crops"], response_model=crops.PlantingDetail
 )
 async def get_planting(planting_id: PlantingId, conn: Connection) -> crops.PlantingDetail:
-    """One planting with every place it has been, its events and its harvests."""
+    """One planting with every place it has been, its events, its harvests and its weekly checks."""
     return await crops.planting(conn, planting_id)
 
 
@@ -197,6 +199,28 @@ async def note_planting(
     """Add a note to a planting's history (ended plantings too), through MCP annotate_planting's function."""
     result = await crops.annotate(
         conn, actor, planting_id, body, request_id=idempotency_key, op="API-CROP-12", answer="planting"
+    )
+    response.headers.update(result.rest_headers())
+    return result.value
+
+
+@router.post(
+    "/crops/plantings/{planting_id}/checks",
+    operation_id="API-CROP-13",
+    tags=["crops"],
+    response_model=crops.Planting,
+)
+async def check_planting(
+    planting_id: PlantingId,
+    body: PlantingCheck,
+    conn: Connection,
+    actor: Caller,
+    response: Response,
+    idempotency_key: IdempotencyKey = None,
+) -> crops.Planting:
+    """Record the weekly look at a planting: how many are alive, new growth, and better, same or worse."""
+    result = await crops.annotate(
+        conn, actor, planting_id, body, request_id=idempotency_key, op="API-CROP-13", answer="planting"
     )
     response.headers.update(result.rest_headers())
     return result.value

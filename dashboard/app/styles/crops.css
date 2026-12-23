@@ -97,6 +97,7 @@ a.crop-chip:hover{border-color:var(--text)}
 .crop-note{margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--border)}
 .crop-note textarea{width:100%;min-height:5rem;font:inherit;font-size:var(--fs-md)}
 .crop-note-actions{display:flex;justify-content:flex-end;margin-top:var(--space-2)}
+.crop-check{margin-bottom:var(--space-4)}
 
 /* ---------------------------------------------------------------- Hydroponics: the reservoir and its spots */
 .hydro-probe{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:0 0 var(--space-3);font-size:var(--fs-sm)}

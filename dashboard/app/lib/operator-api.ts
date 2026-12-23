@@ -108,6 +108,7 @@ export type CropCatalog = Lenient<Schemas["Catalog"]>;
 export type Resolution = Lenient<Schemas["Resolution"]>;
 export type CropConflict = Lenient<Schemas["Conflict"]>;
 export type PlantingNote = Lenient<Schemas["PlantingNote"]>;
+export type CheckRecord = Lenient<Schemas["CheckRecord"]>;
 export type BandEdges = Lenient<Schemas["BandEdges"]>;
 export type HostBandEdges = Lenient<Schemas["HostBandEdges"]>;
 export type LawView = Lenient<Schemas["LawView"]>;
@@ -480,6 +481,8 @@ const plantingDetail = z.object({
     id: int, ts: maybe(text), event_type: code, count: maybe(int), notes: maybe(text), source: maybe(text), operator: maybe(text), detail: maybe(record),
   })).default([]),
   harvests: z.array(z.object({ id: int, ts: maybe(text), unit_count: maybe(int), weight_kg: maybe(num), notes: maybe(text), operator: maybe(text) })).default([]),
+  // An API older than API-CROP-13 sends no checks: the drawer then shows neither the form nor the table.
+  checks: z.array(z.object({ ts: text, alive: int, new_growth: flag, trend: code })).optional(),
 });
 const plantingList = z.object({ items: z.array(planting) });
 const positionHistory = z.object({
@@ -763,6 +766,7 @@ export const OPERATIONS = {
   "API-CROP-10": op("POST", "/v1/crops/plantings/{planting_id}/remove", parsePlanting),
   "API-CROP-11": op("PATCH", "/v1/crops/plantings/{planting_id}", parsePlanting),
   "API-CROP-12": op("POST", "/v1/crops/plantings/{planting_id}/notes", parsePlanting),
+  "API-CROP-13": op("POST", "/v1/crops/plantings/{planting_id}/checks", parsePlanting),
 } as const;
 type Table = typeof OPERATIONS;
 export type ApiOperationId = keyof Table;

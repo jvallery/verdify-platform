@@ -267,6 +267,7 @@ def test_it_serves_its_own_operations_and_every_included_route_module():
         ("GET", "/v1/system/data", "API-36"),
         ("GET", "/v1/system/delivery", "API-37"),
         ("POST", "/v1/crops/plantings/{planting_id}/notes", "API-CROP-12"),
+        ("POST", "/v1/crops/plantings/{planting_id}/checks", "API-CROP-13"),
     }
     # Committed operations not served yet are allowed: the other reads follow.
     committed = {

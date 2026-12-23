@@ -361,7 +361,7 @@ export interface paths {
             };
             readonly cookie?: never;
         };
-        /** One planting with every place it has been, its events and its harvests */
+        /** One planting with every place it has been, its events, its harvests and its weekly checks */
         readonly get: operations["API-CROP-03"];
         readonly put?: never;
         readonly post?: never;
@@ -373,6 +373,28 @@ export interface paths {
          * @description Only the fields sent change. Places change through API-CROP-08. Codes as API-CROP-07, and unknown_target.
          */
         readonly patch: operations["API-CROP-11"];
+        readonly trace?: never;
+    };
+    readonly "/v1/crops/plantings/{planting_id}/checks": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly planting_id: components["parameters"]["PlantingId"];
+            };
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Record the weekly look at a planting (plants alive, new growth, better, same or worse)
+         * @description Written as API-CROP-12 writes a note, with the same activity_log action planting.note, but as a weekly_check event. The plants alive are the event's count; growth and trend are in its detail, which the public event route does not show. Codes as API-CROP-12.
+         */
+        readonly post: operations["API-CROP-13"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
         readonly trace?: never;
     };
     readonly "/v1/crops/plantings/{planting_id}/harvest": {
@@ -1574,6 +1596,14 @@ export interface components {
             readonly mount_type?: string | null;
             readonly number?: number | null;
             readonly occupant?: components["schemas"]["Occupant"] | null;
+        };
+        /** @description One weekly look: plants alive, new growth, and better, same or worse than the week before. */
+        readonly CheckRecord: {
+            readonly alive: number;
+            readonly new_growth: boolean;
+            readonly trend: string;
+            /** Format: date-time */
+            readonly ts: string;
         };
         /** @description A physical line (#1336): Wall drip (every wall and shelf), Center drip, and the Center, South and West misters, each with a clean and a fertilized variant mapped to its relay. Fog is a climate device, not a physical line */
         readonly Circuit: {
@@ -2890,6 +2920,14 @@ export interface components {
             readonly where?: string | null;
             readonly zones?: readonly string[];
         };
+        /** @description The weekly look at a planting (API-CROP-13, MCP annotate_planting): how many plants are alive, whether there is new growth, and better, same or worse than last week. */
+        readonly PlantingCheck: {
+            readonly alive: number;
+            readonly new_growth: boolean;
+            readonly reason?: string | null;
+            /** @enum {string} */
+            readonly trend: "better" | "same" | "worse";
+        };
         /** @description A new planting (API-CROP-07, MCP record_planting). crop is a catalog slug or name (lettuce, basil) or a free name; count is the number of plants, unknown when omitted; count_per_cell is stored on each cell's occupancy. planted_at defaults to now; a date means local midnight. replace ends or trims whatever holds a requested cell instead of refusing with position_occupied. */
         readonly PlantingCreate: {
             readonly count?: number | null;
@@ -2905,10 +2943,11 @@ export interface components {
             readonly stage?: "seed" | "germination" | "seedling" | "vegetative" | "flowering" | "fruiting" | "harvest" | "cleared" | null;
             readonly variety?: string | null;
         };
-        /** @description A planting with every place it has been, its events (newest first) and its harvests. */
+        /** @description A planting with every place it has been, its events (newest first), its harvests and the weekly checks of the last eight weeks (newest first). */
         readonly PlantingDetail: {
             readonly active: boolean;
             readonly cells?: readonly string[];
+            readonly checks?: readonly components["schemas"]["CheckRecord"][];
             readonly count?: number | null;
             readonly crop: string;
             readonly crop_catalog_slug?: string | null;
@@ -4606,6 +4645,37 @@ export interface operations {
         };
         readonly responses: {
             /** @description Stored */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Planting"];
+                };
+            };
+            readonly 422: components["responses"]["Invalid"];
+            readonly default: components["responses"]["Problem"];
+        };
+    };
+    readonly "API-CROP-13": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description Optional on every write; stored as request_id on the write's activity_log row and logged as the request id. The same key and payload return the stored result with the header Idempotency-Replayed: true; the same key with a different payload is 422 request_id_reused. */
+                readonly "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            readonly path: {
+                readonly planting_id: components["parameters"]["PlantingId"];
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PlantingCheck"];
+            };
+        };
+        readonly responses: {
+            /** @description Recorded; the planting, whose API-CROP-03 read lists the check */
             readonly 200: {
                 headers: {
                     readonly [name: string]: unknown;

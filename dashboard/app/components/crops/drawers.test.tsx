@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: MIT
 // The planting drawer's v2 additions against #1122's fixture API in process: a note on the planting (API-CROP-12, C-12)
-// listed in its history, and the expected harvest in the edit form (API-CROP-11, C-11). A viewer gets neither.
+// listed in its history, the weekly check (API-CROP-13, C-13) and the expected harvest in the edit form (API-CROP-11,
+// C-11). A viewer gets no form.
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { text } from "../test-render";
-import { OPERATOR, advance, renderWithApi, startFixtureApi, stopFixtureApi, writes } from "../../lib/test-fixture-api";
+import { OPERATOR, advance, renderWithApi, startFixtureApi, stopFixtureApi, writes, type FixtureApi } from "../../lib/test-fixture-api";
 import { PlantingDrawer, type PlantingMode } from "./drawers";
 
 afterEach(() => { cleanup(); stopFixtureApi(); });
 
 /** Lettuce · Butterhead on rail A in `crops-planted`. */
 const LETTUCE = 16;
+/** The planting with eight weekly checks in `crops-planted`, 8 plants alive in the newest. */
+const CHECKED = 5;
 
-async function open(mode: PlantingMode | null = null, session = OPERATOR) {
+async function open(mode: PlantingMode | null = null, session = OPERATOR, id = LETTUCE, prepare: (api: FixtureApi) => void = () => {}) {
   const api = startFixtureApi({ fixture: "crops-planted" });
-  renderWithApi(<PlantingDrawer id={LETTUCE} mode={mode} setMode={() => {}} onClose={() => {}} />, session, `/crops?planting=${LETTUCE}`);
+  prepare(api);
+  renderWithApi(<PlantingDrawer id={id} mode={mode} setMode={() => {}} onClose={() => {}} />, session, `/crops?planting=${id}`);
   await advance(10);
   await advance(10);
   return api;
@@ -38,6 +42,57 @@ test("an operator adds a note: one API-CROP-12 with the text, and the note appea
   expect((field as HTMLTextAreaElement).value).toBe("");
   const history = screen.getByRole("list", { name: "Planting history" });
   expect(within(history).getAllByRole("listitem").map(text).some((line) => /Note · New leaves on rail A/.test(line))).toBe(true);
+});
+
+const weeks = () => within(screen.getByRole("table", { name: /^The weekly checks/ })).getAllByRole("row").slice(1).map((row) => [...row.children].map(text));
+
+test("a weekly check is three taps: the number is there, then growth, trend and Save", async () => {
+  const api = await open(null, OPERATOR, CHECKED);
+  expect(weeks()).toHaveLength(8);
+  expect((screen.getByRole("textbox", { name: "Plants alive" }) as HTMLInputElement).value).toBe("8");
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Worse" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save check" }));
+  await advance(10);
+  await advance(10);
+  const sent = writes(api);
+  expect(sent.map((row) => [row.operationId, row.body])).toEqual([["API-CROP-13", { alive: 8, new_growth: true, trend: "worse" }]]);
+  expect(sent[0].path).toMatch(new RegExp(`/crops/plantings/${CHECKED}/checks$`));
+  expect(sent[0].idempotency_key).toBeTruthy();
+  expect(weeks()[0]).toEqual(["2 Nov", "8", "Yes", "Worse"]);
+  // The next check starts with no answer chosen, and the history names the person.
+  expect(screen.getByRole("button", { name: "Worse" }).getAttribute("aria-pressed")).toBe("false");
+  expect(within(screen.getByRole("list", { name: "Planting history" })).getAllByRole("listitem").map(text)[0]).toMatch(/Weekly check · jason$/);
+});
+
+test("a check with something missing says what, beside it, and sends nothing", async () => {
+  const api = await open();
+  fireEvent.change(screen.getByRole("textbox", { name: "Plants alive" }), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save check" }));
+  expect([...document.querySelectorAll(".crop-check [role=alert]")].map(text)).toEqual(["A whole number", "Choose yes or no", "Choose better, same or worse"]);
+  expect(writes(api)).toEqual([]);
+  expect(screen.getByText("No check in the last eight weeks.")).toBeTruthy();
+});
+
+test("an API older than the route sends no checks: no form and no table", async () => {
+  await open(null, OPERATOR, CHECKED, (api) => {
+    const respond = api.respond;
+    api.respond = (request) => {
+      const answer = respond(request);
+      delete answer.body?.checks;
+      return answer;
+    };
+  });
+  expect(screen.getByRole("button", { name: "Save note" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Weekly check" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save check" })).toBeNull();
+});
+
+test("a viewer reads the weekly checks with no form", async () => {
+  await open(null, { role: "viewer", writesEnabled: true }, CHECKED);
+  expect(weeks()).toHaveLength(8);
+  expect(screen.queryByRole("textbox", { name: "Plants alive" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Save check|Yes|Better/ })).toBeNull();
 });
 
 test("a viewer reads the history with no note field and no write button", async () => {
