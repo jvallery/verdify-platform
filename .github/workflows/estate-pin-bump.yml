@@ -1,5 +1,6 @@
 # Reusable workflow "estate-ci pin-bump", vendored from jvallery/estate-ci
-# .github/workflows/pin-bump.yml at ba78e1c161208ec8202a2277d86c72330b3e22cc.
+# .github/workflows/pin-bump.yml at ba78e1c161208ec8202a2277d86c72330b3e22cc,
+# with its later input `standing` (#2218).
 # estate-ci is private, and GitHub lets only private repositories of the same
 # owner call a private repository's reusable workflows, so this public repository
 # keeps its own copy and calls it as ./.github/workflows/estate-pin-bump.yml.
@@ -27,6 +28,10 @@ on:
       auto-merge:
         type: boolean
         default: false
+      standing:
+        description: Name of the one PR that each build updates until somebody merges it ("" opens a PR for each build). Not with auto-merge
+        type: string
+        default: ""
       runner:
         description: Scale set label. Default "<repo>-ci"
         type: string
@@ -65,6 +70,7 @@ jobs:
           BASE: ${{ inputs.base }}
           CHECKS: ${{ inputs.checks-workflow }}
           AUTO_MERGE: ${{ inputs.auto-merge }}
+          STANDING: ${{ inputs.standing }}
           SOURCE_SHA: ${{ inputs.source-sha != '' && inputs.source-sha || github.sha }}
         run: |
           set -euo pipefail
@@ -72,4 +78,5 @@ jobs:
           while IFS= read -r p; do [[ -z "${p// /}" ]] || args+=(--pin "$p"); done <<< "$PINS"
           [[ -z "$CHECKS" ]] || args+=(--checks-workflow "$CHECKS")  # ignored when the App key is set
           [[ "$AUTO_MERGE" != true ]] || args+=(--auto-merge)
+          [[ -z "$STANDING" ]] || args+=(--standing "$STANDING")
           "$ESTATE_CI/pin-bump.sh" "${args[@]}"

@@ -1,9 +1,9 @@
-# verdify-platform image builds and the digest pin PR on the estate's ARC
+# verdify-platform image builds and the digest pin PRs on the estate's ARC
 # runners (#1397). This workflow is the only image build and pin path. The
 # repository variable VERDIFY_GHA_BUILD (true since 2026-11-06) gates the push
-# trigger and the pin job. A manual
+# trigger and the pin jobs. A manual
 # dispatch from main builds the impacted images and pushes them by digest
-# (tag gha-<sha12>); it opens a pin PR only while VERDIFY_GHA_BUILD is true.
+# (tag gha-<sha12>); it moves the pin PRs only while VERDIFY_GHA_BUILD is true.
 #
 # impact: the classifier (ci/gha/path-impact.sh --push) selects the images whose
 # Dockerfile inputs changed since the last main commit whose push build
@@ -12,20 +12,22 @@
 # pin push builds nothing. A push whose only changes to an image are carried
 # inputs (files it copies but never runs: the docs/ corpus of the ingestor, the
 # schema package's tests) builds nothing either, so a documentation or test
-# merge opens no pin PR; the next build of that image ships them. To publish
+# merge moves no pin PR; the next build of that image ships them. To publish
 # them on their own, dispatch this workflow with `base` set to a commit before
 # the change: a dispatch counts carried inputs. The dispatch input `base`
 # overrides the base.
 # Builds run on verdify-platform-build (Kaniko sidecar plus the repository's zot
 # writer; default-branch push/dispatch only). A PR builds the images whose recipe
 # it changes without push on verdify-platform-buildcheck (ci.yml, "ci / buildcheck").
-# pin: one estate-ci pin-bump job, the only writer. It opens one PR that moves the
-# five candidate entries in deploy/k8s/overlays/prod/kustomization.yaml (prod runs
-# release-pins.yaml, so merging it deploys nothing) and the dashboard-web digest in
-# deploy/k8s/dashboard/kustomization.yaml; an operator merges it.
+# pin-<name>: two estate-ci pin-bump jobs. Each keeps one standing PR, branch
+# estate-ci/pin-<name>, which every build updates until an operator merges it (#2218):
+# host-images has the six digests in deploy/k8s/overlays/prod/kustomization.yaml (for four of
+# them prod runs release-pins.yaml; the next full sync rolls out the setpoint-server and the
+# lab publisher), dashboard-web the digest in deploy/k8s/dashboard/kustomization.yaml, which
+# deploys on merge.
 #
 # Portability (Forgejo/Gitea Actions): the impact job is checkout plus one script;
-# builds and the pin are /opt/estate-ci/image-build.sh and pin-bump.sh.
+# builds and pins are /opt/estate-ci/image-build.sh and pin-bump.sh.
 name: build
 
 on:
@@ -43,7 +45,7 @@ on:
 permissions:
   contents: read
 
-# Serial on main, so pin PRs open in commit order. GitHub may replace a pending
+# Serial on main, so pin PRs move in commit order. GitHub may replace a pending
 # run with a newer one; the impact base (last successful push build) makes the
 # newer run build what the displaced one would have.
 concurrency:
@@ -155,7 +157,7 @@ jobs:
       push: true
       build-args: GIT_SHA=${{ github.sha }}
 
-  # #1113: not in the pin job; the renderer digest in grafana.yaml is hand-pinned.
+  # #1113: not in a pin job; the renderer digest in grafana.yaml is hand-pinned.
   grafana-image-renderer:
     needs: [impact]
     if: ${{ needs.impact.outputs.grafana-image-renderer == 'true' }}
@@ -165,7 +167,7 @@ jobs:
       dockerfile: grafana/Dockerfile.image-renderer
       push: true
 
-  # #1458: not in the pin job. verdify-db (and the other verdify-timescaledb consumers) are
+  # #1458: not in a pin job. verdify-db (and the other verdify-timescaledb consumers) are
   # hand-pinned; a repin restarts the database, so it stays a separate attended release.
   timescaledb:
     needs: [impact]
@@ -176,7 +178,7 @@ jobs:
       dockerfile: db/Dockerfile.timescaledb
       push: true
 
-  # #1535: the firmware-secretless-compile job image. Not in the pin job; the
+  # #1535: the firmware-secretless-compile job image. Not in a pin job; the
   # ci-esphome job_image digest lives in jvallery/estate-ci runners.yaml.
   esphome-ci:
     needs: [impact]
@@ -188,7 +190,7 @@ jobs:
       push: true
 
   # estate-ci#229: the verdify-platform-ci job image (ci/validate.Dockerfile). Not in
-  # the pin job; the ci job_image digest lives in jvallery/estate-ci runners.yaml.
+  # a pin job; the ci job_image digest lives in jvallery/estate-ci runners.yaml.
   ci-validate:
     needs: [impact]
     if: ${{ needs.impact.outputs.ci-validate == 'true' }}
@@ -199,10 +201,13 @@ jobs:
       push: true
       build-args: GIT_SHA=${{ github.sha }}
 
-  pin:
-    needs: [impact, api, mcp, ingestor, migrate, setpoint-server, lab-publisher, dashboard-web]
-    # The pin job pins whatever built; a failed build leaves its line empty.
-    if: ${{ !cancelled() && vars.VERDIFY_GHA_BUILD == 'true' && needs.impact.outputs.mode == 'build' }}
+  # A pin job starts when one of its images was built and none of them failed, so a partial build
+  # never reaches its PR. A build that runs into its time limit counts as cancelled, not as failed.
+  pin-host-images:
+    needs: [api, mcp, ingestor, migrate, setpoint-server, lab-publisher]
+    if: >-
+      ${{ !cancelled() && vars.VERDIFY_GHA_BUILD == 'true' && contains(needs.*.result, 'success')
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     permissions:
       contents: write
       pull-requests: write
@@ -212,10 +217,27 @@ jobs:
       # vallery-pin-bot: the pin PR is opened by the App, so pull_request CI runs.
       pin-bot-private-key: ${{ secrets.PIN_BOT_PRIVATE_KEY }}
     with:
+      standing: host-images
       pins: |
         deploy/k8s/overlays/prod/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-api ${{ needs.api.outputs.digest }}
         deploy/k8s/overlays/prod/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-mcp ${{ needs.mcp.outputs.digest }}
         deploy/k8s/overlays/prod/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-ingestor ${{ needs.ingestor.outputs.digest }}
         deploy/k8s/overlays/prod/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-migrate ${{ needs.migrate.outputs.digest }}
-        deploy/k8s/dashboard/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-dashboard-web ${{ needs.dashboard-web.outputs.digest }}
+        deploy/k8s/overlays/prod/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-setpoint-server ${{ needs.setpoint-server.outputs.digest }}
+        deploy/k8s/overlays/prod/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s ${{ needs.lab-publisher.outputs.digest }}
       checks-workflow: ci.yml   # fallback only, without the pin-bot secret
+
+  pin-dashboard-web:
+    needs: [dashboard-web]
+    if: ${{ vars.VERDIFY_GHA_BUILD == 'true' }}
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: ./.github/workflows/estate-pin-bump.yml
+    secrets:
+      pin-bot-private-key: ${{ secrets.PIN_BOT_PRIVATE_KEY }}
+    with:
+      standing: dashboard-web
+      pins: deploy/k8s/dashboard/kustomization.yaml registry.vallery.net/verdifyconsultancy/verdify-dashboard-web ${{ needs.dashboard-web.outputs.digest }}
+      checks-workflow: ci.yml

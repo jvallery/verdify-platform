@@ -34,7 +34,7 @@ COMPONENT = REPO_ROOT / "deploy" / "k8s" / "components" / "setpoint-server" / "s
 PROD_OVERLAY = REPO_ROOT / "deploy" / "k8s" / "overlays" / "prod"
 
 # The 2026-06-04 pre-#447 build: its /setpoints path still resolved
-# `docker exec ... psql` and 500'd in the k3s pod. The overlays/prod hand-pin
+# `docker exec ... psql` and 500'd in the k3s pod. The overlays/prod pin
 # must never point back at it.
 PRE_FIX_BROKEN_DIGEST = "sha256:f49868cb9887c7e1dc18dc32f289fb873ee97dd1c5bd80bb961474a5f4976948"
 
@@ -206,7 +206,7 @@ def test_single_writer_posture_unchanged():
 
 
 def test_prod_pin_never_regresses_to_pre_fix_build():
-    """The overlays/prod hand-pin must stay AT OR PAST the #447 fix. The
+    """The overlays/prod pin must stay AT OR PAST the #447 fix. The
     2026-06-04 f49868cb build predates commit 7e0d8c0: syncing it would bring
     the docker-exec /setpoints path back to the only production environment."""
     kustomization = yaml.safe_load((PROD_OVERLAY / "kustomization.yaml").read_text())

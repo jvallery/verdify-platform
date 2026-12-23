@@ -74,6 +74,6 @@ The files are in the prefix `lab/photos` of the publisher's bucket, and `deploy/
 
 ## Release and way back
 
-The script, the site and the numbers are in the publisher's image; the schedule, the volume and the redirects are in `deploy/k8s/components/lab-site/`. Change both in one production release: after the merge wait for the image build, set its digest in the hand-kept entry `verdify-lab-publisher-k3s` of the production kustomization, and sync as [prod-promotion.md](prod-promotion.md) says. The same digest runs in the origin and the serving caches, so its change also restarts the web servers one by one, and with that they read the new redirects.
+The script, the site and the numbers are in the publisher's image; the schedule, the volume and the redirects are in `deploy/k8s/components/lab-site/`. Change both in one production release: after the merge wait until the pull request from `estate-ci/pin-host-images` has the new `verdify-lab-publisher-k3s` digest, and release as [prod-promotion.md](prod-promotion.md) says. The same digest runs in the origin and the serving caches, so its change also restarts the web servers one by one, and with that they read the new redirects.
 
 To go back, restore the digest and the manifests that ran with it in one commit, then sync. Old and new servers accept each other's bundle.
