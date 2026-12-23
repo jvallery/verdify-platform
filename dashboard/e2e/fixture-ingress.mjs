@@ -37,13 +37,30 @@ export function route(url, headers, { apiPort, webPort }) {
 
 /** @param {{ apiPort?: number, webPort?: number }} [ports] */
 export function createIngress({ apiPort = 4174, webPort = 4175 } = {}) {
+  // Each test loads the app into an empty browser cache, dozens of files a page. A built file's name carries a hash of
+  // its content, so the web server is asked for each one once.
+  /** @type {Map<string, { headers: Record<string, string | string[] | undefined>, body: Buffer }>} */
+  const built = new Map();
   return createServer((incoming, outgoing) => {
-    const target = route(incoming.url || "/", incoming.headers, { apiPort, webPort });
+    const url = incoming.url || "/";
+    const known = incoming.method === "GET" && built.get(url);
+    if (known) {
+      outgoing.writeHead(200, known.headers);
+      outgoing.end(known.body);
+      return;
+    }
+    const target = route(url, incoming.headers, { apiPort, webPort });
     // A new connection per request (`agent: false`, as bff/proxy.mjs does): a pooled socket the server just closed
     // would answer a test with a spurious 503.
     const upstream = request({ hostname: "127.0.0.1", port: target.port, path: target.path, method: incoming.method, headers: target.headers, agent: false, timeout: 10_000 }, (response) => {
-      outgoing.writeHead(response.statusCode || 503, endToEnd(response.headers));
+      const headers = endToEnd(response.headers);
+      outgoing.writeHead(response.statusCode || 503, headers);
       response.pipe(outgoing);
+      if (incoming.method !== "GET" || !url.startsWith("/assets/") || response.statusCode !== 200) return;
+      /** @type {Buffer[]} */
+      const parts = [];
+      response.on("data", (part) => parts.push(part));
+      response.on("end", () => built.set(url, { headers, body: Buffer.concat(parts) }));
     });
     upstream.on("error", () => { if (!outgoing.headersSent) outgoing.writeHead(503); outgoing.end("Synthetic test upstream unavailable"); });
     upstream.on("timeout", () => upstream.destroy());
