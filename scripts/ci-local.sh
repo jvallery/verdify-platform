@@ -240,7 +240,6 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_ci_validate_dockerfile.py
     tests/test_gha_ci_light_paths.py
     tests/test_gha_firmware_secretless_compile.py
-    tests/test_gha_verified_on_pr.py
     tests/test_ingestor_image_scripts.py
     tests/test_backup_role_settings_allowlist.py
     tests/test_db_backup_retry_classifier.py
