@@ -679,24 +679,45 @@ def test_dashboard_is_the_aggregate_of_its_parts():
         assert part.split("-")[0] in checks
 
 
-def test_the_browser_jobs_run_the_whole_suite_between_them(tmp_path):
-    """Each browser job asks Playwright for its own part, 1/G to G/G once each: a part left out would fail no check."""
+def _dashboard_part(folder, part, pnpm):
+    """Runs one part of dashboard-checks.sh, with `pnpm` in place of the real one."""
     script = GHA / "dashboard-checks.sh"
     pins = dict(re.findall(r'\[ "\$(\w+)_version" = (\S+) \]', script.read_text()))
-    for name, version, answer in (("node", pins["node"], pins["playwright"]), ("pnpm", pins["pnpm"], "pnpm $*")):
-        stub = tmp_path / name
-        stub.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo {version}; else echo "{answer}"; fi\n')
+    for name, version, answer in (("node", pins["node"], f"echo {pins['playwright']}"), ("pnpm", pins["pnpm"], pnpm)):
+        stub = folder / name
+        stub.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo {version}; else {answer}; fi\n')
         stub.chmod(0o755)
+    environment = os.environ | {"DASHBOARD_PART": part, "PATH": f"{folder}:{os.environ['PATH']}"}
+    return subprocess.run(["bash", str(script)], capture_output=True, text=True, env=environment, timeout=120)
+
+
+def test_the_browser_jobs_run_the_whole_suite_between_them(tmp_path):
+    """Each browser job asks Playwright for its own part, 1/G to G/G once each: a part left out would fail no check.
+
+    All jobs give Playwright the same weights, one for each part; it fails when their number is another."""
     parts = [part for part in _workflow_jobs()["dashboard-part"]["strategy"]["matrix"]["part"] if part != "checks"]
-    output = "".join(
-        subprocess.run(
-            ["bash", str(script)],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=os.environ | {"DASHBOARD_PART": part, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
-        ).stdout
-        for part in parts
+    runs = [_dashboard_part(tmp_path, part, 'echo "pnpm $* $PWTEST_SHARD_WEIGHTS"') for part in parts]
+    output = "".join(run.stdout for run in runs)
+    assert [run.returncode for run in runs] == [0] * len(parts), output
+    found = re.findall(r"^pnpm run --if-present test:browser --shard=(\S+) (\S+)$", output, re.MULTILINE)
+    assert [shard for shard, _ in found] == [f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)], output
+    (weights,) = {weights for _, weights in found}
+    assert len([int(weight) for weight in weights.split(":") if int(weight) > 0]) == len(parts), weights
+
+
+@pytest.mark.parametrize("broken", ["", "lint", "typecheck", "test", "run --if-present contract:check"])
+def test_the_dashboard_checks_run_at_the_same_time_and_each_can_fail_the_job(tmp_path, broken):
+    """Every check starts before one of them ends, prints its log under its name, and fails the job by itself."""
+    checks = ["lint", "typecheck", "test", "run --if-present contract:check"]
+    # A check waits until all four have started, then ends: the broken one with 3.
+    pnpm = f"""case "$*" in install*) exit 0 ;; esac
+        : > "{tmp_path}/started-$(echo "$*" | tr -cd a-z)"; echo "log of $*"
+        for turn in $(seq 100); do set -- "$@"; [ "$(ls "{tmp_path}" | grep -c started-)" = {len(checks)} ] && break; sleep 0.1; done
+        [ "$turn" -lt 100 ] || exit 9; [ "$*" != "{broken}" ] || exit 3"""
+    run = _dashboard_part(tmp_path, "checks", pnpm)
+    assert run.returncode == (1 if broken else 0), run.stdout + run.stderr
+    logs = re.findall(r"^== dashboard: pnpm (.+) ==\nlog of (.+)$", run.stdout, re.MULTILINE)
+    assert logs == [(name, name) for name in checks], run.stdout
+    assert re.findall(r"^::error::dashboard: pnpm (.+) failed \((\d+)\)$", run.stdout, re.MULTILINE) == (
+        [(broken, "3")] if broken else []
     )
-    shards = re.findall(r"^pnpm run --if-present test:browser --shard=(\S+)$", output, re.MULTILINE)
-    assert shards == [f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)], output
