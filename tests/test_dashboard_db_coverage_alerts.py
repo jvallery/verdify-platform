@@ -190,11 +190,12 @@ def test_fan_power_counts_good_samples_between_controller_rows(dsn):
     scenario(dsn, body)
 
 
-def test_lamps_are_judged_against_the_command_that_stands(dsn):
-    async def judge_lamps(conn):
-        names = [*cov.LAMP_NAMES, *(f"{lamp}_intent" for lamp in cov.LAMP_NAMES)]
-        return cov.lamps_alert(await conn.fetch(cov.LAMPS_SQL, names))
+async def judge_lamps(conn):
+    names = [*cov.LAMP_NAMES, *(f"{lamp}_intent" for lamp in cov.LAMP_NAMES)]
+    return cov.lamps_alert(await conn.fetch(cov.LAMPS_SQL, names))
 
+
+def test_lamps_are_judged_against_the_command_that_stands(dsn):
     async def body(conn, t0):
         for lamp in cov.LAMP_NAMES:
             await edge(conn, t0 - 90 * MIN, f"{lamp}_intent", True)
@@ -210,6 +211,18 @@ def test_lamps_are_judged_against_the_command_that_stands(dsn):
         # It followed; what a person switches afterwards is no fault.
         await edge(conn, t0 - 4 * MIN, "grow_light_main", False)
         await edge(conn, t0 - 2 * MIN, "grow_light_main", True)
+        assert await judge_lamps(conn) is None
+
+    scenario(dsn, body)
+
+
+def test_lamps_without_a_command_in_two_days_are_still_missed(dsn):
+    async def body(conn, t0):
+        for lamp in cov.LAMP_NAMES:
+            await edge(conn, t0 - 240 * MIN, lamp, False)
+        assert (await judge_lamps(conn))["details"] == {"still": {}, "unread": ["main lights", "grow lights"]}
+        for lamp in cov.LAMP_NAMES:
+            await edge(conn, t0 - MIN, lamp, False)
         assert await judge_lamps(conn) is None
 
     scenario(dsn, body)

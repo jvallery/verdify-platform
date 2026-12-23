@@ -317,11 +317,12 @@ def fog_without_water_alert(row: Mapping | None) -> dict | None:
 
 
 # ── Lamps that do not follow (#2190) ─────────────────────────────────────────
-# The controller sends a lamp command once, through Home Assistant, and the ingestor reads both circuits back from there
-# every 5 minutes. A circuit has not followed when no reading since the command agrees with it and the newest came 15
-# minutes after it or later. One that followed and was then switched by a person is no fault. With no reading at all for
-# 3 hours, Home Assistant does not answer or refuses the sign-in. Replayed from 17 November to 23 December 2026: the
-# lost commands of 28 November and 7 December, nothing else; the longest gap in the readings was 116 minutes.
+# The controller sends a lamp command through Home Assistant and does not compare the lamp with it. The ingestor reads both
+# circuits back from there every 5 minutes. A circuit has not followed when no reading since the command agrees with it
+# and the newest came 15 minutes after it or later. One that followed and was then switched by a person is no fault; a
+# hand switch before the first reading looks like a lost command. With no reading at all for 3 hours, Home Assistant does
+# not answer, refuses the sign-in or cannot reach the switch. Replayed from 3 November to 23 December 2026: the lost
+# commands of 17 November, 28 November and 7 December, nothing else; the longest gap in the readings was 116 minutes.
 LAMP_NAMES = {"grow_light_main": "main lights", "grow_light_grow": "grow lights"}
 LAMP_FOLLOW_MIN = 15.0
 LAMP_UNREAD_MIN = 180.0
@@ -335,14 +336,15 @@ WITH s AS (
       FROM s WHERE equipment LIKE '%_intent' AND state IS DISTINCT FROM prev
      ORDER BY equipment, ts DESC
 )
-SELECT c.lamp, c.state AS wanted_on, to_char(c.ts AT TIME ZONE 'America/Denver', 'HH24:MI') AS told_at,
-       to_char(max(r.ts) AT TIME ZONE 'America/Denver', 'HH24:MI') AS read_at,
+SELECT l.lamp, c.state AS wanted_on, to_char(c.ts AT TIME ZONE 'America/Denver', 'HH24:MI') AS told_at,
+       to_char(max(r.ts) AT TIME ZONE 'America/Denver', 'Dy HH24:MI') AS read_at,
        EXTRACT(EPOCH FROM max(r.ts) - c.ts)::double precision / 60 AS waited_min,
        EXTRACT(EPOCH FROM now() - max(r.ts))::double precision / 60 AS read_age_min,
        bool_or(r.ts >= c.ts AND r.state = c.state) AS followed
-  FROM command c LEFT JOIN s r ON r.equipment = c.lamp
- GROUP BY c.lamp, c.state, c.ts
- ORDER BY c.lamp DESC
+  FROM unnest($1::text[]) AS l(lamp) LEFT JOIN command c USING (lamp) LEFT JOIN s r ON r.equipment = l.lamp
+ WHERE l.lamp NOT LIKE '%_intent'
+ GROUP BY l.lamp, c.state, c.ts
+ ORDER BY l.lamp DESC
 """
 
 
@@ -353,7 +355,7 @@ def lamps_alert(rows: Sequence[Mapping]) -> dict | None:
         if r["read_age_min"] is None or r["read_age_min"] >= LAMP_UNREAD_MIN:
             unread.append(name)
             said.append(f"{name}: no reading " + (f"since {r['read_at']}" if r["read_at"] else "for two days"))
-        elif r["waited_min"] >= LAMP_FOLLOW_MIN and not r["followed"]:
+        elif r["followed"] is False and r["waited_min"] >= LAMP_FOLLOW_MIN:
             wrong[name] = "off" if r["wanted_on"] else "on"
             told = "on" if r["wanted_on"] else "off"
             said.append(f"{name}: told {told} at {r['told_at']}, still {wrong[name]}")
@@ -363,7 +365,7 @@ def lamps_alert(rows: Sequence[Mapping]) -> dict | None:
         "lamps_not_following",
         "equipment.grow_lights",
         "equipment",
-        "Lamps do not follow the controller (" + "; ".join(said) + ")",
+        ("Lamps do not follow the controller (" if wrong else "Lamps do not report (") + "; ".join(said) + ")",
         {"still": wrong, "unread": unread},
     )
 
