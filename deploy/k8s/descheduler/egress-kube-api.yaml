@@ -1,0 +1,41 @@
+# The only egress of namespace verdify-descheduler: the Kubernetes API and cluster DNS. The
+# descheduler lists nodes and pods and posts evictions through kubernetes.default (10.43.0.1:443),
+# which kube-proxy translates to an API server on port 6443 before policy is evaluated. An API
+# server is a host and not a pod, so no pod selector matches it: the rule admits that one port on
+# the private range. The descheduler has no other client: its policy is a mounted ConfigMap.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-allow-management-descheduler-kube-api
+  namespace: verdify-descheduler
+  labels:
+    network.vallery.net/policy: egress-allow-management
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

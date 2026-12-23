@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import json
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -139,14 +140,74 @@ def test_flashing_is_separate_and_has_no_build_or_signing_credentials():
         e["valueFrom"]["secretKeyRef"]["name"]
         for c in pod["initContainers"] + pod["containers"]
         for e in c.get("env", [])
-        if "valueFrom" in e
+        if "secretKeyRef" in e.get("valueFrom", {})
     }
     assert refs == {"verdify-firmware-ota"}
     assert all(v["name"] != "signing" for v in pod["volumes"])
     policy = next(d for d in docs if d["kind"] == "NetworkPolicy")
-    assert policy["spec"]["egress"] == [
-        {"to": [{"ipBlock": {"cidr": "192.168.10.111/32"}}], "ports": [{"port": 3232, "protocol": "TCP"}]}
-    ]
+    # The one upload destination is admitted, and named, outside this repository.
+    assert policy["spec"]["policyTypes"] == ["Egress"] and policy["spec"]["egress"] == []
+    assert controller_env(pod["containers"][0]) == {"CONTROLLER_IP"}
+
+
+def controller_env(container):
+    """The settings a container takes from ConfigMap verdify-controller-network, each under its own name."""
+    refs = {
+        e["name"]: e["valueFrom"]["configMapKeyRef"]
+        for e in container["env"]
+        if "configMapKeyRef" in e.get("valueFrom", {})
+    }
+    assert all(ref == {"name": "verdify-controller-network", "key": name} for name, ref in refs.items())
+    return set(refs)
+
+
+def test_builder_takes_every_network_setting_the_firmware_reads():
+    docs = list(yaml.safe_load_all((COMPONENT / "firmware-builder.yaml").read_text()))
+    pod = next(d for d in docs if d["kind"] == "CronJob")["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    builder = next(c for c in pod["initContainers"] if c["name"] == "builder")
+    assert controller_env(builder) == set(release.NETWORK_KEYS.values())
+
+
+NETWORK = {
+    "CONTROLLER_IP": "192.0.2.10",
+    "CONTROLLER_GATEWAY": "192.0.2.1",
+    "CONTROLLER_DNS": "192.0.2.1",
+    "CONTROLLER_NTP_1": "198.51.100.1",
+    "CONTROLLER_NTP_2": "203.0.113.1",
+}
+NETWORK_YAML = {key: NETWORK[name] for key, name in release.NETWORK_KEYS.items()}
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        *((name, value) for name in release.NETWORK_KEYS.values() for value in ("", "controller.example", "127.0.0.1")),
+        ("CONTROLLER_GATEWAY", "198.51.100.1"),  # another subnet
+        ("CONTROLLER_GATEWAY", NETWORK["CONTROLLER_IP"]),
+    ],
+)
+def test_builder_refuses_network_settings_that_would_cut_the_controller_off(tmp_path, name, value):
+    environ = {**dict.fromkeys(release.SECRET_KEYS.values(), "s3cret-value"), **NETWORK, name: value}
+    path = tmp_path / "secrets.yaml"
+    with pytest.raises(ValueError, match=name):
+        release.write_secrets(path, environ)
+    assert not path.exists()
+
+
+def test_flash_refuses_without_the_controllers_address(signed, monkeypatch):
+    directory, expected, public = signed
+    called = []
+    module = type("espota2", (), {"run_ota": staticmethod(lambda **kwargs: called.append(kwargs) or (0, None))})
+    monkeypatch.setitem(sys.modules, "esphome", type("esphome", (), {"espota2": module}))
+    monkeypatch.setenv("OTA_PASSWORD", "s3cret-value")
+    monkeypatch.delenv("CONTROLLER_IP", raising=False)
+    with pytest.raises(ValueError, match="CONTROLLER_IP absent"):
+        release.finish(directory, SHA, expected, public, True)
+    assert called == []
+    monkeypatch.setenv("CONTROLLER_IP", NETWORK["CONTROLLER_IP"])
+    release.finish(directory, SHA, expected, public, True)
+    ((upload),) = called
+    assert (upload["remote_host"], upload["remote_port"]) == (NETWORK["CONTROLLER_IP"], 3232)
 
 
 def test_verify_job_has_no_ota_credential_and_is_selected_by_deny_egress():
@@ -230,10 +291,10 @@ def write_build(tmp_path, main: bytes, image: bytes):
 )
 def test_secrets_yaml_loads_back_exactly_and_is_private(tmp_path, value):
     path = tmp_path / "secrets.yaml"
-    environ = {name: value for name in release.SECRET_KEYS.values()}
+    environ = {**dict.fromkeys(release.SECRET_KEYS.values(), value), **NETWORK}
     release.write_secrets(path, environ)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert yaml.safe_load(path.read_text()) == dict.fromkeys(release.SECRET_KEYS, value)
+    assert yaml.safe_load(path.read_text()) == {**dict.fromkeys(release.SECRET_KEYS, value), **NETWORK_YAML}
     # Never overwrites a file it did not create.
     with pytest.raises(OSError):
         release.write_secrets(path, environ)
@@ -241,7 +302,7 @@ def test_secrets_yaml_loads_back_exactly_and_is_private(tmp_path, value):
 
 def test_secrets_yaml_refuses_an_absent_credential_and_names_only_the_variable(tmp_path, monkeypatch, capsys):
     # An empty OTA password would compile a device with no OTA authentication.
-    environ = {name: "s3cret-value" for name in release.SECRET_KEYS.values()}
+    environ = {**dict.fromkeys(release.SECRET_KEYS.values(), "s3cret-value"), **NETWORK}
     environ["OTA_PASSWORD"] = ""
     path = tmp_path / "secrets.yaml"
     for name, value in environ.items():

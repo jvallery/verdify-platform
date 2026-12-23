@@ -30,22 +30,12 @@ data:
   MCP_HTTP_HOST: "0.0.0.0"
   MCP_HTTP_PORT: "8000"
 
-  # ---- Device / local-service endpoints (egress targets, §3.4) -----------
-  # These are the VLAN-crossing endpoints the ingestor reaches. They are config,
-  # not secrets. Whether a k3s pod can actually reach them is the GATED §3.4
-  # device-VLAN spike (see networkpolicy.yaml egress placeholder) — declaring
-  # the endpoints here does NOT grant reachability and does NOT move the device
-  # loop off the VM. The ingestor is expected to stay VM-side initially.
-  ESP32_HOST: "192.168.10.111"
+  # ---- Device / local-service endpoints -----------------------------------
+  # The addresses of the controller, Home Assistant and the meters are in ConfigMap
+  # verdify-device-endpoints, which is kept outside this repository together with the
+  # egress rules that admit them. Only the ports are here.
   ESP32_PORT: "6053"
-  HA_URL: "http://192.168.30.107:8123"
-  MQTT_HOST: "192.168.30.107"
   MQTT_PORT: "1883"
-  # Frigate moved into k3s on 2026-06-16. Use the in-cluster unauthenticated
-  # API port for public-safe camera snapshots; the UI port (8971) requires auth.
-  FRIGATE_URL: "http://frigate.frigate.svc.cluster.local:5000"
-  VERDIFY_FRIGATE_PUBLIC_BASE_URL: "http://frigate.frigate.svc.cluster.local:5000"
-  VERDIFY_GO2RTC_PUBLIC_BASE_URL: ""
 
   # ---- HA-3.2 single-writer FENCE (#240) ---------------------------------
   # The coordination.k8s.io Lease fence is DEFAULT-OFF here, exactly like the

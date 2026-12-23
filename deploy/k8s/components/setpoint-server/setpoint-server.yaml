@@ -7,9 +7,9 @@
 # live grow lights via HA), so it is PROD-ONLY. Same containment posture as the
 # prod-only fan-out mqtt-broker.
 #
-# DEVICE SAFETY: the grow-light write reaches Home Assistant (192.168.30.107:8123)
-# on the services VLAN, which the prod allow-ingestor-device-egress NetworkPolicy
-# already permits for the prod namespace. The :6053 ESP32 native-API path is NOT
+# DEVICE SAFETY: the grow-light write reaches Home Assistant's REST API (HA_URL, from
+# ConfigMap verdify-device-endpoints). Both that ConfigMap and the egress rule for it
+# are kept outside this repository (deploy/k8s/SECRETS.md, "Device endpoints"). The :6053 ESP32 native-API path is NOT
 # used by this service (the ESP32 is push-target of the ingestor, not the
 # dispatcher — migration doc §0.1). Bringing the live grow-light path onto k3s is
 # a safety-checked cutover (handoff §6); this manifest is the reviewable target shape.
@@ -44,7 +44,7 @@ spec:
         # consumed via envFrom, so a ConfigMap edit alone does NOT restart this
         # pod. Maintained by scripts/gen-config-revision.sh — do NOT hand-edit
         # (the CI gate recomputes it).
-        verdify.io/config-revision: "995411c71973"
+        verdify.io/config-revision: "20adb760ab4a"
       labels:
         app.kubernetes.io/part-of: verdify
         app.kubernetes.io/component: setpoint-server
@@ -55,7 +55,7 @@ spec:
       # the services VLAN, so select any non-control-plane worker without
       # hard-pinning a hostname; node8 stays out through its untolerated
       # dedicated=frigate taint. Its only off-cluster peer is Home Assistant
-      # (192.168.30.107:8123, same VLAN), so the node does not change its path.
+      # (same VLAN), so the node does not change its path.
       nodeSelector:
         agentfleet.vallery.net/control-plane: "false"
       securityContext:
@@ -93,7 +93,9 @@ spec:
               containerPort: 8200
           envFrom:
             - configMapRef:
-                name: verdify-config   # DB_HOST/DB_PORT/DB_NAME/DB_USER + HA_URL
+                name: verdify-config   # DB_HOST/DB_PORT/DB_NAME/DB_USER
+            - configMapRef:
+                name: verdify-device-endpoints   # HA_URL; kept outside this repository
           env:
             - name: HA_TOKEN_FILE
               value: /var/run/secrets/verdify/ha_token.txt

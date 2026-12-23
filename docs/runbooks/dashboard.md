@@ -140,7 +140,7 @@ kubectl -n verdify-dashboard exec deploy/verdify-dashboard-web -- node -e \
 
 - A 404 means Authentik has no provider or application with the slug `verdify-dashboard` (the identity
   provider). A timeout or `ENOTFOUND` is the network path: the issuer's host resolves to the shared traefik-apps
-  ingress, which lies outside the management set that `egress-deny-management` refuses, and DNS goes through
+  ingress, whose pods `egress-local-only` admits, and DNS goes through
   kube-dns. Check `kubectl -n verdify-dashboard get networkpolicy` against `deploy/k8s/dashboard/`.
 - Redirect URI: Authentik matches it strictly (estate rule L8). The provider must list exactly
   `https://dashboard.verdify.ai/auth/callback`, and `https://dashboard.verdify.ai/` as the post-logout redirect.

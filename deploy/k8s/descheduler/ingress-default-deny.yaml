@@ -1,6 +1,6 @@
 # STD-K8S-04: namespace-wide ingress default-deny for verdify-descheduler (estate goal "every
-# namespace has ingress default-deny"). Ingress only: egress stays governed by
-# egress-deny-management.yaml and egress-allow-management.yaml.
+# namespace has ingress default-deny"). Ingress only: egress is
+# egress-kube-api.yaml.
 #
 # Consumer evidence (live census 2026-11-01 18:55Z, read-only): the namespace has no Service,
 # Ingress, LoadBalancer, webhook or APIService; its only pods are the descheduler CronJob Jobs,

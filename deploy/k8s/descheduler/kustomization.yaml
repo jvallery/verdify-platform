@@ -1,7 +1,6 @@
-# The manual Argo CD Application verdify-descheduler renders these eleven objects:
+# The manual Argo CD Application verdify-descheduler renders these ten objects:
 # the adopted Namespace, the ServiceAccount, Role and RoleBinding, the policy
-# ConfigMap, the CronJob, the two egress NetworkPolicies (vendored
-# management-set deny plus the kube-API allow, network-infra#839) and the
+# ConfigMap, the CronJob, the egress NetworkPolicy (the kube-API and DNS only) and the
 # namespace-wide ingress default-deny, and the namespace baseline (one LimitRange and one
 # ResourceQuota).
 # The cluster-scoped ClusterRole and ClusterRoleBinding verdify-descheduler are
@@ -16,19 +15,9 @@ resources:
   - rbac.yaml
   - policy-configmap.yaml
   - cronjob.yaml
-  - egress-deny-management.yaml
-  - egress-allow-management.yaml
+  - egress-kube-api.yaml
   - ingress-default-deny.yaml
   - namespace-budget.yaml
 
 patches:
   - path: source-owned-fields-ssa.patch.yaml
-  # network-infra#839: the vendored deny carries no namespace; pin it here (no global
-  # `namespace:` so the adopted Namespace object stays untouched).
-  - target:
-      kind: NetworkPolicy
-      name: egress-deny-management
-    patch: |-
-      - op: add
-        path: /metadata/namespace
-        value: verdify-descheduler

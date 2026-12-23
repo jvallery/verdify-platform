@@ -22,7 +22,7 @@ workloads or force an eviction to prove a change.
 
 ## Source and ownership boundary
 
-`deploy/k8s/descheduler` renders nine objects:
+`deploy/k8s/descheduler` renders ten objects:
 
 | Kind | Name | Namespace |
 | --- | --- | --- |
@@ -32,9 +32,10 @@ workloads or force an eviction to prove a change.
 | ServiceAccount | descheduler | verdify-descheduler |
 | Role | descheduler | verdify-descheduler |
 | RoleBinding | descheduler | verdify-descheduler |
-| NetworkPolicy | egress-deny-management | verdify-descheduler |
 | NetworkPolicy | egress-allow-management-descheduler-kube-api | verdify-descheduler |
 | NetworkPolicy | default-deny-ingress | verdify-descheduler |
+| LimitRange | verdify-descheduler-container-defaults | verdify-descheduler |
+| ResourceQuota | verdify-descheduler-budget | verdify-descheduler |
 
 jvallery/estate-platform declares the Application `verdify-descheduler`
 (`gitops/applications/local-prod/verdify-descheduler.yaml`), its AppProject
@@ -48,7 +49,7 @@ Argo CD is the only writer of these objects. Do not use `kubectl apply -k` as a 
 
 ## Delivering a change
 
-1. Merge the change here. Render it (`kustomize build deploy/k8s/descheduler`) and require the nine objects
+1. Merge the change here. Render it (`kustomize build deploy/k8s/descheduler`) and require the ten objects
    above.
 2. Read the CronJob's suspend flag and its active Jobs, so that you know what state the change lands on.
 3. Hard-refresh the Application so that it resolves the merge commit.
@@ -68,5 +69,5 @@ change the enforce arguments as a way to pause.
 
 To hand the objects back without stopping the service, remove the Application and the AppProject from
 jvallery/estate-platform, then delete only the Application object **without cascading** (it has no resources
-finalizer; check before deleting). The nine objects, running Jobs, the Namespace and the product workloads
+finalizer; check before deleting). The ten objects, running Jobs, the Namespace and the product workloads
 stay, and the CronJob keeps its schedule. Never use `kubectl delete -k` for this.

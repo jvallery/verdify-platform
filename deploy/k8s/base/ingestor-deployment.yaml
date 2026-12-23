@@ -15,7 +15,7 @@
 # ============================================================================
 #
 # DEVICE-VLAN REACHABILITY (§3.4) is a GATED SPIKE, NOT proven here. A normal
-# k3s pod cannot reach the greenhouse VLAN (192.168.10.0/24) or the services
+# k3s pod cannot reach the greenhouse VLAN or the services
 # VLAN by default. The egress allow needed for this pod is a PLACEHOLDER,
 # commented out, in networkpolicy.yaml (gated-§3.4). The recommendation
 # (Track A wins) is that this ingestor STAYS VM-SIDE initially and moves LAST or
@@ -50,7 +50,7 @@ spec:
         # (the CI gate recomputes it). NOTE: a revision bump makes the NEXT
         # gated ArgoCD sync Recreate the single writer — same gated-restart
         # semantics as any other pod-template change here.
-        verdify.io/config-revision: "995411c71973"
+        verdify.io/config-revision: "20adb760ab4a"
       labels:
         app.kubernetes.io/part-of: verdify
         app.kubernetes.io/component: ingestor
@@ -105,6 +105,11 @@ spec:
           envFrom:
             - configMapRef:
                 name: verdify-config
+            # ESP32_HOST, HA_URL, MQTT_HOST, VERDIFY_HYDRO_PROBE_HOST and VERDIFY_SHELLY_MODBUS_HOST:
+            # the site's device addresses, kept outside this repository. The ConfigMap is required,
+            # so a missing one keeps the pod from starting instead of running it without its devices.
+            - configMapRef:
+                name: verdify-device-endpoints
           env:
             # HA token file read by config.py (HA_TOKEN_FILE). It must match
             # the ha-token volumeMount below (storage-infra#1198 moved it off the legacy

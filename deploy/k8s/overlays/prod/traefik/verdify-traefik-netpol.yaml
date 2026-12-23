@@ -1,15 +1,15 @@
 # Tier-2 Verdify Traefik — NetworkPolicies (D7 two-tier edge).
 #
 # verdify-prod runs default-deny-ingress, and the existing per-component allows only
-# admit the shared apps Traefik (namespace=traefik) + the .7.x ipBlock. In the
+# admit the shared apps Traefik (namespace=traefik). In the
 # two-tier model the backends are now reached by the in-namespace verdify-traefik
 # pods, so they need an explicit allow, else every backend 502s (the symptom that
 # proved the routers were built but the hop was blocked).
 #
 # Two policies:
 #   1. allow the verdify-traefik pods themselves to receive the tier-1 forward from
-#      the shared apps Traefik (namespace=traefik) + the .7.x apps VIP ipBlock, on
-#      the tier-2 web entryPoint (:8000).
+#      the shared apps Traefik's pods (namespace=traefik-apps), on the tier-2 web
+#      entryPoint (:8000).
 #   2. allow the verdify-traefik pods to reach the backend web tiers (www/lab/api on
 #      :8080, mcp on :8000) — additive to the existing per-component allows.
 apiVersion: networking.k8s.io/v1
@@ -28,14 +28,11 @@ spec:
     - Ingress
   ingress:
     - from:
-        # the shared apps Traefik (.7.10 VIP) runs in the `traefik-apps` namespace —
+        # the shared apps Traefik runs in the `traefik-apps` namespace —
         # this is the pod-to-pod path for the tier-1 forward.
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: traefik-apps
-        # the apps-pool VIP subnet (.7.x) — MetalLB L2/BGP hairpin / direct hits.
-        - ipBlock:
-            cidr: 192.168.7.0/24
       ports:
         - port: 8000
           protocol: TCP

@@ -200,8 +200,7 @@ def test_job_is_suspended_bounded_and_cortex_only():
     volumes = {v["name"]: v for v in job["template"]["spec"]["volumes"]}
     assert volumes["embedding-key"]["secret"]["secretName"] == "verdify-embedding-cortex"
     egress = next(d for d in docs if d["metadata"]["name"] == "verdify-knowledge-embed-egress")["spec"]["egress"]
-    blocks = [t["ipBlock"]["cidr"] for rule in egress for t in rule["to"] if "ipBlock" in t]
-    assert blocks == ["192.168.7.10/32"]
+    assert not any("ipBlock" in t for rule in egress for t in rule["to"])
     selectors = [
         (t["namespaceSelector"]["matchLabels"], t["podSelector"]["matchLabels"], rule["ports"])
         for rule in egress

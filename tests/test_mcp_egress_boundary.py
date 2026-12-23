@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from test_egress_boundary import SITE_HOST
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -92,13 +93,10 @@ def allowed(policy, address, port, protocol="TCP", pod_labels=None, namespace="v
 @pytest.mark.parametrize(
     "address,port",
     [
-        ("192.168.30.126", 443),
-        ("192.168.30.126", 2049),
-        ("192.168.10.111", 6053),
-        ("192.168.30.240", 6443),
+        *((SITE_HOST, port) for port in (443, 2049, 6053, 6443)),
         ("10.43.0.1", 443),
         ("10.42.1.2", 443),
-        ("172.16.1.2", 443),
+        (str(ipaddress.ip_network("172.16.0.0/12")[-2]), 443),
         ("169.254.169.254", 443),
         ("100.64.1.2", 443),
         ("1.1.1.1", 80),
@@ -121,9 +119,7 @@ def test_only_declared_dns_database_and_fixed_relay_paths(rendered):
     # #1351: embeddings go to local Cortex; #1352: no chat relay. MCP reaches no verdify-outbound port.
     for port in (8081, 8082):
         assert not allowed(p, "10.42.1.4", port, pod_labels={"app.kubernetes.io/component": "outbound"})
-    assert allowed(p, "192.168.7.10", 443)
-    assert not allowed(p, "192.168.7.10", 80) and not allowed(p, "192.168.7.11", 443)
-    # The VIP is DNAT'd to the traefik-apps pods before policy: only their websecure port 8443.
+    # The ingress address is translated to a traefik-apps pod before policy: only their websecure port 8443.
     traefik = {"app.kubernetes.io/name": "traefik"}
     assert allowed(p, "10.42.5.6", 8443, pod_labels=traefik, namespace="traefik-apps")
     for port in (8080, 8000, 9443, 9444):

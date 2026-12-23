@@ -12,13 +12,9 @@ spec:
       app.kubernetes.io/component: firmware-flasher
   policyTypes:
   - Egress
-  egress:
-  - to:
-    - ipBlock:
-        cidr: 192.168.10.111/32
-    ports:
-    - port: 3232
-      protocol: TCP
+  # The controller's address and TCP 3232 to it come from a policy kept outside this repository
+  # (deploy/k8s/SECRETS.md, "Device endpoints"). Without that policy the flasher reaches nothing.
+  egress: []
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -170,6 +166,11 @@ spec:
                 secretKeyRef:
                   name: verdify-firmware-ota
                   key: ota_password
+            - name: CONTROLLER_IP
+              valueFrom:
+                configMapKeyRef:
+                  name: verdify-controller-network
+                  key: CONTROLLER_IP
             command:
             - python3
             - /release-tools/firmware_release.py
