@@ -21,7 +21,10 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-FILES = ("firmware.ota.bin", "firmware.bin", "firmware.elf", "firmware.map")
+# A release built before the archive kept the full image names exactly these four, and stays usable as a way back.
+OLD_FILES = ("firmware.ota.bin", "firmware.bin", "firmware.elf", "firmware.map")
+# Every new release also has the full image for an empty board: boot loader, partition table and application.
+FILES = (*OLD_FILES, "firmware.factory.bin")
 SCHEMA = "verdify.firmware-release/v1"
 MAX_MANIFEST = 65536
 # D19 (2026-11-06): the repo moved from VerdifyConsultancy to jvallery. New manifests name the
@@ -229,6 +232,11 @@ def write_manifest(root: Path, revision: str, firmware_version: str, toolchain: 
         if path.stat().st_size == 0:
             raise ValueError("empty build output")
         files[name] = {"sha256": sha256(path), "bytes": path.stat().st_size}
+    # The toolchain goes on when it cannot merge the full image, and nobody tries the image before the day it is needed.
+    full = (directory / "firmware.factory.bin").read_bytes()
+    parts = full[0x1000:0x1001], full[0x8000:0x8002], full[0x10000:]
+    if parts != (b"\xe9", b"\xaa\x50", (directory / "firmware.ota.bin").read_bytes()):
+        raise ValueError("firmware.factory.bin does not hold the boot loader, the partition table and firmware.ota.bin")
     result = {
         "schema": SCHEMA,
         "source_repository": SOURCE_REPOSITORY,
@@ -259,9 +267,9 @@ def read_manifest(directory: Path, revision: str, expected: str) -> dict:
     if result.get("source_repository") not in ACCEPTED_SOURCE_REPOSITORIES:
         raise ValueError("wrong source repository")
     files = result.get("files")
-    if not isinstance(files, dict) or set(files) != set(FILES):
+    if not isinstance(files, dict) or set(files) not in (set(FILES), set(OLD_FILES)):
         raise ValueError("incomplete or unexpected artifact set")
-    for name in FILES:
+    for name in files:
         entry = files[name]
         if not isinstance(entry, dict) or set(entry) != {"sha256", "bytes"}:
             raise ValueError("malformed artifact descriptor")
@@ -277,12 +285,12 @@ def read_manifest(directory: Path, revision: str, expected: str) -> dict:
 
 def stage(root: Path, revision: str, expected: str, destination: Path) -> None:
     source = release_directory(root, revision)
-    read_manifest(source, revision, expected)
+    files = read_manifest(source, revision, expected)["files"]
     # Copy into the Pod's private emptyDir. The verifier and uploader never use
     # mutable PVC paths after this point, including the signature bundle.
     if any(destination.iterdir()):
         raise ValueError("staging directory must be empty")
-    for name in (*FILES, "release.json", "release.sigstore.json"):
+    for name in (*files, "release.json", "release.sigstore.json"):
         path = source / name
         regular(path)
         if path.stat().st_size > 128 * 1024 * 1024:

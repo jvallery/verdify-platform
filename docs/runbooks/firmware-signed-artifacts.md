@@ -37,11 +37,16 @@ preserved for diagnosis; do not remove or overwrite it to manufacture a receipt.
 After a successful build, review `/artifacts/FULL_SHA/release.json` and record
 its SHA256. A verification-only Job exercises staging, signature and hash
 verification without device contact. The manifest binds the source repository,
-revision, firmware version, immutable compiler image and all four build
-artifacts. `release.sigstore.json` is a standard cosign v3 bundle with a P-256
+revision, firmware version, immutable compiler image and every build
+artifact. `release.sigstore.json` is a standard cosign v3 bundle with a P-256
 signature. Private builds use an empty signing-service configuration: nothing
 is uploaded to a public transparency log or timestamp service. The trusted key
 comes independently from Git, never from the bundle.
+
+`firmware.factory.bin` is the full image, with the boot loader and the partition
+table. It is for a spare board or one that no longer starts, not for the running
+controller: it is written at offset 0 over a USB cable, and no Job sends it.
+Older releases lack it and stay valid.
 
 Select action `flash` only for a release whose build and verify Jobs passed.
 Complete the firmware preflight and keep the rollback artifact first. The flasher uploads the verified private binary without
@@ -120,10 +125,11 @@ It prints only setter names and counts, for `set_ssid`, `set_password` and
 | `candidate` 0, `literals` other than 1, or an error | Inconclusive | Not passed. If it cannot be settled, do not flash unattended |
 
 The preflight wants the rollback binary as a local file, the exact bytes of the
-release that is running. `firmware.ota.bin` contains the Wi-Fi password, the OTA
-password and the API key: never send it through a pod log, keep the copy at mode
-0600 in a private directory, and delete it after the close-out. Do not use
-`/artifacts/last-good.ota.bin`, which need not be the running release.
+release that is running. `firmware.ota.bin` and `firmware.factory.bin` contain the
+Wi-Fi password, the OTA password and the API key: never send one through a pod log,
+keep the copy at mode 0600 in a private directory, and delete it after the
+close-out. Do not use `/artifacts/last-good.ota.bin`, which need not be the running
+release.
 
 ```sh
 k exec POD_NAME -- sha256sum "/artifacts/$RB_REV/release.json"    # must equal $RB_MANIFEST
