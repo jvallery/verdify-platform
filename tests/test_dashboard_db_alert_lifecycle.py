@@ -3,7 +3,8 @@
 Replays the 30-day soil-probe flap fixture, a long-offline probe and its
 return, the per-column rows from before the change, the leak lifecycle and a
 missed watering whose line is switched off and on through the owning alert code
-(alert_lifecycle_harness) into a real alert_log, then reads v_open_alerts.
+(alert_lifecycle_harness) into a real alert_log, then reads v_open_alerts. The
+reservoir alert's query is run into its rule.
 alert_log, its sequence, trg_alert_log_updated_at, v_open_alerts, climate and
 equipment_state come from db/schema.sql's own DDL in a private schema. The
 monitor runs as a role holding exactly the ingestor login's migration-217
@@ -30,6 +31,8 @@ from alert_lifecycle_harness import (
     soil_counts,
     stale_sensor,
 )
+
+from verdify_schemas.alerts import RESERVOIR_CRITICAL_RANGE
 
 asyncpg = pytest.importorskip("asyncpg")
 
@@ -300,6 +303,20 @@ async def missed_run_on_a_line_switched_off_and_on(ns, conn) -> None:
     assert await sync("critical") == ("critical", "acknowledged", 1)
     assert await sync("warning") == ("warning", "acknowledged", 0)
     assert await sync("critical") == ("critical", "open", 1)
+    # The same open critical as a reservoir alert does not block: the reservoir has nothing to do with the controller.
+    await conn.execute("UPDATE alert_log SET alert_type = 'reservoir_out_of_range'")
+    assert await conn.fetchval(blocking) == 0
+
+
+async def reservoir_read(ns, conn) -> None:
+    """More than a day of samples, oldest first, and none that lacks a value."""
+    await conn.execute(
+        "INSERT INTO climate (ts, hydro_ph, hydro_ec_us_cm) SELECT now() - n * interval '1 hour', 6.0, "
+        "CASE WHEN n % 5 > 0 THEN 3700 END FROM generate_series(0, 60) n"
+    )
+    samples = await as_ingestor(conn, conn.fetch(ns["_RESERVOIR_SQL"]))
+    assert (samples[-1]["ph"], samples[-1]["ec_us_cm"]) == (6.0, 3700.0)
+    assert ns["_reservoir_out"](samples, RESERVOIR_CRITICAL_RANGE) is True
 
 
 def test_alert_lifecycle_on_postgres():
@@ -319,6 +336,7 @@ def test_alert_lifecycle_on_postgres():
                 soil_read,
                 leak_lifecycle,
                 missed_run_on_a_line_switched_off_and_on,
+                reservoir_read,
             ):
                 await conn.execute("TRUNCATE alert_log, climate, equipment_state RESTART IDENTITY")
                 await step(ns, conn)

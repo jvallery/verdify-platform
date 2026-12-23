@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import uuid
 
 import irrigation_db_support as support
@@ -513,6 +514,20 @@ def test_tool_partial_harvest_keeps_the_planting(tools):
     )
     assert removed["active"] is False and removed["end_reason"] == "removed"
     assert all(until is not None for _, _, until in ranges(planting["id"]))
+
+
+def test_the_reservoir_alert_finds_a_planting_on_the_hydroponic_shelf_and_no_other(tools):
+    """reservoir_out_of_range asks crops.position alone, because the ingestor's login cannot read the shelves."""
+    source = (support.REPO_ROOT / "ingestor/tasks/alerts.py").read_text()
+    [registered] = re.findall(r'_HYDRO_PLANTING_SQL = "([^"]+)"', source)
+
+    answer(as_caller(tools, tools.record_planting(crop="W6 test greens", positions=["east top 1-4", "CENTER-HANG-1"])))
+    assert sql(registered)[0]["exists"] is False
+    for place in ("east_hydro", "EAST-HYDRO-2..5", "EAST-HYDRO-7"):
+        planting = answer(as_caller(tools, tools.record_planting(crop="W6 test greens", positions=[place])))
+        assert sql(registered)[0]["exists"] is True, place
+        answer(as_caller(tools, tools.remove_planting(planting_id=planting["id"], end_reason="removed")))
+        assert sql(registered)[0]["exists"] is False, place
 
 
 def test_a_tool_write_needs_a_resolved_caller(tools):

@@ -255,11 +255,11 @@ scripts/verdify-db.sh prod -c "SELECT alert_type, severity, ts FROM alert_log
   WHERE resolved_at IS NULL AND alert_type IN ('law_constants_mismatch', 'firmware_version_mismatch', 'clock_unconfirmed');"
 ```
 
-The gates are real: no flash while `alert_log` has an unresolved critical or legacy-high row, climate telemetry
-under 300 s old, the law's state record fresh, and a last-good or verified provisional rollback binary. There is
-no bake, minimum-age or weekly gate (2026-11-05): ship new builds as often as needed. Overrides need the documented
-reason-bearing environment values (see `scripts/firmware-deploy-preflight.sh`). There is one controller and no
-test device.
+The gates are real: no flash while `alert_log` has an unresolved critical or legacy-high row other than
+`reservoir_out_of_range`, climate telemetry under 300 s old, the law's state record fresh, and a last-good or
+verified provisional rollback binary. There is no bake, minimum-age or weekly gate (2026-11-05): ship new builds as
+often as needed. Overrides need the documented reason-bearing environment values (see
+`scripts/firmware-deploy-preflight.sh`). There is one controller and no test device.
 
 ## 4. Environment
 

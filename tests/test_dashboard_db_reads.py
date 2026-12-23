@@ -334,8 +334,12 @@ def test_now_reservoir_keeps_independent_sample_times_and_missing_channels(dsn):
         assert current.hydroponics.ec_us_cm.value == 1889
         assert current.hydroponics.water_temp_f.observed_at == t0 - 3 * MIN
         assert current.hydroponics.stale_after_s == 600
-        await conn.execute("UPDATE climate SET hydro_ec_us_cm = NULL")
-        missing = (await as_reader(conn, reads.now)).hydroponics.ec_us_cm
+        assert current.hydroponics.ph_range == reads.BandPosition(low=5.5, high=6.5, verdict="in")
+        assert current.hydroponics.ec_us_cm_range == reads.BandPosition(low=800, high=2000, verdict="in")
+        await conn.execute("UPDATE climate SET hydro_ec_us_cm = NULL, hydro_ph = 5.4")
+        reservoir = (await as_reader(conn, reads.now)).hydroponics
+        assert reservoir.ph_range.verdict == "below" and reservoir.ec_us_cm_range.verdict == "unavailable"
+        missing = reservoir.ec_us_cm
         assert missing.value is None and missing.observed_at is None
         assert missing.reason == "No reservoir sample in the last 24 h"
 

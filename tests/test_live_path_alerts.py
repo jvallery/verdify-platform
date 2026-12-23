@@ -1,10 +1,10 @@
 """Gap 17 (contracts/alert-coverage.md): CI tests for four live-path alerts that had none.
 
 temp_safety, safety_invalid, heat_staging_inversion and lighting_cfg_threshold_drift are written inline in
-``alert_monitor``, and so are house_cold and the zones soil_dryout takes for planted. Each test runs the real monitor
-pass against a scripted connection: every read returns nothing except the one the alert needs, and the pass's envelopes
-are taken from ``_sync_monitor_alerts``. Every envelope is validated as ``AlertEnvelope``. The thresholds and severities
-pinned here are the ones the owner relies on.
+``alert_monitor``, and so are house_cold, reservoir_out_of_range and the zones soil_dryout takes for planted. Each test
+runs the real monitor pass against a scripted connection: every read returns nothing except the one the alert needs, and
+the pass's envelopes are taken from ``_sync_monitor_alerts``. Every envelope is validated as ``AlertEnvelope``. The
+thresholds and severities pinned here are the ones the owner relies on.
 """
 
 from __future__ import annotations
@@ -31,10 +31,10 @@ NOW = datetime(2026, 11, 16, 18, 0, tzinfo=UTC)
 
 
 class Conn:
-    """fetch/fetchrow answer the first scripted SQL fragment found in the statement; everything else is empty."""
+    """Each read answers the first scripted SQL fragment found in the statement; everything else is empty."""
 
-    def __init__(self, rows=None, row=None):
-        self.rows, self.row = rows or {}, row or {}
+    def __init__(self, rows=None, row=None, val=None):
+        self.rows, self.row, self.val = rows or {}, row or {}, val or {}
 
     async def fetch(self, sql, *args):
         return next((v for k, v in self.rows.items() if k in sql), [])
@@ -43,7 +43,7 @@ class Conn:
         return next((v for k, v in self.row.items() if k in sql), None)
 
     async def fetchval(self, sql, *args):
-        return None
+        return next((v for k, v in self.val.items() if k in sql), None)
 
     async def execute(self, sql, *args):
         return "OK"
@@ -143,6 +143,104 @@ def test_an_acknowledged_cold_house_does_not_stop_the_40_degree_page(monkeypatch
         "house_cold": "acknowledged",
         "temp_safety": "open",
     }
+
+
+RESERVOIR_SQL = "hydro_ec_us_cm AS ec_us_cm"
+PLANTED = {"FROM crops WHERE is_active": True}
+GOOD, LOW, SILENT = (6.0, 1400.0), (5.4, 1400.0), None
+
+
+def reservoir(hours: float, *changes) -> list[dict]:
+    """The probe's samples, one every five minutes for ``hours``, oldest first. Each change is (from hour, (pH, EC))."""
+    samples = []
+    for minute in range(0, round(hours * 60) + 1, 5):
+        values = [values for since, values in changes if since * 60 <= minute][-1]
+        if values is not SILENT:
+            samples.append({"ts": NOW + timedelta(minutes=minute), "ph": values[0], "ec_us_cm": values[1]})
+    return samples
+
+
+@pytest.mark.parametrize(
+    ("hours", "ph", "ec", "severity"),
+    [
+        (23, 4.5, 3700.0, None),
+        (24, 5.4, 1400.0, "warning"),
+        (24, 6.6, 1400.0, "warning"),
+        (24, 6.0, 790.0, "warning"),
+        (24, 6.0, 2010.0, "warning"),
+        (24, 4.9, 1400.0, "critical"),
+        (24, 7.6, 1400.0, "critical"),
+        (24, 6.0, 3010.0, "critical"),
+    ],
+)
+def test_the_reservoir_alert_opens_after_24_hours_out_of_range(monkeypatch, hours, ph, ec, severity):
+    conn = Conn(rows={RESERVOIR_SQL: reservoir(hours, (0, (ph, ec)))}, val=PLANTED)
+    found = monitor_pass(monkeypatch, conn).get("reservoir_out_of_range", [])
+    assert [envelope["severity"] for envelope in found] == [severity] * (severity is not None)
+    assert ("reservoir_out_of_range" in conn.preserved) is (severity is None)  # an open row stays as it is
+
+
+@pytest.mark.parametrize(
+    ("samples", "out"),
+    [
+        (reservoir(24, (0, LOW)), True),
+        (reservoir(24, (0, LOW), *[(h + at, v) for h in range(23) for at, v in ((0.5, GOOD), (0.75, LOW))]), True),
+        (reservoir(24, (0, LOW), (12, GOOD), (13.5, LOW)), None),  # an hour in range starts the 24 hours again
+        (reservoir(24.9, (0, LOW), (24.1, GOOD)), True),
+        (reservoir(26, (0, LOW), (24.1, GOOD)), False),  # and closes an open alert
+        (reservoir(24, (0, (5.5, 800.0)), (12, (6.5, 2000.0))), False),  # the edges are in range
+        (reservoir(30, (0, LOW), (12, SILENT)), None),  # a silent probe opens nothing
+        (reservoir(30, (0, LOW), (12, SILENT), (24, LOW)), True),  # nor does its silence end the time outside
+        (reservoir(30, (0, SILENT), (29.5, GOOD)), None),  # nor does it close an open alert, back for half an hour
+        ([], None),
+    ],
+)
+def test_what_24_hours_out_of_range_means_for_a_probe_that_can_be_noisy_or_silent(samples, out):
+    assert alerts._reservoir_out(samples, alerts.RESERVOIR_RANGE) is out
+
+
+@pytest.mark.parametrize(
+    ("hours", "changed", "severity", "stays"),
+    [
+        (24.5, GOOD, None, True),
+        (24.5, (5.3, 2500.0), None, True),  # out of range still, but not critical any more
+        (25.5, (5.3, 2500.0), "warning", False),
+        (25.5, GOOD, None, False),
+    ],
+)
+def test_the_reservoir_alert_opens_nothing_in_the_first_hour_after_a_water_change(
+    monkeypatch, hours, changed, severity, stays
+):
+    samples = reservoir(hours, (0, (4.5, 3700.0)), (24.1, changed))
+    conn = Conn(rows={RESERVOIR_SQL: samples}, val=PLANTED)
+    found = monitor_pass(monkeypatch, conn).get("reservoir_out_of_range", [])
+    assert [envelope["severity"] for envelope in found] == [severity] * (severity is not None)
+    assert ("reservoir_out_of_range" in conn.preserved) is stays
+
+
+def test_the_reservoir_alert_needs_a_registered_hydroponic_planting(monkeypatch):
+    conn = Conn(rows={RESERVOIR_SQL: reservoir(24, (0, (4.5, 3700.0)))})
+    assert "reservoir_out_of_range" not in monitor_pass(monkeypatch, conn)
+    assert "reservoir_out_of_range" not in conn.preserved  # an open row closes
+
+
+def test_an_acknowledged_reservoir_warning_opens_again_when_it_turns_critical(monkeypatch):
+    sync_alerts, log = load_alert_lifecycle()["_sync_monitor_alerts"], AlertLog(NOW)
+
+    def row_after(ph: float, ec: float) -> tuple[str, str]:
+        conn = Conn(rows={RESERVOIR_SQL: reservoir(24, (0, (ph, ec)))}, val=PLANTED)
+        asyncio.run(sync_alerts(log, monitor_pass(monkeypatch, conn)["reservoir_out_of_range"], now=NOW))
+        [row] = log.open_view()
+        return row["severity"], row["disposition"]
+
+    assert row_after(5.4, 1400.0) == ("warning", "open")
+    log.acknowledge(log.rows[0]["id"])
+    assert row_after(5.2, 2500.0) == ("warning", "acknowledged")
+    assert row_after(4.52, 3705.0) == ("critical", "open")
+    assert log.rows[0]["message"] == (
+        "The reservoir was out of range for 24 hours or more. Last reading: pH 4.52 (range 5.5 to 6.5), EC 3,705 µS/cm"
+        " (range 800 to 2,000). Check pH and EC with a hand meter first, then change the water."
+    )
 
 
 def test_soil_dryout_takes_a_zone_an_enabled_schedule_waters_for_planted(monkeypatch):

@@ -18,7 +18,10 @@ const HYDRO_METRICS = [
 const hydro = (world) => {
   world.metrics.push(...structuredClone(HYDRO_METRICS));
   const sample = (value) => ({ value, observed_at: iso(world.now - 180000), reason: null });
-  world.hydroponics = { ph: sample(6.4), ec_us_cm: sample(1889), water_temp_f: sample(75.4), stale_after_s: 600 };
+  world.hydroponics = {
+    ph: sample(5.2), ec_us_cm: sample(1889), water_temp_f: sample(75.4), stale_after_s: 600,
+    ph_range: { low: 5.5, high: 6.5, verdict: "below" }, ec_us_cm_range: { low: 800, high: 2000, verdict: "in" },
+  };
 };
 
 export const FIXTURES = {

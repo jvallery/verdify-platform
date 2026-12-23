@@ -106,14 +106,14 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   `firmware/artifacts/last-good.version`** (the rollback floor, which lags until a release is promoted):
   `scripts/verdify-db.sh prod -c "SELECT firmware_version, max(ts) FROM diagnostics WHERE firmware_version IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 1;"`
 - **The preflight is mandatory** (`scripts/firmware-deploy-preflight.sh`; both paths run it). No flash while
-  `alert_log` has an unresolved critical or legacy-high row; climate telemetry under 300 s old; controller-decision
-  proof, which is the law's `climate_law_state` record under 120 s old and not reporting `no_temperature` or
-  `humidity_invalid` (a build without the law falls back to the action-log proof); the irrigation topology
-  confirmed; no relay cycling faster than its dwell allows; an outdoor source (`station` or `intake`) reported in
-  the last 10 minutes; and a last-good or verified provisional rollback binary. There is no bake, minimum-age or
-  weekly gate (2026-11-05): ship new builds as often as needed. Overrides need the documented reason-bearing
-  environment values; the **critical-alert check protects the plants: investigate the alert rather than override
-  it.**
+  `alert_log` has an unresolved critical or legacy-high row other than `reservoir_out_of_range`; climate telemetry
+  under 300 s old; controller-decision proof, which is the law's `climate_law_state` record under 120 s old and not
+  reporting `no_temperature` or `humidity_invalid` (a build without the law falls back to the action-log proof); the
+  irrigation topology confirmed; no relay cycling faster than its dwell allows; an outdoor source (`station` or
+  `intake`) reported in the last 10 minutes; and a last-good or verified provisional rollback binary. There is no
+  bake, minimum-age or weekly gate (2026-11-05): ship new builds as often as needed. Overrides need the documented
+  reason-bearing environment values; the **critical-alert check protects the plants: investigate the alert rather
+  than override it.**
 - **Wet relays during an upload (#1276):** the upload blocks the main loop, so once the password check passes
   `ota.on_begin` closes every wet relay (L01 to L10 and fog). Fans, vent and heat keep their state until the
   reboot.

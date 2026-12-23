@@ -67,6 +67,9 @@ ALERT_NAMES = (
     "_silence_resolution",
     "_active_alert_silences",
     "_sync_monitor_alerts",
+    "_RESERVOIR_SQL",
+    "_reservoir_in",
+    "_reservoir_out",
 )
 COMMON_NAMES = (
     "SUPPRESSIBLE_ALERT_TYPES",

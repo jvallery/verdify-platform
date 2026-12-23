@@ -1564,13 +1564,17 @@ components:
           anyOf: [{$ref: '#/components/schemas/LawState'}, {type: 'null'}]
         hydroponics:
           type: [object, 'null']
-          description: Latest actual reservoir samples, independently timestamped; polled with Now, not chart averages.
+          description: >-
+            Latest actual reservoir samples, independently timestamped; polled with Now, not chart averages. ph_range and
+            ec_us_cm_range are the ranges the alert reservoir_out_of_range warns by.
           required: [ph, ec_us_cm, water_temp_f, stale_after_s]
           properties:
             ph: {$ref: '#/components/schemas/Reading'}
             ec_us_cm: {$ref: '#/components/schemas/Reading'}
             water_temp_f: {$ref: '#/components/schemas/Reading'}
             stale_after_s: {type: integer, minimum: 1}
+            ph_range: {$ref: '#/components/schemas/BandPosition'}
+            ec_us_cm_range: {$ref: '#/components/schemas/BandPosition'}
         indoor:
           type: object
           required: [temp_f, rh_pct, vpd_kpa]

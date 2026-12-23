@@ -45,7 +45,7 @@ from zoneinfo import ZoneInfo
 import asyncpg
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
-from verdify_schemas.alerts import flow_stopped_at
+from verdify_schemas.alerts import RESERVOIR_RANGE, flow_stopped_at
 from verdify_schemas.band_rows import HOUSE_SERIES, ZONES
 from verdify_schemas.climate_law_constants import DRY_COST_NONE_KWH_PER_KG
 from verdify_schemas.control_proof import LAW_STATE_ENTITY, law_fresh
@@ -77,6 +77,7 @@ CLIMATE_REPORTING_S = 300
 # (system_state setpoint_snapshot_pass) or the newest readback, whichever is later.
 SENSOR_CADENCE_S = 60
 SENSOR_STALE_S = 120
+HYDRO_STALE_S = 600  # the reservoir probe samples every 300 s
 # Home Assistant polls the Lutron readback every 300 s: two missed polls is unknown.
 LUTRON_UNKNOWN_S = 600
 
@@ -202,7 +203,9 @@ class Hydroponics(_Model):
     ph: Reading
     ec_us_cm: Reading
     water_temp_f: Reading
-    stale_after_s: int = 600
+    stale_after_s: int = HYDRO_STALE_S
+    ph_range: BandPosition
+    ec_us_cm_range: BandPosition
 
 
 OutdoorSource = Literal["station", "intake", "none"]
@@ -559,7 +562,13 @@ def freshness(observed_at: datetime | None, at: datetime, *, cadence_s: int, sta
 
 
 def band_position(
-    reading: Reading, low: float | None, high: float | None, at: datetime, *, reporting: bool
+    reading: Reading,
+    low: float | None,
+    high: float | None,
+    at: datetime,
+    *,
+    reporting: bool,
+    stale_after_s: int = SENSOR_STALE_S,
 ) -> BandPosition:
     """in, above, below; unavailable without a band, a fresh reading or a reporting controller."""
     value, observed_at = reading.value, reading.observed_at
@@ -569,7 +578,7 @@ def band_position(
         or high is None
         or value is None
         or observed_at is None
-        or _seconds(observed_at, at) > SENSOR_STALE_S
+        or _seconds(observed_at, at) > stale_after_s
     ):
         verdict: Literal["in", "above", "below", "unavailable"] = "unavailable"
     elif value > high:
@@ -1526,19 +1535,22 @@ async def now(conn: asyncpg.Connection) -> Now:
         gap_log=law.gap_log_word(health["gap_log_state"]) if health else None,
     )
 
+    hydro = {
+        key: _reading(row["value"] if row else None, row["ts"] if row else None, "No reservoir sample in the last 24 h")
+        for key in ("ph", "ec_us_cm", "water_temp_f")
+        for row in (hydro_rows.get(key),)
+    }
     law_row = newest_texts.get(LAW_STATE_ENTITY)
     return Now(
         server_time=at,
         law=law_state(law_row["value"], law_row["ts"], at) if law_row is not None else None,
         review=now_review(review_day),
         hydroponics=Hydroponics(
+            **hydro,
             **{
-                key: _reading(
-                    row["value"] if row else None, row["ts"] if row else None, "No reservoir sample in the last 24 h"
-                )
-                for key in ("ph", "ec_us_cm", "water_temp_f")
-                for row in (hydro_rows.get(key),)
-            }
+                f"{key}_range": band_position(hydro[key], low, high, at, reporting=True, stale_after_s=HYDRO_STALE_S)
+                for key, (low, high) in RESERVOIR_RANGE.items()
+            },
         ),
         indoor=indoor,
         outdoor=outdoor,

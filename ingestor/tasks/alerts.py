@@ -11,6 +11,7 @@ from datetime import date
 
 from entity_map import SETPOINT_MAP
 
+from verdify_schemas.alerts import RESERVOIR_CRITICAL_RANGE, RESERVOIR_RANGE
 from verdify_schemas.climate_law_constants import CONSTANTS_SHA256 as LAW_CONSTANTS_SHA256
 from verdify_schemas.control_proof import LAW_STATE_AGE_SQL, law_fresh
 from verdify_schemas.irrigation import (
@@ -450,7 +451,16 @@ _OFFLINE_DEVICES = (
 _SOIL_SENSOR_IDS = frozenset(
     f"climate.{column}" for _probe, _zone, columns in _SOIL_OFFLINE_PROBES for column in columns
 ) | {"climate.soil_moisture_south_2", "climate.soil_temp_south_2"}
-_STALE_EXCLUDE = frozenset({"state.mister_state", "state.mister_zone"})  # legacy firmware entities
+# Legacy firmware entities, and three reservoir channels the probe's reader does not store (hydro_probe.DP_MAP).
+_STALE_EXCLUDE = frozenset(
+    {
+        "state.mister_state",
+        "state.mister_zone",
+        "climate.hydro_battery_pct",
+        "climate.hydro_orp_mv",
+        "climate.hydro_tds_ppm",
+    }
+)
 # Change-only entities: a relay or state that does not change writes no row, so age is not silence (gap 10).
 # The controller's silence is the diagnostics device row and VerdifyControllerDark.
 _CHANGE_ONLY_PREFIXES = ("equipment.", "state.")
@@ -469,6 +479,8 @@ def _sensor_offline_alerts(rows: Sequence[Mapping]) -> list[dict]:
         if sensor_id in _STALE_EXCLUDE or sensor_id in _SOIL_SENSOR_IDS or sensor_id.startswith(_CHANGE_ONLY_PREFIXES):
             continue
         device = _offline_device(sensor_id)
+        if device == "device.hydro_probe" and r["staleness_ratio"] is not None:
+            continue  # the view found a value in the last 2 hours: this probe misses reads every day
         if device is not None:
             devices.setdefault(device, []).append(r)
             continue
@@ -1475,6 +1487,39 @@ def _house_cold(readings: Sequence[Mapping], now: datetime) -> bool | None:
     return None
 
 
+# The hydroponic shelf and each of its spots have "hydro" in their name; the ingestor's login cannot read `shelves`.
+_HYDRO_PLANTING_SQL = "SELECT EXISTS (SELECT 1 FROM crops WHERE is_active AND position ILIKE '%hydro%')"
+# A sample counts only with both values. Two days, so that a run of 24 hours outlives a silence of up to a day.
+_RESERVOIR_SQL = """
+SELECT ts, hydro_ph AS ph, hydro_ec_us_cm AS ec_us_cm
+  FROM climate
+ WHERE ts > now() - interval '48 hours' AND hydro_ph IS NOT NULL AND hydro_ec_us_cm IS NOT NULL
+ ORDER BY ts
+"""
+
+
+def _reservoir_in(sample: Mapping, limits: Mapping[str, tuple[float, float]]) -> bool:
+    return all(low <= sample[key] <= high for key, (low, high) in limits.items())
+
+
+def _reservoir_out(samples: Sequence[Mapping], limits: Mapping[str, tuple[float, float]]) -> bool | None:
+    """From the reservoir's samples, oldest first: True once it was outside ``limits`` for 24 hours, False once inside
+    for an hour, None in between: an open alert then stays as it is. The 24 hours run from the first sample outside to
+    the newest one, and only an hour of samples inside ends them. So one good sample does not hide a day outside, and a
+    silent probe neither opens nor closes the alert."""
+    out = since = inside = None
+    for sample in samples:
+        ts = sample["ts"]
+        if _reservoir_in(sample, limits):
+            inside = inside or ts
+            if ts - inside >= _td(hours=1):
+                out, since = False, None
+        else:
+            since, inside = since or ts, None
+            out = ts - since >= _td(hours=24) or None
+    return out
+
+
 async def alert_monitor(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         alerts = []
@@ -1804,6 +1849,37 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                     "threshold_value": HOUSE_COLD_F,
                 }
             )
+
+        # 4''. Reservoir out of range (#2183), while a hydroponic planting is registered
+        if await conn.fetchval(_HYDRO_PLANTING_SQL):
+            samples = await conn.fetch(_RESERVOIR_SQL)
+            critical = _reservoir_out(samples, RESERVOIR_CRITICAL_RANGE)
+            limits = RESERVOIR_CRITICAL_RANGE if critical else RESERVOIR_RANGE
+            out = _reservoir_out(samples, limits)
+            # Back inside for less than an hour, as after a water change: nothing opens, an open row stays as it is.
+            if out is None or (out and _reservoir_in(samples[-1], limits)):
+                read_preserved |= frozenset({"reservoir_out_of_range"})
+            elif out:
+                ph, ec = samples[-1]["ph"], samples[-1]["ec_us_cm"]
+                (ph_low, ph_high), (ec_low, ec_high) = RESERVOIR_RANGE["ph"], RESERVOIR_RANGE["ec_us_cm"]
+                alerts.append(
+                    {
+                        "alert_type": "reservoir_out_of_range",
+                        "severity": "critical" if critical else "warning",
+                        "category": "water",
+                        "sensor_id": "device.hydro_probe",
+                        "zone": None,
+                        "message": (
+                            "The reservoir was out of range for 24 hours or more. Last reading:"
+                            f" pH {ph:.2f} (range {ph_low:g} to {ph_high:g}),"
+                            f" EC {ec:,.0f} µS/cm (range {ec_low:,.0f} to {ec_high:,.0f})."
+                            " Check pH and EC with a hand meter first, then change the water."
+                        ),
+                        "details": {"ph": ph, "ec_us_cm": ec},
+                        "metric_value": None,
+                        "threshold_value": None,
+                    }
+                )
 
         # 4a. No valid indoor reading: the controller has been in SENSOR_FAULT for SENSOR_FAULT_ALERT_AFTER_S
         fault = await _sensor_fault_alert(conn)
