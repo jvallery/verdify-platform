@@ -115,6 +115,10 @@
                   "fixedColor": "#FDD835",
                   "mode": "fixed"
                 }
+              },
+              {
+                "id": "custom.axisSoftMin",
+                "value": 0
               }
             ]
           }
@@ -1032,7 +1036,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT f.ts AS time, f.temp_f AS \"Forecast Outdoor Temp\" FROM weather_forecast f WHERE f.ts > now() - interval '72 hours' AND f.ts < now() + interval '24 hours' ORDER BY 1",
+          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), temp_f AS \"Forecast Outdoor Temp\" FROM weather_forecast WHERE $__timeFilter(ts) ORDER BY ts, fetched_at DESC",
           "refId": "A",
           "sql": {
             "columns": [
@@ -1060,7 +1064,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT c.ts AS time, avg(c.temp_avg) OVER (ORDER BY c.ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"Actual Indoor Temp (15-sample rolling avg)\" FROM climate c WHERE c.ts > now() - interval '72 hours' ORDER BY 1",
+          "rawSql": "SELECT time_bucket('10 minutes', ts) AS time, avg(temp_avg) AS \"Actual Indoor Temp\" FROM climate WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 1",
           "refId": "B",
           "sql": {
             "columns": [
@@ -1920,7 +1924,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT f.ts AS time, f.vpd_kpa AS \"Forecast Outdoor VPD\" FROM weather_forecast f WHERE f.ts > now() - interval '72 hours' AND f.ts < now() + interval '24 hours' ORDER BY 1",
+          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), vpd_kpa AS \"Forecast Outdoor VPD\" FROM weather_forecast WHERE $__timeFilter(ts) ORDER BY ts, fetched_at DESC",
           "refId": "A",
           "sql": {
             "columns": [
@@ -1948,7 +1952,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT c.ts AS time, avg(c.vpd_avg) OVER (ORDER BY c.ts ROWS BETWEEN 29 PRECEDING AND CURRENT ROW) AS \"Actual Indoor VPD (30-sample rolling avg)\" FROM climate c WHERE c.ts > now() - interval '72 hours' ORDER BY 1",
+          "rawSql": "SELECT time_bucket('10 minutes', ts) AS time, avg(vpd_avg) AS \"Actual Indoor VPD\" FROM climate WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 1",
           "refId": "B",
           "sql": {
             "columns": [
@@ -2186,7 +2190,8 @@
             "axisPlacement": "auto",
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "axisSoftMin": 0
           },
           "unit": "short"
         },
@@ -2324,7 +2329,8 @@
             },
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "axisSoftMin": 0
           },
           "mappings": [],
           "thresholds": {

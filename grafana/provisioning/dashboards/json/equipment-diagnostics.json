@@ -3271,6 +3271,7 @@
             "defaults": {
               "unit": "short",
               "custom": {
+                "axisSoftMin": 0,
                 "drawStyle": "bars",
                 "fillOpacity": 80,
                 "lineWidth": 0,
@@ -4353,6 +4354,7 @@
             "defaults": {
               "unit": "gal",
               "custom": {
+                "axisSoftMin": 0,
                 "drawStyle": "bars",
                 "lineInterpolation": "linear",
                 "barAlignment": 0,

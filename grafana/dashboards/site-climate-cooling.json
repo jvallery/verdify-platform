@@ -274,7 +274,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE ts >= now() AND ts <= now() + interval '48 hours'\nORDER BY ts",
+          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE $__timeFilter(ts)\nORDER BY ts, fetched_at DESC",
           "refId": "A"
         },
         {
@@ -306,7 +306,7 @@
             "axisBorderShow": false,
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "\u00b0F",
+            "axisLabel": "",
             "axisPlacement": "auto",
             "drawStyle": "line",
             "fillOpacity": 0,
@@ -1168,7 +1168,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, temp_south AS \"South Temp\" FROM climate WHERE ts > now() - interval '7 days' ORDER BY 1",
+          "rawSql": "SELECT ts AS time, temp_south AS \"South Temp\" FROM climate WHERE $__timeFilter(ts) ORDER BY 1",
           "refId": "A",
           "sql": {
             "columns": [
@@ -1196,7 +1196,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, temp_east AS \"East Temp\" FROM climate WHERE ts > now() - interval '7 days' ORDER BY 1",
+          "rawSql": "SELECT ts AS time, temp_east AS \"East Temp\" FROM climate WHERE $__timeFilter(ts) ORDER BY 1",
           "refId": "B",
           "sql": {
             "columns": [
@@ -1224,7 +1224,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, temp_west AS \"West Temp\" FROM climate WHERE ts > now() - interval '7 days' ORDER BY 1",
+          "rawSql": "SELECT ts AS time, temp_west AS \"West Temp\" FROM climate WHERE $__timeFilter(ts) ORDER BY 1",
           "refId": "C",
           "sql": {
             "columns": [
@@ -1805,7 +1805,7 @@
             "axisBorderShow": false,
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "\u00b0F",
+            "axisLabel": "",
             "axisPlacement": "auto",
             "drawStyle": "line",
             "fillOpacity": 0,

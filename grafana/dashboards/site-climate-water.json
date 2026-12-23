@@ -155,7 +155,8 @@
             "lineInterpolation": "smooth",
             "lineWidth": 2,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "axisSoftMin": 0
           },
           "unit": "gal"
         }
@@ -1058,7 +1059,10 @@
               }
             ]
           },
-          "unit": "pressurekpa"
+          "unit": "pressurekpa",
+          "custom": {
+            "axisSoftMin": 0
+          }
         }
       },
       "gridPos": {
@@ -1128,7 +1132,8 @@
             "spanNulls": true,
             "stacking": {
               "mode": "normal"
-            }
+            },
+            "axisSoftMin": 0
           },
           "unit": "min"
         }

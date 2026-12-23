@@ -180,7 +180,8 @@
               "mode": "normal"
             },
             "spanNulls": false,
-            "axisLabel": "Hours"
+            "axisLabel": "Hours",
+            "axisSoftMin": 0
           }
         },
         "overrides": [
@@ -392,7 +393,7 @@
             "showPoints": "always",
             "pointSize": 5,
             "spanNulls": false,
-            "axisLabel": "\u00b0F"
+            "axisLabel": ""
           },
           "unit": "fahrenheit"
         },
@@ -678,7 +679,7 @@
             "axisBorderShow": false,
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "\u00b0F",
+            "axisLabel": "",
             "axisPlacement": "auto",
             "drawStyle": "line",
             "fillOpacity": 0,
@@ -1811,7 +1812,8 @@
             "spanNulls": true,
             "stacking": {
               "mode": "normal"
-            }
+            },
+            "axisSoftMin": 0
           },
           "unit": "currencyUSD"
         },

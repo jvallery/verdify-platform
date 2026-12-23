@@ -257,7 +257,8 @@
             "lineInterpolation": "smooth",
             "lineWidth": 2,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "axisSoftMin": 0
           },
           "thresholds": {
             "mode": "absolute",
@@ -458,7 +459,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE ts >= now() AND ts <= now() + interval '48 hours'\nORDER BY ts",
+          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE $__timeFilter(ts)\nORDER BY ts, fetched_at DESC",
           "refId": "A"
         },
         {

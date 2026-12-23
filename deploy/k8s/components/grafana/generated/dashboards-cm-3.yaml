@@ -1378,6 +1378,10 @@ data:
                   {
                     "id": "custom.axisPlacement",
                     "value": "right"
+                  },
+                  {
+                    "id": "custom.axisSoftMin",
+                    "value": 0
                   }
                 ]
               },
@@ -1409,6 +1413,10 @@ data:
                   {
                     "id": "custom.axisPlacement",
                     "value": "right"
+                  },
+                  {
+                    "id": "custom.axisSoftMin",
+                    "value": 0
                   }
                 ]
               },
@@ -1440,6 +1448,10 @@ data:
                   {
                     "id": "custom.axisPlacement",
                     "value": "right"
+                  },
+                  {
+                    "id": "custom.axisSoftMin",
+                    "value": 0
                   }
                 ]
               }
@@ -1522,7 +1534,8 @@ data:
                 "showPoints": "never",
                 "spanNulls": false,
                 "gradientMode": "scheme",
-                "lineInterpolation": "linear"
+                "lineInterpolation": "linear",
+                "axisSoftMin": 0
               },
               "color": {
                 "mode": "continuous-GrYlRd"
@@ -2309,6 +2322,10 @@ data:
                   {
                     "id": "custom.gradientMode",
                     "value": "opacity"
+                  },
+                  {
+                    "id": "custom.axisSoftMin",
+                    "value": 0
                   }
                 ]
               }
@@ -3098,7 +3115,8 @@ data:
                     "lineWidth": 1,
                     "fillOpacity": 60,
                     "showPoints": "never",
-                    "spanNulls": false
+                    "spanNulls": false,
+                    "axisSoftMin": 0
                   },
                   "unit": "currencyUSD"
                 },
@@ -7002,6 +7020,7 @@ data:
                 "defaults": {
                   "unit": "short",
                   "custom": {
+                    "axisSoftMin": 0,
                     "drawStyle": "bars",
                     "fillOpacity": 80,
                     "lineWidth": 0,
@@ -8084,6 +8103,7 @@ data:
                 "defaults": {
                   "unit": "gal",
                   "custom": {
+                    "axisSoftMin": 0,
                     "drawStyle": "bars",
                     "lineInterpolation": "linear",
                     "barAlignment": 0,
@@ -12771,6 +12791,7 @@ data:
                 "fixedColor": "#9CCC65"
               },
               "custom": {
+                "axisSoftMin": 0,
                 "drawStyle": "bars",
                 "fillOpacity": 15,
                 "lineWidth": 2,
@@ -12866,6 +12887,7 @@ data:
                 "fixedColor": "#FDD835"
               },
               "custom": {
+                "axisSoftMin": 0,
                 "drawStyle": "bars",
                 "fillOpacity": 15,
                 "lineWidth": 2,
@@ -12962,7 +12984,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE ts >= now() AND ts <= now() + interval '48 hours'\nORDER BY ts",
+              "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE $__timeFilter(ts)\nORDER BY ts, fetched_at DESC",
               "format": "time_series",
               "refId": "A"
             },

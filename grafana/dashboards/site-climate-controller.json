@@ -399,6 +399,10 @@
               {
                 "id": "unit",
                 "value": "short"
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Hours"
               }
             ]
           }
@@ -409,7 +413,7 @@
             "showPoints": "never",
             "spanNulls": true,
             "lineWidth": 1,
-            "axisLabel": "Hours"
+            "axisLabel": ""
           },
           "unit": "fahrenheit"
         }
@@ -460,7 +464,8 @@
             "lineInterpolation": "smooth",
             "showPoints": "never",
             "spanNulls": true,
-            "lineWidth": 1
+            "lineWidth": 1,
+            "axisSoftMin": 0
           },
           "unit": "short"
         }
@@ -755,7 +760,7 @@
             "axisBorderShow": false,
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "\u00b0F",
+            "axisLabel": "",
             "axisPlacement": "auto",
             "gradientMode": "none",
             "hideFrom": {
@@ -2838,6 +2843,10 @@
               {
                 "id": "custom.fillOpacity",
                 "value": 20
+              },
+              {
+                "id": "custom.axisSoftMin",
+                "value": 0
               }
             ]
           }
@@ -3018,7 +3027,8 @@
             "lineWidth": 2,
             "showPoints": "never",
             "spanNulls": true,
-            "axisLabel": "events/hour"
+            "axisLabel": "events/hour",
+            "axisSoftMin": 0
           },
           "unit": "short"
         },

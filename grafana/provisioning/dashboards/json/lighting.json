@@ -2117,6 +2117,7 @@
             "fixedColor": "#9CCC65"
           },
           "custom": {
+            "axisSoftMin": 0,
             "drawStyle": "bars",
             "fillOpacity": 15,
             "lineWidth": 2,
@@ -2212,6 +2213,7 @@
             "fixedColor": "#FDD835"
           },
           "custom": {
+            "axisSoftMin": 0,
             "drawStyle": "bars",
             "fillOpacity": 15,
             "lineWidth": 2,
@@ -2308,7 +2310,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE ts >= now() AND ts <= now() + interval '48 hours'\nORDER BY ts",
+          "rawSql": "SELECT DISTINCT ON (ts) $__time(ts), solar_w_m2 AS \"Forecast (W/m\u00b2)\"\nFROM weather_forecast\nWHERE $__timeFilter(ts)\nORDER BY ts, fetched_at DESC",
           "format": "time_series",
           "refId": "A"
         },
