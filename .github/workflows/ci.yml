@@ -109,7 +109,7 @@ jobs:
         run: ci/gha/trusted-precheck.sh && ci/gha/path-impact.sh
 
   # Native `validate`: scripts/ci-local.sh with the diff gates, run as two
-  # parallel parts (VALIDATE_PART, #1459). The part `tests` runs five processes
+  # parallel parts (VALIDATE_PART, #1459). The part `tests` runs seven processes
   # at the same time (ci/gha/side_by_side.py), and the memory limit of
   # verdify-platform-ci is sized for them. The required context
   # "ci / validate" is the aggregate, which fails unless every part succeeded.
