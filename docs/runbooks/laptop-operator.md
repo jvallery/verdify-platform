@@ -49,9 +49,6 @@ scripts/verdify-db.sh prod -c "SELECT * FROM fn_band_setpoints(now());"
 scripts/verdify-db.sh prod -c "SELECT kind, review_date, status, failure, written_at FROM planner_review ORDER BY requested_at DESC LIMIT 7;"
 ```
 
-Historical derived-data reconciliation lives in [`derived-history-reconcile.md`](./derived-history-reconcile.md).
-It dry-runs by default; a production apply requires its explicit apply flag and technical preflight.
-
 ## 2. CI/CD: merge builds, promotion pins, the gated sync deploys
 
 - **Merge to `main`:** the GitHub Actions `build` workflow (`.github/workflows/build.yml`, ARC set
