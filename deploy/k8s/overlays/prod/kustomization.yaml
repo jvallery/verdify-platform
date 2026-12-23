@@ -60,8 +60,7 @@ resources:
   - ../../vision
   # HA-3 (#239): ingestor PDB maxUnavailable:1 (singleton-may-be-disrupted intent;
   # correctness is the Lease fence, not the PDB). Additive — does NOT restart the
-  # writer. The fast-failover podSpec patch (priority/tolerations/cpu) is the
-  # SEPARATE gated STAGED-ha3-fast-failover-patch.yaml, deliberately NOT listed.
+  # writer. The podSpec half is ingestor-fast-failover.patch.yaml, below.
   - ingestor-pdb.yaml
   # TWO-TIER TRAEFIK (#199 / D7): the shared apps Traefik (.7.10) tier-1
   # (verdify-tier1-forward) forwards the listed *.verdify.ai hosts to a dedicated in-namespace
@@ -200,16 +199,8 @@ patches:
   - path: migration-ledger.patch.yaml
   # #382 state mount now proposes the declared Longhorn claim; adoption
   # changes the sole writer podSpec and needs an attended convergence.
-  # HA-3.1 FAST FAILOVER (#239, task-authorized 2026-06-20): pin the ingestor to
-  # priorityClassName verdify-device-writer + 20s NoExecute tolerations + a cpu
-  # request (no cpu LIMIT) + terminationGracePeriodSeconds:15, so the sole writer
-  # reschedules fast on node loss and is never preempted. GATED LIVE-APPLY: this
-  # mutates the podSpec -> a Recreate rollout of the live writer. ArgoCD is
-  # manual-sync, so committing this does NOT restart the writer; the restart
-  # happens only on the next explicit `argocd app sync verdify-prod-dark`. Do that
-  # sync in a window when the iSCSI/Longhorn storage is healthy — a writer restart
-  # can hit the known PVC-attach wedge (~minutes of writer gap) (observed 2026-06-20).
-  - path: STAGED-ha3-fast-failover-patch.yaml
+  # HA-3.1 (#239): the sole device writer leaves a dead node after 20 s. See the file's header.
+  - path: ingestor-fast-failover.patch.yaml
   # #113 publish-all: prod re-emits every flushed telemetry row onto the fan-out
   # bus (verdify-mqtt) so dev/stage subscribers mirror it. prod-only env.
   - path: publish-all-configmap.yaml

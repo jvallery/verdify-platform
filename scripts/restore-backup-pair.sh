@@ -126,9 +126,11 @@ fi
 
 # initdb needs one bootstrap superuser. It is the manifest's database owner;
 # skip exactly its CREATE ROLE line while replaying the real roles artifact.
-initdb -D "${PGDATA}" --username="${owner}" --auth-local=trust --auth-host=reject >/dev/null
+initdb -D "${PGDATA}" --username="${owner}" --auth-local=trust --auth-host=reject --data-checksums >/dev/null
+# No background jobs: the retention jobs in the copy would delete its old readings. No parallel index builds: one of
+# them asks for 61 MB of /dev/shm, and a container has 64 MB for everything.
 pg_ctl -D "${PGDATA}" \
-  -o "-k ${PGHOST} -p ${PGPORT} -c listen_addresses='' -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off" \
+  -o "-k ${PGHOST} -p ${PGPORT} -c listen_addresses='' -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off -c timescaledb.max_background_workers=0 -c max_parallel_maintenance_workers=0" \
   -w start >/dev/null
 cleanup() {
   pg_ctl -D "${PGDATA}" -m fast -w stop >/dev/null 2>&1 || true
@@ -189,7 +191,8 @@ grep -v 'MATERIALIZED VIEW DATA' "${work_dir}/restore.toc" > "${work_dir}/restor
 if ! pg_restore --exit-on-error --role "${owner}" \
     --use-list="${work_dir}/restore.toc.filtered" --dbname="${PGDATABASE}" "${dump}" \
     >"${work_dir}/restore.stdout" 2>"${work_dir}/restore.stderr"; then
-  echo "[restore-pair] FATAL: database restore failed; raw SQL output withheld" >&2
+  echo "[restore-pair] FATAL: database restore failed; the SQL itself is withheld" >&2
+  grep '^pg_restore: error' "${work_dir}/restore.stderr" | head -n 5 | cut -c1-300 >&2 || true
   exit 1
 fi
 psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" \
@@ -287,5 +290,34 @@ if [ -n "${V2_INTERFACE_SQL:-}" ]; then
   fi
   echo "${first_interface}"
   echo "[restore-pair] PASS: restored v2 interface/role boundary (no assignment or setter call)"
+fi
+if [ "${RESTORE_SERVER_MODE:-standalone}" = standalone ]; then
+  # Leave a copy that can go into service: under its real name, without the two jobs that a copy from before
+  # 2026-12-23T01:03Z brings back and that delete climate and energy readings after 365 days, and with new login
+  # receipts. A receipt seals the database's name and the roles' OIDs, so the old ones fit only the old cluster.
+  psql -X -qAt -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE ${PGDATABASE} RENAME TO ${source_database}"
+  psql -X -qAt -v ON_ERROR_STOP=1 -d "${source_database}" <<'SQL'
+SET client_min_messages = warning;
+SELECT public.remove_retention_policy('public.climate', if_exists => true),
+       public.remove_retention_policy('public.energy', if_exists => true) \g /dev/null
+UPDATE public.runtime_ordinary_login_attestation_receipts
+   SET boundary_sha256 = public.fn_runtime_ordinary_boundary_digest(login_name), captured_at = clock_timestamp();
+UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256 = public.fn_mcp_runtime_boundary_digest();
+SELECT '[restore-pair] new receipt ' || login_name || ' ' || encode(boundary_sha256, 'hex')
+  FROM public.runtime_ordinary_login_attestation_receipts
+UNION ALL
+SELECT '[restore-pair] new receipt verdify_mcp_runtime_login ' || encode(boundary_sha256, 'hex')
+  FROM public.mcp_runtime_boundary_receipt;
+SQL
+  # What the API, the ingestor and the MCP server check on every connection, each as its own login.
+  for service in api:fn_runtime_attest_ordinary_login ingestor:fn_runtime_attest_ordinary_login mcp:fn_mcp_runtime_attest_ordinary_login; do
+    accepted="$(psql -X -qAt -v ON_ERROR_STOP=1 -U "verdify_${service%%:*}_runtime_login" -d "${source_database}" \
+      -c "SELECT current_user = session_user AND current_setting('search_path') = 'pg_catalog, public, pg_temp' AND public.${service#*:}()")"
+    if [ "${accepted}" != t ]; then
+      echo "[restore-pair] FATAL: the login check of ${service%%:*} failed" >&2
+      exit 1
+    fi
+  done
+  echo "[restore-pair] logged in as api ingestor mcp"
 fi
 echo "[restore-pair] PASS: paired logical restore and bounded audit complete"

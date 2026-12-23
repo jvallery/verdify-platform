@@ -4,6 +4,7 @@ In an emergency:
 
 - [The house is cold](house-is-cold.md)
 - [The controller is dead](controller-is-dead.md)
+- [The database is lost or wrong](db-backup-pair-restore.md#put-a-recovered-copy-into-service)
 
 The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](../../AGENTS.md).
 
@@ -19,7 +20,7 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [lab-content-pipeline.md](lab-content-pipeline.md) | The lab site publisher |
 | [lab-serving-cache-redundancy.md](lab-serving-cache-redundancy.md) | The lab site's two serving caches |
 | [../../deploy/k8s/descheduler/descheduler-arm.md](../../deploy/k8s/descheduler/descheduler-arm.md) | Changing or pausing the descheduler |
-| [db-backup-pair-restore.md](db-backup-pair-restore.md) | The nightly logical backup, restoring a backup pair, the weekly restore drill |
+| [db-backup-pair-restore.md](db-backup-pair-restore.md) | The database's nightly and monthly backups, reading rows from a copy, the restore drills, putting a copy into service |
 | [db-data-checksums/README.md](db-data-checksums/README.md) | Turning PostgreSQL data checksums on in `verdify-db` (an attended, one-time conversion) |
 | [phase4-drop-316-restore.md](phase4-drop-316-restore.md) | Restoring the objects migration 316 dropped |
 | [drop-archives.md](drop-archives.md) | Writing the archive a drop migration needs; the record of every drop archive |

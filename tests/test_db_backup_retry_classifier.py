@@ -1,9 +1,11 @@
-"""Deterministic executable coverage for the production DB-backup retry loop."""
+"""Deterministic executable coverage for the production DB backup: its retry loop and its monthly set."""
 
 from __future__ import annotations
 
 import os
 import subprocess
+import time
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ PROD_OVERLAY = REPO_ROOT / "deploy/k8s/overlays/prod"
 FIXTURES = REPO_ROOT / "tests/fixtures/db_backup_retry"
 
 
+@cache
 def _backup_script() -> str:
     rendered = subprocess.run(
         ["kustomize", "build", str(PROD_OVERLAY)],
@@ -50,12 +53,22 @@ def _run_backup(
     unsafe_role_settings: bool = False,
     role_export_has_password: bool = False,
     role_export_fails: bool = False,
+    stamp: str | None = None,
+    link_fails: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
+    fake_bin.mkdir(exist_ok=True)
     backup_dir = tmp_path / "backups"
-    backup_dir.mkdir()
+    backup_dir.mkdir(exist_ok=True)
     attempts = tmp_path / "attempts"
+    attempts.unlink(missing_ok=True)
+    for name, wanted, content in (
+        ("date", stamp, f"#!/bin/sh\necho {stamp}\n"),
+        ("ln", link_fails, '#!/bin/sh\ncase "$*" in *.dump*) echo "ln: refused" >&2; exit 1 ;; esac\n/bin/ln "$@"\n'),
+    ):
+        (fake_bin / name).unlink(missing_ok=True)
+        if wanted:
+            _write_executable(fake_bin / name, content)
 
     _write_executable(
         fake_bin / "pg_isready",
@@ -252,3 +265,74 @@ def test_role_export_failure_does_not_publish_the_completed_dump(tmp_path: Path)
     assert result.returncode == 1
     assert "role export failed; pair not published" in result.stderr
     assert not list(result.backup_dir.glob("verdify-*"))  # type: ignore[attr-defined]
+
+
+def _names(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.glob("verdify-*"))
+
+
+def _set(stamp: str) -> list[str]:
+    return [f"verdify-{stamp}.{suffix}" for suffix in ("dump", "roles.sql", "sha256")]
+
+
+def _age(paths: list[Path], days: float) -> None:
+    written = time.time() - days * 86400
+    for path in paths:
+        os.utime(path, (written, written))
+
+
+def _verified(folder: Path, stamp: str) -> bool:
+    check = [str(REPO_ROOT / "scripts/verify-backup-pair.sh"), str(folder), f"verdify-{stamp}"]
+    return subprocess.run(check, capture_output=True).returncode == 0
+
+
+def test_first_set_of_each_month_is_linked_and_kept_for_two_years(tmp_path: Path):
+    def night(stamp: str) -> Path:
+        result = _run_backup(tmp_path, "transient-dns-try-again.stderr", succeed_on_attempt=1, stamp=stamp)
+        assert result.returncode == 0, result.stderr
+        return result.backup_dir  # type: ignore[attr-defined]
+
+    december, january = _set("20261224T091700Z"), _set("20270101T091700Z")
+    nightly = night("20261224T091700Z")
+    monthly = nightly / "monthly"
+    assert _names(monthly) == december
+    assert all((monthly / name).samefile(nightly / name) for name in december), "a link, not a second copy"
+    assert _verified(monthly, "20261224T091700Z")
+
+    night("20261225T091700Z")
+    assert _names(monthly) == december
+    night("20270101T091700Z")
+    assert _names(monthly) == december + january
+
+    # The nightly name goes after 14 days, the monthly one after two years. The drop archives never go.
+    archive = nightly / "archive/drops"
+    archive.mkdir(parents=True)
+    (archive / "verdify-old.dump").touch()
+    _age([archive / "verdify-old.dump"], 4000)
+    _age([monthly / name for name in december], 730.9)
+    night("20270102T091700Z")
+    assert not set(december) & set(_names(nightly))
+    assert _names(monthly) == december + january
+    assert _verified(monthly, "20261224T091700Z")
+    _age([monthly / name for name in december], 731.1)
+    night("20270131T091700Z")
+    assert _names(monthly) == january
+    night("20270201T091700Z")
+    assert _names(monthly) == january + _set("20270201T091700Z")
+    assert (archive / "verdify-old.dump").exists()
+
+
+def test_failed_monthly_link_fails_the_job_and_keeps_the_nightly_set(tmp_path: Path):
+    def night(stamp: str, link_fails: bool) -> subprocess.CompletedProcess[str]:
+        return _run_backup(
+            tmp_path, "transient-dns-try-again.stderr", succeed_on_attempt=1, stamp=stamp, link_fails=link_fails
+        )
+
+    failed = night("20261224T091700Z", link_fails=True)
+    assert failed.returncode != 0
+    assert "ln: refused" in failed.stderr
+    assert _verified(failed.backup_dir, "20261224T091700Z")  # type: ignore[attr-defined]
+    assert not _names(failed.backup_dir / "monthly"), "no marker without its dump"  # type: ignore[attr-defined]
+
+    assert night("20261224T091800Z", link_fails=False).returncode == 0
+    assert _verified(failed.backup_dir / "monthly", "20261224T091800Z")  # type: ignore[attr-defined]

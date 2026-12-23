@@ -1,6 +1,8 @@
 """#1548: point-in-time recovery for verdify-db stays read-only on the database volume,
 isolated in its drill, and on one image with verdify-db."""
 
+import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -8,6 +10,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+DRILL = ROOT / "deploy/k8s/components/db-pitr-drill"
 
 
 @pytest.fixture(scope="module")
@@ -102,11 +105,84 @@ def test_pitr_drill_reaches_only_dns_and_the_archive(rendered):
 
 
 def test_drill_script_is_shipped_and_never_archives():
-    script = (ROOT / "deploy/k8s/components/db-pitr-drill/src/run-pitr-drill.sh").read_text()
+    script = (DRILL / "src/run-pitr-drill.sh").read_text()
     assert "archive_mode=off" in script
     assert "listen_addresses=''" in script
+    assert "timescaledb.max_background_workers=0" in script
     assert "recovery_target_time" in script
     assert "barman-cloud-wal-archive" not in script
+
+
+STAND_INS = {
+    "barman-cloud-backup-list": """case "$*" in *json*) echo '{"backups_list": [
+        {"backup_id": "older", "status": "DONE", "end_time_iso": "2026-12-21T03:30:00+00:00"},
+        {"backup_id": "newest", "status": "DONE", "end_time_iso": "2026-12-22T03:30:00+00:00"},
+        {"backup_id": "after-the-target", "status": "DONE", "end_time_iso": "2026-12-22T06:00:00+00:00"}]}' ;; esac""",
+    "barman-cloud-restore": "true",
+    "postgres": 'echo $$ > "$2/postmaster.pid"; exec sleep 60',
+    "pg_ctl": 'kill "$(cat "$2/postmaster.pid")"',
+    "psql": """case "$*" in
+      *pg_is_in_recovery*) while [ ! -s "$PGDATA/postmaster.pid" ]; do sleep 0.1; done; echo f ;;
+      *"to_char(pg_last_xact"*) echo 2026-12-22T05:39:56.700000+00:00 ;;
+      *pg_last_xact_replay_timestamp*) echo 1797917996 ;;
+      *"max(ts)"*) echo 30 ;;
+      *extversion*) echo 2.29.2 ;;
+      *"-U $REFUSED_LOGIN "*) echo f ;;
+      *attest_ordinary_login*) echo t ;;
+    esac""",
+}
+
+
+def _run_drill(tmp_path, refused="nobody"):
+    for name, body in STAND_INS.items():
+        tool = tmp_path / "bin" / name
+        tool.parent.mkdir(exist_ok=True)
+        tool.write_text(f'#!/bin/bash\necho "{name} $*" >> "$CALLS"\n{body}\n')
+        tool.chmod(0o755)
+    (tmp_path / "dateutil").mkdir()
+    (tmp_path / "dateutil/parser.py").write_text("import datetime\nparse = datetime.datetime.fromisoformat\n")
+    cron = yaml.safe_load((DRILL / "pitr-drill-cronjob.yaml").read_text())
+    (container,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+    env = {e["name"]: e["value"] for e in container["env"] if "value" in e}
+    env |= {
+        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+        "PYTHONPATH": str(tmp_path),
+        "CALLS": str(tmp_path / "calls"),
+        "PGDATA": str(tmp_path / "restore/pgdata"),
+        "PITR_TARGET_TIME": "2026-12-22T05:40:00+00:00",
+        "REFUSED_LOGIN": refused,
+    }
+    script = (DRILL / "src/run-pitr-drill.sh").read_text()
+    script = script.replace("/tmp/postgres.log", str(tmp_path / "postgres.log"))  # noqa: S108 - the pod's emptyDir
+    out = subprocess.run(["/bin/bash", "-c", script], env=env, capture_output=True, text=True, timeout=60)
+    receipt = json.loads(next(line for line in out.stdout.splitlines() if "drill_receipt" in line))
+    return out, receipt, (tmp_path / "calls").read_text() if (tmp_path / "calls").exists() else ""
+
+
+def test_drill_logs_in_as_each_service_and_times_each_step(tmp_path):
+    out, receipt, calls = _run_drill(tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert receipt["result"] == "pass" and receipt["backup"] == "newest" and receipt["rpo_seconds"] == 4
+    assert receipt["logins"] == "api ingestor mcp"
+    assert list(receipt["step_seconds"]) == ["base_backup", "wal_replay", "checks"]
+    # The two jobs that delete readings after 365 days go before the server stops.
+    assert calls.index("remove_retention_policy('public.climate'") < calls.index("pg_ctl ")
+    assert "remove_retention_policy('public.energy'" in calls
+
+
+def test_drill_fails_when_a_service_cannot_log_in(tmp_path):
+    out, receipt, _ = _run_drill(tmp_path, refused="verdify_ingestor_runtime_login")
+    assert out.returncode != 0 and "the login check of ingestor failed" in out.stdout
+    assert receipt["result"] == "fail" and receipt["logins"] == "api"
+
+
+def test_drill_never_writes_over_a_database(tmp_path):
+    kept = tmp_path / "restore/pgdata/PG_VERSION"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("16")
+    out, receipt, calls = _run_drill(tmp_path)
+    assert out.returncode == 1 and "a recovery needs an empty volume" in out.stdout
+    assert receipt["result"] == "fail" and calls == "" and kept.read_text() == "16"
 
 
 def test_database_archives_wal_with_the_writer_key(rendered):
