@@ -924,8 +924,7 @@ SELECT e.entity, s.value, s.ts
                       ORDER BY ts DESC LIMIT 1) AS s ON true
 """
 
-# API-21. Neither view has an inner time bound, so each statement filters by day and reads the whole ledger beneath
-# it: about 2 s and 1.5 s for 90 days on production's 15 months of rows (2026-11-02), inside the 10 s limit.
+# API-21. Neither view has an inner time bound, so each statement filters by day and reads the whole ledger beneath it.
 _WATER_METER_SQL = """
 SELECT (day AT TIME ZONE 'America/Denver')::date AS date, quality, round(used_gal::numeric)::integer AS gal
   FROM v_water_meter_daily

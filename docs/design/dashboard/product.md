@@ -1,5 +1,9 @@
 # Dashboard product: personas, journeys and user stories
 
+> **Superseded in part.** Slack is no longer a channel (2026-11-05): [alerts](../../observability/alerts.md) says how
+> an alert travels now. The planner and its Plan page are gone (2026-11-17): a daily review replaced them, and
+> [dashboard v2](v2/README.md) is the design of record.
+
 This document covers who dashboard.verdify.ai and the irrigation program serve and what each must be able to do. It
 defines four personas (P1 owner-operator, P2 caretaker, P3 AI agents, P4 platform maintainer) with 35 numbered needs,
 nine short journeys and 93 user stories in eleven areas, each with a priority and 2–3 testable acceptance criteria.
