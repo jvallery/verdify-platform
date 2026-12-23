@@ -59,31 +59,14 @@ if ! "$CACHE_PYTHON" "$CACHE_LOCK_HELPER" --root "$ROOT" --fd 9 --verify-held >/
   exit 2
 fi
 
-SCAN_COUNT=0
-SCAN_SECONDS=0
 INIT_STARTED=$SECONDS
 
-validate_public_tree() {
-  local scan_started=$SECONDS
-  local source="$1"
-  local diagnostic="${2:-Lab cache public tree validation failed}"
-  local attestation="${3:-}"
-  local -a guard_args=(--root "$source")
-
-  if [[ -n "$attestation" ]]; then
-    guard_args+=(--attestation-report "$attestation")
-  fi
-
+# Scans the public tree and leaves the report of a clean scan in MARKER.
+validate_public_tree() { # MARKER
   if [[ ! -f "$PUBLIC_OUTPUT_GUARD" ]] \
       || ! timeout --kill-after=5s "${PUBLIC_OUTPUT_GUARD_TIMEOUT}s" \
-        "$PUBLIC_OUTPUT_PYTHON" "$PUBLIC_OUTPUT_GUARD" "${guard_args[@]}" >/dev/null 2>&1; then
-    if [[ -n "$attestation" ]]; then
-      rm -f -- "$attestation"
-    fi
-    echo "$diagnostic" >&2
-    return 1
-  fi
-  if [[ -n "$attestation" ]] && ! "$CACHE_PYTHON" -c '
+        "$PUBLIC_OUTPUT_PYTHON" "$PUBLIC_OUTPUT_GUARD" --root "$PUBLIC" --attestation-report "$1" >/dev/null 2>&1 \
+      || ! "$CACHE_PYTHON" -c '
 import json
 import re
 import sys
@@ -102,21 +85,16 @@ if not all(re.fullmatch(r"sha256:[0-9a-f]{64}", value[key]) for key in ("root_id
 canonical = json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n"
 if raw != canonical:
     raise ValueError
-' "$attestation" >/dev/null 2>&1; then
-    rm -f -- "$attestation"
-    echo "$diagnostic" >&2
+' "$1" >/dev/null 2>&1; then
+    rm -f -- "$1"
+    echo "Lab cache public tree validation failed" >&2
     return 1
   fi
-  SCAN_COUNT=$((SCAN_COUNT + 1))
-  SCAN_SECONDS=$((SCAN_SECONDS + SECONDS - scan_started))
 }
 
-require_real_directory() {
-  local path="$1"
-  local diagnostic="$2"
-
-  if [[ -L "$path" || ! -d "$path" ]]; then
-    echo "$diagnostic" >&2
+require_public_directory() {
+  if [[ -L "$PUBLIC" || ! -d "$PUBLIC" ]]; then
+    echo "Lab cache public root is not a directory" >&2
     return 1
   fi
 }
@@ -146,15 +124,17 @@ finally:
 if [[ ! -L "$PUBLIC" && ! -e "$PUBLIC" ]]; then
   mkdir -- "$PUBLIC"
 fi
-require_real_directory "$PUBLIC" "Lab cache public root is not a directory"
+require_public_directory
 chmod_public_directory
 
 # Validate the exact current pathname before success.  Any permission change
 # used an O_NOFOLLOW directory descriptor;
 # this final pass binds the marker to the final served state.
-require_real_directory "$PUBLIC" "Lab cache public root is not a directory"
+require_public_directory
 ready_tmp="$(mktemp "$ROOT/.layout-v2-scanned-ready.XXXXXX")"
-validate_public_tree "$PUBLIC" "Lab cache public tree validation failed" "$ready_tmp"
+scan_started=$SECONDS
+validate_public_tree "$ready_tmp"
+scan_seconds=$((SECONDS - scan_started))
 
 # Do not certify an empty cache.
 if [[ ! -L "$PUBLIC/index.html" && -f "$PUBLIC/index.html" ]]; then
@@ -165,5 +145,4 @@ else
 fi
 
 # Emit only fixed phase names and integer durations; never tree paths/content.
-printf "Lab cache initialization: scans=%s scan_seconds=%s total_seconds=%s\n" \
-  "$SCAN_COUNT" "$SCAN_SECONDS" "$((SECONDS - INIT_STARTED))"
+printf "Lab cache initialization: scan_seconds=%s total_seconds=%s\n" "$scan_seconds" "$((SECONDS - INIT_STARTED))"

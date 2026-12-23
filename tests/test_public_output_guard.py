@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from verdify_public import atomic_directory
 from verdify_public import output_policy as policy
 
 # A missing value that reached rendered text. Every container and decoder below must find it, and no report may repeat it.
@@ -61,14 +62,23 @@ def load_guard():
     return module
 
 
-def load_promoter():
-    script_path = Path(__file__).resolve().parents[1] / "scripts" / "atomic-promote-directory.py"
-    spec = importlib.util.spec_from_file_location("atomic_promoter_under_test", script_path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+def promote(candidate: Path, live: Path, **hooks) -> atomic_directory.PromotionResult:
+    """Swaps two siblings as the guard does, with their parent and the candidate held open."""
+    parent_fd = os.open(candidate.parent, os.O_RDONLY | os.O_DIRECTORY)
+    candidate_fd = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        return atomic_directory.promote_open_directory(
+            parent_fd,
+            candidate.name,
+            candidate_fd,
+            live.name,
+            expected_identity=atomic_directory.root_identity(candidate_fd),
+            expected_parent_path=candidate.parent,
+            **hooks,
+        )
+    finally:
+        os.close(candidate_fd)
+        os.close(parent_fd)
 
 
 def png_chunk(chunk_type: bytes, payload: bytes) -> bytes:
@@ -1940,7 +1950,6 @@ if [[ "${FIXTURE_REBUILD_FAILURE:-}" == 'generation' ]]; then exit 31; fi
 
 @linux_publication
 def test_atomic_promoter_recovers_aged_sigkill_residue_and_rejects_hardlinks(tmp_path):
-    promoter = load_promoter()
     live = tmp_path / "public"
     live.mkdir()
     (live / "index.html").write_text("old", encoding="utf-8")
@@ -1950,7 +1959,7 @@ def test_atomic_promoter_recovers_aged_sigkill_residue_and_rejects_hardlinks(tmp
 
     child = os.fork()
     if child == 0:
-        promoter.promote(candidate, live, after_exchange=lambda: os.kill(os.getpid(), signal.SIGKILL))
+        promote(candidate, live, after_exchange=lambda: os.kill(os.getpid(), signal.SIGKILL))
         os._exit(0)
     _pid, status = os.waitpid(child, 0)
     assert os.WIFSIGNALED(status)
@@ -1960,7 +1969,7 @@ def test_atomic_promoter_recovers_aged_sigkill_residue_and_rejects_hardlinks(tmp
     old_time = time.time() - 7200
     os.utime(candidate, (old_time, old_time))
 
-    removed = promoter.cleanup_stale_candidates(live, min_age_seconds=3600)
+    removed = atomic_directory.cleanup_stale_candidates(live, min_age_seconds=3600)
 
     assert removed == 1
     assert not candidate.exists()
@@ -1969,7 +1978,7 @@ def test_atomic_promoter_recovers_aged_sigkill_residue_and_rejects_hardlinks(tmp
     recent = tmp_path / ".public.candidate.Ij90Kl12"
     recent.mkdir()
     (recent / "index.html").write_text("recent", encoding="utf-8")
-    assert promoter.cleanup_stale_candidates(live, min_age_seconds=3600) == 0
+    assert atomic_directory.cleanup_stale_candidates(live, min_age_seconds=3600) == 0
     assert recent.exists()
 
     unsafe = tmp_path / ".public.candidate.Ef56Gh78"
@@ -1980,7 +1989,7 @@ def test_atomic_promoter_recovers_aged_sigkill_residue_and_rejects_hardlinks(tmp
     other_live = tmp_path / "other-public"
 
     try:
-        promoter.promote(unsafe, other_live)
+        promote(unsafe, other_live)
     except ValueError:
         pass
     else:
@@ -1991,7 +2000,6 @@ def test_atomic_promoter_recovers_aged_sigkill_residue_and_rejects_hardlinks(tmp
 
 @linux_publication
 def test_atomic_exchange_leaves_an_inode_pinned_directory_view_retired_and_empty(tmp_path):
-    promoter = load_promoter()
     live = tmp_path / "public"
     live.mkdir()
     (live / "index.html").write_text("release-zero", encoding="utf-8")
@@ -2001,7 +2009,7 @@ def test_atomic_exchange_leaves_an_inode_pinned_directory_view_retired_and_empty
 
     retired_descriptor = os.open(live, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        result = promoter.promote(candidate, live)
+        result = promote(candidate, live)
 
         assert result.exchanged is True
         assert result.old_live_removed is True
@@ -2017,7 +2025,6 @@ def test_atomic_exchange_leaves_an_inode_pinned_directory_view_retired_and_empty
 
 @linux_publication
 def test_long_lived_parent_path_reader_observes_two_atomic_publishes_without_restart(tmp_path):
-    promoter = load_promoter()
     cache_mount = tmp_path / "cache"
     publisher_root = cache_mount / "publisher"
     live = publisher_root / "public"
@@ -2053,7 +2060,7 @@ for _request in sys.stdin:
             candidate = publisher_root / f".public.candidate.{suffix}"
             candidate.mkdir()
             (candidate / "index.html").write_text(release, encoding="utf-8")
-            result = promoter.promote(candidate, live)
+            result = promote(candidate, live)
             assert result.old_live_removed is True
             assert reader.poll() is None
             assert reader.pid == original_pid
@@ -2064,7 +2071,6 @@ for _request in sys.stdin:
 
 
 def test_atomic_promoter_rejects_post_scan_path_swap_and_hardlink_before_exchange(tmp_path):
-    promoter = load_promoter()
     live = tmp_path / "public"
     live.mkdir()
     (live / "index.html").write_text("old", encoding="utf-8")
@@ -2081,7 +2087,7 @@ def test_atomic_promoter_rejects_post_scan_path_swap_and_hardlink_before_exchang
         assert (live / "index.html").read_text(encoding="utf-8") == "old"
 
     with pytest.raises(ValueError, match="path changed"):
-        promoter.promote(swapped, live, before_exchange=swap_candidate)
+        promote(swapped, live, before_exchange=swap_candidate)
     assert (live / "index.html").read_text(encoding="utf-8") == "old"
     assert (swapped / "index.html").read_text(encoding="utf-8") == "replacement"
 
@@ -2095,7 +2101,7 @@ def test_atomic_promoter_rejects_post_scan_path_swap_and_hardlink_before_exchang
         assert (live / "index.html").read_text(encoding="utf-8") == "old"
 
     with pytest.raises(ValueError, match="changed after scan|hardlinked"):
-        promoter.promote(hardlinked, live, before_exchange=inject_hardlink)
+        promote(hardlinked, live, before_exchange=inject_hardlink)
     assert (live / "index.html").read_text(encoding="utf-8") == "old"
 
     modified = tmp_path / ".public.candidate.Ij90Kl12"
@@ -2104,7 +2110,7 @@ def test_atomic_promoter_rejects_post_scan_path_swap_and_hardlink_before_exchang
     modified_file.write_text("candidate", encoding="utf-8")
 
     with pytest.raises(ValueError, match="changed after scan"):
-        promoter.promote(
+        promote(
             modified,
             live,
             before_exchange=lambda: modified_file.write_text("post-scan modification", encoding="utf-8"),

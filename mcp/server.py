@@ -1065,13 +1065,11 @@ def _time_argument(name: str, value: str | None) -> datetime | None:
 
 
 _KPI_FANOUT_POOL_MAX_SIZE = 4
-# Annotations quoted: schema-only CI imports this module with a lightweight
-# asyncpg stub that has no Pool attribute (see _install_mcp_runtime_import_stubs).
-_kpi_fanout_pool: "asyncpg.Pool | None" = None
+_kpi_fanout_pool: asyncpg.Pool | None = None
 _kpi_fanout_pool_lock = asyncio.Lock()
 
 
-async def _kpi_fanout_pool_get() -> "asyncpg.Pool":
+async def _kpi_fanout_pool_get() -> asyncpg.Pool:
     global _kpi_fanout_pool
     if _kpi_fanout_pool is None:
         async with _kpi_fanout_pool_lock:
@@ -1100,15 +1098,7 @@ async def _fetch_kpi_action_scorecard(conn: asyncpg.Connection, sql: str, target
         return await conn.fetch(sql, target_day, greenhouse_id)
 
 
-def _custom_route(path: str, *, methods: list[str]):
-    """Register a FastMCP route while keeping schema-only import stubs usable."""
-    custom_route = getattr(mcp, "custom_route", None)
-    if custom_route is None:
-        return lambda func: func
-    return custom_route(path, methods=methods)
-
-
-@_custom_route("/readyz", methods=["GET"])
+@mcp.custom_route("/readyz", methods=["GET"])
 async def mcp_ready(_request):
     """Tool-level readiness used by Hermes and release acceptance.
 

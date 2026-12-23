@@ -96,17 +96,6 @@ row = ClimateRow.model_validate({"ts": ts, "temp_avg": t, "rh_avg": rh, ...})
 # values get caught before they reach the hypertable.
 ```
 
-### Audit a view projection
-
-```python
-from verdify_schemas import PlannerPerformance
-
-rows = db_query_json("SELECT * FROM v_planner_performance WHERE date = %s", today)
-perf = PlannerPerformance.model_validate(rows[0])
-# perf.planner_score is a typed Decimal; if the view drops a column the
-# reader fails here.
-```
-
 ## Testing
 
 - `pytest verdify_schemas/tests/` — unit tests for every model

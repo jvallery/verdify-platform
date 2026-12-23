@@ -17,7 +17,6 @@
 .github
 .editorconfig
 .pre-commit-config.yaml
-.stignore
 
 # --- caches / build junk (never belongs in an image) ---
 **/__pycache__

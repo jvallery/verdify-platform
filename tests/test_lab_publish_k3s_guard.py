@@ -492,7 +492,7 @@ def test_cache_initializer_preserves_last_good_and_private_layout(tmp_path: Path
     )
 
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "scans=1" in proc.stdout
+    assert proc.stdout.startswith("Lab cache initialization: scan_seconds=")
     assert private_root.stat().st_uid == os.getuid()
     assert private_root.stat().st_mode & 0o777 == 0o700
     assert live.stat().st_mode & 0o777 == 0o755
