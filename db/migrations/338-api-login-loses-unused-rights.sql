@@ -6,7 +6,8 @@
 -- role. The role owns nothing (the predecessor check says so), so nothing is dropped. The grants after it are its whole
 -- list.
 -- The api and ingestor seals hash every grant on a relation either login can reach, so both move and their receipts are
--- renewed. The MCP seal hashes the grants of its own role only and does not move.
+-- renewed. The MCP seal hashes the grants of its own role and the schema's access list as text. The list keeps its
+-- order, so that seal does not move.
 -- Rollback: with these rights an older image still serves its health routes, the pictures and the contact form, and its
 -- other routes answer with an error. A later migration can grant more.
 SET LOCAL search_path = pg_catalog, public, pg_temp;
@@ -35,8 +36,10 @@ BEGIN
 END $predecessor$;
 
 DROP OWNED BY verdify_api_runtime;
+-- A grant goes to the end of the schema's list, so its last three entries are written again in their old order.
+REVOKE USAGE ON SCHEMA public FROM verdify_ingestor_runtime, verdify_mcp_runtime;
+GRANT USAGE ON SCHEMA public TO verdify_api_runtime, verdify_ingestor_runtime, verdify_mcp_runtime;
 -- The start-up check and /health.
-GRANT USAGE ON SCHEMA public TO verdify_api_runtime;
 GRANT EXECUTE ON FUNCTION public.fn_runtime_attest_ordinary_login() TO verdify_api_runtime;
 GRANT SELECT ON public.alert_log, public.climate, public.climate_action_log, public.setpoint_changes,
     public.system_state, public.v_planner_performance TO verdify_api_runtime;

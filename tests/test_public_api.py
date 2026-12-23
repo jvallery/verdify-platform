@@ -90,6 +90,26 @@ def test_a_missing_database_is_said_plainly(monkeypatch, away):
         assert response.json() == {"detail": "Unavailable right now. Please try again in a few minutes."}
 
 
+def test_a_login_that_the_database_does_not_attest_is_a_missing_database(monkeypatch):
+    monkeypatch.setenv("VERDIFY_API_RUNTIME_DB_ROLE_REQUIRED", "1")
+    api = load_api()
+    with pytest.raises(Exception, match="role attestation failed") as refused:
+        asyncio.run(api._init_db_connection(Pool()))
+    api.pool = Pool(away=refused.value)
+    assert ask(api, "GET", "/health").status_code == 503
+
+
+def test_a_character_that_no_table_can_hold_is_refused_and_is_no_outage():
+    api = load_api()
+    for field in ("name", "email", "affiliation", "message"):
+        message = MESSAGE | {field: MESSAGE.get(field, "") + "\x00"}
+        response = ask(api, "POST", "/api/v1/public/contact", json=message)
+        assert (response.status_code, response.json()["detail"]) == (
+            422,
+            "Message contains a character that cannot be stored",
+        )
+
+
 @pytest.mark.parametrize(
     "score", [None, {"compliance_pct": None, "planner_score": None}, asyncpg.QueryCanceledError("timeout")]
 )

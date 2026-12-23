@@ -18,7 +18,6 @@ class ApiIndex(BaseModel):
     service: str
     version: str
     greenhouse: str
-    docs: str | None
     public_contact: str
 
 

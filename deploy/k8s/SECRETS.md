@@ -288,7 +288,7 @@ private policy takes a device away from its client and never opens anything.
 
 ## Public contact verification (#1008)
 
-`verdify-contact-turnstile` / `VERDIFY_TURNSTILE_SECRET` is rendered by agents central KSOPS into `verdify-prod`, consumed only by `verdify-api`. The public widget sitekey belongs in Quartz; hostname `lab.verdify.ai` and action `contact` are checked at Siteverify. The same value keys the hash of the sender's address that a stored message carries for the hourly limit, so a new value starts that count again and changes nothing else. No secret is stored in this repository.
+`verdify-contact-turnstile` / `VERDIFY_TURNSTILE_SECRET` is rendered by agents central KSOPS into `verdify-prod`, consumed only by `verdify-api`. The public widget sitekey belongs in Quartz; hostname `lab.verdify.ai` and action `contact` are checked at Siteverify. The same value keys the hash of the sender's address that a stored message carries for the hourly limit, so a new value starts that count again and changes nothing else. Without the value a new API pod does not start; the pods that run go on. No secret is stored in this repository.
 
 ## Verdify local vision (#1021)
 

@@ -241,9 +241,8 @@ FIRST_COMMAND_EVIDENCE = (
 
 # Up-front locks for a chain: each waits at most PRELOCK_TIMEOUT, then BOUNDS
 # applies again. A session that fails on a lock is retried, LOCK_ATTEMPTS in all.
-# 8 s, not 5: LOCK TABLE on a view also locks its base relations, and the API's two reads of
-# v_data_trust_ledger hold those for up to their 6 s statement timeout. A wait shorter than the longest
-# routine reader loses every attempt that starts behind one (315, 2026-11-16).
+# LOCK TABLE on a view also locks its base relations. A wait shorter than the longest routine reader of one
+# loses every attempt that starts behind it (315, 2026-11-16).
 PRELOCK_TIMEOUT = "8s"
 LOCK_ATTEMPTS = 3
 LOCK_BACKOFF_SECONDS = 5.0

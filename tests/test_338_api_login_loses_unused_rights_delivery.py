@@ -111,7 +111,8 @@ def test_the_role_is_emptied_first_and_then_gets_the_rights_of_health_and_the_co
     statements = [" ".join(s.split()) for s in re.sub(r"--[^\n]*", "", BODY).split(";") if s.strip()]
     assert statements == [
         "DROP OWNED BY verdify_api_runtime",
-        "GRANT USAGE ON SCHEMA public TO verdify_api_runtime",
+        "REVOKE USAGE ON SCHEMA public FROM verdify_ingestor_runtime, verdify_mcp_runtime",
+        "GRANT USAGE ON SCHEMA public TO verdify_api_runtime, verdify_ingestor_runtime, verdify_mcp_runtime",
         "GRANT EXECUTE ON FUNCTION public.fn_runtime_attest_ordinary_login() TO verdify_api_runtime",
         "GRANT SELECT ON public.alert_log, public.climate, public.climate_action_log, public.setpoint_changes, "
         "public.system_state, public.v_planner_performance TO verdify_api_runtime",

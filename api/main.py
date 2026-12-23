@@ -106,7 +106,7 @@ async def _init_db_connection(conn: asyncpg.Connection) -> None:
     if _api_runtime_db_role_required():
         attested = await conn.fetchval(_ORDINARY_RUNTIME_ROLE_ATTESTATION_SQL)
         if attested is not True:
-            raise RuntimeError("ordinary API database role attestation failed")
+            raise asyncpg.InterfaceError("ordinary API database role attestation failed")
     await conn.execute("SET jit = off")
 
 
@@ -142,10 +142,9 @@ app = FastAPI(
     version="1.0.0",
     description="Health, chart and camera pictures and the contact form of the Verdify lab site",
     lifespan=lifespan,
-    docs_url="/docs" if os.environ.get("VERDIFY_ENABLE_API_DOCS", "").lower() in {"1", "true", "yes"} else None,
-    redoc_url="/redoc" if os.environ.get("VERDIFY_ENABLE_API_DOCS", "").lower() in {"1", "true", "yes"} else None,
-    # Keep OpenAPI available for contract/drift tests, but noindex it at
-    # Traefik/API headers and keep the interactive docs hidden by default.
+    docs_url=None,
+    redoc_url=None,
+    # The release check takes its list of routes from here.
     openapi_url="/openapi.json",
 )
 
@@ -183,6 +182,8 @@ CONTACT_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 CONTACT_URL_RE = re.compile(r"(https?://|www\.)", re.IGNORECASE)
 CONTACT_NOTIFY_SUBJECT_PREFIX = "Verdify contact"
 CONTACT_RETRY_INTERVAL_S = 600.0
+CONTACT_MAX_PER_IP_HOUR = 5
+CONTACT_MAX_PER_EMAIL_DAY = 4
 PUBLIC_CAMERA_IDS = {"greenhouse_1", "greenhouse_2"}
 FRIGATE_BASE_URL_ENV = "VERDIFY_FRIGATE_PUBLIC_BASE_URL"
 CAMERA_MAX_JPEG_BYTES = 8 * 1024 * 1024
@@ -360,8 +361,8 @@ def _client_ip(request: Request) -> str:
 
 
 def _contact_ip_hash(ip: str) -> str:
-    """Keyed with the form's own secret, which every API pod holds, so that a stored hash does not give its address
-    away. A new secret only starts the hourly count again; without one the form still works, with an unkeyed hash."""
+    """Keyed with the form's own secret, so that a stored hash does not give its address away. Every API pod holds it,
+    because none starts without it. A new secret only starts the hourly count again."""
     key = os.environ.get("VERDIFY_TURNSTILE_SECRET", "").strip()
     return hmac.new(key.encode(), f"contact-ip:{ip}".encode(), hashlib.sha256).hexdigest()
 
@@ -733,7 +734,6 @@ async def root():
         "service": "verdify-api",
         "version": "1.0.0",
         "greenhouse": DEFAULT_GREENHOUSE,
-        "docs": "/docs" if app.docs_url else None,
         "public_contact": "/api/v1/public/contact",
     }
 
@@ -884,6 +884,8 @@ async def public_contact_submission(request: Request, background: BackgroundTask
         raise HTTPException(status_code=422, detail="A valid reply email is required")
     if not message or len(message) < 20:
         raise HTTPException(status_code=422, detail="Message must be at least 20 characters")
+    if "\x00" in f"{name}{email}{affiliation}{message}":
+        raise HTTPException(status_code=422, detail="Message contains a character that cannot be stored")
     if topic not in CONTACT_ALLOWED_TOPICS:
         topic = "other"
     if len(CONTACT_URL_RE.findall(message)) > 3:
@@ -892,8 +894,6 @@ async def public_contact_submission(request: Request, background: BackgroundTask
     remote_ip = _client_ip(request)
     ip_hash = _contact_ip_hash(remote_ip)
     turnstile_verified = await _verify_turnstile_if_configured(payload.turnstile_token, remote_ip)
-    max_per_ip_hour = _int_env("VERDIFY_CONTACT_MAX_PER_IP_HOUR", 5)
-    max_per_email_day = _int_env("VERDIFY_CONTACT_MAX_PER_EMAIL_DAY", 4)
 
     user_agent = _trim(request.headers.get("User-Agent"), 500)
     referrer = _trim(request.headers.get("Referer"), 500)
@@ -914,7 +914,7 @@ async def public_contact_submission(request: Request, background: BackgroundTask
             """,
             ip_hash,
         )
-        if recent_ip is not None and recent_ip >= max_per_ip_hour:
+        if recent_ip is not None and recent_ip >= CONTACT_MAX_PER_IP_HOUR:
             raise HTTPException(status_code=429, detail="Too many contact submissions from this network")
 
         recent_email = await conn.fetchval(
@@ -927,7 +927,7 @@ async def public_contact_submission(request: Request, background: BackgroundTask
             """,
             email,
         )
-        if recent_email is not None and recent_email >= max_per_email_day:
+        if recent_email is not None and recent_email >= CONTACT_MAX_PER_EMAIL_DAY:
             raise HTTPException(status_code=429, detail="Too many contact submissions from this address")
 
         submission = await conn.fetchrow(
