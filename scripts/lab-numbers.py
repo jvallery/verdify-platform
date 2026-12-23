@@ -247,11 +247,11 @@ def month(row: dict) -> str:
 
 
 def mean_by_minutes(days: list[dict], share: str) -> Decimal | None:
-    """The mean of a daily share in which a day counts by its minutes with readings."""
+    """The share of all minutes with readings. The database rounds the share of a day, but a day consists of steps of
+    five minutes, so the minutes behind the share come back exactly."""
     days = [day for day in days if day["graded_min"] and day[share] is not None]
-    return (
-        sum(day[share] * day["graded_min"] for day in days) / sum(day["graded_min"] for day in days) if days else None
-    )
+    inside = sum(round(day[share] * day["graded_min"] / 500) * 5 for day in days)
+    return Decimal(100 * inside) / sum(day["graded_min"] for day in days) if days else None
 
 
 def band_week(run: Run) -> str:
@@ -291,12 +291,14 @@ def attention(run: Run) -> str:
     for row in run.rows(f"""
         SELECT kind, zone, count(*) FILTER (WHERE result = 'missed' AND date >= '{week}') AS missed,
                count(*) FILTER (WHERE result = 'short' AND date >= '{week}') AS short,
-               max(date) FILTER (WHERE result = 'done') AS done
+               max(date) FILTER (WHERE result = 'done') AS done,
+               (SELECT min(date) FROM lab_watering_run) AS counted_from
           FROM lab_watering_run GROUP BY kind, zone ORDER BY missed DESC, short DESC, kind"""):
         counts = [f"{counted(row[key], 'run')} {key}" for key in ("missed", "short") if row[key]]
         if counts:
             done = row["done"] and day(date.fromisoformat(row["done"]))
-            full = f"The last full run was on {done}." if done else "No full run is on record."
+            began = day(date.fromisoformat(row["counted_from"]))
+            full = f"The last full run was on {done}." if done else f"No full run since the count began on {began}."
             lines.append(f"**{watered(row)}:** {joined(counts)}, {span(week, run.now.date())}. {full}")
     if low := [f"{row['wall']} {pct(row['both_in'])}" for row in run.walls if row["both_in"] < 50]:
         lines.append(f"**Walls inside the band less than half of the time:** {joined(low)}, {run.period(30)}.")

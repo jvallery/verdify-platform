@@ -58,7 +58,8 @@ FULL = {
     "FROM lab_day": [
         {"date": "2026-12-21", "graded_min": 1440, "both": d("89.6"), "temp": d("99"), "vpd": d("90.3")},
         *(
-            {"date": f"2026-12-{n:02}", "graded_min": 720, "both": d("80"), "temp": d("90"), "vpd": d("85")}
+            # 580, 650 and 610 of 720 minutes, as the database rounds them.
+            {"date": f"2026-12-{n:02}", "graded_min": 720, "both": d("80.6"), "temp": d("90.3"), "vpd": d("84.7")}
             for n in range(15, 21)
         ),
         *(
@@ -159,8 +160,8 @@ def test_every_block_with_full_data(tmp_path):
     run = with_files(full(), tmp_path, ["2025-08-05", "2026-12-21"], ["2025-12-17 17:00", "2026-12-22 19:00"])
     shown = {name: make(run) for name, make in lab.BLOCKS.items()}
     for name, line in {
-        # 720 minutes count half of 1,440: (89.6 * 2 + 6 * 80) / 8, and not the mean of the seven days.
-        "band-week": "| 7 days, December 15 to 21, 2026 | 82.4% | 92.3% | 86.3% |",
+        # The minutes added up: (1,290 + 6 * 580) of 5,760. From the rounded shares it would be 82.9%, 92.5% and 86.1%.
+        "band-week": "| 7 days, December 15 to 21, 2026 | 82.8% | 92.4% | 86.1% |",
         "attention": "Nothing is outside its range.\n\n*Last reading: December 22, 2026, 8:08 PM MST.*",
         "walls": "| North | 67.1% | 78.5% | 81.3% | 21.5% | 0.0% | 14.7% | 3.9% |\n| East |",
         "months-band": "| December 2026 (21 days) | 78.4% | 58.2 | 83.4 | 185 |",
@@ -217,10 +218,10 @@ def test_finished_days_without_any_other_row_are_shown_as_missing():
 
 
 def test_partly_missing_days_are_counted_and_not_guessed():
-    some = [{"date": "2026-12-20", "graded_min": 60, "both": 50, "temp": None, "vpd": 40}]
+    some = [{"date": "2026-12-20", "graded_min": 60, "both": 50, "temp": None, "vpd": d("41.7")}]
     table = lab.band_week(full({"FROM lab_day": some}))
     assert "| Last full day, December 21, 2026 | no reading | no reading | no reading |" in table
-    assert "| 7 days, December 15 to 21, 2026 (1 day with readings) | 50.0% | no reading | 40.0% |" in table
+    assert "| 7 days, December 15 to 21, 2026 (1 day with readings) | 50.0% | no reading | 41.7% |" in table
     holes = DAY | dict.fromkeys(("outdoors", "starts", "gallons"))
     table = lab.days(full({"FROM daily_summary s": [{"date": "2026-12-21", **holes}]}))
     assert "| December 21 | 89.6% | 58.7 | 79.8 | no reading | no reading | 6.1 | no reading |" in table
@@ -263,9 +264,12 @@ def test_attention_names_what_is_wrong_and_since_when():
             | {"temp": None, "temp_in_range": None}
         ],
         "max(date) FILTER (WHERE result = 'done')": [
-            {"kind": "drip", "zone": "wall", "missed": 4, "short": 1, "done": "2026-11-17"},
-            {"kind": "fert_drip", "zone": "wall", "missed": 1, "short": 0, "done": None},
-            {"kind": "mister", "zone": "center", "missed": 0, "short": 0, "done": "2026-12-22"},
+            row | {"counted_from": "2026-11-03"}
+            for row in (
+                {"kind": "drip", "zone": "wall", "missed": 4, "short": 1, "done": "2026-11-17"},
+                {"kind": "fert_drip", "zone": "wall", "missed": 1, "short": 0, "done": None},
+                {"kind": "mister", "zone": "center", "missed": 0, "short": 0, "done": "2026-12-22"},
+            )
         ],
         "FROM lab_wall_day": [{"wall": "north", **WALL, "both_in": d("20.5")}, {"wall": "south", **WALL}],
         "max(date) AS date FROM lab_review_day": [{"date": "2026-12-19"}],
@@ -275,8 +279,8 @@ def test_attention_names_what_is_wrong_and_since_when():
         "- **Tank, salt level:** 3,710 µS/cm, never in range so far. It should be 800 to 2,000.",
         "- **Drip, pots on the south and west walls:** 4 runs missed and 1 run short, December 16 to 22, 2026. The last "
         "full run was on November 17, 2026.",
-        "- **Fertilizer drip, pots on the south and west walls:** 1 run missed, December 16 to 22, 2026. No full run is "
-        "on record.",
+        "- **Fertilizer drip, pots on the south and west walls:** 1 run missed, December 16 to 22, 2026. No full run "
+        "since the count began on November 3, 2026.",
         "- **Walls inside the band less than half of the time:** north 20.5%, November 22 to December 21, 2026.",
         "- **Daily review:** none since December 19, 2026.",
         # The time is UTC in the database: here it was still November 25.

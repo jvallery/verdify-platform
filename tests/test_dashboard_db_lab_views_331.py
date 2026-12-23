@@ -74,7 +74,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA {ROLE} TO {ROLE};
 # out stand between the right ones.
 ROWS = f"""
 SET TIME ZONE 'America/Denver';
-INSERT INTO public.v_daily_record SELECT d, d < '2026-06-01', 1440, 80, 90, 85, 134, 25.08
+INSERT INTO public.v_daily_record SELECT d, d < '2026-06-01', 1200, 80, 90, 85, 134, 25.08
   FROM generate_series('2026-05-20'::date, '2026-06-01', '1 day') d;
 INSERT INTO public.daily_band_compliance_probe SELECT '2026-05-31', w, 1000, 400, 1000, 500, 300, 200, 1000, 600, 150, 250
   FROM unnest(ARRAY['north', 'west']) w;
