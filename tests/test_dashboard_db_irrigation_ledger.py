@@ -198,6 +198,7 @@ def alerts(task):
             "Mapping": Mapping,
             "Sequence": Sequence,
             "DEVICE_IDX": irr.DEVICE_IDX,
+            "LINE_KIND": irr.LINE_KIND,
             "REASON_WORDS": irr.REASON_WORDS,
             "IrrState": irr.IrrState,
             "ProgramId": irr.ProgramId,
@@ -1106,6 +1107,36 @@ def test_mist_ends_a_miss_only_by_flow_of_its_own(replay, task, alerts, pulse_be
         edge("fog", *fog)
     edge("mister_west", True, 30)  # another line's pulse proves nothing
     assert (of_type(engine_alerts(alerts), "irrigation_run_missed") == []) is delivers
+
+
+def test_a_scheduled_run_that_brought_no_water_counts_as_missed(alerts):
+    """The valve opens on time and the controller says ok, but the meter hardly moves: a shut tap, an empty pipe."""
+    first, second, third = (now() - timedelta(hours=hours) for hours in (50, 26, 2))
+    slot = schedule("L01", first)
+
+    def missed() -> list[tuple]:
+        rows = of_type(engine_alerts(alerts), "irrigation_run_missed")
+        return [(row["severity"], row["details"]["rule"], row["details"]["consecutive_misses"]) for row in rows]
+
+    def ten_minutes(start: datetime, outcome: str = "ok", by: int | None = slot) -> None:
+        ran("L01", start, start + timedelta(minutes=10), slot=by, outcome=outcome)
+
+    ten_minutes(first)
+    metered(first, *[400] * 5)
+    assert missed() == []  # the meter followed 4 of the 10 minutes
+    metered(first + timedelta(minutes=5), *[400] * 5)
+    assert missed() == [("warning", "no_water", 1)]
+    ten_minutes(second, "stopped")  # by a person, and one started by hand
+    ten_minutes(second, by=None)
+    metered(second, *(400 + minute / 3 for minute in range(10)))  # 3 gallons, the slot asks for 5
+    assert missed() == [("warning", "no_water", 1)]
+    execute("DELETE FROM public.irrigation_ledger WHERE outcome = 'stopped' OR slot_id IS NULL")
+    ten_minutes(second)
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert alert["severity"] == "critical" and "opened its valve, but the water meter shows" in alert["message"]
+    ten_minutes(third)
+    metered(third, *range(410, 430, 2))
+    assert missed() == []
 
 
 def test_a_shorter_schedule_that_replaced_the_missed_one_is_held_to_its_own_plan(replay, task, alerts):

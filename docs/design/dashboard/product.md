@@ -479,7 +479,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-WAT-05 · Missed runs are loud
 *P1 · MVP · Water.* As the owner-operator, I want an occurrence that did not run flagged and alerted, so that no zone silently goes dry again (in 2026 the feed was dropped for 41 days with no alert).
-- A start may be up to 60 min late; after that the occurrence is `missed` with the controller's reason, and `irrigation_run_missed` (warning, critical from the second miss in a row while the line has an enabled schedule; `alert_log` category water) fires; it also fires when an occurrence the platform watched while connected has no outcome 2 h after its planned start.
+- A start may be up to 60 min late; after that the occurrence is `missed` with the controller's reason, and `irrigation_run_missed` (warning, critical from the second miss in a row while the line has an enabled schedule; `alert_log` category water) fires; it also fires when a drip or feed run opened its valve but the meter shows less than a gallon for each minute, and when an occurrence the platform watched while connected has no outcome 2 h after its planned start.
 - An occurrence whose outcome was lost while the ingestor was disconnected reads `unknown`: a gap, never `missed`, and no alert.
 - The week view (line × day) shows each line's planned occurrences for the next 7 days and, under "Last 7 days", past outcomes; at 390 px a day switcher shows one day, with no horizontal scroll.
 
