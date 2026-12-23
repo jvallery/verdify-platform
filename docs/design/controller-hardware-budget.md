@@ -55,10 +55,12 @@ Sources:
 
 | Build | Image | DRAM | .bss | .data | IRAM | Source |
 |---|---|---|---|---|---|---|
-| running 2026.11.7.0133.9517acb6 | 1,110,451 B | 114,968 B | 98,432 | 16,384 | 79,035 | [F] job 128247867601 |
+| 2026.11.7.0133.9517acb6 (ran in November 2026) | 1,110,451 B | 114,968 B | 98,432 | 16,384 | 79,035 | [F] job 128247867601 |
 | phase 2 (#1703, ccbc2702) | 1,109,259 B | 114,128 B | 97,576 | 16,400 | 79,035 | [F] ccbc2702 compile job |
+| 2026.12.23.0945.1b062c2f | 1,031,143 B | 100,140 B | not read | not read | not read | [F] its signed build of 23 December 2026 |
+| the same without the policy engine (#2188) | 1,015,440 B | 91,068 B | not read | not read | not read | [F] the compile check of #2381 |
 
-Phase 2 is 840 B smaller in static RAM than the running build.
+Phase 2 is 840 B smaller in static RAM than the build that ran in November. The policy engine held 9,072 B, which is now free for the heap.
 
 **Entities (phase 2 YAML)** [F, counted from the YAML]:
 - 317 sensors (most of them `cfg_*` readbacks), 105 numbers, 50 text sensors, 42 switches, 22 binary sensors: **536 entities**;
