@@ -33,7 +33,6 @@ import shared  # noqa: E402
 from esp32_push import DeviceCommandOutcome, PushBatchResult  # noqa: E402
 from tasks import _common, band_anchors, dispatcher  # noqa: E402
 
-from verdify_schemas.policy_vector import wire_fields  # noqa: E402
 from verdify_schemas.setting_values import readback_matches, snap_setting  # noqa: E402
 from verdify_schemas.tunable_registry import (  # noqa: E402
     DRY_COST_LIMIT_PARAM,
@@ -109,8 +108,6 @@ BATCH = 2
 LOADED = BATCH + 1
 # The live policy-wire knobs (operator settings since AR42; the reviewer writes none, so a plan row here is history).
 PLANNED = [knob for knob in KNOBS if knob.param in LIVE_WIRE_FIELDS]
-# A policy-vector wire field: the fields experiment_policy_hold could own.
-HELD = next(knob for knob in PLANNED if knob.param in {defn.name for defn in wire_fields()})
 
 
 def lighting_rows() -> list[dict]:
@@ -410,8 +407,6 @@ def env(monkeypatch, tmp_path):
     }.items():
         monkeypatch.setattr(shared, name, value)
     for name, value in {
-        "_EXPERIMENT_HOLD_ACTIVE": False,
-        "_EXPERIMENT_HOLD_PARAMS": frozenset(),
         "_COMPONENT_BUNDLE_HOLD_ACTIVE": False,
         "_COMPONENT_BUNDLE_HOLD_PARAMS": frozenset(),
         "_COMPONENT_AUTHORITY_HOLD_ACTIVE": False,
@@ -734,32 +729,6 @@ async def test_a_release_with_no_plan_band_or_default_sends_the_registry_default
 
 
 @pytest.mark.asyncio
-async def test_experiment_policy_hold_keeps_a_desired_value_back_for_ten_passes_then_sends_it(env):
-    other = next(knob for knob in KNOBS if knob.param != HELD.param)
-    connect(env, [HELD, other])
-    env.db.set_plan(HELD.param, HELD.plan, created_at=T0 - timedelta(hours=2))
-    env.db.write(HELD.param, HELD.desired, at=T0 - timedelta(hours=1))
-    env.db.write(other.param, other.desired, at=T0 - timedelta(hours=1))
-    env.hold("EXPERIMENT", {HELD.param})
-
-    for _ in range(10):
-        await env.run_pass()
-        env.controller.publish(env.db)
-        env.clock.advance(300)
-    assert HELD.param not in env.controller.sent_params() and env.db.rows_for(HELD.param) == []
-    assert env.controller.refused == []  # dropped before the push, the plan value included
-    assert env.controller.sent_params() == [other.param]  # the rest of the pass is unaffected
-    assert HELD.param not in shared.delivery_differing_since
-
-    env.hold("EXPERIMENT", set())  # disarm
-    await env.run_pass()
-    assert [(sent.param, sent.value, sent.desired) for sent in env.controller.sent[1:]] == [
-        (HELD.param, HELD.desired, True)
-    ]
-    assert env.db.rows_for(HELD.param)[-1]["source"] == "manual"
-
-
-@pytest.mark.asyncio
 async def test_a_desired_value_passes_component_authority_hold_with_source_manual(env):
     knob = KNOBS[0]
     connect(env, [knob])
@@ -841,20 +810,17 @@ async def test_the_chokepoint_lets_only_a_desired_value_past_component_authority
     desired = await esp32_push.push_to_esp32_detailed(route, desired_params=frozenset({SITE_PRESSURE}))
     assert [o.status for o in desired.outcomes] == ["sent"] and writer.calls == [(writer.entity, 845.0)]
 
-    # Every other hold still applies to a desired value.
-    for kind, reason in (("COMPONENT_BUNDLE", "component_bundle_hold"), ("EXPERIMENT", "experiment_policy_hold")):
-        monkeypatch.setattr(esp32_push, f"_{kind}_HOLD_ACTIVE", True)
-        monkeypatch.setattr(esp32_push, f"_{kind}_HOLD_PARAMS", frozenset({SITE_PRESSURE}))
-        held = await esp32_push.push_to_esp32_detailed(route, desired_params=frozenset({SITE_PRESSURE}))
-        assert [(o.status, o.reason) for o in held.outcomes] == [("failed", reason)]
-        monkeypatch.setattr(esp32_push, f"_{kind}_HOLD_ACTIVE", False)
+    # The other hold still applies to a desired value.
+    monkeypatch.setattr(esp32_push, "_COMPONENT_BUNDLE_HOLD_ACTIVE", True)
+    monkeypatch.setattr(esp32_push, "_COMPONENT_BUNDLE_HOLD_PARAMS", frozenset({SITE_PRESSURE}))
+    held = await esp32_push.push_to_esp32_detailed(route, desired_params=frozenset({SITE_PRESSURE}))
+    assert [(o.status, o.reason) for o in held.outcomes] == [("failed", "component_bundle_hold")]
     assert len(writer.calls) == 1
 
 
 def test_experiment_hold_failure_skips_only_the_authority_hold_for_a_desired_value(monkeypatch):
     param = "site_pressure_hpa"
-    for kind in ("EXPERIMENT", "COMPONENT_BUNDLE", "COMPONENT_AUTHORITY"):
-        monkeypatch.setattr(esp32_push, f"_{kind}_HOLD_ACTIVE", False)
+    monkeypatch.setattr(esp32_push, "_COMPONENT_BUNDLE_HOLD_ACTIVE", False)
     monkeypatch.setattr(esp32_push, "_COMPONENT_AUTHORITY_HOLD_ACTIVE", True)
     monkeypatch.setattr(esp32_push, "_COMPONENT_AUTHORITY_HOLD_PARAMS", frozenset({param}))
     assert esp32_push._experiment_hold_failure(param) == "component_authority_hold"
@@ -1033,18 +999,18 @@ async def test_the_resolved_lighting_set_is_what_the_circuit_block_sends(env):
 
 @pytest.mark.asyncio
 async def test_a_held_desired_value_is_not_fenced_until_the_hold_ends(env, monkeypatch):
-    """While experiment_policy_hold keeps it back, no clamp row says a guardrail held it."""
-    knob = HELD
+    """While a component bundle keeps it back, no clamp row says a guardrail held it."""
+    knob = PLANNED[0]
     connect(env, [knob])
     limit = _between(knob, knob.device, knob.desired)
     upper = knob.desired > knob.device
     monkeypatch.setitem(dispatcher._PHYSICS_INVARIANTS, knob.param, (None, limit) if upper else (limit, None))
     env.db.write(knob.param, knob.desired, at=T0 - timedelta(minutes=1))
-    env.hold("EXPERIMENT", {knob.param})
+    env.hold("COMPONENT_BUNDLE", {knob.param})
     await env.run_pass()
     assert env.controller.sent == [] and env.db.clamp_rows == []
 
-    env.hold("EXPERIMENT", set())
+    env.hold("COMPONENT_BUNDLE", set())
     env.clock.advance(300)
     await env.run_pass()
     assert [(sent.param, sent.value) for sent in env.controller.sent] == [(knob.param, limit)]
