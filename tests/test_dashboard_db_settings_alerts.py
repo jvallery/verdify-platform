@@ -8,8 +8,7 @@ grants the services use, read from those migrations, so a statement production w
 
 Covers the acceptance criteria that need PostgreSQL: writes and snapping, the manual rule, the crop band rows
 (fn_zone_vpd_targets and band_anchors.crop_band_anchor_values see the move), the status reasons with their
-since, the alert merge with its stable id and one count, ack and resolve, and the open set against
-v_open_alerts.
+since, the alert merge with its stable id and one count, ack and resolve, and the open set.
 """
 
 import asyncio
@@ -44,7 +43,6 @@ MCP_PRIVILEGES = {
     "setpoint_clamps": {"SELECT"},
     "setpoint_snapshot": {"SELECT"},
     "system_state": {"SELECT"},
-    "v_active_plan": {"SELECT"},
 }
 MCP_FUNCTIONS = ("public.fn_current_season()", "public.fn_zone_vpd_targets(timestamptz)")
 GRANT = re.compile(
@@ -369,22 +367,24 @@ def test_repeats_merge_with_a_stable_id_one_count_and_one_ack(dsn):
     run(as_mcp(dsn, check))
 
 
-def test_the_open_set_from_alert_log_equals_v_open_alerts(dsn):
+def test_the_open_set_is_every_alert_neither_resolved_nor_suppressed(dsn):
+    async def open_ids(mcp):
+        return {alert_id for item in alerts.merge(await mcp.fetch(alerts._OPEN_SQL)) for alert_id in item.ids}
+
     async def check(mcp):
+        before = await open_ids(mcp)
         await add_alert(dsn, "vpd_extreme", "climate.vpd_avg", minutes_ago=50, resolved=True, disposition="resolved")
         await add_alert(
             dsn, "soil_sensor_offline", "soil.west", minutes_ago=40, resolved=True, disposition="suppressed"
         )
         await add_alert(dsn, "soil_sensor_offline", "soil.south_2", minutes_ago=30, disposition="suppressed")
-        await add_alert(dsn, "heap_pressure_warning", "equipment.heap", minutes_ago=20, disposition="false_positive")
-        await add_alert(dsn, "esp32_push_failed", None, minutes_ago=10, severity="critical")
-        with pytest.raises(Exception) as denied:  # the MCP login has no grant on the view
-            await mcp.fetch("SELECT id FROM public.v_open_alerts")
-        assert getattr(denied.value, "sqlstate", None) == "42501"
-        view = {row["id"] for row in await owner_fetch(dsn, "SELECT id FROM public.v_open_alerts")}
-        table = {row["id"] for row in await mcp.fetch(f"SELECT id FROM public.alert_log WHERE {alerts.OPEN_PREDICATE}")}
-        merged = {alert_id for item in alerts.merge(await mcp.fetch(alerts._OPEN_SQL)) for alert_id in item.ids}
-        assert view == table == merged and view
+        expected = {
+            await add_alert(
+                dsn, "heap_pressure_warning", "equipment.heap", minutes_ago=20, disposition="false_positive"
+            ),
+            await add_alert(dsn, "esp32_push_failed", None, minutes_ago=10, severity="critical"),
+        }
+        assert await open_ids(mcp) - before == expected
 
     run(as_mcp(dsn, check))
 

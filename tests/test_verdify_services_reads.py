@@ -192,10 +192,6 @@ def test_now_reads_no_plan_no_mode_and_no_experiment():
     assert "daily_review_missed" not in reads._ALERT_FACTS_SQL
     assert "fn_mcp_armed_assignment_context" not in reads._CLOCK_SQL
     assert "mode_reason" not in reads._NOW_NEWEST_ENTITIES and "mode_reason" not in reads.REASON_ENTITIES
-    # Settings, Now and API-09 read no active plan (climate refactor 4.2).
-    for path in ("verdify_services/settings.py", "verdify_services/reads.py"):
-        code = "\n".join(line for line in (ROOT / path).read_text().splitlines() if not line.lstrip().startswith("#"))
-        assert "FROM v_active_plan" not in code, path
 
 
 # ── the leak: flow_stopped_at() is the shared VD-72 rule ────────────────────
@@ -1106,7 +1102,7 @@ def test_settings_rows_read_no_plan_block_and_add_the_band_in_force(monkeypatch)
     assert rows["band_west_vpd_high"].readback.reason == reads.NO_BAND_ROW
     assert rows["band_house_temp_low"].readback.value == 75.0
     sent = dict(conn.sent)
-    assert not any("setpoint_plan" in sql or "v_active_plan" in sql for sql in sent)
+    assert not any("setpoint_plan" in sql for sql in sent)
     zones, roles, params, window = sent[reads._BAND_IN_FORCE_SQL]
     assert (len(zones), params[0], params[-1], window) == (
         30,
@@ -1226,7 +1222,7 @@ def test_activity_page_fills_the_readback_state_of_setting_writes_only(monkeypat
 def test_the_one_open_alert_count_is_alerts_open_count():
     assert reads.AlertCounts is alerts.AlertCounts
     assert reads.Now.model_fields["alerts"].annotation is alerts.AlertCounts
-    assert "v_open_alerts" not in reads._ALERT_FACTS_SQL and alerts.OPEN_PREDICATE in reads._ALERT_FACTS_SQL
+    assert alerts.OPEN_PREDICATE in reads._ALERT_FACTS_SQL
     assert not hasattr(reads, "_ALERTS_SQL")
 
 

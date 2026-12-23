@@ -52,36 +52,22 @@ INGESTOR_ROLE = "vd58_ingestor_context"
 PARAM = "mister_engage_delay_s"  # a climate setting: an agent may not write it (climate refactor 4.2)
 SWITCH = "sw_occupancy_inhibit"  # an operator switch: the only settings an agent writes
 PERSON = Actor.person("jason", "operator")
-# set_plan, set_tunable and the delivery rows they fence, on top of what the settings and activity reads need.
+# The plan tables, which no tool may touch, on top of what the settings and activity reads need.
 SCHEMA_DDL = (
     *READS_SCHEMA_DDL,
-    ("CREATE TABLE public.plan_delivery_log (", ");\n"),
-    ("CREATE SEQUENCE public.plan_delivery_log_id_seq", ";\n"),
-    ("ALTER SEQUENCE public.plan_delivery_log_id_seq OWNED BY", ";\n"),
-    ("ALTER TABLE ONLY public.plan_delivery_log ALTER COLUMN id SET DEFAULT", ";\n"),
     ("CREATE SEQUENCE public.planner_trigger_ledger_id_seq", ";\n"),
     ("ALTER SEQUENCE public.planner_trigger_ledger_id_seq OWNED BY", ";\n"),
     ("ALTER TABLE ONLY public.planner_trigger_ledger ALTER COLUMN id SET DEFAULT", ";\n"),
-    ("ALTER TABLE ONLY public.plan_delivery_log\n    ADD CONSTRAINT plan_delivery_log_pkey", ";\n"),
-    ("ALTER TABLE ONLY public.plan_delivery_log\n    ADD CONSTRAINT plan_delivery_log_trigger_id_key", ";\n"),
     ("ALTER TABLE ONLY public.plan_journal\n    ADD CONSTRAINT plan_journal_pkey", ";\n"),
     ("ALTER TABLE ONLY public.planner_trigger_ledger\n    ADD CONSTRAINT planner_trigger_ledger_pkey", ";\n"),
     ("ALTER TABLE ONLY public.setpoint_plan\n    ADD CONSTRAINT setpoint_plan_pkey", ";\n"),
     ("CREATE UNIQUE INDEX plan_journal_one_effective_per_greenhouse", ";\n"),
     ("CREATE FUNCTION public.normalize_param_name(p text)", "$$;\n"),
     ("CREATE FUNCTION public.normalize_plan_param()", "$$;\n"),
-    ("CREATE FUNCTION public.normalize_plan_delivery_terminal_state()", "$$;\n"),
     ("CREATE FUNCTION public.normalize_planner_trigger_terminal_state()", "$$;\n"),
-    ("CREATE TRIGGER trg_normalize_plan_delivery_terminal_state", ";\n"),
     ("CREATE TRIGGER trg_normalize_plan_param BEFORE INSERT ON public.setpoint_plan", ";\n"),
     ("CREATE TRIGGER trg_normalize_planner_trigger_terminal_state", ";\n"),
 )
-# set_plan's context read plans fn_setpoint_at over the newest climate row. climate stays empty here, so it never runs,
-# and db/schema.sql's body would pull in the whole band function chain.
-FN_SETPOINT_AT = """
-CREATE FUNCTION public.fn_setpoint_at(p_param text, p_ts timestamptz) RETURNS double precision
-    LANGUAGE sql STABLE AS $$ SELECT NULL::double precision $$;
-"""
 # Every relation the tools read or write, and how; each must be a production grant (259, 261 or 280).
 MCP_PRIVILEGES = {
     "activity_log": {"SELECT", "INSERT"},
@@ -90,7 +76,6 @@ MCP_PRIVILEGES = {
     "crop_band_anchors": {"SELECT"},
     "desired_state": {"SELECT", "INSERT"},
     "equipment_state": {"SELECT"},
-    "plan_delivery_log": {"SELECT", "UPDATE"},
     "plan_journal": {"SELECT", "INSERT", "UPDATE"},
     "planner_trigger_ledger": {"SELECT", "UPDATE"},
     "setpoint_changes": {"SELECT"},
@@ -98,13 +83,11 @@ MCP_PRIVILEGES = {
     "setpoint_plan": {"SELECT", "INSERT", "UPDATE"},
     "setpoint_snapshot": {"SELECT"},
     "system_state": {"SELECT"},
-    "v_active_plan": {"SELECT"},
     "v_desired_state_current": {"SELECT"},
 }
 MCP_FUNCTIONS = (
     "public.fn_mcp_armed_assignment_context()",
     "public.fn_current_season()",
-    "public.fn_setpoint_at(text,timestamptz)",
 )
 MCP_SEQUENCES = ("public.desired_state_id_seq", "public.activity_log_id_seq")
 GRANT = re.compile(r"GRANT\s+([A-Z][A-Z, ]*?)\s+ON\s+(?:TABLE\s+)?(.+?)\s+TO\s+verdify_mcp_runtime", re.S)
@@ -115,7 +98,6 @@ TABLES = (
     "control_assignments",
     "control_experiments",
     "desired_state",
-    "plan_delivery_log",
     "plan_journal",
     "planner_trigger_ledger",
     "setpoint_changes",
@@ -128,7 +110,6 @@ TABLES = (
 def ddl() -> list[str]:
     schema = (REPO_ROOT / "db/schema.sql").read_text()
     statements = [extract(schema, start, end) for start, end in SCHEMA_DDL]
-    statements.append(FN_SETPOINT_AT)
     statements.append(EXPERIMENT_STAND_INS)
     statements.extend(extract((REPO_ROOT / path).read_text(), start, end) for path, start, end in MIGRATION_DDL)
     return statements

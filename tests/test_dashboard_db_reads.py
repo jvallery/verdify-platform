@@ -11,9 +11,8 @@ db/schema.sql predates (with a public stand-in that answers from it, because
 verdify_services.settings names the public function). The reads run as a role
 holding only SELECT on those relations and EXECUTE on that function (a subset of
 what M2b, #1233, and migration 283 grant the dashboard login), so a read of
-anything else fails here. Since VD-55 the alert count and the leak rows read
-alert_log, not v_open_alerts. The reads measure every age from the server's
-now(), so each fixture is placed relative to it.
+anything else fails here. The reads measure every age from the server's now(),
+so each fixture is placed relative to it.
 """
 
 from __future__ import annotations
@@ -57,8 +56,6 @@ SCHEMA_DDL = (
     ("CREATE SEQUENCE public.alert_log_id_seq", ";\n"),
     ("ALTER SEQUENCE public.alert_log_id_seq OWNED BY", ";\n"),
     ("ALTER TABLE ONLY public.alert_log ALTER COLUMN id SET DEFAULT", ";\n"),
-    ("CREATE VIEW public.v_open_alerts AS", ";\n"),
-    ("CREATE VIEW public.v_active_plan AS", ";\n"),
 )
 MIGRATION_DDL = (
     ("db/migrations/280-desired-state-activity-log.sql", "CREATE TABLE public.desired_state (", ");\n"),
@@ -93,12 +90,12 @@ READ_TABLES = (
     "setpoint_changes",
     "setpoint_clamps",
     "water_meter_events",
-    "alert_log",  # VD-55: alerts.open_count and the leak rows read alert_log under v_open_alerts' predicate
+    "alert_log",
     "irrigation_command",
     "irrigation_ledger",
     "activity_log",  # API-13: a grow light's timed manual switch (manual_until) is its newest light.on/off row
 )
-READ_VIEWS = ("v_active_plan", "v_desired_state_current")
+READ_VIEWS = ("v_desired_state_current",)
 ALL_TABLES = (*READ_TABLES, "desired_state", "control_experiments", "control_assignments", "irrigation_line")
 # verdify_services.settings (API-07's lanes, VD-55) checks for an armed experiment through
 # activity.ARMED_EXPERIMENT_SQL, which names public.fn_mcp_armed_assignment_context(): a

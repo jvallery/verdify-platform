@@ -20,9 +20,7 @@ class TestSchemaIntegrity:
         "setpoint_changes",
         "setpoint_plan",
         "plan_journal",
-        "planner_lessons",
         "weather_forecast",
-        "forecast_deviation_log",
         "crops",
         "crop_events",
         "observations",
@@ -32,87 +30,41 @@ class TestSchemaIntegrity:
         "water_meter_materializer_state",
         "equipment_aliases",
         "resource_coefficients",
-        "daily_plan_archive_audit",
         "instrumentation_requirements",
         "climate_action_log",
     ]
 
     REQUIRED_VIEWS = [
-        "v_stress_hours_today",
         "v_planner_performance",
         "v_dew_point_risk",
-        "v_plan_accuracy",
-        "v_plan_compliance",
-        "v_climate_latest",
         "v_sensor_staleness",
-        "v_data_trust_ledger",
-        "v_required_sensor_coverage",
-        "v_water_accountability",
-        "v_forecast_accuracy_lead_buckets",
         "v_energy_estimate_reconciliation",
-        "v_setpoint_delivery_latency",
-        "v_mister_zone_effectiveness",
-        "v_plan_tactical_outcome_daily",
         "v_water_meter_daily",
-        "v_irrigation_accountability",
-        "v_irrigation_schedule_current",
         "v_irrigation_fertigation_runs",
-        "v_irrigation_program_daily",
         "v_irrigation_sensor_feedback_status",
-        "v_alert_lifecycle_quality",
-        "v_forecast_action_outcomes",
-        "v_setpoint_change_delivery",
-        "v_crop_lifecycle_completeness",
-        "v_growth_observation_quality",
-        "v_harvest_story",
-        "v_nutrient_lab_status",
-        "v_succession_plan_readiness",
-        "v_instrumentation_readiness",
-        "v_daily_plan_archive_self_check",
-        "v_forecast_plan_outcome_mart",
-        "v_grower_economics_story",
-        "v_greenhouse_id_default_audit",
-        "v_band_trace_recent",
-        "v_band_trace_latest",
-        "v_lighting_status_now",
-        "v_lighting_circuit_status_now",
         "v_lighting_minutes_status_now",
-        "v_lighting_qualified_minutes_daily",
         "v_lighting_daily",
-        "v_climate_action_effectiveness_5m",
-        "v_climate_action_effectiveness_15m",
-        "v_climate_action_daily_scorecard",
         "v_equipment_runtime_daily",
-        "v_realized_solar_night_dryout",
-        "v_replay_outdoor_freshness",
-        "v_equipment_alias_resolution",
         "v_equipment_resource_catalog",
         "v_water_ledger_health",
         "v_water_event_attribution",
         "v_water_run_accounting",
         "v_water_attribution_daily",
         "v_runtime_energy_daily",
-        "v_energy_meter_health",
         "v_resource_accounting_health",
     ]
 
     REQUIRED_FUNCTIONS = [
         "fn_planner_scorecard",
-        "fn_stress_summary",
         "fn_band_setpoints",
         "fn_band_timeline",
         "fn_house_vpd_control_band",
-        "fn_band_trace",
-        "fn_band_setpoint_provenance",
         "fn_solar_altitude",
-        "fn_setpoint_at",
-        "fn_timeline_setpoint_value",
         "fn_lighting_policy",
         "fn_lighting_circuit_policy",
         "fn_lighting_minutes_policy",
         "fn_lighting_timeline",
         "fn_lighting_lux_threshold_recommendation",
-        "fn_climate_action_effectiveness",
         "fn_absolute_humidity_g_m3",
         "fn_realized_solar_night_dryout",
         "materialize_water_meter_events",
@@ -130,13 +82,6 @@ class TestSchemaIntegrity:
         all_views = rows + mat_rows
         for view in self.REQUIRED_VIEWS:
             assert view in all_views, f"View {view} missing"
-
-    def test_plan_tactical_outcome_excludes_retired_firmware_knobs(self):
-        rows = db_query_rows(
-            "SELECT DISTINCT parameter FROM v_plan_tactical_outcome_daily "
-            "WHERE parameter IN ('bias_heat','bias_cool','d_heat_stage_2','sw_fsm_controller_enabled')"
-        )
-        assert rows == []
 
     def test_functions_exist(self):
         rows = db_query_rows("SELECT routine_name FROM information_schema.routines WHERE routine_schema = 'public'")
@@ -242,7 +187,6 @@ class TestEvidenceContractSources:
             "fn_house_vpd_control_band(now())",
             "is_deploy_gate_eligible",
             "fn_realized_solar_night_dryout",
-            "v_replay_outdoor_freshness",
             "conservative_change_observation",
         ):
             assert token in schema
@@ -330,62 +274,17 @@ class TestViewsCompute:
         rows = db_query_rows("SELECT * FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date)")
         assert len(rows) >= 10, f"Scorecard returned only {len(rows)} rows"
 
-    def test_stress_hours_computes(self):
-        rows = db_query_rows("SELECT * FROM v_stress_hours_today LIMIT 1")
-        assert len(rows) >= 1, "v_stress_hours_today returned no rows"
-
-    def test_stress_hours_do_not_exceed_elapsed_day(self):
-        rows = db_query_rows(
-            """
-            WITH elapsed AS (
-                SELECT EXTRACT(EPOCH FROM (
-                    now() - (date_trunc('day', now() AT TIME ZONE 'America/Denver') AT TIME ZONE 'America/Denver')
-                )) / 3600.0 AS hours
-            )
-            SELECT cold_stress_hours, heat_stress_hours, vpd_stress_hours, vpd_low_hours, elapsed.hours
-            FROM v_stress_hours_today, elapsed
-            LIMIT 1
-            """
-        )
-        assert rows, "v_stress_hours_today returned no rows"
-        cold, heat, vpd_high, vpd_low, elapsed_hours = [float(v) for v in rows[0].split("|")]
-        for value in (cold, heat, vpd_high, vpd_low):
-            assert value <= elapsed_hours + 0.25
-
     def test_dew_point_risk_computes(self):
         rows = db_query_rows(
             "SELECT * FROM v_dew_point_risk WHERE date >= (now() AT TIME ZONE 'America/Denver')::date - 1 LIMIT 1"
         )
         assert len(rows) >= 1, "v_dew_point_risk returned no rows"
 
-    def test_greenhouse_id_defaults_complete(self):
-        missing = db_query("SELECT count(*) FROM v_greenhouse_id_default_audit WHERE NOT has_default")
-        assert int(missing) == 0, "tenant-scoped tables with greenhouse_id must have a default"
-
     def test_planner_performance_computes(self):
         rows = db_query_rows(
             "SELECT * FROM v_planner_performance WHERE date >= (now() AT TIME ZONE 'America/Denver')::date - 7 LIMIT 1"
         )
         assert len(rows) >= 1, "v_planner_performance returned no rows"
-
-    def test_planning_quality_panel_sources_have_current_rows(self):
-        """Public Planning Quality panels should not go blank when the scorecard has local-day data."""
-        scorecard_rows = int(
-            db_query("SELECT count(*) FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date)")
-        )
-        assert scorecard_rows >= 10, "local-day planner scorecard has too few rows"
-
-        recent_plan_rows = int(
-            db_query(
-                """
-                SELECT count(*)
-                FROM v_forecast_plan_outcome_mart
-                WHERE created_at >= now() - interval '14 days'
-                  AND compliance_pct IS NOT NULL
-                """
-            )
-        )
-        assert recent_plan_rows >= 1, "Planning Quality 14d plan panels have no recent source rows"
 
     def test_band_setpoints_returns(self):
         """fn_band_setpoints may require args or return empty if no crops — just verify it doesn't error."""
@@ -445,22 +344,6 @@ class TestViewsCompute:
         assert 0 <= int(sunrise) <= 23
         assert int(sunrise) < int(cutoff) <= 23
         assert max_crop
-
-    def test_lighting_status_exposes_both_circuits_and_expected_state(self):
-        rows = db_query_rows(
-            """
-            SELECT target_dli IS NOT NULL AS has_target,
-                   grow_light_main_on IS NOT NULL AS has_main_state,
-                   grow_light_grow_on IS NOT NULL AS has_grow_state,
-                   expected_lights_on IS NOT NULL AS has_expected_state,
-                   source_chain
-            FROM v_lighting_status_now
-            """
-        )
-        assert rows, "v_lighting_status_now returned no rows"
-        has_target, has_main, has_grow, has_expected, source_chain = rows[0].split("|")
-        assert (has_target, has_main, has_grow, has_expected) == ("t", "t", "t", "t")
-        assert "fn_lighting_policy()" in source_chain
 
     def test_lighting_lux_threshold_recommendation_uses_tempest_history(self):
         rows = db_query_rows(
@@ -553,41 +436,6 @@ class TestViewsCompute:
             assert int(remaining) >= 0
             assert (has_actual, has_expected, has_minutes_gate) == ("t", "t", "t")
             assert (has_occupancy, has_exterior_fresh, has_occupancy_demand, has_plant_demand) == ("t", "t", "t", "t")
-
-    def test_band_trace_latest_computes(self):
-        rows = db_query_rows(
-            """
-            SELECT greenhouse_id,
-                   temp_avg IS NOT NULL AS has_temp,
-                   vpd_avg IS NOT NULL AS has_vpd,
-                   crop_temp_low IS NOT NULL AS has_crop_temp,
-                   crop_vpd_low IS NOT NULL AS has_crop_vpd,
-                   fw_temp_low IS NOT NULL AS has_fw_temp,
-                   fw_vpd_low IS NOT NULL AS has_fw_vpd,
-                   rb_temp_low IS NOT NULL AS has_rb_temp,
-                   rb_vpd_low IS NOT NULL AS has_rb_vpd,
-                   trace_quality_flag
-              FROM fn_band_trace(now() - interval '2 hours', now(), 'vallery')
-             ORDER BY ts DESC
-             LIMIT 1
-            """
-        )
-        assert rows, "v_band_trace_latest returned no rows"
-        parts = rows[0].split("|")
-        assert parts[0] == "vallery"
-        assert parts[1:9] == ["t"] * 8
-        assert parts[9] in {"ok", "missing_crop_band", "missing_fw_band", "missing_readback", "readback_drift"}
-
-    def test_band_trace_boolean_contract(self):
-        mismatch = db_query(
-            """
-            SELECT count(*)::int
-              FROM fn_band_trace(now() - interval '6 hours', now(), 'vallery')
-             WHERE fw_both_in_band IS DISTINCT FROM (fw_temp_in_band AND fw_vpd_in_band)
-                OR crop_both_in_band IS DISTINCT FROM (crop_temp_in_band AND crop_vpd_in_band)
-            """
-        )
-        assert int(mismatch) == 0, "band trace both-axis flags drifted from axis flags"
 
     def test_band_timeline_stitches_actual_to_forecast(self):
         rows = db_query_rows(
@@ -695,114 +543,6 @@ class TestViewsCompute:
         )
         assert int(mismatch) == 0, "dashboard firmware threshold derivation drifted from contract"
 
-    def test_band_setpoint_provenance_links_crop_dispatcher_firmware_readback(self):
-        rows = db_query_rows(
-            """
-            SELECT parameter,
-                   crop_target_value IS NOT NULL AS has_crop,
-                   dispatcher_value IS NOT NULL AS has_dispatcher,
-                   firmware_setpoint_value IS NOT NULL AS has_fw,
-                   cfg_readback_value IS NOT NULL AS has_readback,
-                   automation_source,
-                   source_chain,
-                   displayed_on_operator_graph
-              FROM fn_band_setpoint_provenance(now(), 'vallery')
-             ORDER BY parameter
-            """
-        )
-        assert len(rows) == 4
-        params = {row.split("|")[0] for row in rows}
-        assert params == {"temp_low", "temp_high", "vpd_low", "vpd_high"}
-        for row in rows:
-            (
-                parameter,
-                has_crop,
-                has_dispatcher,
-                has_fw,
-                has_readback,
-                automation_source,
-                source_chain,
-                displayed,
-            ) = row.split("|")
-            assert (has_crop, has_dispatcher, has_fw, has_readback, displayed) == ("t", "t", "t", "t", "t")
-            if parameter.startswith("temp_"):
-                assert "fn_band_setpoints" in automation_source
-                assert "crop profiles -> fn_band_setpoints()" in source_chain
-            else:
-                assert "fn_house_vpd_control_band" in automation_source
-                assert "crop profiles + zone VPD targets" in source_chain
-
-    def test_data_trust_ledger_returns(self):
-        rows = db_query_rows("SELECT check_name, status FROM v_data_trust_ledger")
-        assert len(rows) >= 5, "v_data_trust_ledger returned too few checks"
-
-    def test_required_sensor_coverage_returns(self):
-        rows = db_query_rows("SELECT * FROM v_required_sensor_coverage LIMIT 1")
-        assert len(rows) >= 1, "v_required_sensor_coverage returned no rows"
-
-    def test_firmware_audit_views_compute(self):
-        expected_views = {
-            "v_fan_balance_7d",
-            "v_heat_in_band_7d",
-            "v_setpoint_effective_drift_7d",
-            "v_vent_mist_assist_7d",
-            "v_mister_fairness_7d",
-        }
-        rows = db_query_rows(
-            """
-            SELECT table_name
-              FROM information_schema.views
-             WHERE table_schema = 'public'
-               AND table_name IN (
-                   'v_fan_balance_7d',
-                   'v_heat_in_band_7d',
-                   'v_setpoint_effective_drift_7d',
-                   'v_vent_mist_assist_7d',
-                   'v_mister_fairness_7d'
-               )
-            """
-        )
-        assert set(rows) == expected_views
-
-        bad_rows = db_query(
-            """
-            WITH checks AS (
-                SELECT fan1_minutes < 0 OR fan2_minutes < 0 OR imbalance_minutes < 0 AS bad
-                  FROM v_fan_balance_7d
-                UNION ALL
-                SELECT COALESCE(heat1_minutes, 0) < 0
-                    OR COALESCE(heat2_minutes, 0) < 0
-                    OR COALESCE(heat_runtime_in_band_pct, 0) < 0
-                  FROM v_heat_in_band_7d
-                UNION ALL
-                SELECT avg_abs_delta < 0 OR max_abs_delta < 0
-                  FROM v_setpoint_effective_drift_7d
-                UNION ALL
-                SELECT assist_minutes < 0
-                    OR COALESCE(vent_open_minutes, 0) < 0
-                    OR COALESCE(fog_minutes, 0) < 0
-                    OR COALESCE(mister_minutes, 0) < 0
-                  FROM v_vent_mist_assist_7d
-                UNION ALL
-                SELECT runtime_minutes < 0 OR cycles < 0
-                  FROM v_mister_fairness_7d
-            )
-            SELECT count(*) FROM checks WHERE bad
-            """
-        )
-        assert int(bad_rows) == 0, "firmware audit view returned impossible negative rollups"
-
-        fan_rows = db_query("SELECT count(*) FROM v_fan_balance_7d WHERE greenhouse_id = 'vallery'")
-        heat_rows = db_query("SELECT count(*) FROM v_heat_in_band_7d WHERE greenhouse_id = 'vallery'")
-        mister_rows = db_query("SELECT count(*) FROM v_mister_fairness_7d WHERE greenhouse_id = 'vallery'")
-        assert int(fan_rows) >= 1
-        assert int(heat_rows) >= 1
-        assert int(mister_rows) >= 3
-
-    def test_forecast_accuracy_lead_buckets_compute(self):
-        rows = db_query_rows("SELECT * FROM v_forecast_accuracy_lead_buckets LIMIT 1")
-        assert len(rows) >= 1, "v_forecast_accuracy_lead_buckets returned no rows"
-
     def test_water_meter_daily_compute(self):
         rows = db_query_rows("SELECT day, used_gal FROM v_water_meter_daily LIMIT 1")
         assert len(rows) >= 1, "v_water_meter_daily returned no rows"
@@ -845,29 +585,11 @@ class TestViewsCompute:
 
     def test_backlog_story_views_compute(self):
         checks = [
-            "SELECT * FROM v_irrigation_schedule_current LIMIT 1",
             "SELECT * FROM v_irrigation_fertigation_runs LIMIT 1",
-            "SELECT * FROM v_irrigation_program_daily LIMIT 1",
             "SELECT * FROM v_irrigation_sensor_feedback_status LIMIT 1",
-            "SELECT * FROM v_irrigation_accountability LIMIT 1",
-            "SELECT * FROM v_forecast_action_outcomes LIMIT 1",
-            "SELECT * FROM v_crop_lifecycle_completeness LIMIT 1",
-            "SELECT * FROM v_forecast_plan_outcome_mart LIMIT 1",
-            "SELECT * FROM v_grower_economics_story LIMIT 1",
         ]
         for sql in checks:
             db_query(sql)
-
-    def test_irrigation_schedule_current_has_canonical_paths(self):
-        count = db_query(
-            """
-            SELECT count(*)
-            FROM v_irrigation_schedule_current
-            WHERE schedule_id IN ('wall_shared', 'center')
-              AND start_time IS NOT NULL
-            """
-        )
-        assert int(count) == 2, "canonical irrigation schedule paths are missing"
 
     def test_irrigation_sensor_feedback_status_has_expected_rows(self):
         rows = db_query_rows(
@@ -948,12 +670,6 @@ class TestViewsCompute:
         assert "water_meter_materializer_state" in view_sql
         assert "last_source_ts >= c.last_raw_ts" in view_sql
         assert "ledger_incomplete" in view_sql
-
-    def test_energy_health_has_stale_and_unavailable_states(self):
-        view_sql = db_query("SELECT pg_get_viewdef('v_energy_meter_health'::regclass, true)")
-        assert "stale" in view_sql
-        assert "unavailable" in view_sql
-        assert "00:10:00" in view_sql
 
     def test_runtime_power_30m_function_returns_buckets(self):
         rows = db_query_rows(

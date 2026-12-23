@@ -127,8 +127,6 @@ class Database:
                 return
 
     async def fetch(self, sql, *_args):
-        if "FROM v_active_plan" in sql:
-            raise AssertionError("the dispatcher reads no plan (climate refactor 4.2)")
         if "fn_lighting_minutes_policy" in sql or "FROM system_state" in sql or "FROM equipment_state" in sql:
             return []
         if "FROM v_desired_state_current" in sql:

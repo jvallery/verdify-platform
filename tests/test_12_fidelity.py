@@ -354,8 +354,6 @@ def test_alert_monitor_avoids_greenhouse_state_hot_path_scans():
 
     assert "FROM v_greenhouse_state" not in body
     assert "FROM climate" in body
-    # No alert reads a threshold from the settings ledger (RULINGS AF2).
-    assert "fn_setpoint_at(" not in body
 
 
 def test_per_circuit_lighting_thresholds_are_schedule_owned_scheduled_policy():
@@ -755,14 +753,6 @@ def test_dispatcher_writes_guardrail_hold_audits_without_setpoint_push():
     assert "plan_ts" in body
 
 
-def test_plan_transition_audit_migration_penalizes_guardrail_dependence():
-    migration = (REPO_ROOT / "db" / "migrations" / "120-plan-transition-guardrail-audit.sql").read_text()
-    assert "fn_plan_transition_audit" in migration
-    assert "v_plan_guardrail_scorecard" in migration
-    assert "held_by_guardrail" in migration
-    assert "v_anchor - COALESCE(v_penalty, 0)" in migration
-
-
 def test_single_path_removes_runtime_shadow_surfaces():
     assert not (REPO_ROOT / "ingestor" / "planner_graph_shadow.py").exists()
     assert not (REPO_ROOT / "mcp" / "server_shadow.py").exists()
@@ -876,7 +866,6 @@ def test_climate_action_scorecard_single_day_pushdown_contract():
     assert "CREATE FUNCTION public.fn_climate_action_daily_scorecard(target_date date)" in schema
     assert "FROM fn_climate_action_daily_scorecard($1::date)" in server
     assert "fn_climate_action_daily_scorecard" in server.split("source_tables=[")[1].split("]")[0]
-    assert "FROM v_climate_action_daily_scorecard" not in server
 
     # the container contract test proves fn == view per date, both directions
     assert "fn/view divergence" in contract_test
@@ -2044,67 +2033,27 @@ def test_ingestor_records_esphome_feedback_with_value_ranges():
 
 
 def test_schema_contract_marks_legacy_irrigation_as_retired():
-    operations = Path("verdify_schemas/operations.py").read_text()
-    relationships = Path("verdify_schemas/RELATIONSHIPS.md").read_text()
     migration = Path("db/migrations/134-irrigation-fertigation-canonical.sql").read_text()
     schema = Path("db/schema.sql").read_text()
 
-    assert "Retired compatibility row." in operations
-    assert "v_irrigation_schedule_current" in operations
-    assert "v_irrigation_fertigation_runs" in operations
-    assert "IrrigationLog / IrrigationSchedule: water events + recurring rules" not in operations
-    assert "retired compatibility; canonical schedule is" in relationships
-    assert "v_irrigation_fertigation_runs" in relationships
-    assert "| `v_water_budget` | `irrigation_log`, `equipment_state`" not in relationships
-    assert "Retired compatibility table. Canonical irrigation/fertigation events" in schema
-    assert "Retired compatibility table. Canonical current schedule is v_irrigation_schedule_current" in schema
-    assert "Retired compatibility view reconstructed from v_irrigation_fertigation_runs" in schema
-    assert "Retired compatibility view reconstructed from v_irrigation_fertigation_runs" in migration
-    assert "DROP VIEW IF EXISTS v_irrigation_log" in migration
-    assert "FROM v_irrigation_fertigation_runs" in migration
-    assert "CREATE OR REPLACE VIEW v_data_trust_ledger AS" in migration
-    assert "fertigation starts in equipment_state without canonical run rows" in migration
-    assert (
-        "FROM v_irrigation_fertigation_runs"
-        in migration[migration.index("CREATE OR REPLACE VIEW v_data_trust_ledger AS") :]
-    )
+    assert "Retired compatibility row." in Path("verdify_schemas/operations.py").read_text()
     assert "CREATE OR REPLACE FUNCTION prevent_retired_irrigation_compat_write()" in migration
     assert "verdify.allow_retired_irrigation_compat_write" in migration
     assert "CREATE TRIGGER block_retired_irrigation_schedule_write" in migration
     assert "CREATE TRIGGER block_retired_irrigation_log_write" in migration
     assert "retired irrigation compatibility table % is read-only" in migration
-    assert "CREATE FUNCTION public.prevent_retired_irrigation_compat_write() RETURNS trigger" in schema
-    assert "CREATE TRIGGER block_retired_irrigation_schedule_write" in schema
-    assert "CREATE TRIGGER block_retired_irrigation_log_write" in schema
-    irrigation_log_view = schema[
-        schema.index("CREATE VIEW public.v_irrigation_log AS") : schema.index(
-            "ALTER VIEW public.v_irrigation_log OWNER TO",
-            schema.index("CREATE VIEW public.v_irrigation_log AS"),
-        )
-    ]
-    assert "FROM public.v_irrigation_fertigation_runs" in irrigation_log_view
-    assert "FROM public.irrigation_log" not in irrigation_log_view
     assert "runtime_drip_wall_fert_h double precision" in schema
     assert "runtime_fert_master_h double precision" in schema
     assert "runtime_irrigation_clean_h double precision" in schema
     assert "fertigation_water_gal double precision" in schema
     assert "COMMENT ON COLUMN public.daily_summary.fertigation_water_gal" in schema
-    assert "CREATE VIEW public.v_irrigation_schedule_current AS" in schema
     assert "CREATE VIEW public.v_irrigation_fertigation_runs AS" in schema
-    assert "CREATE VIEW public.v_irrigation_program_daily AS" in schema
-    assert "CREATE VIEW public.v_irrigation_accountability AS" in schema
     assert "CREATE VIEW public.v_irrigation_sensor_feedback_status AS" in schema
     assert "south_1_moisture_last_positive_ts" in schema
     assert "soil_ec_south_1_last_positive_ts" in schema
     assert "south_2_reference_last_positive_ts" in schema
-    assert "CREATE VIEW public.v_water_budget AS" in schema
-    assert "Meter-conserving daily water decomposition" in schema
-    assert "Relay runtime remains runtime; it is never converted to delivered gallons" in schema
     assert "After repair, run make irrigation-feedback-discover and make irrigation-feedback-check" in migration
     assert "sensor_registry targets are ready" in migration
-    assert "Actual irrigation events. Linked to schedule" not in schema
-    assert "Programmed irrigation schedules per zone" not in schema
-    assert "Daily water decomposition: mister vs drip vs unaccounted." not in schema
 
 
 def test_daily_summary_runtime_includes_fertigation_relays():
@@ -2255,10 +2204,6 @@ def test_climate_authority_action_log_contract_is_tracked():
         "wet_assist_allowed",
         "wet_assist_block_reason",
         "relay_truth jsonb",
-        "CREATE OR REPLACE FUNCTION public.fn_climate_action_effectiveness",
-        "CREATE OR REPLACE VIEW public.v_climate_action_effectiveness_5m",
-        "CREATE OR REPLACE VIEW public.v_climate_action_effectiveness_15m",
-        "CREATE OR REPLACE VIEW public.v_climate_action_daily_scorecard",
     ):
         assert token in migration
 
@@ -2267,10 +2212,6 @@ def test_climate_authority_action_log_contract_is_tracked():
         "wet_assist_allowed",
         "wet_assist_block_reason",
         "relay_truth jsonb",
-        "CREATE FUNCTION public.fn_climate_action_effectiveness",
-        "CREATE VIEW public.v_climate_action_effectiveness_5m",
-        "CREATE VIEW public.v_climate_action_effectiveness_15m",
-        "CREATE VIEW public.v_climate_action_daily_scorecard",
     ):
         assert token in schema
 

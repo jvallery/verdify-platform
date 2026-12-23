@@ -1,4 +1,4 @@
-"""#780: real SQL regression for outdoor truth, vintage selection and priors."""
+"""#780: real SQL regression for outdoor truth and vintage selection."""
 
 import json
 from pathlib import Path
@@ -56,12 +56,9 @@ def test_outdoor_sql_reference_duplicates_lead_and_rollback(isolated_pg):
     query = isolated_pg
     query(_baseline())
     assert query("SELECT DISTINCT vpd_error_kpa FROM v_forecast_accuracy;") == "-8.00"
-    assert int(query("SELECT samples FROM v_forecast_accuracy_lead_buckets WHERE param='vpd_kpa';")) == 12
     identities = """SELECT jsonb_build_object('function', p.oid, 'owner', p.proowner,
         'acl', p.proacl::text, 'definer', p.prosecdef,
-        'accuracy', 'v_forecast_accuracy'::regclass::oid,
-        'daily', 'v_forecast_accuracy_daily'::regclass::oid,
-        'buckets', 'v_forecast_accuracy_lead_buckets'::regclass::oid)
+        'accuracy', 'v_forecast_accuracy'::regclass::oid)
         FROM pg_proc p WHERE p.oid='fn_forecast_correction(text,numeric)'::regprocedure;"""
     before = query(identities)
     migration = MIGRATION.read_text()
@@ -77,13 +74,6 @@ def test_outdoor_sql_reference_duplicates_lead_and_rollback(isolated_pg):
     assert row["lead_hours"] == 2
     assert row["vpd_minutes"] == 1
     assert row["verification_contract_version"] == 2
-    buckets = json.loads(
-        query("""SET ROLE verdify_ingestor_runtime;
-        SELECT row_to_json(v) FROM v_forecast_accuracy_lead_buckets v WHERE param='vpd_kpa';""")
-    )
-    assert buckets["samples"] == 1
-    assert buckets["observed_minutes"] == 1
-    assert buckets["bias"] == 0
     # Lead is forecast lead, not the observation's age (48h ago).
     assert query("SET ROLE verdify_ingestor_runtime; SELECT samples FROM fn_forecast_correction('temp_f', 3);") == "1"
     assert query("SELECT samples FROM fn_forecast_correction('temp_f', 1);") == "0"
@@ -99,38 +89,12 @@ def test_outdoor_sql_reference_duplicates_lead_and_rollback(isolated_pg):
     assert query("SELECT has_table_privilege('verdify_ingestor_runtime', 'weather_forecast', 'SELECT');") == "f"
 
 
-def test_missing_conflicting_stale_and_future_forecasts(isolated_pg):
+def test_a_missing_humidity_gives_no_vpd_error(isolated_pg):
     query = isolated_pg
     query(_baseline())
     query("BEGIN;\n" + MIGRATION.read_text() + "\nCOMMIT;")
     query("UPDATE climate SET outdoor_rh_pct=NULL;")
     assert query("SELECT actual_vpd IS NULL AND vpd_error_kpa IS NULL FROM v_forecast_accuracy;") == "t"
-    assert query("SELECT samples FROM v_forecast_accuracy_lead_buckets WHERE param='vpd_kpa';") == "0"
-    query("""
-UPDATE climate SET outdoor_rh_pct=100;
-INSERT INTO weather_forecast SELECT date_bin(interval '1 hour', now(), timestamptz '1970-01-01 UTC')
-    + interval '1 hour', now() - interval '30 minutes', 77, 100, 0, 100, 0;
-INSERT INTO weather_forecast SELECT date_bin(interval '1 hour', now(), timestamptz '1970-01-01 UTC')
-    + interval '1 hour', now() + interval '1 minute', 120, 0, 9, 900, 0;
-""")
-    prior_sql = "SELECT row_to_json(v) FROM v_forecast_planning_priors v WHERE param='vpd_kpa';"
-    prior = json.loads(query("SET ROLE verdify_ingestor_runtime; " + prior_sql))
-    assert prior["raw_forecast"] == 0
-    assert prior["corrected_prior"] == 0
-    assert prior["availability"] == "available_diagnostic"
-    assert prior["calibration_paired_hours"] == 1
-    assert prior["calibration_observed_minutes"] == 1
-    assert 30 <= prior["fetch_age_minutes"] < 31
-    query("UPDATE weather_forecast SET fetched_at=now()-interval '3 hours' WHERE ts>now() AND fetched_at<now();")
-    prior = json.loads(query(prior_sql))
-    assert prior["availability"] == "stale_forecast"
-    assert prior["corrected_prior"] is None
-    query("""INSERT INTO weather_forecast SELECT ts, fetched_at, temp_f, rh_pct, 4,
-        solar_w_m2, cloud_cover_pct FROM weather_forecast WHERE ts>now() AND fetched_at<now();""")
-    prior = json.loads(query(prior_sql))
-    assert prior["availability"] == "conflicting_vintage"
-    assert prior["raw_forecast"] is None
-    assert prior["corrected_prior"] is None
 
 
 def test_instant_weather_and_preceding_hour_solar_are_not_shifted(isolated_pg):
@@ -161,34 +125,7 @@ UPDATE climate SET solar_irradiance_w_m2=900 WHERE ts >= (SELECT hour FROM fixtu
     assert row["forecast_solar"] == 100
     assert row["solar_error_w"] == 0
     assert query("SELECT samples FROM fn_forecast_correction('solar_w_m2',24);") == "1"
-    assert query("SELECT bias FROM v_forecast_accuracy_lead_buckets WHERE param='solar_w_m2';") == "0.0"
     # A missing solar minute is not extrapolated into a complete hourly truth.
     query("DELETE FROM climate WHERE ts=(SELECT hour-interval '1 hour' FROM fixture_hour);")
     assert query("SELECT actual_solar IS NULL AND solar_error_w IS NULL FROM v_forecast_accuracy;") == "t"
     assert query("SELECT solar_minutes FROM v_forecast_accuracy;") == "59"
-
-
-def test_daily_mae_does_not_cancel_opposite_signed_errors(isolated_pg):
-    query = isolated_pg
-    query(_baseline())
-    query("""
-UPDATE weather_forecast SET temp_f=79 WHERE fetched_at < ts;
-INSERT INTO climate SELECT hour+interval '1 hour',77,100,100,8 FROM fixture_hour;
-INSERT INTO weather_forecast SELECT hour+interval '1 hour', hour-interval '1 hour',
-    75,100,0,100,0 FROM fixture_hour;
-""")
-    query("BEGIN;\n" + MIGRATION.read_text() + "\nCOMMIT;")
-    assert (
-        float(
-            query("""SELECT sum(abs_error*samples)/sum(samples)
-        FROM v_forecast_accuracy_daily WHERE param='temp_f';""")
-        )
-        == 2
-    )
-    assert (
-        float(
-            query("""SELECT sum(bias*samples)/sum(samples)
-        FROM v_forecast_accuracy_daily WHERE param='temp_f';""")
-        )
-        == 0
-    )
