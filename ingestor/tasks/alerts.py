@@ -3014,8 +3014,9 @@ async def _sync_monitor_alerts(
     The monitor also runs the probe-offline lifecycle (VD-72,
     Round 2b C): every soil_sensor_offline key and every sensor_offline key but
     the forecast feed keeps one row. ``keep_open_keys`` stay open although not
-    raised this cycle (a silent soil probe at night); an open row of an
-    ``unpotted_keys`` key resolves at once. ``now`` is the lifecycle clock
+    raised this cycle (a silent soil probe or a dry zone at night, a dry zone
+    just above its wilt line); an open row of an ``unpotted_keys`` key resolves
+    at once. ``now`` is the lifecycle clock
     (tests); it defaults to the current time. The leak alert never
     auto-resolves: only a person or agent resolve closes it (US-WAT-18, J6).
     A ``refresh_only_keys`` envelope (the leak alert after its flag cleared)
@@ -3258,10 +3259,10 @@ async def _sync_monitor_alerts(
         if key[0] == "leak_detected":
             # Only a person or agent resolve closes the leak alert (US-WAT-18, J6).
             continue
+        if key in kept_keys:
+            continue
         resolution = "auto-resolved"
         if _probe_offline_key(key):
-            if key in kept_keys:
-                continue
             # 4. Open but neither raised nor kept open.
             if _legacy_soil_column_key(key):
                 resolution = "auto-resolved: replaced by the per-probe alert"

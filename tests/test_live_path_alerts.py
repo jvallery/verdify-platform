@@ -58,6 +58,7 @@ def monitor_pass(monkeypatch, conn: Conn) -> dict[str, list[dict]]:
     async def sync(_conn, envelopes, *args, **kwargs):
         captured.extend(envelopes)
         conn.preserved = kwargs["preserve_open_types"]
+        conn.kept = kwargs["keep_open_keys"]
 
     class Pool:
         @contextlib.asynccontextmanager
@@ -263,6 +264,20 @@ def test_soil_dryout_takes_a_zone_an_enabled_schedule_waters_for_planted(monkeyp
     assert dryout([{"line_id": "L04", "zone": "center"}]) == []
     (envelope,) = dryout([{"line_id": "L01", "zone": "south"}])
     assert envelope["severity"] == "critical" and envelope["zone"] == "south"
+
+
+@pytest.mark.parametrize(("hours", "kept"), [(0, False), (12, True)])  # 11:00 and 23:00 MST
+def test_an_open_soil_dryout_row_stays_open_at_night(monkeypatch, hours, kept):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (NOW + timedelta(hours=hours)).astimezone(tz)
+
+    monkeypatch.setattr(alerts, "datetime", Clock)
+    key = ("soil_dryout", "soil.south_1.soil_moisture_south_1")
+    conn = Conn(rows={"alert_type IN ('soil_dryout'": [{"alert_type": key[0], "sensor_id": key[1]}]})
+    assert "soil_dryout" not in monitor_pass(monkeypatch, conn)
+    assert (key in conn.kept) is kept
 
 
 def test_the_safety_rail_check_left_with_the_rails(monkeypatch):

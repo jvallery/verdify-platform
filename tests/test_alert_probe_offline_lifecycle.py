@@ -70,6 +70,20 @@ def test_thirty_days_of_flaps_leave_one_row_with_count_and_last_seen():
     assert log.one_count() == 1  # the probe's flaps add one to the one count
 
 
+def test_a_dry_zone_just_above_its_wilt_line_keeps_its_row():
+    ns = load_alert_lifecycle()
+    log = AlertLog(local(0, 8))
+    row = log.seed(alert_type="soil_dryout", sensor_id="soil.south_1.soil_moisture_south_1", severity="critical")
+
+    def sync(keep_open):
+        asyncio.run(ns["_sync_monitor_alerts"](log, [], keep_open_keys=keep_open, now=local(0, 9)))
+
+    sync({("soil_dryout", row["sensor_id"])})  # not raised, held by soil_dryout_hold
+    assert row["resolved_at"] is None and row["disposition"] == "open"
+    sync(set())
+    assert row["resolution"] == "auto-resolved"
+
+
 def test_night_gate_keeps_the_row_open_and_raises_nothing_new():
     ns = load_alert_lifecycle()
     log = AlertLog(local(0, 21))
