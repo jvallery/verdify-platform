@@ -30,11 +30,13 @@ qualified TLS origin name, CA and original Host. That change is delivered there;
 a pinned parent Application is never blanket- or prune-synced. Register the new
 routes and boundary in the central ownership record in the same piece of work.
 
-Post-merge restart: verdify-mcp, when its new image is explicitly promoted.
+Post-merge restart: verdify-mcp, when its new image is released.
 The source and content-hashed routing changes also roll verdify-traefik with
 zero unavailable replicas. This change has no migration or ingestor change.
-Promote only the reviewed MCP candidate using the supported named-image mode
-of `scripts/promote-release-pins.py`; do not promote all five images by default.
+Release only the reviewed MCP image: copy its digest by hand from the standing
+image pull request into the `images:` block of
+`deploy/k8s/overlays/prod/kustomization.yaml`, and leave that pull request, which
+moves the others too, open.
 Before every delivery, compare the entire intended production render and stop
 if it would replace the ingestor or apply unrelated drift.
 

@@ -7,7 +7,7 @@ kind: Component
 #
 # deploy/k8s/overlays/prod lists it since R1's wiring PR (#1143), with operator-api in allow-db-from-app and the
 # dashboard login's bootstrap entry; Secrets verdify-operator-api and verdify-dashboard-runtime-db come from the
-# agents KSOPS lane (deploy/k8s/SECRETS.md). There the overlay's `images:` entry and release-pins.yaml pin the image
+# agents KSOPS lane (deploy/k8s/SECRETS.md). There the overlay's `images:` entry pins the image
 # to the verdify-api release digest, and egress-local-only covers the pod (operator-api is not in its NotIn
 # list), so no egress policy is declared here. tests/test_operator_api_manifests.py checks this render, alone and in
 # the overlay.

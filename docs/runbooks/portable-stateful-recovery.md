@@ -23,7 +23,7 @@ firmware remains autonomous, and the ingestor spools while DB is unavailable.
 The DB uses server-side apply to replace the old atomic selector owned by
 `kubectl-patch`. Dry-run with the actual Argo manager must remove the hostname
 and change no other DB spec field. Preserve storage-template ignores. Normal
-non-pruning, selector-free Argo sync runs all hooks. Do not promote build-candidate
+non-pruning, selector-free Argo sync runs all hooks. Do not release new
 images as part of this manifest-only change. Verify the complete pending diff.
 
 For the node7 exclusion drill, request a hold of node7 from the maintenance queue

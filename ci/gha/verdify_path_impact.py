@@ -145,8 +145,8 @@ OUTSIDE_SIMULATION_EXCEPT = ("docs/reviews/control-review-2026-11-15/**", GATE_P
 # line does not touch the simulation; any other changed line of the gate runs the year.
 TEST_FILE_LINE = re.compile(r"\s+tests/test_\w+\.py(?: \\)?")
 # Carried inputs: files an image copies but never runs. A main push whose only
-# changes to an image are carried inputs publishes no candidate for it, so a
-# documentation or test merge opens no pin pull request; the next build of that
+# changes to an image are carried inputs does not build it, so a documentation
+# or test merge moves no pin pull request; the next build of that
 # image for any other cause ships them, because every build copies the whole
 # checkout. A manual dispatch of build.yml publishes them (--include-carried).
 #   docs/**                  the ingestor's site-content corpus, indexed as text.
@@ -197,7 +197,6 @@ PIN_PATH = "deploy/k8s/overlays/prod/kustomization.yaml"
 # pins: digest lines of the image pin files (and comment lines, which do not render).
 LIGHT_PIN_PATHS = (
     PIN_PATH,
-    "deploy/k8s/overlays/prod/release-pins.yaml",
     "deploy/k8s/dashboard/kustomization.yaml",
 )
 # docs: plain Markdown files (mode 100644, never a symlink) under the documentation
@@ -353,7 +352,7 @@ def pin_only(root, base, head, paths):
         return False
     old, new = blob(root, base, PIN_PATH), blob(root, head, PIN_PATH)
 
-    # Only existing candidate digest values may differ. Keep release pins and
+    # Only the digest values of the images that build.yml pins there may differ. Keep
     # every other byte fixed; a spoofed message never suppresses source checks.
     def normalize(text):
         selected = False
@@ -371,6 +370,8 @@ def pin_only(root, base, head, paths):
                         "mcp",
                         "ingestor",
                         "migrate",
+                        "setpoint-server",
+                        "lab-publisher-k3s",
                     )
                 }
             if selected:

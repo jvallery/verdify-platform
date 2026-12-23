@@ -79,7 +79,7 @@ def test_the_deployment_runs_the_verdify_api_image_as_operator_api_on_8090(rende
     pod = spec["template"]["spec"]
     (container,) = pod["containers"]
     assert "initContainers" not in pod
-    assert container["image"] == API_IMAGE  # the overlay's images: entry and release-pins.yaml pin it
+    assert container["image"] == API_IMAGE  # the overlay's images: entry pins it
     command = ["uvicorn", "operator_api:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log"]  # noqa: S104
     assert container["command"] == command
     assert container["ports"] == [{"name": "http", "containerPort": 8090}]
@@ -230,11 +230,9 @@ def test_in_prod_it_runs_the_verdify_api_release_digest(prod):
     assert operator["metadata"]["namespace"] == public["metadata"]["namespace"] == "verdify-prod"
     (operator_container,) = operator["spec"]["template"]["spec"]["containers"]
     (public_container,) = public["spec"]["template"]["spec"]["containers"]
-    pins = {
-        doc["metadata"]["name"]: doc["imageTag"] for doc in yaml.safe_load_all((PROD / "release-pins.yaml").read_text())
-    }
-    release = pins["release-pin-verdify-api"]
-    assert operator_container["image"] == public_container["image"] == f"{release['name']}@{release['digest']}"
+    images = yaml.safe_load((PROD / "kustomization.yaml").read_text())["images"]
+    (release,) = [entry for entry in images if entry["name"] == API_IMAGE]
+    assert operator_container["image"] == public_container["image"] == f"{release['newName']}@{release['digest']}"
     assert one(prod, "NetworkPolicy", POLICY)["metadata"]["namespace"] == "verdify-prod"
 
 
@@ -257,12 +255,12 @@ def test_in_prod_the_operator_api_syncs_after_everything_else_with_no_pod_templa
 
 
 def test_in_prod_the_release_pins_reach_the_operator_api(prod):
-    # Package 6: verdify_release_pin_info reads exactly the file kustomize applies as the release-pin transformer.
+    # Package 6: verdify_release_pin_info reads the digests from a copy of the file whose images: block sets them.
     pod = one(prod, "Deployment", NAME)["spec"]["template"]["spec"]
     (volume,) = [v for v in pod["volumes"] if v["name"] == "release-pins"]
     generated = one(prod, "ConfigMap", volume["configMap"]["name"])
-    assert generated["metadata"]["name"] == "verdify-release-pins"  # ROLLOUT-6: no hash, no orphan per promotion
-    assert generated["data"]["release-pins.yaml"] == (PROD / "release-pins.yaml").read_text()
+    assert generated["metadata"]["name"] == "verdify-release-pins"  # ROLLOUT-6: no hash, no orphan per release
+    assert generated["data"]["release-pins.yaml"] == (PROD / "kustomization.yaml").read_text()
     (mount,) = [m for m in pod["containers"][0]["volumeMounts"] if m["name"] == "release-pins"]
     source = (ROOT / "api/product_metrics.py").read_text()
     assert f'RELEASE_PINS_PATH = Path("{mount["mountPath"]}/release-pins.yaml")' in source

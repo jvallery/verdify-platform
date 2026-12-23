@@ -10,7 +10,7 @@
       "installed": {
         "digest": "sha256:96dfab6bac8b6fa53849b8136bd0f30960254fb6867737765715aa6431e584fa",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-api",
-        "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from api/Dockerfile)",
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from api/Dockerfile)",
         "read_at": "2026-12-21"
       },
       "upstream": {
@@ -30,7 +30,7 @@
       "installed": {
         "digest": "sha256:3558b27112e3be71943489c374b6966577087fdd1fa5551bf6509b6a45de1241",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-mcp",
-        "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from mcp/Dockerfile)",
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from mcp/Dockerfile)",
         "read_at": "2026-12-21"
       },
       "upstream": {
@@ -46,11 +46,11 @@
     {
       "component": "verdify-ingestor",
       "kind": "service",
-      "notes": "First-party image; runs verdify-ingestor and the vision CronJob. The build candidate in kustomization.yaml (sha256:13919b64b1448d9476a3670ca2808149d9fd62bfc4debc6116e5352c8114db3e) awaits promotion; release-pins.yaml wins in the prod render.",
+      "notes": "First-party image; runs verdify-ingestor and the vision CronJob.",
       "installed": {
         "digest": "sha256:c88f3deee5602078ff8146c555d34b8236e44e9df061120a752e28222b0f1d2c",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-ingestor",
-        "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from ingestor/Dockerfile)",
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from ingestor/Dockerfile)",
         "read_at": "2026-12-21"
       },
       "upstream": {
@@ -70,7 +70,7 @@
       "installed": {
         "digest": "sha256:eb7a859337dc04f66a49131d8a2df49a0edd17f7411b5bd1ba477b072f4ea8a5",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-migrate",
-        "source": "deploy/k8s/overlays/prod/release-pins.yaml (release pin; built from db/Dockerfile.migrate)",
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from db/Dockerfile.migrate)",
         "read_at": "2026-12-21"
       },
       "upstream": {

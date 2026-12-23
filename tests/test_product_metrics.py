@@ -496,13 +496,10 @@ def test_the_daily_and_meter_statements_are_key_bounded():
     assert {group.name: group.period_s for group in pm.GROUPS}.items() >= {"compliance": 300, "utilities": 300}.items()
 
 
-@pytest.mark.parametrize("source", ["release-pins.yaml", "kustomization.yaml"])
-def test_release_pins_come_from_the_mounted_file(source):
-    """Transformer documents and an `images:` block (#2218) both give the four released images, each with its digest."""
-    path = ROOT / "deploy/k8s/overlays/prod" / source
-    documents = list(yaml.safe_load_all(path.read_text()))
-    entries = documents[0].get("images") or [document["imageTag"] for document in documents]
-    pins = {entry.get("newName", entry["name"]).rsplit("/", 1)[1]: entry["digest"] for entry in entries}
+def test_release_pins_come_from_the_mounted_file():
+    """The mounted copy is the prod overlay's kustomization.yaml; its `images:` block names other images too (#2218)."""
+    path = ROOT / "deploy/k8s/overlays/prod/kustomization.yaml"
+    pins = {entry["newName"].rsplit("/", 1)[1]: entry["digest"] for entry in yaml.safe_load(path.read_text())["images"]}
     assert sorted(pm.read_release_pins(path)) == sorted(
         pm.sample("verdify_release_pin_info", 1, image=image, digest=pins[image])
         for image in ("verdify-api", "verdify-mcp", "verdify-ingestor", "verdify-migrate")
