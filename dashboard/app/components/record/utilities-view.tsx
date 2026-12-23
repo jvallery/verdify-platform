@@ -87,14 +87,14 @@ export function UtilitiesView({ read, days }: { read: PanelRead<DailyRecord>; da
   return <div className="l-stack">
     <div className="l-cols-2">
       <Panel title="Electricity per day" thing="electricity" {...panel(noEnergy, "No meter reading in this window.")}
-        foot={`Metered. ${meansLine(d7?.kwh, d30?.kwh, "kWh")}, over days with at least 70 % meter coverage.`}>
+        foot={`Metered: the electric heater, the fans, the vent and the fogger. The lamps and the furnace's blower are not on this meter. ${meansLine(d7?.kwh, d30?.kwh, "kWh")}, over days with at least 70 % meter coverage.`}>
         {record && <PanelErrorBoundary thing="the electricity chart" onRetry={read.retry}>
           <DailyBars title="Electricity per day" captionHidden unit="kWh" token="--eq-heat1" days={electricityDays(shown, record)} mean7={d7?.kwh} mean30={d30?.kwh}
             format={kwh} syncKey={UTILITIES_SYNC} onPick={pick} />
         </PanelErrorBoundary>}
       </Panel>
       <Panel title="Gas per day, estimated" thing="gas" {...panel(noGas, "No gas estimate in this window.")}
-        foot={`Estimated from the furnace's run time; gas is not metered. ${meansLine(d7?.therms_est, d30?.therms_est, "therms")}.`}>
+        foot={`Estimated from the furnace's run time and the 75,000 BTU an hour on its label. Gas is not metered, and the real use is probably lower. ${meansLine(d7?.therms_est, d30?.therms_est, "therms")}.`}>
         {record && <PanelErrorBoundary thing="the gas chart" onRetry={read.retry}>
           <DailyBars title="Gas per day, estimated" captionHidden unit="therms" token="--eq-heat2" days={barDays(shown, record, (day) => day.gas.therms_est)}
             mean7={d7?.therms_est} mean30={d30?.therms_est} format={therms} syncKey={UTILITIES_SYNC} onPick={pick} />
