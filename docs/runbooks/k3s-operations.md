@@ -181,9 +181,8 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   times and images, and the running digests; revision, resource count and Synced/Healthy alone do not prove
   delivery.
 - **Verify device firmware from `diagnostics.firmware_version`,** not `firmware/artifacts/last-good.version`.
-- **The band has one source for host readers: `fn_band_setpoints`.** `fn_setpoint_at` and `setpoint_changes` are
-  the settings ledger, never the band. The band store is `crop_band_anchors`; edit the band in the dashboard's band
-  editor.
+- **The band has one source for host readers: `fn_band_setpoints`.** `setpoint_changes` is the settings ledger, never
+  the band. The band store is `crop_band_anchors`; edit the band in the dashboard's band editor.
 - **Stored on change.** `setpoint_snapshot` stores a readback when its value moved, when a write awaits
   confirmation, after a reconnect or restart, or at its hourly keyframe; take freshness from the
   `system_state` `setpoint_snapshot_pass` marker, not from the newest row. `relay_counters` is written only when a
