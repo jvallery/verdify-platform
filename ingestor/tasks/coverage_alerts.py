@@ -785,47 +785,49 @@ def drying_refused_alert(row: Mapping | None) -> dict | None:
     )
 
 
-# ── Gap 14: the wall probes disagreeing for 30 minutes ───────────────────────
-# RULINGS (coordinator, 2026-11-16): 12 F spread sustained for 30 minutes, every probe included. The unshielded south
-# probe reads up to about 10 F above the other walls on sunny mornings (a standing condition, recorded for the owner);
-# a drifting or wild probe clears 12 F. 14-day backtest at 12 F: 0 of 673 half-hour windows (largest spread 14.4 F,
-# never sustained). The off-median list only names the probe(s) to look at; it does not trigger.
-PROBE_SPREAD_F = 12.0
-PROBE_OFF_MEDIAN_F = 6.0
-PROBE_MIN_ROWS = 20
+# ── Gap 14: a wall probe far from the middle value for two hours ─────────────
+# Since December 24, 2026 the controller holds the house on the middle value of its four wall probes (#2184), so one
+# probe that differs no longer steers anything. The warning is for a probe that drifts, fails or has come loose: over
+# 12 F from the middle value in 90 % of two hours. The south probe hangs in the sun and in the furnace's warm air; from
+# November 17 to December 23, 2026 it was that far off for 41 minutes at the longest, so it stays quiet (#2187).
+PROBE_OFF_MEDIAN_F = 12.0
+PROBE_MIN_ROWS = 80
 WALL_PROBES = ("temp_north", "temp_south", "temp_east", "temp_west")
 PROBES_SQL = """
-SELECT temp_north, temp_south, temp_east, temp_west FROM climate WHERE ts > now() - interval '30 minutes'
+SELECT temp_north, temp_south, temp_east, temp_west FROM climate WHERE ts > now() - interval '2 hours'
 """
 
 
 def probes_alert(rows: Sequence[Mapping]) -> dict | None:
-    judged, bad, spreads, off = 0, 0, [], {}
+    judged, far, spread = 0, {}, 0.0
     for row in rows:
         values = {p: float(row[p]) for p in WALL_PROBES if row[p] is not None}
         if len(values) < 3:
             continue
         judged += 1
-        median = statistics.median(values.values())
-        spread = max(values.values()) - min(values.values())
-        outliers = [p for p, v in values.items() if abs(v - median) > PROBE_OFF_MEDIAN_F]
-        if spread > PROBE_SPREAD_F:
-            bad += 1
-            spreads.append(spread)
-            for p in outliers:
-                off[p] = off.get(p, 0) + 1
-    if judged < PROBE_MIN_ROWS or bad < 0.9 * judged:
+        middle = statistics.median(values.values())
+        spread = max(spread, max(values.values()) - min(values.values()))
+        for p, v in values.items():
+            if abs(v - middle) > PROBE_OFF_MEDIAN_F:
+                far.setdefault(p, []).append(abs(v - middle))
+    off = {p: distances for p, distances in far.items() if len(distances) >= 0.9 * judged}
+    if judged < PROBE_MIN_ROWS or not off:
         return None
+    farthest = max(max(distances) for distances in off.values())
     return _warning(
         "probes_disagree",
         "climate.wall_probes",
         "sensor",
-        f"Wall temperature probes disagree for 30 minutes (spread up to {max(spreads):.1f} F"
-        + (f"; off the median: {', '.join(sorted(off))}" if off else "")
-        + ")",
-        {"rows": judged, "disagreeing": bad, "max_spread_f": round(max(spreads), 2), "off_median": sorted(off)},
-        round(max(spreads), 2),
-        PROBE_SPREAD_F,
+        f"{', '.join(sorted(off))}: over {PROBE_OFF_MEDIAN_F:.0f} F from the middle value of the wall probes for "
+        f"2 hours (up to {farthest:.1f} F)",
+        {
+            "rows": judged,
+            "disagreeing": max(len(distances) for distances in off.values()),
+            "max_spread_f": round(spread, 2),
+            "off_median": sorted(off),
+        },
+        round(farthest, 2),
+        PROBE_OFF_MEDIAN_F,
     )
 
 
