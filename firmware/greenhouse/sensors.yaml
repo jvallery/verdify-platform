@@ -8,9 +8,9 @@
 substitutions:
   upd_int: 10s
   modbus_temp_lambda: |
-    /* raw register = 0.1 °C; convert → °F.
-       0x7FFF (32767) = Modbus sensor error sentinel → NAN */
-    if(x >= 32000.0f) return NAN;
+    /* raw register, signed (S_WORD) = 0.1 °C; convert → °F.
+       0x7FFF (32767) = Modbus sensor error sentinel → NAN; -400 (-40 °C) or less is no reading → NAN */
+    if(x >= 32000.0f || x <= -400.0f) return NAN;
     return (x * 0.1f) * 9.0f / 5.0f + 32.0f;
   vpd_lambda: |-
     /* VPD [kPa] from T (°F) & RH (%) */
@@ -285,7 +285,7 @@ sensor:
     modbus_controller_id: case_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -320,7 +320,7 @@ sensor:
     modbus_controller_id: north_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -366,7 +366,7 @@ sensor:
     modbus_controller_id: west_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -412,7 +412,7 @@ sensor:
     modbus_controller_id: south_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -458,7 +458,7 @@ sensor:
     modbus_controller_id: east_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -504,7 +504,7 @@ sensor:
     modbus_controller_id: exterior_intake_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement

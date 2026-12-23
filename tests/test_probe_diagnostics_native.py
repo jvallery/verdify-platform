@@ -344,3 +344,86 @@ def test_wall_avgs_full_clears_when_a_probe_drops_out_after_being_whole(native_d
     # The clear branch from a set state: every bit falls on the next update after a wall probe drops out.
     assert observe_mask_sequence(native_diagnostics, "adx2a") == [7, 15, 8]
     assert observe_mask_sequence(native_diagnostics, "adx2ad") == [7, 15, 8, 0]
+
+
+@pytest.fixture(scope="module")
+def native_registers(tmp_path_factory):
+    """#2182: one register word on every air probe, through each probe's own value_type and the shared conversion,
+    then the house temperature of four such walls and the law's heater requests."""
+    sensors = yaml.safe_load((ROOT / "firmware/greenhouse/sensors.yaml").read_text())
+    by_id = {item["id"]: item for item in sensors["sensor"] if "id" in item}
+    # What ESPHome's modbus_controller hands to the filter for a one-register value_type.
+    wire_type = {"S_WORD": "int16_t", "U_WORD": "uint16_t"}
+    probes = [
+        f"{p}_temperature" for p in ("case", "north_wall", "west_wall", "south_wall", "east_wall", "exterior_intake")
+    ]
+    assert all(by_id[p]["filters"] == [{"lambda": "${modbus_temp_lambda}"}] for p in probes)
+    work = tmp_path_factory.mktemp("probe-registers")
+    source = work / "registers.cpp"
+    source.write_text(
+        r"""
+#include <iostream>
+#include "climate_law_glue.h"
+#define id(x) x
+struct Sensor { float state = NAN; };
+uint32_t millis() { return 1000000; }
+uint32_t last_north_ms = 999000, last_west_ms = 999000, last_south_ms = 999000, last_east_ms = 999000;
+uint8_t wall_avgs_full = 0;
+"""
+        + "Sensor "
+        + ", ".join(probes)
+        + ";\nfloat convert(float x) {\n"
+        + sensors["substitutions"]["modbus_temp_lambda"]
+        + "\n}\nfloat average_temperature() {\n"
+        + by_id["average_temperature"]["lambda"]
+        + "\n}\nint main(int, char** argv) {\n  const uint16_t word = uint16_t(std::strtoul(argv[1], nullptr, 10));\n"
+        + "".join(f"  {p}.state = convert(float({wire_type[by_id[p]['value_type']]}(word)));\n" for p in probes)
+        + "".join(f'  std::cout << {p}.state << " ";\n' for p in probes)
+        + r"""
+  const float T = average_temperature();
+  const IndoorReading indoor = select_indoor_reading(T, 60.0f, NAN, NAN, false, NAN, NAN);
+  climate_law::Inputs in{};
+  in.T = indoor.temp_f;
+  in.vpd = indoor.vpd_kpa;
+  in.dp_f = indoor.dew_point_f;
+  in.band = {62.0, 74.0, 0.7, 1.1};
+  in.temp_valid = indoor.source != IndoorSource::kNone;
+  in.humidity_valid = climate_law::law_humidity_valid(in.temp_valid, indoor);
+  climate_law::State state;
+  const climate_law::Output law = climate_law::step_checked(state, in);
+  std::cout << T << " " << law.heat1 << " " << law.heat2 << "\n";
+}
+"""
+    )
+    binary = work / "registers"
+    subprocess.run(
+        ["c++", "-std=c++17", "-I", str(ROOT / "firmware/lib"), str(source), "-o", str(binary)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    def read(raw):
+        out = subprocess.run([str(binary), str(raw & 0xFFFF)], capture_output=True, text=True, timeout=5, check=True)
+        *temps, heat1, heat2 = out.stdout.split()
+        return [float(t) for t in temps], (heat1, heat2)
+
+    return read
+
+
+@pytest.mark.parametrize(("raw", "temp_f"), ((200, 68.0), (0, 32.0), (-1, 31.82), (-10, 30.2), (-399, -39.82)))
+def test_every_air_probe_reads_on_below_freezing(native_registers, raw, temp_f):
+    temps, _ = native_registers(raw)
+    assert temps == pytest.approx([temp_f] * 7, abs=1e-3)  # the six probes and the house
+
+
+@pytest.mark.parametrize("raw", (0x7FFF, -400, -32768))
+def test_the_fault_code_and_minus_forty_are_no_reading(native_registers, raw):
+    temps, heaters = native_registers(raw)
+    assert all(math.isnan(t) for t in temps)
+    assert heaters == ("0", "0")  # no indoor temperature: the law asks for nothing
+
+
+def test_a_house_below_freezing_is_still_heated(native_registers):
+    assert native_registers(-10)[1] == ("1", "1")
