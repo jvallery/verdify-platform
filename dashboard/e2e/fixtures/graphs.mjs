@@ -14,7 +14,7 @@ import { JASON, clock, iso, nextId, openAlert } from "./world.mjs";
 const HYDRO_METRICS = [
   ["hydro_ph", "Hydroponic pH", "pH"], ["hydro_ec_us_cm", "Hydroponic EC", "µS/cm"],
   ["hydro_water_temp_f", "Hydroponic water temperature", "°F"],
-].map(([key, label, unit]) => ({ key: `climate.${key}`, label, unit, group: "water and soil", cadence_s: 300, retention_days: 365, provenance: "MEASURED", zone: null, daily: false, note: null }));
+].map(([key, label, unit]) => ({ key: `climate.${key}`, label, unit, group: "water and soil", cadence_s: 300, retention_days: 400, provenance: "MEASURED", zone: null, daily: false, note: null }));
 const hydro = (world) => {
   world.metrics.push(...structuredClone(HYDRO_METRICS));
   const sample = (value) => ({ value, observed_at: iso(world.now - 180000), reason: null });

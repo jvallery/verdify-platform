@@ -489,14 +489,14 @@ test("a 90-day window says the lanes cover at most 31 days, sends no API-05 or r
   expect(screen.getByText("Runs are marked for windows up to 31 days")).toBeTruthy();
 });
 
-test("a 400-day window draws climate's daily summaries and labels the span before the 365 days kept", async () => {
+test("a 400-day window draws climate's daily summaries and says so", async () => {
   chartStubs();
   const api = await open("/graphs?from=2025-09-29&to=2026-11-02");
   expect(seriesAsked(api)).toHaveLength(3);
   for (const row of asked(api)) expect(Date.parse(row.to!) - Date.parse(row.from!)).toBeLessThanOrEqual(400 * 86_400_000);
   expect(text(document.querySelector(".resolution-line"))).toContain("· one point per day · daily summaries");
   const notes = [...document.querySelectorAll(".gr-notes li")].map(text);
-  expect(notes).toEqual(expect.arrayContaining(["one point per day · daily summaries", "Indoor temperature: Daily summaries before 11/02/2025: raw data kept 365 days"]));
+  expect(notes).toContain("one point per day · daily summaries");
   expect(requests(api, "API-05")).toEqual([]);
 });
 

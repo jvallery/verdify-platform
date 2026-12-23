@@ -918,7 +918,7 @@ export interface paths {
         };
         /**
          * Downsampled series for uPlot
-         * @description time_bucket_gapfill over [from, to). The bucket is the smallest of 1 min, 5 min, 15 min, 1 h, 3 h and 1 d that gives at most `points` buckets. Over 31 days, or when `from` is older than the raw retention of a requested metric that has a daily binding, the bucket is 1 d and every metric with a daily binding reads `daily_summary` (its `source` says so, and so does the chart); `daily.*` keys read `v_daily_scorecard`, except `daily.dli_mol_m2_day`, which reads `v_dli_daily`. A request of `daily.*` keys alone is 1 d buckets on America/Denver days for any window. Windows up to 400 days (else 422 `window_too_large`); buckets before a metric's `retained_from` are beyond its retention, not gaps. An unknown key is 422 `unknown_target`; the 10 s statement timeout is 503 `query_timeout`.
+         * @description time_bucket_gapfill over [from, to). The bucket is the smallest of 1 min, 5 min, 15 min, 1 h, 3 h and 1 d that gives at most `points` buckets. Over 31 days the bucket is 1 d and every metric with a daily binding reads `daily_summary` (its `source` says so, and so does the chart); `daily.*` keys read `v_daily_scorecard`, except `daily.dli_mol_m2_day`, which reads `v_dli_daily`. A request of `daily.*` keys alone is 1 d buckets on America/Denver days for any window. Windows up to 400 days (else 422 `window_too_large`); buckets before a metric's `retained_from` are beyond its retention, not gaps. An unknown key is 422 `unknown_target`; the 10 s statement timeout is 503 `query_timeout`.
          */
         readonly get: operations["API-04"];
         readonly put?: never;
@@ -2620,7 +2620,7 @@ export interface components {
         };
         readonly MetricDef: {
             readonly cadence_s: number;
-            /** @description Has a daily_summary binding, used over 31 days and beyond raw retention */
+            /** @description Has a daily_summary binding, used over 31 days */
             readonly daily: boolean;
             /**
              * @example house climate
@@ -2644,7 +2644,7 @@ export interface components {
             readonly note?: string | null;
             /** @enum {string} */
             readonly provenance: "MEASURED" | "DERIVED" | "PLANNED" | "MANUAL" | "AI";
-            /** @description Raw retention: climate 365, diagnostics 180, setpoint_snapshot 90 */
+            /** @description Raw retention: diagnostics 180, setpoint_snapshot 90; 400, the widest window, where no rule deletes the rows (climate, energy) */
             readonly retention_days: number;
             readonly unit: string;
             readonly zone?: string | null;
@@ -3589,7 +3589,7 @@ export interface components {
             readonly reason?: readonly (string | null)[];
             /**
              * Format: date-time
-             * @description Older buckets are beyond retention_days, not gaps
+             * @description Older buckets are beyond retention_days, not gaps; null where no rule deletes the rows
              */
             readonly retained_from?: string | null;
             /**

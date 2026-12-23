@@ -602,12 +602,13 @@ bounded `time_bucket_gapfill` series endpoint. There is no new rollup layer in t
   than 300 s); then the leak banner.
 
 **Metric registry** (`verdify_services/series.py`, served by API-03). Each entry has `key`, `label`, `group`,
-`unit`, a raw binding (table and column), an optional daily binding, `cadence_s`, `retention_days` (climate 365,
-diagnostics 180, `setpoint_snapshot` 90), `provenance` (MEASURED, DERIVED, PLANNED, MANUAL or AI), `zone` and an
-optional `note`. It covers every numeric `climate` column (house, zones, water and soil, the hydro probe, light,
-and outdoor from the Tempest via the ESP32), the `diagnostics` heap, largest block, RSSI and uptime, and the
-`daily.*` scorecard keys; a unit test parses `CREATE TABLE public.climate` in `db/schema.sql` and fails on a
-column with neither a key nor a `series.EXCLUDED_COLUMNS` reason. Heap keys are kB, as stored
+`unit`, a raw binding (table and column), an optional daily binding, `cadence_s`, `retention_days` (diagnostics
+180, `setpoint_snapshot` 90; 400, the widest window, where no rule deletes the rows, as for climate and energy),
+`provenance` (MEASURED, DERIVED, PLANNED, MANUAL or AI), `zone` and an optional `note`. It covers every numeric
+`climate` column (house, zones, water and soil, the hydro probe, light, and outdoor from the Tempest via the
+ESP32), the `diagnostics` heap, largest block, RSSI and uptime, and the `daily.*` scorecard keys; a unit test
+parses `CREATE TABLE public.climate` in `db/schema.sql` and fails on a column with neither a key nor a
+`series.EXCLUDED_COLUMNS` reason. Heap keys are kB, as stored
 (`diagnostics.heap_free_kb` binds `heap_bytes`). DLI waits for the PAR meter (Round 2 #10; VD-71, Next), then binds
 `v_dli_current` and `v_dli_daily`. Column names never come from the browser.
 
@@ -616,8 +617,8 @@ column with neither a key nor a `series.EXCLUDED_COLUMNS` reason. Heap keys are 
 | Request | `metric` (repeatable, at most 8), `from` and `to` (half-open), `points` (default 1,500, maximum 2,000) |
 | Bucket | The smallest of 1 min, 5 min, 15 min, 1 h, 3 h and 1 d that gives at most `points` buckets |
 | Query | `time_bucket_gapfill(bucket, ts)` with `avg`, `min`, `max` and `count`; every hypertable query is bounded by `ts` |
-| Long windows | Over 31 days, or when `from` is older than the raw retention of a requested metric with a daily binding, buckets are 1 d: each metric with a daily binding reads `daily_summary` (its `source` and the chart say so); others use raw data. Maximum window 400 days |
-| Gaps | `null`, never 0; `count[]` gives coverage. Raw buckets older than `retention_days` are marked "beyond retention (N days kept)", never clamped and never counted as gaps |
+| Long windows | Over 31 days buckets are 1 d: each metric with a daily binding reads `daily_summary` (its `source` and the chart say so); others use raw data. Maximum window 400 days |
+| Gaps | `null`, never 0; `count[]` gives coverage. Raw buckets before `retained_from` are marked "beyond retention (N days kept)", never clamped and never counted as gaps |
 | Forecast keys (Next, VD-57) | `forecast.temp_f`, `forecast.rh_pct` and `forecast.vpd_kpa` read the newest `weather_forecast` issue per hour and bucket like raw keys, with `source` `forecast` and `issued_at`, the newest `fetched_at` used. Below 1 h a value sits only in the bucket that holds its hour. They have no part in `watermark`, the newest sample measured |
 | Shape | uPlot columns: `{t: [epoch s], series: {key: {avg, min, max, count, source, retained_from}}, bucket_s, watermark, server_time}` |
 | Cost | The dashboard login has `statement_timeout = 10s`; a timeout returns 503 "narrow the window" |

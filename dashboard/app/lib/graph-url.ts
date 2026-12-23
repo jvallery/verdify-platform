@@ -530,8 +530,7 @@ export function seriesPoints(window: GraphWindow, envelope: boolean): number | u
 
 /**
  * The window a length earlier (-1) or later (+1), as ‹ and › go (redesign §7.1): a day window by its days, Today to
- * yesterday, a window that follows the clock to the exact window before it; null where it cannot go: past now, or
- * before the 400 days the API keeps.
+ * yesterday, a window that follows the clock to the exact window before it; null where it cannot go: past now.
  */
 export function stepSpec(spec: WindowSpec, window: GraphWindow, direction: -1 | 1, now: number): WindowSpec | null {
   const today = localDay(now);
@@ -543,11 +542,11 @@ export function stepSpec(spec: WindowSpec, window: GraphWindow, direction: -1 | 
   if (spec.kind === "days") {
     const count = dayCount(spec.from, spec.to) * direction;
     const from = dateShift(spec.from, count), to = dateShift(spec.to, count);
-    if (from > today || epochOfDay(dateShift(to, 1)) <= now - MAX_WINDOW_S) return null;
+    if (from > today) return null;
     return { kind: "days", from, to };
   }
   const start = spec.start + direction * window.length, end = spec.end + direction * window.length;
-  if (start >= now || end <= now - MAX_WINDOW_S) return null;
+  if (start >= now) return null;
   return exactWindow(start, end);
 }
 

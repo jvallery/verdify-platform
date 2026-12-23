@@ -199,16 +199,16 @@ test("400 daily summaries draw one point per day and say so; heap reads kB and i
   const temp = await mount({ series, metrics: [metric("climate.temp_avg")], now: range.to, xRange: range });
   expect(temp.plot.opts.series[1].points).toMatchObject({ show: true });
   const notes = [...temp.container.querySelectorAll(".chart-notes li")].map((note) => note.textContent);
-  expect(notes).toEqual(["one point per day · daily summaries", "Daily summaries before 11/02/2025: raw data kept 365 days"]);
-  temp.plot.draw();
-  expect(temp.plot.ctx.texts.some((item) => item.text === "Daily summaries before 11/02/2025: raw data kept 365 days")).toBe(true);
-  expect(temp.plot.ctx.rects.some((rect) => rect.color === TOKENS["--surface-2"] && rect.width > 0)).toBe(true);
-  // The data table says so too, on its first row.
-  const table = await openTable(temp.container);
-  expect(table.querySelector("tbody tr")!.lastElementChild!.textContent).toBe("Daily summaries before 11/02/2025: raw data kept 365 days");
+  expect(notes).toEqual(["one point per day · daily summaries"]);
   cleanup();
   const heap = await mount({ series, metrics: [metric("diagnostics.heap_free_kb")], now: range.to, xRange: range });
   expect([...heap.container.querySelectorAll(".chart-notes li")].map((note) => note.textContent)).toEqual(["beyond retention (180 days kept)"]);
+  heap.plot.draw();
+  expect(heap.plot.ctx.texts.some((item) => item.text === "beyond retention (180 days kept)")).toBe(true);
+  expect(heap.plot.ctx.rects.some((rect) => rect.color === TOKENS["--surface-2"] && rect.width > 0)).toBe(true);
+  // The data table says so too, on its first row.
+  const table = await openTable(heap.container);
+  expect(table.querySelector("tbody tr")!.lastElementChild!.textContent).toBe("beyond retention (180 days kept)");
   // No line before retained_from: nulls, which count against coverage but are no gap.
   expect((heap.plot.data[1] as (number | null)[]).slice(0, 200).every((value) => value === null)).toBe(true);
   expect(heap.container.querySelector(".plot-summary")!.textContent).toMatch(/coverage 4\d\.\d%, 0 gaps$/);

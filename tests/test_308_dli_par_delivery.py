@@ -237,7 +237,7 @@ def test_the_registry_keys_daily_dli_on_v_dli_daily():
         "house",
     )
     assert binding.raw is None and binding.forecast is None
-    assert (binding.cadence_s, binding.retention_days) == (86400, 365)
+    assert (binding.cadence_s, binding.retention_days) == (86400, 400)
     daily = binding.daily
     assert (daily.view, daily.source, daily.avg, daily.reason, daily.stamp) == (
         "v_dli_daily",

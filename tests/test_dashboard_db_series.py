@@ -4,7 +4,8 @@ Runs in the in-cluster campaign step on a private TimescaleDB (``VERDIFY_ISOLATE
 never on the Mac. It loads ``db/schema.sql``, runs migration 290's body
 (daily_band_compliance and the scorecard view that reads it) from the migration's own text,
 then writes 31 days of climate and diagnostics at 60 s, equipment rows, band rows, a recorded
-outage, 30 scorecard days with their time in band and a week of daily summaries 380 days back.
+outage, 30 scorecard days with their time in band, and a week of hourly climate rows and daily
+summaries 380 days back.
 """
 
 from __future__ import annotations
@@ -295,6 +296,13 @@ async def _fill(conn: asyncpg.Connection) -> Fixture:
             400 if split else 0,
             250 if split else 0,
         )
+    await conn.execute(
+        """INSERT INTO public.climate (ts, greenhouse_id, temp_avg, solar_altitude_deg)
+        SELECT ts, 'vallery', 60, 0
+          FROM generate_series($1::timestamptz, $2::timestamptz - interval '1 hour', interval '1 hour') AS ts""",
+        s.denver_midnight(today - timedelta(days=387)),
+        s.denver_midnight(today - timedelta(days=380)),
+    )
     for back in range(381, 388):
         await conn.execute(
             """INSERT INTO public.daily_summary (date, greenhouse_id, temp_avg, temp_min, temp_max, captured_at)
@@ -402,7 +410,7 @@ def test_the_outage_is_a_gap_with_its_recorded_reason(db):
     assert all(temp.count[i] == 1 for i in range(len(result.t)) if i not in inside)
 
 
-def test_a_week_ending_380_days_ago_reads_daily_summary_and_marks_raw_retention(db):
+def test_a_week_ending_380_days_ago_reads_raw_climate_and_marks_diagnostics_beyond_retention(db):
     to = s.denver_midnight(db.today - timedelta(days=380))
     from_ = s.denver_midnight(db.today - timedelta(days=387))
     result = run(
@@ -411,11 +419,21 @@ def test_a_week_ending_380_days_ago_reads_daily_summary_and_marks_raw_retention(
         )
     )
     temp, heap = result.series["climate.temp_avg"], result.series["diagnostics.heap_free_kb"]
-    assert result.bucket_s == 86400 and len(result.t) == 7
-    assert temp.source == "daily_summary" and temp.avg == [60.0 + n for n in range(7)]
-    assert temp.min == [55.0] * 7 and temp.max == [80.0] * 7 and temp.count == [1] * 7
+    assert result.bucket_s == 900
+    assert temp.source == "raw" and temp.retained_from is None  # climate rows are kept for good (migration 330)
+    assert sum(temp.count) == (to - from_) // timedelta(hours=1) and set(temp.avg) == {60.0, None}
     assert heap.source == "raw" and heap.retained_from == db.now - timedelta(days=180)
-    assert heap.avg == [None] * 7 and heap.count == [0] * 7  # beyond retention, not gaps
+    assert set(heap.avg) == {None} and set(heap.count) == {0}  # beyond retention, not gaps
+
+
+def test_a_window_over_31_days_reads_daily_summary(db):
+    to = s.denver_midnight(db.today - timedelta(days=380))
+    from_ = s.denver_midnight(db.today - timedelta(days=420))
+    result = run(_with_connection(lambda conn: s.series(conn, ["climate.temp_avg"], from_, to, now=db.now)))
+    temp = result.series["climate.temp_avg"]
+    assert result.bucket_s == 86400 and len(result.t) == 40
+    assert temp.source == "daily_summary" and temp.avg == [None] * 33 + [60.0 + n for n in range(7)]
+    assert temp.min[33:] == [55.0] * 7 and temp.max[33:] == [80.0] * 7 and temp.count == [0] * 33 + [1] * 7
 
 
 def test_states_cover_a_day_with_unknown_spans_only_where_the_controller_was_silent(db):

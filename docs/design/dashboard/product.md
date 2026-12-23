@@ -379,7 +379,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-GRF-03 · Any range, at a stated resolution, and a CSV
 *P1 · MVP · Graphs.* As the owner-operator, I want any range at a stated resolution and the data behind it, so that I look at an hour or a year the same way.
-- Chips 24 h, 72 h, 7 d and 30 d plus a custom range up to 400 days where daily data exists; the server picks the bucket (1 min to 1 d) and the chart states it ("one point per 5 minutes"). Raw data is kept 365 days for climate, 180 for controller diagnostics and 90 for setting readbacks and band history; past a metric's raw retention the chart draws its daily summary and says so ("daily summary: raw data kept N days"), and a metric with no daily summary reads "beyond retention (N days kept)", not a bare gap.
+- Chips 24 h, 72 h, 7 d and 30 d plus a custom range up to 400 days where daily data exists; the server picks the bucket (1 min to 1 d) and the chart states it ("one point per 5 minutes"). Climate and energy readings are kept for good, controller diagnostics 180 days, and setting readbacks and band history 90; over 31 days the chart draws daily summaries and says so ("one point per day · daily summaries"), and a span past a metric's retention reads "beyond retention (N days kept)", not a bare gap.
 - A summary under each chart gives low and when, mean, high and when, coverage % and gap count.
 - Range and metrics live in the URL, so a copied link reproduces the view; "CSV of this window" downloads exactly what is plotted.
 
@@ -818,7 +818,7 @@ the audiences by [architecture](architecture.md) §5.6.
 
 #### US-PLAT-06 · A series API built for uPlot
 *P4, P1 · MVP · platform.* As the platform maintainer, I want one bounded series endpoint, so that every chart is fast and honest.
-- API-04 takes up to 8 metrics and a half-open window (400 days at most; past a metric's raw retention, its daily summary) and returns uPlot columns (`t` in epoch seconds; `avg`, `min`, `max`, `count` per metric) from `time_bucket_gapfill`, 1,500 points by default; gaps are `null`.
+- API-04 takes up to 8 metrics and a half-open window (400 days at most) and returns uPlot columns (`t` in epoch seconds; `avg`, `min`, `max`, `count` per metric) from `time_bucket_gapfill`, 1,500 points by default; gaps are `null`.
 - Over 31 days, metrics with a daily binding read `daily_summary`; a 30-day, six-metric request returns in under 2 s at p95, and a timeout returns 503 "narrow the window".
 - Column names never come from the browser: only metric registry keys.
 

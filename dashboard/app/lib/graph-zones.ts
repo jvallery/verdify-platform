@@ -14,7 +14,7 @@ const SPREAD_WORDS: Readonly<Record<ZoneMetric, string>> = { temp: "Temperature 
 /** The spread's own metric: not an API-03 key, so it heads its own CSV column and never reaches API-04. */
 export function spreadMetric(metric: ZoneMetric, unit: string): MetricDef {
   return {
-    key: SPREAD_KEYS[metric], label: SPREAD_WORDS[metric], unit, group: "zones", provenance: "DERIVED", cadence_s: 60, retention_days: 365, daily: false,
+    key: SPREAD_KEYS[metric], label: SPREAD_WORDS[metric], unit, group: "zones", provenance: "DERIVED", cadence_s: 60, retention_days: 400, daily: false,
     note: "The warmest probe less the coolest, in each bucket where at least two probes reported",
   };
 }

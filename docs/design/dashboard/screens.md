@@ -253,7 +253,7 @@ Graphs writes nothing. A setting chip links to its drawer on Settings (`/setting
 | API down | The charts keep what they read but grade nothing: no band, no excursion shading, no story line and no in-band words; Statistics reads "No statistics while the dashboard API is unavailable." |
 | Error | A read that fails says so in words with Retry ("Couldn't load part of this window."); the other panels render |
 | Gaps and DST | Lines break and lanes hatch "unknown"; on 2026-11-01 every label from 01:00 to 01:59 carries its offset |
-| Long windows | Over 31 days the lanes read "Equipment lanes cover at most 31 days. Narrow the range to see them" and runs leave the event rail with a note, while the climate panels render and the URL keeps the range. A span older than a metric's raw retention (climate 365 days, diagnostics 180, `setpoint_snapshot` readbacks 90; Round 2b D) draws its daily summaries and says so ("Daily summaries before 11/02/2025: raw data kept 365 days"); a metric with no daily summary reads "beyond retention (180 days kept)" and counts as no coverage. Nothing is clamped |
+| Long windows | Over 31 days the lanes read "Equipment lanes cover at most 31 days. Narrow the range to see them" and runs leave the event rail with a note, while the climate panels render and the URL keeps the range. A span older than a metric's raw retention (diagnostics 180 days, `setpoint_snapshot` readbacks 90; Round 2b D) reads "beyond retention (180 days kept)" and counts as no coverage. Nothing is clamped |
 
 Acceptance:
 1. `/graphs?range=72h&set=mister_engage_kpa` renders one chart stack with the temperature, VPD and RH panels, the band
@@ -267,7 +267,7 @@ Acceptance:
    this table" downloads exactly the rows shown, a missing value as "—" with its reason.
 5. Moving the cursor updates every panel's header row to the values at that time with one time chip and no floating
    tooltip; wet-line lane intervals name their cause; a 90-day window shows the lanes message and still renders the
-   climate panels; a 400-day window labels the span past climate's 365 days "Daily summaries before …".
+   climate panels; a 400-day window says "one point per day · daily summaries".
 6. The story line states time in band and the excursions, and an excursion link sets `from` and `to` around it; Today
    ends at the next local midnight, the 24 h view pads 6 h ahead, and ‹ ›, Zoom out and the layers live in the URL.
 7. `/graphs/zones` shows every zone on one scale per row with one cursor; `?zone=south` reads "South zone" with the

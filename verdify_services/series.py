@@ -54,11 +54,10 @@ BAND_CARRY = timedelta(seconds=600)
 CONTROLLER_REPORTING = timedelta(seconds=300)
 # The Lutron readback is polled every 300 s; older than two polls means Home Assistant is down.
 LUTRON_FRESH = timedelta(seconds=600)
-# Raw retention (decisions Round 2b D); daily keys are kept at least as long as the widest window.
-RETENTION_DAYS = {"climate": 365, "diagnostics": 180, "setpoint_snapshot": 90, "v_dashboard_energy": 365}
-# The relations a raw key reads, in query order. v_dashboard_energy is migration 312's projection of energy (365 d).
+# The tables a retention policy prunes (decisions Round 2b D). Climate and energy rows are kept for good (migration 330).
+RETENTION_DAYS = {"diagnostics": 180, "setpoint_snapshot": 90}
+# The relations a raw key reads, in query order. v_dashboard_energy is migration 312's projection of energy.
 RAW_TABLES = ("climate", "diagnostics", "v_dashboard_energy")
-DAILY_RETENTION_DAYS = 400
 # TimescaleDB aligns time_bucket(interval, timestamptz) to this Monday; API-06 steps that do
 # not divide a day must use the same origin to line up with time_bucket_gapfill.
 BUCKET_ORIGIN = datetime(2000, 1, 3, tzinfo=UTC)
@@ -241,7 +240,7 @@ class MetricBinding:
     raw: RawBinding | None
     daily: DailyBinding | None
     cadence_s: int
-    retention_days: int
+    retention_days: int = MAX_WINDOW.days  # no policy deletes its rows; a window reaches at most this far
     zone: str | None = None
     note: str | None = None
     forecast: ForecastBinding | None = None
@@ -286,7 +285,6 @@ def _climate(
         raw=RawBinding("climate", column),
         daily=daily,
         cadence_s=cadence_s,
-        retention_days=RETENTION_DAYS["climate"],
         zone=zone,
         note=note,
     )
@@ -309,7 +307,6 @@ def _power(column: str, label: str, note: str, *, magnitude: bool = False) -> Me
         raw=RawBinding("v_dashboard_energy", column, magnitude=magnitude),
         daily=None,
         cadence_s=300,
-        retention_days=RETENTION_DAYS["v_dashboard_energy"],
         note=note,
     )
 
@@ -354,7 +351,6 @@ def _scorecard(
         raw=None,
         daily=DailyBinding(SCORECARD_VIEW, "scorecard", avg=column, reason=reason),
         cadence_s=DAY_S,
-        retention_days=DAILY_RETENTION_DAYS,
         note=note,
     )
 
@@ -369,7 +365,6 @@ def _forecast(column: str, label: str, unit: str) -> MetricBinding:
         raw=None,
         daily=None,
         cadence_s=3600,
-        retention_days=DAILY_RETENTION_DAYS,  # the table has no retention policy; a window reaches at most this far
         note="Open-Meteo hourly forecast, the newest issue per hour",
         forecast=ForecastBinding(column),
     )
@@ -492,7 +487,6 @@ _REGISTRY: tuple[MetricBinding, ...] = (
             "v_dli_daily", "scorecard", avg="crop_dli_mol_m2_day", reason="unavailable_reason", stamp=None
         ),
         cadence_s=DAY_S,
-        retention_days=RETENTION_DAYS["climate"],
         zone="house",
         note="Canopy PPFD integrated over the local day (#1184); a day needs 98 % PPFD coverage",
     ),
@@ -882,18 +876,10 @@ class SeriesPlan:
     reads: tuple[KeyRead, ...]
 
 
-def is_daily_mode(bindings: Iterable[MetricBinding], from_: datetime, to: datetime, now: datetime) -> bool:
-    """Day buckets over 31 days, or when ``from_`` is older than the raw retention of a key with a
-    daily binding. A ``daily.*`` key has no raw data at all, so a request that names one is daily. A forecast key
-    has neither a raw table nor a daily view, and buckets with whatever the window chooses."""
-    if to - from_ > DAILY_MODE_OVER:
-        return True
-    for binding in bindings:
-        if binding.raw is None and binding.forecast is None:
-            return True
-        if binding.daily is not None and from_ < now - timedelta(days=binding.retention_days):
-            return True
-    return False
+def is_daily_mode(bindings: Iterable[MetricBinding], from_: datetime, to: datetime) -> bool:
+    """Day buckets over 31 days. A ``daily.*`` key has no raw data at all, so a request that names one is daily. A
+    forecast key has neither a raw table nor a daily view, and buckets with whatever the window chooses."""
+    return to - from_ > DAILY_MODE_OVER or any(binding.raw is None and binding.forecast is None for binding in bindings)
 
 
 def plan_series(keys: Sequence[str], from_: datetime, to: datetime, points: int, *, now: datetime) -> SeriesPlan:
@@ -918,7 +904,7 @@ def plan_series(keys: Sequence[str], from_: datetime, to: datetime, points: int,
         )
     from_, to = _validate_window(from_, to, MAX_WINDOW)
     bindings = [METRICS[key] for key in wanted]
-    daily_mode = is_daily_mode(bindings, from_, to, now)
+    daily_mode = is_daily_mode(bindings, from_, to)
     bucket_s = DAY_S if daily_mode else choose_bucket(from_, to, points)
     reads = []
     for binding in bindings:
@@ -927,7 +913,8 @@ def plan_series(keys: Sequence[str], from_: datetime, to: datetime, points: int,
         elif binding.raw is None or (daily_mode and binding.daily is not None):
             reads.append(KeyRead(binding, binding.daily.source, None))
         else:
-            reads.append(KeyRead(binding, "raw", now - timedelta(days=binding.retention_days)))
+            kept = RETENTION_DAYS.get(binding.raw.table)
+            reads.append(KeyRead(binding, "raw", None if kept is None else now - timedelta(days=kept)))
     return SeriesPlan(from_, to, bucket_s, daily_mode, tuple(bucket_starts(from_, to, bucket_s)), tuple(reads))
 
 
@@ -1116,8 +1103,8 @@ async def series(
             reads = [read for read in plan.reads if read.source == "raw" and read.binding.raw.table == table]
             if not reads:
                 continue
-            # Rows older than every key's retention are never read; raw_columns marks the rest.
-            low = max(from_, min(read.retained_from for read in reads))
+            # Rows older than the table's retention are never read; raw_columns marks the rest.
+            low = max(from_, reads[0].retained_from or from_)
             rows: list[Any] = []
             if low < to:
                 sql = raw_series_sql(

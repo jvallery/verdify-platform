@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { expect, test } from "vitest";
-import { CLIMATE_RETAINED_FROM, DAYS, dailySeries } from "./fixtures/daily";
+import { DAYS, HEAP_RETAINED_FROM, dailySeries } from "./fixtures/daily";
 import metricsFixture from "./fixtures/metrics.json";
 import reasonsFixture from "./fixtures/series-gap-reasons.json";
 import holeFixture from "./fixtures/series-hole.json";
@@ -64,26 +64,24 @@ test("a leading null run after retention starts is a gap; the tail after the las
   expect(gaps.lastValued).toBe(45);
 });
 
-test("400 days of daily summaries say so before retained_from; a metric with no daily binding is beyond retention, never a gap", () => {
+test("400 days of daily summaries have no retention note; a metric pruned at 180 days is beyond retention, never a gap", () => {
   const series = dailySeries();
   expect(series.t).toHaveLength(DAYS);
   const from = epoch(series.from), to = epoch(series.to);
   const temp = series.series["climate.temp_avg"];
   expect(temp.source).toBe("daily_summary");
-  const climate = retentionNote(metric("climate.temp_avg"), temp, from, to)!;
-  expect(climate.text).toBe("Daily summaries before 11/02/2025: raw data kept 365 days");
-  expect([climate.from, climate.to]).toEqual([from, epoch(CLIMATE_RETAINED_FROM)]);
+  expect(retentionNote(metric("climate.temp_avg"), temp, from, to)).toBeNull();
   expect(beyondRetention(series.t, temp)).toBe(0);
   expect(DAILY_SUMMARY_NOTE).toBe("one point per day · daily summaries");
 
   const heap = series.series["diagnostics.heap_free_kb"];
-  expect(retentionNote(metric("diagnostics.heap_free_kb"), heap, from, to)!.text).toBe("beyond retention (180 days kept)");
+  expect(retentionNote(metric("diagnostics.heap_free_kb"), heap, from, to)).toEqual({ from, to: epoch(HEAP_RETAINED_FROM), text: "beyond retention (180 days kept)" });
   const gaps = gapsOf(series, "diagnostics.heap_free_kb");
   expect(gaps.beyond).toBeGreaterThan(200);
   expect(heap.avg.slice(0, gaps.beyond).every((value) => value === null)).toBe(true);
   expect(gaps.runs).toEqual([]);
   // Inside the window but before its own window start: no note.
-  expect(retentionNote(metric("climate.temp_avg"), temp, epoch(CLIMATE_RETAINED_FROM) + 1, to)).toBeNull();
+  expect(retentionNote(metric("diagnostics.heap_free_kb"), heap, epoch(HEAP_RETAINED_FROM) + 1, to)).toBeNull();
 });
 
 test("on daily buckets a null run and STALE name their days, never 00:00", () => {

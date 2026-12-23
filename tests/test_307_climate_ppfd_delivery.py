@@ -195,7 +195,7 @@ def test_the_registry_keys_the_column():
         "house",
     )
     assert binding.raw.table == "climate" and binding.raw.column == "ppfd_umol_m2_s"
-    assert binding.daily is None and binding.cadence_s == 60 and binding.retention_days == 365
+    assert binding.daily is None and binding.cadence_s == 60 and binding.retention_days == 400
     assert "ppfd_umol_m2_s" in series.EXCLUDED_COLUMNS["ppfd"] and "#1184" in series.EXCLUDED_COLUMNS["ppfd"]
 
 

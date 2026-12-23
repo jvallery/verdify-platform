@@ -225,7 +225,7 @@ function seriesBody(world, { query }) {
   if (to - from > 400 * DAY) throw refuse(422, "window_too_large", "Window too large", "Windows cover at most 400 days", { field: "from" });
   const defs = keys.map((key) => world.metrics.find((metric) => metric.key === key));
   // A daily.* key has no raw data, so a request naming one is daily (VD-56).
-  const daily = keys.some((key) => key.startsWith("daily.")) || to - from > 31 * DAY || defs.some((metric) => metric.daily && from < world.now - metric.retention_days * DAY);
+  const daily = keys.some((key) => key.startsWith("daily.")) || to - from > 31 * DAY;
   const bucket = daily ? 86_400 : BUCKETS.find((size) => Math.ceil((to - from) / 1000 / size) <= points) ?? 86_400;
   const t = [];
   if (bucket === 86_400) t.push(...dayStarts(from, to));
@@ -240,12 +240,13 @@ function seriesBody(world, { query }) {
       return [metric.key, column];
     }
     const source = scorecard ? "scorecard" : daily && metric.daily ? "daily_summary" : "raw";
-    const retainedFrom = scorecard ? null : world.now - metric.retention_days * DAY;
+    // Only diagnostics are pruned; climate and energy rows are kept for good.
+    const retainedFrom = metric.key.startsWith("diagnostics.") ? world.now - metric.retention_days * DAY : null;
     const last = Math.min(lastSample(world, metric.key), to);
     const column = { avg: [], min: [], max: [], count: [], source, retained_from: retainedFrom === null ? null : iso(retainedFrom) };
     for (const start of t) {
       const begin = start * 1000;
-      const covered = begin <= last && (source !== "raw" || begin + bucket * 1000 > retainedFrom) && !outage(world, metric.key, begin, begin + bucket * 1000);
+      const covered = begin <= last && (retainedFrom === null || begin + bucket * 1000 > retainedFrom) && !outage(world, metric.key, begin, begin + bucket * 1000);
       const profile = world.soilWaves?.[metric.key] ?? WAVES[metric.key];
       const value = covered ? wave(metric.key, begin + (bucket * 1000) / 2, profile) : null;
       const spread = Math.abs(profile[1]) * 0.1;
