@@ -68,7 +68,7 @@ These are the plan's section 2, in force:
 | Ingestor (the only device writer) | Stores telemetry; pushes the band anchors and the drying cost limit when the owner changes them or the controller's readback differs; pushes operator switches; delivers irrigation programs and commands and lighting values; confirms every pushed value against its readback; stores the gap log replay; raises alerts. | Read a plan, clamp values or push climate defaults. |
 | Database | Telemetry, relay events, `crop_band_anchors`, the settings store, compliance, the daily record of cycles, run time and utilities, alerts, the gap replay ledger, the reviewer's record (`planner_review`), the irrigation and lighting objects. | Hold plans, clamps or forecast actions on the control path. |
 | API, MCP, dashboard | Show state; let the owner edit the band, the drying cost limit, the operator switches, irrigation and lights; offer the three timed manual actions. | Offer a write path for climate actuator settings, or let an agent write the band or the drying cost limit. |
-| Reviewer (Iris) | Reads the record once a day, writes a short review to `planner_review`, proposes band edits with their simulated price, keeps its irrigation tools. | Write any climate value to the controller, the band included. |
+| Reviewer (Iris) | Reads the record once a day, writes a short review to `planner_review`, proposes band edits with their simulated price. | Write anything else: no climate value, no watering, no alert state. |
 
 ### 2.1 Controller
 
@@ -110,8 +110,8 @@ also receives the gap log replay (`ingestor/gap_replay.py`, section 6).
 
 Iris runs once a day. It reads compliance, relay starts and run hours, utilities, the drying meter, alerts and the
 forecast, and writes its review to `planner_review` (migration 313). Where the record supports it, it proposes a
-band edit with its simulated price (plan 5.7); the owner applies it in the band editor or does not. Its irrigation
-tools stay. Its inputs and outputs are in [`planner/planner-io-schema.md`](planner/planner-io-schema.md).
+band edit with its simulated price (plan 5.7); the owner applies it in the band editor or does not. Its inputs and
+outputs are in [`planner/planner-io-schema.md`](planner/planner-io-schema.md).
 
 ---
 

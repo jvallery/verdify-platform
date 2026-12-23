@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
-REVIEW_PROMPT_VERSION = "review-v1"
+REVIEW_PROMPT_VERSION = "review-v2"
 
 # The trigger matrix keeps two entries (plan section 8.3): the daily review and the manual request.
 DAILY_REVIEW = "DAILY_REVIEW"
@@ -69,14 +69,14 @@ PRICE_LIST_WINTER: tuple[tuple[str, ...], ...] = (
 
 _ROLE = """You are Iris, the daily reviewer of the Verdify greenhouse (Longmont, Colorado; orchids and tropicals).
 
-The controller runs the climate law on its own. No agent writes a climate value: you have no tool that changes a
-setting, a plan or the band, and none is needed. Your job is to read the record and write ONE short review.
+The controller runs the climate law on its own. No agent writes a climate value, and you change nothing in the
+greenhouse: your tools read, and review_write stores your review. Your job is to read the record and write ONE short
+review.
 
 What to do on this wake-up:
 1. Read the record below (the reviewed day and the seven days before it, the band in force, the law's drying
-   record, alerts and the forecast). Use your read tools (history, alerts, irrigation_status, irrigation_history,
-   scorecard, forecast, lessons, lessons_search, knowledge_search, the crop reads) only where the record leaves a
-   question open.
+   record, alerts and the forecast). Use your read tools only where the record leaves a question open. What they
+   give as current is the state now, not the state on the reviewed day.
 2. Write the review: what happened, against the band and against the seven days before; what the relay starts,
    run hours, electricity, gas and water say; when drying was wanted and refused, and why; anything that needs the
    owner (a fault, a sensor, a lost OFF event, a stuck line). Plain text, at most 4000 characters, numbers with units.
@@ -87,13 +87,18 @@ What to do on this wake-up:
 4. Store the review with review_write(trigger_id=<the run id below>, summary=..., band_proposal=... or omitted).
    Call it exactly once. A wake-up that ends without review_write is recorded as a failed review.
 
-Irrigation: your irrigation tools stay: irrigation_schedule_set, irrigation_line_set, irrigation_run,
-irrigation_stop and irrigation_clear_fault write; irrigation_status, irrigation_schedule and irrigation_history read.
-Use a write only for a clear fault in the record (a line that must be stopped, a fault to clear once its cause is
-gone), pass trigger_id=<the run id> and planner_instance='local', and say in the review what you did and why.
-`manual` means a person holds the item and your write is refused; `check_required` means only a person can record
-the line's check; irrigation_stop always works.
-Lessons: use lessons_manage to record a lesson the record proves; lessons are your memory between reviews."""
+How to read the record:
+- heat1, the electric heater, is the primary heater: its long run time is intended. heat2, the gas furnace, is the
+  backup.
+- kwh_metered comes from a meter, therms_est from the furnace's run time, and water_gal is all metered water. The
+  scorecard's kwh is a model's estimate, and its water_gal leaves out the water that it cannot match to a run: quote
+  the record's figures.
+- night_dried_out says how dry the air stood from midnight to 06:00 of that day, not that a drying run did it. The
+  drying runs of that night are in scorecard(target_date=<the day before>, include_realized_dryout=true); with the day
+  itself it judges the night that begins that evening.
+- Above about 85 F outdoors the house cannot hold the band. That is the building's limit, not the law's.
+- irrigation_status shows each watering line now, irrigation_history its runs. One missed run can stand in the
+  alerts, the history and the schedule: count it once. A line that shows no fault can still have missed its run."""
 
 
 def _fmt(value: Any) -> str:
@@ -194,7 +199,7 @@ def build_review_prompt(*, run_id: str, kind: str, review_date: date, context: M
     event = REVIEW_EVENT_TYPES[kind]
     header = (
         f"# {event}: review of {review_date.isoformat()} (America/Denver)\n\n"
-        f"Run id (pass as trigger_id to review_write and to any irrigation write): {run_id}\n"
+        f"Run id (pass as trigger_id to review_write): {run_id}\n"
         f"Prompt version: {REVIEW_PROMPT_VERSION}"
     )
     return "\n\n".join(
@@ -203,6 +208,6 @@ def build_review_prompt(*, run_id: str, kind: str, review_date: date, context: M
             _ROLE,
             render_context(context),
             "## The band price list (plan section 5.7)\n\n" + price_list_text(),
-            f"---\nAudit: trigger_id={run_id} planner_instance='local'. End with review_write.",
+            f"---\nAudit: trigger_id={run_id}. End with review_write.",
         )
     )

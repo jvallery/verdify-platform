@@ -26,9 +26,6 @@ resources:
   # the local-config ANNOTATION so it is EXCLUDED from build output (a
   # device-affecting HA token is never emitted). Real verdify-ha-token via SOPS.
   - ha-token.placeholder.yaml
-  # #1351: verdify-embedding-cortex (embed.main-only Cortex key) is live; this local-config
-  # placeholder only completes the render and never applies (the Secret comes from secrets/verdify-prod in jvallery/estate-platform).
-  - embedding-cortex.placeholder.yaml
   # PLACEHOLDER hermes gateway Secret for local build ONLY (#119 hermes-iris).
   # hermes-iris references verdify-hermes via envFrom.secretRef; this completes
   # the #30 contract surface so the prod build is lint-able. local-config
@@ -180,9 +177,6 @@ components:
   # Host(graphs.verdify.ai) -> verdify-grafana:3000 through the verdify-traefik
   # tier-2 (verdify-web entryPoint). NOT a device writer.
   - ../../components/grafana
-  # #1351 row 2: suspended re-embed of the knowledge corpus into knowledge_embeddings
-  # (Cortex embed.main, migration 296). Argo never starts a run; see the component.
-  - ../../components/knowledge-embed
 
 patches:
   - path: source-owned-fields-ssa.patch.yaml

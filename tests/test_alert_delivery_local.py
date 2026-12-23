@@ -143,21 +143,13 @@ def test_the_prod_render_carries_no_slack_env_secret_or_relay(prod_render):
 
 
 def test_hermes_cannot_send_a_message_and_iris_is_never_told_to():
-    """#1352: Hermes keeps planning but has no messaging tool, and no Iris prompt or skill reference asks for a
-    Slack or #greenhouse post (the brief is the run's final reply)."""
-    canonical = yaml.safe_load((ROOT / "hermes/iris/config.yaml").read_text())
+    """#1352: the gateway offers the MCP server's tools and no built-in one, messaging included, and neither the
+    review prompt nor the profile asks for a Slack or #greenhouse post."""
     manifest = yaml.safe_load((ROOT / "deploy/k8s/components/hermes-iris/hermes-config.yaml").read_text())
-    embedded = yaml.safe_load(manifest["data"]["config.yaml"])
-    for profile in (canonical, embedded):
-        assert "messaging" in profile["agent"]["disabled_toolsets"]
-        assert "slack" not in json.dumps(profile.get("platforms", {})).lower()
-    for name in (
-        "ingestor/review_prompt.py",
-        "docs/planner/greenhouse-playbook.md",
-        "hermes/iris/SOUL.md",
-        "hermes/iris/SKILL.md",
-        "deploy/k8s/components/hermes-iris/iris-inventory.yaml",
-    ):
+    profile = yaml.safe_load(manifest["data"]["config.yaml"])
+    assert profile["platform_toolsets"] == {"api_server": ["verdify_greenhouse"]}
+    assert "slack" not in json.dumps(profile.get("platforms", {})).lower()
+    for name in ("ingestor/review_prompt.py", "deploy/k8s/components/hermes-iris/hermes-config.yaml"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "#greenhouse" not in text, name
         assert not re.search(r"(post|posting)\b[^.\n]{0,40}\bslack|slack (post|brief)", text, re.IGNORECASE), name
@@ -166,7 +158,7 @@ def test_hermes_cannot_send_a_message_and_iris_is_never_told_to():
 # The retired Slack config, command modules and MCP `slack_ops` surface stay gone.
 RETIRED_MODULES = ("slack_config.py", "slack.yaml", "slack_ops", "SLACK.md")
 DOCKERFILES = ("api/Dockerfile", "ingestor/Dockerfile", "mcp/Dockerfile", "scripts/Dockerfile.lab-publisher")
-TOOL_PROFILES = ("mcp/server.py", "hermes/iris/config.yaml", "deploy/k8s/components/hermes-iris/hermes-config.yaml")
+TOOL_PROFILES = ("mcp/server.py", "deploy/k8s/components/hermes-iris/hermes-config.yaml")
 
 
 def test_the_retired_slack_modules_stay_gone_and_no_image_copies_one():

@@ -584,18 +584,12 @@ class TestReadyz:
 
 
 class AlertConnection(FakeAlertDB):
-    """One alert in memory, through the real verdify_services.alerts, plus the adapter's retrieval check."""
+    """One alert in memory, through the real verdify_services.alerts."""
 
-    def __init__(self, *, alert_type: str = "vpd_high", source: str = "system") -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self.source = source
-        self.row = self.add(alert_type)
+        self.row = self.add("vpd_high")
         self.closed = False
-
-    async def fetchrow(self, sql, *args):
-        if sql.startswith("SELECT alert_type, source FROM alert_log"):
-            return {"alert_type": self.row["alert_type"], "source": self.source}
-        return await super().fetchrow(sql, *args)
 
     async def close(self) -> None:
         self.closed = True
@@ -632,10 +626,14 @@ class TestAlertsAttribution:
         assert alert_db.row["acknowledged_by"] == recorded
         assert (alert_db.activity[0]["action"], alert_db.activity[0]["source"]) == ("alert.ack", recorded)
 
-    def test_iris_acknowledge_still_records_iris(self, server, alert_db, monkeypatch):
+    @pytest.mark.parametrize("action", ["acknowledge", "resolve"])
+    def test_iris_lists_alerts_and_changes_none(self, server, alert_db, monkeypatch, action):
         _as_caller(server, monkeypatch, IRIS_TOKEN)
-        _run(server.mcp.call_tool("alerts", {"action": "acknowledge", "alert_id": alert_db.row["id"], "data": ""}))
-        assert alert_db.row["acknowledged_by"] == "iris"
+        rows = json.loads(_run(server.mcp.call_tool("alerts", {"action": "list"})))
+        assert [row["id"] for row in rows] == [alert_db.row["id"]]
+        reply = _run(server.mcp.call_tool("alerts", {"action": action, "alert_id": alert_db.row["id"], "data": ""}))
+        assert json.loads(reply) == {"error": "forbidden: the daily reviewer only lists alerts"}
+        assert alert_db.updates() == [] and alert_db.activity == []
 
     def test_resolve_records_the_caller_and_keeps_the_resolution_text(self, server, two_agents, alert_db, monkeypatch):
         _as_caller(server, monkeypatch, STEWARD_TOKEN)
@@ -646,15 +644,10 @@ class TestAlertsAttribution:
         assert result == {"ok": True, "alert_id": alert_id, "action": "resolved"}
         assert (alert_db.row["resolved_by"], alert_db.row["resolution"]) == ("agent:steward", "fixture fixed the fan")
 
-    @pytest.mark.parametrize(
-        ("token", "resolution"),
-        [(IRIS_TOKEN, ("iris", "Resolved by Iris")), (ADMIN_TOKEN, ("agent:admin", "Resolved by agent:admin"))],
-        ids=["iris", "admin"],
-    )
-    def test_default_resolution_names_the_caller(self, server, alert_db, monkeypatch, token, resolution):
-        _as_caller(server, monkeypatch, token)
+    def test_default_resolution_names_the_caller(self, server, alert_db, monkeypatch):
+        _as_caller(server, monkeypatch, ADMIN_TOKEN)
         _run(server.mcp.call_tool("alerts", {"action": "resolve", "alert_id": alert_db.row["id"], "data": ""}))
-        assert (alert_db.row["resolved_by"], alert_db.row["resolution"]) == resolution
+        assert (alert_db.row["resolved_by"], alert_db.row["resolution"]) == ("agent:admin", "Resolved by agent:admin")
 
     @pytest.mark.parametrize("action", ["acknowledge", "resolve"])
     def test_writes_without_a_resolved_caller_are_forbidden(self, server, alert_db, action):
@@ -667,19 +660,6 @@ class TestAlertsAttribution:
 
     def test_list_needs_no_actor(self, server, alert_db):
         assert [row["id"] for row in json.loads(_run(server.alerts("list")))] == [alert_db.row["id"]]
-
-    def test_semantic_dependency_refusal_runs_before_the_actor(self, server, two_agents, monkeypatch):
-        connection = AlertConnection(alert_type="planner_tool_dependency_failed", source="mcp")
-
-        async def db():
-            return connection
-
-        monkeypatch.setattr(server, "_db", db)
-        _as_caller(server, monkeypatch, STEWARD_TOKEN)
-        arguments = {"action": "resolve", "alert_id": connection.row["id"], "data": ""}
-        result = json.loads(_run(server.mcp.call_tool("alerts", arguments)))
-        assert "successful same-tool" in result["error"]
-        assert connection.updates() == []
 
 
 # ─── Rendered manifests ────────────────────────────────────────────────────

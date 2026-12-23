@@ -61,7 +61,7 @@ def scripts_run_by_ingestor_image() -> set[str]:
 
 def test_the_image_copies_exactly_the_scripts_it_runs():
     run = scripts_run_by_ingestor_image()
-    assert {"populate-site-content.py", "embed-corpora.py"} <= run
+    assert "populate-site-content.py" in run
     assert copied_scripts() == run
 
 

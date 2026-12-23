@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """
-Verdify MCP Server — Greenhouse control tools for Agent Iris.
-
-Gives Iris direct access to greenhouse data, planner control,
-and setpoint management through the standard MCP protocol.
+Verdify MCP Server — greenhouse tools for the daily reviewer (Iris), named agents and the operator.
 
 Run: python mcp/server.py
 Transport: streamable-http on port 8400
@@ -38,10 +35,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 # verdify_schemas lives one level up from this server file in every worktree.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
-import verdify_schemas.embeddings as _embeddings  # noqa: E402
 from verdify_schemas import (  # noqa: E402
     ALL_TUNABLES,
-    AlertEnvelope,
     AlertResolvePayload,
     ClimateSnapshot,
     CropCreate,
@@ -50,11 +45,6 @@ from verdify_schemas import (  # noqa: E402
     EventCreate,
     ForecastSummaryRow,
     HarvestCreate,
-    LessonCreate,
-    LessonSummary,
-    LessonSupersede,
-    LessonUpdate,
-    LessonValidate,
     ObservationCreate,
     OutcomeKpiActionRow,
     OutcomeKpiCoverage,
@@ -62,8 +52,6 @@ from verdify_schemas import (  # noqa: E402
     ScorecardResponse,
     SetpointSummary,
     TreatmentCreate,
-    derive_lesson_state,
-    is_legal_lesson_transition,
 )
 from verdify_schemas.fixed_panel_native_route import read_native_fixed_panel_route_evidence  # noqa: E402
 from verdify_schemas.irrigation import LineId, StartKind, Weekday  # noqa: E402
@@ -688,9 +676,6 @@ _TOOL_READ_ONLY = frozenset(
         "forecast",
         "get_setpoints",
         "history",
-        "lessons",
-        "lessons_search",
-        "knowledge_search",
         "topology",
         "position_current",
         "crop_history",
@@ -845,13 +830,13 @@ SERVER_INSTRUCTIONS = """Verdify greenhouse tools. Use these to read the climate
     draft without saving it. The dashboard saves the band.
 
     Irrigation: `irrigation_status`, `irrigation_schedule` and `irrigation_history` only read
-    the water program, in the operator API's JSON, with unknown as null, never 0. Iris, named
-    agents and admin share the writes, with the dashboard's checks: `irrigation_schedule_set`,
+    the water program, in the operator API's JSON, with unknown as null, never 0. Named agents
+    and admin share the writes, with the dashboard's checks: `irrigation_schedule_set`,
     `irrigation_line_set`, `irrigation_run`, `irrigation_stop` and `irrigation_clear_fault`.
     Before the irrigation firmware, run works on L01 only, clear-fault waits for it, schedule and
     line writes are stored for the first program push, and irrigation_stop always works. `manual`:
     MCP creates and definition edits store false unless you pass true; pause, resume, run, stop
-    and clear-fault never change it; only Iris is refused with `manual` on a manual item.
+    and clear-fault never change it.
     `check_required`: only a person records a line's check, on the dashboard. `request_id` makes
     a write safe to retry: the same id and payload returns the stored result with `replayed: true`.
     A refusal is the Problem JSON with isError: its code is from the OpenAPI ProblemCode list, and
@@ -876,61 +861,28 @@ mcp = AudienceAuthorizedFastMCP(
     stateless_http=True,
 )
 
-HERMES_REQUIRED_TOOLS = frozenset(
-    {
-        "activity",
-        "alerts",
-        "climate",
-        "crop_history",
-        "crop_lifecycle",
-        "crops",
-        "equipment_state",
-        "forecast",
-        "get_setpoints",
-        "history",
-        "irrigation_clear_fault",
-        "irrigation_history",
-        "irrigation_line_set",
-        "irrigation_run",
-        "irrigation_schedule",
-        "irrigation_schedule_set",
-        "irrigation_status",
-        "irrigation_stop",
-        "knowledge_search",
-        "lessons",
-        "lessons_manage",
-        "lessons_search",
-        "observations",
-        "position_current",
-        "review_write",
-        "scorecard",
-        "settings",
-        "topology",
-    }
-)
-
 # ── Tool inventory as data (#585) ──
 # EVERY @mcp.tool() registered in this file must have an entry here — the
 # module-bottom _assert_tool_audience_registry_complete() fails startup on any
 # drift, so a new tool cannot silently skip authorization.
 #
 # Audiences:
-#   iris       — the Hermes Iris profile, the daily reviewer. Exactly the 28 tools of
-#                hermes-config.yaml tools.include (== HERMES_REQUIRED_TOOLS);
-#                tests/test_mcp_audience_auth.py holds the three surfaces in
-#                lockstep. Reads, its irrigation tools, lessons and review_write;
-#                no setting, plan or band write.
+#   iris       — the daily reviewer: the reads its review uses and review_write,
+#                nothing that changes the greenhouse or its records (#2199). Exactly
+#                hermes-config.yaml tools.include, the one list in Git
+#                (tests/test_mcp_audience_auth.py); /readyz reports it as
+#                required_tools and the gateway's readiness probe compares the two.
 #   experiment — the blinded experiment planner arm (audit §8.8): qualified
 #                climate/forecast/crop/topology READS only (trigger
 #                acknowledgement retired with the plan cycle). Treatment-revealing reads
-#                (get_setpoints, history, scorecard, outcome_kpi,
-#                lessons*) and all ordinary writes are denied. Wired but
+#                (get_setpoints, history, scorecard, outcome_kpi)
+#                and all ordinary writes are denied. Wired but
 #                unused until Lane C/D tranche 2 issues its credential.
 #   agent      — named in-cluster agents (VD-59, architecture §5.6), one key
 #                each in Secret verdify-mcp-agents (agent_key_registry). The
 #                live greenhouse reads plus alerts, settings, activity, set_setting,
 #                every irrigation tool and the planting tools (#1328). Never the
-#                planner, lessons or the legacy crops/observations tools.
+#                planner or the legacy crops/observations tools.
 #                Calls are attributed agent:<name>.
 #   admin      — operator/debug credential; every tool. Its writes are
 #                attributed agent:admin.
@@ -941,12 +893,12 @@ TOOL_AUDIENCES: dict[str, frozenset[str]] = {
     "scorecard": frozenset({"iris", "agent", "admin"}),
     "outcome_kpi": frozenset({"admin"}),
     "equipment_state": frozenset({"iris", "agent", "admin"}),
-    "forecast": frozenset({"iris", "experiment", "agent", "admin"}),
-    "get_setpoints": frozenset({"iris", "agent", "admin"}),
-    "history": frozenset({"iris", "agent", "admin"}),
+    "forecast": frozenset({"experiment", "agent", "admin"}),
+    "get_setpoints": frozenset({"agent", "admin"}),
+    "history": frozenset({"agent", "admin"}),
     "alerts": frozenset({"iris", "agent", "admin"}),
-    "settings": frozenset({"iris", "agent", "admin"}),
-    "activity": frozenset({"iris", "agent", "admin"}),
+    "settings": frozenset({"agent", "admin"}),
+    "activity": frozenset({"agent", "admin"}),
     # Irrigation reads (VD-60, #1173): the REST JSON of API-IRR-01, -02, -10 and -11.
     "irrigation_status": frozenset({"iris", "agent", "admin"}),
     "irrigation_schedule": frozenset({"iris", "agent", "admin"}),
@@ -954,36 +906,30 @@ TOOL_AUDIENCES: dict[str, frozenset[str]] = {
     # #1346: the greenhouse snapshot (Now's AI-written summary). Never Iris or the experiment arm: the snapshot is
     # never an input to a plan.
     "get_greenhouse_snapshot": frozenset({"agent", "admin"}),
-    # Knowledge
-    "lessons": frozenset({"iris", "admin"}),
-    "lessons_search": frozenset({"iris", "admin"}),
-    "knowledge_search": frozenset({"iris", "admin"}),
     # Crops + topology (read-only crop context is experiment-safe; the
     # action-verb crops/observations tools carry writes, so they are not)
-    "crops": frozenset({"iris", "admin"}),
-    "observations": frozenset({"iris", "admin"}),
-    "topology": frozenset({"iris", "experiment", "agent", "admin"}),
-    "position_current": frozenset({"iris", "experiment", "agent", "admin"}),
-    "crop_history": frozenset({"iris", "experiment", "admin"}),
-    "crop_lifecycle": frozenset({"iris", "experiment", "admin"}),
+    "crops": frozenset({"admin"}),
+    "observations": frozenset({"admin"}),
+    "topology": frozenset({"experiment", "agent", "admin"}),
+    "position_current": frozenset({"experiment", "agent", "admin"}),
+    "crop_history": frozenset({"experiment", "admin"}),
+    "crop_lifecycle": frozenset({"experiment", "admin"}),
     # Writes. The planner writes no setting (climate refactor 4.2): set_setting is for named agents and admin, and
     # the service refuses an agent anything but an operator switch.
     "set_setting": frozenset({"agent", "admin"}),
     # The daily review (5.1): Iris stores its review; admin requests a manual one.
     "review_write": frozenset({"iris", "admin"}),
-    "lessons_manage": frozenset({"iris", "admin"}),
     # Operator-only surfaces (never in the Hermes include list)
     "review_run": frozenset({"admin"}),
     "query": frozenset({"admin"}),
-    # Irrigation writes (VD-64, #1177; VD-61, #1174): one surface for every agent, Iris included (D-IRP-21).
-    # trigger_id only annotates the activity log; the review passes its own run id.
-    "irrigation_schedule_set": frozenset({"iris", "agent", "admin"}),
-    "irrigation_line_set": frozenset({"iris", "agent", "admin"}),
-    "irrigation_run": frozenset({"iris", "agent", "admin"}),
-    "irrigation_stop": frozenset({"iris", "agent", "admin"}),
-    "irrigation_clear_fault": frozenset({"iris", "agent", "admin"}),
+    # Irrigation writes (VD-64, #1177; VD-61, #1174): named agents and admin; the reviewer changes no watering (#2199).
+    "irrigation_schedule_set": frozenset({"agent", "admin"}),
+    "irrigation_line_set": frozenset({"agent", "admin"}),
+    "irrigation_run": frozenset({"agent", "admin"}),
+    "irrigation_stop": frozenset({"agent", "admin"}),
+    "irrigation_clear_fault": frozenset({"agent", "admin"}),
     # Plantings (#1328): records only (no setting, band or target), over verdify_services.crops. Named agents and
-    # admin; Iris stays read-only on plantings and the experiment arm gets none.
+    # admin; the reviewer and the experiment arm get none.
     "crop_locations": frozenset({"agent", "admin"}),
     "resolve_positions": frozenset({"agent", "admin"}),
     "record_planting": frozenset({"agent", "admin"}),
@@ -1188,7 +1134,8 @@ async def mcp_ready(_request):
     # Readiness validates the complete server registry, not the current probe's
     # unauthenticated protocol view. Protocol tools/list is audience-filtered.
     registered = {tool.name for tool in await mcp.list_tools_unfiltered()}
-    missing = sorted(HERMES_REQUIRED_TOOLS - registered)
+    required = audience_allowlist("iris")
+    missing = sorted(required - registered)
     db_error: str | None = None
     conn: asyncpg.Connection | None = None
     try:
@@ -1217,7 +1164,7 @@ async def mcp_ready(_request):
     return JSONResponse(
         {
             "ready": ready,
-            "required_tools": sorted(HERMES_REQUIRED_TOOLS),
+            "required_tools": sorted(required),
             "missing_tools": missing,
             "db": "ok" if db_error is None else "unavailable",
             "db_error_class": db_error,
@@ -2637,7 +2584,7 @@ async def get_setpoints() -> str:
 
 
 # ═══════════════════════════════════════════════════════════════
-# REVIEW REQUEST AND MEMORY
+# REVIEW REQUEST
 # ═══════════════════════════════════════════════════════════════
 
 
@@ -2680,24 +2627,6 @@ async def review_run(
     finally:
         await conn.close()
     return _tool_ok(ReviewRequested(run_id=run_id, review_date=day))
-
-
-@mcp.tool()
-async def lessons() -> str:
-    """Get active planner lessons (accumulated operational knowledge)."""
-    conn = await _db()
-    try:
-        rows = await conn.fetch("""
-            SELECT category, condition, lesson, confidence, times_validated
-            FROM planner_lessons WHERE is_active = true AND superseded_by IS NULL
-            ORDER BY CASE confidence WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
-                     times_validated DESC
-            LIMIT 10
-        """)
-        validated = [LessonSummary.model_validate(dict(r)).model_dump(mode="json") for r in rows]
-        return json.dumps(validated)
-    finally:
-        await conn.close()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -2862,23 +2791,12 @@ async def history(metric: str = "climate", hours: int = 24, resolution_min: int 
 # ═══════════════════════════════════════════════════════════════
 
 
-def _crops_legacy_write_refusal() -> str | None:
-    """Iris stays read-only on plantings (#1328): its crops create and deactivate are refused."""
-    caller = current_actor()
-    if caller is None or caller.source == "iris":
-        return json.dumps(
-            {
-                "error": "Iris does not record plantings; a person (dashboard Crops) or a named agent does (record_planting)"
-            }
-        )
-    return None
-
-
 async def _crops_legacy_write(write) -> str:
     """The crops tool's create and deactivate through verdify_services.crops, answered in the tool's old JSON
     style: the planting, or {"error", "problem"}."""
-    caller = current_actor()
-    actor = ServiceActor(source=caller.source, name=caller.name)
+    actor = _service_actor()
+    if actor is None:
+        return json.dumps({"error": "forbidden: no resolved caller"})
     conn = await _db()
     try:
         result = await write(conn, actor)
@@ -2956,9 +2874,6 @@ async def crops(action: str, crop_id: int = 0, data: str = "") -> str:
                 payload = CropCreate.model_validate(d)
             except ValidationError as e:
                 return json.dumps({"error": "CropCreate validation failed", "details": json.loads(e.json())})
-            refused = _crops_legacy_write_refusal()
-            if refused:
-                return refused
             control = sorted(
                 name
                 for name in ("target_dli", "target_vpd_low", "target_vpd_high", "base_temp_f")
@@ -3009,9 +2924,6 @@ async def crops(action: str, crop_id: int = 0, data: str = "") -> str:
 
         elif action == "deactivate" and crop_id:
             # #1328: ends the planting through the service, so its places close and it is attributed.
-            refused = _crops_legacy_write_refusal()
-            if refused:
-                return refused
             body = {"end_reason": "removed", "reason": d.get("reason")}
             return await _crops_legacy_write(lambda c, actor: crop_service.end(c, actor, crop_id, body))
 
@@ -3315,8 +3227,11 @@ async def alerts(action: str = "list", alert_id: int = 0, data: str = "") -> str
     disposition is the merged status and the unacknowledged rows are the open-alert count
     acknowledge: mark every repeat as seen
     resolve: close every repeat with resolution notes (data can be JSON or plain text)
-    acknowledge and resolve are recorded as the calling credential (iris,
-    agent:<name> or agent:admin); acknowledged_by and resolved_by in data are ignored."""
+    acknowledge and resolve are recorded as the calling credential (agent:<name> or
+    agent:admin); acknowledged_by and resolved_by in data are ignored. The daily reviewer
+    only lists."""
+    if action != "list" and (caller := current_actor()) is not None and caller.source == "iris":
+        return json.dumps({"error": "forbidden: the daily reviewer only lists alerts"})
     d: dict[str, Any] = {}
     if data:
         try:
@@ -3343,31 +3258,15 @@ async def alerts(action: str = "list", alert_id: int = 0, data: str = "") -> str
             return json.dumps({"ok": True, "alert_id": alert_id, "action": done})
 
         elif action == "resolve" and alert_id:
-            # alert_log.id is an integer, so an id beyond it is simply unknown, as the service answers.
-            dependency = (
-                await conn.fetchrow("SELECT alert_type, source FROM alert_log WHERE id=$1", alert_id)
-                if abs(alert_id) < 2**31
-                else None
-            )
-            if (
-                dependency
-                and dependency["alert_type"] == "planner_tool_dependency_failed"
-                and dependency["source"] == "mcp"
-            ):
-                return json.dumps(
-                    {"error": "semantic dependency alerts resolve only after successful same-tool retrieval"}
-                )
-            # VD-59: after the retrieval check, so a semantic dependency alert
-            # keeps its own refusal; the actor never comes from data.
+            # VD-59: the actor comes only from the request, never from data.
             actor = _service_actor()
             if actor is None:
                 return json.dumps({"error": "forbidden: no resolved caller"})
-            default_resolution = "Resolved by Iris" if actor.source == "iris" else f"Resolved by {actor.source}"
             try:
                 res = AlertResolvePayload.model_validate(
                     {
                         "resolved_by": actor.source,
-                        "resolution": d.get("resolution") or default_resolution,
+                        "resolution": d.get("resolution") or f"Resolved by {actor.source}",
                     }
                 )
             except ValidationError as e:
@@ -3661,177 +3560,11 @@ async def band_profile_preview(
 
 
 # ═══════════════════════════════════════════════════════════════
-# LESSON MANAGEMENT
-# ═══════════════════════════════════════════════════════════════
-
-
-async def _lesson_state_row(conn, lesson_id: int) -> dict | None:
-    """Fetch the columns needed to derive a lesson's lifecycle state.
-
-    `last_validated > created_at` is the authoritative "validated beyond
-    creation" signal; `times_validated` is the fallback the derive helper uses
-    when that flag is unavailable. Returns None if the lesson doesn't exist.
-    """
-    return await conn.fetchrow(
-        """
-        SELECT id, is_active, superseded_by, times_validated,
-               (last_validated IS NOT NULL AND created_at IS NOT NULL
-                AND last_validated > created_at) AS has_independent_validation
-          FROM planner_lessons WHERE id = $1
-        """,
-        lesson_id,
-    )
-
-
-@mcp.tool()
-async def lessons_manage(action: str, lesson_id: int = 0, data: str = "") -> str:
-    """Manage planner lessons (accumulated operational knowledge).
-
-    Actions: create, update, deactivate, validate, supersede.
-    Lifecycle state machine (G8): proposed -> validated -> superseded/retired.
-    State is derived from is_active/superseded_by/validation history; illegal
-    transitions (e.g. validating a superseded or retired lesson) are rejected.
-
-    create: data = {"category", "condition", "lesson", "confidence": "low|medium|high"}
-    update: data = {"lesson"?, "condition"?, "confidence"?}
-    validate: proposed/validated -> validated; increment times_validated, optionally upgrade confidence
-    deactivate: proposed/validated -> retired (terminal)
-    supersede: proposed/validated -> superseded by a newer lesson;
-        data = {"new_id": <existing lesson id>} (terminal)"""
-    d = json.loads(data) if data else {}
-    conn = await _db()
-    try:
-        if action == "create":
-            try:
-                payload = LessonCreate.model_validate(d)
-            except ValidationError as e:
-                return json.dumps({"error": "LessonCreate validation failed", "details": json.loads(e.json())})
-            row = await conn.fetchrow(
-                """
-                INSERT INTO planner_lessons (category, condition, lesson, confidence, times_validated, is_active, greenhouse_id)
-                VALUES ($1, $2, $3, $4, 1, true, 'vallery') RETURNING *""",
-                payload.category,
-                payload.condition,
-                payload.lesson,
-                payload.confidence,
-            )
-            return _json(dict(row))
-
-        elif action == "update" and lesson_id:
-            try:
-                patch = LessonUpdate.model_validate(d)
-            except ValidationError as e:
-                return json.dumps({"error": "LessonUpdate validation failed", "details": json.loads(e.json())})
-            set_fields = patch.model_dump(exclude_unset=True)
-            if not set_fields:
-                return json.dumps({"error": "No fields to update"})
-            sets = [f"{k} = ${i}" for i, k in enumerate(set_fields, start=2)]
-            vals = [lesson_id, *set_fields.values()]
-            row = await conn.fetchrow(f"UPDATE planner_lessons SET {', '.join(sets)} WHERE id = $1 RETURNING *", *vals)
-            return _json(dict(row)) if row else json.dumps({"error": "Lesson not found"})
-
-        elif action == "deactivate" and lesson_id:
-            cur = await _lesson_state_row(conn, lesson_id)
-            if cur is None:
-                return json.dumps({"error": "Lesson not found"})
-            state = derive_lesson_state(
-                is_active=cur["is_active"],
-                superseded_by=cur["superseded_by"],
-                times_validated=cur["times_validated"] or 1,
-                has_independent_validation=bool(cur["has_independent_validation"]),
-            )
-            if not is_legal_lesson_transition(state, "retired"):
-                return json.dumps(
-                    {"error": f"Illegal transition {state} -> retired", "lesson_id": lesson_id, "state": state}
-                )
-            if state == "retired":  # idempotent
-                return json.dumps({"ok": True, "lesson_id": lesson_id, "action": "deactivated", "state": "retired"})
-            await conn.execute("UPDATE planner_lessons SET is_active = false WHERE id = $1", lesson_id)
-            return json.dumps({"ok": True, "lesson_id": lesson_id, "action": "deactivated", "state": "retired"})
-
-        elif action == "validate" and lesson_id:
-            try:
-                val = LessonValidate.model_validate(d) if d else LessonValidate()
-            except ValidationError as e:
-                return json.dumps({"error": "LessonValidate validation failed", "details": json.loads(e.json())})
-            cur = await _lesson_state_row(conn, lesson_id)
-            if cur is None:
-                return json.dumps({"error": "Lesson not found"})
-            state = derive_lesson_state(
-                is_active=cur["is_active"],
-                superseded_by=cur["superseded_by"],
-                times_validated=cur["times_validated"] or 1,
-                has_independent_validation=bool(cur["has_independent_validation"]),
-            )
-            if not is_legal_lesson_transition(state, "validated"):
-                return json.dumps(
-                    {"error": f"Illegal transition {state} -> validated", "lesson_id": lesson_id, "state": state}
-                )
-            if val.confidence:
-                await conn.execute(
-                    "UPDATE planner_lessons SET times_validated = times_validated + 1, "
-                    "last_validated = now(), confidence = $2 WHERE id = $1",
-                    lesson_id,
-                    val.confidence,
-                )
-            else:
-                await conn.execute(
-                    "UPDATE planner_lessons SET times_validated = times_validated + 1, last_validated = now() WHERE id = $1",
-                    lesson_id,
-                )
-            return json.dumps({"ok": True, "lesson_id": lesson_id, "action": "validated", "state": "validated"})
-
-        elif action == "supersede" and lesson_id:
-            try:
-                sup = LessonSupersede.model_validate(d)
-            except ValidationError as e:
-                return json.dumps({"error": "LessonSupersede validation failed", "details": json.loads(e.json())})
-            if sup.new_id == lesson_id:
-                return json.dumps({"error": "A lesson cannot supersede itself", "lesson_id": lesson_id})
-            cur = await _lesson_state_row(conn, lesson_id)
-            if cur is None:
-                return json.dumps({"error": "Lesson not found", "lesson_id": lesson_id})
-            new_exists = await conn.fetchval("SELECT 1 FROM planner_lessons WHERE id = $1", sup.new_id)
-            if new_exists is None:
-                return json.dumps({"error": f"Superseding lesson {sup.new_id} not found", "new_id": sup.new_id})
-            state = derive_lesson_state(
-                is_active=cur["is_active"],
-                superseded_by=cur["superseded_by"],
-                times_validated=cur["times_validated"] or 1,
-                has_independent_validation=bool(cur["has_independent_validation"]),
-            )
-            if not is_legal_lesson_transition(state, "superseded"):
-                return json.dumps(
-                    {"error": f"Illegal transition {state} -> superseded", "lesson_id": lesson_id, "state": state}
-                )
-            # superseded lessons drop out of the live set (is_active=true AND
-            # superseded_by IS NULL); also flip is_active=false for clarity.
-            await conn.execute(
-                "UPDATE planner_lessons SET superseded_by = $2, is_active = false WHERE id = $1",
-                lesson_id,
-                sup.new_id,
-            )
-            return json.dumps(
-                {
-                    "ok": True,
-                    "lesson_id": lesson_id,
-                    "action": "superseded",
-                    "superseded_by": sup.new_id,
-                    "state": "superseded",
-                }
-            )
-
-        return json.dumps({"error": f"Unknown action '{action}'. Use: create, update, deactivate, validate, supersede"})
-    finally:
-        await conn.close()
-
-
-# ═══════════════════════════════════════════════════════════════
-# Sprint 23 — Topology + crop-history tools for Iris
+# Sprint 23 — Topology + crop-history tools
 # ═══════════════════════════════════════════════════════════════
 #
 # These expose the topology tables (zones/shelves/positions/equipment)
-# and the crop-history views to Iris, so planning decisions can reference
+# and the crop-history views, so an answer can reference
 # "what is currently at SOUTH-FLOOR-1" instead of opaque zone strings.
 
 
@@ -3949,264 +3682,6 @@ async def crop_lifecycle(crop_id: int) -> str:
 
 
 # ═══════════════════════════════════════════════════════════════
-# VECTORIZED RETRIEVAL (Cortex embed.main, migration 296, #1351)
-# ═══════════════════════════════════════════════════════════════
-#
-# lessons_search and knowledge_search embed the query with local Cortex
-# embed.main (2560-dim, #1351) and call fn_search_knowledge_embeddings()
-# against knowledge_embeddings (migration 296). The provider, endpoint, model
-# and key file come from config/ai.yaml models.embedding through
-# verdify_schemas.embeddings, which refuses any host but Cortex. A missing key
-# or config fails closed with a classified error instead of crashing.
-
-
-class SemanticDependencyFailure(Exception):
-    def __init__(self, reason: str):
-        self.reason = reason
-        super().__init__(reason)
-
-
-async def _semantic_dependency_lifecycle(tool: str, reason: str | None, started_at: datetime) -> None:
-    """One canonical warning per tool; only successful retrieval recovers it.
-
-    Lock and timestamps fence concurrent calls: a success that started before a
-    newer failure cannot resolve that newer failure. No query or provider error
-    text is retained. Existing MCP role grants cover this ordinary alert duty.
-    """
-    envelope = None
-    if reason is not None:
-        envelope = AlertEnvelope.model_validate(
-            {
-                "alert_type": "planner_tool_dependency_failed",
-                "severity": "warning",
-                "category": "system",
-                "message": f"{tool} semantic dependency failed: {reason}",
-                "details": {
-                    "tool": tool,
-                    "reason": reason,
-                    "embedding_model": _embeddings.EMBEDDING_MODEL,
-                    "embedding_dimensions": _embeddings.EMBEDDING_DIMENSIONS,
-                },
-            }
-        )
-    conn = await _db()
-    try:
-        async with conn.transaction():
-            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "mcp.semantic_dependency." + tool)
-            if envelope is not None:
-                await conn.execute(
-                    """WITH updated AS (
-                        UPDATE public.alert_log SET severity='warning', message=$2, details=$3::jsonb,
-                            updated_at=clock_timestamp()
-                        WHERE alert_type='planner_tool_dependency_failed' AND source='mcp'
-                          AND disposition IN ('open','acknowledged') AND resolved_at IS NULL
-                          AND details->>'tool'=$1 RETURNING id
-                    ) INSERT INTO public.alert_log (alert_type,severity,category,message,details,source)
-                      SELECT 'planner_tool_dependency_failed','warning','system',$2,$3::jsonb,'mcp'
-                      WHERE NOT EXISTS (SELECT 1 FROM updated)""",
-                    tool,
-                    envelope.message,
-                    json.dumps(envelope.details),
-                )
-            else:
-                await conn.execute(
-                    """UPDATE public.alert_log SET disposition='resolved',resolved_at=clock_timestamp(),
-                        resolved_by='mcp.semantic_retrieval',
-                        resolution='auto-resolved: same semantic tool completed embedding and retrieval',
-                        updated_at=clock_timestamp()
-                        WHERE alert_type='planner_tool_dependency_failed' AND source='mcp'
-                          AND disposition IN ('open','acknowledged') AND resolved_at IS NULL
-                          AND details->>'tool'=$1 AND updated_at <= $2""",
-                    tool,
-                    started_at,
-                )
-    finally:
-        await conn.close()
-
-
-async def _semantic_failure_result(tool: str, reason: str, started_at: datetime) -> str:
-    try:
-        await _semantic_dependency_lifecycle(tool, reason, started_at)
-        recorded = True
-    except Exception as exc:
-        print(f"[mcp.semantic_alert] unavailable: {type(exc).__name__}", file=sys.stderr)
-        recorded = False
-    return json.dumps(
-        {"error": f"{tool} semantic dependency failed", "reason": reason, "canonical_alert_recorded": recorded}
-    )
-
-
-async def _embed_query(text: str) -> list[float]:
-    """Embed a query with Cortex embed.main; raise a classified, credential-free dependency failure."""
-    try:
-        settings = _embeddings.load_embedding_settings()
-        api_key = _embeddings.read_api_key(settings)
-        return await _embeddings.embed_query(settings, text, api_key=api_key)
-    except _embeddings.EmbeddingError as exc:
-        print(f"[mcp.embed_query] failed: {exc.reason}", file=sys.stderr)
-        reason = exc.reason if exc.reason in _EMBED_FAILURE_REASONS else "embedding_provider_failed"
-        raise SemanticDependencyFailure(reason) from None
-
-
-_EMBED_FAILURE_REASONS = frozenset(
-    {
-        "embedding_config_invalid",
-        "embedding_credential_missing",
-        "embedding_provider_failed",
-        "embedding_invalid_response",
-    }
-)
-
-
-@mcp.tool()
-async def lessons_search(query: str, top_k: int = 10, min_confidence: str = "low") -> str:
-    """Semantic search across planner_lessons.
-
-    Use this to pull the lessons most relevant to a *forward-looking* condition
-    (e.g. "hot dry day with 1100 W/m² solar peak") rather than relying on the
-    static top-10-by-confidence list the prompt context surfaces by default.
-
-    Args:
-        query: free-text description of the conditions or topic you care about
-        top_k: max results (default 10, cap 25)
-        min_confidence: 'low' | 'medium' | 'high' — filter by minimum confidence
-            of the underlying planner_lessons row. Most lessons are 'low' so
-            the default is permissive.
-
-    Returns: JSON array of {id, category, condition, lesson, confidence,
-    times_validated, distance} sorted by ascending cosine distance.
-    """
-    top_k = max(1, min(int(top_k), 25))
-    started_at = datetime.now(ZoneInfo("UTC"))
-    try:
-        embedding = await _embed_query(query)
-    except SemanticDependencyFailure as exc:
-        return await _semantic_failure_result("lessons_search", exc.reason, started_at)
-
-    rank_floor = {"low": 1, "medium": 2, "high": 3}.get(min_confidence, 1)
-    conn = None
-    try:
-        conn = await _db()
-        rows = await conn.fetch(
-            """
-            WITH hits AS (
-              SELECT source_id, content, metadata, distance
-                FROM fn_search_knowledge_embeddings($1::halfvec, $2, ARRAY['lesson']::text[])
-            )
-            SELECT pl.id, pl.category, pl.condition, pl.lesson, pl.confidence,
-                   pl.times_validated, pl.is_active, h.distance
-              FROM hits h
-              JOIN planner_lessons pl ON pl.id::text = h.source_id
-             WHERE pl.is_active = true AND pl.superseded_by IS NULL
-               AND NOT fn_dli_proxy_lesson_invalid(pl.condition, pl.lesson)
-               AND CASE pl.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END >= $3
-             ORDER BY h.distance
-            """,
-            _embeddings.halfvec_literal(embedding),
-            top_k,
-            rank_floor,
-        )
-        result = _json([dict(r) for r in rows])
-    except Exception:
-        return await _semantic_failure_result("lessons_search", "semantic_query_failed", started_at)
-    finally:
-        if conn is not None:
-            await conn.close()
-    try:
-        await _semantic_dependency_lifecycle("lessons_search", None, started_at)
-    except Exception as exc:
-        print(f"[mcp.semantic_alert] unavailable: {type(exc).__name__}", file=sys.stderr)
-        return json.dumps(
-            {
-                "error": "semantic retrieval succeeded but canonical lifecycle unavailable",
-                "canonical_alert_resolved": False,
-            }
-        )
-    return result
-
-
-@mcp.tool()
-async def knowledge_search(
-    query: str,
-    top_k: int = 8,
-    source_types: str = "lesson,plan,site_doc,playbook,observation",
-) -> str:
-    """Semantic search across docs, playbook, historical plans, lessons, and observations.
-
-    Use this when you need reference-level knowledge: "what does the playbook
-    say about vent oscillation?", "summarize the controller mode hierarchy",
-    "have I seen a 1100 W/m² solar day before, and what did I try?". The
-    source_types argument lets you scope the search:
-
-      site_doc — public website Markdown plus operator-facing docs in docs/**/*.md
-      playbook — the planner playbook + skills mirror (chunked by heading)
-      plan     — past plan_journal hypotheses + actual_outcome rows
-      lesson   — planner_lessons rows (same corpus as lessons_search)
-      observation — historical crop observations, health notes, and stress tags
-
-    Args:
-        query: free-text query
-        top_k: max results (default 8, cap 25)
-        source_types: comma-separated subset of the five sources
-
-    Returns: JSON array of {source_type, source_id, content, metadata, distance}.
-    """
-    top_k = max(1, min(int(top_k), 25))
-    types = [s.strip() for s in source_types.split(",") if s.strip()]
-    valid = {"lesson", "plan", "site_doc", "playbook", "observation"}
-    types = [t for t in types if t in valid]
-    if not types:
-        return json.dumps(
-            {"error": "source_types must include at least one of: lesson, plan, site_doc, playbook, observation"}
-        )
-
-    started_at = datetime.now(ZoneInfo("UTC"))
-    try:
-        embedding = await _embed_query(query)
-    except SemanticDependencyFailure as exc:
-        return await _semantic_failure_result("knowledge_search", exc.reason, started_at)
-
-    conn = None
-    try:
-        conn = await _db()
-        rows = await conn.fetch(
-            """
-            SELECT source_type, source_id, chunk_idx, content, metadata, distance
-              FROM fn_search_knowledge_embeddings($1::halfvec, $2, $3::text[]) h
-             WHERE h.source_type <> 'lesson'
-                OR EXISTS (
-                     SELECT 1
-                       FROM planner_lessons pl
-                      WHERE pl.id::text = h.source_id
-                        AND pl.is_active = true
-                        AND pl.superseded_by IS NULL
-                        AND NOT fn_dli_proxy_lesson_invalid(pl.condition, pl.lesson)
-                   )
-            """,
-            _embeddings.halfvec_literal(embedding),
-            top_k,
-            types,
-        )
-        result = _json([dict(r) for r in rows])
-    except Exception:
-        return await _semantic_failure_result("knowledge_search", "semantic_query_failed", started_at)
-    finally:
-        if conn is not None:
-            await conn.close()
-    try:
-        await _semantic_dependency_lifecycle("knowledge_search", None, started_at)
-    except Exception as exc:
-        print(f"[mcp.semantic_alert] unavailable: {type(exc).__name__}", file=sys.stderr)
-        return json.dumps(
-            {
-                "error": "semantic retrieval succeeded but canonical lifecycle unavailable",
-                "canonical_alert_resolved": False,
-            }
-        )
-    return result
-
-
-# ═══════════════════════════════════════════════════════════════
 # IRRIGATION WRITES (VD-64, #1177; VD-61, #1174)
 # ═══════════════════════════════════════════════════════════════
 # Thin adapters over verdify_services.irrigation.writes: the same validation, refusal codes and activity row as the
@@ -4249,9 +3724,7 @@ async def _irrigation_write(tool: str, write):
 
     caller = current_actor()
     if caller is None:
-        return _tool_problem(
-            problem("forbidden", "A water write needs a resolved caller: Iris, a named agent or admin")
-        )
+        return _tool_problem(problem("forbidden", "A water write needs a resolved caller: a named agent or admin"))
     actor = Actor(source=caller.source, name=caller.name)
     conn = None
     try:
@@ -4334,13 +3807,13 @@ async def irrigation_schedule_set(
     and the limit of 24 schedules.
 
     manual stores false on every create and edit unless you pass true, so an edit clears a person's flag: manual_before
-    says so and Activity shows "manual cleared". Only Iris is refused with manual, on an edit or a delete. Before the
-    irrigation firmware the write is stored and reaches the controller with the first program push. The same request_id
-    (a UUID) and arguments return the stored result with replayed: true.
+    says so and Activity shows "manual cleared". Before the irrigation firmware the write is stored and reaches the
+    controller with the first program push. The same request_id (a UUID) and arguments return the stored result with
+    replayed: true.
 
     Refusals are the Problem JSON with isError: invalid_request, unknown_target, out_of_range (min and max are the bounds
-    for the line kind), too_close (two starts on a line under 30 min apart), too_many_schedules, manual,
-    request_id_reused, forbidden, and unavailable (the database; retry with the same request_id)."""
+    for the line kind), too_close (two starts on a line under 30 min apart), too_many_schedules, request_id_reused,
+    forbidden, and unavailable (the database; retry with the same request_id)."""
     from verdify_services.irrigation import writes
     from verdify_services.problems import problem
 
@@ -4445,8 +3918,7 @@ async def irrigation_line_set(
 
     manual: a definition edit (enabled, vpd_member, schedule_member, daily_cap_min or vpd_reserve_min) stores what you
     pass, false by default, so it clears a person's flag: manual_before says so and Activity shows "manual cleared". A
-    pause or resume never changes it, even with manual beside it; manual alone sets it. Only Iris is refused with manual:
-    on a manual line, a pause included, and on all while any line is manual.
+    pause or resume never changes it, even with manual beside it; manual alone sets it.
 
     Only a person records a line's one-time check, on the dashboard: enabling a line with no recorded check, or turning
     schedule_member on with none, is check_required, and the same call succeeds once it is recorded. Before the
@@ -4455,8 +3927,8 @@ async def irrigation_line_set(
 
     Refusals are the Problem JSON with isError: out_of_range (min and max are the bounds), check_required,
     invalid_request (all with any field but paused_until, manual included; a mister flag off L04, L07 or L09),
-    line_disabled (vpd_member true on a line that stays disabled), unknown_target, manual, request_id_reused, forbidden, and unavailable (the database; retry with the same
-    request_id)."""
+    line_disabled (vpd_member true on a line that stays disabled), unknown_target, request_id_reused, forbidden, and
+    unavailable (the database; retry with the same request_id)."""
     from verdify_services.irrigation import writes
 
     definition = {
@@ -4866,9 +4338,8 @@ async def irrigation_history(
 # ═══════════════════════════════════════════════════════════════
 # PLANTING TOOLS (#1328): verdify_services.crops, the Crops page's service
 # ═══════════════════════════════════════════════════════════════
-# Records only: no tool here changes a setting, band or target. Open to named agents and admin; Iris stays read-only
-# on plantings (its crops tool refuses create and deactivate). Each write returns the planting with its resolved cells
-# and id, so undo is remove_planting(end_reason="removed").
+# Records only: no tool here changes a setting, band or target. Open to named agents and admin. Each write returns the
+# planting with its resolved cells and id, so undo is remove_planting(end_reason="removed").
 
 _Positions = Annotated[
     list[str],

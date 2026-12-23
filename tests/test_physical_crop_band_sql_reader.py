@@ -246,7 +246,8 @@ def test_private_sql_actual_transport_and_planner_public_render(isolated_pg):  #
     # rendering receives the same shared typed climate projection.
     import yaml
 
-    iris = yaml.safe_load((ROOT / "hermes/iris/config.yaml").read_text())
+    hermes = yaml.safe_load((ROOT / "deploy/k8s/components/hermes-iris/hermes-config.yaml").read_text())
+    iris = yaml.safe_load(hermes["data"]["config.yaml"])
     assert "scorecard" in iris["mcp_servers"]["verdify_greenhouse"]["tools"]["include"]
     climate = card.climate_evidence()
     assert (

@@ -111,22 +111,17 @@ def test_lan_metadata_cluster_and_other_ports_denied(rendered, address, port):
     assert not allowed(policy, address, port)
 
 
-def test_only_declared_dns_database_and_fixed_relay_paths(rendered):
+def test_only_declared_dns_and_database_paths(rendered):
     p = next(
         x for x in rendered if x and x["kind"] == "NetworkPolicy" and x["metadata"]["name"] == "verdify-mcp-egress"
     )
     assert not allowed(p, "1.1.1.1", 443)
-    # #1351: embeddings go to local Cortex; #1352: no chat relay. MCP reaches no verdify-outbound port.
-    for port in (8081, 8082):
+    # MCP calls no model and no relay (#1352, #2199): no verdify-outbound port and no ingress pod.
+    for port in (8081, 8082, 8083):
         assert not allowed(p, "10.42.1.4", port, pod_labels={"app.kubernetes.io/component": "outbound"})
-    # The ingress address is translated to a traefik-apps pod before policy: only their websecure port 8443.
     traefik = {"app.kubernetes.io/name": "traefik"}
-    assert allowed(p, "10.42.5.6", 8443, pod_labels=traefik, namespace="traefik-apps")
-    for port in (8080, 8000, 9443, 9444):
+    for port in (8080, 8000, 8443, 9443, 9444):
         assert not allowed(p, "10.42.5.6", port, pod_labels=traefik, namespace="traefik-apps")
-    assert not allowed(p, "10.42.5.6", 8443, pod_labels=traefik, namespace="verdify-prod")
-    assert not allowed(p, "10.42.5.6", 8443, pod_labels={"app.kubernetes.io/name": "x"}, namespace="traefik-apps")
-    assert not allowed(p, "10.42.1.4", 8083, pod_labels={"app.kubernetes.io/component": "outbound"})
     assert allowed(p, "10.42.1.2", 5432, pod_labels={"app.kubernetes.io/component": "db"})
     assert not allowed(p, "10.42.1.2", 5432, pod_labels={"app.kubernetes.io/component": "api"})
     assert not allowed(p, "10.42.1.2", 5432, pod_labels={"app.kubernetes.io/component": "db"}, namespace="other")

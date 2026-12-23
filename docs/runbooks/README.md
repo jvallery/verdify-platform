@@ -32,8 +32,6 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [mcp-client-attribution.md](mcp-client-attribution.md) | How MCP events are attributed to a client |
 | [public-api-load-bounds.md](public-api-load-bounds.md) | The public API's request bounds |
 | [grafana-saved-public.md](grafana-saved-public.md) | Public sharing of the product Grafana dashboards |
-| [planner-semantic-dependency.md](planner-semantic-dependency.md) | The reviewer's search tools and their embedding provider |
-| [iris-reference-inventory.md](iris-reference-inventory.md) | Changing what Iris is told: its SOUL, the payload preflight and the playbook |
 | [database-credential-rotation.md](database-credential-rotation.md) | Rotating the application database password |
 | [mcp-call-audit.md](mcp-call-audit.md) | What the MCP audit log records of a call |
 | [mcp-network-boundary.md](mcp-network-boundary.md) | The MCP server's ServiceAccount and egress |

@@ -109,5 +109,9 @@ time through the irrigation engine, and the fog keeps running while they pulse.
 - Sealed-vent misting can reach 70-85% RH in 2-5 min, but heat builds without ventilation
 - Above ~85 F, heat stress is engineering-limited (addressable with shade cloth + fan-and-pad), not physics-limited
 - Wet-bulb depression at 5,090ft/15% RH reaches ~31 F - evaporative cooling is exceptionally powerful here
+- The forecast of the sun is much less reliable than the forecast of the temperature. From December 9 to 21, 2026
+  the day's measured sun was 63 to 87% of the forecast made the evening before. The day's mean temperature was within
+  5 F of that forecast on twelve of the thirteen days and 7.8 F above it on December 20. The reviewer's notes of July
+  to September 2026 record days with far more sun than forecast.
 - Slab thermal mass: ~7,300 BTU/F effective (slab + sub-slab soil), time constant ~11.5h, provides 7-10 F overnight retention
 - Air exchange at 4,900 CFM: full volume replaced every 44 seconds

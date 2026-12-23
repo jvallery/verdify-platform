@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import hashlib
 import importlib.util
 import io
@@ -349,27 +348,25 @@ def _hermes_config_documents() -> tuple[dict, dict, str]:
 
 
 def test_hermes_profile_pins_openai_gpt_6_luna_xhigh_at_the_runtime_key():
-    _manifest, embedded, _readiness_source = _hermes_config_documents()
-    canonical = yaml.safe_load((REPO_ROOT / "hermes/iris/config.yaml").read_text())
+    _manifest, profile, _readiness_source = _hermes_config_documents()
+    assert profile["model"] == {
+        "default": "gpt-6-luna",
+        "provider": "custom",
+        "base_url": "https://api.openai.com/v1",
+    }
+    assert profile["agent"]["reasoning_effort"] == "xhigh"
 
-    assert (
-        embedded["model"]
-        == canonical["model"]
-        == {
-            "default": "gpt-6-luna",
-            "provider": "custom",
-            "base_url": "https://api.openai.com/v1",
-        }
-    )
-    assert "reasoning_effort" not in embedded["model"]
-    assert "reasoning_effort" not in canonical["model"]
-    assert embedded["agent"]["reasoning_effort"] == canonical["agent"]["reasoning_effort"] == "xhigh"
 
-    # The embedded k3s profile must remain structurally equivalent as parsed,
-    # except for the intentionally environment-specific MCP endpoint.
-    normalized = json.loads(json.dumps(embedded))
-    normalized["mcp_servers"]["verdify_greenhouse"]["url"] = canonical["mcp_servers"]["verdify_greenhouse"]["url"]
-    assert normalized == canonical
+def test_the_gateway_offers_the_one_tool_list_and_nothing_of_its_own():
+    """#2199: no toolset of Hermes's own (files, code, skills, memory), and the listed tools directly, not behind
+    its search tool. An empty include list would offer every tool the server serves."""
+    _manifest, profile, _readiness_source = _hermes_config_documents()
+    assert profile["platform_toolsets"] == {"api_server": ["verdify_greenhouse"]}
+    assert profile["tools"] == {"tool_search": {"enabled": "off"}}
+    assert set(profile["mcp_servers"]) == {"verdify_greenhouse"}
+    tools = profile["mcp_servers"]["verdify_greenhouse"]["tools"]
+    assert set(tools) == {"include", "resources", "prompts"} and tools["include"]
+    assert (tools["resources"], tools["prompts"]) == (False, False)
 
 
 def test_planner_audit_metadata_and_readme_match_live_hermes_profile():
@@ -380,7 +377,8 @@ def test_planner_audit_metadata_and_readme_match_live_hermes_profile():
         "model": profile["model"]["default"],
         "base_url": profile["model"]["base_url"],
         "reasoning_effort": profile["agent"]["reasoning_effort"],
-        "purpose": "Audit metadata for the live Hermes Iris profile. Runtime source: hermes/iris/config.yaml.",
+        "purpose": "Audit metadata for the live Hermes Iris profile. Runtime source: "
+        "deploy/k8s/components/hermes-iris/hermes-config.yaml.",
     }
     ai_config = yaml.safe_load((REPO_ROOT / "config/ai.yaml").read_text())
     vision_copy = yaml.safe_load((REPO_ROOT / "deploy/k8s/vision/src/ai.yaml").read_text())
@@ -388,8 +386,7 @@ def test_planner_audit_metadata_and_readme_match_live_hermes_profile():
     assert vision_copy == ai_config
 
     # Model truth is the source-owned runtime profile, audit copies, README and
-    # public API label. Installed prompt/playbook text is separately source-bound;
-    # changing a model must not force an ingestor or inventory payload rollout.
+    # public API label; changing a model must not force an ingestor rollout.
     readme = (REPO_ROOT / "README.md").read_text()
     assert "GPT-6 Luna / xhigh" in readme
     assert "GPT-5.6 Luna" not in readme
@@ -436,7 +433,8 @@ def test_argocd_sync_waves_gate_mcp_then_hermes_then_ingestor_without_pod_templa
 
 def test_hermes_profile_revision_rolls_and_reseeds_on_config_change():
     manifest, _profile, _readiness_source = _hermes_config_documents()
-    expected_profile = hashlib.sha256(manifest["data"]["config.yaml"].encode()).hexdigest()[:12]
+    profile = manifest["data"]["config.yaml"] + manifest["data"]["SOUL.md"]
+    expected_profile = hashlib.sha256(profile.encode()).hexdigest()[:12]
     workloads = yaml.safe_load_all((REPO_ROOT / "deploy/k8s/components/hermes-iris/hermes-iris.yaml").read_text())
     workload = next(document for document in workloads if document.get("kind") == "Deployment")
 
@@ -448,9 +446,8 @@ def test_hermes_profile_revision_rolls_and_reseeds_on_config_change():
     assert init_by_name["seed-config"]["command"] == [
         "sh",
         "-c",
-        "python3 /etc/verdify/iris-inventory/seed-inventory.py && "
-        "cp -f /etc/verdify/hermes-config/config.yaml /opt/data/config.yaml && "
-        "echo 'seeded /opt/data/config.yaml from verdify-hermes-iris-config'",
+        "cp -f /etc/verdify/hermes-config/config.yaml /etc/verdify/hermes-config/SOUL.md /opt/data/ && "
+        "echo 'seeded config.yaml and SOUL.md from verdify-hermes-iris-config'",
     ]
 
 
@@ -471,17 +468,6 @@ def test_openai_rollback_removes_cortex_only_runtime_patch_machinery():
     assert "HERMES_STREAM_STALE_TIMEOUT" not in env_names
 
 
-def _readiness_required_tools(source: str) -> set[str]:
-    tree = ast.parse(source)
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "REQUIRED" for target in node.targets
-        ):
-            value = ast.literal_eval(node.value)
-            return set(value)
-    raise AssertionError("Hermes readiness REQUIRED set is missing")
-
-
 def _hermes_probe_namespace(source: str) -> dict[str, object]:
     namespace = {"__name__": "hermes_probe_test"}
     exec(compile(source, "tool-readiness.py", "exec"), namespace)  # noqa: S102
@@ -492,27 +478,16 @@ def _hermes_mcp_log(stamp: str, message: str, level: str = "INFO", logger: str =
     return f"{stamp} {level} {logger}: {message}\n"
 
 
-def test_hermes_readiness_covers_the_exact_configured_mcp_allowlist(mcp_server):
-    _manifest, profile, readiness_source = _hermes_config_documents()
-    configured = set(profile["mcp_servers"]["verdify_greenhouse"]["tools"]["include"])
-
-    assert _readiness_required_tools(readiness_source) == configured
-    assert mcp_server.HERMES_REQUIRED_TOOLS == configured
-    assert "review_write" in configured
-    assert not {"set_plan", "set_tunable", "acknowledge_trigger", "plan_evaluate", "set_setting"} & configured
-
-
-def test_hermes_readiness_parses_exact_tool_names_not_substrings():
-    manifest, _profile, source = _hermes_config_documents()
-    namespace = _hermes_probe_namespace(source)
-    configured_tool_names = namespace["configured_tool_names"]
+def test_hermes_readiness_reads_the_one_configured_tool_list():
+    manifest, profile, source = _hermes_config_documents()
+    configured_tool_names = _hermes_probe_namespace(source)["configured_tool_names"]
     config_text = manifest["data"]["config.yaml"]
-    without_lessons = config_text.replace("        - lessons\n", "")
+    include = profile["mcp_servers"]["verdify_greenhouse"]["tools"]["include"]
 
-    configured = configured_tool_names(without_lessons)
-
-    assert "lessons_search" in configured
-    assert "lessons" not in configured
+    assert configured_tool_names(config_text) == set(include)
+    # Exact names, not substrings.
+    renamed = configured_tool_names(config_text.replace("        - climate\n", "        - climate_history\n"))
+    assert "climate_history" in renamed and "climate" not in renamed
 
 
 def test_hermes_client_state_ignores_persistent_prestart_history(tmp_path):
@@ -1037,14 +1012,12 @@ def test_hermes_revival_text_inside_another_line_does_not_acknowledge(tmp_path):
 
 
 def test_hermes_readiness_main_fails_closed_across_client_server_and_config_matrix(monkeypatch, capsys):
-    manifest, _profile, source = _hermes_config_documents()
+    manifest, profile, source = _hermes_config_documents()
     namespace = _hermes_probe_namespace(source)
     config_text = manifest["data"]["config.yaml"]
-    missing_config = config_text.replace("        - lessons\n", "")
-    unexpected_config = config_text.replace(
-        "        - lessons\n",
-        "        - lessons\n        - unexpected_tool\n",
-    )
+    include = profile["mcp_servers"]["verdify_greenhouse"]["tools"]["include"]
+    empty_config = config_text.replace("".join(f"        - {name}\n" for name in include), "")
+    assert empty_config != config_text
     monkeypatch.setenv("HERMES_PROCESS_START_EPOCH", "0")
 
     cases = [
@@ -1053,9 +1026,8 @@ def test_hermes_readiness_main_fails_closed_across_client_server_and_config_matr
         ("disconnected", False, (True, [], None), config_text, False),
         ("fatal", True, (True, [], None), config_text, False),
         ("connected", False, (False, [], "TimeoutError"), config_text, False),
-        ("connected", False, (False, ["set_plan"], None), config_text, False),
-        ("connected", False, (True, [], None), missing_config, False),
-        ("connected", False, (True, [], None), unexpected_config, False),
+        ("connected", False, (False, ["review_write"], None), config_text, False),
+        ("connected", False, (True, [], None), empty_config, False),
     ]
     for state, fatal, server_result, configured, expected_ready in cases:
         namespace["hermes_client_state"] = lambda *_args, _state=state, _fatal=fatal, **_kwargs: {
@@ -1064,7 +1036,7 @@ def test_hermes_readiness_main_fails_closed_across_client_server_and_config_matr
             "last_event_at": 1.0,
             "unacknowledged_disconnect_since": 1.0 if _state in {"disconnected", "fatal"} else None,
         }
-        namespace["mcp_server_ready"] = lambda _result=server_result: _result
+        namespace["mcp_server_ready"] = lambda _configured, _result=server_result: _result
         namespace["open"] = lambda *_args, _configured=configured, **_kwargs: io.StringIO(_configured)
 
         return_code = namespace["main"](["--mode", "readiness"])
@@ -1072,6 +1044,7 @@ def test_hermes_readiness_main_fails_closed_across_client_server_and_config_matr
 
         assert return_code == (0 if expected_ready else 1)
         assert payload["ready"] is expected_ready
+        assert payload["missing_server_tools"] == server_result[1]
 
 
 def test_hermes_mcp_server_ready_checks_http_status_payload_and_required_tools(monkeypatch):
@@ -1089,89 +1062,43 @@ def test_hermes_mcp_server_ready_checks_http_status_payload_and_required_tools(m
         def __exit__(self, *_args):
             self.close()
 
-    # The first required tool an older MCP image must still serve leads the list.
-    required = sorted(namespace["REQUIRED"], key=lambda name: (name in namespace["PLAN_OPTIONAL"], name))
+    configured = {"alerts", "review_write"}
+    # A server that still offers more than the gateway's list serves it: the configuration may go first.
     monkeypatch.setattr(
         namespace["urllib"].request,
         "urlopen",
-        lambda *_args, **_kwargs: Response({"ready": True, "required_tools": required}),
+        lambda *_args, **_kwargs: Response({"ready": True, "required_tools": [*configured, "lessons"]}),
     )
-    assert namespace["mcp_server_ready"]() == (True, [], None)
+    assert namespace["mcp_server_ready"](configured) == (True, [], None)
 
     monkeypatch.setattr(
         namespace["urllib"].request,
         "urlopen",
-        lambda *_args, **_kwargs: Response({"ready": True, "required_tools": required[1:]}),
+        lambda *_args, **_kwargs: Response({"ready": True, "required_tools": ["alerts"]}),
     )
-    ready, missing, error = namespace["mcp_server_ready"]()
-    assert ready is False
-    assert missing == [required[0]]
-    assert error is None
+    assert namespace["mcp_server_ready"](configured) == (False, ["review_write"], None)
 
     monkeypatch.setattr(
         namespace["urllib"].request,
         "urlopen",
-        lambda *_args, **_kwargs: Response({"ready": True, "required_tools": required}, status=503),
+        lambda *_args, **_kwargs: Response({"ready": True, "required_tools": sorted(configured)}, status=503),
     )
-    assert namespace["mcp_server_ready"]()[0] is False
+    assert namespace["mcp_server_ready"](configured)[0] is False
 
     def timeout(*_args, **_kwargs):
         raise TimeoutError("bounded test timeout")
 
     monkeypatch.setattr(namespace["urllib"].request, "urlopen", timeout)
-    assert namespace["mcp_server_ready"]() == (False, [], "TimeoutError")
-
-
-def test_an_mcp_image_from_before_the_irrigation_and_settings_tools_does_not_block_hermes(monkeypatch):
-    """VD-58, VD-60, VD-61: the config moves at any sync and the image at its promotion, and Iris ends every trigger
-    without them."""
-    _manifest, _profile, source = _hermes_config_documents()
-    namespace = _hermes_probe_namespace(source)
-    optional = namespace["PLAN_OPTIONAL"]
-    assert optional == {
-        "activity",
-        "irrigation_clear_fault",
-        "irrigation_history",
-        "irrigation_line_set",
-        "irrigation_run",
-        "irrigation_schedule",
-        "irrigation_schedule_set",
-        "irrigation_status",
-        "irrigation_stop",
-        "review_write",
-        "settings",
-    }
-    assert optional <= namespace["REQUIRED"]
-
-    def serves(tools):
-        body = json.dumps({"ready": True, "required_tools": sorted(tools)})
-
-        class Response(io.StringIO):
-            status = 200
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_args):
-                self.close()
-
-        monkeypatch.setattr(namespace["urllib"].request, "urlopen", lambda *_a, **_k: Response(body))
-
-    before = namespace["REQUIRED"] - optional
-    serves(before)
-    assert namespace["mcp_server_ready"]() == (True, [], None)
-    serves(before - {"scorecard"})
-    assert namespace["mcp_server_ready"]() == (False, ["scorecard"], None)
+    assert namespace["mcp_server_ready"](configured) == (False, [], "TimeoutError")
 
 
 @pytest.fixture
 def ready_mcp_url():
-    """A local stand-in for MCP's /readyz that reports every required tool."""
+    """A local stand-in for MCP's /readyz that says it is ready."""
     import http.server
     import threading
 
-    _manifest, _profile, source = _hermes_config_documents()
-    body = json.dumps({"ready": True, "required_tools": sorted(_readiness_required_tools(source))}).encode()
+    body = json.dumps({"ready": True, "required_tools": []}).encode()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 - http.server interface
@@ -1382,7 +1309,7 @@ def _schema_max_length(schema: dict[str, object]) -> int:
 @pytest.mark.asyncio
 async def test_mcp_readiness_fails_closed_when_a_required_tool_is_missing(mcp_server, monkeypatch):
     missing = "review_write"
-    available = mcp_server.HERMES_REQUIRED_TOOLS - {missing}
+    available = mcp_server.audience_allowlist("iris") - {missing}
     connection = _ReadyConnection()
 
     async def list_tools():
@@ -1408,7 +1335,7 @@ async def test_mcp_readiness_recovers_after_prolonged_db_refusal(mcp_server, mon
     attempts = iter([True, True, True, False])
 
     async def list_tools():
-        return [SimpleNamespace(name=name) for name in mcp_server.HERMES_REQUIRED_TOOLS]
+        return [SimpleNamespace(name=name) for name in mcp_server.audience_allowlist("iris")]
 
     async def db():
         return _ReadyConnection(fail=next(attempts))

@@ -640,16 +640,13 @@ def test_ack_acts_on_every_repeat_and_returns_the_merged_row(client, operator, a
     assert_problem(other, 422, "request_id_reused")
 
 
-@pytest.mark.parametrize("alert_type", ["relay_stuck", "planner_tool_dependency_failed"])
-def test_resolve_is_never_refused_and_acts_on_every_repeat(client, operator, alert_db, alert_type):
-    rows = repeats(alert_db, alert_type, "mcp.scorecard")
-    response = client.post(
-        f"/v1/alerts/{rows[0]['id']}/resolve", headers=operator, json={"resolution": "retrieval checked by hand"}
-    )
+def test_resolve_acts_on_every_repeat(client, operator, alert_db):
+    rows = repeats(alert_db, "relay_stuck", "mister_south")
+    response = client.post(f"/v1/alerts/{rows[0]['id']}/resolve", headers=operator, json={"resolution": "by hand"})
     assert response.status_code == 200, response.text
     body = response.json()
     assert (body["id"], body["count"], body["status"]) == (rows[0]["id"], 3, "resolved")
-    assert (body["resolved_by"], body["resolution"]) == ("jason", "retrieval checked by hand")
+    assert (body["resolved_by"], body["resolution"]) == ("jason", "by hand")
     assert {row["disposition"] for row in rows} == {"resolved"}
     # With no note too, and on a row already resolved: it answers with the resolved merged row.
     assert client.post(f"/v1/alerts/{rows[0]['id']}/resolve", headers=operator).status_code == 200

@@ -28,12 +28,9 @@ SOURCES = {
     "verdify_schemas/__init__.py": "x = 1\n",
     "verdify_schemas/tests/test_schema.py": "def test_x():\n    assert True\n",
     "scripts/populate-site-content.py": "x = 1\n",
-    "scripts/embed-corpora.py": "x = 1\n",
     "scripts/other-tool.py": "x = 1\n",
-    "config/ai.yaml": "models: {}\n",
     "docs/notes/guide.md": "# Guide\n",
     "docs/reviews/sim/model.cpp": "int x;\n",
-    "docs/planner/greenhouse-playbook.md": "# Playbook\n",
     "tests/test_something.py": "def test_x():\n    assert True\n",
     "mcp/server.py": "x = 1\n",
     "api/main.py": "x = 1\n",
@@ -109,8 +106,6 @@ def test_the_receipt_names_the_images_that_held_carried_inputs(repo):
         "ingestor/Dockerfile",
         "verdify_schemas/__init__.py",
         "scripts/populate-site-content.py",
-        "config/ai.yaml",
-        "docs/planner/greenhouse-playbook.md",
     ],
 )
 def test_a_change_to_what_the_ingestor_runs_still_publishes_it(repo, path):
@@ -150,9 +145,8 @@ def test_build_workflow_counts_carried_inputs_only_on_dispatch():
     assert '"${GITHUB_EVENT_NAME}" = workflow_dispatch' in workflow
 
 
-def test_the_planner_playbook_is_not_a_carried_input():
+def test_only_documentation_and_schema_tests_are_carried():
     assert IMPACT.carried("docs/notes/guide.md")
     assert IMPACT.carried("verdify_schemas/tests/fixtures/vectors.json")
-    assert not IMPACT.carried("docs/planner/greenhouse-playbook.md")
     assert not IMPACT.carried("verdify_schemas/setpoint.py")
     assert not IMPACT.carried("ingestor/docs/readme.md")

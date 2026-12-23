@@ -144,9 +144,7 @@ test("the retired checks keep a title marked as retired, and no other type is so
     expect(words("alert_type", type).endsWith(" (retired check)"), type).toBe(historical);
     if (historical) expect(alertAbout(type), type).toMatch(/^A retired check/);
   }
-  // The planner's types are retired; the reviewer's tool failure, which MCP still raises, is not.
   expect(HISTORICAL_ALERT_TYPES.has("planner_stale")).toBe(true);
-  expect(HISTORICAL_ALERT_TYPES.has("planner_tool_dependency_failed")).toBe(false);
 });
 
 test("every alert category has words", () => {

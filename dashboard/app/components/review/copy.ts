@@ -6,7 +6,7 @@ export const REVIEWER_LIMITS_TITLE = "What the reviewer can and cannot do";
 export const REVIEWER_LIMITS = [
   "It reads the daily record and writes one review.",
   "It writes no climate value.",
-  "It may switch occupancy and a light's out-of-service switch, and it keeps its irrigation tools.",
+  "It changes nothing else: no watering, no setting, no alert.",
 ] as const;
 /** How a review is asked for outside the daily schedule (parity, "On demand"). */
 export const ON_DEMAND = "A review outside the daily one can be asked for only through the reviewer's admin tool; its result shows here.";

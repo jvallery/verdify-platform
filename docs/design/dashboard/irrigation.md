@@ -54,7 +54,7 @@ a decision as written, v2 keeps what the decision does and drops any procedure i
 | D-IRP-18 | The meter is calibrated. Whole gallons per run and per day show from day one and are informational. No flow flag and no per-run rate: a run that moved no water reads "0 gal" (Round 2b B, Q-10) | Changed |
 | D-IRP-19 | Mister watchdog limit = commanded pulse + 30 s (ROM ceiling 300 s). A VPD-member zone backs off 10 min, then 30 min, before latching | Accepted (kept by the charter) |
 | D-IRP-20 | No validation timelines, review dates or calibration requirements | Changed |
-| D-IRP-21 | All agents, Iris included, read and write irrigation through one set of MCP tools, within the bounds in the irrigation registry | Changed |
+| D-IRP-21 | Named agents read and write irrigation through one set of MCP tools, within the bounds in the irrigation registry. Iris, the daily reviewer, only reads (#2199) | Changed |
 | D-IRP-22 | No caretaker water limits. The roles are operator and viewer | Changed |
 | D-IRP-23 | No OTA plan rules. Firmware ships when ready, through `make firmware-deploy` | Changed |
 | D-IRP-24 | Home Assistant keeps only occupancy data and Lutron switch control, plus the hydroponic probe read until a direct reader replaces it (Round 2). Every other touchpoint goes (§7). The RUN CLEAN buttons go in the engine release, which adds run-now on the dashboard and in MCP; until then the platform presses the wall button itself (§6.5) | Changed |
@@ -166,7 +166,7 @@ humidification minutes.
 | `daily_cap_min` | 0-480 (0 = none) | Seeds: L01 60, L04 120, L05 30, L07 45, L09 45; fertilizer lines 0 |
 | `vpd_reserve_min` | 0 to `daily_cap_min` | Seeds: L04 60, L07 15, L09 15 |
 | `paused_until` | timestamp or null | Blocks scheduled and run-now starts until then; those occurrences end `skipped` ("paused"). VPD misting carries on; to stop it on a zone, turn `vpd_member` off. A pause is also how one run is skipped: there are no per-occurrence skips |
-| `manual` | bool | Iris leaves a manual line alone (schedules carry their own flag). Dashboard edits default to true and agent edits to false (§8.3) |
+| `manual` | bool | Set by a person; it refuses nobody (schedules carry their own flag). Dashboard edits default to true and agent edits to false (§8.3) |
 
 ### 4.3 Schedule fields (the irrigation registry, `verdify_schemas/irrigation.py`)
 
@@ -782,19 +782,8 @@ wake and every 60 s:
 
 ### 6.4 Iris context
 
-Iris's context pack, section 11 (`scripts/gather-plan-context.sh:435-470` and its copy in
-`deploy/k8s/components/ingestor-gather-script/gather-script-configmap.yaml`), reads the retired views
-`v_irrigation_schedule_current` and `v_irrigation_fertigation_runs`. It becomes the output of a new
-entry point in the ingestor image, `python3 -m tasks.irrigation context --hours 24`, run from the image's
-working directory (`/app/ingestor`, where `ingestor` is `ingestor.py`, not a package). That reads
-the same M3 line-state view as `verdify_services.irrigation` status and the `verdify_schemas.irrigation`
-agenda, and prints, in about 60 lines at most: one row per line (enabled, flags, `manual`,
-`paused_until`, fault, today's minutes against the cap, the last outcome); the next 24 h of
-occurrences; the manual schedules and lines, with who set them and since when; and whether an
-experiment is armed. The prompt text about direct-wet windows (`ingestor/iris_planner.py:531-541`)
-is updated to match, and it says that the irrigation tools change watering only and do not count as
-Iris's plan for a trigger. `make planner-dry` renders the section, and the PR reports the change in
-plan-cycle cost.
+Retired with the plan cycle (#2199): Iris plans no more, so nothing prints a context pack. The daily review reads
+the watering through the three read tools of §8.2.
 
 ### 6.5 L01 before the engine: the run-now bridge
 
@@ -945,8 +934,8 @@ As built (VD-40; `verdify_services/irrigation/reads.py`, with `runs.py` and `pro
 
 ### 8.2 MCP tools (one surface for every agent)
 
-Every agent uses the same tools: `iris`, `agent` (`agent:<name>`) and `admin`
-([architecture](architecture.md) §5.6 holds the audience table). They are thin adapters over
+Named agents (`agent:<name>`) and `admin` use the same tools, and `iris`, the daily reviewer, only the three
+reads ([architecture](architecture.md) §5.6 holds the audience table). They are thin adapters over
 `verdify_services.irrigation`, return the REST JSON (the same Pydantic models) and need no planner
 trigger. Site values use `set_setting`.
 
@@ -973,11 +962,11 @@ trigger. Site values use `set_setting`.
   `planner_trigger_ledger`, so they never satisfy or fail a planning trigger; Iris still ends every
   trigger with `set_plan` or `acknowledge_trigger`. Each description says "Changes watering only; it
   does not count as your plan for this trigger."
-- **Lockstep.** Each tool gets a `TOOL_AUDIENCES` entry in `mcp/server.py` (startup fails without one)
-  and joins Iris's lists: `HERMES_REQUIRED_TOOLS`, `hermes/iris/config.yaml`,
-  `deploy/k8s/components/hermes-iris/hermes-config.yaml` and `tests/test_mcp_audience_auth.py`, checked
-  with `make planner-dry`. The server instructions in `mcp/server.py` gain one paragraph on these
-  tools, `manual`, `request_id`, the refusal codes and "irrigation_stop always works".
+- **Lockstep.** Each tool gets a `TOOL_AUDIENCES` entry in `mcp/server.py` (startup fails without one). Iris's
+  three reads also stand in `tools.include` in `deploy/k8s/components/hermes-iris/hermes-config.yaml`, which
+  `tests/test_mcp_audience_auth.py` holds equal to its audience. The server instructions in `mcp/server.py`
+  gain one paragraph on these tools, `manual`, `request_id`, the refusal codes and "irrigation_stop always
+  works".
 
 As built (VD-61; `mcp/server.py`). Where the build settles what this section leaves open:
 
@@ -998,8 +987,6 @@ As built (VD-61; `mcp/server.py`). Where the build settles what this section lea
   it; `validate_schedule` holds each line kind to its own, as `out_of_range`.
 - **Triggers.** `trigger_id` and `planner_instance` are free text of 1-64 characters, stored in the activity detail and
   never looked up, so an unknown id is not a refusal.
-- **Hermes.** All eight tools are in `PLAN_OPTIONAL` in `hermes-config.yaml`: Hermes stays ready on an MCP image from
-  before them, because Iris ends every trigger without them.
 
 ### 8.3 Write rules (API and MCP alike)
 
@@ -1015,11 +1002,9 @@ As built (VD-61; `mcp/server.py`). Where the build settles what this section lea
 - **Manual.** A definition edit (schedule editor, line options, enables, mister switches) stores the
   flag it carries. A REST create or definition edit that omits it stores true; the dashboard always
   sends it, with its "Manual: Iris skips this" box ticked by default. MCP creates and definition edits
-  default to false. Pause, resume, run-now, stop and clear-fault never carry or change it. Only Iris is
-  refused with `manual`, on any schedule or line write to a manual item, a pause included (for `all`,
-  while any line is manual); run, stop, clear-fault and override never check the flag. A person or
-  another agent may overwrite it, and `manual_before` in the response and the activity detail show when
-  that cleared the flag.
+  default to false. Pause, resume, run-now, stop and clear-fault never carry or change it. The flag refuses
+  nobody: Iris has no irrigation write (#2199), and a person or a named agent may overwrite it.
+  `manual_before` in the response and the activity detail show when that cleared the flag.
 - **Idempotency and attribution.** Every write accepts an `Idempotency-Key` (MCP `request_id`),
   stored as `request_id` on its one `activity_log` row together with a hash of the request. The same
   source, key and payload return the stored object again: REST answers with the header

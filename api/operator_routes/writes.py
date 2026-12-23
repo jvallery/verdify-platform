@@ -192,7 +192,7 @@ async def resolve_alert(
     key: IdempotencyKey, conn: Connection, request: Request, id: int, body: AlertResolve = NO_RESOLUTION
 ) -> JSONResponse:
     """Resolve every unresolved repeat merged into the row, under the person's name; returns the merged row. Never
-    refused for its type: MCP's adapter alone keeps the retrieval check for ``planner_tool_dependency_failed``."""
+    refused for its type."""
     return _answer(await alerts.resolve(conn, request.state.actor, id, body.resolution, key))
 
 

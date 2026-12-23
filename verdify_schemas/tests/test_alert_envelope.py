@@ -65,7 +65,6 @@ from verdify_schemas.alerts import (
     PlannerPlanHorizonMissingAlert,
     PlannerRequiredPlanMissedAlert,
     PlannerStaleAlert,
-    PlannerToolDependencyFailedAlert,
     PlannerTriggerSlaTimeoutAlert,
     PlannerTunableRangeDriftAlert,
     PlanNotDeliveredAlert,
@@ -155,15 +154,6 @@ CASES = {
     "irrigation_line_faulted": (
         IrrigationLineFaultedAlert,
         {"line_id": "L07", "fault_until": NOW},
-    ),
-    "planner_tool_dependency_failed": (
-        PlannerToolDependencyFailedAlert,
-        {
-            "tool": "lessons_search",
-            "reason": "embedding_credential_missing",
-            "embedding_model": "embed.main",
-            "embedding_dimensions": 2560,
-        },
     ),
     "alert_validation_failed": (
         AlertValidationFailedAlert,

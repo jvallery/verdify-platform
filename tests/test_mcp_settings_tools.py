@@ -27,7 +27,6 @@ import pytest
 from test_mcp_named_agents import (
     _MCP_STUB_MODULES,
     _MISSING_MODULE,
-    AlertConnection,
     _install_dispatching_fastmcp_stub,
 )
 from test_verdify_services_alerts import NOW as ALERTS_NOW
@@ -321,12 +320,8 @@ def test_the_actor_comes_from_the_caller(server, writes, opened, monkeypatch, au
 
 
 def test_every_audience_of_the_three_tools(server):
-    for tool in ("settings", "activity"):
-        assert server.TOOL_AUDIENCES[tool] == {"iris", "agent", "admin"}
-        assert tool in server.HERMES_REQUIRED_TOOLS
-    # Climate refactor 4.2: Iris writes no setting.
-    assert server.TOOL_AUDIENCES["set_setting"] == {"agent", "admin"}
-    assert "set_setting" not in server.HERMES_REQUIRED_TOOLS
+    for tool in ("settings", "activity", "set_setting"):
+        assert server.TOOL_AUDIENCES[tool] == {"agent", "admin"}
     assert {"settings", "activity"} <= server._TOOL_READ_ONLY
     assert "set_setting" not in server._TOOL_READ_ONLY
 
@@ -720,7 +715,6 @@ def test_the_server_instructions_gain_the_sentence(server):
 def alert_rows(server, monkeypatch):
     db = FakeAlertDB()
     db.close = _async_noop
-    db.fetchrow = _with_dependency_check(db.fetchrow, db)
 
     async def get_db():
         return db
@@ -731,16 +725,6 @@ def alert_rows(server, monkeypatch):
 
 async def _async_noop():
     return None
-
-
-def _with_dependency_check(fetchrow, db):
-    async def wrapped(sql, *args):
-        if sql.startswith("SELECT alert_type, source FROM alert_log"):
-            found = [row for row in db.rows if row["id"] == args[0]]
-            return {"alert_type": found[0]["alert_type"], "source": "system"} if found else None
-        return await fetchrow(sql, *args)
-
-    return wrapped
 
 
 def test_list_returns_merged_rows_in_the_row_shape_with_their_count(server, alert_rows):
@@ -849,18 +833,6 @@ def test_a_resolution_postgresql_cannot_store_is_refused_and_resolves_nothing(se
     reply = json.loads(run_as(server, steward(server), server.alerts("resolve", row["id"], "a\x00b")))
     assert "NUL" in reply["error"]
     assert row["resolved_at"] is None and alert_rows.activity == []
-
-
-def test_the_retrieval_check_runs_before_the_actor_check(server, monkeypatch):
-    connection = AlertConnection(alert_type="planner_tool_dependency_failed", source="mcp")
-
-    async def db():
-        return connection
-
-    monkeypatch.setattr(server, "_db", db)
-    reply = json.loads(run_as(server, None, server.alerts("resolve", connection.row["id"], "planned recovery")))
-    assert "successful same-tool" in reply["error"]
-    assert connection.updates() == [] and connection.closed
 
 
 def test_alerts_keeps_its_name_arguments_and_text_replies(server, alert_rows):

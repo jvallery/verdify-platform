@@ -11,8 +11,8 @@ asyncpg pool of ``verdify_dashboard_runtime_login`` whose connections attest, so
 under those grants fails here too.
 
 Covers the acceptance criteria that need PostgreSQL: replay and request_id_reused, the manual default, a crop-band
-write's anchor rows in its transaction, a viewer's 403, ack and resolve on every merged repeat, resolving
-planner_tool_dependency_failed, the refusals with their bounds, and the insert trigger as the only wake.
+write's anchor rows in its transaction, a viewer's 403, ack and resolve on every merged repeat, the refusals with
+their bounds, and the insert trigger as the only wake.
 """
 
 from __future__ import annotations
@@ -442,15 +442,14 @@ def test_ack_acts_on_every_repeat_and_returns_the_merged_row(client, dsn, operat
     assert counts(dsn) == (0, 1)
 
 
-@pytest.mark.parametrize("alert_type", ["planner_tool_dependency_failed", "relay_stuck"])
-def test_resolve_is_never_refused_and_acts_on_every_repeat(client, dsn, operator, alert_type):
-    ids = add_repeats(dsn, alert_type, "mcp.scorecard", count=2)
+def test_resolve_acts_on_every_repeat(client, dsn, operator):
+    ids = add_repeats(dsn, "relay_stuck", "mister_south", count=2)
     response = client.post(f"/v1/alerts/{ids[0]}/resolve", headers=keyed(operator), json={"resolution": "by hand"})
     assert response.status_code == 200, response.text
     body = response.json()
     assert (body["id"], body["count"], body["status"]) == (ids[0], 2, "resolved")
     assert (body["resolved_by"], body["resolution"]) == ("jason", "by hand")
-    rows = alert_rows(dsn, alert_type)
+    rows = alert_rows(dsn, "relay_stuck")
     assert {(row["disposition"], row["resolved_by"], row["resolution"], row["resolved"]) for row in rows} == {
         ("resolved", "jason", "by hand", True)
     }

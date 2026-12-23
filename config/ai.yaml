@@ -16,10 +16,6 @@ keys:
   anthropic:
     file: ${ANTHROPIC_API_KEY_FILE}
     provider: anthropic
-  # #1351: Cortex identity limited to embed.main (Secret verdify-embedding-cortex, key api_key.txt).
-  cortex_embedding:
-    file: ${VERDIFY_EMBEDDING_KEY_FILE:-/vembed/api_key.txt}
-    provider: cortex
 
 # ── Models ───────────────────────────────────────────────────────
 models:
@@ -28,7 +24,7 @@ models:
     model: gpt-6-luna
     base_url: https://api.openai.com/v1
     reasoning_effort: xhigh
-    purpose: "Audit metadata for the live Hermes Iris profile. Runtime source: hermes/iris/config.yaml."
+    purpose: "Audit metadata for the live Hermes Iris profile. Runtime source: deploy/k8s/components/hermes-iris/hermes-config.yaml."
 
   vision:
     provider: cortex
@@ -37,21 +33,6 @@ models:
     temperature: 0.2
     max_output_tokens: 4096
     purpose: "Camera snapshot crop health analysis"
-
-  # #1351 (Jason 2026-11-05: local-only): the knowledge corpus (knowledge_embeddings, migration 296)
-  # and MCP lessons_search/knowledge_search. verdify_schemas/embeddings.py reads this block and refuses
-  # any provider or host but Cortex. No `dimensions` request is sent: GPUStack refuses it and 2560 is
-  # embed.main's natural size.
-  embedding:
-    provider: cortex
-    base_url: ${CORTEX_BASE_URL:-https://cortex.vallery.net/v1}
-    model: embed.main
-    dimensions: 2560
-    key: cortex_embedding
-    batch_size: 16
-    timeout_s: 60
-    query_instruction: "Given a question about running the greenhouse, retrieve the plans, lessons, playbook sections, docs and observations that answer it"
-    purpose: "Knowledge corpus and MCP semantic search (Qwen3-Embedding-4B, halfvec 2560)"
 
 # ── Prompts & Templates ─────────────────────────────────────────
 # All templates live in /srv/verdify/templates/.
@@ -74,8 +55,3 @@ schedules:
     script: scripts/frigate-snapshot.py
     description: "Camera snapshots + Cortex llm.primary.longctx analysis"
     depends_on: frigate  # Requires Frigate NVR accessible
-
-  embedding:
-    cron: null  # The verdify-knowledge-embed CronJob is suspended; run its one-shot Job after a release.
-    script: scripts/embed-corpora.py
-    description: "Embed the knowledge corpus with Cortex embed.main (resumable, bounded)"

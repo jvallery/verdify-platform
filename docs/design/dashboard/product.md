@@ -492,7 +492,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 #### US-WAT-07 · Change, disable or delete a schedule
 *P1 · MVP · Water.* As the owner-operator, I want to edit, disable or delete a schedule and see the controller confirm it, so that changing is as easy as creating.
 - Edit, enable or disable (API-IRR-04) and delete (API-IRR-05) are each confirmed by the program hash; the ledger keeps past runs as they ran.
-- The editor's "Manual: Iris skips this" box starts ticked; unticking it lets Iris adjust the schedule. Iris's writes to a manual schedule are refused with `manual` (US-AGT-05); people and other agents may still change it.
+- An edit on the dashboard marks the schedule as set by hand; people and named agents may still change it, and Iris changes no watering (#2199).
 - Activity records each change with who, before → after and why.
 
 #### US-WAT-08 · Fertilizer schedule
@@ -651,7 +651,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 #### US-ACT-04 · Acknowledge and resolve
 *P1, P2 · MVP · Activity.* As an operator, I want to acknowledge and resolve alerts under my name, so that others know it is handled.
 - Acknowledge (API-15) and resolve (API-16) each take an optional note of up to 500 characters and record the person in `alert_log` and in Activity; viewers see but cannot act.
-- Resolve is never refused, `planner_tool_dependency_failed` included; an alert whose condition persists re-opens on the next monitor cycle.
+- Resolve is never refused; an alert whose condition persists re-opens on the next monitor cycle.
 - Slack keeps posting as it does today.
 
 #### US-ACT-05 · Platform alerts beside greenhouse alerts
@@ -749,7 +749,7 @@ the audiences by [architecture](architecture.md) §5.6.
 #### US-AGT-02 · Change water through MCP
 *P3 · MVP · MCP.* As an agent, I want one irrigation MCP surface for every water write, so that I can manage watering without a person.
 - `irrigation_schedule_set` (create, edit or delete), `irrigation_line_set` (enables, mister flags, caps and pause; `line_id` all), `irrigation_run`, `irrigation_stop` and `irrigation_clear_fault` run the dashboard's validation with no agent-specific caps, envelopes or approvals, and show on Water and in Activity within 60 s; the site caps go through `set_setting`, and bursts have no MCP tool.
-- Every agent, Iris included, uses the same tools, and `irrigation_stop` is accepted from any agent at any time, on every line (through the bridge before the engine, US-WAT-23); until the controller has the irrigation engine, run on any line but L01 and clear return `unavailable` (not retryable) and store nothing.
+- Every named agent uses the same tools (Iris, the daily reviewer, only reads: #2199), and `irrigation_stop` is accepted from any agent at any time, on every line (through the bridge before the engine, US-WAT-23); until the controller has the irrigation engine, run on any line but L01 and clear return `unavailable` (not retryable) and store nothing.
 - Table writes return the object with `sync` `requested` until the program hash matches, then `confirmed`; run, stop and clear return a command that goes from `pending` to `sent` or `failed`, and the line's `irr_state` and relay edge show whether water started or stopped.
 
 #### US-AGT-03 · Every agent has a name, and any one can be cut off
@@ -767,14 +767,11 @@ the audiences by [architecture](architecture.md) §5.6.
 #### US-AGT-05 · Iris respects manual
 *P3 · MVP · MCP.* As Iris, I want to know which settings and irrigation items a person took manual, so that I never overwrite a person's choice.
 - The planner context gains a "MANUAL SETTINGS: held by a person; your plan values for these are ignored" section (parameter, value, who, since) from `v_desired_state_current`, plus the manual schedules and lines, and tells Iris to keep every Tier-1 parameter in its plans, as `set_plan` requires.
-- `set_plan` and `set_tunable` stay exactly as today (same `setpoint_plan` rows and replies, no refusal), and the dispatcher keeps the person's value on a manual setting; Iris's `set_setting` on a manual setting and its irrigation writes to a manual schedule or line are refused with `manual`.
+- `set_plan` and `set_tunable` stay exactly as today (same `setpoint_plan` rows and replies, no refusal), and the dispatcher keeps the person's value on a manual setting; Iris's `set_setting` on a manual setting is refused with `manual`, and it has no irrigation write (#2199).
 - Other agents and people see the flag but are not stopped by it; their write stores the flag it carries (MCP defaults to off), and Activity shows "manual cleared" when one clears it.
 
 #### US-AGT-06 · Iris plans with water
-*P3 · MVP · MCP.* As Iris, I want irrigation state in my context and the irrigation tools in my allowlist, so that I plan water and climate together.
-- Section 11 of the context pack (`scripts/gather-plan-context.sh` and its configmap copy) prints, from the same line-state view as `irrigation_status`, one compact table per line (enabled, flags, manual, paused, fault, today's minutes against cap, last outcome), the next 24 h of occurrences and the manual schedules, replacing the retired views `v_irrigation_schedule_current` and `v_irrigation_fertigation_runs`; on a fixture its line fields equal `irrigation_status`'s, it stays within about 60 lines, and `make planner-dry` renders it.
-- The `iris` audience gets the irrigation tools in lockstep across `HERMES_REQUIRED_TOOLS` and `TOOL_AUDIENCES` (`mcp/server.py`), `hermes/iris/config.yaml`, `deploy/k8s/components/hermes-iris/hermes-config.yaml` and `tests/test_mcp_audience_auth.py`, checked with `make planner-dry`.
-- Iris's irrigation writes carry its trigger id and show as `iris` (AI) in Activity; they never satisfy or fail a planning trigger (Iris still ends each trigger with `set_plan` or `acknowledge_trigger`), and each tool's description says so.
+*P3 · Retired by #2199 (2026-12-22).* Iris no longer plans: the daily reviewer reads the watering with the three irrigation read tools and changes none of it.
 
 #### US-AGT-07 · Agents change settings within bounds
 *P3 · MVP · MCP.* As an agent, I want to set any writable setting within registry min/max, so that routine tuning needs no person and no SQL.

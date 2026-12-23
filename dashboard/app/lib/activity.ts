@@ -141,7 +141,7 @@ const ALERT_VIEW: Readonly<Record<string, ViewId>> = {
   probes_disagree: "system-data",
   relay_counter_mismatch: "record-equipment", relay_counters_backstep: "record-equipment",
   utility_out_of_baseline: "record-utilities",
-  daily_review_missed: "review", reviewer_wrote_climate: "review", mcp_unreachable: "review", planner_tool_dependency_failed: "review",
+  daily_review_missed: "review", reviewer_wrote_climate: "review", mcp_unreachable: "review",
   leak_detected: "water-today", irrigation_fence_breach: "water-today", irrigation_run_missed: "water-today", irrigation_line_faulted: "water-today",
   irrigation_feedback_gap: "water-today",
   soil_dryout: "water-soil", soil_sensor_offline: "water-soil", reservoir_out_of_range: "hydro-overview",
@@ -235,8 +235,7 @@ export function changeText(before: unknown, after: unknown, setting?: SettingInf
 }
 
 /**
- * "set by hand" when the write marked the item as set by a person (the reviewer may not change it); "no longer set by
- * hand" when it took that mark off.
+ * "set by hand" when the write marked the item as set by a person; "no longer set by hand" when it took that mark off.
  */
 export function manualText(manual: unknown): string | null {
   if (manual === true) return "set by hand";
@@ -397,8 +396,8 @@ export function entryFacts(entry: ActivityEntry, catalog: Catalog): string[] {
 /** A facet: its URL value (API-17's `source`, or an `action` prefix) and its words. */
 export type Facet = readonly [value: string, label: string];
 /**
- * Who wrote, on API-17 `source`: people are the dashboard's writes; the reviewer writes as `iris` (its irrigation writes
- * in a daily review); `agent` is any agent; the host is `system`.
+ * Who wrote, on API-17 `source`: people are the dashboard's writes; the reviewer is `iris` (it only reads since #2199:
+ * its writes are of the time before); `agent` is any agent; the host is `system`.
  */
 export const WHO_FACETS: readonly Facet[] = [["dashboard", "People"], ["iris", "Reviewer"], ["agent", "Agents"], ["system", "Host"]];
 /**

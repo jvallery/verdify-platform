@@ -102,7 +102,6 @@ AlertType = Literal[
     "planner_band_ownership_drift",
     "planner_evaluation_missed",
     "planner_gateway_delivery_failed",
-    "planner_tool_dependency_failed",
     "planner_plan_horizon_missing",
     "planner_required_plan_missed",
     "planner_stale",
@@ -189,7 +188,6 @@ ALERT_TYPES: tuple[str, ...] = (
     "planner_band_ownership_drift",
     "planner_evaluation_missed",
     "planner_gateway_delivery_failed",
-    "planner_tool_dependency_failed",
     "planner_plan_horizon_missing",
     "planner_required_plan_missed",
     "planner_stale",
@@ -1129,25 +1127,6 @@ class PlannerEvaluationMissedAlert(_AlertBase):
     details: PlannerEvaluationMissedDetails
 
 
-class PlannerToolDependencyFailedDetails(_DetailsBase):
-    tool: Literal["lessons_search", "knowledge_search"]
-    reason: Literal[
-        "embedding_config_invalid",
-        "embedding_credential_missing",
-        "embedding_provider_failed",
-        "embedding_invalid_response",
-        "semantic_query_failed",
-    ]
-    # Cortex embed.main (2560) since #1351; the OpenAI pair stays readable for rows written before it.
-    embedding_model: Literal["embed.main", "text-embedding-3-large"]
-    embedding_dimensions: Literal[2560, 3072]
-
-
-class PlannerToolDependencyFailedAlert(_AlertBase):
-    alert_type: Literal["planner_tool_dependency_failed"]
-    details: PlannerToolDependencyFailedDetails
-
-
 class PlannerGatewayDeliveryFailedAlert(_AlertBase):
     alert_type: Literal["planner_gateway_delivery_failed"]
     details: PlannerGatewayDeliveryFailedDetails
@@ -1515,7 +1494,6 @@ AlertEnvelopeUnion = Annotated[
     | PlannerBandOwnershipDriftAlert
     | PlannerEvaluationMissedAlert
     | PlannerGatewayDeliveryFailedAlert
-    | PlannerToolDependencyFailedAlert
     | PlannerTriggerSlaTimeoutAlert
     | PlannerPlanHorizonMissingAlert
     | PlannerRequiredPlanMissedAlert

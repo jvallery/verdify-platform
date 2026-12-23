@@ -62,7 +62,7 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 
 | Secret | Key | Consumed by (ref type) |
 |---|---|---|
-| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup`, `verdify-db-base-backup` (#1548), `verdify-db-exporter` and the suspended `verdify-knowledge-embed` (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
+| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup`, `verdify-db-base-backup` (#1548) and `verdify-db-exporter` (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
 | `verdify-app-secrets` | `VERDIFY_WRITE_API_KEY` | api (`secretKeyRef`, req; write guard `api/main.py`) |
 | `verdify-app-secrets` | `MQTT_USER`, `MQTT_PASS` | ingestor (`secretKeyRef`, req); the HAOS broker login of the Frigate occupancy subscriber (`ingestor/occupancy_mqtt.py`, #1370, read-only) |
 | `verdify-app-secrets` | `ESP32_API_KEY` | ingestor (`secretKeyRef`, req) and the firmware builder (compiled into the signed image); **device-affecting** |
@@ -89,7 +89,6 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 | `verdify-frigate-vision-auth` | `token` | Vision CronJob and public API camera reader, mounted read-only at `/vfrigate/token`; GET-only two-camera snapshot credential |
 | `verdify-vision-cortex` | `api_key.txt` | Vision CronJob ([local vision](#verdify-local-vision-1021)) |
 | `verdify-planner-cortex` | `api_key.txt` | `verdify-greenhouse-brief` ([greenhouse snapshot](#greenhouse-snapshot-1346)) |
-| `verdify-embedding-cortex` | `api_key.txt` | MCP (opt) and the suspended `verdify-knowledge-embed` ([knowledge embeddings](#verdify-knowledge-embeddings-1351)) |
 | `verdify-contact-turnstile` | `VERDIFY_TURNSTILE_SECRET` | api ([public contact](#public-contact-verification-1008)) |
 | `verdify-firmware-ota` | `ota_password`; during a rotation also `ota_password_next` / `ota_password_previous` (#1009, `scripts/firmware-ota-password-rotate.sh`) | signed builder and flasher Jobs (`scripts/firmware-release-job.py --ota-key`), `make firmware-deploy` ESPHome OTA upload + `firmware-rollback.sh`; **device-affecting** (flash gate) |
 | `verdify-firmware-wifi` | `wifi_ssid`, `wifi_password` | firmware-builder CronJob/Jobs `WIFI_SSID`/`WIFI_PASSWORD` (`secretKeyRef`, `components/firmware-builder`); compiled into the signed controller image |
@@ -202,7 +201,6 @@ reconciliation.
 | `overlays/prod/ha-token.placeholder.yaml` | `verdify-ha-token` |
 | `overlays/prod/hermes-secret.placeholder.yaml` | `verdify-hermes` |
 | `overlays/prod/planner-cortex-secret.placeholder.yaml` | `verdify-planner-cortex` |
-| `overlays/prod/embedding-cortex.placeholder.yaml` | `verdify-embedding-cortex` |
 
 The other Secrets have no placeholder: the workloads reference them as
 `optional`, as `imagePullSecrets`, or as required references that `kustomize build`
@@ -230,7 +228,7 @@ cluster-admin.** The device writer (ingestor `replicas: 1` + the gated
 | CI `GITHUB_TOKEN` (per job) | scoped per-job `permissions:`; the build workflow pushes images to the zot origin from its own ARC runner set and its pin job opens the pin PR through the pin-bot App | no (CI never touches the cluster or the device) | no | least-privilege |
 | `LAB_REPO_TOKEN` (external PAT) | pushes lab content to the lab repo | no | no | confirm it is fine-grained and single-repo (org-level check, Jason) |
 | Grafana datasource | its own runtime login, `verdify_grafana_runtime_login` (`verdify-grafana-runtime-db`), not the database owner | no | no | least-privilege |
-| Iris (Hermes) and named MCP agents | MCP bearer tokens; reads, irrigation tools for Iris, operator switches for agents | no climate write (the band, the drying cost limit and every climate setting are refused to an agent) | no | least-privilege |
+| Iris (Hermes) and named MCP agents | MCP bearer tokens; reads and its own review for Iris; reads, irrigation, planting and soil-target tools, alert states and operator switches for named agents | no climate write (the band, the drying cost limit and every climate setting are refused to an agent) | no | least-privilege |
 | Agent kubeconfig (context `vallery`) | full **cluster-admin** | only if device egress is enabled (gated) | **yes** | the real admin surface: prefer a narrow namespaced RBAC `Role` (`get/list` + `pods/exec` scoped to `verdify-db-0`) over the admin kubeconfig |
 | `verdify-firmware-ota` / `ota_password` | flash the ESP32 through the signed Jobs or `make firmware-deploy` | **yes (flash)** | no | device-affecting: stays safety-checked; not held by CI |
 
@@ -299,10 +297,6 @@ private policy takes a device away from its client and never opens anything.
 ## Greenhouse snapshot (#1346)
 
 CronJob `verdify-greenhouse-brief` (`components/greenhouse-brief`) is the only reader of `verdify-planner-cortex` (the name is historical), key `api_key.txt`: an inference-only Cortex identity limited to the text routes `llm.primary.longctx` and `llm.qwen38u.longctx` (any image request belongs to `llm.primary.longctx` under its own identity). It is delivered from `secrets/verdify-prod` in jvallery/estate-platform. It is mounted `optional` at `/vcortex-brief/api_key.txt`: without it the job calls nothing, records one `error` row (`FAIL CLOSED`) per run and exits 2. Its database login is the dashboard login (`verdify-dashboard-runtime-db` / `password`). Placeholder: `overlays/prod/planner-cortex-secret.placeholder.yaml`. A separate `verdify-brief-cortex` identity, so the snapshot's Cortex use can be attributed and revoked on its own, is a follow-up in jvallery/cortex-ai-compute and the agents KSOPS lane.
-
-## Verdify knowledge embeddings (#1351)
-
-`verdify-embedding-cortex` must contain `api_key.txt`, a dedicated Cortex identity (73) limited to `embed.main`, with no expiry. It is delivered from `secrets/verdify-prod` in jvallery/estate-platform. `verdify-mcp` mounts it at `/vembed/api_key.txt` (optional: if it is absent, `lessons_search` and `knowledge_search` fail closed with `embedding_credential_missing`), and so does the suspended `verdify-knowledge-embed` CronJob. `overlays/prod/embedding-cortex.placeholder.yaml` is local-config only, so the render emits no Secret.
 
 ## Firmware artifact signing (#1009)
 

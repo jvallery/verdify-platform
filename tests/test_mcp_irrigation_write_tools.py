@@ -45,7 +45,7 @@ NO_PLAN = "Changes watering only; it writes no climate value and is not a review
 PAUSE = datetime(2026, 11, 3, 18, tzinfo=UTC)
 REQUEST_ID = "00000000-0000-4000-8000-000000000061"
 AUDIT = {"reason": "forecast 92 F", "request_id": REQUEST_ID, "trigger_id": "t-1", "planner_instance": "local"}
-ACTORS = {"iris": ("iris", "iris"), "steward": ("agent:steward", "steward"), "admin": ("agent:admin", "admin")}
+ACTORS = {"steward": ("agent:steward", "steward"), "admin": ("agent:admin", "admin")}
 SIGNATURES = {
     "irrigation_schedule_set": (
         "slot_id",
@@ -121,7 +121,6 @@ CODES = {
         "out_of_range",
         "too_close",
         "too_many_schedules",
-        "manual",
         "request_id_reused",
     ),
     "irrigation_line_set": (
@@ -129,7 +128,6 @@ CODES = {
         "check_required",
         "invalid_request",
         "unknown_target",
-        "manual",
         "request_id_reused",
     ),
     "irrigation_run": (
@@ -240,9 +238,9 @@ def widest(field: str) -> tuple[int, int]:
 
 
 @pytest.mark.parametrize("tool", WRITE_TOOLS)
-def test_each_tool_is_for_iris_agents_and_admin_and_is_not_read_only(mcp_server, tool):  # noqa: F811
-    assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"iris", "agent", "admin"})
-    assert tool in mcp_server.HERMES_REQUIRED_TOOLS and tool in AGENT_TOOLS
+def test_each_tool_is_for_named_agents_and_admin_and_is_not_read_only(mcp_server, tool):  # noqa: F811
+    assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"agent", "admin"})
+    assert tool in AGENT_TOOLS
     assert tool not in mcp_server._TOOL_READ_ONLY
     assert tool not in mcp_server.audience_allowlist("experiment")
     assert tool not in mcp_server.audience_allowlist("observer")
@@ -250,24 +248,13 @@ def test_each_tool_is_for_iris_agents_and_admin_and_is_not_read_only(mcp_server,
     assert inspect.signature(getattr(mcp_server, tool)).return_annotation is inspect.Signature.empty
 
 
-def test_the_counts_and_the_review_prompt_state_the_iris_list(mcp_server):  # noqa: F811
-    iris = mcp_server.audience_allowlist("iris")
-    assert f"Exactly the {len(iris)} tools of" in (ROOT / "mcp/server.py").read_text()
-    assert set(WRITE_TOOLS) <= iris
-    # Climate refactor 4.2: the review prompt keeps Iris's water tools and their rules.
-    prompt = (ROOT / "ingestor/review_prompt.py").read_text()
-    for tool in WRITE_TOOLS:
-        assert tool in prompt, tool
-
-
 def test_the_instructions_give_the_writes_the_manual_rule_and_the_check(mcp_server):  # noqa: F811
     text = " ".join(mcp_server.SERVER_INSTRUCTIONS.split())
     for tool in WRITE_TOOLS:
         assert tool in text, tool
-    assert "Iris, named agents and admin share the writes" in text
+    assert "Named agents and admin share the writes" in text
     assert "MCP creates and definition edits store false unless you pass true" in text
     assert "pause, resume, run, stop and clear-fault never change it" in text
-    assert "only Iris is refused with `manual` on a manual item" in text
     assert "`check_required`: only a person records a line's check, on the dashboard" in text
     assert "irrigation write changes watering only" in text
 
@@ -379,17 +366,14 @@ def test_each_description_names_only_tools_an_agent_can_call(mcp_server, tool): 
     words = set(re.findall(r"\b[a-z_]+\b", getattr(mcp_server, tool).__doc__))
     named = words & set(mcp_server.TOOL_AUDIENCES)
     assert named <= mcp_server.audience_allowlist("agent"), named
-    assert named <= mcp_server.audience_allowlist("iris"), named
 
 
 def test_the_descriptions_say_each_manual_default(mcp_server):  # noqa: F811
     schedule = " ".join(mcp_server.irrigation_schedule_set.__doc__.split())
     assert "stores false on every create and edit unless you pass true" in schedule
     assert 'Activity shows "manual cleared"' in schedule
-    assert "Only Iris is refused with manual, on an edit or a delete" in schedule
     line = " ".join(mcp_server.irrigation_line_set.__doc__.split())
     assert "false by default" in line and "A pause or resume never changes it" in line
-    assert "Only Iris is refused with manual: on a manual line, a pause included" in line
     assert "never carry manual" in mcp_server.irrigation_run.__doc__
     assert "never carry manual" in mcp_server.irrigation_stop.__doc__
     assert "never carries or checks manual" in mcp_server.irrigation_clear_fault.__doc__

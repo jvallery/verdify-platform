@@ -89,7 +89,7 @@ async def test_real_mcp_127_stateless_protocol_filters_exact_audience_inventorie
                 assert unauthenticated_list.status_code == 200
                 assert _protocol_payload(unauthenticated_list)["result"]["tools"] == []
 
-            expected_counts = {"iris": 28, "experiment": 6, "admin": 46, "observer": 0}
+            expected_counts = {"iris": 8, "experiment": 6, "admin": 42, "observer": 0}
             for request_id, (audience, token) in enumerate(tokens.items(), start=10):
                 auth_headers = {**common_headers, "authorization": f"Bearer {token}"}
                 initialized = await client.post("/mcp", headers=auth_headers, json=initialize)
@@ -343,10 +343,11 @@ async def test_real_mcp_irrigation_reads_are_typed_described_and_return_the_rest
 
 
 @pytest.mark.asyncio
-async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_the_request_actor(monkeypatch):
+async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_the_request_actor(monkeypatch, tmp_path):
     """VD-61: through the real SDK, the five tools' schemas carry their enums and bounds and no check argument; a nested
     start, a date-time and a fertilizer mister's fields reach the services; a value outside the schema is refused before
-    the tool runs; and FastMCP passes the stored JSON and the Problem JSON with isError through unchanged."""
+    the tool runs; and FastMCP passes the stored JSON and the Problem JSON with isError through unchanged. The caller is
+    a named agent; the daily reviewer is not offered the tools, and a call by name never reaches a service (#2199)."""
     from verdify_schemas.irrigation import LINE_IDS, Command
     from verdify_services import activity
     from verdify_services.irrigation import writes
@@ -354,6 +355,10 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
 
     monkeypatch.setenv("VERDIFY_MCP_AUTH_MODE", "enforce")
     monkeypatch.setenv("VERDIFY_MCP_TOKEN_IRIS", "runtime-test-iris")
+    keys = tmp_path / "mcp-agents"
+    keys.mkdir()
+    (keys / "steward").write_text("runtime-test-steward\n")
+    monkeypatch.setenv("VERDIFY_MCP_AGENT_KEYS_DIR", str(keys))
 
     server = _load_server()
     calls = []
@@ -364,7 +369,7 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
             "line_id": "L08",
             "args": {},
             "status": "pending",
-            "actor": {"source": "iris", "name": "iris"},
+            "actor": {"source": "agent:steward", "name": "steward"},
             "reason": None,
             "created_at": "2026-11-02T18:00:00Z",
             "sent_at": None,
@@ -386,7 +391,7 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
         return call
 
     async def refused_create(_conn, _actor, *_args, **_kwargs):
-        raise ServiceError(problem("manual", "Schedule 7 is manual, so Iris leaves it alone", field="slot_id"))
+        raise ServiceError(problem("unknown_target", "schedule 7 does not exist", field="slot_id"))
 
     monkeypatch.setattr(server, "_db", db)
     monkeypatch.setattr(writes, "run", service("run", command, replayed=True))
@@ -400,7 +405,7 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
     headers = {
         "accept": "application/json, text/event-stream",
         "content-type": "application/json",
-        "authorization": "Bearer runtime-test-iris",
+        "authorization": "Bearer runtime-test-steward",
         "mcp-protocol-version": "2025-11-25",
     }
 
@@ -459,11 +464,11 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
             assert ran["isError"] is False
             assert json.loads(ran["content"][0]["text"])["replayed"] is True
             (name, source, args, kwargs) = calls.pop()
-            assert (name, source, args) == ("run", "iris", ("L08",))
+            assert (name, source, args) == ("run", "agent:steward", ("L08",))
             assert {field: kwargs[field] for field in fields} == fields and kwargs["minutes"] is None
 
             stop = await call(client, "irrigation_stop", {}, 3)
-            assert stop["isError"] is False and calls.pop()[:3] == ("stop", "iris", (None,))
+            assert stop["isError"] is False and calls.pop()[:3] == ("stop", "agent:steward", (None,))
             assert (await call(client, "irrigation_clear_fault", {"line_id": "L07"}, 4))["isError"] is False
             assert calls.pop()[2] == ("L07",)
 
@@ -490,7 +495,7 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
 
             refused = await call(client, "irrigation_schedule_set", {"slot_id": 7, "on_s": 720}, 6)
             assert refused["isError"] is True
-            assert json.loads(refused["content"][0]["text"])["code"] == "manual"
+            assert json.loads(refused["content"][0]["text"])["code"] == "unknown_target"
 
             deleted = await call(client, "irrigation_schedule_set", {"slot_id": 7, "delete": True}, 7)
             assert json.loads(deleted["content"][0]["text"]) == {"slot_id": 7, "deleted": True, "manual_before": None}
@@ -524,6 +529,18 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
                 result = await call(client, tool, arguments, 9)
                 assert result["isError"] is True, (tool, arguments)
                 assert calls == [], (tool, arguments)
+
+            headers["authorization"] = "Bearer runtime-test-iris"
+            for tool, arguments in (
+                ("irrigation_schedule_set", {"slot_id": 7, "delete": True}),
+                ("irrigation_line_set", {"line_id": "all", "paused_until": None}),
+                ("irrigation_run", {"line_id": "L08"}),
+                ("irrigation_stop", {}),
+                ("irrigation_clear_fault", {"line_id": "L07"}),
+            ):
+                result = await call(client, tool, arguments, 10)
+                assert result["isError"] is True and "iris" in result["content"][0]["text"], tool
+                assert calls == [], tool
 
 
 @pytest.mark.asyncio

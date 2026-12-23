@@ -336,14 +336,14 @@ def test_list_refuses_bad_arguments_with_invalid_request(kwargs, field):
 # ── Ack and resolve ──────────────────────────────────────────────────────────
 
 
-def test_resolving_planner_tool_dependency_failed_through_the_service_succeeds():
+def test_resolve_acts_on_every_repeat_and_records_the_caller():
     db = FakeAlertDB()
-    first = db.add("planner_tool_dependency_failed", sensor_id="mcp.scorecard", ts=ago(hours=2), severity="critical")
-    db.add("planner_tool_dependency_failed", sensor_id="mcp.scorecard", ts=ago(hours=1), severity="critical")
-    result = run(alerts.resolve(db, IRIS, first["id"], "retrieval succeeded", None))
+    first = db.add("relay_stuck", sensor_id="mister_south", ts=ago(hours=2), severity="critical")
+    db.add("relay_stuck", sensor_id="mister_south", ts=ago(hours=1), severity="critical")
+    result = run(alerts.resolve(db, AGENT, first["id"], "valve freed", None))
     assert (result.value.status, result.value.id, result.value.count) == ("resolved", first["id"], 2)
     assert {(r["disposition"], r["resolved_by"], r["resolution"]) for r in db.rows} == {
-        ("resolved", "iris", "retrieval succeeded")
+        ("resolved", "agent:steward", "valve freed")
     }
     assert run(alerts.open_count(db)).open == 0
     assert db.activity[0]["action"] == "alert.resolve"

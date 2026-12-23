@@ -1,4 +1,4 @@
-# Verdify hermes-iris — the sole planner gateway (#119).
+# Verdify hermes-iris — the gateway of the daily reviewer (#119).
 # Ported from docker-compose.yml:357 (the `hermes` profile service).
 #
 # WHY A KUSTOMIZE COMPONENT (not a base resource): components are opt-in so
@@ -84,11 +84,10 @@ spec:
   template:
     metadata:
       annotations:
-        # sha256[:12] of hermes-config.yaml data.config.yaml. Profile edits roll
-        # this Recreate Deployment so seed-config refreshes the state PVC before
-        # startup. Keep this independent of provider-specific runtime patches.
-        verdify.io/iris-inventory-revision: "7a984ab362fe"
-        verdify.io/hermes-profile-revision: "f8212e622fd5"
+        # sha256[:12] of config.yaml and SOUL.md in hermes-config.yaml. An edit of
+        # either rolls this Recreate Deployment, so seed-config refreshes the state
+        # PVC before startup (tests/test_17_planner_health_surface.py).
+        verdify.io/hermes-profile-revision: "68926b97a70c"
       labels:
         app.kubernetes.io/part-of: verdify
         app.kubernetes.io/component: hermes-iris
@@ -103,18 +102,14 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        # SEED CONFIG (#213): install the IaC profile onto the RWO state PVC at
-        # /opt/data/config.yaml (= $HERMES_HOME/config.yaml) on EVERY pod start.
-        # Idempotent: it overwrites the PVC copy from the verdify-hermes-iris-config
-        # ConfigMap so the profile can NEVER silently drift back to the stock
-        # hermes-agent template (the openrouter/anthropic default that 401'd every
-        # planner LLM call). The PVC stays the writable HERMES_HOME for run state;
-        # config.yaml plus source-owned SOUL/required skill references are
-        # reconciled here. The learned skill/history and credentials are
-        # retained. Uses the SAME upstream image (no extra pull).
+        # SEED CONFIG (#213): copy the profile and the reviewer's identity from the
+        # verdify-hermes-iris-config ConfigMap over the state PVC's own copies
+        # (/opt/data = $HERMES_HOME) on EVERY pod start, so neither can silently
+        # drift. The PVC stays the writable HERMES_HOME for run state. Uses the
+        # SAME upstream image (no extra pull).
         - name: seed-config
           image: registry.vallery.net/jvallery/mirror-docker-io-nousresearch-hermes-agent@sha256:1baa7699ef3578af3292b740558f413459adb486b546192367da782877e7d547
-          command: ["sh", "-c", "python3 /etc/verdify/iris-inventory/seed-inventory.py && cp -f /etc/verdify/hermes-config/config.yaml /opt/data/config.yaml && echo 'seeded /opt/data/config.yaml from verdify-hermes-iris-config'"]
+          command: ["sh", "-c", "cp -f /etc/verdify/hermes-config/config.yaml /etc/verdify/hermes-config/SOUL.md /opt/data/ && echo 'seeded config.yaml and SOUL.md from verdify-hermes-iris-config'"]
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
@@ -130,9 +125,6 @@ spec:
               mountPath: /opt/data
             - name: hermes-config
               mountPath: /etc/verdify/hermes-config
-              readOnly: true
-            - name: iris-inventory
-              mountPath: /etc/verdify/iris-inventory
               readOnly: true
       containers:
         - name: hermes-iris
@@ -237,9 +229,6 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 1
       volumes:
-        - name: iris-inventory
-          configMap:
-            name: verdify-iris-inventory
         - name: data
           persistentVolumeClaim:
             claimName: verdify-hermes-iris-data

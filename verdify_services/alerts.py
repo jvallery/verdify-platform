@@ -8,8 +8,7 @@
   with status ``open`` that ``list`` returns, because it merges the same rows the same way. ``open_by_type(conn)``
   splits that count by severity and type for the operator API's ``verdify_alert_open`` gauge (#1352).
 - ``ack(...)`` and ``resolve(...)``: act on every repeat of a merged row in one ``activity.recorded_write``
-  transaction with one ``activity_log`` row. Resolve never refuses; the MCP adapter keeps its
-  ``planner_tool_dependency_failed`` retrieval check.
+  transaction with one ``activity_log`` row. Resolve never refuses.
 
 Repeats merge by (``alert_type``, ``sensor_id``), a NULL ``sensor_id`` grouping with NULL: the key the
 ingestor's alert monitor refreshes rows on, so each probe keeps its own row (VD-72) and ``zone``, NULL on most
@@ -394,8 +393,7 @@ async def resolve(
     One ``recorded_write`` transaction sets ``disposition`` resolved, ``resolved_at``, ``resolved_by`` and
     ``resolution``, as the MCP tool does today, and writes one ``alert.resolve`` activity row (detail: the
     ids). Returns the merged row. An unknown id is ``unknown_target``, and a resolution holding a NUL, which
-    PostgreSQL text cannot store, is ``invalid_request``; nothing else refuses it. The MCP adapter keeps its
-    ``planner_tool_dependency_failed`` retrieval check; this service has none.
+    PostgreSQL text cannot store, is ``invalid_request``; nothing else refuses it.
     """
     return await _act(
         conn,

@@ -73,7 +73,6 @@ def repo(tmp_path: Path):
         "docs/notes/free.md": "# Free\n",
         "docs/notes/read-by-a-test.md": "# Read\n",
         "tests/test_reader.py": 'PATH = "docs/notes/read-by-a-test.md"\n',
-        "docs/planner/playbook.md": "# Playbook\n",
         "docs/design/dashboard/openapi/notes.md": "# API\n",
         "research/notes.md": "# Research\n",
         "README.md": "# Repo\n",
@@ -168,7 +167,6 @@ def test_documentation_roots_and_top_level_markdown_are_the_docs_class(repo, pat
     [
         "cortex_planner/static/system.md",  # an LLM prompt the planner loads
         "firmware/DESIGN.md",  # firmware Markdown a drift test scans
-        "docs/planner/playbook.md",  # the Iris playbook and site-content playbook root
         "docs/design/dashboard/openapi/notes.md",
         "dashboard/NOTES.md",
         "deploy/k8s/NOTES.md",
@@ -302,7 +300,7 @@ def test_the_dashboard_fixture_takes_its_packages_from_the_lock_and_a_new_lock_s
 
 def test_firmware_only_and_unrelated_schema_changes_skip_the_dashboard_job():
     assert IMPACT.checks_for(["firmware/greenhouse/controls.yaml", "firmware/lib/logic.h"])["dashboard-check"] is False
-    assert IMPACT.checks_for(["verdify_schemas/embeddings.py"])["dashboard-check"] is False
+    assert IMPACT.checks_for(["verdify_schemas/review.py"])["dashboard-check"] is False
     assert IMPACT.checks_for(["verdify_schemas/tests/test_tunable_registry.py"])["dashboard-check"] is False
 
 

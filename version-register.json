@@ -46,7 +46,7 @@
     {
       "component": "verdify-ingestor",
       "kind": "service",
-      "notes": "First-party image; runs verdify-ingestor and the vision and knowledge-embed CronJobs. The build candidate in kustomization.yaml (sha256:13919b64b1448d9476a3670ca2808149d9fd62bfc4debc6116e5352c8114db3e) awaits promotion; release-pins.yaml wins in the prod render.",
+      "notes": "First-party image; runs verdify-ingestor and the vision CronJob. The build candidate in kustomization.yaml (sha256:13919b64b1448d9476a3670ca2808149d9fd62bfc4debc6116e5352c8114db3e) awaits promotion; release-pins.yaml wins in the prod render.",
       "installed": {
         "digest": "sha256:c88f3deee5602078ff8146c555d34b8236e44e9df061120a752e28222b0f1d2c",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-ingestor",

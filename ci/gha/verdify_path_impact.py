@@ -63,7 +63,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/fixed_panel_native_route.py",
     "verdify_schemas/forecast.py",
     "verdify_schemas/irrigation.py",
-    "verdify_schemas/lessons.py",
     "verdify_schemas/mcp_responses.py",
     "verdify_schemas/media.py",
     "verdify_schemas/operations.py",
@@ -131,7 +130,6 @@ OUTSIDE_SIMULATION = (
     "deploy/**",
     "docs/**",
     "grafana/**",
-    "hermes/**",
     "ingestor/**",
     "mcp/**",
     "scripts/**",
@@ -155,13 +153,10 @@ TEST_FILE_LINE = re.compile(r"\s+tests/test_\w+\.py(?: \\)?")
 # image for any other cause ships them, because every build copies the whole
 # checkout. A manual dispatch of build.yml publishes them (--include-carried).
 #   docs/**                  the ingestor's site-content corpus, indexed as text.
-#                            docs/planner/** is not carried: it is the planner
-#                            playbook, which changes what the planner is told.
 #   verdify_schemas/tests/** the schema package's tests; no image has pytest.
 # tests/test_gha_build_carried_inputs.py checks both directions on the real
 # Dockerfiles: these changes select nothing, a source change still selects.
 CARRIED_INPUTS = ("docs/**", "verdify_schemas/tests/**")
-CARRIED_EXCEPT = ("docs/planner/**",)
 # The pull request build check ("ci / buildcheck") builds an image when its recipe changed: what
 # decides whether the build works (buildcheck()). A RUN line counts as reading every file that its
 # stage has copied, except for the commands listed here. Each has a glob for the copied files whose
@@ -212,14 +207,12 @@ LIGHT_PIN_PATHS = (
 # roots, or top-level *.md, whose basename no test, script, CI file or generator
 # names. Markdown anywhere else (cortex_planner prompts, firmware/, dashboard/,
 # deploy/, site/, any code tree) is runtime or test input and selects the full run.
-# Excluded roots are read by code: docs/planner/ (the Iris playbook and the
-# site-content playbook root) and the dashboard OpenAPI folder (schema tests, the
-# dashboard build).
+# The dashboard OpenAPI folder is read by code (schema tests, the dashboard build).
 # docs/ as a whole is copied into the ingestor image as the site-content corpus:
 # content, not code, so neither the pull request build check nor a main push builds
 # the ingestor for it (RUN_READS, CARRIED_INPUTS).
 LIGHT_DOC_ROOTS = ("docs/", "research/")
-LIGHT_DOC_EXCLUDED = ("docs/planner/", "docs/design/dashboard/openapi/")
+LIGHT_DOC_EXCLUDED = ("docs/design/dashboard/openapi/",)
 REGULAR_FILE = "100644"
 LIGHT_DOC_REFERENCE_ROOTS = ("tests", "verdify_schemas/tests", "scripts", "ci", ".github", "Makefile")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -329,9 +322,7 @@ def matches(path, source):
 
 def carried(path):
     """True for an input an image copies but never runs (CARRIED_INPUTS)."""
-    return any(glob_match(path, pattern) for pattern in CARRIED_INPUTS) and not any(
-        glob_match(path, pattern) for pattern in CARRIED_EXCEPT
-    )
+    return any(glob_match(path, pattern) for pattern in CARRIED_INPUTS)
 
 
 def checks_for(paths):

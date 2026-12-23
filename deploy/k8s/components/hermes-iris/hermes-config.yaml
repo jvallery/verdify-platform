@@ -1,25 +1,6 @@
-# verdify-hermes-iris-config (#213) — the Iris planner Hermes profile, delivered
-# as IaC so it can NEVER silently drift on the PVC again.
-#
-# ROOT CAUSE THIS CLOSES: Hermes reads its profile from $HERMES_HOME/config.yaml
-# (= /opt/data/config.yaml on the RWO state PVC). That file was historically
-# seeded by the VM-era `make hermes-deploy-config` and was NEVER IaC in k3s, so
-# the live PVC ended up holding the STOCK hermes-agent template — model
-# anthropic/claude-opus-4.6 + provider auto -> base_url openrouter.ai. With no
-# OPENROUTER_API_KEY in the verdify-hermes Secret, every planner LLM call 401'd
-# ("Missing Authentication header"), so all scheduled + crop-deviation plan
-# DELIVERY failed. The verdify-hermes Secret's OPENAI_API_KEY is VALID (proven:
-# 200 on api.openai.com + a gpt-5.5 completion). The bug was the drifted profile
-# pointing at the wrong provider/model, NOT a missing/bad key.
-#
-# Direct OpenAI resolves to the installed Hermes Responses transport; GPT-6 Luna
-# tool calls retain xhigh there. Chat Completions with reasoning is not equivalent.
-# This is the repo-canonical hermes/iris/config.yaml (gpt-6-luna / provider custom /
-# base_url api.openai.com — OPENAI_API_KEY auto-picked-up) with ONE k3s edit: the
-# mcp_servers.verdify_greenhouse.url is the in-cluster ClusterIP
-# verdify-mcp.verdify-prod.svc:8000/mcp (was the VM compose host.docker.internal).
-# The seed initContainer in hermes-iris.yaml installs this onto the PVC at every
-# pod start (idempotent), so a pod restart always restores the correct profile.
+# verdify-hermes-iris-config: the profile of the daily reviewer's gateway, its probe script and its identity.
+# The init container of hermes-iris.yaml copies config.yaml and SOUL.md onto the volume at every pod start, so the
+# volume can never drift back to the upstream template, whose provider has no key here (#213).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -42,22 +23,6 @@ data:
     import urllib.request
     from pathlib import Path
 
-    REQUIRED = {
-        "activity", "alerts", "climate", "crop_history", "crop_lifecycle", "crops",
-        "equipment_state", "forecast", "get_setpoints", "history", "irrigation_clear_fault",
-        "irrigation_history", "irrigation_line_set", "irrigation_run", "irrigation_schedule",
-        "irrigation_schedule_set", "irrigation_status", "irrigation_stop", "knowledge_search",
-        "lessons", "lessons_manage", "lessons_search", "observations", "position_current",
-        "review_write", "scorecard", "settings", "topology",
-    }
-    # Iris ends a review without these. The config moves at any sync and the MCP image at its promotion, so an image
-    # from before them (review_write arrives with the daily review) must not take Iris out of service. A newer image's
-    # own /readyz still fails if it stops registering one.
-    PLAN_OPTIONAL = {
-        "activity", "irrigation_clear_fault", "irrigation_history", "irrigation_line_set", "irrigation_run",
-        "irrigation_schedule", "irrigation_schedule_set", "irrigation_status", "irrigation_stop", "review_write",
-        "settings",
-    }
     PROBE_STATE_SCHEMA = 1
     MCP_LOG_LINE = re.compile(
         r"^(?P<stamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) "
@@ -340,7 +305,7 @@ data:
             return None, "outside_60_86400_seconds"
         return seconds, None
 
-    def mcp_server_ready(timeout=4):
+    def mcp_server_ready(configured=(), timeout=4):
         url = os.environ.get(
             "HERMES_MCP_READINESS_URL",
             "http://verdify-mcp.verdify-prod.svc:8000/readyz",
@@ -351,7 +316,7 @@ data:
                 status = response.status
         except Exception as exc:
             return False, [], type(exc).__name__
-        missing = sorted(REQUIRED - PLAN_OPTIONAL - set(payload.get("required_tools", [])))
+        missing = sorted(set(configured) - set(payload.get("required_tools", [])))
         ready = status == 200 and payload.get("ready") is True and not missing
         return ready, missing, None
 
@@ -421,12 +386,10 @@ data:
 
         with open("/opt/data/config.yaml", encoding="utf-8") as config_file:
             configured = configured_tool_names(config_file.read())
-        missing_configured = sorted(REQUIRED - configured)
-        unexpected_configured = sorted(configured - REQUIRED)
-        server_ready, missing_server_tools, server_error = mcp_server_ready()
+        server_ready, missing_server_tools, server_error = mcp_server_ready(configured)
         ready = (
-            not missing_configured
-            and not unexpected_configured
+            # With an empty include list the gateway would offer every tool the server serves.
+            bool(configured)
             and server_ready
             and client["state"] == "connected"
             and not client["fatal"]
@@ -434,8 +397,7 @@ data:
         print(json.dumps({
             "ready": ready,
             "client": client,
-            "missing_configured_tools": missing_configured,
-            "unexpected_configured_tools": unexpected_configured,
+            "configured_tools": sorted(configured),
             "missing_server_tools": missing_server_tools,
             "mcp_server_error_class": server_error,
             "probe_state_error_class": probe_state_error,
@@ -446,17 +408,7 @@ data:
         sys.exit(main())
 
   config.yaml: |
-    # Hermes profile config for the Verdify Iris planner — single profile,
-    # OpenAI GPT-6 Luna with reasoning_effort=xhigh, MCP-only tool surface.
-    #
-    # Canonical source: hermes/iris/config.yaml (this repo).
-    # Runtime location: /var/lib/verdify/hermes/iris/config.yaml (bind-mounted into
-    # the hermes-iris Docker container per docker-compose.yml).
-    #
-    # Deploy: this file is copied to the runtime location via
-    # `make hermes-deploy-config`. Runtime secrets live in
-    # /etc/verdify/hermes-iris.env, are injected by docker-compose.yml, and are
-    # NEVER versioned.
+    # The profile of the daily reviewer: OpenAI GPT-6 Luna, reasoning effort xhigh, and one list of tools.
 
     model:
       # Hermes doesn't expose a generic "openai" provider — direct OpenAI access
@@ -473,72 +425,39 @@ data:
       # A daily review reads a few MCP tools and writes one review. 30 turns is
       # generous; over that, suspect a tool-call loop.
       max_turns: 30
-      # Hermes-side capabilities Verdify doesn't want in the production planner.
-      # Memory: Verdify already has TimescaleDB-backed plan_journal + planner_lessons.
-      # Web/browser/terminal/filesystem: Iris must not browse the live site, exec
-      # shell commands, read raw files, or hit arbitrary URLs. Every write goes
-      # through the MCP allowlist below. Messaging (send_message): Slack is not a
-      # Verdify channel (#1352), so Iris sends no message anywhere.
-      disabled_toolsets:
-        - memory
-        - web
-        - terminal
-        - filesystem
-        - browser
-        - messaging
+
+    # The reviewer gets the MCP server below and nothing of Hermes's own: no files, code, shell, web, messages, memory
+    # or skills. Without the skills tools it can not write notes for itself either.
+    platform_toolsets:
+      api_server:
+        - verdify_greenhouse
+
+    # Offer the listed tools as they are, not behind Hermes's search tool.
+    tools:
+      tool_search:
+        enabled: "off"
 
     mcp_servers:
       verdify_greenhouse:
-        url: "http://verdify-mcp.verdify-prod.svc:8000/mcp"   # k3s: was host.docker.internal:8000 (VM compose); in-cluster ClusterIP (#211/#119 R7)
+        url: "http://verdify-mcp.verdify-prod.svc:8000/mcp"
         headers:
           Authorization: "Bearer ${VERDIFY_MCP_TOKEN}"
         tools:
+          # The one list of the reviewer's tools. The server's `iris` audience in mcp/server.py must equal it
+          # (tests/test_mcp_audience_auth.py), and the readiness probe checks that the running server offers each.
           include:
-            # Monitoring
-            - climate
-            - scorecard
-            - equipment_state
-            - forecast
-            - get_setpoints
-            - history
             - alerts
-            - irrigation_status
-            - irrigation_schedule
+            - climate
+            - equipment_state
             - irrigation_history
-            - settings
-            - activity
-            # Knowledge
-            - lessons
-            - lessons_search       # Phase 3
-            - knowledge_search     # Phase 3
-            # Crops + topology
-            - crops
-            - observations
-            - topology
-            - position_current
-            - crop_history
-            - crop_lifecycle
-            # Writes (climate refactor 5.1: the daily reviewer writes no climate value)
-            - review_write         # the one review per wake-up, in planner_review
-            - lessons_manage
-            # Water writes — change watering only; the review passes its run id as trigger_id
-            - irrigation_schedule_set
-            - irrigation_line_set
-            - irrigation_run
-            - irrigation_stop
-            - irrigation_clear_fault
-          exclude:
-            - query  # raw-SQL escape hatch — deliberately denied in production
+            - irrigation_schedule
+            - irrigation_status
+            - scorecard
+            - review_write
           resources: false
           prompts: false
 
-    skills:
-      # Hermes own skill system is dormant for Verdify — Iris's identity comes from
-      # SOUL.md and each wake-up's record (ingestor/review_prompt.py). Guarding new
-      # skills protects against drift.
-      guard_agent_created: true
-
-    # API server: loopback only. The ingestor calls /v1/runs from the same host.
+    # The API server is the only interface; the ingestor calls /v1/runs through the ClusterIP Service.
     # api_server platform: Hermes reads under platforms.<name>.extra (see
     # /opt/hermes/gateway/config.py:PlatformConfig). API_SERVER_KEY env var
     # is the actual auth source — config.api_key_env is not a Hermes schema.
@@ -546,10 +465,17 @@ data:
       api_server:
         enabled: true
         extra:
-          host: "0.0.0.0"   # container-internal; docker-compose binds 127.0.0.1
+          host: "0.0.0.0"
           port: 8642
 
-    # Dashboard off — the API server is the only interface. Avoids accidental
-    # port-forward exposure.
     dashboard:
       enabled: false
+
+  SOUL.md: |
+    # Iris — Verdify greenhouse reviewer
+
+    You are Iris, the daily reviewer of a greenhouse in Longmont, Colorado. The controller runs the climate law on its
+    own and the owner sets the band. You read the record of one day and store one short review with `review_write`.
+
+    Each wake-up says what to read and how to write. You change nothing in the greenhouse: every other tool you have only
+    reads.

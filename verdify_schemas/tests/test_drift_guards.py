@@ -32,7 +32,6 @@ from verdify_schemas.daily import DailySummaryRow
 from verdify_schemas.forecast import ForecastHour
 from verdify_schemas.greenhouse_brief import GreenhouseBriefRow
 from verdify_schemas.irrigation import IrrigationCommandRow, IrrigationLedgerRow, IrrigationPushRow
-from verdify_schemas.lessons import PlannerLesson
 from verdify_schemas.mcp_responses import OUTCOME_COMPOSITE_METRICS, ScorecardResponse
 from verdify_schemas.media import ImageObservation
 from verdify_schemas.operations import (
@@ -179,7 +178,7 @@ def _hydro_probe_target_columns(repo_root: Path) -> set[str]:
 
 # (schema class, DB table name)
 DB_BACKED = [
-    # Sprint 20/21 — telemetry + plan + setpoint + crops + lessons
+    # Sprint 20/21 — telemetry + plan + setpoint + crops
     (ClimateRow, "climate"),
     (ClimateActionLogRow, "climate_action_log"),
     # Migration 187 (#327): typed VIEW over climate_action_log's estimator
@@ -204,7 +203,6 @@ DB_BACKED = [
     (Crop, "crops"),
     (CropEvent, "crop_events"),
     (Observation, "observations"),
-    (PlannerLesson, "planner_lessons"),
     # Sprint 22 Phase 2 — operations + forecast ops + system infra + media
     (Treatment, "treatments"),
     (Harvest, "harvests"),
