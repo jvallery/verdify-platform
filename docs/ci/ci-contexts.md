@@ -50,9 +50,10 @@ every shard succeeded or the class skipped the matrix (`ci/gha/require-success.s
 `tests/test_gha_ci_light_paths.py`).
 
 Placement (#1716, estate-ci#229 C3): `ci / trusted-precheck`, `ci / path-impact`,
-`buildcheck-impact` and every aggregate run on `verdify-platform-ci-gate` (runner
-container only, warm, slot-free), so a docs-only or pin-only run no longer queues
-behind validate or campaign shards on `verdify-platform-ci` or `-ci-tools`.
+`ci / secret-scan`, `ci / lint`, `buildcheck-impact` and every aggregate run on
+`verdify-platform-ci-gate` (runner container only, warm, slot-free), so a docs-only
+or pin-only run no longer queues behind validate or campaign shards on
+`verdify-platform-ci` or `-ci-tools`.
 
 ## STD-CI-03 exceptions
 
