@@ -245,6 +245,15 @@ class PlantingNote(_PlantingBody):
     note: str = Field(min_length=1, max_length=2000)
 
 
+class PlantingCheck(_PlantingBody):
+    """The weekly look at a planting (API-CROP-13, MCP ``annotate_planting``): how many plants are alive, whether there
+    is new growth, and better, same or worse than last week."""
+
+    alive: int = Field(ge=0, le=100000)
+    new_growth: bool
+    trend: Literal["better", "same", "worse"]
+
+
 # ── Full persisted row shapes (DB mirrors) ────────────────────────────────
 
 

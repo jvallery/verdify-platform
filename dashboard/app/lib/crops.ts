@@ -263,9 +263,13 @@ export const STAGES = ["seed", "germination", "seedling", "vegetative", "floweri
 export const stageText = (stage: string): string => `${stage[0].toUpperCase()}${stage.slice(1)}`;
 const EVENT_WORDS: Readonly<Record<string, string>> = {
   planted: "Planted", moved: "Moved", harvested: "Harvested", note: "Note", reconciled: "Reconciled", stage_change: "Stage changed", removed: "Removed", failed: "Failed",
+  weekly_check: "Weekly check",
 };
 /** A planting event's type in words; an unknown type shows raw. */
 export const eventText = (type: string): string => EVENT_WORDS[type] ?? type;
+/** A weekly check's answers in words, in the order of their buttons. */
+export const TREND_WORDS: Readonly<Record<string, string>> = { better: "Better", same: "Same", worse: "Worse" };
+export const GROWTH_WORDS: Readonly<Record<string, string>> = { yes: "Yes", no: "No" };
 
 /**
  * The Map's answer, its first block (design review A4): how many plantings grow here and which crops, "6 plantings are

@@ -11,7 +11,8 @@ duty's pre-293 privileges on crops, crop_events, harvests, crop_catalog and zone
 
 What these tests hold: a held cell is refused with ``position_occupied`` and nothing is written; ``replace`` trims or
 ends the occupant; a repeat with the same request id replays and writes nothing; a move closes the old ranges and
-opens the new ones, both kept in history; a partial harvest clears only the cells named and keeps the planting.
+opens the new ones, both kept in history; a partial harvest clears only the cells named and keeps the planting; a weekly
+check keeps its three facts and the person.
 """
 
 from __future__ import annotations
@@ -79,6 +80,7 @@ GRANT USAGE ON SEQUENCE public.crops_id_seq, public.crop_events_id_seq, public.h
 """
 STEWARD = ("agent:steward", "steward")
 DAY = dt.timedelta(days=1)
+CHECK = {"alive": 8, "new_growth": True, "trend": "better"}
 
 
 def crop_schema_sql() -> str:
@@ -395,6 +397,27 @@ def test_the_writes_record_who_and_where_in_activity():
     assert rows[0]["request_id"] == key
 
 
+def test_a_weekly_check_keeps_the_three_facts_and_the_person_for_eight_weeks_of_reads():
+    planting = plant(["EAST-HYDRO-3"]).value
+    key = uuid.uuid4()
+    first = call(DASHBOARD, crops.annotate, PERSON, planting.id, CHECK, request_id=key, op="API-CROP-13")
+    again = call(DASHBOARD, crops.annotate, PERSON, planting.id, CHECK, request_id=key, op="API-CROP-13")
+
+    assert first.replayed is False and again.replayed is True
+    [event] = sql("SELECT * FROM public.crop_events WHERE event_type = 'weekly_check'")
+    assert (event["count"], event["notes"], event["source"], event["operator"]) == (8, None, "dashboard", "jason")
+    assert json.loads(event["detail"]) == {"new_growth": True, "trend": "better"}
+    # A check older than eight weeks is not read.
+    sql(
+        "INSERT INTO public.crop_events (crop_id, ts, event_type, count, detail) "
+        "VALUES ($1, now() - interval '57 days', 'weekly_check', 9, $2::text::jsonb)",
+        planting.id,
+        json.dumps({"new_growth": False, "trend": "same"}),
+    )
+    read = call(DASHBOARD, crops.planting, planting.id)
+    assert [check.model_dump() for check in read.checks] == [{"ts": event["ts"], **CHECK}]
+
+
 # ── The tools, as the MCP login ────────────────────────────────────────────
 
 
@@ -528,6 +551,19 @@ def test_the_reservoir_alert_finds_a_planting_on_the_hydroponic_shelf_and_no_oth
         assert sql(registered)[0]["exists"] is True, place
         answer(as_caller(tools, tools.remove_planting(planting_id=planting["id"], end_reason="removed")))
         assert sql(registered)[0]["exists"] is False, place
+
+
+def test_tool_annotate_planting_takes_a_note_or_the_whole_weekly_check(tools):
+    planting = answer(as_caller(tools, tools.record_planting(crop="W6 test greens", positions=["EAST-HYDRO-12"])))
+    event = answer(as_caller(tools, tools.annotate_planting(planting_id=planting["id"], **CHECK)))
+    assert (event["event_type"], event["count"], event["operator"]) == ("weekly_check", 8, "steward")
+    assert event["detail"] == {"new_growth": True, "trend": "better"}
+
+    before = totals()
+    for wrong in ({}, {"alive": 8, "trend": "better"}, {"note": "Looks fine", **CHECK}):
+        refused_event = refusal(as_caller(tools, tools.annotate_planting(planting_id=planting["id"], **wrong)))
+        assert refused_event["code"] == "invalid_request"
+    assert totals() == before
 
 
 def test_a_tool_write_needs_a_resolved_caller(tools):

@@ -762,3 +762,22 @@ def test_topology_projects_only_allowlisted_nested_fields(monkeypatch):
 def test_public_get_queries_do_not_use_wildcard_projection():
     source = (Path(__file__).resolve().parents[1] / "api" / "main.py").read_text()
     assert re.search(r"\bSELECT\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)?\*", source, re.IGNORECASE) is None
+
+
+def test_public_events_show_neither_growth_nor_trend_of_a_weekly_check(monkeypatch):
+    api = load_api()
+    check = {
+        "id": 9,
+        "crop_id": 42,
+        "event_type": "weekly_check",
+        "count": 8,
+        "operator": "jason",
+        "detail": {"new_growth": True, "trend": "worse"},
+    }
+    conn = ScriptedConnection(fetchrow_results=[public_identity()], fetch_results=[[check]])
+    monkeypatch.setattr(api, "pool", Pool(conn))
+
+    result = asyncio.run(api.list_events(42))
+
+    assert result == [{"id": 9, "crop_id": 42, "event_type": "weekly_check", "count": 8}]
+    assert "detail" not in conn.calls[-1][1]

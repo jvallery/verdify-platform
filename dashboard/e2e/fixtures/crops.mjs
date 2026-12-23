@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /**
- * The Crops package (#1330): the location tree, the plantings and API-CROP-01 to -11 as the fixture API answers them.
+ * The Crops package (#1330): the location tree, the plantings and API-CROP-01 to -13 as the fixture API answers them.
  * The tree is the one migration 293 seeds: five zones, ten shelves (the hydro rack, the east, south and west wall
  * shelves, the south floor pots, the center floor and the hanging spots) and 96 cells with their layout, plus the
  * water lines that reach each shelf. The base world is production after 293: the Vandas hang in the center (a
@@ -302,6 +302,8 @@ function plantingDetail(world, { params }) {
     history: crops.occupancy.filter((place) => place.planting_id === row.id).sort((a, b) => a.since.localeCompare(b.since) || a.id - b.id).map(placeOf),
     events: crops.events.filter((event) => event.planting_id === row.id).sort(newest).map(({ planting_id: _id, ...event }) => event),
     harvests: crops.harvests.filter((harvest) => harvest.planting_id === row.id).sort(newest).map(({ planting_id: _id, ...harvest }) => harvest),
+    checks: crops.events.filter((event) => event.planting_id === row.id && event.event_type === "weekly_check" && Date.parse(event.ts) > world.now - 56 * DAY).sort(newest)
+      .map((event) => ({ ts: event.ts, alive: event.count, ...event.detail })),
   };
 }
 function positionHistory(world, { params }) {
@@ -516,6 +518,20 @@ const PERFORM = {
     logged(world, "planting.note", String(row.id), { ref: { table: "crop_events", id }, planting_id: row.id }, reason, key);
     return { status: 200, body: plantingBody(crops, row) };
   },
+  // The weekly check, written as a note is: the count on the event, growth and trend in its detail.
+  "API-CROP-13": (world, { params, input, key }) => {
+    const { crops } = world;
+    const row = plantingOf(crops, params.planting_id, "unknown_target");
+    const count = optionalCount(input.alive, "alive", 100_000);
+    if (count === null) throw refuse("invalid_request", "alive: Field required", "alive");
+    if (typeof input.new_growth !== "boolean") throw refuse("invalid_request", "new_growth is true or false", "new_growth");
+    if (!["better", "same", "worse"].includes(input.trend)) throw refuse("invalid_request", "trend is better, same or worse", "trend");
+    const reason = optionalText(input.reason, "reason", 500);
+    const id = nextOf(crops.events);
+    event(crops, row.id, world.now, "weekly_check", { count, detail: { new_growth: input.new_growth, trend: input.trend } }, world);
+    logged(world, "planting.note", String(row.id), { ref: { table: "crop_events", id }, planting_id: row.id }, reason, key);
+    return { status: 200, body: plantingBody(crops, row) };
+  },
 };
 /** A crop write: its answer on this world and the effect that replays it. A refusal throws `CropRefusal`. */
 export function cropWrite(operationId, world, { params, body: raw, key }) {
@@ -532,6 +548,7 @@ export const CROP_WRITES = Object.keys(PERFORM);
  * The Crops package's named fixtures. `crops-planted`: a re-plant under way, for the map, history and the conflict
  * checks: lettuce on rail A (EAST-HYDRO-1..10, top row), basil on rail B top (11..15), strawberries on four bottom
  * cells, a shelf-level herb planting on West top, a tomato in a south floor pot and an ended basil batch in history.
+ * Planting 5 has a weekly check for each of the last eight weeks.
  */
 export const FIXTURES = {
   "crops-planted": (world) => {
@@ -552,5 +569,11 @@ export const FIXTURES = {
     add(19, "Herbs", "herbs", "Thyme and oregano", 20, [{ zone: "west", shelf: "west_shelf_top", cell: null }], { count: 6, notes: "Three planters" });
     add(20, "Tomatoes", "tomatoes", "Sungold", 40, [{ zone: "south", shelf: "south_floor", cell: "SOUTH-FLOOR-2" }], { count: 1 });
     add(21, "Basil", "basil", "Thai", 60, hydro([21, 22]), { count: 2, active: false, ended_at: iso(at(25)), end_reason: "harvested" });
+    for (const [week, trend] of ["same", "better", "same", "worse", "same", "same", "better", "same"].entries()) {
+      crops.events.push({
+        id: nextOf(crops.events), planting_id: 5, ts: iso(at(7 * week + 3)), event_type: "weekly_check", count: week < 4 ? 8 : 9, notes: null, source: "dashboard", operator: "jason",
+        detail: { new_growth: trend === "better", trend },
+      });
+    }
   },
 };

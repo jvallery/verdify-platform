@@ -157,6 +157,9 @@ The lighting graph that was Graphs → Lighting, unchanged in function.
 As today, with:
 
 - A note on a planting from its drawer (API-CROP-12), listed in its history.
+- The weekly check in the same drawer (API-CROP-13): how many plants are alive (filled in from the last check), new
+  growth yes or no, and better, same or worse than last week, so an entry is three taps; the last eight weeks in one
+  table.
 - The expected harvest date in the edit form (API-CROP-11).
 - Hydroponics drops the battery series: the meter runs on mains power and never reports one.
 

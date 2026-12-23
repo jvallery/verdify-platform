@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { compressLabels, cropName, countText, daysIn, daysText, endReasonText, eventText, STAGES, stageText } from "../../lib/crops";
-import { localDate, localDayStart, shortDateTime } from "../../lib/format";
-import type { CropCatalog, Locations, PlantingDetail, PlantingList } from "../../lib/operator-api";
+import { compressLabels, cropName, countText, daysIn, daysText, endReasonText, eventText, GROWTH_WORDS, STAGES, stageText, TREND_WORDS } from "../../lib/crops";
+import { dayMonth, localDate, localDayStart, shortDateTime } from "../../lib/format";
+import type { BodyOf, CheckRecord, CropCatalog, Locations, PlantingDetail, PlantingList } from "../../lib/operator-api";
 import { useApiRead } from "../../lib/queries";
 import { useRole, useWritesEnabled } from "../../lib/session";
 import { errorFor, formError, useCropWrite } from "../../lib/writes";
@@ -12,6 +12,8 @@ import { EditDrawer, FieldError, FieldHint, NumberField, Reason, Select, Switch,
 import { firstField, focusables, useModalDialog } from "../forms/modal";
 import { useClockValue } from "../freshness";
 import { PanelError } from "../panel";
+import { Segmented } from "../segmented";
+import { Table, type TableColumn } from "../table";
 import { useToast } from "../toast";
 import { usePlantingHref } from "./map";
 
@@ -243,6 +245,13 @@ export function PlantingDrawer({ id, mode, setMode, onClose, selected }: {
       {planting.recorded_by && <><dt>Recorded by</dt><dd>{planting.recorded_by.name} ({planting.recorded_by.source})</dd></>}
       {planting.notes && <><dt>Notes</dt><dd>{planting.notes}</dd></>}
     </dl>
+    {planting.checks && (planting.active || planting.checks.length > 0) && <>
+      <h3 className="crop-drawer-h">Weekly check</h3>
+      {operator && planting.active && <CheckForm planting={planting} last={planting.checks[0]} />}
+      {planting.checks.length > 0
+        ? <Table label="Weekly checks" caption="The weekly checks of the last eight weeks, newest first" captionHidden columns={CHECK_COLUMNS} rows={planting.checks} rowKey={(check) => check.ts} />
+        : <p className="meta">No check in the last eight weeks.</p>}
+    </>}
     <h3 className="crop-drawer-h">Places over time</h3>
     <Places places={planting.history} now={now} />
     {harvests.length > 0 && <>
@@ -392,6 +401,57 @@ function EditForm({ planting, onClose, onDone }: FormProps) {
       error={errorFor(write.error, "expected_harvest")} />
     <Reason label="Notes" value={notes} onChange={setNotes} maxLength={2000} error={errorFor(write.error, "notes")} />
   </EditDrawer>;
+}
+
+const CHECK_COLUMNS: readonly TableColumn<CheckRecord>[] = [
+  { key: "day", header: "Day", rowHeader: true, cell: (check) => dayMonth(localDate(check.ts)) },
+  { key: "alive", header: "Alive", numeric: true, cell: (check) => check.alive },
+  { key: "growth", header: "New growth", cell: (check) => GROWTH_WORDS[check.new_growth ? "yes" : "no"] },
+  { key: "trend", header: "Trend", cell: (check) => TREND_WORDS[check.trend] ?? check.trend },
+];
+
+/** A question answered with one tap: nothing is chosen until then. */
+function Choice({ label, value, words, onChange, error }: { label: string; value: string; words: Readonly<Record<string, string>>; onChange: (value: string) => void; error?: string | null }) {
+  const ids = useFieldIds();
+  return <div className={error ? "field field-invalid" : "field"}>
+    <span className="field-label" aria-hidden="true">{label}</span>
+    <Segmented label={label} value={value} onChange={onChange} segments={Object.entries(words).map(([key, word]) => ({ value: key, label: word }))} />
+    {error && <FieldError id={ids.errorId}>{error}</FieldError>}
+  </div>;
+}
+
+/**
+ * The weekly check (API-CROP-13, parity C-13): how many plants are alive, new growth, and better, same or worse than last
+ * week. The number starts at the last check's, so an entry is three taps: the two answers and Save.
+ */
+function CheckForm({ planting, last }: { planting: PlantingDetail; last: CheckRecord | undefined }) {
+  const toast = useToast();
+  const write = useCropWrite("API-CROP-13");
+  const [count, setCount] = useState<string | null>(null);
+  const [growth, setGrowth] = useState("");
+  const [trend, setTrend] = useState("");
+  const [tried, setTried] = useState(false);
+  const shown = count ?? String(last?.alive ?? planting.count ?? "");
+  const typed = wholeNumber(shown);
+  const alive = Number.isNaN(typed) ? null : typed;
+  const save = async () => {
+    setTried(true);
+    if (alive === null || !growth || !trend) return;
+    const outcome = await write.send({ planting_id: planting.id }, { alive, new_growth: growth === "yes", trend: trend as BodyOf<"API-CROP-13">["trend"] });
+    if (!outcome.ok) return;
+    toast.show({ message: `Weekly check saved for ${cropName(planting)}` });
+    setGrowth("");
+    setTrend("");
+    setTried(false);
+  };
+  const error = formError(write.error, ["alive"]);
+  return <div className="crop-check">
+    <NumberField label="Plants alive" value={shown} onChange={setCount} min={0} step={1} error={tried && alive === null ? "A whole number" : errorFor(write.error, "alive")} />
+    <Choice label="New growth" value={growth} words={GROWTH_WORDS} onChange={setGrowth} error={tried && !growth ? "Choose yes or no" : null} />
+    <Choice label="Compared with last week" value={trend} words={TREND_WORDS} onChange={setTrend} error={tried && !trend ? "Choose better, same or worse" : null} />
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <div className="crop-note-actions"><Button write busy={write.sending} onClick={() => void save()}>Save check</Button></div>
+  </div>;
 }
 
 /** The longest note API-CROP-12 takes. */

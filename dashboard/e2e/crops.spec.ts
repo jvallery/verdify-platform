@@ -143,6 +143,23 @@ test("an operator adds a note to a planting from its drawer, and the note is lis
   expect(writes[0].body).toEqual({ note: "First flowers on rail A" });
 });
 
+test("390 px: a weekly check is three taps, and the table shows it above the weeks before", async ({ page, request }) => {
+  await page.setViewportSize(PHONE);
+  await useScreensClock(page, request, "crops-planted");
+  await load(page, "/crops/history?planting=5");
+  const checks = dialog(page).getByRole("table", { name: /^The weekly checks/ });
+  await expect(checks.getByRole("row")).toHaveCount(9);
+  await expect(dialog(page).getByRole("textbox", { name: "Plants alive" })).toHaveValue("8");
+  await expectNoHorizontalScroll(page);
+  await axe(page);
+  await dialog(page).getByRole("button", { name: "Yes", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Better", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Save check" }).click();
+  await expect(checks.getByRole("row").nth(1)).toHaveText(/^2\sNov\s*8\s*Yes\s*Better$/);
+  const writes = await fixtureWrites(request);
+  expect(writes.map((row) => [row.operationId, row.body])).toEqual([["API-CROP-13", { alive: 8, new_growth: true, trend: "better" }]]);
+});
+
 test("the edit form records the expected harvest", async ({ page, request }) => {
   await page.setViewportSize(PHONE);
   await useScreensClock(page, request, "crops-planted");

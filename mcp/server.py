@@ -5171,13 +5171,19 @@ async def remove_planting(
 @mcp.tool()
 async def annotate_planting(
     planting_id: _PlantingId,
-    note: Annotated[str, Field(min_length=1, max_length=2000)],
+    note: Annotated[str | None, Field(min_length=1, max_length=2000)] = None,
+    alive: Annotated[int | None, Field(ge=0, le=100000, description="Weekly check: plants alive.")] = None,
+    new_growth: Annotated[bool | None, Field(description="Weekly check: is there new growth.")] = None,
+    trend: Annotated[
+        Literal["better", "same", "worse"] | None, Field(description="Weekly check: against last week.")
+    ] = None,
     reason: _PlantingReason = None,
     request_id: _PlantingRequestId = None,
 ):
-    """Add a note to a planting's history (ended plantings too). Returns the event. Refusals: unknown_target,
-    request_id_reused."""
-    body = _body(note=note, reason=reason)
+    """Add a note to a planting's history (ended plantings too). Or, without a note, its weekly check: alive,
+    new_growth and trend, all three as a person told you, never your own guess. Returns the event. Refusals:
+    invalid_request, unknown_target, request_id_reused."""
+    body = _body(note=note, alive=alive, new_growth=new_growth, trend=trend, reason=reason)
     return await _planting_write(
         "annotate_planting",
         lambda conn, actor: crop_service.annotate(conn, actor, planting_id, body, request_id=request_id),

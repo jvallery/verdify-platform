@@ -116,6 +116,7 @@ C-01 to C-10 and H-01 to H-03 are kept. Changes:
 |---|---|---|---|
 | C-11 | Edit a planting, including its expected harvest | Crops (edit form) | API-CROP-11 |
 | C-12 | Add a note to a planting | Crops (planting drawer) | API-CROP-12 |
+| C-13 | The weekly check of a planting and its last eight weeks | Crops (planting drawer) | API-CROP-13, API-CROP-03 |
 | H-04 | Reservoir probe age | Hydroponics; System → Data | API-02, API-36 |
 | H-05 | No battery series (the meter is mains-powered) | Hydroponics | none |
 

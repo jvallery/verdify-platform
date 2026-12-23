@@ -373,6 +373,13 @@ Operator only. Body `{ note: string (1 to 2000), reason?: string }`. Calls the c
 function (the one MCP `annotate_planting` uses), writes one `crop_events` note row and one `activity_log` row, takes
 an `Idempotency-Key` like every write.
 
+### API-CROP-13 `POST /v1/crops/plantings/{planting_id}/checks` (tag `crops`) → `Planting`
+
+The weekly look at a planting. Operator only. Body `{ alive: int, new_growth: bool, trend: better | same | worse,
+reason?: string }`. Written as API-CROP-12 writes a note, as a `weekly_check` event: `alive` is the event's count, growth
+and trend are in its `detail`, which the public event route does not show. API-CROP-03 lists the last eight weeks in
+`checks`; an API older than this operation sends no `checks`, and the page then shows no form and no table.
+
 ## 4. Additive fields on existing operations
 
 | Operation | Field | Meaning |

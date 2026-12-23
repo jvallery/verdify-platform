@@ -12,7 +12,7 @@ shelf holds many plantings in planters); a cell holds one planting at a time, wh
 - Reads: ``locations``, ``plantings``, ``planting``, ``position_history``, ``catalog`` and ``resolve`` (the preview:
   the places a text means and what holds them, writing nothing).
 - Writes, each one ``activity.recorded_write`` transaction: ``plant``, ``move``, ``harvest``, ``end``, ``update``
-  and ``annotate`` (MCP ``annotate_planting`` and API-CROP-12). A requested cell that holds another planting is refused with ``position_occupied`` and the cells,
+  and ``annotate`` (MCP ``annotate_planting``, API-CROP-12 and -13). A requested cell that holds another planting is refused with ``position_occupied`` and the cells,
   unless ``replace``: the occupant's open range on that cell then ends at the new planting's start, and an occupant
   left with no place ends as ``removed``.
 
@@ -37,6 +37,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 
 from verdify_schemas.activity import ActivityLogRow
 from verdify_schemas.crops import (
+    PlantingCheck,
     PlantingCreate,
     PlantingEnd,
     PlantingHarvest,
@@ -475,12 +476,23 @@ class HarvestRecord(_Model):
     operator: str | None = None
 
 
+class CheckRecord(_Model):
+    """One weekly look: plants alive, new growth, and better, same or worse than the week before."""
+
+    ts: AwareDatetime
+    alive: int
+    new_growth: bool
+    trend: str
+
+
 class PlantingDetail(Planting):
-    """A planting with every place it has been, its events (newest first) and its harvests."""
+    """A planting with every place it has been, its events (newest first), its harvests and the weekly checks of the
+    last eight weeks (newest first)."""
 
     history: list[Place] = Field(default_factory=list)
     events: list[PlantingEvent] = Field(default_factory=list)
     harvests: list[HarvestRecord] = Field(default_factory=list)
+    checks: list[CheckRecord] = Field(default_factory=list)
 
 
 class PlantingList(_Model):
@@ -816,7 +828,8 @@ async def plantings(
 
 
 async def planting(conn: asyncpg.Connection, planting_id: int) -> PlantingDetail:
-    """API-CROP-03: one planting with every place it has been, its events and its harvests; 404 for an unknown id."""
+    """API-CROP-03: one planting with every place it has been, its events, its harvests and its weekly checks; 404 for
+    an unknown id."""
     key = _planting_id(planting_id)
     async with await _snapshot(conn):
         current = await _read_planting(conn, key)
@@ -833,6 +846,12 @@ async def planting(conn: asyncpg.Connection, planting_id: int) -> PlantingDetail
             "ORDER BY ts DESC NULLS LAST, id DESC LIMIT 200",
             key,
         )
+        checks = await conn.fetch(
+            "SELECT ts, count AS alive, (detail->>'new_growth')::boolean AS new_growth, detail->>'trend' AS trend "
+            "FROM public.crop_events WHERE crop_id = $1 AND event_type = 'weekly_check' "
+            "AND ts > now() - interval '8 weeks' ORDER BY ts DESC, id DESC",
+            key,
+        )
     return PlantingDetail(
         **current.model_dump(),
         history=history,
@@ -841,6 +860,7 @@ async def planting(conn: asyncpg.Connection, planting_id: int) -> PlantingDetail
             for row in events
         ],
         harvests=[HarvestRecord(**dict(row)) for row in harvests],
+        checks=[CheckRecord(**dict(row)) for row in checks],
     )
 
 
@@ -1550,18 +1570,25 @@ async def annotate(
     conn: asyncpg.Connection,
     actor: Actor | None,
     planting_id: int,
-    body: PlantingNote | Mapping[str, Any],
+    body: PlantingNote | PlantingCheck | Mapping[str, Any],
     *,
     request_id: UUID | str | None = None,
     op: str = "MCP-annotate_planting",
     answer: Literal["event", "planting"] = "event",
 ) -> activity.WriteResult:
-    """MCP ``annotate_planting`` and API-CROP-12: a ``note`` event on the planting's history (ended plantings too).
-    Returns ``WriteResult[PlantingEvent]``, or ``WriteResult[Planting]`` with ``answer="planting"`` (API-CROP-12
-    passes ``op="API-CROP-12"``). Either way the activity row is the same ``planting.note`` naming the event."""
+    """MCP ``annotate_planting``, API-CROP-12 and API-CROP-13: a ``note`` event on the planting's history (ended
+    plantings too), or its ``weekly_check``: the plants alive as the count, growth and trend in ``detail``, which the
+    public event route does not show. Returns ``WriteResult[PlantingEvent]``, or ``WriteResult[Planting]`` with
+    ``answer="planting"`` (the routes pass their id as ``op``). Either way the activity row is ``planting.note``
+    naming the event, an action that an older build can read."""
     key = _planting_id(planting_id)
-    body = _parsed(PlantingNote, body)
+    body = _parsed(PlantingNote if "note" in dict(body) else PlantingCheck, body)
     request = body.model_dump(mode="json", exclude_none=True)
+    if isinstance(body, PlantingNote):
+        kind, fields = "note", {"notes": body.note}
+    else:
+        detail = {"new_growth": body.new_growth, "trend": body.trend}
+        kind, fields = "weekly_check", {"count": body.alive, "detail": detail}
 
     async def answered(conn: asyncpg.Connection, event_id: int) -> PlantingEvent | Planting:
         if answer == "event":
@@ -1578,7 +1605,7 @@ async def annotate(
         if not exists:
             raise ServiceError(problem("unknown_target", f"No planting {key}", field="planting_id"))
         now = await conn.fetchval("SELECT now()")
-        event_id = await _event(conn, actor, key, "note", now, notes=body.note, request_id=_request_key(request_id))
+        event_id = await _event(conn, actor, key, kind, now, **fields, request_id=_request_key(request_id))
         return await answered(conn, event_id), {"ref": {"table": "crop_events", "id": event_id}, "planting_id": key}
 
     async def load(conn: asyncpg.Connection, row: ActivityLogRow) -> PlantingEvent | Planting:

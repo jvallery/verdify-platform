@@ -181,6 +181,11 @@ class TestEventCreate:
         e = EventCreate(event_type="stage_change", old_stage="seedling", new_stage="vegetative")
         assert e.new_stage == "vegetative"
 
+    def test_a_weekly_check_is_refused(self):
+        # An event writer that takes this model would store it with no growth or trend.
+        with pytest.raises(ValidationError):
+            EventCreate(event_type="weekly_check", count=8)
+
 
 class TestFullRowShapes:
     def test_crop_full_row(self):

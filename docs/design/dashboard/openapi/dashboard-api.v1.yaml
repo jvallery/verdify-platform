@@ -27,7 +27,7 @@ info:
 
     | Topic | Rule |
     |---|---|
-    | Ids | `operationId` is the design id: API-01 to API-24 and API-30 to API-37 (API-07, the plan, and API-25, the planner history, retired in release C; API-26 to API-28, the planner study, retired with the planner's write role; API-29 is left unused), API-IRR-01 to API-IRR-13, API-CROP-01 to API-CROP-12, BFF-01 to BFF-03, INT-01, INT-02, OPS-01, OPS-02 and OPS-04. API-08, API-18, API-IRR-09 and OPS-03 are reserved (cut); ids are never reused |
+    | Ids | `operationId` is the design id: API-01 to API-24 and API-30 to API-37 (API-07, the plan, and API-25, the planner history, retired in release C; API-26 to API-28, the planner study, retired with the planner's write role; API-29 is left unused), API-IRR-01 to API-IRR-13, API-CROP-01 to API-CROP-13, BFF-01 to BFF-03, INT-01, INT-02, OPS-01, OPS-02 and OPS-04. API-08, API-18, API-IRR-09 and OPS-03 are reserved (cut); ids are never reused |
     | Data | JSON. Times are ISO 8601 with an offset; days are America/Denver. Units are in field names or `unit` (°F, %, kPa, gal, min, s). `null` means unavailable, never 0; gaps stay gaps |
     | Roles | GET: `viewer` and `operator`. Every other method: `operator` (403 `forbidden`) |
     | Writes | Validated on submit (registry min/max, enums, step snap). The newest write wins. No agent writes a climate value (climate refactor 4.2: `set_plan` and `set_tunable` are retired, and an agent's `set_setting` reaches only the operator switches). On a `manual: true` item Iris's irrigation writes are refused with `manual`; people and other agents may overwrite it, attributed, and each write stores the `manual` it carries. Every write appends one `activity_log` row: source (`dashboard`, `iris`, `agent:<name>` or `system`), actor, time, reason, and the experiment id while one is armed |
@@ -943,7 +943,7 @@ paths:
     get:
       operationId: API-CROP-03
       tags: [crops]
-      summary: One planting with every place it has been, its events and its harvests
+      summary: One planting with every place it has been, its events, its harvests and its weekly checks
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/PlantingDetail'}}}}
         default: {$ref: '#/components/responses/Problem'}
@@ -1022,6 +1022,24 @@ paths:
         content: {application/json: {schema: {$ref: '#/components/schemas/PlantingNote'}}}
       responses:
         '200': {description: 'Noted; the planting with the note in its history', content: {application/json: {schema: {$ref: '#/components/schemas/Planting'}}}}
+        '422': {$ref: '#/components/responses/Invalid'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/crops/plantings/{planting_id}/checks:
+    parameters: [{$ref: '#/components/parameters/PlantingId'}]
+    post:
+      operationId: API-CROP-13
+      tags: [crops]
+      summary: Record the weekly look at a planting (plants alive, new growth, better, same or worse)
+      description: >-
+        Written as API-CROP-12 writes a note, with the same activity_log action planting.note, but as a weekly_check
+        event. The plants alive are the event's count; growth and trend are in its detail, which the public event route
+        does not show. Codes as API-CROP-12.
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/PlantingCheck'}}}
+      responses:
+        '200': {description: 'Recorded; the planting, whose API-CROP-03 read lists the check', content: {application/json: {schema: {$ref: '#/components/schemas/Planting'}}}}
         '422': {$ref: '#/components/responses/Invalid'}
         default: {$ref: '#/components/responses/Problem'}
   /v1/crops/positions/{label}/history:
@@ -3572,9 +3590,18 @@ components:
         weight_kg: {type: [number, 'null']}
         notes: {type: [string, 'null']}
         operator: {type: [string, 'null']}
+    CheckRecord:
+      type: object
+      description: 'One weekly look: plants alive, new growth, and better, same or worse than the week before.'
+      required: [ts, alive, new_growth, trend]
+      properties:
+        ts: {type: string, format: date-time}
+        alive: {type: integer}
+        new_growth: {type: boolean}
+        trend: {type: string}
     PlantingDetail:
       type: object
-      description: 'A planting with every place it has been, its events (newest first) and its harvests.'
+      description: 'A planting with every place it has been, its events (newest first), its harvests and the weekly checks of the last eight weeks (newest first).'
       required: [id, crop, planted_date, active]
       properties:
         id: {type: integer}
@@ -3597,6 +3624,7 @@ components:
         history: {type: array, items: {$ref: '#/components/schemas/Place'}}
         events: {type: array, items: {$ref: '#/components/schemas/PlantingEvent'}}
         harvests: {type: array, items: {$ref: '#/components/schemas/HarvestRecord'}}
+        checks: {type: array, items: {$ref: '#/components/schemas/CheckRecord'}}
     PlantingList:
       type: object
       required: [items]
@@ -3787,3 +3815,13 @@ components:
       properties:
         reason: {type: [string, 'null'], maxLength: 500}
         note: {type: string, minLength: 1, maxLength: 2000}
+    PlantingCheck:
+      type: object
+      description: 'The weekly look at a planting (API-CROP-13, MCP annotate_planting): how many plants are alive, whether there is new growth, and better, same or worse than last week.'
+      additionalProperties: false
+      required: [alive, new_growth, trend]
+      properties:
+        reason: {type: [string, 'null'], maxLength: 500}
+        alive: {type: integer, minimum: 0, maximum: 100000}
+        new_growth: {type: boolean}
+        trend: {type: string, enum: [better, same, worse]}
