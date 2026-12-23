@@ -156,12 +156,12 @@ class TestCropUpdate:
 
 class TestObservationCreate:
     def test_valid_health_check(self):
-        o = ObservationCreate(obs_type="health_check", health_score=0.85, observer="jason")
-        assert o.health_score == 0.85
+        o = ObservationCreate(obs_type="health_check", observer="jason")
+        assert o.observer == "jason"
 
-    def test_health_score_bounds(self):
+    def test_a_health_score_is_refused(self):
         with pytest.raises(ValidationError):
-            ObservationCreate(obs_type="health_check", health_score=1.5)
+            ObservationCreate(obs_type="health_check", health_score=0.85)
 
 
 class TestEventCreate:

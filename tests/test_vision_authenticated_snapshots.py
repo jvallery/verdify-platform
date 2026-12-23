@@ -161,7 +161,7 @@ def test_tls_sni_uses_provider_identity(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("results, expected", [([None, None], 1), ([{}, None], 1), ([{}, {}], 0)])
+@pytest.mark.parametrize("results, expected", [([None, None], 1), (["A plant.", None], 1), (["A plant."] * 2, 0)])
 async def test_analyzer_exit_requires_both_results(monkeypatch, tmp_path, results, expected):
     from unittest.mock import AsyncMock
 

@@ -1,9 +1,10 @@
-"""Image observation schema — Gemini-vision output over camera snapshots.
+"""Image observation schema — the vision model's caption of a camera snapshot.
 
 Each row ties a camera capture to:
-- A structured JSONB analysis (crops detected, environmental notes, actions)
-- A pgvector embedding (3072-dim from gemini-embedding-2)
+- A caption (`environment_notes`)
 - Processing metadata (model, tokens, latency)
+- Before #2196: a structured JSONB analysis (crops detected, environmental notes, actions)
+  and, in a few rows, a pgvector embedding (3072-dim from gemini-embedding-2)
 
 `embedding` is dimension-locked: any list whose length isn't `EMBEDDING_DIM`
 (3072) gets rejected at the Pydantic boundary. Catches the class of bug

@@ -26,7 +26,6 @@ PAIRS = {
     "frigate-snapshot.py": "scripts/frigate-snapshot.py",
     "analyze-greenhouse-snapshot.py": "scripts/analyze-greenhouse-snapshot.py",
     "ai.yaml": "config/ai.yaml",
-    "zones.yaml": "config/zones.yaml",
     "vision-analysis.j2": "templates/vision-analysis.j2",
 }
 

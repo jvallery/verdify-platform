@@ -1,8 +1,8 @@
 """
 Verdify AI Configuration Loader
 
-Loads config/ai.yaml and provides model settings, API keys, template paths,
-and schedule metadata to all AI-powered scripts.
+Loads config/ai.yaml and provides model settings, API keys and template paths
+to all AI-powered scripts.
 
 Usage:
     from ai_config import ai
@@ -124,10 +124,6 @@ class AIConfig:
         env = Environment(loader=BaseLoader(), keep_trailing_newline=True)
         template = env.from_string(self.load_template(task, template_key))
         return template.render(**kwargs)
-
-    def schedule(self, task: str) -> dict:
-        """Get schedule config for a task."""
-        return self.config["schedules"][task]
 
 
 # Singleton instance

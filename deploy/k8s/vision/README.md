@@ -1,25 +1,20 @@
 # Verdify vision CronJob
 
-`verdify-vision` captures the two greenhouse camera frames from in-cluster
-Frigate, analyzes them with the configured vision model, and persists the
-result to Verdify's observation tables four times per day.
+`verdify-vision` takes one picture with each of the two greenhouse cameras once a
+day, through in-cluster Frigate, asks the configured vision model for a caption
+and stores it in `image_observations.environment_notes`. The model gets the
+prompt (`templates/vision-analysis.j2`) and the picture, nothing else. The job
+keeps no picture. Rows from before #2196 hold the old, longer answer in
+`raw_response`; a row with a caption has none.
 
-## Capture times
+## Capture time
 
-The schedule is **11:00, 12:00, 14:00 and 15:00 America/Denver** every day
-(`0 11,12,14,15 * * *`, with an explicit Kubernetes `timeZone`). These are local
-daylight times throughout the year; UTC offsets follow daylight saving time.
-They avoid judging night/infrared frames as ordinary daylight plant images.
-The December investigation in #2162 found zero measured light at the old
-18:00, 21:00 and midnight captures, so the four daily analyses now fit the
-short winter daylight window. Light and image quality still need checking;
-the clock alone does not prove an image is suitable for diagnosis.
+The schedule is **12:00 America/Denver** every day (`0 12 * * *`, with an explicit
+Kubernetes `timeZone`): in daylight all year.
 
 After delivery, check the CronJob's `schedule` and `timeZone`, then the next
-natural Job's scheduled timestamp and successful completion. Confirm fresh
-structured observations for both cameras and compare their capture times with
-the light readings. The ordinary overnight gap is 20 hours (21 at the autumn
-clock change); overnight silence is expected, not evidence of a failed capture.
+natural Job's scheduled timestamp and successful completion. Confirm a fresh
+caption for both cameras.
 
 ## Image + pull credential (ADR-0021)
 
@@ -45,7 +40,6 @@ restrictor forbids reaching outside this directory:
 | `frigate-snapshot.py` | `scripts/frigate-snapshot.py` |
 | `analyze-greenhouse-snapshot.py` | `scripts/analyze-greenhouse-snapshot.py` |
 | `ai.yaml` | `config/ai.yaml` |
-| `zones.yaml` | `config/zones.yaml` |
 | `vision-analysis.j2` | `templates/vision-analysis.j2` |
 
 `tests/test_20_vision_src_sync.py` (in the `make ci` gate) fails on any drift.
@@ -73,7 +67,7 @@ manifest, deliver it, and resume the same way, with a one-shot canary below
 first and then `suspend: false`, applying the acceptance rules in "Connection
 refusals and recovery acceptance". A suspended CronJob reads Healthy in Argo CD
 and is left out of the stale-CronJob alert, so nothing pages for the missing
-observations while it is suspended.
+captions while it is suspended.
 
 Known wedge (`concurrencyPolicy: Forbid`): a Job that goes active with no pod
 (observed live: `verdify-vision-29730060`, active since 2026-07-11T21:00Z with
@@ -95,8 +89,7 @@ kubectl -n verdify-prod wait --for=condition=complete \
 kubectl -n verdify-prod logs job/verdify-vision-recovery-<timestamp>
 ```
 
-Then verify `max(image_observations.ts)` advanced and the
-`system.vision_pipeline` freshness alert clears.
+Then check that both cameras have a new `image_observations` row with a caption.
 
 ## Connection refusals and recovery acceptance
 
@@ -118,10 +111,10 @@ manifest explicitly uses `America/Denver`; convert the scheduled timestamp to
 that zone rather than treating the cron hours as UTC.
 
 Acceptance requires both real camera captures, a terminal successful container
-and fresh structured `image_observations` for both cameras with their linked
-`observations`, not only an advanced maximum timestamp. Independently recheck
-aggregate Argo health and retain old failures. A recovered provider and successful
-scheduled Job require no application sync.
+and a fresh `image_observations` row with a caption for both cameras, not only an
+advanced maximum timestamp. Independently recheck aggregate Argo health and retain
+old failures. A recovered provider and successful scheduled Job require no
+application sync.
 
 ## Vision route
 

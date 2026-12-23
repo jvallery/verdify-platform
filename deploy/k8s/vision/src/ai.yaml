@@ -1,5 +1,5 @@
 # Verdify AI Configuration
-# Centralized management of models, prompts, keys, and schedules.
+# Centralized management of models, prompts, and keys.
 # All AI-powered tasks reference this file instead of hardcoding settings.
 
 # ── API Keys ─────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ models:
     model: llm.primary.longctx
     temperature: 0.2
     max_output_tokens: 4096
-    purpose: "Camera snapshot crop health analysis"
+    purpose: "Captions of the camera snapshots"
 
 # ── Prompts & Templates ─────────────────────────────────────────
 # All templates live in /srv/verdify/templates/.
@@ -42,16 +42,3 @@ models:
 templates:
   vision:
     prompt: vision-analysis.j2
-
-
-# ── Schedules ────────────────────────────────────────────────────
-# Cron expressions (MDT). Managed via crontab, documented here.
-# NOTE: the legacy cron-based `planner` schedule was removed 2026-04-11; the
-# daily review is woken by the ingestor's daily_review task → Hermes /v1/runs.
-# Keep schedules: only for tasks still run by cron.
-schedules:
-  vision:
-    cron: "0 12,16,20,0 * * *"
-    script: scripts/frigate-snapshot.py
-    description: "Camera snapshots + Cortex llm.primary.longctx analysis"
-    depends_on: frigate  # Requires Frigate NVR accessible

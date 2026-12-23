@@ -158,7 +158,6 @@ erDiagram
     crops ||--o{ observations : "crop_id"
     crops ||--o{ harvests : "crop_id"
     crops ||--o{ treatments : "crop_id"
-    crops ||--o{ image_observations : "crop_id (via crops_observed JSONB)"
     crops ||--o{ lab_results : "crop_id"
     crops ||--o{ crop_target_profiles : "crop_type (soft)"
 

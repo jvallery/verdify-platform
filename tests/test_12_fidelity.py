@@ -3657,15 +3657,6 @@ def test_irrigation_relay_state_panel_uses_dense_timeline():
 # ── S24.9.7 — _deliver_and_log sentinel skip (integration-shape) ───
 
 
-def test_vision_snapshot_observations_carry_position_ids():
-    src = Path("scripts/analyze-greenhouse-snapshot.py").read_text()
-
-    assert "RETURNING id" in src
-    assert "SELECT MAX(id) FROM image_observations" not in src
-    assert "SELECT id, greenhouse_id, zone, position, zone_id, position_id" in src
-    assert "ts, crop_id, greenhouse_id, zone, position, zone_id, position_id," in src
-
-
 def test_write_clamp_audit_rows_marks_unchanged_guardrail_holds():
     import tasks
 

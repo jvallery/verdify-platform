@@ -16,7 +16,6 @@ configMapGenerator:
       - src/frigate-snapshot.py
       - src/analyze-greenhouse-snapshot.py
       - src/ai.yaml
-      - src/zones.yaml
       - src/vision-analysis.j2
 
 generatorOptions:

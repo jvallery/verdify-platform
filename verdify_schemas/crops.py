@@ -113,7 +113,6 @@ class ObservationCreate(BaseModel):
     notes: str | None = None
     severity: int | None = Field(default=None, ge=0, le=10)
     observer: str | None = Field(default=None, max_length=100)
-    health_score: float | None = Field(default=None, ge=0, le=1)
     zone: str | None = Field(default=None, max_length=100)
     position: str | None = Field(default=None, max_length=100)
     species: str | None = Field(default=None, max_length=200)
@@ -339,7 +338,6 @@ class Observation(BaseModel):
     source: str = "manual"
     notes: str | None = None
     image_observation_id: int | None = None
-    health_score: float | None = None
     greenhouse_id: str = "vallery"
     position_id: int | None = None
     zone_id: int | None = None

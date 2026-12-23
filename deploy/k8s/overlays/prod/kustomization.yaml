@@ -52,7 +52,7 @@ resources:
   # Hermes run-state claim in Git. The original component claim is deleted from
   # this production render by the paired retirement patch below.
   - hermes-data-portable-pvc.yaml
-  # Plant-observation pipeline (#436): GitOps-owned CronJob + generated
+  # Daily camera captions (#436, #2196): GitOps-owned CronJob + generated
   # verdify-vision-src ConfigMap. Pulls the production ingestor digest from the
   # zot origin with zot-origin-cluster-pull ONLY (ADR-0021 — the transitional
   # GHCR pull credential is gone). Its model credential is the Cortex Secret

@@ -2798,7 +2798,7 @@ async def _crops_legacy_write(write) -> str:
 @mcp.tool()
 async def crops(action: str, crop_id: int = 0, data: str = "") -> str:
     """Manage greenhouse crops. Actions: list, get, create, update, deactivate.
-    list: all active crops with zone, stage, recent health
+    list: all active crops with zone and stage
     get: full detail for one crop including its nutrient recipe(s), observations,
          and events. For the Vanda (crop_id 5) this surfaces `vanda_orchid_active`
          (MSU 13-3-15, 50 ppm N, ec 0.40 ABSOLUTE on RO; is_active=FALSE until the
@@ -2812,10 +2812,7 @@ async def crops(action: str, crop_id: int = 0, data: str = "") -> str:
         if action == "list":
             rows = await conn.fetch("""
                 SELECT c.id, c.name, c.variety, c.zone, c.position, c.stage, c.planted_date,
-                       c.expected_harvest, c.is_active,
-                       (SELECT round(avg(health_score)::numeric, 2) FROM observations o
-                        WHERE o.crop_id = c.id AND o.health_score IS NOT NULL
-                        AND o.ts > now() - interval '7 days') AS health_7d
+                       c.expected_harvest, c.is_active
                 FROM crops c WHERE c.is_active = true AND c.greenhouse_id = 'vallery'
                 ORDER BY c.zone, c.position""")
             return _json([dict(r) for r in rows])
@@ -2825,7 +2822,7 @@ async def crops(action: str, crop_id: int = 0, data: str = "") -> str:
             if not row:
                 return json.dumps({"error": f"Crop {crop_id} not found"})
             obs = await conn.fetch(
-                "SELECT ts, obs_type, notes, health_score FROM observations WHERE crop_id = $1 ORDER BY ts DESC LIMIT 10",
+                "SELECT ts, obs_type, notes FROM observations WHERE crop_id = $1 ORDER BY ts DESC LIMIT 10",
                 crop_id,
             )
             events = await conn.fetch(
@@ -2943,7 +2940,7 @@ async def observations(action: str, crop_id: int = 0, data: str = "") -> str:
                 """
                 SELECT o.id, o.ts, o.greenhouse_id, o.crop_id, c.name,
                        o.position_id, o.zone_id, o.zone, o.position, o.obs_type,
-                       o.notes, o.health_score, o.severity, o.observer
+                       o.notes, o.severity, o.observer
                 FROM observations o
                 JOIN crops c ON o.crop_id = c.id AND c.greenhouse_id = 'vallery'
                 WHERE o.greenhouse_id = 'vallery'
@@ -2968,14 +2965,14 @@ async def observations(action: str, crop_id: int = 0, data: str = "") -> str:
                 """
                 INSERT INTO observations (
                     crop_id, greenhouse_id, zone, position, zone_id, position_id, obs_type, notes, severity,
-                    observer, health_score, species, count, affected_pct, photo_path,
+                    observer, species, count, affected_pct, photo_path,
                     plant_height_cm, leaf_count, canopy_cover_pct, flowering_count,
                     fruit_count, root_condition, mortality_count, stress_tags, source
                 )
                 VALUES (
                     $1, 'vallery', $2, $3, $4, $5, $6, $7, $8,
-                    $9, $10, $11, $12, $13, $14,
-                    $15, $16, $17, $18, $19, $20, $21, $22, 'iris'
+                    $9, $10, $11, $12, $13,
+                    $14, $15, $16, $17, $18, $19, $20, $21, 'iris'
                 ) RETURNING *""",
                 crop_id,
                 obs.zone or crop["zone"],
@@ -2986,7 +2983,6 @@ async def observations(action: str, crop_id: int = 0, data: str = "") -> str:
                 obs.notes,
                 obs.severity,
                 obs.observer,
-                obs.health_score,
                 obs.species,
                 obs.count,
                 obs.affected_pct,
@@ -3000,7 +2996,8 @@ async def observations(action: str, crop_id: int = 0, data: str = "") -> str:
                 obs.mortality_count,
                 obs.stress_tags,
             )
-            return _json(dict(row))
+            # #2196: the column stays for the old rows.
+            return _json({key: value for key, value in row.items() if key != "health_score"})
 
         elif action == "list_events":
             rows = await conn.fetch(
@@ -3651,7 +3648,7 @@ async def crop_lifecycle(crop_id: int) -> str:
 
     Returns: planted_date, cleared_at, current_stage, days_alive, event timeline
     (planted/stage_change/transplanted/removed/harvested), harvest totals
-    (weight_kg, units, revenue), observation count + avg health score.
+    (weight_kg, units, revenue), observation count.
     The authoritative per-crop summary for planning decisions and
     retrospective evaluation.
     """
@@ -3664,6 +3661,7 @@ async def crop_lifecycle(crop_id: int) -> str:
         if row is None:
             return _json({"error": f"crop {crop_id} not found"})
         d = dict(row)
+        d.pop("avg_health_score", None)  # #2196: the view still averages the old scores
         # Unpack the JSONB events array
         ev = d.get("events")
         if isinstance(ev, str):

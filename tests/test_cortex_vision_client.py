@@ -1,5 +1,6 @@
 """Local vision protocol and failure behavior; no database or provider calls."""
 
+import asyncio
 import base64
 import importlib.util
 from pathlib import Path
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+CAPTION = "Potted plants stand on wire shelves under a grow light."
 
 
 def load_vision():
@@ -26,43 +28,74 @@ def setup_client(monkeypatch, response):
         return response
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-    monkeypatch.setattr(
-        module,
-        "ai",
-        SimpleNamespace(
-            get_client=lambda task: client,
-            model_name=lambda task: "llm.primary.longctx",
-            temperature=lambda task: 0.2,
-            max_tokens=lambda task: 4096,
-        ),
-    )
+    monkeypatch.setattr(module.ai, "get_client", lambda task: client)
     return module, sent
 
 
-def completion(content="{}", finish="stop"):
+def completion(content=CAPTION, finish="stop"):
     return SimpleNamespace(
         choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason=finish)],
         usage=SimpleNamespace(total_tokens=455),
     )
 
 
-def test_local_image_json_call_is_bounded_and_thinking_disabled(monkeypatch):
+class Database:
+    """Answers the camera's zone and no other question; keeps what is stored."""
+
+    def __init__(self):
+        self.stored = []
+
+    async def fetchval(self, sql, camera):
+        assert "FROM camera_zone_map" in sql
+        return "south"
+
+    async def execute(self, sql, *values):
+        table, columns = sql.split("INSERT INTO", 1)[1].split("VALUES", 1)[0].strip(" \n)").split("(")
+        names = [name.strip() for name in columns.split(",")]
+        self.stored.append((table.strip(), dict(zip(names, values, strict=True))))
+
+
+def analyze(module, folder, **options):
+    picture = folder / "greenhouse_1_1200.jpg"
+    picture.write_bytes(b"synthetic-jpeg-fixture")
+    database = Database()
+    return asyncio.run(module.analyze_image(picture, database, **options)), database.stored
+
+
+def test_the_model_gets_the_prompt_and_the_picture_alone(monkeypatch, tmp_path):
     module, sent = setup_client(monkeypatch, completion())
-    assert module.cortex_vision_response(b"synthetic-jpeg-fixture", "Return crop observations as JSON") == ("{}", 455)
-    payload = sent[0]
+    analyze(module, tmp_path)
+    [payload] = sent
     assert payload["model"] == "llm.primary.longctx"
     assert payload["max_tokens"] == 4096
-    assert payload["response_format"] == {"type": "json_object"}
     assert payload["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
-    image = payload["messages"][0]["content"][1]["image_url"]["url"]
-    assert base64.b64decode(image.split(",", 1)[1]) == b"synthetic-jpeg-fixture"
+    assert "response_format" not in payload
+    prompt = (ROOT / "templates/vision-analysis.j2").read_text()
+    assert "{" not in prompt
+    [message] = payload["messages"]
+    text, image = message["content"]
+    assert text == {"type": "text", "text": prompt}
+    assert base64.b64decode(image["image_url"]["url"].split(",", 1)[1]) == b"synthetic-jpeg-fixture"
 
 
-@pytest.mark.parametrize("content,finish", [("{}", "length"), ("", "stop"), (None, "stop")])
-def test_truncated_or_empty_output_fails_before_database_insert(monkeypatch, content, finish):
+def test_one_row_takes_the_caption_and_a_dry_run_stores_nothing(monkeypatch, tmp_path):
+    module, _ = setup_client(monkeypatch, completion(f" {CAPTION}\n"))
+    caption, [(table, row)] = analyze(module, tmp_path)
+    assert table == "image_observations"
+    assert caption == row["environment_notes"] == CAPTION
+    assert (row["camera"], row["zone"], row["model"], row["tokens_used"]) == (
+        "greenhouse_1",
+        "south",
+        "llm.primary.longctx",
+        455,
+    )
+    assert analyze(module, tmp_path, dry_run=True) == (CAPTION, [])
+
+
+@pytest.mark.parametrize("content,finish", [(CAPTION, "length"), (" \n", "stop"), (None, "stop")])
+def test_a_cut_off_or_empty_answer_is_not_stored(monkeypatch, tmp_path, content, finish):
     module, sent = setup_client(monkeypatch, completion(content, finish))
-    with pytest.raises(ValueError):
-        module.cortex_vision_response(b"synthetic-jpeg-fixture", "JSON")
+    assert analyze(module, tmp_path) == (None, [])
     assert len(sent) == 1
 
 
