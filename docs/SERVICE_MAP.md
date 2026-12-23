@@ -100,12 +100,11 @@ the drift guards in `verdify_schemas/tests/`.
 
 | Service | Primary tables, views, and functions |
 |---|---|
-| API | Health: `climate`, `climate_action_log`, `system_state`, `setpoint_changes`, `alert_log`, `v_planner_performance`. Contact form: `public_contact_submissions` (its only writes) and `greenhouses.owner_email`. |
+| API | Health: `climate`, `climate_action_log`, `system_state`, `setpoint_changes`, `alert_log`. Contact form: `public_contact_submissions` (its only writes) and `greenhouses.owner_email`. |
 | MCP | Planner/control state: `climate`, `system_state`, `equipment_state`, `weather_forecast`, `setpoint_changes`, `setpoint_plan`, `plan_journal`, `planner_trigger_ledger`, `fn_planner_scorecard`. |
-| Ingestor | Live telemetry/control write path: `climate`, `equipment_state`, `system_state`, `diagnostics`, `daily_summary`, `setpoint_changes`, `setpoint_snapshot`, `weather_forecast`, `alert_log`, planner delivery tables, the HA hydro columns and Lutron readback, Shelly energy and the ESP32 Tempest outdoor columns. Entity routing starts in `ingestor/entity_map.py`. |
-| Setpoint server | Lighting and setpoint diagnostics: `equipment_state`, `setpoint_changes`, `setpoint_plan`, lighting policy functions, HA service calls for grow-light circuits. |
+| Ingestor | Live telemetry/control write path: `climate`, `equipment_state`, `system_state`, `diagnostics`, `daily_summary`, `setpoint_changes`, `setpoint_snapshot`, `weather_forecast`, `alert_log`, the HA hydro columns and Lutron readback, Shelly energy and the ESP32 Tempest outdoor columns. Entity routing starts in `ingestor/entity_map.py`. |
+| Setpoint server | Writes `v_runtime_equipment_state_write` after a HA service call for a grow-light circuit; reads no table. |
 | Grafana | Read-only dashboard datasource over TimescaleDB; dashboards depend on public views/functions including `fn_band_timeline`, `fn_lighting_timeline`, `mv_band_curve`, and site dashboard JSON under `grafana/` plus generated ConfigMaps. |
-| Firmware twin | `twin_decisions` through INSERT-only `twin`/`twin_ro` role when the component is enabled. |
 
 ## External Dependencies
 
