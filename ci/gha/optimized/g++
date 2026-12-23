@@ -1,0 +1,5 @@
+#!/bin/sh
+# The image's g++ with -O2 first, so a target's own -O flag still wins: the validate-containment-firmware job finds
+# this one before /usr/bin/g++. The Makefile builds most native firmware tests without optimization, and the
+# irrigation program test then runs more than twice as long.
+exec /usr/bin/g++ -O2 "$@"

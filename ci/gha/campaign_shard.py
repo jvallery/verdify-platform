@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run verdify-campaign-ci unchanged, optionally on one shard of its selection.
+"""Run verdify-campaign-ci on databases that never wait for the disk, optionally on one shard of its selection.
 
 usage: campaign_shard.py /usr/local/bin/verdify-campaign-ci
 CAMPAIGN_SHARD=i/n keeps shard i (1-based) of n: the selection is split by the
@@ -13,6 +13,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -35,6 +36,23 @@ def partition(files, count, weights=None):
     return [sorted(shard, key=order.__getitem__) for shard in shards]
 
 
+def without_flushes(binaries, directory):
+    """The PostgreSQL programs of `binaries`, with an initdb whose servers never flush to disk.
+
+    Every campaign database is deleted right after its tests, and a flush only protects against a crash of the
+    whole machine. On a busy node one flush takes tens of milliseconds, and creating, using and stopping the
+    servers needs thousands: the shards spent most of their time waiting for them.
+    """
+    directory.mkdir()
+    for program in binaries.iterdir():
+        if program.name != "initdb":
+            (directory / program.name).symlink_to(program)
+    initdb = directory / "initdb"
+    initdb.write_text(f'#!/bin/sh\nexec {shlex.quote(str(binaries / "initdb"))} --no-sync --set fsync=off "$@"\n')
+    initdb.chmod(0o755)
+    return directory
+
+
 def main(tool):
     loader = importlib.machinery.SourceFileLoader("verdify_campaign_ci", tool)
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -51,6 +69,12 @@ def main(tool):
         raise SystemExit(
             "campaign selection lacks dashboard-db files (move the agents-ci-tools digest): " + ", ".join(absent)
         )
+
+    # The tool passes this directory to every server it starts and to the tests that start their own.
+    toolchain = module.postgres_bin
+    module.postgres_bin = lambda workspace, **options: without_flushes(
+        toolchain(workspace, **options), workspace / "postgres-without-flushes"
+    )
 
     shard = os.environ.get("CAMPAIGN_SHARD", "")
     if shard:

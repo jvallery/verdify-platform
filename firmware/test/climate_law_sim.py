@@ -27,9 +27,9 @@ furnace's last switch-off is set one step before the start). G1 (no minimum time
 transcribed: instead every compared run must stay strictly between the two limits, which the harness asserts, so the
 rule never acts. The published-figures check uses the simulator exactly as committed.
 
-Heavy: about 80 simulated years (3 to 6 minutes of one core). CI asks for it explicitly (ci/gha/validate.sh sets
-CLIMATE_LAW_SIM=full for the validate-containment-firmware part and fails without the run's receipt); a workstation
-`make ci` runs it with --quick.
+Heavy: about 80 simulated years (10 minutes of processor time, PROCESSES runs at once). CI asks for it explicitly
+(ci/gha/validate.sh sets CLIMATE_LAW_SIM=full for the validate-containment-firmware part and fails without the run's
+receipt); a workstation `make ci` runs it with --quick.
 Full-year runs also print per-fan runtime and imbalance for each firmware-port scenario.
 
 Usage: python3 firmware/test/climate_law_sim.py (--full [--receipt PATH] | --quick)
@@ -47,6 +47,8 @@ import subprocess
 import sys
 import tempfile
 from array import array
+from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -58,6 +60,7 @@ LIB = REPO / "firmware" / "lib"
 sys.path.insert(0, str(REPO))
 from verdify_schemas import climate_law_constants as K  # noqa: E402
 
+PROCESSES = 3  # simulator runs at once: each takes 100 MB, and its trace files another 140 MB of page cache
 YEAR_START, YEAR_END, SCORE_FROM = 1763251200, 1794700800, 1763337600  # 2025-11-16, 2026-11-15, 2025-11-17 UTC
 SUMMER_MONTHS = {"05", "06", "07", "08", "09"}
 SETS = {  # scenarios.py SETS: (params, moisture-source scale) by season
@@ -271,6 +274,61 @@ def fan_runtime_report(summary: str, name: str, set_name: str, season: str) -> s
     )
 
 
+def trace_differences(ref: Path, port: Path) -> tuple[int, list[str]]:
+    """The reference trace's rows and what differs from it, read row by row: a year's trace holds 70 MB."""
+    rows = 0
+    problems: list[str] = []
+    with ref.open("rb") as a, port.open("rb") as b:
+        for la, lb in zip_longest(a, b):
+            rows += la is not None
+            if la != lb and not problems:
+                problems.append("per-minute relay trajectories differ")
+                if la is not None and lb is not None:
+                    problems.append(f"  ref : {la.decode().rstrip()}\n  port: {lb.decode().rstrip()}")
+    return rows, problems
+
+
+def compare(
+    ref: Path,
+    port: Path,
+    forcing: Path,
+    name: str,
+    set_name: str,
+    season: str,
+    span: tuple[int, int, int],
+    *,
+    full: bool,
+) -> tuple[list[str], int, int]:
+    """The port against the reference for one pair of runs: the lines to print, the failures, the trace minutes."""
+    params, canopy = SETS[set_name][season]
+    ref_kv = {**REFERENCE_CONSTANTS, **SCENARIOS[name]}
+    lines = []
+    failures = 0
+    with tempfile.TemporaryDirectory(dir=forcing.parent) as own:
+        ta, tb = Path(own, "trace_ref.csv"), Path(own, "trace_port.csv")
+        a = run(ref, forcing, name, params, canopy, span, ref_kv, ta, precise_fan_runtime=full)
+        b = run(port, forcing, name, params, canopy, span, ref_kv, tb, precise_fan_runtime=full)
+        rows, differences = trace_differences(ta, tb)
+    problems = summary_problems(a)
+    if rows < 2:
+        problems.append("empty relay trace")
+    problems += differences
+    if problems:
+        failures += 1
+        lines.append(f"FAIL {name} {set_name} {season}:")
+        lines += [f"  {p}" for p in problems]
+    if full and not problems:
+        lines.append(fan_runtime_report(b, name, set_name, season))
+    if a != b:
+        failures += 1
+        lines.append(f"FAIL port != reference: {name} {set_name} {season}")
+        for la, lb in zip(a.splitlines(), b.splitlines(), strict=False):
+            if la != lb:
+                lines.append(f"  ref : {la}\n  port: {lb}")
+                break
+    return lines, failures, rows - 1
+
+
 def season_rows(text: str, season: str) -> list[dict]:
     rows = list(csv.DictReader(io.StringIO(text)))
     keep = []
@@ -296,49 +354,24 @@ def main() -> int:
         winter_span = (YEAR_START, YEAR_START + 15 * 86400, SCORE_FROM)
         summer_span = (1781049600, 1781049600 + 15 * 86400, 1781049600 + 86400)  # 2026-06-10
     failures = 0
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(PROCESSES) as pool:
         work = Path(tmp)
         forcing = work / "forcing.bin"
         expand_forcing(forcing)
         published, ref, port = build(work)
         # 1. port == reference, row for row
+        spans = {"winter": winter_span, "summer": summer_span}
+        pairs = [(name, set_name, season) for name in SCENARIOS for set_name in SETS for season in spans]
         compared = 0
         traced_minutes = 0
-        for name, kv in SCENARIOS.items():
-            for set_name, sdef in SETS.items():
-                for season in ("winter", "summer"):
-                    params, canopy = sdef[season]
-                    span = winter_span if season == "winter" else summer_span
-                    ref_kv = {**REFERENCE_CONSTANTS, **kv}
-                    ta, tb = work / "trace_ref.csv", work / "trace_port.csv"
-                    a = run(ref, forcing, name, params, canopy, span, ref_kv, ta, precise_fan_runtime=args.full)
-                    b = run(port, forcing, name, params, canopy, span, ref_kv, tb, precise_fan_runtime=args.full)
-                    compared += 1
-                    problems = summary_problems(a)
-                    trace_a, trace_b = ta.read_bytes(), tb.read_bytes()
-                    if trace_a.count(b"\n") < 2:
-                        problems.append("empty relay trace")
-                    if trace_a != trace_b:
-                        problems.append("per-minute relay trajectories differ")
-                        for la, lb in zip(trace_a.splitlines(), trace_b.splitlines(), strict=False):
-                            if la != lb:
-                                problems.append(f"  ref : {la.decode()}\n  port: {lb.decode()}")
-                                break
-                    traced_minutes += trace_a.count(b"\n") - 1
-                    if problems:
-                        failures += 1
-                        print(f"FAIL {name} {set_name} {season}:")
-                        for p in problems:
-                            print(f"  {p}")
-                    if args.full and not problems:
-                        print(fan_runtime_report(b, name, set_name, season))
-                    if a != b:
-                        failures += 1
-                        print(f"FAIL port != reference: {name} {set_name} {season}")
-                        for la, lb in zip(a.splitlines(), b.splitlines(), strict=False):
-                            if la != lb:
-                                print(f"  ref : {la}\n  port: {lb}")
-                                break
+        for lines, failed, minutes in pool.map(
+            lambda pair: compare(ref, port, forcing, *pair, spans[pair[2]], full=args.full), pairs
+        ):
+            compared += 1
+            traced_minutes += minutes
+            failures += failed
+            for line in lines:
+                print(line)
         print(f"port vs reference: {compared} runs compared ({traced_minutes} relay-trace minutes), {failures} fail")
         # 2. the reference with its own defaults reproduces the published monthly figures of the law
         if not args.quick:
@@ -348,24 +381,25 @@ def main() -> int:
                     if r["scenario"] == "law" and r["period"][:2] == "20":
                         published_rows[(r["set"], r["period"])] = r
             checked = 0
-            for set_name, sdef in SETS.items():
-                for season in ("winter", "summer"):
-                    params, canopy = sdef[season]
-                    out = run(published, forcing, "law", params, canopy, winter_span, {})
-                    for r in season_rows(out, season):
-                        p = published_rows.get((set_name, r["period"]))
-                        if p is None:
-                            continue
-                        checked += 1
-                        d_both = abs(float(r["both_in_pct"]) - float(p["both_in_pct"]))
-                        s_ref = float(p["starts_day"])
-                        d_starts = abs(float(r["starts_day"]) - s_ref) / max(s_ref, 1e-9)
-                        if d_both > 0.5 or d_starts > 0.05:
-                            failures += 1
-                            print(
-                                f"FAIL published {set_name} {r['period']}: both {r['both_in_pct']} vs "
-                                f"{p['both_in_pct']}, starts {r['starts_day']} vs {p['starts_day']}"
-                            )
+            cases = [(set_name, season) for set_name in SETS for season in ("winter", "summer")]
+            outputs = pool.map(
+                lambda case: run(published, forcing, "law", *SETS[case[0]][case[1]], winter_span, {}), cases
+            )
+            for (set_name, season), out in zip(cases, outputs, strict=True):
+                for r in season_rows(out, season):
+                    p = published_rows.get((set_name, r["period"]))
+                    if p is None:
+                        continue
+                    checked += 1
+                    d_both = abs(float(r["both_in_pct"]) - float(p["both_in_pct"]))
+                    s_ref = float(p["starts_day"])
+                    d_starts = abs(float(r["starts_day"]) - s_ref) / max(s_ref, 1e-9)
+                    if d_both > 0.5 or d_starts > 0.05:
+                        failures += 1
+                        print(
+                            f"FAIL published {set_name} {r['period']}: both {r['both_in_pct']} vs "
+                            f"{p['both_in_pct']}, starts {r['starts_day']} vs {p['starts_day']}"
+                        )
             print(f"reference vs published monthly law rows: {checked} months checked")
             if checked < 24:
                 failures += 1
