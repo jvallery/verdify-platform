@@ -169,8 +169,6 @@ EXPECTED_SERIES_COLORS = {
     "VPD Stress Hours": BRAND["violet"],
     "Total Stress Hours": BRAND["fault"],
     "Total Stress-Category Hours": BRAND["fault"],
-    "Temp MAE F": BRAND["heat"],
-    "VPD MAE kPa": BRAND["violet"],
     "Cost ($)": BRAND["leaf"],
     "Runtime Electric": BRAND["leaf"],
     "Runtime Electric ($)": BRAND["leaf"],
@@ -211,8 +209,6 @@ EXPECTED_SERIES_COLORS = {
     "Actual Indoor Temp": BRAND["leaf"],
     "Botrytis Risk %": BRAND["fault"],
     "Consecutive Hours": BRAND["gold"],
-    "Plan Score": BRAND["leaf"],
-    "Plans Logged": BRAND["gold"],
     "Writes": BRAND["leaf"],
     "Oscillations": BRAND["fault"],
 }
@@ -228,17 +224,6 @@ NON_SERIES_ALIASES = {
     "created_at",
     "total ($)",
 }
-
-PLAN_ACCURACY_SQL = """SELECT
-  to_char(date, 'MM/DD') AS "Day",
-  round(avg(compliance_pct)::numeric, 1) AS "Compliance %",
-  round(avg(temp_mae_f)::numeric, 2) AS "Temp MAE F",
-  round(avg(vpd_mae_kpa)::numeric, 3) AS "VPD MAE kPa"
-FROM v_forecast_plan_outcome_mart
-WHERE date >= (now() AT TIME ZONE 'America/Denver')::date - interval '13 days'
-  AND compliance_pct IS NOT NULL
-GROUP BY date
-ORDER BY date"""
 
 DAILY_COST_BY_SOURCE_SQL = """SELECT
   (date + time '12:00')::timestamptz AS time,
@@ -1675,14 +1660,6 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
             override = override_for_label(panel, label)
             upsert_override_property(override, "color", {"fixedColor": color, "mode": "fixed"})
 
-    if title == "Plan Accuracy by Day" and panel.get("type") == "barchart":
-        options = panel.setdefault("options", {})
-        options["xField"] = "Day"
-        options["showValue"] = "never"
-        options["xTickLabelRotation"] = 0
-        options["xTickLabelSpacing"] = "auto"
-        replace_first_target_sql(panel, PLAN_ACCURACY_SQL)
-
     if title == "Free Heap" and panel.get("type") == "stat":
         defaults = panel.setdefault("fieldConfig", {}).setdefault("defaults", {})
         defaults["unit"] = "suffix:kB"
@@ -2949,24 +2926,6 @@ def check_dashboard_data(label: str, dashboard: dict[str, Any], embedded_ids: se
                 findings.append(
                     f"{label}: panel {panel['id']} 'Soil Moisture vs Air VPD' VPD series "
                     "is not pinned to the right kPa axis"
-                )
-        if panel.get("type") == "barchart" and panel.get("title") == "Plan Accuracy by Day":
-            options = panel.get("options", {})
-            if options.get("xField") != "Day" or options.get("showValue") != "never":
-                findings.append(
-                    f"{label}: panel {panel['id']} 'Plan Accuracy by Day' does not use the compact public bar schema"
-                )
-            raw_sql = next(
-                (
-                    target.get("rawSql")
-                    for target in panel.get("targets", []) or []
-                    if isinstance(target, dict) and target.get("rawSql") is not None
-                ),
-                "",
-            )
-            if raw_sql != PLAN_ACCURACY_SQL:
-                findings.append(
-                    f"{label}: panel {panel['id']} 'Plan Accuracy by Day' does not use compact 14-day labels"
                 )
         if panel.get("type") == "timeseries" and panel.get("title") == "Daily Cost by Source":
             raw_sql = next(
