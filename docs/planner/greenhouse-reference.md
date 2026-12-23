@@ -68,7 +68,7 @@ greenhouse's own power and water meters, December 2 to 23, 2026.
 
 ## Activity, Lighting, And Wetting
 
-- Main-light policy currently sets a 06:00 start and 960 qualified light minutes, so global biological activity is 06:00-22:00.
+- Lamp hours in the controller on December 23, 2026: 07:00-20:00 for the main lights, 07:00-22:00 for the shelf lights.
 - Climate fog and mister pulses have no clock, activity-window or zone branch: they follow the VPD band, are held
   while the house is below `low`, and wait while the house is less than 8 F above its dew point.
 - Scheduled watering (drips, fertigation, scheduled mist) is the irrigation program's; there is no Vanda-specific

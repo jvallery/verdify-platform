@@ -23,9 +23,8 @@ The ordinary MCP router removes CF-Connecting-IP and CF-Ray before forwarding.
 An internal client may still submit its own CF-Ray claim directly to MCP; that
 does not make it an external or trusted call.
 
-This source does not move the public tunnel row. Network-infra owns
-`deploy/networking/cloudflared/cloudflared-config.yaml`: only the exact
-`mcp.verdify.ai` row moves to
+This source does not move the public tunnel row, which is kept outside this
+repository: only the exact `mcp.verdify.ai` row moves to
 `https://traefik-tunnel-client.traefik-apps.svc.cluster.local:443`, preserving the
 qualified TLS origin name, CA and original Host. That change is
 delivered as jvallery/network-infra's own guidance describes; a pinned parent
