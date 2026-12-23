@@ -42,6 +42,12 @@ both build containers. Archives use the full source revision as their directory
 name and cannot overwrite an existing directory. A failed partial archive stays
 preserved for diagnosis; do not remove or overwrite it to manufacture a receipt.
 
+The build Job takes its image and its script from the cluster and the firmware from
+the revision, and the two must fit. Sync production before you build the first
+revision with a changed builder. The change to ESPHome's native ESP-IDF toolchain
+(#2223) is one: the builder from before it cannot build a revision from after it, nor
+the other way round. A Job that does not fit fails before it archives or signs anything.
+
 After a successful build, review `/artifacts/FULL_SHA/release.json` and record
 its SHA256. A verification-only Job exercises staging, signature and hash
 verification without device contact. The manifest binds the source repository,

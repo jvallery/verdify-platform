@@ -2,7 +2,6 @@ import base64
 import hashlib
 import json
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -14,25 +13,14 @@ IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0d
 # The one accepted toolchain (#1990): the upstream index the job image is built on. The report
 # records it with the installed version.
 ACCEPTED_TOOLCHAINS = {VERSION: IMAGE}
-# ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default. The firmware stays on
-# PlatformIO until this check has compiled it natively (#2223).
-TOOLCHAIN_ARGS = {VERSION: ["--toolchain", "platformio"]}
 # The reviewed correction of ESPHome's API sources. As a program it refuses a build that was compiled without it.
 CORRECTION = "firmware/components/api_batch_patch/patch.py"
 TARGET = "greenhouse"  # firmware/greenhouse.yaml, the one image
-COMPILERS = frozenset(
-    prefix + "-" + suffix
-    for prefix in ("xtensa-esp-elf", "xtensa-esp32-elf", "xtensa-esp32s2-elf", "xtensa-esp32s3-elf")
-    for suffix in ("as", "g++", "gcc", "ld")
-)
-# The verdify-esphome-ci job image (ci/esphome-ci.Dockerfile, #1535) installs the
-# platform and toolchain here at build time, so a run downloads nothing from
-# github.com. pioarduino records absolute paths, so it is used in place; each ARC
-# job has a fresh container. Without it (the plain ESPHome image) a private core
-# directory downloads them, as before.
-BAKED_CORE = Path("/opt/verdify-platformio")
-# Static DRAM gate (#1633 RULINGS W9a, review F3-UR-4): the image's static RAM, as PlatformIO's size check
-# prints it ("RAM: [...] x% (used N bytes from M bytes)"), may not exceed phase 2's measured 114,128 B. The gate
+# The job image (ci/esphome-ci.Dockerfile, #1535) has ESP-IDF, the compiler and the managed components here, so a run
+# downloads nothing. Their paths are absolute, so they are used in place; each job has a fresh container.
+ESP_IDF_PREFIX = Path("/opt/verdify-esp-idf")
+# Static DRAM gate (#1633 RULINGS W9a, review F3-UR-4): the image's static RAM, as ESPHome prints it after the
+# link ("RAM: [...] x% (used N bytes from M bytes)"), may not exceed phase 2's measured 114,128 B. The gate
 # prints one FIRMWARE_STATIC_DRAM line; the coordinator reads it before the merge and from the signed
 # build's log before the flash.
 STATIC_DRAM_LIMIT = 114128
@@ -141,47 +129,6 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def compiler_provenance(packages_dir):
-    # Capture actual downloaded bytes before private scratch is removed.
-    # These are the same sixteen compiler filenames qualified in the pinned
-    # ARM64 image; host-specific hashes must be observed afresh on amd64.
-    base = packages_dir.resolve()
-    packages = []
-    observed = []
-    for manifest in sorted(packages_dir.glob("*/package.json")):
-        if not manifest.resolve().is_relative_to(base):
-            raise RuntimeError("provenance path escapes private packages")
-        metadata = json.loads(manifest.read_text())
-        binaries = []
-        for binary in sorted((manifest.parent / "bin").glob("*")):
-            if binary.name not in COMPILERS:
-                continue
-            if not binary.resolve().is_relative_to(base):
-                raise RuntimeError("provenance path escapes private packages")
-            if binary.is_file():
-                binaries.append({"name": binary.name, "bytes": binary.stat().st_size, "sha256": digest(binary)})
-                observed.append(binary.name)
-        packages.append(
-            {
-                "name": metadata["name"],
-                "version": metadata["version"],
-                "package_manifest_sha256": digest(manifest),
-                "compiler_binaries": binaries,
-            }
-        )
-    if not packages:
-        raise RuntimeError("compiled toolchain package provenance absent")
-    if len({p["name"] for p in packages}) != len(packages):
-        raise RuntimeError("duplicate compiled toolchain package identity")
-    if sorted(observed) != sorted(COMPILERS):
-        raise RuntimeError("compiler binary provenance incomplete or duplicated")
-    return {
-        "schema": "verdify-secretless-container-toolchain/v1",
-        "actual_host": platform.platform(),
-        "packages": packages,
-    }
-
-
 def source_files(root):
     # Read only tracked firmware blobs; never follow checkout symlinks, an ignored
     # secrets.yaml, .esphome cache, operator artifacts or a caller-selected file.
@@ -225,14 +172,11 @@ def main():
         work = Path(work)
         home = work / "home"
         home.mkdir()
-        baked = (BAKED_CORE / "platforms").is_dir() and (BAKED_CORE / "packages").is_dir()
-        core = BAKED_CORE if baked else work / "platformio"
-        report["platformio_core"] = "baked" if baked else "private-download"
         env = {
             "PATH": os.environ["PATH"],
             "HOME": str(home),
             "TMPDIR": str(work),
-            "PLATFORMIO_CORE_DIR": str(core),
+            "ESPHOME_ESP_IDF_PREFIX": str(ESP_IDF_PREFIX),
             # As many as the job may use processors. With two, the 1,043 files took 4 minutes (2026-12-23).
             "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT": "8",
             "SOURCE_DATE_EPOCH": subprocess.check_output(
@@ -244,8 +188,13 @@ def main():
         installed = importlib.metadata.version("esphome")
         if installed not in ACCEPTED_TOOLCHAINS:
             raise RuntimeError("wrong ESPHome version; no compile performed")
+        if not (ESP_IDF_PREFIX / "frameworks").is_dir():
+            raise RuntimeError(
+                f"no ESP-IDF in {ESP_IDF_PREFIX}: this check needs the image of ci/esphome-ci.Dockerfile"
+            )
         report["esphome_version"] = installed
         report["toolchain_image"] = ACCEPTED_TOOLCHAINS[installed]
+        report["tools"] = {tool.parent.name: tool.name for tool in sorted((ESP_IDF_PREFIX / "tools").glob("*/*"))}
         tree = work / TARGET
         for name, content in files.items():
             dest = tree / name
@@ -254,7 +203,7 @@ def main():
         firmware = tree / "firmware"
         (firmware / "secrets.yaml").write_text(DUMMY)
         config = firmware / (TARGET + ".yaml")
-        cmd = ["esphome", *TOOLCHAIN_ARGS.get(installed, []), "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
+        cmd = ["esphome", "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
         subprocess.run(cmd + ["config", str(config)], cwd=tree, env=env, check=True)
         compiled = subprocess.run(
             cmd + ["compile", str(config)], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
@@ -272,11 +221,11 @@ def main():
             flush=True,
         )
         static_dram = static_dram_gate(compiled.stdout)
-        binary = project / ".pioenvs/greenhouse/firmware.ota.bin"
+        binary = project / "build/firmware.ota.bin"
         if not binary.is_file() or not binary.stat().st_size:
             raise RuntimeError("compiler succeeded without OTA-format binary")
         image_size_gate(binary.stat().st_size)
-        partition_table = partition_table_gate(project / ".pioenvs/greenhouse/partitions.bin")
+        partition_table = partition_table_gate(project / "build/partition_table/partition-table.bin")
         sdkconfig = sdkconfig_gate(project / "sdkconfig.greenhouse")
         report["targets"].append(
             {
@@ -289,7 +238,6 @@ def main():
                 ).hexdigest(),
                 "toolchain": built["toolchain"],
                 "generated_cpp_sha256": digest(project / "src/main.cpp"),
-                "platformio_ini_sha256": digest(project / "platformio.ini"),
                 "partition_table_sha256": partition_table,
                 "sdkconfig_sha256": sdkconfig,
                 "binary_sha256": digest(binary),
@@ -323,8 +271,6 @@ def main():
             "result": "expected_compile_failure",
             "exit_code": negative.returncode,
         }
-        report["compiler_provenance"] = compiler_provenance(core / "packages")
-        report["platformio_packages"] = {p["name"]: p["version"] for p in report["compiler_provenance"]["packages"]}
         print("FIRMWARE_SECRETLESS_RECEIPT=" + json.dumps(report, sort_keys=True), flush=True)
 
 

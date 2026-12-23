@@ -163,8 +163,12 @@ def test_release_is_immutable(signed):
 
 def archive(tmp_path, built, sources=()):
     """Run the archive script as the builder Job does, over a build directory that holds these files."""
-    repo, build = tmp_path / "repo", tmp_path / "build/greenhouse/.pioenvs/greenhouse"
+    repo, build = tmp_path / "repo", tmp_path / "build/greenhouse/build"
     write_files(build, built)
+    for name in ("firmware.bin", "firmware.map"):  # ESPHome names these two after the device.
+        (build / name).rename(build / name.replace("firmware", "greenhouse"))
+    (build.parent / "src").mkdir()
+    (build.parent / "src/main.cpp").write_text("generated")
     repo.mkdir()
     for name in sources:
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -191,8 +195,9 @@ def test_a_new_release_keeps_the_full_image_and_names_its_hash(tmp_path):
     assert {line.split()[-1] for line in (directory / "SHA256SUMS").read_text().splitlines()} == FIVE
     files = release.write_manifest(root, SHA, "test-only", TOOLCHAIN)["files"]
     assert set(files) == FIVE
-    built = (tmp_path / "build/greenhouse/.pioenvs/greenhouse/firmware.factory.bin").read_bytes()
+    built = (tmp_path / "build/greenhouse/build/firmware.factory.bin").read_bytes()
     assert files["firmware.factory.bin"] == {"sha256": hashlib.sha256(built).hexdigest(), "bytes": len(built)}
+    assert (directory / "firmware.map").read_bytes() == fixture("firmware.map")
 
 
 def test_a_release_keeps_the_sources_it_was_built_from(tmp_path):
@@ -208,6 +213,8 @@ def test_a_release_keeps_the_sources_it_was_built_from(tmp_path):
     assert result.returncode == 0, result.stderr
     snapshot = tmp_path / "artifacts" / SHA / "source-snapshot"
     assert {str(path.relative_to(snapshot)) for path in snapshot.rglob("*") if path.is_file()} == sources
+    # The credential parity check reads the generated source here.
+    assert (tmp_path / "artifacts" / SHA / release.GENERATED_MAIN_CPP).read_text() == "generated"
 
 
 def test_a_build_without_the_full_image_is_not_archived(tmp_path):

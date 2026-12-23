@@ -15,6 +15,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -65,10 +66,15 @@ class FirmwareProfileTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.old = Path.cwd()
         os.chdir(self.root)
-        # No baked core unless a test provides one (the CI job image has one).
-        baked = patch.object(MODULE, "BAKED_CORE", self.root.parent / (self.root.name + "-no-baked-core"))
-        baked.start()
-        self.addCleanup(baked.stop)
+        # What the job image holds in /opt/verdify-esp-idf.
+        baked = tempfile.TemporaryDirectory()
+        self.addCleanup(baked.cleanup)
+        self.esp_idf = Path(baked.name)
+        for folder in ("frameworks/5.5.4", "tools/cmake/3.30.2", "tools/xtensa-esp-elf/esp-14.2.0_20260121"):
+            (self.esp_idf / folder).mkdir(parents=True)
+        prefix = patch.object(MODULE, "ESP_IDF_PREFIX", self.esp_idf)
+        prefix.start()
+        self.addCleanup(prefix.stop)
         subprocess.run(["git", "init", "-q"], check=True)
         f = self.root / "firmware"
         f.mkdir()
@@ -102,7 +108,7 @@ class FirmwareProfileTest(unittest.TestCase):
                 "PATH",
                 "HOME",
                 "TMPDIR",
-                "PLATFORMIO_CORE_DIR",
+                "ESPHOME_ESP_IDF_PREFIX",
                 "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT",
                 "SOURCE_DATE_EPOCH",
             },
@@ -117,27 +123,19 @@ class FirmwareProfileTest(unittest.TestCase):
                     cmd, 1, b"error: CI_NONDEPLOYABLE_GENERATED_SERVICE_MUST_NOT_EXIST not declared"
                 )
             out = config.parent / ".esphome/build/greenhouse"
-            (out / ".pioenvs/greenhouse").mkdir(parents=True, exist_ok=True)
+            (out / "build/partition_table").mkdir(parents=True, exist_ok=True)
             (out / "src").mkdir(exist_ok=True)
-            (out / ".pioenvs/greenhouse/firmware.ota.bin").write_bytes(b"NONDEPLOYABLE fixture binary")
+            (out / "build/firmware.ota.bin").write_bytes(b"NONDEPLOYABLE fixture binary")
             (out / "src/main.cpp").write_text("fixture generated C++")
-            (out / "platformio.ini").write_text("fixture toolchain config")
-            (out / ".pioenvs/greenhouse/partitions.bin").write_bytes(self.partition_table)
+            (out / "build/partition_table/partition-table.bin").write_bytes(self.partition_table)
             (out / "sdkconfig.greenhouse").write_text(self.sdkconfig)
             storage = config.parent / ".esphome/storage/greenhouse.yaml.json"
             storage.parent.mkdir(exist_ok=True)
             storage.write_text(
-                json.dumps({"esphome_version": self.version, "toolchain": "platformio", "framework_version": "5.5.4"})
+                json.dumps({"esphome_version": self.version, "toolchain": "esp-idf", "framework_version": "5.5.4"})
             )
-            pkg = Path(kw["env"]["PLATFORMIO_CORE_DIR"]) / "packages/compiler"
-            pkg.mkdir(parents=True, exist_ok=True)
-            (pkg / "package.json").write_text('{"name":"compiler_fixture","version":"1.0"}')
-            (pkg / "bin").mkdir(exist_ok=True)
-            for prefix in ("xtensa-esp-elf", "xtensa-esp32-elf", "xtensa-esp32s2-elf", "xtensa-esp32s3-elf"):
-                for suffix in ("as", "g++", "gcc", "ld"):
-                    (pkg / "bin" / f"{prefix}-{suffix}").write_bytes(b"NONDEPLOYABLE compiler fixture")
             return subprocess.CompletedProcess(
-                cmd, 0, f"RAM:   [=         ]  34.5% (used {self.ram_used} bytes from 327680 bytes)\n".encode()
+                cmd, 0, f"RAM:   [=         ]  34.5% (used {self.ram_used} bytes from 180736 bytes)\n".encode()
             )
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -154,9 +152,8 @@ class FirmwareProfileTest(unittest.TestCase):
         selected = runner or self.fake_compile
 
         def dispatch(cmd, **kw):
-            # platform helpers shell out to uname/file on macOS; only ESPHome is faked.
-            real = cmd[0] in ("git", "uname", "file", sys.executable)
-            return REAL_RUN(cmd, **kw) if real else selected(cmd, **kw)
+            # Only ESPHome is faked.
+            return REAL_RUN(cmd, **kw) if cmd[0] in ("git", sys.executable) else selected(cmd, **kw)
 
         with (
             patch.dict(os.environ, env),
@@ -181,24 +178,17 @@ class FirmwareProfileTest(unittest.TestCase):
             (self.root / "firmware/greenhouse.yaml").read_text(),
             "api:\n  services:\n    - service: example\n      then: []\n",
         )
-        packages = receipt["compiler_provenance"]["packages"]
-        self.assertEqual(receipt["platformio_packages"], {p["name"]: p["version"] for p in packages})
-        self.assertEqual(sum(len(p["compiler_binaries"]) for p in packages), 16)
-        self.assertFalse(Path(self.commands[-1][1]["env"]["PLATFORMIO_CORE_DIR"]).exists())
-        self.assertEqual(receipt["platformio_core"], "private-download")
 
-    def test_baked_core_of_the_job_image_is_used_in_place(self):
-        # #1535: the verdify-esphome-ci image installs the platform and toolchain
-        # at /opt/verdify-platformio; the compile must use it, not download again.
-        with tempfile.TemporaryDirectory() as baked:
-            core = Path(baked)
-            (core / "platforms").mkdir()
-            (core / "packages").mkdir()
-            with patch.object(MODULE, "BAKED_CORE", core):
-                receipt = self.invoke()
-            self.assertEqual(receipt["platformio_core"], "baked")
-            self.assertEqual({kw["env"]["PLATFORMIO_CORE_DIR"] for _, kw in self.commands}, {str(core)})
-            self.assertEqual(sum(len(p["compiler_binaries"]) for p in receipt["compiler_provenance"]["packages"]), 16)
+    def test_only_the_toolchain_of_the_job_image_is_used(self):
+        # #1535: a check never downloads the framework or the compiler.
+        receipt = self.invoke()
+        self.assertEqual({kw["env"]["ESPHOME_ESP_IDF_PREFIX"] for _, kw in self.commands}, {str(self.esp_idf)})
+        self.assertEqual(receipt["tools"], {"cmake": "3.30.2", "xtensa-esp-elf": "esp-14.2.0_20260121"})
+        self.commands.clear()
+        shutil.rmtree(self.esp_idf / "frameworks")
+        with self.assertRaisesRegex(RuntimeError, "no ESP-IDF in .*: this check needs the image of ci/esphome-ci"):
+            self.invoke()
+        self.assertFalse(self.commands)
 
     def test_normal_compiler_failure_is_not_a_pass(self):
         def failing(cmd, **kw):
@@ -209,7 +199,7 @@ class FirmwareProfileTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke(failing)
 
-    def test_only_2026_11_1_compiles_on_platformio_and_is_recorded(self):
+    def test_only_2026_11_1_compiles_and_is_recorded(self):
         # #1990: 2026.6.5 is no longer accepted; the receipt names 2026.11.1 and its upstream index.
         self.assertEqual(MODULE.VERSION, "2026.11.1")
         self.assertEqual(
@@ -220,11 +210,8 @@ class FirmwareProfileTest(unittest.TestCase):
         receipt = self.invoke(version="2026.11.1")
         self.assertEqual(receipt["esphome_version"], "2026.11.1")
         self.assertEqual(receipt["toolchain_image"], MODULE.IMAGE)
-        # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain; PlatformIO is selected.
-        esphome = [c for c, _ in self.commands if c[0] == "esphome"]
-        self.assertTrue(esphome)
-        for c in esphome:
-            self.assertEqual(c[1:3], ["--toolchain", "platformio"])
+        # The toolchain is ESPHome's default, so nothing selects one.
+        self.assertEqual({tuple(c[:3]) for c, _ in self.commands}, {("esphome", "-s", "fw_version")})
 
     def test_2026_6_5_is_refused_before_compilation(self):
         with self.assertRaisesRegex(RuntimeError, "wrong ESPHome"):
@@ -296,9 +283,9 @@ class FirmwareProfileTest(unittest.TestCase):
         self.ram_used = 114128
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            MODULE.static_dram_gate(b"RAM:   [===       ]  34.8% (used 114128 bytes from 327680 bytes)\n")
+            MODULE.static_dram_gate(b"RAM:   [======    ]  63.1% (used 114128 bytes from 180736 bytes)\n")
         self.assertEqual(
-            out.getvalue().strip(), "FIRMWARE_STATIC_DRAM target=greenhouse used=114128 limit=114128 of=327680 PASS"
+            out.getvalue().strip(), "FIRMWARE_STATIC_DRAM target=greenhouse used=114128 limit=114128 of=180736 PASS"
         )
         receipt = self.invoke()
         self.assertEqual([t["static_dram_bytes"] for t in receipt["targets"]], [114128])
@@ -306,7 +293,7 @@ class FirmwareProfileTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "static DRAM 114129 B above the 114128 B limit"):
             self.invoke()
         with self.assertRaisesRegex(RuntimeError, "no RAM line"):
-            MODULE.static_dram_gate(b"Linking .pioenvs/greenhouse/firmware.elf\n")
+            MODULE.static_dram_gate(b"[1200/1203] Linking CXX executable greenhouse.elf\n")
 
     def test_image_size_gate_fails_above_85_percent_of_the_ota_slot(self):
         # #1719: the image may fill at most 85 % of the 0x1C0000 B app slot (1,559,756 B).
@@ -330,13 +317,13 @@ class FirmwareProfileTest(unittest.TestCase):
     def test_the_check_prints_what_was_built(self):
         (target,) = self.invoke()["targets"]
         for line in (
-            "FIRMWARE_BUILD target=greenhouse esphome=2026.11.1 toolchain=platformio esp_idf=5.5.4",
+            "FIRMWARE_BUILD target=greenhouse esphome=2026.11.1 toolchain=esp-idf esp_idf=5.5.4",
             f"FIRMWARE_PARTITION_TABLE target=greenhouse sha256={MODULE.PARTITION_TABLE_SHA256} PASS",
             f"FIRMWARE_SDKCONFIG target=greenhouse sha256={hashlib.sha256(SDKCONFIG.encode()).hexdigest()} PASS",
             f"::group::sdkconfig.greenhouse\n{SDKCONFIG}\n::endgroup::",
         ):
             self.assertIn(line + "\n", self.printed)
-        self.assertEqual(target["toolchain"], "platformio")
+        self.assertEqual(target["toolchain"], "esp-idf")
         self.assertEqual(target["partition_table_sha256"], MODULE.PARTITION_TABLE_SHA256)
         self.assertEqual(target["sdkconfig_sha256"], hashlib.sha256(SDKCONFIG.encode()).hexdigest())
 
@@ -369,72 +356,8 @@ class FirmwareProfileTest(unittest.TestCase):
                 self.invoke()
 
 
-class FirmwareCompilerProvenanceTest(unittest.TestCase):
-    """Fixture byte identities only; these tests never earn real compile credit."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.packages = Path(self.tmp.name) / "packages"
-        self.package = self.packages / "toolchain-xtensa-esp-elf"
-        self.bin = self.package / "bin"
-        self.bin.mkdir(parents=True)
-        self.manifest = self.package / "package.json"
-        self.manifest.write_text('{"name":"toolchain-xtensa-esp-elf","version":"fixture-1"}')
-        self.names = sorted(
-            f"{prefix}-{suffix}"
-            for prefix in ("xtensa-esp-elf", "xtensa-esp32-elf", "xtensa-esp32s2-elf", "xtensa-esp32s3-elf")
-            for suffix in ("as", "g++", "gcc", "ld")
-        )
-        for name in self.names:
-            (self.bin / name).write_bytes(("fixture " + name).encode())
-
-    def capture(self):
-        return MODULE.compiler_provenance(self.packages)
-
-    def test_actual_manifest_and_each_compiler_byte_identity_are_captured(self):
-        receipt = self.capture()
-        self.assertEqual(receipt["schema"], "verdify-secretless-container-toolchain/v1")
-        self.assertTrue(receipt["actual_host"])
-        (package,) = receipt["packages"]
-        self.assertEqual(package["package_manifest_sha256"], hashlib.sha256(self.manifest.read_bytes()).hexdigest())
-        self.assertEqual([b["name"] for b in package["compiler_binaries"]], self.names)
-        for binary in package["compiler_binaries"]:
-            actual = self.bin / binary["name"]
-            self.assertEqual(binary["sha256"], hashlib.sha256(actual.read_bytes()).hexdigest())
-            self.assertEqual(binary["bytes"], actual.stat().st_size)
-
-    def test_changed_compiler_bytes_with_same_version_change_evidence(self):
-        before = self.capture()["packages"][0]
-        (self.bin / self.names[0]).write_bytes(b"changed compiler with unchanged version")
-        after = self.capture()["packages"][0]
-        self.assertEqual(before["version"], after["version"])
-        self.assertEqual(before["package_manifest_sha256"], after["package_manifest_sha256"])
-        self.assertNotEqual(before["compiler_binaries"][0]["sha256"], after["compiler_binaries"][0]["sha256"])
-
-    def test_changed_manifest_bytes_with_same_version_change_evidence(self):
-        before = self.capture()["packages"][0]
-        self.manifest.write_text(self.manifest.read_text() + "\n")
-        after = self.capture()["packages"][0]
-        self.assertEqual(before["version"], after["version"])
-        self.assertNotEqual(before["package_manifest_sha256"], after["package_manifest_sha256"])
-        self.assertEqual(before["compiler_binaries"], after["compiler_binaries"])
-
-    def test_missing_compiler_fails_closed(self):
-        (self.bin / self.names[0]).unlink()
-        with self.assertRaisesRegex(RuntimeError, "compiler binary provenance incomplete"):
-            self.capture()
-
-    def test_compiler_symlink_outside_private_packages_fails_before_read(self):
-        compiler = self.bin / self.names[0]
-        compiler.unlink()
-        compiler.symlink_to("/operator-private/compiler-must-not-be-read")
-        with self.assertRaisesRegex(RuntimeError, "provenance path escapes private packages"):
-            self.capture()
-
-
 class EsphomeCiImageTest(unittest.TestCase):
-    """#1535: the job image bakes the same esp32 platform the firmware compiles with."""
+    """#1535: the job image holds the toolchain the firmware compiles with."""
 
     def esp32_block(self, text):
         block = text.split("\nesp32:\n", 1)[1]
@@ -453,26 +376,17 @@ class EsphomeCiImageTest(unittest.TestCase):
         lines = dockerfile.split(f"> /tmp/{folder}/bake.yaml;", 1)[0].rsplit("printf '%s\\n' \\\n", 1)[1]
         return "\n" + "\n".join(line.strip().strip("\\").strip().strip("'") for line in lines.splitlines())
 
-    def test_baked_esp32_platform_matches_the_firmware(self):
-        firmware = self.esp32_block((ROOT / "firmware/greenhouse.yaml").read_text())
-        dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
-        self.assertEqual(firmware, self.esp32_block(self.baked_yaml("toolchain-bake")))
-        self.assertEqual(set(firmware), {"board", "type", "version", "platform_version"})
-        self.assertIn(MODULE.IMAGE.split("@", 1)[1], dockerfile)
-        self.assertIn(f'BAKED_CORE = Path("{MODULE.BAKED_CORE}")', PROGRAM.read_text())
-        self.assertIn(f"PLATFORMIO_CORE_DIR={MODULE.BAKED_CORE}", dockerfile)
-
     def test_the_native_toolchain_is_baked_for_the_same_board_and_esp_idf(self):
-        # #2223: platform_version is PlatformIO's own setting, so this configuration has none.
         firmware = self.esp32_block((ROOT / "firmware/greenhouse.yaml").read_text())
-        firmware.pop("platform_version", None)
+        self.assertEqual(set(firmware), {"board", "type", "version"})
         baked = self.baked_yaml("esp-idf-bake")
         self.assertEqual(self.esp32_block(baked), firmware)
         # Their managed components are the firmware's four, so the image has the copies.
         for component in ("wifi", "api", "json"):
             self.assertIn(f"\n{component}:", baked)
         dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
-        self.assertIn("ENV ESPHOME_ESP_IDF_PREFIX=/opt/verdify-esp-idf\n", dockerfile)
+        self.assertIn(MODULE.IMAGE.split("@", 1)[1], dockerfile)
+        self.assertIn(f"ENV ESPHOME_ESP_IDF_PREFIX={MODULE.ESP_IDF_PREFIX}\n", dockerfile)
         steps = [
             "esphome --toolchain esp-idf compile /tmp/esp-idf-bake/bake.yaml && break",
             '--python "$idf_python" cryptography==50.0.2',
