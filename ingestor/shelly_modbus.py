@@ -21,6 +21,8 @@ except ImportError:  # package imports for bounded unit tests
 REVISION = "shelly_modbus_source_v2"
 EXPECTED_MAC = "AC15186DAAFC"
 MAX_CHANNEL_SKEW_SECONDS = 5
+# The meter stamps whole seconds, so with some jitter a fresh reading looks up to a second early (#2200).
+MAX_LEAD_SECONDS = 2
 
 
 def _receive_exact(connection, count, deadline):
@@ -95,7 +97,7 @@ def build_sample(identity, registers, observed_at, previous=None):
                     quality = "nonfinite"
                 else:
                     value = power
-                    quality = "future" if age < 0 else "stale" if age >= MAX_AGE_SECONDS else "ok"
+                    quality = "future" if age < -MAX_LEAD_SECONDS else "stale" if age >= MAX_AGE_SECONDS else "ok"
                     if prior is not None and source < prior:
                         quality = "invalid"
             except (ValueError, OverflowError, TypeError, IndexError, struct.error):

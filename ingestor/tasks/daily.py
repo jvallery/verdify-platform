@@ -464,7 +464,7 @@ async def grow_light_daily(pool: asyncpg.Pool) -> None:
             await conn.execute(
                 """
                 INSERT INTO utility_cost (month, category, amount_usd, notes)
-                VALUES ($1, 'propane', $2, 'Auto from daily_summary')
+                VALUES ($1, 'gas', $2, 'Auto from daily_summary')
                 ON CONFLICT (month, category) DO UPDATE SET
                     amount_usd = EXCLUDED.amount_usd, updated_at = now()
             """,

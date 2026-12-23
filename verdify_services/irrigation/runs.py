@@ -51,7 +51,8 @@ PULSING_KINDS = frozenset({"mister", "fert_mister", "fog"})
 EPISODE_GAP = timedelta(minutes=10)
 LEDGER_LOOKBACK = timedelta(hours=24)
 BRIDGE_WINDOW = timedelta(seconds=BRIDGE_RUN_WINDOW_S)
-# An accepted delta spans at most 5 min (migration 194's materializer flags longer ones source_gap).
+# A delta counts for a run when it ended at most 5 min after it (fn_irrigation_minutes_daily has the same bound). Only
+# a delta after a gap in the readings can end later; v_water_run_accounting still gives it to the run.
 MAX_DELTA_SPAN = timedelta(minutes=5)
 _MILLI = Decimal("0.001")
 _TENTH = Decimal("0.1")
@@ -203,7 +204,8 @@ class Deltas:
         self._times = [row["ts"] for row in self.rows]
 
     def overlapping(self, start: datetime, end: datetime) -> list[Mapping[str, Any]]:
-        """``ts`` after the start and ``prior_ts`` before the end, as ``v_water_run_accounting`` matches them."""
+        """``ts`` after the start and ``prior_ts`` before the end, as ``v_water_run_accounting`` matches them, and
+        ``ts`` at most ``MAX_DELTA_SPAN`` past the end."""
         low = bisect.bisect_right(self._times, start)
         high = bisect.bisect_right(self._times, end + MAX_DELTA_SPAN)
         return [row for row in self.rows[low:high] if row["prior_ts"] is not None and row["prior_ts"] < end]

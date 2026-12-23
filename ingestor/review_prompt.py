@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
-REVIEW_PROMPT_VERSION = "review-v2"
+REVIEW_PROMPT_VERSION = "review-v3"
 
 # The trigger matrix keeps two entries (plan section 8.3): the daily review and the manual request.
 DAILY_REVIEW = "DAILY_REVIEW"
@@ -103,9 +103,10 @@ How to read the record:
   backup.
 - The reference period had the law and the band of today. Cold alone makes the furnace run more: name outdoor_f with
   every comparison.
-- kwh_metered comes from a meter, therms_est from the furnace's run time, and water_gal is all metered water. The
-  scorecard's kwh is a model's estimate, and its water_gal leaves out the water that it cannot match to a run: quote
-  the record's figures.
+- kwh_metered_24h is the power meter's figure for the whole day, and meter_coverage_pct the part of the day that the
+  meter covered; under 70 % there is no figure. Quote both. therms_est comes from the furnace's run time, and water_gal
+  is all metered water. The scorecard's kwh is a model's estimate, and its water_gal leaves out the water that it cannot
+  match to a run: quote the record's figures.
 - night_dried_out says how dry the air stood from midnight to 06:00 of that day, not that a drying run did it. The
   drying runs of that night are in scorecard(target_date=<the day before>, include_realized_dryout=true); with the day
   itself it judges the night that begins that evening.
@@ -145,7 +146,8 @@ RECORD_COLUMNS = (
     "fan2_run_h",
     "fog_starts",
     "fog_run_h",
-    "kwh_metered",
+    "kwh_metered_24h",
+    "meter_coverage_pct",
     "therms_est",
     "water_gal",
     "drying_h",

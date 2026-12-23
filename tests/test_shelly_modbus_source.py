@@ -34,9 +34,12 @@ def test_authentic_zero_advances_signed_values_and_revision_stays_separate():
     assert second.kwh_today is second.watts_heat is second.watts_fans is second.watts_other is None
 
 
-@pytest.mark.parametrize("delta,quality", [(0, "ok"), (-299, "ok"), (-300, "stale"), (1, "future")])
-def test_clock_negative_boundaries(delta, quality):
-    sample = energy.build_sample(MAC, block(at=NOW + timedelta(seconds=delta)), NOW)
+@pytest.mark.parametrize(
+    "age,quality",
+    [(0, "ok"), (299, "ok"), (300, "stale"), (-0.9, "ok"), (-2, "ok"), (-2.1, "future"), (-3600, "future")],
+)
+def test_clock_boundaries(age, quality):
+    sample = energy.build_sample(MAC, block(), NOW + timedelta(seconds=age))
     assert sample.ch0_quality == sample.ch1_quality == quality
     assert (sample.watts_total is not None) == (quality == "ok")
 

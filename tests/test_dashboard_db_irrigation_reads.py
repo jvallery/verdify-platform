@@ -890,6 +890,7 @@ def test_the_leak_as_both_logins_equals_api_14(database):
         await f.delta(f.at - 9 * MIN, f.at - 10 * MIN, 2)
         await f.delta(f.at - 4 * MIN, f.at - 5 * MIN, 1, "manual_or_unattributed")
         await f.delta(f.at - 30 * MIN, f.at - 31 * MIN, 5)  # older than 10 min
+        await f.delta(f.at - 3 * MIN, f.at - 2 * H, 40)  # the step over a gap in the readings
 
         async def read(conn):
             return await water.status(conn, PERSON), await alerts.list(conn)

@@ -709,16 +709,16 @@ wake and every 60 s:
   whole-gallon meter delta attributed to the run or mist episode (±1 gal; the meter also counts the
   hose, sink and hydro). There is no per-run rate and no flow flag; a run that moved no water reads
   "0 gal". These figures stop nothing. A day's `gal` sums `v_water_run_accounting.meter_attributed_gal`
-  over the runs that start that day; when none of them overlapped an accepted delta it reads 0 if the
-  meter recorded one that day and NULL if it recorded none. L03's valve minutes have no gallons: its
-  water counts on the line it feeds.
+  over the runs that start that day, without a delta that ended more than 5 min after its run; when none
+  of them overlapped an accepted delta it reads 0 if the meter recorded one that day and NULL if it
+  recorded none. L03's valve minutes have no gallons: its water counts on the line it feeds.
 - **As built (VD-40).** `verdify_services/irrigation/runs.py` builds runs from a window's own
   `equipment_state` rows, seeded as `fn_irrigation_minutes_daily` seeds them (any row on at the newest
   timestamp before the window, and a run already on keeps its true start) rather than with `fn_equip_at`'s
   single row, so API-IRR-01's today equals API-IRR-10's rows. The relay runs that join one ledger row are one
   run however far apart they are; a line's unjoined pulses of one cause with gaps of 10 min or less are one
   episode. A run's `gal` with no overlapping delta reads 0 when `climate.water_total_gal` has a reading from
-  the run's start to 5 min past its end (the longest accepted delta) and null when it has none: the test is
+  the run's start to 5 min past its end and null when it has none: the test is
   per run, so a meter gap inside a 31-day read stays a gap. A ledger row with no `started_at` (it opened no
   valve) lists at its occurrence's planned start, or when it was recorded if it has no slot (a refused
   run-now) or its schedule is gone, with `gal` 0. A run whose ledger row is still open stays out of API-IRR-11

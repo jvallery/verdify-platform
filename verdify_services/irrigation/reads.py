@@ -732,7 +732,8 @@ SELECT (SELECT mister_water_today FROM climate
          WHERE ts > now() - interval '10 minutes' AND flow_gpm IS NOT NULL
          ORDER BY ts DESC LIMIT 1) AS flow_gpm,
        (SELECT round(sum(delta_gal))::int FROM v_water_event_attribution
-         WHERE greenhouse_id = $1 AND ts > now() - interval '10 minutes') AS gal_10min,
+         WHERE greenhouse_id = $1 AND ts > now() - interval '10 minutes'
+           AND ts - prior_ts <= interval '10 minutes') AS gal_10min,
        (SELECT value FROM setpoint_snapshot
          WHERE parameter = $2 AND band_role IS NULL AND ts > now() - interval '24 hours'
          ORDER BY ts DESC LIMIT 1) AS soft_budget_max

@@ -21,7 +21,7 @@ Three files hold what the greenhouse has measured since August 5, 2025: one line
 | No readings at the south wall | April 14 to 18 and August 2 to November 14, 2026 | The values for the whole greenhouse come from the other three walls. Do not compare them with other months. |
 | The electric heater was switched on but gave no heat | October 26, 2025 to May 23, 2026 | Count its hours and minutes as zero. |
 | Valves were open, but hardly any water came | February 18 to March 8, 2026 | Trust the gallons, not the hours of the fogger and the drip line. |
-| Too little water in the daily file | February 17, March 18 to 21 and August 10, 2026 | A part of the meter's count was lost. February 17 shows 418 gallons where about 985 ran through; on the other days 30 to 250 gallons are missing. |
+| Water of the days before | August 7 and 19, September 7 and December 4, 2025; July 26, 2026 | The meter counted on while nothing was recorded, and all of that water stands on the day the readings came back. August 19 holds the water of eight days. |
 | The controller's clock was up to two hours fast | July 5 to September 30, 2026 | The times in the files are right. But the band came too early, which made the share of time with the right temperature 2 to 3 points lower. |
 | The light meter shows 20 to 40% more than before for the same sun | Since December 7, 2026 | We do not know why. Do not compare the days before with the days after. |
 

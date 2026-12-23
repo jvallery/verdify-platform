@@ -635,6 +635,16 @@ SUCCESSOR_334_DIGESTS = {
     "verdify_ingestor_runtime_login": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c",
 }
 SUCCESSOR_334_MCP_DIGEST = SUCCESSOR_331_MCP_DIGEST
+# Exact335 (#2118, #2200, #2201, #2202): a step after a gap and the gallon after a close are booked, power readings whose
+# clock leads by up to two seconds count, and the stored days follow. The api and ingestor seals hash the water
+# materializer, the api's also the health view and the ingestor's the energy view, so both move. It follows 334.
+SUCCESSOR_335 = "335-water-and-power-counted-right.sql"
+SUCCESSOR_335_SHA256 = "22f5fde1a21ffea1765afcad19c1f3fd67826f6d2a2bc26d0905fabdeea10d6d"
+SUCCESSOR_335_DIGESTS = {
+    "verdify_api_runtime_login": "7b7964bb180472a11a5bd5a053d416ead89993ac63d6483739a35ae87df82c9d",
+    "verdify_ingestor_runtime_login": "333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74",
+}
+SUCCESSOR_335_MCP_DIGEST = SUCCESSOR_334_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -728,6 +738,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_330,
         SUCCESSOR_331,
         SUCCESSOR_334,
+        SUCCESSOR_335,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -808,6 +819,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_330_SHA256,
                 SUCCESSOR_331_SHA256,
                 SUCCESSOR_334_SHA256,
+                SUCCESSOR_335_SHA256,
             ),
             strict=True,
         ):
@@ -1136,6 +1148,7 @@ COMMIT;"""
         (SUCCESSOR_330, SUCCESSOR_330_DIGESTS),
         (SUCCESSOR_331, SUCCESSOR_331_DIGESTS),
         (SUCCESSOR_334, SUCCESSOR_334_DIGESTS),
+        (SUCCESSOR_335, SUCCESSOR_335_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1301,6 +1314,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_331_MCP_DIGEST
         if SUCCESSOR_334 in later:
             expected_mcp = SUCCESSOR_334_MCP_DIGEST
+        if SUCCESSOR_335 in later:
+            expected_mcp = SUCCESSOR_335_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

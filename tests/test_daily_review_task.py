@@ -314,8 +314,10 @@ def test_the_day_stands_beside_the_means_of_the_days_before_and_of_the_reference
         {"date": date(2026, 11, 16), "complete": True, "outdoor_f": 30.0, "heat2_run_h": 4.0, "night_dried_out": True},
         {"date": date(2026, 11, 15), "complete": True, "outdoor_f": None, "heat2_run_h": 5.0, "night_dried_out": True},
     ]
+    record[1] |= {"kwh_metered_24h": 27.4, "meter_coverage_pct": 99.3}
     text = _input(record=record, reference=[{"outdoor_f": 44.0, "heat2_run_h": 6.5}])["The daily record (newest first)"]
     head, _rule, *rows = (line.strip("|").split("|") for line in text.splitlines())
+    assert rows[1][head.index("kwh_metered_24h") :][:2] == ["27.4", "99.3"]  # the electricity with its coverage
     columns = [head.index(name) for name in ("date", "outdoor_f", "heat2_run_h", "night_dried_out")]
     assert [[row[column] for column in columns] for row in rows] == [
         ["2026-11-17 so far", "40", "2", "True"],
