@@ -1,12 +1,8 @@
 from __future__ import annotations
 
 import importlib.util
-import os
-import subprocess
 import sys
 from pathlib import Path
-
-from verdify_public import output_policy as policy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,14 +18,13 @@ def load_script(filename: str):
     return module
 
 
-def test_plan_index_and_lessons_share_public_prose_redaction():
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
+def test_plan_index_and_lessons_public_text_handles_amounts_and_missing_values():
     plans = load_script("generate-plans-index.py")
     lessons = load_script("generate-lessons-page.py")
 
-    assert excluded not in plans.public_text(f"test {excluded} experiment").casefold()
-    assert excluded not in lessons.public_text(f"test {excluded} lesson").casefold()
-    assert "canna" in plans.public_text("canna remains public")
+    for module in (plans, lessons):
+        assert module.public_text("canna feed cost $5") == "canna feed cost USD 5"
+        assert module.public_text(None) == ""
 
 
 def test_crop_profiles_keep_observation_metadata_without_inventing_missing_images(tmp_path):
@@ -83,44 +78,3 @@ def test_crop_profiles_keep_observation_metadata_without_inventing_missing_image
     assert "Historical image unavailable" in rendered
     assert "Observation notes remain available." in rendered
     assert "2026-06-06 22:00" in rendered
-
-
-def test_evidence_snapshot_redacts_latest_lesson_fields():
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    evidence = load_script("update-evidence-snapshots.py")
-    payload = {
-        "generated_at": "2026-07-11T12:00:00-06:00",
-        "planning_quality": {
-            "latest_lesson": {
-                "id": 1,
-                "category": f"{excluded} category",
-                "lesson": f"inspect {excluded} evidence",
-                "confidence": "high",
-                "times_validated": 1,
-            }
-        },
-    }
-
-    rendered = evidence.planning_block(payload)
-
-    assert excluded not in rendered.casefold()
-    assert policy.PUBLIC_CROP_REDACTION in rendered
-
-
-def test_public_csv_redactor_wrapper_rewrites_complete_file(tmp_path):
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    path = tmp_path / "sample.csv"
-    path.write_text(f'plan_id,hypothesis\n1,"line one\n{excluded}|line two"\n', encoding="utf-8")
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-
-    result = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts" / "redact-public-output.py"), str(path)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert excluded not in path.read_text(encoding="utf-8").casefold()
-    assert policy.PUBLIC_CROP_REDACTION in path.read_text(encoding="utf-8")

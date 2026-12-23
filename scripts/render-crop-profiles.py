@@ -30,7 +30,7 @@ import asyncpg
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.lab_publisher_db import publisher_server_settings  # noqa: E402
-from verdify_public.output_policy import is_public_crop, is_public_crop_record  # noqa: E402
+from verdify_public.output_policy import is_public_crop_record  # noqa: E402
 
 DEFAULT_OUT = Path("/mnt/iris/verdify-vault/website/greenhouse/crops")
 DEFAULT_VISION_OUT = Path("/mnt/iris/verdify-vault/website/static/vision")
@@ -622,25 +622,9 @@ async def run(args: argparse.Namespace) -> int:
         else:
             rows = await conn.fetch("SELECT slug FROM crop_catalog ORDER BY slug")
             slugs = [r["slug"] for r in rows]
-        # Never publish redacted crops (#308). DB rows are kept for control; the
-        # public site simply omits the page (and thus the URL + search index entry).
-        excluded = [s for s in slugs if not is_public_crop(s)]
-        if excluded:
-            print(f"  REDACT: {len(excluded)} non-public crop profile(s) omitted")
-        slugs = [s for s in slugs if is_public_crop(s)]
 
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)
-
-        # Actively DELETE any stale page for a redacted slug (#308) — skipping the
-        # write alone would leave a previously-published page on the site, which
-        # Quartz then keeps in the folder index, search index, and sitemap.
-        if not args.dry_run:
-            for slug in excluded:
-                stale = out_dir / f"{slug.replace('_', '-')}.md"
-                if stale.exists():
-                    stale.unlink()
-                    print("  DELETED one stale non-public crop profile")
 
         changes = 0
         expected_vision_assets: set[Path] = set()
@@ -681,7 +665,6 @@ async def run(args: argparse.Namespace) -> int:
             catalog = {
                 r["slug"]: dict(r)
                 for r in await conn.fetch("SELECT slug, common_name, category, season FROM crop_catalog")
-                if is_public_crop(r["slug"])
             }
             hub = out_dir / HUB_FILENAME
             existing = hub.read_text() if hub.exists() else ""

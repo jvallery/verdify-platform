@@ -20,6 +20,10 @@ import pytest
 
 from verdify_public import output_policy as policy
 
+# A missing value that reached rendered text. Every container and decoder below must find it, and no report may repeat it.
+UNSAFE_TEXT = "USD None"
+UNSAFE_BYTES = UNSAFE_TEXT.encode()
+
 # These end-to-end publication cases exercise the production Linux renameat2
 # and process/runtime semantics. Keep them mandatory on Linux, even if its
 # libc lacks the primitive; an unsupported production runtime must still fail.
@@ -478,55 +482,48 @@ def woff2_fixture(
 
 def test_guard_enumerates_routes_and_never_echoes_prohibited_text(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     plan = tmp_path / "plans" / "2026-07-03.md"
     plan.parent.mkdir()
-    plan.write_text(f"public text mentioning {excluded}\n", encoding="utf-8")
-    named_asset = tmp_path / "static" / f"{excluded}-observation.txt"
+    plan.write_text(f"public text mentioning {UNSAFE_TEXT}\n", encoding="utf-8")
+    named_asset = tmp_path / "static" / f"{UNSAFE_TEXT} observation.txt"
     named_asset.parent.mkdir()
     named_asset.write_text("safe body", encoding="utf-8")
-    (tmp_path / "allowed.md").write_text("canna and cannabinoid remain public", encoding="utf-8")
+    (tmp_path / "allowed.md").write_text("USD 5 and none available remain public", encoding="utf-8")
 
     findings = guard.scan_root(tmp_path)
     payload = guard.report_payload([tmp_path], findings)
 
-    assert payload["routes"] == ["/plans/2026-07-03", f"/static/{policy.PUBLIC_CROP_REDACTION}-observation.txt"]
-    assert excluded not in str(payload).casefold()
-    assert {finding.reason for finding in findings} == {"content", "filename"}
+    assert payload["routes"] == ["/plans/2026-07-03", "/static/invalid-rendered-value observation.txt"]
+    assert UNSAFE_TEXT.casefold() not in str(payload).casefold()
+    assert {finding.reason for finding in findings} == {"invalid-rendered-value"}
 
 
 def test_ts_suffix_preserves_typescript_and_validates_mpeg_transport_stream(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     (tmp_path / "types.ts").write_text("export type ClimateSample = { value: number };\n", encoding="utf-8")
-    (tmp_path / "protected.ts").write_text(f'export const crop = "{excluded}";\n', encoding="utf-8")
-    (tmp_path / "protected-utf16.ts").write_bytes(f'export const crop = "{excluded}";\n'.encode("utf-16"))
+    (tmp_path / "invalid.ts").write_text(f'export const price = "{UNSAFE_TEXT}";\n', encoding="utf-8")
+    (tmp_path / "invalid-utf16.ts").write_bytes(f'export const price = "{UNSAFE_TEXT}";\n'.encode("utf-16"))
     (tmp_path / "segment.ts").write_bytes(mpeg_ts_fixture())
     (tmp_path / "split-map.ts").write_bytes(mpeg_ts_fixture(split_pmt=True))
 
     findings = guard.scan_root(tmp_path)
 
     assert [(finding.path, finding.reason) for finding in findings] == [
-        ("protected-utf16.ts", "content"),
-        ("protected-utf16.ts", "unreadable-text"),
-        ("protected.ts", "content"),
+        ("invalid-utf16.ts", "invalid-rendered-value"),
+        ("invalid-utf16.ts", "unreadable-text"),
+        ("invalid.ts", "invalid-rendered-value"),
     ]
-    assert excluded not in str(findings).casefold()
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
 
 def test_mpeg_transport_stream_scans_metadata_and_enforces_its_bound(tmp_path, monkeypatch):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    (tmp_path / "protected.ts").write_bytes(mpeg_ts_fixture(metadata=f"review {excluded}".encode()))
-    (tmp_path / "invalid.ts").write_bytes(mpeg_ts_fixture(metadata=b"humidity: NaN%"))
+    (tmp_path / "invalid.ts").write_bytes(mpeg_ts_fixture(metadata=b"review " + UNSAFE_BYTES))
 
     findings = guard.scan_root(tmp_path)
 
-    assert {(finding.path, finding.reason) for finding in findings} == {
-        ("invalid.ts", "invalid-rendered-value"),
-        ("protected.ts", "content"),
-    }
-    assert excluded not in str(findings).casefold()
+    assert {(finding.path, finding.reason) for finding in findings} == {("invalid.ts", "invalid-rendered-value")}
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
     bounded = tmp_path / "bounded.ts"
     bounded.write_bytes(mpeg_ts_fixture(metadata=b"ordinary metadata"))
@@ -535,7 +532,6 @@ def test_mpeg_transport_stream_scans_metadata_and_enforces_its_bound(tmp_path, m
     assert {finding.path for finding in bounded_findings if finding.reason == "media-metadata-limit"} == {
         "bounded.ts",
         "invalid.ts",
-        "protected.ts",
     }
 
 
@@ -574,8 +570,7 @@ def test_mpeg_transport_stream_rejects_packet_crc_header_and_map_corruption(tmp_
 
 def test_mpeg_transport_stream_rejects_payload_before_map_and_undeclared_pids(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    valid = mpeg_ts_fixture(metadata=f"review {excluded}".encode())
+    valid = mpeg_ts_fixture(metadata=b"review " + UNSAFE_BYTES)
     packets = [valid[offset : offset + guard.MPEG_TS_PACKET_SIZE] for offset in range(0, len(valid), 188)]
     assert len(packets) == 4
 
@@ -583,7 +578,7 @@ def test_mpeg_transport_stream_rejects_payload_before_map_and_undeclared_pids(tm
     # the PMT arrives and must not disappear from the policy scan.
     (tmp_path / "pre-map.ts").write_bytes(b"".join((packets[0], packets[3], packets[1], packets[2])))
     # A payload PID absent from the validated PMT is equally ambiguous.
-    undeclared = mpeg_ts_packet(0x0103, f"review {excluded}".encode(), payload_unit_start=True)
+    undeclared = mpeg_ts_packet(0x0103, b"review " + UNSAFE_BYTES, payload_unit_start=True)
     (tmp_path / "undeclared.ts").write_bytes(b"".join((packets[0], packets[1], undeclared, packets[2])))
 
     findings = guard.scan_root(tmp_path)
@@ -596,14 +591,13 @@ def test_mpeg_transport_stream_rejects_payload_before_map_and_undeclared_pids(tm
 
 def test_mpeg_transport_stream_rejects_null_payload_and_undeclared_pcr(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    protected = f"review {excluded}".encode()
     valid = mpeg_ts_fixture()
 
-    (tmp_path / "null-payload.ts").write_bytes(valid + mpeg_ts_packet(0x1FFF, protected))
+    (tmp_path / "null-payload.ts").write_bytes(valid + mpeg_ts_packet(0x1FFF, b"review " + UNSAFE_BYTES))
     undeclared_pcr = 0x0103
     (tmp_path / "undeclared-pcr.ts").write_bytes(
-        mpeg_ts_fixture(pcr_pid=undeclared_pcr) + mpeg_ts_packet(undeclared_pcr, protected, payload_unit_start=True)
+        mpeg_ts_fixture(pcr_pid=undeclared_pcr)
+        + mpeg_ts_packet(undeclared_pcr, b"review " + UNSAFE_BYTES, payload_unit_start=True)
     )
     # Canonical null-packet stuffing and a PMT's explicit null-PCR sentinel
     # remain valid inputs.
@@ -620,27 +614,20 @@ def test_mpeg_transport_stream_rejects_null_payload_and_undeclared_pcr(tmp_path)
 
 def test_mpeg_transport_stream_rejects_unknown_declared_stream_type(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     (tmp_path / "unknown-invalid.ts").write_bytes(
         mpeg_ts_fixture(video_stream_type=0x99, video_payload=b"humidity: NaN%")
-    )
-    (tmp_path / "unknown-protected.ts").write_bytes(
-        mpeg_ts_fixture(video_stream_type=0x99, video_payload=f"review {excluded}".encode())
     )
 
     findings = guard.scan_root(tmp_path)
 
-    assert {(finding.path, finding.reason) for finding in findings} == {
+    assert [(finding.path, finding.reason) for finding in findings] == [
         ("unknown-invalid.ts", "malformed-media-artifact"),
-        ("unknown-protected.ts", "malformed-media-artifact"),
-    }
+    ]
 
 
 def test_mpeg_transport_stream_validates_and_scans_adaptation_optional_fields(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    protected = f"review {excluded}".encode()
-    invalid = b"humidity: NaN%"
+    invalid = UNSAFE_BYTES
     valid_prefix = mpeg_ts_fixture()[: 2 * guard.MPEG_TS_PACKET_SIZE]
     video_payload = b"\x00\x00\x01\xe0ordinary video payload"
 
@@ -652,11 +639,7 @@ def test_mpeg_transport_stream_validates_and_scans_adaptation_optional_fields(tm
             payload_unit_start=True,
         )
 
-    protected_extension = b"\x1f" + protected
     invalid_extension = b"\x1f" + invalid
-    (tmp_path / "protected-extension.ts").write_bytes(
-        segment(b"\x01" + bytes([len(protected_extension)]) + protected_extension)
-    )
     (tmp_path / "invalid-extension.ts").write_bytes(
         segment(b"\x01" + bytes([len(invalid_extension)]) + invalid_extension)
     )
@@ -670,9 +653,8 @@ def test_mpeg_transport_stream_validates_and_scans_adaptation_optional_fields(tm
         ("invalid-extension.ts", "malformed-media-artifact"),
         ("invalid-pcr.ts", "malformed-media-artifact"),
         ("invalid-private.ts", "invalid-rendered-value"),
-        ("protected-extension.ts", "malformed-media-artifact"),
     }
-    assert excluded not in str(findings).casefold()
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
 
 def test_mpeg_transport_stream_rejects_unsupported_and_ambiguous_packet_layouts(tmp_path):
@@ -696,18 +678,16 @@ def test_mpeg_transport_stream_rejects_unsupported_and_ambiguous_packet_layouts(
 
 def test_iso_bmff_scans_metadata_and_rejects_unproven_mdat_gaps(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    (tmp_path / "protected.mp4").write_bytes(iso_bmff_fixture(metadata=f"review {excluded}".encode()))
+    unsafe = f"review {UNSAFE_TEXT}"
+    (tmp_path / "invalid.mp4").write_bytes(iso_bmff_fixture(metadata=unsafe.encode()))
     (tmp_path / "invalid.m4v").write_bytes(iso_bmff_fixture(metadata=b"humidity: NaN%"))
-    (tmp_path / "protected-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=f"review {excluded}".encode()))
-    encoded = base64.urlsafe_b64encode(f"review {excluded}".encode()).rstrip(b"=")
+    (tmp_path / "invalid-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=unsafe.encode()))
+    encoded = base64.urlsafe_b64encode(unsafe.encode()).rstrip(b"=")
     (tmp_path / "encoded-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=encoded))
-    (tmp_path / "utf16-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=f"review {excluded}".encode("utf-16-le")))
+    (tmp_path / "utf16-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=unsafe.encode("utf-16-le")))
     (tmp_path / "invalid-mdat.m4v").write_bytes(iso_bmff_fixture(unreferenced=b"humidity: NaN%"))
     (tmp_path / "short-invalid-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=b"NaN"))
-    (tmp_path / "gzip-mdat.mp4").write_bytes(
-        iso_bmff_fixture(unreferenced=gzip.compress(f"review {excluded}".encode()))
-    )
+    (tmp_path / "gzip-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=gzip.compress(unsafe.encode())))
     (tmp_path / "opaque-mdat.mp4").write_bytes(iso_bmff_fixture(unreferenced=b"\x01\x02\x03\x04"))
     (tmp_path / "oversized-padding.mp4").write_bytes(
         iso_bmff_fixture(unreferenced=b"\x00" * (guard.ISO_BMFF_MAX_GAP_PADDING_BYTES + 1))
@@ -726,15 +706,15 @@ def test_iso_bmff_scans_metadata_and_rejects_unproven_mdat_gaps(tmp_path):
         ("encoded-mdat.mp4", "malformed-media-artifact"),
         ("gzip-mdat.mp4", "malformed-media-artifact"),
         ("invalid-mdat.m4v", "malformed-media-artifact"),
+        ("invalid-mdat.mp4", "malformed-media-artifact"),
         ("invalid.m4v", "invalid-rendered-value"),
+        ("invalid.mp4", "invalid-rendered-value"),
         ("opaque-mdat.mp4", "malformed-media-artifact"),
         ("oversized-padding.mp4", "malformed-media-artifact"),
-        ("protected-mdat.mp4", "malformed-media-artifact"),
-        ("protected.mp4", "content"),
         ("short-invalid-mdat.mp4", "malformed-media-artifact"),
         ("utf16-mdat.mp4", "malformed-media-artifact"),
     }
-    assert excluded not in str(findings).casefold()
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
 
 def test_iso_bmff_rejects_malformed_boxes_and_metadata_bounds(tmp_path, monkeypatch):
@@ -806,38 +786,27 @@ def test_iso_bmff_sample_budget_is_aggregate_across_tracks(tmp_path, monkeypatch
 
 def test_guard_maps_index_pages_and_scans_binary_metadata(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     index = tmp_path / "reference" / "index.html"
     index.parent.mkdir()
     index.write_text("clean", encoding="utf-8")
     binary = tmp_path / "video.bin"
-    binary.write_bytes(b"\x00\xff" + excluded.encode())
+    binary.write_bytes(b"\x00\xff" + UNSAFE_BYTES)
 
     assert guard.public_route(index.relative_to(tmp_path)) == "/reference"
     findings = guard.scan_root(tmp_path)
-    assert [(finding.path, finding.reason) for finding in findings] == [("video.bin", "content")]
+    assert [(finding.path, finding.reason) for finding in findings] == [("video.bin", "invalid-rendered-value")]
 
 
 def test_guard_scans_bounded_compressed_png_metadata(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    protected_payload = b"Comment\x00\x00" + zlib.compress(f"review {excluded}".encode("latin-1"))
-    invalid_payload = b"Metrics\x00\x00" + zlib.compress(b"humidity: NaN%")
-    png = (
-        guard.PNG_SIGNATURE
-        + png_chunk(b"zTXt", protected_payload)
-        + png_chunk(b"zTXt", invalid_payload)
-        + png_chunk(b"IEND", b"")
-    )
+    payload = b"Metrics\x00\x00" + zlib.compress(b"review " + UNSAFE_BYTES)
+    png = guard.PNG_SIGNATURE + png_chunk(b"zTXt", payload) + png_chunk(b"IEND", b"")
     (tmp_path / "metadata.png").write_bytes(png)
 
     findings = guard.scan_root(tmp_path)
 
-    assert {(finding.path, finding.reason) for finding in findings} == {
-        ("metadata.png", "content"),
-        ("metadata.png", "invalid-rendered-value"),
-    }
-    assert excluded not in str(findings).casefold()
+    assert [(finding.path, finding.reason) for finding in findings] == [("metadata.png", "invalid-rendered-value")]
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
 
 def test_guard_rejects_png_metadata_decompression_bombs_at_a_fixed_limit(tmp_path):
@@ -865,12 +834,11 @@ def test_guard_accepts_uncompressed_itxt_and_checked_in_images():
 
 def test_png_iccp_exif_and_unknown_ancillary_metadata_fail_closed():
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
     iccp_name = (
         guard.PNG_SIGNATURE
         + png_chunk(
             b"iCCP",
-            excluded + b" profile\x00\x00" + zlib.compress(b"ordinary profile"),
+            UNSAFE_BYTES + b" profile\x00\x00" + zlib.compress(b"ordinary profile"),
         )
         + png_chunk(b"IEND", b"")
     )
@@ -878,16 +846,16 @@ def test_png_iccp_exif_and_unknown_ancillary_metadata_fail_closed():
         guard.PNG_SIGNATURE
         + png_chunk(
             b"iCCP",
-            b"Public profile\x00\x00" + zlib.compress(b"profile note " + excluded),
+            b"Public profile\x00\x00" + zlib.compress(b"profile note " + UNSAFE_BYTES),
         )
         + png_chunk(b"IEND", b"")
     )
-    exif = guard.PNG_SIGNATURE + png_chunk(b"eXIf", b"camera note " + excluded) + png_chunk(b"IEND", b"")
+    exif = guard.PNG_SIGNATURE + png_chunk(b"eXIf", b"camera note " + UNSAFE_BYTES) + png_chunk(b"IEND", b"")
     unknown = guard.PNG_SIGNATURE + png_chunk(b"vpAg", b"opaque application metadata") + png_chunk(b"IEND", b"")
 
-    assert "content" in guard._scan_png_bytes(iccp_name)
-    assert "content" in guard._scan_png_bytes(iccp_body)
-    assert "content" in guard._scan_png_bytes(exif)
+    assert "invalid-rendered-value" in guard._scan_png_bytes(iccp_name)
+    assert "invalid-rendered-value" in guard._scan_png_bytes(iccp_body)
+    assert "invalid-rendered-value" in guard._scan_png_bytes(exif)
     assert guard._scan_png_bytes(unknown) == {"unsupported-compressed-container"}
 
 
@@ -930,7 +898,6 @@ def test_png_cicp_is_structurally_validated_not_blanket_whitelisted():
     chunk is accepted.
     """
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
 
     # The whole point: cICP is handled explicitly, NOT blanket-whitelisted.
     assert b"cICP" not in guard.PNG_SAFE_BINARY_ANCILLARY_CHUNKS
@@ -941,7 +908,7 @@ def test_png_cicp_is_structurally_validated_not_blanket_whitelisted():
     malformed = "malformed-compressed-metadata"
 
     # Oversized / text-bearing: the payload that motivated dropping the whitelist.
-    assert scan(png_chunk(b"cICP", bytes([1, 13, 0, 1]) + b"note " + excluded)) == {malformed}
+    assert scan(png_chunk(b"cICP", bytes([1, 13, 0, 1]) + b"note " + UNSAFE_BYTES)) == {malformed}
     assert scan(png_chunk(b"cICP", b"x" * 4096)) == {malformed}
     # Undersized and empty.
     assert scan(png_chunk(b"cICP", bytes([1, 13, 0]))) == {malformed}
@@ -955,13 +922,13 @@ def test_png_cicp_is_structurally_validated_not_blanket_whitelisted():
     assert scan(png_chunk(b"cICP", bytes([1, 13, 1, 1]))) == {malformed}
     assert scan(png_chunk(b"cICP", bytes([1, 13, 0, 2]))) == {malformed}
 
-    # A rejected cICP must not mask the protected value if one is also present
+    # A rejected cICP must not mask an invalid value if one is also present
     # in a chunk the scanner does parse.
     both = scan(
         png_chunk(b"cICP", b"x" * 64),
-        png_chunk(b"eXIf", b"camera note " + excluded),
+        png_chunk(b"eXIf", b"camera note " + UNSAFE_BYTES),
     )
-    assert both == {malformed, "content"}
+    assert both == {malformed, "invalid-rendered-value"}
 
     # Handling cICP explicitly must not open the door to other ancillary chunks.
     assert scan(png_chunk(b"prVt", b"opaque")) == {"unsupported-compressed-container"}
@@ -970,14 +937,13 @@ def test_png_cicp_is_structurally_validated_not_blanket_whitelisted():
 def test_png_cicp_rejection_is_reported_without_echoing_the_payload(tmp_path):
     """A rejected chunk must not leak its own bytes into the report."""
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
-    png = guard.PNG_SIGNATURE + png_chunk(b"cICP", bytes([1, 13, 0, 1]) + b" " + excluded) + png_chunk(b"IEND", b"")
+    png = guard.PNG_SIGNATURE + png_chunk(b"cICP", bytes([1, 13, 0, 1]) + b" " + UNSAFE_BYTES) + png_chunk(b"IEND", b"")
     (tmp_path / "shot.png").write_bytes(png)
 
     findings = guard.scan_root(tmp_path)
 
     assert [(finding.path, finding.reason) for finding in findings] == [("shot.png", "malformed-compressed-metadata")]
-    assert excluded.decode() not in "".join(f"{finding.path}{finding.reason}" for finding in findings).casefold()
+    assert UNSAFE_TEXT.casefold() not in "".join(f"{finding.path}{finding.reason}" for finding in findings).casefold()
 
 
 def test_png_textual_metadata_parse_and_size_bounds_fail_closed(monkeypatch):
@@ -1008,35 +974,36 @@ def test_checked_in_site_extension_inventory_is_explicitly_supported():
 
 def test_guard_scans_woff_and_woff2_name_and_xml_metadata(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     safe_metadata = b'<?xml version="1.0" encoding="UTF-8"?><metadata><text>ordinary font</text></metadata>'
-    protected_metadata = f"<metadata><text>review {excluded}</text></metadata>".encode()
-    invalid_metadata = b"<metadata><text>humidity: NaN%</text></metadata>"
+    invalid_metadata = f"<metadata><text>review {UNSAFE_TEXT}</text></metadata>".encode()
 
     (tmp_path / "safe.woff").write_bytes(woff_fixture(metadata=safe_metadata))
     (tmp_path / "safe.woff2").write_bytes(woff2_fixture(metadata=safe_metadata))
-    (tmp_path / "protected-name.woff").write_bytes(woff_fixture(f"review {excluded}"))
-    (tmp_path / "protected-name.woff2").write_bytes(woff2_fixture(f"review {excluded}"))
-    (tmp_path / "protected-metadata.woff").write_bytes(woff_fixture(metadata=protected_metadata))
+    (tmp_path / "invalid-name.woff").write_bytes(woff_fixture(f"review {UNSAFE_TEXT}"))
+    (tmp_path / "invalid-name.woff2").write_bytes(woff2_fixture(f"review {UNSAFE_TEXT}"))
+    (tmp_path / "invalid-metadata.woff").write_bytes(woff_fixture(metadata=invalid_metadata))
     (tmp_path / "invalid-metadata.woff2").write_bytes(woff2_fixture(metadata=invalid_metadata))
 
     findings = guard.scan_root(tmp_path)
 
     assert {(finding.path, finding.reason) for finding in findings} == {
+        ("invalid-metadata.woff", "invalid-rendered-value"),
         ("invalid-metadata.woff2", "invalid-rendered-value"),
-        ("protected-metadata.woff", "content"),
-        ("protected-name.woff", "content"),
-        ("protected-name.woff2", "content"),
+        ("invalid-name.woff", "invalid-rendered-value"),
+        ("invalid-name.woff2", "invalid-rendered-value"),
     }
-    assert excluded not in str(findings).casefold()
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
 
 def test_font_guard_scans_supported_tables_and_rejects_opaque_tables_and_private_data():
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
 
-    assert "content" in guard._scan_woff_bytes(woff_fixture(extra_tables={b"post": b"review " + excluded}))
-    assert "content" in guard._scan_woff2_bytes(woff2_fixture(extra_tables={b"post": b"review " + excluded}))
+    assert "invalid-rendered-value" in guard._scan_woff_bytes(
+        woff_fixture(extra_tables={b"post": b"review " + UNSAFE_BYTES})
+    )
+    assert "invalid-rendered-value" in guard._scan_woff2_bytes(
+        woff2_fixture(extra_tables={b"post": b"review " + UNSAFE_BYTES})
+    )
     assert guard._scan_woff_bytes(woff_fixture(extra_tables={b"ZZZZ": b"opaque"})) == {
         "unsupported-compressed-container"
     }
@@ -1104,8 +1071,7 @@ def test_font_guard_enforces_declared_bounds_and_fails_closed_without_brotli(mon
 
 def test_guard_scans_concatenated_png_zlib_and_rejects_unused_garbage(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    concatenated = zlib.compress(b"ordinary ") + zlib.compress(excluded.encode())
+    concatenated = zlib.compress(b"ordinary ") + zlib.compress(UNSAFE_BYTES)
     valid = guard.PNG_SIGNATURE + png_chunk(b"zTXt", b"Comment\x00\x00" + concatenated) + png_chunk(b"IEND", b"")
     invalid = (
         guard.PNG_SIGNATURE
@@ -1117,40 +1083,34 @@ def test_guard_scans_concatenated_png_zlib_and_rejects_unused_garbage(tmp_path):
 
     findings = guard.scan_root(tmp_path)
 
-    assert ("concatenated.png", "content") in {(item.path, item.reason) for item in findings}
+    assert ("concatenated.png", "invalid-rendered-value") in {(item.path, item.reason) for item in findings}
     assert ("unused.png", "malformed-compressed-metadata") in {(item.path, item.reason) for item in findings}
 
 
 def test_guard_scans_pdf_flate_and_concatenated_gzip_and_rejects_unknown_containers(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    (tmp_path / "proof.pdf").write_bytes(pdf_with_flate_stream(f"visible {excluded}".encode()))
-    (tmp_path / "proof.txt.gz").write_bytes(gzip.compress(b"ordinary ") + gzip.compress(excluded.encode()))
+    (tmp_path / "proof.pdf").write_bytes(pdf_with_flate_stream(b"visible " + UNSAFE_BYTES))
+    (tmp_path / "proof.txt.gz").write_bytes(gzip.compress(b"ordinary ") + gzip.compress(UNSAFE_BYTES))
     (tmp_path / "broken.gz").write_bytes(guard.GZIP_SIGNATURE + b"broken")
     (tmp_path / "archive.zip").write_bytes(b"PK\x03\x04opaque")
 
     findings = guard.scan_root(tmp_path)
     by_path = {(item.path, item.reason) for item in findings}
 
-    assert ("proof.pdf", "content") in by_path
-    assert ("proof.txt.gz", "content") in by_path
+    assert ("proof.pdf", "invalid-rendered-value") in by_path
+    assert ("proof.txt.gz", "invalid-rendered-value") in by_path
     assert ("broken.gz", "malformed-compressed-artifact") in by_path
     assert ("archive.zip", "unsupported-compressed-container") in by_path
 
 
 def test_gzip_scans_every_member_header_field_and_validates_each_header():
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
-    archive = gzip_member(b"ordinary first body", extra=b"EX\x00 " + excluded, header_crc=True) + gzip_member(
-        b"ordinary second body",
-        filename=b"public-name.txt",
-        comment=b"ratio=NaN",
-        header_crc=True,
-    )
-    reasons = guard._scan_gzip_bytes(archive)
-
-    assert "content" in reasons
-    assert "invalid-rendered-value" in reasons
+    clean = gzip_member(b"ordinary body", filename=b"public-name.txt", header_crc=True)
+    assert guard._scan_gzip_bytes(clean + clean) == set()
+    for field in ({"extra": b"EX\x00 " + UNSAFE_BYTES}, {"filename": UNSAFE_BYTES}, {"comment": UNSAFE_BYTES}):
+        unsafe = gzip_member(b"ordinary body", header_crc=True, **field)
+        for archive in (unsafe + clean, clean + unsafe):
+            assert "invalid-rendered-value" in guard._scan_gzip_bytes(archive), field
 
     bad_second_header = gzip_member(b"first") + bytes([0x1F, 0x8B, 8, 0x20]) + b"broken"
     assert "malformed-compressed-artifact" in guard._scan_gzip_bytes(bad_second_header)
@@ -1173,13 +1133,12 @@ def test_gzip_header_metadata_bounds_and_truncation_fail_closed(monkeypatch):
 
 def test_pdf_parses_long_balanced_dictionaries_and_rejects_unmatched_or_over_bound_streams(monkeypatch):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
     long_dictionary = pdf_with_flate_stream_and_dictionary_padding(
-        b"visible " + excluded,
+        b"visible " + UNSAFE_BYTES,
         b" ".join(f"/Pad{index} (ordinary)".encode() for index in range(700)),
     )
     assert len(long_dictionary.split(b"stream", 1)[0]) > 8192
-    assert "content" in guard._scan_pdf_bytes(long_dictionary)
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(long_dictionary)
 
     unmatched = b"%PDF-1.4\n1 0 obj\n<< /Length 4 >>\nstream\ndata\n%%EOF\n"
     assert "malformed-compressed-artifact" in guard._scan_pdf_bytes(unmatched)
@@ -1218,17 +1177,16 @@ def test_pdf_length_uses_decoded_top_level_name_and_ignores_syntactic_impostors(
 
 def test_pdf_filter_array_is_applied_in_order_and_direct_name_is_equivalent():
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
-    payload = b"visible " + excluded
+    payload = b"visible " + UNSAFE_BYTES
     once = zlib.compress(payload)
     twice = zlib.compress(once)
     direct = b"<< /Length " + str(len(once)).encode() + b" /Filter /FlateDecode >>"
     array_once = b"<< /Length " + str(len(once)).encode() + b" /Filter [/FlateDecode] >>"
     chained = b"<< /Length " + str(len(twice)).encode() + b" /Filter [/FlateDecode /FlateDecode] >>"
 
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(once, direct))
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(once, array_once))
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(twice, chained))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(once, direct))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(once, array_once))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(twice, chained))
 
 
 @pytest.mark.parametrize(
@@ -1295,8 +1253,7 @@ def test_pdf_flate_stages_enforce_member_byte_ratio_and_recursion_bounds(monkeyp
 
 def test_pdf_dct_image_and_supported_pre_filters_scan_jpeg_metadata():
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
-    comment = b"visible " + excluded
+    comment = b"visible " + UNSAFE_BYTES
     jpeg = b"\xff\xd8\xff\xfe" + struct.pack(">H", len(comment) + 2) + comment + b"\xff\xd9"
     direct = b"<< /Length " + str(len(jpeg)).encode() + b" /Subtype /Image /Filter /DCTDecode >>"
     abbreviated = b"<< /Length " + str(len(jpeg)).encode() + b" /Subtype /Image /Filter /DCT >>"
@@ -1304,23 +1261,22 @@ def test_pdf_dct_image_and_supported_pre_filters_scan_jpeg_metadata():
     chained = b"<< /Length " + str(len(compressed)).encode() + b" /Subtype /Image /Filter [/FlateDecode /DCTDecode] >>"
     routed = b"<< /Length " + str(len(compressed)).encode() + b" /Subtype /Image /Filter /FlateDecode >>"
 
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(jpeg, direct))
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(jpeg, abbreviated))
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(compressed, chained))
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(compressed, routed))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(jpeg, direct))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(jpeg, abbreviated))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(compressed, chained))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(compressed, routed))
 
 
 def test_post_sos_jpeg_comment_is_pillow_valid_and_scanned_directly_and_through_pdf():
     image_module = pytest.importorskip("PIL.Image")
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
     buffer = io.BytesIO()
     image_module.new("RGB", (16, 16), color=(21, 84, 42)).save(buffer, format="JPEG", progressive=True)
     encoded = buffer.getvalue()
     assert encoded.count(b"\xff\xda") > 1
     eoi = encoded.rfind(b"\xff\xd9")
     assert eoi == len(encoded) - 2
-    comment = b"public review " + excluded
+    comment = b"public review " + UNSAFE_BYTES
     jpeg = encoded[:eoi] + b"\xff\xfe" + struct.pack(">H", len(comment) + 2) + comment + encoded[eoi:]
     image_module.open(io.BytesIO(jpeg)).verify()
 
@@ -1330,16 +1286,15 @@ def test_post_sos_jpeg_comment_is_pillow_valid_and_scanned_directly_and_through_
         b"<< /Length " + str(len(compressed)).encode() + b" /Subtype /Image /Filter [/FlateDecode /DCTDecode] >>"
     )
 
-    assert "content" in guard._scan_jpeg_bytes(jpeg)
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(jpeg, direct_dictionary))
-    assert "content" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(compressed, chained_dictionary))
+    assert "invalid-rendered-value" in guard._scan_jpeg_bytes(jpeg)
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(jpeg, direct_dictionary))
+    assert "invalid-rendered-value" in guard._scan_pdf_bytes(pdf_with_stream_dictionary(compressed, chained_dictionary))
 
 
 def test_jpeg_entropy_stuffing_fill_restarts_and_multiple_scans_resume_metadata_parsing():
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS)).encode()
     scan_header = b"\xff\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00"
-    comment = b"review " + excluded
+    comment = b"review " + UNSAFE_BYTES
     jpeg = (
         b"\xff\xd8"
         + scan_header
@@ -1352,7 +1307,7 @@ def test_jpeg_entropy_stuffing_fill_restarts_and_multiple_scans_resume_metadata_
         + b"\xff\xff\xd9"
     )
 
-    assert guard._scan_jpeg_bytes(jpeg) == {"content"}
+    assert guard._scan_jpeg_bytes(jpeg) == {"invalid-rendered-value"}
 
 
 @pytest.mark.parametrize(
@@ -1610,32 +1565,30 @@ def test_guard_rejects_hardlinks_without_scanning_shared_inode(tmp_path):
 
 def test_guard_scans_utf16_binary_metadata_with_and_without_boms(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    metadata = f"artist={excluded}"
+    metadata = f"artist={UNSAFE_TEXT}"
     fixtures = {
         "utf16le-bom.bin": b"\xff\xfe" + metadata.encode("utf-16-le"),
         "utf16be-bom.bin": b"\xfe\xff" + metadata.encode("utf-16-be"),
         "utf16le-no-bom.bin": metadata.encode("utf-16-le"),
         "utf16be-no-bom.bin": metadata.encode("utf-16-be"),
-        "utf16le-no-bom.json": ('{"artist":"' + excluded + '"}').encode("utf-16-le"),
+        "utf16le-no-bom.json": ('{"artist":"' + UNSAFE_TEXT + '"}').encode("utf-16-le"),
     }
     for name, payload in fixtures.items():
         (tmp_path / name).write_bytes(payload)
 
     findings = guard.scan_root(tmp_path)
 
-    content_paths = {finding.path for finding in findings if finding.reason == "content"}
-    assert content_paths == set(fixtures)
-    assert excluded not in str(findings).casefold()
+    invalid_paths = {finding.path for finding in findings if finding.reason == "invalid-rendered-value"}
+    assert invalid_paths == set(fixtures)
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
 
 def test_guard_decodes_entities_unicode_percent_and_encoded_filenames(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    entity = "".join(f"&#{ord(char)};" for char in excluded)
-    unicode_escaped = "".join(f"\\u{ord(char):04x}" for char in excluded)
-    percent_encoded = "".join(f"%{byte:02X}" for byte in excluded.encode())
-    base64_encoded = base64.b64encode(excluded.encode()).decode()
+    entity = "".join(f"&#{ord(char)};" for char in UNSAFE_TEXT)
+    unicode_escaped = "".join(f"\\u{ord(char):04x}" for char in UNSAFE_TEXT)
+    percent_encoded = "".join(f"%{byte:02X}" for byte in UNSAFE_BYTES)
+    base64_encoded = base64.b64encode(UNSAFE_BYTES).decode()
 
     (tmp_path / "entity.html").write_text(entity, encoding="utf-8")
     (tmp_path / "unicode.json").write_text(json.dumps({"name": unicode_escaped}), encoding="utf-8")
@@ -1645,15 +1598,15 @@ def test_guard_decodes_entities_unicode_percent_and_encoded_filenames(tmp_path):
 
     findings = guard.scan_root(tmp_path)
 
-    assert {finding.reason for finding in findings} == {"content", "filename"}
+    assert {finding.reason for finding in findings} == {"invalid-rendered-value"}
     assert {finding.route for finding in findings} == {
         "/entity",
         "/base64.txt",
         "/percent.txt",
-        f"/{policy.PUBLIC_CROP_REDACTION}",
+        "/invalid-rendered-value",
         "/unicode.json",
     }
-    assert excluded not in str(findings).casefold()
+    assert UNSAFE_TEXT.casefold() not in str(findings).casefold()
 
 
 def test_guard_allows_valid_css_none_values_but_rejects_nonfinite_css_values(tmp_path):
@@ -1721,18 +1674,17 @@ def test_guard_rejects_canonical_nonfinite_values_without_flagging_lookalikes(tm
 
 def test_guard_sanitizes_roots_and_missing_root_errors_deterministically(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    encoded = "".join(f"%{byte:02X}" for byte in excluded.encode())
+    encoded = "".join(f"%{byte:02X}" for byte in UNSAFE_BYTES)
     root = tmp_path / encoded
     root.mkdir()
-    (root / "index.md").write_text(f"{excluded}\n", encoding="utf-8")
+    (root / "index.md").write_text(f"{UNSAFE_TEXT}\n", encoding="utf-8")
 
     findings = guard.scan_root(root)
     first = guard.report_payload([root], findings)
     second = guard.report_payload([root], findings)
 
     assert first == second
-    assert excluded not in json.dumps(first).casefold()
+    assert UNSAFE_TEXT.casefold() not in json.dumps(first).casefold()
     assert encoded.casefold() not in json.dumps(first).casefold()
     finding_proc = subprocess.run(
         [
@@ -1746,7 +1698,7 @@ def test_guard_sanitizes_roots_and_missing_root_errors_deterministically(tmp_pat
         check=False,
     )
     assert finding_proc.returncode == 1
-    assert excluded not in finding_proc.stderr.casefold()
+    assert UNSAFE_TEXT.casefold() not in finding_proc.stderr.casefold()
     assert encoded.casefold() not in finding_proc.stderr.casefold()
 
     missing = root / "missing"
@@ -1765,11 +1717,11 @@ def test_guard_sanitizes_roots_and_missing_root_errors_deterministically(tmp_pat
         check=False,
     )
     assert proc.returncode == 2
-    assert excluded not in proc.stderr.casefold()
+    assert UNSAFE_TEXT.casefold() not in proc.stderr.casefold()
     assert encoded.casefold() not in proc.stderr.casefold()
     missing_payload = json.loads(missing_report.read_text(encoding="utf-8"))
     assert missing_payload["missing_roots"]
-    assert excluded not in json.dumps(missing_payload).casefold()
+    assert UNSAFE_TEXT.casefold() not in json.dumps(missing_payload).casefold()
 
 
 def test_guard_report_write_failure_is_generic_and_non_reflective(tmp_path):
@@ -1800,7 +1752,6 @@ def test_guard_report_write_failure_is_generic_and_non_reflective(tmp_path):
 
 def test_guard_rejects_file_and_directory_symlinks_without_following_targets(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     root = tmp_path / "public"
     root.mkdir()
     same_root_file = root / "real-file.txt"
@@ -1811,10 +1762,10 @@ def test_guard_rejects_file_and_directory_symlinks_without_following_targets(tmp
     outside = tmp_path / "outside"
     outside.mkdir()
     outside_file = outside / "private.txt"
-    outside_file.write_text(f"do not read {excluded}\n", encoding="utf-8")
+    outside_file.write_text(f"do not read {UNSAFE_TEXT}\n", encoding="utf-8")
     outside_dir = outside / "private-dir"
     outside_dir.mkdir()
-    (outside_dir / "index.md").write_text(f"do not read {excluded}\n", encoding="utf-8")
+    (outside_dir / "index.md").write_text(f"do not read {UNSAFE_TEXT}\n", encoding="utf-8")
     (root / "same-file-link").symlink_to(same_root_file)
     (root / "outside-file-link").symlink_to(outside_file)
     (root / "same-dir-link").symlink_to(same_root_dir, target_is_directory=True)
@@ -1830,16 +1781,15 @@ def test_guard_rejects_file_and_directory_symlinks_without_following_targets(tmp
         "same-dir-link",
         "same-file-link",
     }
-    assert all(finding.reason != "content" for finding in findings)
-    assert excluded not in json.dumps(payload).casefold()
+    assert all(finding.reason != "invalid-rendered-value" for finding in findings)
+    assert UNSAFE_TEXT.casefold() not in json.dumps(payload).casefold()
 
 
 def test_guard_rejects_symlinked_and_traversing_roots_without_reading_targets(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     real_root = tmp_path / "real-root"
     real_root.mkdir()
-    (real_root / "index.md").write_text(f"do not read {excluded}\n", encoding="utf-8")
+    (real_root / "index.md").write_text(f"do not read {UNSAFE_TEXT}\n", encoding="utf-8")
     linked_root = tmp_path / "linked-root"
     linked_root.symlink_to(real_root, target_is_directory=True)
 
@@ -1849,7 +1799,7 @@ def test_guard_rejects_symlinked_and_traversing_roots_without_reading_targets(tm
     assert [(finding.path, finding.reason) for finding in symlink_findings] == [(".", "symlink")]
     assert [(finding.path, finding.reason) for finding in traversal_findings] == [(".", "path-traversal")]
     payload = guard.report_payload([linked_root], symlink_findings)
-    assert excluded not in json.dumps(payload).casefold()
+    assert UNSAFE_TEXT.casefold() not in json.dumps(payload).casefold()
     proc = subprocess.run(
         [
             sys.executable,
@@ -1863,12 +1813,11 @@ def test_guard_rejects_symlinked_and_traversing_roots_without_reading_targets(tm
     )
     assert proc.returncode == 1
     assert "symlink" in proc.stderr
-    assert excluded not in proc.stderr.casefold()
+    assert UNSAFE_TEXT.casefold() not in proc.stderr.casefold()
 
 
 def test_guard_rejects_special_entries_and_unreadable_directories_without_opening_them(tmp_path):
     guard = load_guard()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     root = tmp_path / "public"
     root.mkdir()
     fifo = root / "blocked.pipe"
@@ -1881,7 +1830,7 @@ def test_guard_rejects_special_entries_and_unreadable_directories_without_openin
     if can_deny_access:
         unreadable = root / "unreadable"
         unreadable.mkdir()
-        (unreadable / "private.md").write_text(f"do not read {excluded}\n", encoding="utf-8")
+        (unreadable / "private.md").write_text(f"do not read {UNSAFE_TEXT}\n", encoding="utf-8")
         unreadable.chmod(0)
     try:
         findings = guard.scan_root(root)
@@ -1893,8 +1842,8 @@ def test_guard_rejects_special_entries_and_unreadable_directories_without_openin
     assert ("blocked.pipe", "special-entry") in by_path
     if can_deny_access:
         assert ("unreadable", "unreadable-directory") in by_path
-    assert all(finding.reason != "content" for finding in findings)
-    assert excluded not in json.dumps(guard.report_payload([root], findings)).casefold()
+    assert all(finding.reason != "invalid-rendered-value" for finding in findings)
+    assert UNSAFE_TEXT.casefold() not in json.dumps(guard.report_payload([root], findings)).casefold()
 
 
 def test_publish_and_rebuild_scripts_guard_one_same_filesystem_candidate_before_promotion():
@@ -2293,6 +2242,5 @@ def test_nonfinite_fast_path_skips_long_name_matchers_but_never_decoder_policy(m
 
     monkeypatch.setattr(guard, "NONFINITE_ONLY_VALUE_RE", ForbiddenSearch())
     assert guard._value_reasons("<p>Provenance: source &amp; reference</p>") == set()
-    # Canonical decoding and protected-reference scanning still execute.
-    assert "content" in guard._value_reasons("%63%61%6e%6e%61%62%69%73")
+    # Canonical decoding still executes.
     assert "invalid-rendered-value" in guard._value_reasons("USD%4e%6f%6e%65")
