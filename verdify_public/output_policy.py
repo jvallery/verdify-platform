@@ -34,7 +34,6 @@ DATA_IMAGE_BASE64_RE = re.compile(
     r"(data:image/(?:png|jpe?g);base64,)[A-Za-z0-9+/]+={0,2}",
     flags=re.IGNORECASE,
 )
-SQL_ALIAS_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 @dataclass(frozen=True)
@@ -43,74 +42,6 @@ class PublicDecodeResult:
 
     variants: tuple[str, ...]
     limit_hit: bool = False
-
-
-def _sql_alias(value: str) -> str:
-    if not SQL_ALIAS_RE.fullmatch(value):
-        raise ValueError("invalid SQL alias")
-    return value
-
-
-def public_crop_zone_joins(
-    crop_alias: str = "c",
-    position_alias: str = "p",
-    shelf_alias: str = "sh",
-    legacy_zone_alias: str = "legacy_zone",
-) -> str:
-    """Shared canonical → linked-position → legacy zone resolution joins."""
-    crop = _sql_alias(crop_alias)
-    position = _sql_alias(position_alias)
-    shelf = _sql_alias(shelf_alias)
-    legacy = _sql_alias(legacy_zone_alias)
-    return (
-        f"LEFT JOIN positions {position} ON {position}.id = {crop}.position_id "
-        f"AND {position}.greenhouse_id = {crop}.greenhouse_id "
-        f"LEFT JOIN shelves {shelf} ON {shelf}.id = {position}.shelf_id "
-        f"LEFT JOIN zones {legacy} ON {crop}.zone_id IS NULL "
-        f"AND {shelf}.zone_id IS NULL "
-        f"AND {legacy}.greenhouse_id = {crop}.greenhouse_id "
-        f"AND lower(btrim({legacy}.slug)) = lower(btrim({crop}.zone))"
-    )
-
-
-def public_crop_zone_identity_sql(
-    crop_alias: str = "c",
-    shelf_alias: str = "sh",
-    legacy_zone_alias: str = "legacy_zone",
-) -> str:
-    """Return the single fail-closed zone identity precedence expression."""
-    crop = _sql_alias(crop_alias)
-    shelf = _sql_alias(shelf_alias)
-    legacy = _sql_alias(legacy_zone_alias)
-    return f"COALESCE({crop}.zone_id, {shelf}.zone_id, {legacy}.id)"
-
-
-def public_crop_sql_predicate(slug_expression: str, name_expression: str) -> str:
-    """SQL half of the identity check: a crop is public only with a catalog slug and a name."""
-    return (
-        f"{slug_expression} IS NOT NULL "
-        f"AND btrim({slug_expression}) <> '' "
-        f"AND {name_expression} IS NOT NULL "
-        f"AND btrim({name_expression}) <> ''"
-    )
-
-
-def public_crop_zone_predicate(
-    zone_expression: str,
-    slug_expression: str,
-    name_expression: str,
-    *,
-    crop_alias: str = "c",
-) -> str:
-    """Single shared zone-membership plus crop-identity predicate."""
-    return (
-        f"{public_crop_zone_identity_sql(crop_alias)} = {zone_expression} "
-        f"AND {public_crop_sql_predicate(slug_expression, name_expression)}"
-    )
-
-
-def _present(value: object) -> bool:
-    return bool(str(value or "").strip())
 
 
 def _text_windows(text: str) -> Iterator[str]:
@@ -232,15 +163,3 @@ def decode_public_text(value: object) -> PublicDecodeResult:
                 limit_hit = True
                 queue = queue[: max(0, PUBLIC_DECODE_MAX_VARIANTS_PER_WINDOW - len(seen))]
     return PublicDecodeResult(tuple(variants), limit_hit)
-
-
-def is_public_crop_record(
-    catalog_slug: object,
-    display_name: object = None,
-    *,
-    occupied: bool = True,
-) -> bool:
-    """Classify a crop-bearing row: an occupied one needs a catalog slug and a name, an empty position needs neither."""
-    if not occupied:
-        return True
-    return _present(catalog_slug) and _present(display_name)

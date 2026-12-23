@@ -266,7 +266,6 @@ if in_part pure-logic; then
     tests/test_experiment_v2_emergency_recovery_retry.py
     tests/test_experiment_v2_recovery_generation_guard.py
     tests/test_experiment_v2_recovery_failure_boundary.py
-    tests/test_experiment_verify.py
     tests/test_api_deferred_batch_patch.py
     tests/test_api_heap_owner_counters.py
     tests/test_api_iterator_backpressure.py

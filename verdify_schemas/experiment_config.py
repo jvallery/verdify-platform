@@ -26,7 +26,6 @@ driver dependency at import time.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import uuid
@@ -211,37 +210,3 @@ async def demoted_policy_write_gate(conn) -> dict | None:
         "assignment_id": row["assignment_id"],
         "greenhouse_id": row["greenhouse_id"],
     }
-
-
-async def submit_policy_proposal(
-    conn,
-    *,
-    producer: str,
-    trigger_ref: str | None,
-    components: list[dict] | None = None,
-    proposed_template_id: str | None = None,
-    digest_sha256: str | None = None,
-    context: dict | None = None,
-    state: str = "proposed",
-    actor: str = "lane-c-writer",
-    experiment_id: str | None = None,
-    assignment_id: str | None = None,
-) -> str:
-    """Record one policy proposal through fn_submit_policy_proposal (mig 208)."""
-    proposal_id = await conn.fetchval(
-        "SELECT public.fn_submit_policy_proposal("
-        "p_producer => $1, p_trigger_ref => $2, p_proposed_template_id => $3::uuid, "
-        "p_components => $4::jsonb, p_digest_sha256 => $5, p_context => $6::jsonb, "
-        "p_state => $7, p_actor => $8, p_experiment_id => $9::uuid, p_assignment_id => $10::uuid)",
-        producer,
-        trigger_ref,
-        proposed_template_id,
-        json.dumps(components) if components is not None else None,
-        digest_sha256,
-        json.dumps(context, sort_keys=True, default=str) if context is not None else None,
-        state,
-        actor,
-        experiment_id,
-        assignment_id,
-    )
-    return str(proposal_id)
