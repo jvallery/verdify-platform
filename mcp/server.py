@@ -1178,7 +1178,8 @@ async def mcp_ready(_request):
 async def climate() -> str:
     """Get current greenhouse climate readings (temp, VPD, RH, dew point, zone sensors, outdoor).
 
-    lux is the older light meter in the house; 0 means 2,820 lx or less.
+    lux is the older light meter in the house; 0 means 2,820 lx or less. Until the first firmware built after
+    December 24, 2026, readings above 0 are 2,820 lx too low.
     """
     conn = await _db()
     try:
