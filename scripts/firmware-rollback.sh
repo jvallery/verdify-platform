@@ -14,7 +14,7 @@ set -uo pipefail
 
 REPO_ROOT="${REPO_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 ROLLBACK_BIN="${1:-$REPO_ROOT/firmware/artifacts/last-good.ota.bin}"
-ESP32_HOST="${ESP32_HOST:-192.168.10.111}"
+ESP32_HOST="${ESP32_HOST:?export ESP32_HOST, the address of the controller}"
 ESP32_OTA_PORT="${ESP32_OTA_PORT:-3232}"
 # #254 re-home: prefer an env-provided OTA_PW (fed on the tooling host from a k3s
 # secret once `ota_password` is sealed — GATED on the runtime preflight, it is device-affecting

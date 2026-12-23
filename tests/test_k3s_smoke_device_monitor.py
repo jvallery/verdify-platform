@@ -12,10 +12,11 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "k3s-smoke.sh"
+ESP32 = "192.0.2.10"  # 0A0200C0 in /proc/net/tcp
 HEADER = "  sl  local_address rem_address st\n"
-TARGET = "0: 0100007F:ABCD 6F0AA8C0:17A5 01\n"
+TARGET = "0: 0100007F:ABCD 0A0200C0:17A5 01\n"
 OTHER = "1: 0100007F:ABCD FC052A0A:1538 01\n"
-CLOSED_TARGET = "2: 0100007F:ABCD 6F0AA8C0:17A5 06\n"
+CLOSED_TARGET = "2: 0100007F:ABCD 0A0200C0:17A5 06\n"
 
 
 @pytest.mark.parametrize(
@@ -50,12 +51,39 @@ def test_device_monitor_socket_verdicts(tmp_path, writer_rows, other_rows, expec
     env.update(
         PATH=f"{tmp_path}:{env['PATH']}",
         KUBECONFIG=str(tmp_path / "kubeconfig"),
+        ESP32_HOST=ESP32,
         MOCK_WRITER_TCP=str(writer_tcp),
         MOCK_OTHER_TCP=str(other_tcp),
     )
     result = subprocess.run(["bash", str(SCRIPT), "device-monitor"], env=env, capture_output=True, text=True)
 
     assert result.returncode == expected_code
+    assert expected_verdict in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected_code", "expected_verdict"),
+    [(ESP32, 0, "EXACTLY ONE ESP32 writer connection"), ("", 1, "address is unknown")],
+)
+def test_device_monitor_reads_the_controller_address_from_the_cluster(
+    tmp_path, configured, expected_code, expected_verdict
+):
+    fake_kubectl = tmp_path / "kubectl"
+    fake_kubectl.write_text(
+        "#!/bin/sh\n"
+        'case " $* " in\n'
+        f"  *' get configmap verdify-device-endpoints '*) printf '{configured}' ;;\n"
+        "  *' get pods --field-selector=status.phase=Running '*) printf 'writer uid-w\\n' ;;\n"
+        f"  *' exec writer -- cat /proc/net/tcp '*) printf '{HEADER.strip()}\\n{TARGET.strip()}\\n' ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n"
+    )
+    fake_kubectl.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "ESP32_HOST"}
+    env.update(PATH=f"{tmp_path}:{env['PATH']}", KUBECONFIG=str(tmp_path / "kubeconfig"))
+    result = subprocess.run(["bash", str(SCRIPT), "device-monitor"], env=env, capture_output=True, text=True)
+
+    assert result.returncode == expected_code, result.stdout + result.stderr
     assert expected_verdict in result.stdout
 
 
@@ -112,6 +140,7 @@ def test_device_monitor_running_pod_churn(
     env.update(
         PATH=f"{tmp_path}:{env['PATH']}",
         KUBECONFIG=str(tmp_path / "kubeconfig"),
+        ESP32_HOST=ESP32,
         MOCK_LISTED=str(tmp_path / "listed"),
         MOCK_INITIAL_PODS=initial_pods,
         MOCK_FINAL_PODS=final_pods,
@@ -149,6 +178,7 @@ def test_completed_default_container_uses_live_shared_network(tmp_path, observed
     env.update(
         PATH=f"{tmp_path}:{env['PATH']}",
         KUBECONFIG=str(tmp_path / "kubeconfig"),
+        ESP32_HOST=ESP32,
         MOCK_WRITER_TCP=HEADER + TARGET,
         MOCK_OTHER_TCP=HEADER + OTHER,
         MOCK_OBSERVED_UID=observed_uid,
@@ -185,6 +215,7 @@ def test_stalled_exec_is_bounded_unknown_and_leaves_no_live_client_children(tmp_
     env.update(
         PATH=f"{tmp_path}:{env['PATH']}",
         KUBECONFIG=str(tmp_path / "kubeconfig"),
+        ESP32_HOST=ESP32,
         MOCK_WRITER_TCP=HEADER + TARGET,
         MOCK_PARTIAL_TCP=partial_output,
         MOCK_PIDS=str(tmp_path / "client-pids"),
@@ -215,7 +246,9 @@ def test_termination_exits_instead_of_continuing_the_census(tmp_path):
     marker = tmp_path / "started"
     fake.write_text(f'#!/bin/sh\nprintf started > "{marker}"\nexec sleep 60\n')
     fake.chmod(0o755)
-    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", KUBECONFIG=str(tmp_path / "kubeconfig"))
+    env = dict(
+        os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", KUBECONFIG=str(tmp_path / "kubeconfig"), ESP32_HOST=ESP32
+    )
     proc = subprocess.Popen(
         ["bash", str(SCRIPT), "device-monitor", "--timeout", "1"],
         env=env,

@@ -222,7 +222,7 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
         ({"MOCK_POD": "PASS web /readyz (200)\n"}, 1, "FAIL  the checks in the web pod did not finish"),
         ({"MOCK_POD": "FAIL INT-01 (401)\nEND\n"}, 1, "FAIL  INT-01 (401)"),
         ({"MOCK_API_STATUS": "200"}, 1, "FAIL  https://api.verdify.ai/v1/me is not served (200)"),
-        ({"MOCK_LAN_LOCATION": "/"}, 1, "FAIL  anonymous / goes to sign-in on the LAN answer (302)"),
+        ({"MOCK_LAN_LOCATION": "/"}, 1, "FAIL  anonymous / goes to sign-in on this host's answer (302)"),
         ({"MOCK_CLOUDFLARE": "down"}, 1, "FAIL  anonymous / goes to sign-in through Cloudflare (no answer)"),
         ({"MOCK_AUTHORIZE": AUTHORIZE.replace("S256", "plain")}, 1, "FAIL  /auth/login goes to Authentik"),
         ({"MOCK_AUTHORIZE": AUTHORIZE.replace("dashboard&", "dashboard-2&")}, 1, "FAIL  /auth/login goes to Authentik"),
@@ -249,7 +249,7 @@ def test_dashboard_smoke_prints_only_check_lines_and_fails_closed(tmp_path, mock
         """printf 'HTTP/2 302 \\r\\nlocation: /auth/login?returnTo=%%2F\\r\\n\\r\\n' ;;\n"""
         """  *"/auth/login?returnTo=%2F "*) printf 'HTTP/1.1 302 Found\\r\\nLocation: %s\\r\\n"""
         """Set-Cookie: __Host-verdify_login=COOKIE-VALUE\\r\\n\\r\\n' "$MOCK_AUTHORIZE" ;;\n"""
-        """  *" --resolve dashboard.verdify.ai:443:192.168.7.10 https://dashboard.verdify.ai/ "*) """
+        """  *" https://dashboard.verdify.ai/ "*) """
         """printf 'HTTP/2 302 \\r\\nlocation: %s\\r\\n\\r\\n' "$MOCK_LAN_LOCATION" ;;\n"""
         "  *) exit 7 ;;\n"
         "esac\n"

@@ -55,9 +55,7 @@ def test_builder_private_networks_and_device_are_excluded():
     assert public["ports"] == [{"port": 443, "protocol": "TCP"}]
     for address in [
         "10.42.0.1",
-        "172.16.0.1",
-        "192.168.30.240",
-        "192.168.10.111",
+        *(str(ipaddress.ip_network(n)[-2]) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")),
         "169.254.169.254",
         "100.64.0.1",
         "127.0.0.1",

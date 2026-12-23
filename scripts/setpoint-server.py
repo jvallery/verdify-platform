@@ -13,7 +13,7 @@ Endpoints:
     POST /lights/grow/off     — turn off greenhouse grow
     GET  /health              — service health check
 
-Listens on 0.0.0.0:8200 (accessible from ESP32 at 192.168.10.111).
+Listens on 0.0.0.0:8200.
 Writes state changes to equipment_state table.
 
 Usage:
@@ -43,7 +43,7 @@ if str(INGESTOR_DIR) not in sys.path:
     sys.path.insert(0, str(INGESTOR_DIR))
 
 # --- Configuration ---
-HA_URL = "http://192.168.30.107:8123"
+HA_URL = os.environ.get("HA_URL", "")
 HA_TOKEN_FILE = os.environ.get("HA_TOKEN_FILE", "/var/run/secrets/verdify/ha_token.txt")
 LISTEN_HOST = "0.0.0.0"
 LISTEN_PORT = 8200

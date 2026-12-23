@@ -38,12 +38,7 @@ def test_candidate_requires_origin_digest_and_never_acquires_live_authority():
     )
     api_rules = [r for r in isolation["spec"]["egress"] if any(port["port"] == 6443 for port in r["ports"])]
     assert len(api_rules) == 1
-    assert {t["ipBlock"]["cidr"] for t in api_rules[0]["to"]} == {
-        "192.168.30.240/32",
-        "192.168.30.31/32",
-        "192.168.30.32/32",
-        "192.168.30.33/32",
-    }
+    assert {t["ipBlock"]["cidr"] for t in api_rules[0]["to"]} == {"192.168.0.0/16"}
     # A database port may reach only isolated same-namespace peers, never prod/IP blocks.
     assert all(
         "ipBlock" not in t and "namespaceSelector" not in t
@@ -105,7 +100,7 @@ def test_archive_egress_matches_only_observed_traefik_backend_and_checked_in_ren
     assert any(
         r
         == {
-            "to": [{"ipBlock": {"cidr": "192.168.7.10/32"}}, {"ipBlock": {"cidr": "10.43.0.1/32"}}],
+            "to": [{"ipBlock": {"cidr": "10.43.0.1/32"}}],
             "ports": [{"protocol": "TCP", "port": 443}],
         }
         for r in policy["spec"]["egress"]

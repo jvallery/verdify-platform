@@ -33,7 +33,7 @@
 # From this host:
 #   - https://api.verdify.ai/v1/me answers 404: no operator path on the public API.
 #   - Anonymous GET https://dashboard.verdify.ai/ answers 302 to /auth/login?returnTo=%2F, once with the
-#     LAN answer (192.168.7.10) and once through Cloudflare (the name resolved by a public resolver).
+#     answer of this host's resolver (on the LAN, the shared ingress) and once through Cloudflare (the name resolved by a public resolver).
 #   - /auth/login?returnTo=%2F answers 302 to Authentik's authorize endpoint with
 #     client_id=verdify-dashboard and code_challenge_method=S256.
 # What it writes: one dashboard_session row, deleted at the end. A run stopped before INT-02 leaves
@@ -115,7 +115,6 @@
 set -uo pipefail
 
 CURL_TIMEOUT_S=15
-LAN_ANSWER="192.168.7.10"
 PUBLIC_RESOLVER="https://cloudflare-dns.com/dns-query"
 AUTHORIZE_URL="https://auth.vallery.net/application/o/authorize/"
 # Release 4: a live numeric setting with a 30 s grid (30-300 s). One step makes the controller wait 30 s longer
@@ -1407,14 +1406,13 @@ authorize_redirect_ok() {
 
 run_host_checks() {
   local dashboard="https://dashboard.verdify.ai"
-  local lan=(--resolve "dashboard.verdify.ai:443:${LAN_ANSWER}")
   local sign_in="/auth/login?returnTo=%2F"
 
   probe "https://api.verdify.ai/v1/me"
   expect "https://api.verdify.ai/v1/me is not served" 404
 
-  probe "${lan[@]}" "${dashboard}/"
-  expect "anonymous / goes to sign-in on the LAN answer" 302 "${sign_in}"
+  probe "${dashboard}/"
+  expect "anonymous / goes to sign-in on this host's answer" 302 "${sign_in}"
 
   probe --doh-url "${PUBLIC_RESOLVER}" "${dashboard}/"
   expect "anonymous / goes to sign-in through Cloudflare" 302 "${sign_in}"

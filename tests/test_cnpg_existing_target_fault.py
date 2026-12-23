@@ -61,7 +61,7 @@ def snapshot():
                     "ownerReferences": [{"kind": "Cluster", "uid": f.UID}],
                 },
                 "spec": {"nodeName": node, "containers": [{"name": "postgres", "image": f.IMAGE}], "volumes": claims},
-                "status": {"podIP": f"10.0.0.{n}", "conditions": [{"type": "Ready", "status": "True"}]},
+                "status": {"podIP": f"192.0.2.{n}", "conditions": [{"type": "Ready", "status": "True"}]},
             }
         )
     return {
@@ -215,12 +215,12 @@ def test_native_ack_requires_server_and_real_clock():
         "cluster": f.CLUSTER,
         "server": 160013,
         "recovery": False,
-        "server_addr": "10.0.0.1",
+        "server_addr": "192.0.2.1",
         "flush_lsn": "0/A",
         "server_utc": "2026-10-01T12:00:00+00:00",
     }
     assert f.ack(value, "finite123", 0, b) == value
-    value["server_addr"] = "10.0.0.2"
+    value["server_addr"] = "192.0.2.2"
     with pytest.raises(ValueError):
         f.ack(value, "finite123", 0, b)
     with pytest.raises(ValueError):
@@ -710,7 +710,7 @@ def test_fault_address_projection_retains_raw_inet_and_exact_native_host(sql):
     assert "'server_addr',inet_server_addr()::text" not in sql
 
 
-@pytest.mark.parametrize("actual", ["10.0.0.2", "2001:db8::7", None, "10.0.0.1/32"])
+@pytest.mark.parametrize("actual", ["192.0.2.2", "2001:db8::7", None, "192.0.2.1/32"])
 def test_fault_ack_refuses_foreign_family_null_or_unprojected_inet(actual):
     b = f.bind(snapshot())
     value = {
@@ -723,7 +723,7 @@ def test_fault_ack_refuses_foreign_family_null_or_unprojected_inet(actual):
         "server": 160013,
         "recovery": False,
         "server_addr": actual,
-        "server_addr_raw": "10.0.0.1/32",
+        "server_addr_raw": "192.0.2.1/32",
         "flush_lsn": "0/A",
         "server_utc": "2026-10-02T03:00:00+00:00",
     }
@@ -742,10 +742,10 @@ def test_fault_ack_retains_raw_inet_evidence_with_exact_matching_host():
         "cluster": f.CLUSTER,
         "server": 160013,
         "recovery": False,
-        "server_addr": "10.0.0.1",
-        "server_addr_raw": "10.0.0.1/32",
+        "server_addr": "192.0.2.1",
+        "server_addr_raw": "192.0.2.1/32",
         "flush_lsn": "0/A",
         "server_utc": "2026-10-02T03:00:00+00:00",
     }
     assert f.ack(value, "finite123", 0, b) is value
-    assert value["server_addr_raw"] == "10.0.0.1/32"
+    assert value["server_addr_raw"] == "192.0.2.1/32"

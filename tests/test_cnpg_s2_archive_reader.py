@@ -54,9 +54,5 @@ def test_archive_reader_policy_has_no_ingress_or_database_route():
     spec = policy["spec"]
     assert "ingress" not in spec
     assert spec["podSelector"]["matchLabels"] == m.render(*fixture())["spec"]["template"]["metadata"]["labels"]
-    assert {port["port"] for rule in spec["egress"] for port in rule["ports"]} == {53, 443, 8443}
-    assert all(
-        "ipBlock" not in target or target["ipBlock"]["cidr"] == "192.168.7.10/32"
-        for rule in spec["egress"]
-        for target in rule["to"]
-    )
+    assert {port["port"] for rule in spec["egress"] for port in rule["ports"]} == {53, 8443}
+    assert all("ipBlock" not in target for rule in spec["egress"] for target in rule["to"])

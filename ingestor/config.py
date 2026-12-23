@@ -23,7 +23,7 @@ DB_PASS = os.environ.get("DB_PASSWORD") or os.environ.get("POSTGRES_PASSWORD", "
 DB_DSN = f"postgresql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
 # ── ESP32 ─────────────────────────────────────────────────────────
-ESP32_HOST = os.environ.get("ESP32_HOST", "192.168.10.111")
+ESP32_HOST = os.environ.get("ESP32_HOST", "")
 ESP32_PORT = int(os.environ.get("ESP32_PORT", "6053"))
 ESP32_API_KEY = os.environ.get("ESP32_API_KEY", "")
 EXPECTED_FIRMWARE_VERSION = os.environ.get("EXPECTED_FIRMWARE_VERSION", "")
@@ -33,7 +33,7 @@ EXPECTED_FIRMWARE_VERSION_FILE = os.environ.get(
 )
 
 # ── Home Assistant ────────────────────────────────────────────────
-HA_URL = os.environ.get("HA_URL", "http://192.168.30.107:8123")
+HA_URL = os.environ.get("HA_URL", "")
 HA_TOKEN_FILE = os.environ.get("HA_TOKEN_FILE", "/mnt/agents/shared/credentials/ha_token.txt")
 
 # ── MQTT telemetry fan-out bus (#113 / #114) ──────────────────────
@@ -62,7 +62,6 @@ FANOUT_MQTT_PASS = os.environ.get("FANOUT_MQTT_PASS", "")
 FANOUT_MQTT_TOPIC_ROOT = os.environ.get("FANOUT_MQTT_TOPIC_ROOT", "verdify/fanout")
 
 # ── External services ────────────────────────────────────────────
-FRIGATE_URL = os.environ.get("FRIGATE_URL", "http://192.168.30.142:5000")
 LOKI_URL = os.environ.get("LOKI_URL", "")  # Empty = disabled
 
 # ── Hermes Iris (sole planner gateway) ───────────────────────────

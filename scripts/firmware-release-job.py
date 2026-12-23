@@ -152,7 +152,7 @@ def main() -> None:
     )
     p.add_argument("--submit", action="store_true")
     args = p.parse_args()
-    kube = ["kubectl", "--context", "vallery", "--server=https://192.168.30.240:6443", "--request-timeout=15s"]
+    kube = ["kubectl", "--context", "vallery", "--request-timeout=15s"]
     if args.action == "pin":
         print(json.dumps(pin_expected_version(kube, args.firmware_version, args.submit)))
         return

@@ -46,8 +46,6 @@ spec:
       port: 53
   - to:
     - ipBlock:
-        cidr: 192.168.7.10/32
-    - ipBlock:
         cidr: 10.43.0.1/32
     ports:
     - protocol: TCP
@@ -65,13 +63,7 @@ spec:
       port: 8443
   - to:
     - ipBlock:
-        cidr: 192.168.30.240/32
-    - ipBlock:
-        cidr: 192.168.30.31/32
-    - ipBlock:
-        cidr: 192.168.30.32/32
-    - ipBlock:
-        cidr: 192.168.30.33/32
+        cidr: 192.168.0.0/16
     ports:
     - protocol: TCP
       port: 6443

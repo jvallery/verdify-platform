@@ -139,7 +139,7 @@ CLIMATE_SPOOL_PATH = Path(os.environ.get("CLIMATE_SPOOL_PATH", str(STATE_DIR / "
 CLIMATE_SPOOL_MAX_ROWS = int(os.environ.get("CLIMATE_SPOOL_MAX_ROWS", "2880"))
 
 # ESP32 config: loaded from DB in main(), fallback to .env
-ESP32_HOST = os.environ.get("ESP32_HOST", "192.168.10.111")
+ESP32_HOST = os.environ.get("ESP32_HOST", "")
 ESP32_PORT = int(os.environ.get("ESP32_PORT", 6053))
 ESP32_API_KEY = os.environ.get("ESP32_API_KEY", "")
 

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture()
 def light_writer(monkeypatch):
+    monkeypatch.setenv("HA_URL", "http://homeassistant.example:8123")
     module = runpy.run_path(str(ROOT / "scripts/setpoint-server.py"), run_name="_test_light_writer")
     call = module["ha_call"]
     monkeypatch.setitem(call.__globals__, "_ha_token", "fixture-token")
@@ -50,8 +51,8 @@ def test_authorized_lutron_route_reaches_only_canonical_switches(light_writer, m
         for service in ("turn_on", "turn_off"):
             assert call(service, entity) is True
     assert {url for url, _, _ in sent} == {
-        "http://192.168.30.107:8123/api/services/switch/turn_on",
-        "http://192.168.30.107:8123/api/services/switch/turn_off",
+        "http://homeassistant.example:8123/api/services/switch/turn_on",
+        "http://homeassistant.example:8123/api/services/switch/turn_off",
     }
     assert {body["entity_id"] for _, body, _ in sent} == module["AUTHORIZED_LIGHT_ENTITIES"]
 
