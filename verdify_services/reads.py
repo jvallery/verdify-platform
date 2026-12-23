@@ -276,13 +276,6 @@ class Controller(_Model):
     heap_largest_block_kb: float | None
     rssi_dbm: float | None
     observed_at: datetime | None
-    # The three hardware-budget facts the shell's banner needs, each the newest non-null diagnostics value of the last
-    # 15 minutes (the HEALTH_SQL rule of api/product_metrics.py): the lowest free heap in the controller's last
-    # one-minute window, its persisted restart count, and its gap log state as LawAlone.gap_log words it (armed, or
-    # why not).
-    heap_minute_low_kb: float | None = None
-    restart_count: int | None = None
-    gap_log: str | None = None
 
 
 ReviewDayStatus = Literal["written", "delivered", "requested", "failed", "due", "not_due"]
@@ -846,17 +839,6 @@ SELECT newest.ts,
   JOIN diagnostics AS d ON d.ts > newest.ts - interval '15 minutes' AND d.ts <= newest.ts
  WHERE d.ts > now() - interval '1 day 15 minutes'
  GROUP BY newest.ts
-"""
-
-# Now's three hardware-budget facts: each the newest non-null value of the last 15 minutes, the expressions of
-# api/product_metrics.py HEALTH_SQL (diagnostics rows are sparse, so the newest row alone often lacks them).
-_CONTROLLER_HEALTH_SQL = """
-SELECT (array_agg(heap_min_free_minute_kb ORDER BY ts DESC)
-            FILTER (WHERE heap_min_free_minute_kb IS NOT NULL))[1] AS heap_min_free_minute_kb,
-       (array_agg(restart_count ORDER BY ts DESC) FILTER (WHERE restart_count IS NOT NULL))[1] AS restart_count,
-       (array_agg(gap_log_state ORDER BY ts DESC) FILTER (WHERE gap_log_state IS NOT NULL))[1] AS gap_log_state
-  FROM diagnostics
- WHERE ts > now() - interval '15 minutes'
 """
 
 # The dispatcher's band rows for the house (band_anchors.emit_band_audit): one
@@ -1440,7 +1422,7 @@ async def _running_causes(
 
 async def now(conn: asyncpg.Connection) -> Now:
     """API-02 ``GET /v1/now``: is everything OK, in one bounded read."""
-    from verdify_services import law, reviews  # here, not at the top: both import this module
+    from verdify_services import reviews  # here, not at the top: it imports this module
 
     async with _snapshot(conn):
         clock = await conn.fetchrow(_CLOCK_SQL, HEARTBEAT_ENTITY)
@@ -1449,7 +1431,6 @@ async def now(conn: asyncpg.Connection) -> Now:
         climate = await conn.fetchrow(_CLIMATE_SQL)
         hydro_rows = {row["channel"]: row for row in await conn.fetch(_HYDRO_SQL)}
         diagnostics = await conn.fetchrow(_DIAGNOSTICS_SQL)
-        health = await conn.fetchrow(_CONTROLLER_HEALTH_SQL)
         review_day = await reviews.today(conn)
         band_rows = await conn.fetch(
             _BAND_SQL, list(HOUSE_BAND_ROLES), [f"band_house_{role}" for role in HOUSE_BAND_ROLES]
@@ -1530,9 +1511,6 @@ async def now(conn: asyncpg.Connection) -> Now:
         heap_largest_block_kb=_finite(diagnostics["heap_largest_free_block_kb"]) if diagnostics else None,
         rssi_dbm=_finite(diagnostics["wifi_rssi"]) if diagnostics else None,
         observed_at=diagnostics["ts"] if diagnostics else None,
-        heap_minute_low_kb=_finite(health["heap_min_free_minute_kb"]) if health else None,
-        restart_count=int(count) if health and (count := _finite(health["restart_count"])) is not None else None,
-        gap_log=law.gap_log_word(health["gap_log_state"]) if health else None,
     )
 
     hydro = {

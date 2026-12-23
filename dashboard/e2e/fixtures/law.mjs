@@ -238,9 +238,9 @@ function baseSystem(world) {
   };
   return {
     health: {
-      min_free_kb: 34.6, largest_block_minute_low_kb: 21.8, loop_worst_ms: 11.4, stack_free_min_b: 1848, nvs_used_entries: 1711, nvs_free_entries: 12_023,
+      min_free_kb: 34.6, minute_low_kb: 36.9, largest_block_minute_low_kb: 21.8, loop_worst_ms: 11.4, stack_free_min_b: 1848, nvs_used_entries: 1711, nvs_free_entries: 12_023,
       nvs_write_worst_ms: 3.88, wifi_disconnects: 2, api_clients: 2, clock_valid: true, sync_age_s: 691, clock_misses: 0, probes_active: 4,
-      probes_degraded: false, probe_health: "OK", pinned: null,
+      probes_degraded: false, probe_health: "OK", restart_count: 2, gap_log: "armed", pinned: null,
     },
     // gap_replay_quarters as stored on 11-17, moved onto today (live times are UTC; these read as the same local hours less 7).
     replayed: [
@@ -490,7 +490,7 @@ function lawBody(world) {
       clock: { valid: world.system.health.clock_valid, sync_age_s: world.system.health.sync_age_s },
       probes: { active: world.system.health.probes_active, degraded: world.system.health.probes_degraded },
       host: { connected: !heartbeat.stale, heartbeat_age_s: heartbeat.age_s },
-      gap_log: world.controller.gap_log ?? null,
+      gap_log: world.system.health.gap_log,
     },
     constants: {
       hash: law.constantsHash, release_hash: RELEASE_HASH, matches: law.constantsHash === null ? null : law.constantsHash === RELEASE_HASH,
@@ -774,17 +774,17 @@ function controllerBody(world) {
     observed_at: controller.observed_at,
     firmware: { version: controller.firmware_version, pinned: health.pinned, matches: health.pinned === null || controller.firmware_version === null ? null : health.pinned === controller.firmware_version },
     uptime_s: uptime,
-    restarts: { count: controller.restart_count ?? null, reset_reason: controller.reset_reason, booted_at: uptime === null ? null : iso(world.now - 45 * SECOND - uptime * SECOND) },
+    restarts: { count: value(health.restart_count), reset_reason: controller.reset_reason, booted_at: uptime === null ? null : iso(world.now - 45 * SECOND - uptime * SECOND) },
     heap: {
       free_kb: controller.heap_free_kb, min_free_kb: value(health.min_free_kb), largest_block_kb: controller.heap_largest_block_kb,
-      minute_low_kb: controller.heap_minute_low_kb ?? null, largest_block_minute_low_kb: value(health.largest_block_minute_low_kb),
+      minute_low_kb: value(health.minute_low_kb), largest_block_minute_low_kb: value(health.largest_block_minute_low_kb),
     },
     loop: { worst_ms: value(health.loop_worst_ms), stack_free_min_b: value(health.stack_free_min_b) },
     nvs: { used_entries: value(health.nvs_used_entries), free_entries: value(health.nvs_free_entries), write_worst_ms: value(health.nvs_write_worst_ms) },
     wifi: { rssi_dbm: controller.rssi_dbm, disconnects: value(health.wifi_disconnects), api_clients: value(health.api_clients) },
     clock: { valid: value(health.clock_valid), sync_age_s: value(health.sync_age_s), misses: value(health.clock_misses) },
     probes: { active: value(health.probes_active), degraded: value(health.probes_degraded), health: value(health.probe_health) },
-    band_source: lawOf(world).bandSource, gap_log: controller.gap_log ?? null,
+    band_source: lawOf(world).bandSource, gap_log: value(health.gap_log),
     limits: { ...LIMITS },
   };
 }
@@ -798,7 +798,7 @@ function continuityBody(world, { query }) {
   const replayed = system.replayed.filter((row) => Date.parse(row.last_at) >= from).slice(0, 200);
   const dates = Array.from({ length: days + 1 }, (_, index) => addDays(local(from).date, index)).filter((date) => date <= today(world));
   return {
-    from: iso(from), to: iso(world.now), gap_log: world.controller.gap_log ?? null, outages, replayed,
+    from: iso(from), to: iso(world.now), gap_log: system.health.gap_log, outages, replayed,
     by_day: dates.map((date) => ({
       date,
       outage_s: outages.filter((row) => local(Date.parse(row.start)).date === date).reduce((sum, row) => sum + row.duration_s, 0),
@@ -991,8 +991,7 @@ export const FIXTURES = {
   // The gap log is off because the controller's storage is full: nothing is kept while the host is away.
   "gap-log-off": (world) => {
     lawOf(world);
-    world.controller = { ...world.controller, gap_log: "nvs_full" };
-    Object.assign(world.system.health, { nvs_used_entries: 13_420, nvs_free_entries: 314, nvs_write_worst_ms: 212.5 });
+    Object.assign(world.system.health, { gap_log: "nvs_full", nvs_used_entries: 13_420, nvs_free_entries: 314, nvs_write_worst_ms: 212.5 });
   },
   // Pushes are failing (the live band/failed rows), one push waits 31 min, and the dispatcher is pacing. Each setting
   // stands one way against the catalogue (screens section 10.3): the two lux thresholds are failing (their newest value

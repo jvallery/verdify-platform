@@ -1344,17 +1344,6 @@ def replace_day(day, **update):
     return replace(day, **update)
 
 
-def test_now_controller_health_uses_the_product_metrics_expressions():
-    import product_metrics
-
-    def expressions(sql):
-        return {" ".join(part.split()) for part in re.findall(r"\(array_agg\(.*?\)\)\[1\] AS \w+", sql, re.S)}
-
-    mine = expressions(reads._CONTROLLER_HEALTH_SQL)
-    assert len(mine) == 3 and mine <= expressions(product_metrics.HEALTH_SQL)
-    assert "interval '15 minutes'" in reads._CONTROLLER_HEALTH_SQL
-
-
 def test_now_controller_values_are_the_newest_non_null_up_to_the_newest_row():
     """The law firmware carries these six values on about one diagnostics row in four: each is the newest non-null
     value within 15 minutes up to the newest row, whose time stays observed_at; with no row in a day, no row."""
@@ -1385,7 +1374,6 @@ def test_now_keeps_every_existing_field_and_adds_the_new_ones_as_optional():
     for model, names in (
         (reads.Now, ("review", "law")),
         (reads.Outdoor, ("source",)),
-        (reads.Controller, ("heap_minute_low_kb", "restart_count", "gap_log")),
         (reads.LawState, ("band",)),
     ):
         for name in names:
