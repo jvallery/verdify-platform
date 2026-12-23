@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -18,11 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from verdify_schemas import PublicPlannerDelivery, PublicPlannerHealthResponse
-
 _MISSING_MODULE = object()
 _MCP_STUB_MODULES = ("mcp", "mcp.server", "mcp.server.fastmcp")
-ACTIVE_PLANNER_MODEL_LABEL = "hermes-iris/custom:gpt-6-luna/xhigh"
 
 
 # #1458, #1910, #1939: the zot custody copy of official upstream hermes-agent v0.23.6
@@ -220,126 +217,6 @@ class _AttemptConnection:
         return self.ledger
 
 
-def _trigger_payload() -> dict:
-    now = datetime.now(UTC)
-    return {
-        "id": 1,
-        "event_type": "SUNRISE",
-        "event_label": "Morning planning cycle",
-        "instance": "local",
-        "expected_at": now - timedelta(minutes=10),
-        "due_at": now + timedelta(minutes=20),
-        "delivered_at": now - timedelta(minutes=9),
-        "resolved_at": now - timedelta(minutes=5),
-        "status": "plan_written",
-        "expected_action": "set_plan",
-        "trigger_id": "00000000-0000-0000-0000-000000000000",
-        "resulting_plan_id": "iris-test",
-    }
-
-
-def test_public_planner_health_schema_includes_status_surface_fields():
-    now = datetime.now(UTC)
-    trigger = _trigger_payload()
-    delivery = {
-        "id": 1,
-        "event_type": "FORECAST_DEVIATION",
-        "event_label": "weather miss",
-        "delivered_at": now,
-        "status": "acked",
-        "instance": "local",
-        "session_key": "hermes:iris:main:trigger:00000000-0000-0000-0000-000000000000",
-        "wake_mode": "now",
-        "gateway_status": 202,
-        "hermes_run_id": "run_test",
-        "trigger_id": "00000000-0000-0000-0000-000000000000",
-        "resulting_plan_id": None,
-        "plan_written_at": None,
-        "planner_gateway": "hermes-iris",
-        "planner_model_label": ACTIVE_PLANNER_MODEL_LABEL,
-    }
-
-    response = PublicPlannerHealthResponse.model_validate(
-        {
-            "generated_at": now,
-            "overall_status": "ok",
-            "missed_expected_count": 0,
-            "overdue_delivered_count": 0,
-            "required_failure_count": 0,
-            "recent_expected_count": 1,
-            "resolved_count": 1,
-            "latest_required": [trigger],
-            "last_expected_trigger": trigger,
-            "last_delivered_trigger": trigger,
-            "last_resolved_trigger": trigger,
-            "pending_by_sla_age": {
-                "within_sla": 2,
-                "overdue_lt_15m": 0,
-                "overdue_15m_1h": 0,
-                "overdue_gt_1h": 0,
-            },
-            "current_session_key": "hermes:iris:main:trigger:00000000-0000-0000-0000-000000000000",
-            "current_model_label": ACTIVE_PLANNER_MODEL_LABEL,
-            "current_hermes_run_id": "run_test",
-            "active_plan_range_violation_count": 0,
-            "recent_deliveries": [delivery],
-            "recent_triggers": [trigger],
-        }
-    )
-
-    assert response.last_expected_trigger is not None
-    assert response.last_delivered_trigger is not None
-    assert response.last_resolved_trigger is not None
-    assert response.pending_by_sla_age["within_sla"] == 2
-    assert response.current_model_label == ACTIVE_PLANNER_MODEL_LABEL
-    assert response.recent_deliveries[0].planner_gateway == "hermes-iris"
-    assert response.active_plan_range_violation_count == 0
-
-
-def test_public_planner_delivery_schema_proves_gateway_model_session():
-    delivery = PublicPlannerDelivery.model_validate(
-        {
-            "id": 1,
-            "event_type": "MANUAL",
-            "delivered_at": datetime.now(UTC),
-            "status": "acked",
-            "session_key": "hermes:iris:main:trigger:00000000-0000-0000-0000-000000000000",
-            "hermes_run_id": "run_test",
-            "planner_gateway": "hermes-iris",
-            "planner_model_label": ACTIVE_PLANNER_MODEL_LABEL,
-        }
-    )
-
-    assert delivery.session_key is not None
-    assert delivery.hermes_run_id == "run_test"
-    assert delivery.planner_model_label == ACTIVE_PLANNER_MODEL_LABEL
-
-
-def test_public_planner_health_endpoint_queries_i_p1_1_sources():
-    api_source = Path("api/main.py").read_text()
-    endpoint = api_source[api_source.index("async def public_planner_health") :]
-
-    for expected in (
-        "last_expected_trigger",
-        "last_delivered_trigger",
-        "last_resolved_trigger",
-        "pending_by_sla_age",
-        "current_session_key",
-        "current_model_label",
-        "current_hermes_run_id",
-        "active_plan_range_violation_count",
-        "recent_deliveries",
-        "plan_delivery_log",
-        "session_key",
-    ):
-        assert expected in endpoint
-    # #1734 C-7: no plan applies, so the endpoint no longer reads setpoint_plan to judge active plan values.
-    assert "setpoint_plan" not in endpoint.split("\n@app.", 1)[0]
-    assert "planner_gateway" in api_source
-    assert "planner_model_label" in api_source
-    assert f'"{ACTIVE_PLANNER_MODEL_LABEL}"' in api_source
-
-
 def _hermes_config_documents() -> tuple[dict, dict, str]:
     manifest = yaml.safe_load((REPO_ROOT / "deploy/k8s/components/hermes-iris/hermes-config.yaml").read_text())
     profile = yaml.safe_load(manifest["data"]["config.yaml"])
@@ -385,29 +262,11 @@ def test_planner_audit_metadata_and_readme_match_live_hermes_profile():
     assert ai_config["models"]["planner"] == expected_audit
     assert vision_copy == ai_config
 
-    # Model truth is the source-owned runtime profile, audit copies, README and
-    # public API label; changing a model must not force an ingestor rollout.
+    # Model truth is the source-owned runtime profile, audit copies and README;
+    # changing a model must not force an ingestor rollout.
     readme = (REPO_ROOT / "README.md").read_text()
     assert "GPT-6 Luna / xhigh" in readme
     assert "GPT-5.6 Luna" not in readme
-
-
-def test_api_public_planner_model_label_is_declarative_and_matches_active_profile():
-    _manifest, profile, _readiness_source = _hermes_config_documents()
-    expected = (
-        f"hermes-iris/{profile['model']['provider']}:"
-        f"{profile['model']['default']}/{profile['agent']['reasoning_effort']}"
-    )
-    assert expected == ACTIVE_PLANNER_MODEL_LABEL
-
-    api_source = (REPO_ROOT / "api/main.py").read_text()
-    assert f'"VERDIFY_PLANNER_MODEL_LABEL", "{ACTIVE_PLANNER_MODEL_LABEL}"' in api_source
-
-    api_documents = yaml.safe_load_all((REPO_ROOT / "deploy/k8s/base/api-deployment.yaml").read_text())
-    api_deployment = next(document for document in api_documents if document.get("kind") == "Deployment")
-    api_container = api_deployment["spec"]["template"]["spec"]["containers"][0]
-    env_by_name = {item["name"]: item.get("value") for item in api_container["env"]}
-    assert env_by_name["VERDIFY_PLANNER_MODEL_LABEL"] == ACTIVE_PLANNER_MODEL_LABEL
 
 
 def test_argocd_sync_waves_gate_mcp_then_hermes_then_ingestor_without_pod_template_churn():

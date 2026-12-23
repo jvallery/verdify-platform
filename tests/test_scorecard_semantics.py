@@ -24,18 +24,8 @@ MIGRATION = ROOT / "db/migrations/241-scorecard-binary-semantics.sql"
 
 
 @pytest.mark.parametrize("version", [None, 1, 2])
-def test_unverified_contract_never_publishes_band_metrics(version):
-    card = ScorecardResponse(
-        scorecard_contract_version=version,
-        compliance_pct=85.8,
-        temp_compliance_pct=64.1,
-        vpd_compliance_pct=58.4,
-        total_stress_h=1.2,
-    )
-    evidence = card.climate_evidence()
-    for key in ("both_axis_compliance_pct", "temp_compliance_pct", "vpd_compliance_pct", "stress_axis_hours"):
-        assert evidence[key] is None
-    assert all(v is None for v in evidence["stress_breakdown"].values())
+def test_an_unverified_contract_says_so(version):
+    card = ScorecardResponse(scorecard_contract_version=version, compliance_pct=85.8)
     assert card.model_dump()["metric_semantics"]["binary_fields_verified"] is False
 
 
@@ -52,14 +42,14 @@ def test_contract_3_is_served_band_only_and_zero_survives():
             ("heat_stress_h", 0),
         ]
     )
-    evidence = card.climate_evidence()
-    assert evidence["both_axis_compliance_pct"] == card.planner_score == 6.1
+    evidence = json.loads(card.model_dump_json())
+    assert evidence["compliance_pct"] == evidence["planner_score"] == 6.1
     assert evidence["temp_compliance_pct"] == 34.3
     assert evidence["vpd_compliance_pct"] == 30.8
-    assert evidence["stress_breakdown"]["heat_h"] == 0
-    assert evidence["stress_breakdown"]["cold_h"] is None
+    assert evidence["heat_stress_h"] == 0
+    assert evidence["cold_stress_h"] is None
     assert not any("graded" in key or "observed_minute" in key for key in evidence)
-    semantics = json.loads(card.model_dump_json())["metric_semantics"]
+    semantics = evidence["metric_semantics"]
     assert semantics["coverage_status"] == "unverified"
     assert semantics["target_basis"] == "served_house_band_audit_rows"
     assert semantics["planner_score_basis"] == "compliance_pct_100pct_weight"
@@ -88,15 +78,6 @@ def test_publisher_withholds_unversioned_band_claims(version):
     )
     assert ("6.1%" in rendered) is (version == 3)
     assert "served" in rendered
-
-
-def test_public_consumers_use_shared_projection():
-    source = (ROOT / "api/main.py").read_text()
-    assert source.count(").climate_evidence()") == 2
-    assert source.count("**climate_evidence,") == 2
-    assert 'compliance_pct_today=climate_evidence["both_axis_compliance_pct"]' in source
-    assert '"both_axis_compliance_pct": scorecard.get(' not in source
-    assert "observed_minute" not in source
 
 
 @pytest.fixture

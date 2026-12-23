@@ -1798,6 +1798,36 @@ def sealed_sql_337():
     )
 
 
+API_RIGHTS_MIGRATION = (
+    338,
+    "338-api-login-loses-unused-rights.sql",
+    "3065cea12d713fdc1fa96a94a75357a8216ba80d04480f7ef7156270b65c993b",
+)
+# #2210: the API's role keeps the rights of the routes that are left. The api and ingestor seals move.
+SUCCESSOR_338 = {
+    **SUCCESSOR_337,
+    "api": "a4cf2c7721c544a6d1287e5e91e759c86aa229a1850db0475302c0c657368477",
+    "ingestor": "8938ac1accf4d2d85f58621383f009c8fa63524f9daa406a0f3b1e2e91686950",
+}
+
+
+def sealed_sql_338():
+    # Keep every 337 predicate, but close the two readers that the API's login had to be able to call, and bind the exact
+    # 338 runner stamp with its seals.
+    predecessor = sealed_sql_337()
+    current = seal_profile_sql(337, SUCCESSOR_337)
+    assert predecessor.count(current) == 1
+    state = predecessor.replace(current, seal_profile_sql(338, SUCCESSOR_338), 1)
+    for reader in ("fn_fixed_panel_native_route_measurement", "fn_physical_crop_band_evidence"):
+        call = (
+            f"has_function_privilege('verdify_api_runtime_login',to_regprocedure('public.{reader}(date,text)'),'EXECUTE')"
+            " IS NOT DISTINCT FROM "
+        )
+        assert state.count(call + "TRUE") == 1
+        state = state.replace(call + "TRUE", call + "FALSE")
+    return "(" + state + " AND " + ledger_row_sql(*API_RIGHTS_MIGRATION) + ")"
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""

@@ -434,6 +434,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "336-retired-parts.sql",
         # The metrics exporter gets its own login and two logins are switched off, forward only.
         "337-database-logins.sql",
+        # The public API's login keeps the rights of the routes that are left, forward only.
+        "338-api-login-loses-unused-rights.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

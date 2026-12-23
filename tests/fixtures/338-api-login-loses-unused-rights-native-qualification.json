@@ -1,0 +1,136 @@
+{
+  "migration": "338-api-login-loses-unused-rights.sql",
+  "measured_at": "2026-12-23T15:22:46Z",
+  "before": {
+    "api": "7b7964bb180472a11a5bd5a053d416ead89993ac63d6483739a35ae87df82c9d",
+    "ingestor": "333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "qualified_successor": {
+    "api": "a4cf2c7721c544a6d1287e5e91e759c86aa229a1850db0475302c0c657368477",
+    "ingestor": "8938ac1accf4d2d85f58621383f009c8fa63524f9daa406a0f3b1e2e91686950",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
+  },
+  "after_rollback": {
+    "api": "7b7964bb180472a11a5bd5a053d416ead89993ac63d6483739a35ae87df82c9d",
+    "ingestor": "333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "exact_final_migration_sha256": "3065cea12d713fdc1fa96a94a75357a8216ba80d04480f7ef7156270b65c993b",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "79471686f938206b301b9afba5eb46993e85e39a7380fbc2cf2650b5fac86c38",
+  "qualification_source_sha256": "2a6217bb4f07b4c4b95002f2a21ee37a7ddb24a43ebd3382d4345bd9d80630b9",
+  "applied_first": [
+    {
+      "migration": "336-retired-parts.sql",
+      "seq": 336,
+      "sha256": "2fdaa7a2ded1d85ef28b1fa71d3da7efc3d2e60d89ae6a27f5c04885291100c4"
+    },
+    {
+      "migration": "337-database-logins.sql",
+      "seq": 337,
+      "sha256": "129a888bb45f4b524999f3e52069a00e2bfdff03b269f6094152188ed5411bd2"
+    }
+  ],
+  "applied_first_seals": {
+    "api": "a949149ec3ba951586f0d8ab63ff4dcb7b302d264304b0a99dc85d4d15fb63d8",
+    "ingestor": "5858089540bd2ca2723e93ccc820e47e5fe84c3e2ae2147c36631e417c5bc7fb",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
+  },
+  "prelock": [
+    [
+      "public.mcp_runtime_boundary_receipt",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.runtime_ordinary_login_attestation_receipts",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.schema_migrations",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.slack_alert_runbooks",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_climate_merged",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_iris_planning_context",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_comparison",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_relay_stuck",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_runtime_setpoint_plan_write",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_climate_merged",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.climate",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.diagnostics",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.energy",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.equipment_state",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.setpoint_snapshot",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.system_state",
+      "ACCESS EXCLUSIVE"
+    ]
+  ],
+  "compressed_readers": {
+    "reads": 18,
+    "checked": 36,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "checks": [
+      "start_up_check",
+      "health_reads",
+      "contact_form_stores_and_marks",
+      "no_other_grant",
+      "writes_one_table"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "15b1e17f80fb20b8aeb7cab8ad975405ff523b410981673a68fb175de77e2115",
+  "target": "copy",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "ledger_rows": 335,
+    "ledger_max_seq": 335,
+    "ledger_sha256": "c5359f9dcbeb387709808ad6818326c83ae137f977bc0cd8ebd330b43f04cd45"
+  }
+}

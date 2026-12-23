@@ -1,4 +1,4 @@
-"""Private PostgreSQL publication → actual API/MCP consumers → render proof."""
+"""Private PostgreSQL publication → actual MCP consumer."""
 
 from __future__ import annotations
 
@@ -6,15 +6,13 @@ import ast
 import asyncio
 import copy
 import json
+from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import asyncpg
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from test_physical_crop_band_evidence import DAY, _publisher, qualified_row
+from test_physical_crop_band_evidence import DAY, qualified_row
 from test_scorecard_semantics import isolated_pg  # noqa: F401
 
 from verdify_schemas.mcp_responses import ScorecardResponse
@@ -50,7 +48,7 @@ def qualification(d):
     }
 
 
-def test_private_sql_actual_transport_and_planner_public_render(isolated_pg):  # noqa: F811
+def test_private_sql_actual_transport_to_the_planner(isolated_pg):  # noqa: F811
     query = isolated_pg
     query(
         "CREATE ROLE verdify LOGIN; CREATE ROLE verdify_api_runtime; CREATE ROLE verdify_mcp_runtime; "
@@ -63,7 +61,6 @@ def test_private_sql_actual_transport_and_planner_public_render(isolated_pg):  #
     host = query("SHOW unix_socket_directories").strip()
     port = int(query("SHOW port"))
     diagnostic = qualified_row()["diagnostic"]
-    namespaces = {}
 
     async def run():
         owner = await asyncpg.connect(user="verdify", database="postgres", host=host, port=port)
@@ -144,47 +141,33 @@ def test_private_sql_actual_transport_and_planner_public_render(isolated_pg):  #
         with pytest.raises(asyncpg.RaiseError):
             await owner.execute("UPDATE public.physical_crop_band_revisions SET diagnostic='{}'")
         await owner.close()
-        for path, login in (
-            ("api/main.py", "verdify_api_runtime_login"),
-            ("mcp/server.py", "verdify_mcp_runtime_login"),
-        ):
-            conn = await asyncpg.connect(user=login, database="postgres", host=host, port=port)
-            ns = {
-                "asyncpg": asyncpg,
-                "json": json,
-                "ValidationError": ValidationError,
-                "PhysicalCropBandEvidence": PhysicalCropBandEvidence,
-            }
-            reader = extract(path, "read_physical_crop_band_evidence", ns)
-            physical = await reader(conn, DAY)
-            assert physical.availability == "available" and physical.revision_id == 2
-            missing = await reader(conn, DAY.replace(day=24))
-            assert missing.availability == "unavailable" and missing.diagnostic is None
-            assert (
-                await conn.fetchval(
-                    "SELECT count(*) FROM pg_catalog.pg_proc WHERE proname='fn_physical_crop_band_evidence'"
-                )
-                == 1
+        conn = await asyncpg.connect(user="verdify_mcp_runtime_login", database="postgres", host=host, port=port)
+        ns = {
+            "asyncpg": asyncpg,
+            "json": json,
+            "ValidationError": ValidationError,
+            "PhysicalCropBandEvidence": PhysicalCropBandEvidence,
+        }
+        reader = extract("mcp/server.py", "read_physical_crop_band_evidence", ns)
+        physical = await reader(conn, DAY)
+        assert physical.availability == "available" and physical.revision_id == 2
+        missing = await reader(conn, DAY.replace(day=24))
+        assert missing.availability == "unavailable" and missing.diagnostic is None
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM pg_catalog.pg_proc WHERE proname='fn_physical_crop_band_evidence'"
             )
-            await conn.close()
-            namespaces[path] = (ns, physical)
-        return namespaces
+            == 1
+        )
+        await conn.close()
+        return ns
 
-    results = asyncio.run(run())
+    reader_namespace = asyncio.run(run())
 
-    # The actual API route executes its SQL on an actual private database connection.
-    async def api_route(day, consumer="api"):
-        conn = await asyncpg.connect(user="verdify_api_runtime_login", database="postgres", host=host, port=port)
-
-        class Checkout:
-            async def __aenter__(self):
-                return conn
-
-            async def __aexit__(self, *args):
-                await conn.close()
-
-        async def metrics(c, d):
-            return await c.fetch("SELECT * FROM public.fn_planner_scorecard($1)", d)
+    # The registered MCP tool executes its SQL on an actual private database connection.
+    async def scorecard(day):
+        async def db():
+            return await asyncpg.connect(user="verdify_mcp_runtime_login", database="postgres", host=host, port=port)
 
         async def route(c, d):
             from verdify_schemas.physical_crop_band import RouteOnlyCropBandEvidence
@@ -196,63 +179,28 @@ def test_private_sql_actual_transport_and_planner_public_render(isolated_pg):  #
 
             return NativeFixedPanelRouteEvidence(day=d)
 
-        path = "api/main.py" if consumer == "api" else "mcp/server.py"
-
-        async def db():
-            return conn
-
         ns = dict(
-            results[path][0],
+            reader_namespace,
+            datetime=datetime,
             ScorecardResponse=ScorecardResponse,
-            _fetch_planner_scorecard=metrics,
             _db=db,
-            pool=SimpleNamespace(acquire=Checkout),
             read_route_only_crop_band_evidence=route,
             read_native_fixed_panel_route_evidence=native,
         )
-        if consumer == "api":
-            return await extract(path, "planner_scorecard", ns)(day)
-        from datetime import datetime
-
-        ns["datetime"] = datetime
         from mcp.server.fastmcp import FastMCP
 
         server = FastMCP("private-physical-fixture")
-        server.tool()(extract(path, "scorecard", ns))
-        result = await server.call_tool("scorecard", {"target_date": day.isoformat()})
+        server.tool()(extract("mcp/server.py", "scorecard", ns))
+        result = await server.call_tool("scorecard", {"target_date": day.isoformat(), "include_realized_dryout": False})
         return json.loads(result[0].text)
 
-    app = FastAPI()
-
-    @app.get("/api/v1/scorecard")
-    async def transported():
-        return await api_route(DAY)
-
-    with TestClient(app) as client:
-        response = client.get("/api/v1/scorecard")
-    assert response.status_code == 200
-    wire = response.json()
+    wire = asyncio.run(scorecard(DAY))
     assert wire["planner_score"] == wire["compliance_pct"] == 6.1
+    assert wire["physical_crop_band_evidence"]["revision_id"] == 2
     assert wire["physical_crop_band_evidence"]["diagnostic"]["joint"]["in_band_pct"] == pytest.approx(100 * 2 / 96)
-    card = ScorecardResponse.model_validate({k: v for k, v in wire.items() if k != "metric_semantics"})
-    rendered = _publisher().physical_crop_band_block(wire["physical_crop_band_evidence"], DAY.isoformat())
-    assert "2.1% joint" in rendered and "2/96" in rendered and "6.1%" not in rendered
-    assert card.climate_evidence()["both_axis_compliance_pct"] == 6.1
-    mcp_wire = asyncio.run(api_route(DAY, "mcp"))
-    assert mcp_wire["physical_crop_band_evidence"]["revision_id"] == 2
-    assert mcp_wire["physical_crop_band_evidence"]["diagnostic"]["joint"]["in_band_pct"] == pytest.approx(100 * 2 / 96)
-    assert mcp_wire["planner_score"] == 6.1
-    # Iris receives this exact registered scorecard tool JSON; public snapshot
-    # rendering receives the same shared typed climate projection.
+    # Iris receives this exact registered scorecard tool JSON.
     import yaml
 
     hermes = yaml.safe_load((ROOT / "deploy/k8s/components/hermes-iris/hermes-config.yaml").read_text())
     iris = yaml.safe_load(hermes["data"]["config.yaml"])
     assert "scorecard" in iris["mcp_servers"]["verdify_greenhouse"]["tools"]["include"]
-    climate = card.climate_evidence()
-    assert (
-        json.loads(json.dumps(mcp_wire["physical_crop_band_evidence"])) == wire["physical_crop_band_evidence"]
-        or mcp_wire["physical_crop_band_evidence"]["diagnostic"] == wire["physical_crop_band_evidence"]["diagnostic"]
-    )
-    public_html = _publisher().planning_block({"planning_quality": climate, "generated_at": DAY.isoformat()})
-    assert "6.1%" in public_html and "2.1% joint" in public_html

@@ -31,7 +31,6 @@ No service here sends a message to a person by itself. The one exception is the 
 | The controller is short of memory | its own critical flag | `heap_pressure_critical` |
 | The lamps' light limits differ from the policy | next check | `lighting_cfg_threshold_drift` |
 | The daily reviewer wrote a climate value | next check | `reviewer_wrote_climate` |
-| The band cannot be calculated | next request to the API | `band_fn_null` |
 
 Rules outside this repository watch the services and ring by themselves: [the controller out of contact](../runbooks/controller-is-dead.md), crashed or without valid wall probes; more or fewer than one connection to it; the database down; its backup older than 26 hours; a public site down; and the alert path itself blind.
 

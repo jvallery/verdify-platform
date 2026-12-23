@@ -5,12 +5,10 @@ measurement: `compliance_pct`, the share of 5-minute house-average buckets insid
 served house band. The graded controller credit (`compliance_v2_*`) is retired. Neither
 is a physical crop-band outcome.
 
-The API and MCP scorecard now carry a **separate** typed physical crop-band
-field, also projected to the public snapshot and planning page. It always
-returns `publication_not_qualified` with no physical percentage. The API uses
-the ordinary `verdify_api_runtime_login` role. The MCP source
-at migration 259 selects distinct ordinary `verdify_mcp_runtime_login`; verify
-that login in the live pod after the migration and Secret bootstrap sync.
+The MCP scorecard carries a **separate** typed physical crop-band field. It
+always returns `publication_not_qualified` with no physical percentage. The MCP
+server at migration 259 selects the ordinary login `verdify_mcp_runtime_login`;
+verify that login in the live pod after the migration and Secret bootstrap sync.
 No table grant, in-database validity flag, or hash can independently authenticate
 a physical probe revision. This change adds
 no physical evidence table, writer, DB read, historical backfill, or planner
@@ -25,10 +23,8 @@ eligible axis panel mean is in band, low or high, so its high/low miss counts
 must partition its out-of-band bins. The joint means are recalculated on the
 shared six-field sample slots; their pass count can exceed either separate
 axis pass count. A measured zone can miss while the three-zone panel mean
-passes. The public projection reports each denominator, both directions of
-severity and the zone separately from controller credit. This is a sampled-bin
-measure, not continuous exposure. Validating a diagnostic's internal shape
-does not authenticate its source.
+passes. This is a sampled-bin measure, not continuous exposure. Validating a
+diagnostic's internal shape does not authenticate its source.
 
 The September 4 analysis in #823 used a hypothetical house reference because
 historical crop targets and probe freshness were unavailable. Its 28.125%

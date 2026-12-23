@@ -81,9 +81,7 @@ class TestScorecard:
         assert s.planner_score_resource_weight_pct == 0
         assert s.resource_terms_available == 0
         assert s.metric_semantics["binary_fields_verified"] is True
-        evidence = s.climate_evidence()
-        assert evidence["both_axis_compliance_pct"] == 88.0
-        assert not any("graded" in key or "observed_minute" in key for key in evidence)
+        assert not any("graded" in key or "observed_minute" in key for key in s.model_dump())
         # Alias field read via Python identifier
         assert s.avg_score_7d == 68.3
         # Wire format preserves the `7d_*` keys
@@ -204,8 +202,7 @@ class TestOutcomeCompositeContract:
 
     def test_outcome_null_rows_accepted(self):
         """Present-but-null rows (fn emits the metric with NULL value on a
-        partial day) must not raise — the /api/v1/scorecard 500-proofing the
-        issue's acceptance calls out."""
+        partial day) must not raise."""
         rows = [(name, None) for name in sorted(OUTCOME_COMPOSITE_METRICS)]
         s = ScorecardResponse.from_metric_rows(rows)
         assert s.outcome_score_composite is None

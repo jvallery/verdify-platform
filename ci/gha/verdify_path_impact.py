@@ -51,7 +51,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/__init__.py",
     "verdify_schemas/activity.py",
     "verdify_schemas/alerts.py",
-    "verdify_schemas/api.py",
     "verdify_schemas/band_rows.py",
     "verdify_schemas/catalog.py",
     "verdify_schemas/climate_intent.py",

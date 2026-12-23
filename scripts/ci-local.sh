@@ -166,6 +166,7 @@ if in_part pure-logic; then
     tests/test_335_water_and_power_counted_right_delivery.py
     tests/test_336_retired_parts_delivery.py
     tests/test_337_database_logins_delivery.py
+    tests/test_338_api_login_loses_unused_rights_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_sen0604_wall_probes.py
@@ -235,8 +236,7 @@ if in_part pure-logic; then
     tests/test_relay_counters_native.py
     tests/test_forecast_fetch_retry.py
     tests/test_esp32_log_tag.py
-    tests/test_api_light_command_boundary.py
-    tests/test_api_public_output_policy.py
+    tests/test_public_api.py
     tests/test_climate_intent_replay_evaluator.py
     tests/test_component_experiment_contract.py
     tests/test_component_experiment_observability.py
@@ -332,7 +332,6 @@ if in_part pure-logic; then
     tests/test_public_zone_renderer.py
     tests/test_release_dockerfile_base_pins.py
     tests/test_route_only_crop_band_reader.py
-    tests/test_evidence_snapshot_reader_unavailable.py
     tests/test_runtime_role_cutover_manifests.py
     tests/test_service_restart_drift_guard.py
     tests/test_setpoint_server_db_backend.py
@@ -486,9 +485,8 @@ if in_part rest; then
   # - Live stack / production (curl through Traefik, kubectl exec into
   #   verdify-db-0, docker exec): tests/test_02_database.py, test_03_api.py,
   #   test_05_ingestor.py, test_06_website.py,
-  #   test_08_observability.py, test_09_api_responses.py,
-  #   test_13_operational_recovery.py. Several mix in offline classes; split
-  #   those out before adding them here.
+  #   test_08_observability.py, test_13_operational_recovery.py. Several mix in
+  #   offline classes; split those out before adding them here.
   # - Private database fixtures run by other CI steps: tests/test_dashboard_db_*.py
   #   (verdify-platform-ci campaign step, private TimescaleDB).
   # - Private PostgreSQL only, every test skips without a *_TEST_PG_BIN / DSN:

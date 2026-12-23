@@ -14,8 +14,8 @@
 #                          verdify-prod). Asserts:
 #                            1. api source SHA and desired/running digest match
 #                               the explicit, reviewed release receipt.
-#                               Then every public data route once: 200 within
-#                               6 s, one line per route.
+#                               Then every GET route of the public API once: 200
+#                               within 6 s, a chart picture within 60 s.
 #                            2. every MCP replica authenticates and returns the
 #                               exact Iris tool inventory without exporting a token.
 #                            3. database, climate/action data, and setpoint
@@ -221,62 +221,46 @@ start_port_forward() {
   return 1
 }
 
-# Every public data route once. The list is the API's own, so a new route is read without a change here. Pictures are
-# left out, and the retired setpoint reads. A path parameter takes the first entry of the list that names it. A slow
-# answer is asked for again for up to a minute, because the first call after a release fills an empty cache; an error
-# counts at once. Prints "PASS <line>" or "FAIL <line>" per route.
-read_data_routes() {
-  "${PY}" - "http://127.0.0.1:${API_PORT}" <<'PY' 2>/dev/null
-import functools, http.client, json, sys, time, urllib.error, urllib.request
+# Every GET route of the public API once. The list is the API's own: a new route with a parameter fails here until it
+# has an example. A chart is drawn when it is asked for (19 s on 2026-12-23). Prints "PASS <line>" or "FAIL <line>" per
+# route.
+read_public_routes() {
+  "${PY}" - "http://127.0.0.1:${API_PORT}" "${REPO_ROOT}/verdify_public/grafana_catalog.json" <<'PY' 2>/dev/null
+import http.client, json, sys, time, urllib.error, urllib.request
 
-LIMIT_S, FILL_S = 6.0, 60.0
-LEFT_OUT = ("/render/", "/api/public/dashboards/", "/api/v1/public/cameras/")
-FIRST_OF = {
-    "greenhouse_id": ("/api/v1/greenhouses", "id"),
-    "crop_id": ("/api/v1/crops", "id"),
-    "zone": ("/api/v1/zones", "zone"),
-    "zone_slug": ("/api/v1/positions", "zone_slug"),
-    "position_id": ("/api/v1/positions", "position_id"),
-    "slug": ("/api/v1/crop-catalog", "slug"),
+with open(sys.argv[2]) as catalog:
+    token = json.load(catalog)["site-home"]["token"]
+EXAMPLES = {
+    "/api/public/dashboards/{token}": [f"/api/public/dashboards/{token}"],
+    "/api/v1/public/cameras/{camera_id}/latest.jpg": [
+        f"/api/v1/public/cameras/greenhouse_{number}/latest.jpg" for number in (1, 2)
+    ],
+    "/render/d-solo/{uid}/{slug}": ["/render/d-solo/site-home/site-home?panelId=30"],
 }
 
 def read(path):
-    began = time.monotonic()
-    while True:
-        asked = time.monotonic()
-        try:
-            with urllib.request.urlopen(sys.argv[1] + path, timeout=LIMIT_S) as response:
-                status, body = response.status, response.read()
-        except urllib.error.HTTPError as error:
-            return error.code, time.monotonic() - asked, b""
-        except (OSError, http.client.HTTPException):
-            status, body = "no answer", b""
-        took = time.monotonic() - asked
-        if (status == 200 and took <= LIMIT_S) or time.monotonic() - began > FILL_S:
-            return status, took, body
-        time.sleep(1)
-
-@functools.cache
-def example(name):
-    path, field = FIRST_OF[name]
-    return str(json.loads(read(path)[2])[0][field])
+    limit = 60 if path.startswith("/render/") else 6
+    asked = time.monotonic()
+    try:
+        with urllib.request.urlopen(sys.argv[1] + path, timeout=limit) as response:
+            status, body = response.status, response.read()
+    except urllib.error.HTTPError as error:
+        status, body = error.code, b""
+    except (OSError, http.client.HTTPException):
+        status, body = "no answer", b""
+    took = time.monotonic() - asked
+    return "PASS" if status == 200 and took <= limit else "FAIL", f"({status}) {took:.2f} s", body
 
 paths = json.loads(read("/openapi.json")[2] or b"{}").get("paths", {})
 if not paths:
     print("FAIL api: no route list at /openapi.json")
-for path, methods in sorted(paths.items()):
-    if "get" not in methods or path.startswith(LEFT_OUT) or path.endswith("/setpoints"):
+for path in sorted(path for path, methods in paths.items() if "get" in methods):
+    if "{" in path and path not in EXAMPLES:
+        print(f"FAIL api: GET {path}: no example")
         continue
-    target = path
-    try:
-        for needed in (p["name"] for p in methods["get"].get("parameters", []) if p.get("required")):
-            assert "{" + needed + "}" in path
-            target = target.replace("{" + needed + "}", example(needed))
-    except (ValueError, KeyError, IndexError, AssertionError):
-        print(f"FAIL api: GET {path}: no example for {needed}")
-        continue
-    status, took, _ = read(target)
-    print(f"{'PASS' if status == 200 and took <= LIMIT_S else 'FAIL'} api: GET {target} ({status}) {took:.2f} s")
+    for example in EXAMPLES.get(path, [path]):
+        verdict, answer, _ = read(example)
+        print(f"{verdict} api: GET {example} {answer}")
 PY
 }
 
@@ -368,7 +352,7 @@ except (ValueError, KeyError, AssertionError, TypeError) as exc:
 ' 2>/dev/null)"
         if [ "$?" -eq 0 ]; then pass "api: ${health_verdict}"; else fail "api: ${health_verdict}"; fi
         local routes verdict line
-        routes="$(read_data_routes)" || routes+=$'\nFAIL api: the reading of the data routes broke off'
+        routes="$(read_public_routes)" || routes+=$'\nFAIL api: the reading of the public routes broke off'
         while read -r verdict line; do
           if [ "${verdict}" = "PASS" ]; then pass "${line}"; elif [ -n "${verdict}" ]; then fail "${line}"; fi
         done <<< "${routes}"

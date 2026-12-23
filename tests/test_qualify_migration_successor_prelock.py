@@ -162,7 +162,7 @@ def test_prelock_sql_locks_in_plan_order_under_a_short_timeout_then_restores_the
     assert sql.startswith(f"SET LOCAL lock_timeout = '{qualifier.PRELOCK_TIMEOUT}';\n") and sql.endswith(
         qualifier.BOUNDS
     )
-    # Longer than the API's 6 s reads of v_data_trust_ledger, shorter than the 10 s session bound.
+    # Shorter than the 10 s session bound.
     assert qualifier.PRELOCK_TIMEOUT == "8s"
     rows = [sql.index(text) for text in ('(1, \'"public"."a"\'', '(2, \'"Odd"."Na""me"\'', '(3, \'"public"."z"\'')]
     assert rows == sorted(rows)

@@ -1,4 +1,4 @@
-"""Public band-lineage SQL -> typed API proof on an isolated local PostgreSQL.
+"""Public band-lineage SQL on an isolated local PostgreSQL.
 
 BAND_TRACE_TEST_PG_BIN selects server binaries, never an existing database.
 No DB_DSN, provider, production socket or kubectl is used.
@@ -6,125 +6,19 @@ No DB_DSN, provider, production socket or kubectl is used.
 
 from __future__ import annotations
 
-import asyncio
-import copy
 import json
 import os
 import shutil
 import subprocess
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
-from pydantic import ValidationError
-from test_api_public_output_policy import load_api
-
-from verdify_schemas.api import PublicBandTraceLatest
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "db/migrations/243-public-band-lineage.sql"
 START = "2026-09-04T21:00:00Z"
 END = "2026-09-04T21:04:00Z"
 CALL = f"public.fn_public_band_trace_v2('{START}', '{END}', 'vallery')"
-
-
-def sample():
-    edges = {}
-    for name, value in (("temp_low", 60), ("temp_high", 90), ("vpd_low", 0.5), ("vpd_high", 1.5)):
-        edges[name] = dict(
-            unit="°F" if name.startswith("temp") else "kPa",
-            raw_slug=f"cfg___{name}___f_" if name.startswith("temp") else f"cfg___{name}__kpa_",
-            desired_value=value,
-            desired_recorded_at=START,
-            desired_conflict=False,
-            cfg_snapshot_value=value,
-            cfg_snapshot_captured_at=START,
-            cfg_snapshot_conflict=False,
-            numeric_comparison="equal_numeric",
-        )
-    return dict(
-        ts=START,
-        greenhouse_id="vallery",
-        lineage_contract_version=2,
-        temp_avg=75,
-        vpd_avg=1,
-        reconstructed_both_in_band=True,
-        desired_both_in_band=True,
-        trace_quality_flag="unobservable_consumed_band",
-        lineage=dict(
-            edges=edges,
-            band_source_snapshot="onchip_curve",
-            diagnostic_captured_at=START,
-            temp_target_snapshot=75,
-            vpd_target_snapshot=1,
-            target_snapshot_captured_at=START,
-            raw_observation_freshness_verified=False,
-            runtime_connection_identity_verified=False,
-            consumed_band_verified=False,
-            disposition="unobservable",
-        ),
-    )
-
-
-def test_wire_never_promotes_matching_onchip_cfg_to_consumed_proof():
-    result = PublicBandTraceLatest.model_validate(sample()).model_dump()
-    assert result["fw_vpd_high"] is None
-    assert result["readback_matches_fw_band"] is None
-    assert result["lineage"]["disposition"] == "unobservable"
-    bad = sample()
-    bad["fw_vpd_high"] = 1.5
-    with pytest.raises(ValidationError):
-        PublicBandTraceLatest.model_validate(bad)
-    bad = sample()
-    bad["lineage"]["consumed_band_verified"] = True
-    with pytest.raises(ValidationError):
-        PublicBandTraceLatest.model_validate(bad)
-
-
-@pytest.mark.parametrize(
-    "change", ["missing_version", "old_version", "missing_edge", "nonfinite", "wrong_unit", "wrong_slug"]
-)
-def test_incomplete_or_invalid_wire_is_rejected(change):
-    row = sample()
-    if change == "missing_version":
-        del row["lineage_contract_version"]
-    elif change == "old_version":
-        row["lineage_contract_version"] = 1
-    elif change == "missing_edge":
-        del row["lineage"]["edges"]["temp_low"]
-    elif change == "wrong_unit":
-        row["lineage"]["edges"]["vpd_low"]["unit"] = "°F"
-    elif change == "wrong_slug":
-        row["lineage"]["edges"]["vpd_high"]["raw_slug"] = "desired_vpd"
-    else:
-        row["lineage"]["edges"]["temp_low"]["desired_value"] = float("nan")
-    with pytest.raises(ValidationError):
-        PublicBandTraceLatest.model_validate(row)
-
-
-def test_missing_migration_is_503_not_legacy_fallback(monkeypatch):
-    api = load_api()
-
-    async def now():
-        return datetime.now(UTC)
-
-    async def missing(*args):
-        raise api.asyncpg.exceptions.UndefinedFunctionError("synthetic")
-
-    monkeypatch.setattr(api, "_fetch_public_band_trace_generated_at", now)
-    monkeypatch.setattr(api, "_fetch_public_band_trace_latest", missing)
-    monkeypatch.setattr(api, "_fetch_public_band_trace_summary", missing)
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(api.public_band_trace())
-    assert exc.value.status_code == 503
-
-
-def test_unsupported_greenhouse_does_not_call_database():
-    api = load_api()
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(api.public_band_trace(greenhouse_id="unconfigured"))
-    assert exc.value.status_code == 422
 
 
 @pytest.fixture
@@ -248,7 +142,7 @@ def as_json(query, sql):
     return json.loads(query(f"SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]') FROM ({sql}) r"))
 
 
-def test_real_sql_wire_acl_and_forward_rollback(isolated_pg, monkeypatch):
+def test_real_sql_acl_and_forward_rollback(isolated_pg):
     q = isolated_pg
     q(baseline())
     legacy = q("SELECT 'public.fn_band_trace(timestamptz,timestamptz,text)'::regprocedure::oid")
@@ -277,74 +171,6 @@ def test_real_sql_wire_acl_and_forward_rollback(isolated_pg, monkeypatch):
     assert [r["reconstructed_vpd_in_band"] for r in rows] == [True, None, False, None]
     assert rows[0]["lineage"]["edges"]["vpd_high"]["numeric_comparison"] == "equal_numeric"
     assert rows[0]["lineage"]["band_source_snapshot"] == "onchip_curve"
-    for row in rows:
-        PublicBandTraceLatest.model_validate(row)
-
-    # Capture the ACTUAL API summary query, not a parallel hand-written aggregate.
-    api = load_api()
-
-    class Connection:
-        async def execute(self, sql):
-            self.limit = sql
-
-        async def fetchrow(self, sql, *args):
-            self.sql = sql
-
-        def transaction(self):
-            return Acquire()
-
-    connection = Connection()
-
-    class Acquire:
-        async def __aenter__(self):
-            return connection
-
-        async def __aexit__(self, *args):
-            return False
-
-    class Pool:
-        def acquire(self):
-            return Acquire()
-
-    api.pool = Pool()
-    asyncio.run(api._fetch_public_band_trace_summary(1, "vallery"))
-    assert connection.limit == "SET LOCAL statement_timeout = '60000ms'"
-    summary_sql = connection.sql.replace("now() - ($1::int * interval '1 hour')", f"'{START}'::timestamptz")
-    summary_sql = summary_sql.replace("now()", f"'{END}'::timestamptz").replace("$2", "'vallery'")
-    summary = as_json(q, summary_sql)[0]
-    assert summary["sample_count"] == 4
-    assert summary["reconstructed_temp_eligible_samples"] == 2
-    assert summary["reconstructed_vpd_eligible_samples"] == 2
-    assert summary["reconstructed_both_eligible_samples"] == 1
-    assert summary["reconstructed_temp_compliance_pct"] == 50
-    assert summary["reconstructed_vpd_compliance_pct"] == 50
-    assert summary["reconstructed_both_compliance_pct"] == 100
-
-    # Driver-default JSONB arrives as text. Verify SQL -> actual endpoint -> public policy.
-    wire_row = copy.deepcopy(rows[-1])
-    wire_row["lineage"] = json.dumps(wire_row["lineage"])
-
-    async def latest(*args):
-        return wire_row
-
-    async def aggregate(*args):
-        return summary
-
-    async def now():
-        return datetime.now(UTC)
-
-    monkeypatch.setattr(api, "_fetch_public_band_trace_generated_at", now)
-    monkeypatch.setattr(api, "_fetch_public_band_trace_latest", latest)
-    monkeypatch.setattr(api, "_fetch_public_band_trace_summary", aggregate)
-    wire = asyncio.run(api.public_band_trace(hours=1)).model_dump(mode="json")
-    assert wire["summary"]["reconstructed_both_compliance_pct"] == 100
-    assert wire["summary"]["readback_match_pct"] is None
-    assert wire["summary"]["consumed_band_eligible_samples"] == 0
-    assert wire["summary"]["crop_both_compliance_pct"] is None
-    assert wire["latest"]["crop_temp_low"] is None
-    assert wire["semantics"]["reconstructed_basis"] == "current_house_anchor_curve_not_versioned_crop_targets"
-    assert wire["semantics"]["physical_proof_eligible"] is False
-    assert wire["latest"]["temp_avg"] is None
 
     # Latest conflicting snapshot is not arbitrarily picked or skipped to an older value.
     q("""
@@ -428,9 +254,6 @@ RESET ROLE;
     rows = as_json(q, f"SELECT * FROM {CALL}")
     assert len(rows) == 4
     assert all(r["reconstructed_both_in_band"] is None for r in rows)
-    summary = as_json(q, summary_sql)[0]
-    assert summary["reconstructed_both_eligible_samples"] == 0
-    assert summary["reconstructed_both_compliance_pct"] is None
     q("""
 DO $test$ BEGIN
     BEGIN

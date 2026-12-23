@@ -171,16 +171,6 @@ def psql_json(sql: str, timeout: int = 30) -> list[dict[str, Any]]:
     return json.loads(proc.stdout.strip() or "[]")
 
 
-def parse_setpoint_text(text: str) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for line in text.splitlines():
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        values[key.strip()] = value.strip()
-    return values
-
-
 def fetch_text(url: str, timeout: int = 10) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": "verdify-lighting-audit/1.0"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -414,15 +404,12 @@ def static_checks(audit: Audit) -> None:
         "Lutron control/sync path is missing switch.greenhouse_* mappings or still references stale light.* wrappers",
     )
 
-    # #1656: the setpoint server serves no policy values any more (its /setpoints route is retired).
-    for relpath in ("ingestor/tasks.py", "api/main.py"):
-        src = read(REPO_ROOT / relpath)
-        audit.check(
-            "fn_lighting_minutes_policy" in src,
-            f"{relpath} policy source",
-            "uses fn_lighting_minutes_policy",
-            "does not use fn_lighting_minutes_policy",
-        )
+    audit.check(
+        "fn_lighting_minutes_policy" in tasks_src,
+        "ingestor/tasks.py policy source",
+        "uses fn_lighting_minutes_policy",
+        "does not use fn_lighting_minutes_policy",
+    )
 
     migration = read(REPO_ROOT / "db" / "migrations" / "123-lighting-per-circuit-state-machines.sql")
     minutes_migration = read(REPO_ROOT / "db" / "migrations" / "126-lighting-qualified-minutes.sql")
@@ -1015,39 +1002,6 @@ def live_checks(audit: Audit, require_ota: bool) -> None:
         state_status = "PASS"
         state_detail = "both Lutron circuits have fresh post-OTA switch-state evidence matching firmware telemetry"
     audit.add("post-OTA Lutron state evidence", state_status, state_detail)
-
-    # #1656 retired the setpoint server's /setpoints route; the API /setpoints check below covers the values.
-    # #1477: the legacy shared gl_* lighting values left the firmware and the
-    # registry, so the API does not serve them any more.
-    retired_shared = ("gl_lux_threshold", "gl_lux_hysteresis", "gl_dli_target", "gl_sunrise_hour", "gl_sunset_hour")
-
-    def retired_values_absent(values: dict[str, str]) -> bool:
-        return not any(param in values for param in retired_shared)
-
-    api_proc = run(
-        [
-            "docker",
-            "exec",
-            "verdify-api",
-            "python",
-            "-c",
-            "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:8080/setpoints', timeout=5).read().decode())",
-        ],
-        timeout=15,
-    )
-    api_values = parse_setpoint_text(api_proc.stdout if api_proc.returncode == 0 else "")
-    audit.check(
-        api_proc.returncode == 0 and all(param in api_values for param in PER_CIRCUIT_PARAMS),
-        "api per-circuit values",
-        "API /setpoints exposes all per-circuit lighting values",
-        api_proc.stderr.strip() or "API /setpoints missing per-circuit values",
-    )
-    audit.check(
-        api_proc.returncode == 0 and retired_values_absent(api_values),
-        "api retired shared lighting values",
-        "API /setpoints no longer serves the retired shared gl_* values",
-        api_proc.stderr.strip() or f"API still serves retired shared gl_* values: {api_values}",
-    )
 
     deploy_preflight = run(["bash", "scripts/firmware-deploy-preflight.sh"], timeout=30)
     if deploy_preflight.returncode == 0:

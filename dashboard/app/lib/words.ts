@@ -292,7 +292,6 @@ const ALERT_TYPE = {
   alert_validation_failed: "An alert could not be recorded as written",
   band_anchor_db_read_failed: "The band could not be read",
   band_device_db_divergence: "The controller's band differs from the saved band",
-  band_fn_null: "The band could not be worked out",
   esp32_push_failed: "A value could not be sent to the controller",
   esp32_reboot: "Controller restarted",
   firmware_relief_ceiling: "Heat relief venting hit its limit",
@@ -384,7 +383,6 @@ const ALERT_ABOUT = {
   alert_validation_failed: "The host raised an alert whose details failed its own checks, and stored this one in its place.",
   band_anchor_db_read_failed: "The host could not read the band's edges from the database; the controller keeps the band it already holds.",
   band_device_db_divergence: "The edges the controller reports differ from the band the owner saved, by more than 1 °F or 0.10 kPa, on its newest records.",
-  band_fn_null: "The database gave no edges for the band at this time of day.",
   esp32_push_failed: "The host tried to send a value to the controller and the send failed.",
   esp32_reboot: "The controller restarted without new firmware; three restarts reported within an hour make it critical.",
   firmware_relief_ceiling: "The controller reported two or more heat relief vents in a row.",
@@ -555,10 +553,6 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   reviewer_wrote_climate: { steps: [
     "Compare Band with the band you want. If it differs, save yours again.",
     "The Activity log says what was changed, and when.",
-  ] },
-  band_fn_null: { steps: [
-    "The controller goes on with the band it has.",
-    "Open Band. If it shows no edges, save your band again.",
   ] },
   // Warnings: they do not ring.
   heat_no_power: { steps: [

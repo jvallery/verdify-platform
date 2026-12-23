@@ -1,4 +1,4 @@
-"""Publication policy shared by the public API and generated Lab content."""
+"""Publication policy for generated Lab content."""
 
 from __future__ import annotations
 

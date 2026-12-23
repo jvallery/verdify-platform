@@ -33,6 +33,7 @@ export default (() => {
       })
         .then(function (response) {
           if (response.status === 429) throw new Error("Too many attempts. Try again later.");
+          if (response.status >= 500) throw new Error("Unavailable right now. Please try again in a few minutes.");
           if (!response.ok) throw new Error("The message was not accepted. Check the required fields and try again.");
           form.reset();
           say(thanks);

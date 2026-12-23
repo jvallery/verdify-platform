@@ -123,7 +123,7 @@ test("every alert type in ALERT_TYPES has a title and one sentence, the leak ale
 test("every alert that rings the phone says what to do first, and its page exists", () => {
   const rings = /^## What rings\n([\s\S]*?)^## /m.exec(repo("docs/observability/alerts.md"))![1];
   const types = [...rings.matchAll(/^\| .*\|(.*)\|$/gm)].flatMap(([, cell]) => [...cell.matchAll(/`([a-z0-9_]+)`/g)].map(([, type]) => type));
-  expect(types.length).toBeGreaterThanOrEqual(18);
+  expect(types.length).toBeGreaterThanOrEqual(17);
   expect(types.filter((type) => !alertSteps(type))).toEqual([]);
   for (const type of alertTypes()) {
     const first = alertSteps(type);

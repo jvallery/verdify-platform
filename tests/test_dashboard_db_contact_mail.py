@@ -1,6 +1,6 @@
-"""The contact form's retry on a private PostgreSQL: the campaign step.
+"""The contact form and its retry on a private PostgreSQL: the campaign step.
 
-The table comes from migrations 107 and 108, and the API's role has exactly the rights migration 217 gives it, so a
+The table comes from migrations 107 and 108, and the API's role has exactly the rights migration 338 gives it, so a
 statement outside them fails here. Two servers work through the same waiting messages at the same time: each message
 is mailed once. Runs only against VERDIFY_ISOLATED_TEST_DSN (a fresh server per file in the campaign step); skipped
 elsewhere.
@@ -8,10 +8,11 @@ elsewhere.
 
 import asyncio
 import os
-import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from fastapi import BackgroundTasks
 from test_contact_mail import main
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -28,11 +29,10 @@ MIGRATIONS = Path(__file__).parents[1] / "db" / "migrations"
 
 
 def rights() -> str:
-    """Migration 217's grants of the API login on this table, for the test's role."""
-    text = (MIGRATIONS / "217-runtime-role-boundary.sql").read_text()
-    grants = re.findall(rf"GRANT (?:INSERT|UPDATE) \([^)]*\)\s+ON public\.{TABLE} TO verdify_api_runtime;", text)
-    assert len(grants) == 2
-    return "\n".join(grants).replace(f"public.{TABLE}", TABLE).replace("verdify_api_runtime", ROLE)
+    """Migration 338's grants for the contact form, for the test's role and schema."""
+    text = (MIGRATIONS / "338-api-login-loses-unused-rights.sql").read_text()
+    grants = text.split("-- The contact form.\n")[1].split("DO $successor$")[0]
+    return grants.replace("public.", "").replace("verdify_api_runtime", ROLE)
 
 
 async def install(conn) -> None:
@@ -42,7 +42,7 @@ async def install(conn) -> None:
     await conn.execute("CREATE TABLE greenhouses (id text PRIMARY KEY, owner_email text)")
     await conn.execute("INSERT INTO greenhouses VALUES ($1, 'owner@example.org')", main.DEFAULT_GREENHOUSE)
     await conn.execute(f"DO $$ BEGIN CREATE ROLE {ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$")
-    await conn.execute(f"GRANT USAGE ON SCHEMA {SCHEMA} TO {ROLE}; GRANT SELECT ON {TABLE}, greenhouses TO {ROLE}")
+    await conn.execute(f"GRANT USAGE ON SCHEMA {SCHEMA} TO {ROLE}")
     await conn.execute(rights())
 
 
@@ -92,6 +92,17 @@ async def scenario(monkeypatch) -> None:
         expected = [f"failed {n:02}" for n in range(10)] + [f"waiting {n:02}" for n in range(20)]
         assert sorted(mails) == expected and sum(tried) == 30
         assert await main._mail_undelivered_contacts() == 0
+
+        async def parsed(_request):
+            form = {"name": "Visitor", "email": "visitor@example.net", "message": "A message long enough."}
+            return main.PublicContactSubmission(**form), False
+
+        monkeypatch.setattr(main, "_parse_contact_submission", parsed)
+        monkeypatch.delenv("VERDIFY_TURNSTILE_SECRET", raising=False)
+        background = BackgroundTasks()
+        await main.public_contact_submission(SimpleNamespace(headers={}, client=None), background)
+        await background()
+        assert mails[30:] == ["Visitor"]
     finally:
         for pool in pools:
             await pool.close()
@@ -99,5 +110,5 @@ async def scenario(monkeypatch) -> None:
         await owner.close()
 
 
-def test_two_servers_mail_each_waiting_message_once(monkeypatch):
+def test_the_form_stores_a_message_and_two_servers_mail_each_waiting_one_once(monkeypatch):
     asyncio.run(scenario(monkeypatch))

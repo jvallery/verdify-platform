@@ -2,7 +2,7 @@
 # ============================================================================
 # Verdify api — production image (k3s). Build-check proof (verdify-platform#1534).
 #
-# Minimal public FastAPI runtime (crop catalog + setpoints, api/main.py).
+# Minimal public FastAPI runtime (api/main.py).
 # Deliberately EXCLUDES every agent/planner toolchain (anthropic/openai),
 # aioesphomeapi/paho, and dev/test tooling — those are the
 # ingestor image's concern. Mirrors gravity's api/Dockerfile.prod image-split
@@ -22,8 +22,7 @@
 #     -t ghcr.io/verdifyconsultancy/verdify-api:dev .
 #
 # NOTE: bind 0.0.0.0 INSIDE the container is correct/expected — the security fix
-# is that the Deployment exposes this as ClusterIP (no host 0.0.0.0:8300 bind),
-# and the unauth-write escape hatch is closed in the k3s ConfigMap, NOT here.
+# is that the Deployment exposes this as ClusterIP (no host 0.0.0.0:8300 bind).
 # ============================================================================
 
 FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS base
@@ -98,7 +97,7 @@ COPY verdify_schemas/ ./verdify_schemas/
 COPY verdify_services/ ./verdify_services/
 RUN python -c "import verdify_services.activity"
 COPY verdify_public/ ./verdify_public/
-RUN python -c "import verdify_public.output_policy"
+RUN python -c "import main"
 RUN python -c "import operator_api"
 # CronJob verdify-greenhouse-brief (#1346) runs `python greenhouse_brief_job.py` on this image.
 COPY api/greenhouse_brief_job.py ./greenhouse_brief_job.py

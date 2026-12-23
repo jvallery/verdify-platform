@@ -1,8 +1,6 @@
 """Crops + observations + events schemas.
 
 Shared by:
-- api/main.py: Pydantic request bodies for /crops + /observations endpoints
-  (was 4 local models at lines 55-102; now re-exported from here).
 - MCP crops tool (server.py: @mcp.tool() crops): wraps its free-form
   `(action, data: str)` contract in CropAction / ObservationAction envelopes.
 - Website renderers: Crop / Observation as read-only row shapes.
@@ -45,11 +43,11 @@ ObservationType = Literal[
 ]
 
 
-# ── Create/Update input bodies (api/main.py + MCP crops tool) ─────────────
+# ── Create/Update input bodies (MCP crops tool) ───────────────────────────
 
 
 class CropCreate(BaseModel):
-    """POST /api/v1/crops body + MCP crops.create data payload.
+    """MCP crops.create data payload.
 
     Sprint 22 adds optional FK references (position_id, zone_id, crop_catalog_id)
     alongside the legacy string fields (position, zone, name/variety).
@@ -85,7 +83,7 @@ class CropCreate(BaseModel):
 
 
 class CropUpdate(BaseModel):
-    """PUT /api/v1/crops/{id} body — every field optional (patch semantics)."""
+    """MCP crops.update data payload — every field optional (patch semantics)."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -108,7 +106,7 @@ class CropUpdate(BaseModel):
 
 
 class ObservationCreate(BaseModel):
-    """POST /api/v1/crops/{id}/observations body."""
+    """MCP observations.record_observation data payload."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -134,7 +132,7 @@ class ObservationCreate(BaseModel):
 
 
 class EventCreate(BaseModel):
-    """POST /api/v1/crops/{id}/events body."""
+    """MCP observations.record_event data payload."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
