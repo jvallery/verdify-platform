@@ -533,6 +533,8 @@ def test_the_means_cover_complete_days_ending_yesterday():
         "kwh": 28.3,  # kwh_metered_24h of the seven days
         "therms_est": 2.549,
         "crop_gal": 35.6,
+        "irrigation_gal": 31.0,  # 38, 38, 27, 31, 26, 27, 30: the crop water less the mist and fog, day by day
+        "wetting_gal": 4.6,
         "drying_h": 0.58,
     }
     # Only these seven days are stored, so the 30-day mean covers the same days.

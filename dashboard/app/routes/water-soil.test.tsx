@@ -90,12 +90,25 @@ test("Soil: when the soil target rows fail the page says so with Retry, and Stop
   expect(screen.getAllByRole("button", { name: /Stop all water|Stop all/ }).length).toBeGreaterThan(0);
 });
 
-test("History: the day's water from the daily record, named as the source, beside the per-line totals", async () => {
-  open("/water/history", { fixture: "in-band" });
+test("History: the day's water from the daily record, named as the source, with watering and mist as two figures (#2194)", async () => {
+  open("/water/history?range=90d", { fixture: "in-band" });
   await load();
   const record = panel("The day's water, from the daily record");
   expect(text(record)).toContain("Source: the daily record");
-  expect(text(record)).toMatch(/Wetting|crop/i);
+  // The newest complete day, not today.
+  expect([...record.querySelectorAll(".wat-record-day > div")].map((item) => text(item)))
+    .toEqual(["Sun 1 Nov, watering38 gal", "Mist and fog6 gal", "House2 gal", "Total metered46 gal · meter count incomplete"]);
+  // Each figure has its own chart with its own mean.
+  expect(["Watering per day", "Mist and fog per day"].map((title) => {
+    const chart = within(record).getByRole("group", { name: new RegExp(`^${title}`) });
+    fireEvent.keyDown(chart, { key: "End" });
+    return text(chart.nextElementSibling);
+  })).toEqual(["Nov 2 · so far, 0 gal, 7-day mean 31 gal", "Nov 2 · so far, 1 gal, 7-day mean 5 gal"]);
+  const days = within(record).getAllByRole("row", { hidden: true }).map((row) => text(row));
+  expect(days).toContain("DayWateringMist and fogHouseTotal metered");
+  expect(days).toContain("Mon 2 Nov · so far0 gal1 gal0 gal1 gal");
+  // A day with no record is a gap, never 0.
+  expect(days.at(-1)).toMatch(/————$/);
 });
 
 test("Today: Misting says whether misters and fog are wanted, from the law, and how the controller picks a zone", async () => {

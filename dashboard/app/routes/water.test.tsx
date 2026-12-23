@@ -196,6 +196,15 @@ test("a phone's status line names a running line too, linked to its row; the zon
   expect(document.querySelector(".page-status-short a")).toBeNull();
 });
 
+test("#2194: the wall had no water for 35 days: its zone and the answer say so, and the center's mist that morning does not count as watering", async () => {
+  open("/water", { fixture: "wall-dry" });
+  await load();
+  expect(text(document.querySelector(".page-answer"))).toMatch(/^Wall drip has had no water for 35 days\. Nothing is running\. Next: /);
+  expect(text(zone("wall").querySelector(".wat-zone-last"))).toBe("no water for 35 days");
+  expect([...document.querySelectorAll(".wat-zone-dry")]).toHaveLength(1);
+  expect(text(zone("center_mister").querySelector(".wat-zone-last"))).toBe("60 min kept for VPD · last 06:58");
+});
+
 test("Misting sits in the aside under Site today, and on a phone it follows the zones, so a running line stays on the first screen", async () => {
   const misting = () => screen.getByRole("region", { name: "Misting" });
   open("/water", { fixture: "l01-running" });

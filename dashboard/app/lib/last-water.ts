@@ -3,6 +3,8 @@
  * When each zone last got water (US-NOW-04), for Now's water card: the newest `last_water` among the zone's lines in
  * API-IRR-01, in words. Pure; times are America/Denver.
  *
+ * - A physical line that went dry (`no_water_days`, #2194): "no water for 35 days", in the center with the line's name,
+ *   "Center drip: no water for 35 days". It comes before a run of another line, so mist never hides a dry drip.
  * - A line of the zone running: "misting now (VPD)" or "watering now (run now)", with its cause in words.
  * - A drip says "last" before its time, so the time never reads as a next run (redesign §5.1, §5.2): today "last 07:31,
  *   12 min"; within the last six days, the weekday: "last Fri 07:31, 12 min"; older: "9 days ago".
@@ -11,7 +13,7 @@
  */
 import { causeWords } from "../charts/causes";
 import { TIME_ZONE, formatValue, localDate, shortDateTime, shortTime } from "./format";
-import type { IrrigationLine } from "./operator-api";
+import type { IrrigationLine, IrrigationStatus } from "./operator-api";
 
 /** The four watering zones, in the order minutes by zone lists them (fog and the supply valve have no last water). */
 export const WATER_ZONES = ["wall", "center", "south", "west"] as const;
@@ -22,8 +24,8 @@ export const NO_RUN_REASON = "no run on record";
 
 export type ZoneLastWater = {
   readonly zone: WaterZone;
-  readonly state: "running" | "watered" | "none" | "not_set_up";
-  /** "misting now (VPD)", "last 07:31, 12 min", "misted Fri 13:20 (VPD)", "9 days ago", "not set up" or "—". */
+  readonly state: "dry" | "running" | "watered" | "none" | "not_set_up";
+  /** "no water for 35 days", "misting now (VPD)", "last 07:31, 12 min", "misted Fri 13:20 (VPD)", "9 days ago", "not set up" or "—". */
   readonly text: string;
   /** Why the text is "—"; null otherwise. */
   readonly reason: string | null;
@@ -52,12 +54,23 @@ export function dayClock(at: string, clock: number): string {
   return shortDateTime(at);
 }
 
+/** "no water for 35 days" for a physical line past its limit (`no_water_days`); null before that and while it runs. */
+export function noWaterWords(circuit: IrrigationStatus["circuits"][number]): string | null {
+  return circuit.no_water_days === null || circuit.clean.running || circuit.fertilized.running ? null : `no water for ${circuit.no_water_days} days`;
+}
+
 const isMister = (line: Pick<IrrigationLine, "kind">) => line.kind === "mister" || line.kind === "fert_mister";
 const cause = (code: string | null | undefined) => causeWords(code ?? "unknown");
 
-/** One zone's last water from its lines (API-IRR-01 `lines` whose `zone` is that zone). */
-export function zoneLastWater(zone: WaterZone, lines: readonly IrrigationLine[], clock: number): ZoneLastWater {
-  const own = lines.filter((line) => line.zone === zone);
+/** One zone's last water from its lines (API-IRR-01 `lines` and `circuits` whose `zone` is that zone). */
+export function zoneLastWater(zone: WaterZone, status: Pick<IrrigationStatus, "lines" | "circuits">, clock: number): ZoneLastWater {
+  const circuits = status.circuits.filter((circuit) => circuit.zone === zone);
+  const dry = circuits.flatMap((circuit) => {
+    const words = noWaterWords(circuit);
+    return words ? [circuits.length > 1 ? `${circuit.name}: ${words}` : words] : [];
+  });
+  if (dry.length) return { zone, state: "dry", text: dry.join(" · "), reason: null };
+  const own = status.lines.filter((line) => line.zone === zone);
   const running = own.find((line) => line.state.code === "running");
   if (running) return { zone, state: "running", text: `${isMister(running) ? "misting" : "watering"} now (${cause(running.state.cause)})`, reason: null };
   if (!own.some((line) => line.enabled)) return { zone, state: "not_set_up", text: NOT_SET_UP, reason: null };
@@ -79,6 +92,6 @@ export function zoneLastWater(zone: WaterZone, lines: readonly IrrigationLine[],
 }
 
 /** Every watering zone's last water, in `WATER_ZONES` order. */
-export function lastWater(lines: readonly IrrigationLine[], clock: number): ZoneLastWater[] {
-  return WATER_ZONES.map((zone) => zoneLastWater(zone, lines, clock));
+export function lastWater(status: Pick<IrrigationStatus, "lines" | "circuits">, clock: number): ZoneLastWater[] {
+  return WATER_ZONES.map((zone) => zoneLastWater(zone, status, clock));
 }

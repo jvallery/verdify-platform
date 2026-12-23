@@ -13,46 +13,62 @@ function status(names: string | string[]): IrrigationStatus {
   if (!parsed) throw new Error("API-IRR-01 does not parse");
   return parsed;
 }
-const words = (lines: readonly IrrigationLine[]) => lastWater(lines, NOW).map((zone) => `${zone.zone}: ${plain(zone.text)}${zone.reason ? ` (${zone.reason})` : ""}`);
+const words = (from: IrrigationStatus) => lastWater(from, NOW).map((zone) => `${zone.zone}: ${plain(zone.text)}${zone.reason ? ` (${zone.reason})` : ""}`);
 /** An America/Denver wall time `daysAgo` days before 2026-11-02 (Friday Oct 30 is still MDT; the clocks fell back on Nov 1). */
 const at = (hours: number, minutes: number, daysAgo = 0) => new Date(localInstant(addDays("2026-11-02", -daysAgo), `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`)).toISOString();
-const edit = (lines: readonly IrrigationLine[], id: string, patch: Partial<IrrigationLine>) => lines.map((line) => (line.line_id === id ? { ...line, ...patch } : line));
+const edit = (from: IrrigationStatus, id: string, patch: Partial<IrrigationLine>): IrrigationStatus => ({ ...from, lines: from.lines.map((line) => (line.line_id === id ? { ...line, ...patch } : line)) });
+const dry = (from: IrrigationStatus, id: string): IrrigationStatus => ({ ...from, circuits: from.circuits.map((circuit) => (circuit.circuit_id === id ? { ...circuit, no_water_days: 35 } : circuit)) });
 
 test("each zone: a drip's last time with its minutes (today, a weekday within six days), else N days ago; misters say misted with the cause", () => {
   // The fixture keeps its times 72 h apart, so Friday's runs read an hour later on the MDT clock of that day.
-  expect(words(status("in-band").lines)).toEqual([
+  expect(words(status("in-band"))).toEqual([
     "wall: last Fri 08:31, 12 min",
     "center: misted 06:58 (VPD)",
     "south: misted Fri 14:20 (VPD)",
     "west: misted 9 days ago (VPD)",
   ]);
-  const lines = edit(status("in-band").lines, "L01", { last_water: { at: at(7, 31), open_s: 720, pulses: null, cause: "run_now" } });
+  const today = edit(status("in-band"), "L01", { last_water: { at: at(7, 31), open_s: 720, pulses: null, cause: "run_now" } });
   // "last" says it already ran, so the time never reads as a next run.
-  expect(words(lines)[0]).toBe("wall: last 07:31, 12 min");
-  expect(words(edit(lines, "L01", { last_water: { at: at(7, 31, 6), open_s: 600, pulses: null, cause: "schedule" } }))[0]).toBe("wall: last Tue 07:31, 10 min");
-  expect(words(edit(lines, "L01", { last_water: { at: at(7, 31, 7), open_s: 600, pulses: null, cause: "schedule" } }))[0]).toBe("wall: 7 days ago");
+  expect(words(today)[0]).toBe("wall: last 07:31, 12 min");
+  expect(words(edit(today, "L01", { last_water: { at: at(7, 31, 6), open_s: 600, pulses: null, cause: "schedule" } }))[0]).toBe("wall: last Tue 07:31, 10 min");
+  expect(words(edit(today, "L01", { last_water: { at: at(7, 31, 7), open_s: 600, pulses: null, cause: "schedule" } }))[0]).toBe("wall: 7 days ago");
 });
 
 test("a running line reads watering or misting now with its cause, whatever ran before", () => {
-  expect(words(status("l01-running").lines)[0]).toBe("wall: watering now (run now)");
-  const center = edit(status("in-band").lines, "L04", { state: { code: "running", cause: "vpd", slot_id: null, reason: null, ends_at: null, observed_at: at(10, 40) } });
+  expect(words(status("l01-running"))[0]).toBe("wall: watering now (run now)");
+  const center = edit(status("in-band"), "L04", { state: { code: "running", cause: "vpd", slot_id: null, reason: null, ends_at: null, observed_at: at(10, 40) } });
   expect(words(center)[1]).toBe("center: misting now (VPD)");
-  const unknownCause = edit(status("in-band").lines, "L04", { state: { code: "running", cause: null, slot_id: null, reason: null, ends_at: null, observed_at: at(10, 40) } });
+  const unknownCause = edit(status("in-band"), "L04", { state: { code: "running", cause: null, slot_id: null, reason: null, ends_at: null, observed_at: at(10, 40) } });
   expect(words(unknownCause)[1]).toBe("center: misting now (cause unknown)");
 });
 
 test("a zone with no enabled line reads not set up, never 0; a set-up zone with no run on record reads — with why", () => {
-  const disabled = edit(status("in-band").lines, "L01", { enabled: false });
+  const disabled = edit(status("in-band"), "L01", { enabled: false });
   expect(zoneLastWater("wall", disabled, NOW)).toMatchObject({ state: "not_set_up", text: NOT_SET_UP, reason: null });
-  const never = edit(status("in-band").lines, "L09", { last_water: null });
+  const never = edit(status("in-band"), "L09", { last_water: null });
   expect(zoneLastWater("west", never, NOW)).toMatchObject({ state: "none", text: "—", reason: NO_RUN_REASON });
   expect(words(never)[3]).toBe("west: — (no run on record)");
   expect(words(never).join(" ")).not.toMatch(/\b0\b/);
 });
 
 test("the newest last water among the zone's lines wins, a fertilizer line included", () => {
-  const fed = edit(edit(status("in-band").lines, "L02", { enabled: true, last_water: { at: at(9, 0, 1), open_s: 300, pulses: null, cause: "feed" } }), "L01", {});
+  const fed = edit(edit(status("in-band"), "L02", { enabled: true, last_water: { at: at(9, 0, 1), open_s: 300, pulses: null, cause: "feed" } }), "L01", {});
   expect(words(fed)[0]).toBe("wall: last Sun 09:00, 5 min");
+});
+
+test("#2194: a line that went dry reads no water for N days, and mist on another line of its zone never hides it", () => {
+  const wall = status("wall-dry");
+  expect(words(wall).slice(0, 2)).toEqual(["wall: no water for 35 days", "center: misted 06:58 (VPD)"]);
+  expect(zoneLastWater("wall", wall, NOW).state).toBe("dry");
+  // The center has two lines, so its dry one is named, also while the other mists.
+  const misting = edit(dry(status("in-band"), "center_drip"), "L04", { state: { code: "running", cause: "vpd", slot_id: null, reason: null, ends_at: null, observed_at: at(10, 40) } });
+  expect(words(misting)[1]).toBe("center: Center drip: no water for 35 days");
+  // A run in progress reads first: the water meter judges it when it ends.
+  expect(words(dry(status("l01-running"), "wall_drip"))[0]).toBe("wall: watering now (run now)");
+  // An API before #2194 counts no days: the age of the last water, as before.
+  const old = fixture("wall-dry", { now: NOW })["API-IRR-01"];
+  for (const circuit of old.circuits) delete circuit.no_water_days;
+  expect(words(parseIrrigationStatus(old)!)[0]).toBe("wall: 35 days ago");
 });
 
 test("days and clock times count America/Denver calendar days", () => {

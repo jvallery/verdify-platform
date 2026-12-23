@@ -84,6 +84,17 @@ test("one API-02 request serves the shell and Now; API-02, API-IRR-01 and API-14
   expect(requests(api, "API-06").every((row) => new URL(row.path, "http://dashboard.invalid").searchParams.get("zone") === "house")).toBe(true);
 });
 
+test("#2194: an open critical alert is the headline while the climate is out of band, also once it is acknowledged; the dry wall says for how long", async () => {
+  await open(["too-hot", "wall-dry"]);
+  expect(answer()).toBe("A scheduled watering was missed");
+  expect(plain(text(document.querySelector("[data-water=wall] .now-water-dry")))).toBe("no water for 35 days");
+  fireEvent.click(within(document.querySelector<HTMLElement>("#needs-you")!).getByRole("button", { name: /^Acknowledge/ }));
+  await advance(0);
+  await advance(15_000);
+  expect(answer()).toBe("A scheduled watering was missed");
+  expect(text(document.querySelector("[data-answer-detail]"))).toBe("Acknowledged, still open.");
+});
+
 test("the blocks in the phone's order are all present, hero first, then the controller's sentence", async () => {
   await open("in-band");
   const slots = ["hero", "doing", "needs", "today", "runs", "water", "review", "reservoir", "probes"].map((slot) => document.querySelector(`.now-slot-${slot}`));

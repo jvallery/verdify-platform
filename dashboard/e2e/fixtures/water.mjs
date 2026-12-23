@@ -9,7 +9,7 @@
  *
  * @type {Readonly<Record<string, (world: any) => void>>}
  */
-import { FIXTURES as BASE, DAY, JASON, clock, iso, lineOf } from "./world.mjs";
+import { FIXTURES as BASE, DAY, JASON, clock, iso, lineOf, openAlert } from "./world.mjs";
 
 const EVERY_DAY = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -58,6 +58,21 @@ export const FIXTURES = {
     world.schedules.push({
       slot_id: 15, line_id: "L01", label: "Evening top-up", enabled: false, days: EVERY_DAY, start: { kind: "clock", clock: "16:00" }, on_s: 600, count: 1, gap_s: 0,
       prewet_s: 0, flush_s: 0, degraded_only: false, manual: true, sync: "confirmed", updated_by: JASON, updated_at: iso(at("09:30", -1)),
+    });
+  },
+  // #2194: the wall as on 22 December 2026: 35 days without water, each scheduled run missed and the alert critical, while
+  // the center misted today as in the base.
+  "wall-dry": (world) => {
+    BASE["schedules-paused"](world);
+    const at = clock(world.now);
+    world.noWaterDays = { wall_drip: 35 };
+    Object.assign(lineOf(world, "L01"), {
+      last_water: { at: iso(at("14:42", -35)), open_s: 62, pulses: null, cause: "run_now" }, last_outcome: { outcome: "missed", at: iso(at("07:35")), reason: null },
+    });
+    openAlert(world, {
+      id: 701, alert_type: "irrigation_run_missed", category: "water", severity: "critical", zone: "wall",
+      message: "L01: the scheduled run on 2026-11-02 did not happen (the controller reported it missed). 20 missed occurrence(s) without subsequent verified water delivery.",
+      details: { line_id: "L01", slot_id: 11 }, first_seen_at: iso(at("07:40")),
     });
   },
 };

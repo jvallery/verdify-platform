@@ -77,7 +77,7 @@ export function DaysTable({ read, days }: { read: PanelRead<DailyRecord>; days: 
   const state = recordState(read, record !== null && !shown.some(hasRecord));
   return <Panel title="Day by day" thing="the daily record" state={state} reserve="lg" observedAt={record?.server_time} onRetry={read.retry}
     empty={<EmptyState message="No day in this window has a record yet." />}
-    foot="Each day opens Graphs on that day. Water is crop water: misting, fog and irrigation.">
+    foot="Each day opens Graphs on that day. Water is watering plus mist and fog.">
     {record && <Table label="Daily record, scrollable" caption={`The daily record, last ${days} days, newest first`} captionHidden
       columns={dayColumns(record)} rows={shown} rowKey={(day) => day.date} phone="scroll" maxRows={DAY_ROWS} rowNoun="days" />}
   </Panel>;

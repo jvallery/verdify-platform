@@ -135,6 +135,7 @@ test("utilities renders the three charts on one cursor and the table, gas labell
   await settle();
   expect(created).toHaveLength(3);
   expect(screen.getByRole("heading", { name: "Gas per day, estimated" })).toBeTruthy();
+  expect(screen.getByText(/^Watering: 7-day mean 28 gal .* Mist and fog: 7-day mean 6 gal /)).toBeTruthy();
   const table = screen.getByRole("table", { name: "Electricity, gas and water per day, last 30 days, newest first" });
   // Two header rows (the electricity and water groups), then 14 of the 30 days before "Show all 30 days".
   expect(within(table).getAllByRole("row")).toHaveLength(16);

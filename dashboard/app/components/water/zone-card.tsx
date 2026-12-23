@@ -3,7 +3,7 @@ import { useId } from "react";
 import { lineDisplayName } from "../../lib/lines";
 import type { IrrigationLine, IrrigationStatus, Schedule } from "../../lib/operator-api";
 import { OperatorOnly, useApiDown } from "../../lib/session";
-import { ZONE_CARD_WORDS, ZONE_KIND_WORDS, amountShort, dayClockWords, nextRunShort, vpdTodayWords, zoneLastAt, type ZoneSummary } from "../../lib/water";
+import { ZONE_CARD_WORDS, ZONE_KIND_WORDS, amountShort, dayClockWords, nextRunShort, vpdTodayWords, type ZoneSummary } from "../../lib/water";
 import { cls } from "../common";
 import { LineCard } from "../line-card";
 import { LineEnable } from "../line-enable";
@@ -71,12 +71,10 @@ export const stripHasDay = (own: { readonly blocks: readonly Pick<DayBlock, "par
 export function ZoneCard({ summary, status, today, now, strips, schedules }: ZoneCardProps) {
   const headingId = useId();
   const apiDown = useApiDown();
-  const { zone, lines, master, mister, minutes, planned, cap, capLine, reserve, running, unwired } = summary;
+  const { zone, lines, master, mister, minutes, planned, cap, capLine, reserve, lastAt, noWater, running, unwired } = summary;
   const name = ZONE_CARD_WORDS[zone];
   // The zone's minutes count every purpose (the cap does); its mister's VPD misting is said apart (#1348).
   const vpd = vpdTodayWords(mister?.today);
-  // Today's valve starts (API-05) stand in for a `last_water` the API has not filed yet once today's minutes are above 0.
-  const lastAt = zoneLastAt(summary, lines.flatMap((line) => strips?.byLine.get(line.line_id)?.episodes.map((episode) => episode.start) ?? []), today);
   const labels = new Map(schedules.flatMap((schedule) => (schedule.label ? [[schedule.slot_id, schedule.label] as const] : [])));
   const bySlot = new Map(schedules.map((schedule) => [schedule.slot_id, schedule]));
   if (reservedZone(lines) && status.engine) {
@@ -116,6 +114,7 @@ export function ZoneCard({ summary, status, today, now, strips, schedules }: Zon
           : <span className="wat-zone-minutes">{minutes === null ? "—" : `${Math.round(minutes)}\u00a0min`} today</span>}
         {vpd && <span className="meta wat-zone-vpd" data-water="vpd">{vpd}</span>}
         <span className="meta wat-zone-last">{reserve !== null && <>{reserve}{"\u00a0"}min kept for VPD · </>}{running ? <span className="wat-zone-running">running now</span>
+          : noWater ? <span className="wat-zone-dry">{noWater}</span>
           : lastAt ? <>last <time dateTime={lastAt}>{dayClockWords(lastAt, today)}</time></> : "no water recorded"}</span>
       </div>
     </div>

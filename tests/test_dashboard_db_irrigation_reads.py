@@ -752,6 +752,93 @@ def test_a_line_that_never_ran_and_the_newest_water_of_one_that_did(database):
     scenario(database, body)
 
 
+async def ten_minutes(f, line_id, start, gal_a_minute, cause="schedule", **columns):
+    """A finished ten-minute run on the ledger, its valve and the meter read each minute."""
+    await f.run(run_rules.LINE_RELAY[line_id], start, start + 10 * MIN)
+    for minute in range(11):
+        await f.climate(start + minute * MIN, water_total_gal=100.0 + minute * gal_a_minute)
+    await f.ledger(line_id, cause, start, start + 10 * MIN, open_s=600, outcome="ok", **columns)
+
+
+def dry_days(status):
+    return {circuit.circuit_id: circuit.no_water_days for circuit in status.circuits if circuit.no_water_days}
+
+
+def test_the_wall_without_water_from_18_november_to_22_december(database):
+    """The record of those days with its 22 December as today: on 17 November the wall got its water at 10:48 and one more
+    minute by hand at 14:42; then each of its runs was missed, and the center had its mist."""
+
+    async def body(f):
+        await f.reporting()
+        today = support.local_day(f.at)
+        wall = await f.slot("L01", kind="solar_noon", minute=-100)
+        await f.conn.execute("UPDATE public.irrigation_slot SET days = 85 WHERE slot_id = $1", wall)
+        mist = await f.slot("L04", kind="solar_noon", minute=-60, on_s=20, count=60, gap_s=480)
+        await f.set_line("L01", enabled=True)
+        await f.set_line("L04", enabled=True, schedule_member=True)
+        last_day = support.day_bounds(today - 35 * D)[0]
+        await ten_minutes(f, "L01", last_day + 10 * H + 48 * MIN, 3.5, slot_id=wall)
+        by_hand = last_day + 14 * H + 42 * MIN
+        await f.run("drip_wall", by_hand, by_hand + 62 * S)
+        for after, gallons in ((17, 148.0), (80, 152.0)):
+            await f.climate(by_hand + after * S, water_total_gal=gallons)
+        await f.ledger("L01", "run_now", by_hand, by_hand + 62 * S, open_s=62, outcome="ok")
+        for ago in range(34, -1, -1):
+            day = today - ago * D
+            if day.weekday() in (0, 2, 4, 6):
+                await f.ledger(
+                    "L01", "schedule", None, None, local_day=day, slot_id=wall, outcome="missed", reason="man"
+                )
+            misted = support.day_bounds(day)[0] + 11 * H if ago else f.today_at(0.5)
+            await f.run("mister_center", misted, misted + 20 * S)
+            await f.ledger("L04", "schedule", misted, misted + 20 * S, slot_id=mist, open_s=20, pulses=1, outcome="ok")
+        for status in await as_both(status_read):
+            assert dry_days(status) == {"wall_drip": 35}
+            last = line_of(status, "L01").last_water
+            assert (last.at, last.open_s, last.cause) == (by_hand, 62, irr.IrrigationCause.RUN_NOW)
+            last = line_of(status, "L04").last_water
+            assert (last.at, last.pulses, last.cause) == (misted, 1, irr.IrrigationCause.SCHEDULE)
+            assert openapi_errors("IrrigationStatus", as_json(status)) == []
+
+    scenario(database, body)
+
+
+def test_a_drip_line_counts_the_water_that_the_meter_saw(database):
+    async def body(f):
+        await f.reporting()
+        midnight = f.midnight.astimezone(dt.UTC)
+        slot = await f.slot("L01")
+        watered = support.day_bounds(support.local_day(f.at) - 10 * D)[0] + 8 * H
+        await ten_minutes(f, "L01", watered, 3.5, slot_id=slot)
+        # Since then: a run with a shut tap, and an opening of the valve that no ledger row explains.
+        await ten_minutes(f, "L01", midnight - 33 * H, 0, slot_id=slot)
+        await f.run("drip_wall", midnight - 7 * H, midnight - 6 * H)
+        # The fertilized line ran before the ledger, and its one run since brought nothing. Its rinse is no run of L01.
+        before_the_ledger = f.at - 200 * D
+        await f.run("drip_wall_fert", before_the_ledger, before_the_ledger + 5 * MIN)
+        await ten_minutes(f, "L02", midnight - 30 * H, 0, cause="feed")
+        await ten_minutes(f, "L01", midnight - 29 * H, 3.5, cause="flush")
+        status = (await as_both(status_read))[0]
+        assert dry_days(status) == {"wall_drip": 10}
+        assert line_of(status, "L01").last_water.at == watered
+        last = line_of(status, "L02").last_water
+        assert (last.at, last.open_s) == (before_the_ledger, 300)
+
+        # Without a schedule there is no warning, and the last water stays.
+        await f.conn.execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
+        status = (await as_both(status_read))[0]
+        assert dry_days(status) == {} and line_of(status, "L01").last_water.at == watered
+
+        # Watering by hand is water.
+        await f.conn.execute("UPDATE public.irrigation_slot SET enabled = true WHERE slot_id = $1", slot)
+        await ten_minutes(f, "L01", midnight - 4 * H, 3.5, cause="run_now")
+        status = (await as_both(status_read))[0]
+        last = line_of(status, "L01").last_water
+        assert dry_days(status) == {} and (last.at, last.cause) == (midnight - 4 * H, irr.IrrigationCause.RUN_NOW)
+
+    scenario(database, body)
+
+
 def test_last_outcome_is_the_newest_ended_ledger_row_and_unknown_with_no_outcome(database):
     async def body(f):
         await f.reporting()

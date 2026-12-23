@@ -27,7 +27,7 @@ export function recordDay(date: string, back: number, overrides: Partial<RecordD
 
 export const MEANS: RecordMeans = {
   days: 7, both_pct: 62.4, temp_pct: 96.1, vpd_pct: 64.2, nights_dried: 2, climate_starts: 41.3, climate_run_h: 16.2, heat1_run_h: 15.1, heat2_run_h: 2.3,
-  kwh: 27.1, therms_est: 2.45, crop_gal: 34, drying_h: 0.6,
+  kwh: 27.1, therms_est: 2.45, crop_gal: 34, irrigation_gal: 28, wetting_gal: 6, drying_h: 0.6,
 };
 export const MEANS_30: RecordMeans = { ...MEANS, days: 30, both_pct: 60, nights_dried: 5, kwh: 26.4 };
 

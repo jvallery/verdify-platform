@@ -28,12 +28,12 @@ Rules for every screen:
 
 | # | Block | Shows | Reads |
 |---|---|---|---|
-| 1 | Hero | The answer as the title, worst first: cannot reach the data; the ingestor is not running; the controller is not reporting (it keeps holding the band on its own); water is flowing with every valve closed; a protection limit is active (too hot, too cold); out of band, with which edge and by how much; N things need someone; waiting for fresh data; all OK. Under it: two band gauges (temperature, VPD) with the band the controller is using, the reading and its relation in words; relative humidity and dew point as plain values; outdoor temperature with its source; when it was updated | API-02 (`climate`, `law.band`, `outdoor`, `freshness`) |
+| 1 | Hero | The answer as the title, worst first: cannot reach the data; the ingestor is not running; the controller is not reporting (it keeps holding the band on its own); water is flowing with every valve closed; a protection limit is active (too hot, too cold); a critical alert is open, by its name, one nobody has acknowledged before an acknowledged one; out of band, with which edge and by how much; N things need someone; waiting for fresh data; all OK. Under it: two band gauges (temperature, VPD) with the band the controller is using, the reading and its relation in words; relative humidity and dew point as plain values; outdoor temperature with its source; when it was updated | API-02 (`climate`, `law.band`, `outdoor`, `freshness`), API-14 (the critical alert) |
 | 2 | What the controller is doing | One or two sentences built from the law's requests and the drying decision, never from a mode label. Examples: "Holding the band. Nothing is running." · "Electric heat is on: the house is within 3.5 °F of the low edge." · "Venting with one fan to cool: the house is above the high edge." · "Fogging: the air is drier than the band allows." · "The air is more humid than the band allows, but drying is refused: it would cost 0.82 kWh/kg and the limit is 0.70." Each active relay as a chip with how long it has been on. Link: Why → `/climate` | API-02 (`law`, `running`) |
 | 3 | Needs you (side) | Open alerts that are not acknowledged (three, then a link), with Acknowledge; a daily review that is late or failed; a band proposal waiting, with Open → `/review`; mister faults with Clear fault; settings the controller has not confirmed, with a link to `/system/data`. When empty: "Nothing needs you." and how many alerts resolved in 24 h | API-14, API-02 (`review`, `writer`), API-IRR-01 |
 | 4 | Today | A 24-hour chart of temperature and VPD against the band (two small charts on one time axis, the house line, the band, the outdoor line dashed), and under it one lane of what ran (heat, cooling, humidifying, drying). Beside the title: time in band today so far, yesterday, and whether last night dried out | API-04, API-06, API-05, API-32 (yesterday and today) |
 | 5 | Run by hand (side, operators) | Three timed runs with identical names everywhere: Run the fans (vent open, 15 min), Humidify (fog, 5 min), Circulate (fans, vent closed, 10 min). A running one shows its remaining time and Stop. One line says a protection limit ends any of them. Then the two lights: state, and Turn on or off for 15 min | API-IRR-12, API-02 (`overrides`), API-20, API-13 |
-| 6 | Water today | Gallons today by use against the daily limit, minutes per zone against each cap, whether water is flowing, the next scheduled run. Stop all water (operators) is here and in the top bar | API-IRR-01, API-IRR-02 |
+| 6 | Water today | Gallons today by use against the daily limit, minutes per zone against each cap, when each zone last had water or "no water for 35 days", whether water is flowing, the next scheduled run. Stop all water (operators) is here and in the top bar | API-IRR-01, API-IRR-02 |
 | 7 | Daily review (side) | The newest review's first paragraph, its date and state, and Read → `/review`. Kept visibly apart from the five-minute AI snapshot, which, when present, is a labelled paragraph inside the hero's disclosure | API-02 (`review`), API-34 (limit 1) |
 | 8 | Reservoir (side) | pH, conductivity and water temperature with their age; the range beside pH and conductivity, marked while the value is outside; link to `/hydroponics` | API-02 (`hydroponics`) |
 | 9 | Probes | The four wall probes and the case probe as tiles: temperature, VPD, a 24-hour sparkline, and each against the one house band. No per-zone band | API-04 |
@@ -111,6 +111,10 @@ As today (site summary, a card per zone with its lines, running now, caps and th
   or not (VPD against the mist line), then the hold in force in words (water budget, someone is inside, a drip
   line is running, too close to the dew point, the pulse gap, no zone available). Reads API-30 (`rules` mist and
   fog) and API-13.
+- A drip line's last water is its newest run that the water meter saw, by the rule of the watering alert; a mister's
+  is its valve's. A line that has had none for more than twice the longest gap its schedules plan says for how long, on
+  its card, in the page's answer and on Now: "Wall drip has had no water for 35 days." A line with no schedule raises no
+  warning and says when it last had water. Reads API-IRR-01 (`circuits[].no_water_days`).
 - The soft daily budget for mist and fog shows its value with Change, which opens that setting; the hard daily
   limit says plainly that nothing is exempt from it.
 - Zone order and the choice of zone are described as the controller does it: a fixed order (centre, south, west,
@@ -119,7 +123,7 @@ As today (site summary, a card per zone with its lines, running now, caps and th
 
 ### 3.2 Schedules `/water/schedules` and 3.3 History `/water/history`
 
-As today. History's daily water adds the day's totals from the daily record (wetting, crop, house) beside the
+As today. History's daily water adds the day's totals from the daily record (watering, mist and fog, house) beside the
 per-line totals, with the record as the stated source of the day's number (API-32).
 
 ### 3.4 Soil `/water/soil`
@@ -175,10 +179,10 @@ The daily record is what the reviewer reads. Every view offers 30 days by defaul
 
 | # | Block | Shows | Reads |
 |---|---|---|---|
-| 1 | Means | Stats with the 7-day mean, its change against the 30-day mean and a 30-day sparkline: time in band, nights dried (of 7), climate starts a day, heater hours a day, electricity (kWh a day), gas (therms a day, estimated), crop water (gal a day), drying (hours a day) | API-32 (`means`, `days`) |
+| 1 | Means | Stats with the 7-day mean, its change against the 30-day mean and a 30-day sparkline: time in band, nights dried (of 7), climate starts a day, heater hours a day, electricity (kWh a day), gas (therms a day, estimated), watering (gal a day), mist and fog (gal a day), drying (hours a day) | API-32 (`means`, `days`) |
 | 2 | Days | A table, newest first: date; in band (both, temperature, VPD); night dried; climate starts; heat 1 and heat 2 hours; kWh; therms; crop gallons; drying hours; alerts. Today is the first row, marked "so far". A day with partial meter coverage shows its kWh as "partial". A row opens Graphs on that day | API-32 |
 | 3 | Before and after the law | The same means for two periods side by side: the 30 days before the law took over, and the days since. Under the figures, the limits that qualify them: days on which the band was edited are left out of the earlier period; electricity counts only days with at least 70 % meter coverage; a run that crossed midnight is booked to the day it started | API-32 (`baseline`, `since_law`) |
-| 4 | Notes | What each column counts and what it does not: gas is estimated from furnace run time; electricity is the metered figure and is blank under 70 % coverage; crop water is misting, fog and irrigation, not the hose | none |
+| 4 | Notes | What each column counts and what it does not: gas is estimated from furnace run time; electricity is the metered figure and is blank under 70 % coverage; water is watering plus mist and fog, not the hose | none |
 
 ### 6.2 In band `/record/compliance`
 
@@ -196,7 +200,7 @@ differences where they do not. Reads API-32 (`relays`), API-33.
 ### 6.4 Utilities `/record/utilities`
 
 Electricity per day (metered; partial days lighter and labelled), gas per day (estimated), water per day
-stacked by use (wetting, irrigation, house), each with its means and a table. Reads API-32.
+stacked by use (mist and fog, watering, house), each with its means and a table. Reads API-32.
 
 ---
 

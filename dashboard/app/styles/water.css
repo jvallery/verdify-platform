@@ -95,6 +95,7 @@
 .wat-zone-minutes{font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 .wat-zone-last{white-space:nowrap}
 .wat-zone-running{font-weight:600;color:var(--text)}
+.wat-zone-dry{font-weight:600;color:var(--warn-text)}
 .wat-unwired{margin:0;padding:var(--space-2) 0;border-top:1px solid var(--border);font-size:var(--fs-sm)}
 .wat-line .mister-zone{display:flex;flex-basis:100%;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-5);margin-top:var(--space-1);padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);background:var(--surface-2)}
 .mister-switches{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4)}

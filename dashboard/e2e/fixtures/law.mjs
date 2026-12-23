@@ -631,6 +631,8 @@ function meansOf(days) {
     kwh: round(mean(complete.map((day) => day.energy.kwh)), 2),
     therms_est: round(mean(complete.map((day) => day.gas.therms_est)), 3),
     crop_gal: round(mean(complete.map((day) => day.water.crop_gal)), 1),
+    irrigation_gal: round(mean(complete.map(({ water }) => (water.crop_gal === null || water.wetting_gal === null ? null : Math.max(0, water.crop_gal - water.wetting_gal)))), 1),
+    wetting_gal: round(mean(complete.map((day) => day.water.wetting_gal)), 1),
     drying_h: hours((day) => (day.drying?.seconds === null || day.drying?.seconds === undefined ? null : day.drying.seconds / 3600)),
   };
 }
@@ -655,7 +657,7 @@ function recordBody(world, { query }) {
 }
 const EMPTY_MEANS = {
   days: 0, both_pct: null, temp_pct: null, vpd_pct: null, nights_dried: null, climate_starts: null, climate_run_h: null, heat1_run_h: null,
-  heat2_run_h: null, kwh: null, therms_est: null, crop_gal: null, drying_h: null,
+  heat2_run_h: null, kwh: null, therms_est: null, crop_gal: null, irrigation_gal: null, wetting_gal: null, drying_h: null,
 };
 /**
  * API-32's law day and its two periods (verdify_services/record.py): the 30 days before the law and the days since it

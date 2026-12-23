@@ -37,6 +37,8 @@ export const MEASURES: readonly Measure[] = [
   { key: "kwh", label: "Electricity, kWh", pick: (m) => m.kwh, digits: 1, deltaUnit: "kWh", better: null },
   { key: "therms", label: "Gas, therms (est.)", pick: (m) => m.therms_est, digits: 2, deltaUnit: "therms", better: null },
   { key: "water", label: "Water, gal", pick: (m) => m.crop_gal, digits: 0, deltaUnit: "gal", better: null },
+  { key: "watering", label: "Of which watering, gal", pick: (m) => m.irrigation_gal, digits: 0, deltaUnit: "gal", better: null },
+  { key: "mist", label: "Of which mist and fog, gal", pick: (m) => m.wetting_gal, digits: 0, deltaUnit: "gal", better: null },
   { key: "drying", label: "Drying, min", pick: (m) => (m.drying_h === null ? null : m.drying_h * 60), digits: 0, deltaUnit: "min", better: null },
 ];
 

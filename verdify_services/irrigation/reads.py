@@ -47,6 +47,7 @@ from verdify_schemas import irrigation as irr
 from verdify_schemas.irrigation import (
     MAX_SCHEDULES,
     REASON_WORDS,
+    RUN_WATER_SQL,
     CompiledProgram,
     IrrigationCause,
     IrrState,
@@ -138,7 +139,7 @@ ZONE_LINES: Mapping[str, tuple[str, ...]] = {
 }
 DRIP_MANIFOLD = ("L01", "L02", "L05", "L06")
 MIST_MANIFOLD = ("L04", "L07", "L08", "L09", "L10")
-# A run's own episode is read back at most this far from its newest ON row; no VPD episode comes near it.
+# A run's own episode is read at most this far from its newest ON row; no VPD episode comes near it.
 LAST_WATER_WINDOW = timedelta(hours=24)
 # Past this a ledger row whose end never arrived stops holding its run open (the bound M3's join uses).
 LEDGER_OPEN_FOR = timedelta(hours=24)
@@ -310,7 +311,8 @@ class CircuitVariant(_Model):
 class Circuit(_Model):
     """One physical line (#1336): Wall drip, Center drip and the Center, South and West misters, each with a clean and
     a fertilized variant mapped to its relay. The relays stay in ``lines``; this groups them as the greenhouse is
-    plumbed."""
+    plumbed. ``no_water_days`` counts the local days since either variant last gave water, once they are more than
+    twice the longest gap between the days its enabled schedules plan; null before that and without a schedule."""
 
     circuit_id: str
     name: str
@@ -318,9 +320,10 @@ class Circuit(_Model):
     kind: Literal["drip", "mister"]
     clean: CircuitVariant
     fertilized: CircuitVariant
+    no_water_days: int | None = None
 
 
-def circuits_of(lines: Sequence[IrrigationLine]) -> list[Circuit]:
+def circuits_of(lines: Sequence[IrrigationLine], slots: Sequence[ScheduleSpec], today: date) -> list[Circuit]:
     """The physical lines over ``lines`` (pure; ``irr.CIRCUITS`` order). A variant's ``enabled`` and ``running`` are
     its relay's; an unwired variant is neither."""
     by_id = {line.line_id: line for line in lines}
@@ -336,6 +339,18 @@ def circuits_of(lines: Sequence[IrrigationLine]) -> list[Circuit]:
             running=bool(line is not None and line.state.code == "running"),
         )
 
+    def dry_days(c: irr.CircuitSpec) -> int | None:
+        own = [by_id[line_id] for line_id in (c.clean_line, c.fert_line) if line_id in by_id]
+        scheduled = {line.line_id for line in own if line.enabled and line.schedule_member is not False}
+        planned = [s for s in slots if s.line_id in scheduled and s.enabled and not s.degraded_only]
+        days = sorted({irr.WEEKDAYS.index(day) for s in planned for day in s.days})
+        last = [line.last_water.at for line in own if line.last_water is not None]
+        if not days or not last:
+            return None
+        longest = max((after - day) % 7 or 7 for day, after in zip(days, [*days[1:], days[0]], strict=True))
+        since = (today - max(last).astimezone(core.DENVER).date()).days
+        return since if since > 2 * longest else None
+
     return [
         Circuit(
             circuit_id=c.circuit_id,
@@ -344,6 +359,7 @@ def circuits_of(lines: Sequence[IrrigationLine]) -> list[Circuit]:
             kind=c.kind,
             clean=variant("clean", c.clean_line),
             fertilized=variant("fertilized", c.fert_line),
+            no_water_days=dry_days(c),
         )
         for c in irr.CIRCUITS
     ]
@@ -673,11 +689,20 @@ _DESIRED_PUSH_SQL = f"""
 SELECT {_PUSH_COLUMNS} FROM irrigation_push WHERE greenhouse_id = $1 AND sha256 = $2 ORDER BY revision DESC LIMIT 1
 """
 
+# A feed's rinse and prewet are no runs of the clean line.
+_FINISHED_RUNS_SQL = """
+SELECT id, line_id, cause, started_at, ended_at, open_s
+  FROM irrigation_ledger
+ WHERE greenhouse_id = $1 AND line_id = ANY($2::text[]) AND open_s > 0 AND ended_at IS NOT NULL
+   AND cause NOT IN ('prewet', 'flush')
+ ORDER BY started_at DESC, id DESC
+"""
+
 _NEWEST_ON_SQL = """
 SELECT w.equipment, n.ts
   FROM unnest($1::text[]) AS w(equipment)
  CROSS JOIN LATERAL (SELECT es.ts FROM equipment_state AS es
-                      WHERE es.equipment = w.equipment AND es.state
+                      WHERE es.equipment = w.equipment AND es.state AND es.ts < $3
                         AND coalesce(es.greenhouse_id, 'vallery') = $2
                       ORDER BY es.ts DESC
                       LIMIT 1) AS n
@@ -904,20 +929,43 @@ def _climate_today(groups: Iterable[DayGroup], *, no_data: bool) -> ClimateToday
 
 
 async def _last_water(conn: asyncpg.Connection, line_ids: Sequence[str], at: datetime) -> dict[str, LastWater]:
-    """Each line's newest run that opened a valve, the one in progress and VPD episodes included, found back from the
-    newest ON row of its relay. A line that never ran has none."""
-    rows = await conn.fetch(_NEWEST_ON_SQL, [LINE_RELAY[line_id] for line_id in line_ids], GREENHOUSE_ID)
-    newest = {row["equipment"]: row["ts"] for row in rows}
+    """When each line last gave water; a line that never ran has none.
+
+    A drip line: its newest finished run that brought water by the watering alert's rule. With no such run, its valve's
+    newest opening before the first finished run on the ledger. A mist line or fog: its newest valve run, the one in
+    progress and VPD episodes included. The meter cannot say that mist was missing: the fogger hid all of the center's
+    from it on each day from 25 June to 10 July 2026."""
+    metered: dict[str, LastWater] = {}
+    before = dict.fromkeys(line_ids, at)
+    drips = [line_id for line_id in line_ids if not pulsing(line_id)]
+    for run in await conn.fetch(_FINISHED_RUNS_SQL, GREENHOUSE_ID, drips):
+        line_id = run["line_id"]
+        if line_id in metered:
+            continue
+        before[line_id] = run["started_at"]
+        # Prepared anew: at its sixth use a kept statement is planned for every chunk of history, which takes a second.
+        rule = await conn.prepare(RUN_WATER_SQL)
+        if (await rule.fetchrow(run["id"], run["started_at"], run["ended_at"], None))["delivered"]:
+            cause = IrrigationCause(run["cause"])
+            metered[line_id] = LastWater(
+                at=run["started_at"], open_s=run["open_s"], cause=cause, purpose=purpose_of(line_id, cause)
+            )
+    by_valve = [line_id for line_id in line_ids if line_id not in metered]
+    newest: dict[str, datetime] = {}
+    for bound in {before[line_id] for line_id in by_valve}:
+        relays = [LINE_RELAY[line_id] for line_id in by_valve if before[line_id] == bound]
+        rows = await conn.fetch(_NEWEST_ON_SQL, relays, GREENHOUSE_ID, bound)
+        newest |= {row["equipment"]: row["ts"] for row in rows}
     windows = {
-        line_id: (newest[LINE_RELAY[line_id]] - LAST_WATER_WINDOW, newest[LINE_RELAY[line_id]] + _MICROSECOND)
-        for line_id in line_ids
-        if LINE_RELAY[line_id] in newest
+        line_id: (ts - LAST_WATER_WINDOW, min(ts + LAST_WATER_WINDOW, before[line_id]))
+        for line_id in by_valve
+        if (ts := newest.get(LINE_RELAY[line_id]))
     }
     newest_runs: dict[str, RunGroup] = {}
     for group in group_runs(await attributed_runs(conn, windows, at)):
         if group.line_id not in newest_runs or group.end > newest_runs[group.line_id].end:
             newest_runs[group.line_id] = group
-    return {
+    return metered | {
         line_id: LastWater(
             at=group.start,
             open_s=group.open_s,
@@ -1175,7 +1223,7 @@ async def status(conn: asyncpg.Connection, actor: Actor | None) -> IrrigationSta
         engine=base.engine,
         program=_program_sync(base),
         lines=read.lines,
-        circuits=circuits_of(read.lines),
+        circuits=circuits_of(read.lines, base.slot_specs, read.today),
         active_runs=_active_runs(base, read, reading),
         today=TodayMinutes(
             date=read.today,

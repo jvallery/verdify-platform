@@ -711,6 +711,8 @@ def test_api32_reads_each_day_from_its_rows_and_averages_the_complete_days(built
             "kwh": 20.0,
             "therms_est": 1.0,
             "crop_gal": 25.0,
+            "irrigation_gal": 20.5,
+            "wetting_gal": 4.5,
             "drying_h": 0.75,
         }
 

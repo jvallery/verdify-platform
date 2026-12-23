@@ -33,6 +33,7 @@ from conftest import isolated_mutation_test_dsn
 
 from verdify_schemas import irrigation as irr
 from verdify_schemas.alerts import AlertEnvelope
+from verdify_services.irrigation import reads
 
 asyncpg = pytest.importorskip("asyncpg")
 
@@ -200,6 +201,7 @@ def alerts(task):
             "DEVICE_IDX": irr.DEVICE_IDX,
             "LINE_KIND": irr.LINE_KIND,
             "REASON_WORDS": irr.REASON_WORDS,
+            "RUN_WATER_SQL": irr.RUN_WATER_SQL,
             "IrrState": irr.IrrState,
             "ProgramId": irr.ProgramId,
             "ProgramRecordError": irr.ProgramRecordError,
@@ -1042,6 +1044,19 @@ def metered(start: datetime, *gallons: float) -> None:
         )
 
 
+def review_lines(alerts) -> dict:
+    """The daily review's row of each enabled line."""
+
+    async def body():
+        conn = await connect(INGESTOR)
+        try:
+            return {row["line_id"]: row for row in await alerts["_irrigation_line_rows"](conn, now())}
+        finally:
+            await conn.close()
+
+    return run(body())
+
+
 def test_the_daily_review_reads_each_lines_last_water_its_misses_and_what_held_it(replay, task, alerts):
     planned = whole(now() - timedelta(hours=3))
     day, slot = local_day(planned), schedule("L01", planned)
@@ -1052,18 +1067,8 @@ def test_the_daily_review_reads_each_lines_last_water_its_misses_and_what_held_i
     ran("L01", dry, dry + timedelta(minutes=5), slot=slot, outcome="ok")
     metered(dry, *[10] * 6)
 
-    def lines() -> dict:
-        async def body():
-            conn = await connect(INGESTOR)
-            try:
-                rows = await alerts["_irrigation_line_rows"](conn, now())
-                return {row["line_id"]: {k: v for k, v in row.items() if k != "slot_id"} for row in rows}
-            finally:
-                await conn.close()
-
-        return run(body())
-
-    assert (lines()["L01"]["misses"], lines()["L01"]["why"]) == (1, "the water meter shows no water or too little")
+    wall = review_lines(alerts)["L01"]
+    assert (wall["misses"], wall["why"]) == (1, "the water meter shows no water or too little")
     closed = now() + timedelta(minutes=1)
     ran("L04", planned - timedelta(hours=1), closed, day=day)
     for seq, missed in enumerate((day - timedelta(days=2), day), 80):
@@ -1075,7 +1080,7 @@ def test_the_daily_review_reads_each_lines_last_water_its_misses_and_what_held_i
         replay.tick()
     execute("UPDATE public.irrigation_line SET enabled = true WHERE line_id = 'L07'")
     schedule("L07", planned, degraded_only=True)
-    found = lines()
+    found = review_lines(alerts)
     assert found["L01"] == {
         "line_id": "L01",
         "name": "Drip • Wall",
@@ -1099,6 +1104,43 @@ def test_the_daily_review_reads_each_lines_last_water_its_misses_and_what_held_i
     assert "L02" not in found  # a line switched off has no row
 
 
+@pytest.mark.parametrize(
+    ("line_id", "cause", "seconds", "gallons", "counts"),
+    [
+        # The wall by hand on 17 November 2026: a minute, and its 4 gallons show only in the reading after it.
+        ("L01", "run_now", 62, (48, 52), True),
+        ("L01", "run_now", 62, (48, 48), False),
+        ("L01", "run_now", 120, (0, 3, 6), True),  # a run by hand is not held to the schedule's five minutes
+        ("L01", "schedule", 600, (), False),  # nobody read the meter
+        # A short feed counts by the gallons of its own two minutes; a longer one asks for none in them.
+        ("L02", "feed", 20, (200, 200, 200), False),
+        ("L02", "feed", 120, (200, 200, 200, 200), False),
+        ("L02", "feed", 120, (200, 203, 207, 207), True),
+        ("L02", "feed", 300, (200, 200, 200, 201, 202, 203), True),
+    ],
+)
+def test_the_daily_review_and_the_dashboard_say_the_same_last_water(alerts, line_id, cause, seconds, gallons, counts):
+    execute("UPDATE public.irrigation_line SET enabled = true WHERE line_id = 'L02'")
+    before, newest = now() - timedelta(days=10), now() - timedelta(days=2)
+    slot = schedule(line_id, before)
+    ran(line_id, before, before + timedelta(minutes=10), slot=slot, outcome="ok")
+    metered(before, *range(0, 44, 4))
+    slot = slot if cause == "schedule" else None
+    ran(line_id, newest, newest + timedelta(seconds=seconds), slot=slot, cause=cause, outcome="ok")
+    metered(newest + timedelta(seconds=17), *gallons)
+
+    async def page():
+        conn = await connect()
+        try:
+            return await reads._last_water(conn, [line_id], now())
+        finally:
+            await conn.close()
+
+    watered = newest if counts else before
+    assert run(page())[line_id].at == watered
+    assert review_lines(alerts)[line_id]["last_water"] == local_day(watered)
+
+
 @pytest.mark.parametrize("by_hand", [False, True])
 @pytest.mark.parametrize(
     ("line_id", "minutes", "gallons", "delivers"),
@@ -1109,16 +1151,19 @@ def test_the_daily_review_reads_each_lines_last_water_its_misses_and_what_held_i
         ("L01", 4.9, (0, 3, 6, 9, 12), False),
         ("L01", 5, (0, 2, 5, 7, 10), True),
         ("L01", 10, (412, 414, 416, 419, 421, 0, 3, 5, 7, 10), True),
+        ("L01", 10, (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 12), False),  # what runs after it may be another line
         # The feed: its first two minutes count for neither, and its other eight ask for 8 gallons.
         ("L02", 10, (0, 2, 3, 3, 3, 3, 3, 3, 3, 3), False),
         ("L02", 10, (0, 9, 18, 18, 19, 20, 21, 23, 24, 25), False),
         ("L02", 10, (0, 2, 4, 5, 6, 7, 8, 10, 11, 12), True),
+        ("L02", 2, (0, 0, 0), True),  # planned for two minutes, it asks for none
     ],
 )
 def test_a_miss_ends_only_with_enough_metered_water(replay, task, alerts, line_id, minutes, gallons, delivers, by_hand):
     planned = whole(now() - timedelta(days=2))
     slot = schedule(line_id, planned)
-    execute("UPDATE public.irrigation_slot SET on_s = 600 WHERE slot_id = $1 AND count = 1", slot)
+    on_s = 120 if minutes == 2 else 600
+    execute("UPDATE public.irrigation_slot SET on_s = $2 WHERE slot_id = $1 AND count = 1", slot, on_s)
     replay.events(f"90,{irr.DEVICE_IDX[line_id]},{slot},{day_number(local_day(planned))},mi,man")
     replay.tick()
     [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")

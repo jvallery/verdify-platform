@@ -91,7 +91,9 @@ test("each view's answer in words from the served means, and a sentence when no 
   expect(daysAnswer({ ...MEANS, both_pct: null }, MEANS_30)).toBeNull();
   expect(plain(bandAnswer(MEANS)!)).toBe("Over the last 7 complete days the house was in band 62.4% of the time: temperature 96.1%, VPD 64.2%. 2 of 7 nights dried.");
   expect(plain(equipmentAnswer(MEANS, { ...MEANS_30, climate_starts: 41.3 })!)).toMatch(/^Over the last 7 complete days the climate relays started 41 times a day, the same as the 30-day mean; electric heat ran 15\.1 h a day and gas heat 2\.3 h\.$/);
-  expect(plain(utilitiesAnswer(MEANS, MEANS_30)!)).toBe("Over the last 7 complete days the house used 27.1 kWh of electricity a day (0.7 kWh more than the 30-day mean), an estimated 2.45 therms of gas and 34 gal of crop water.");
+  expect(plain(utilitiesAnswer(MEANS, MEANS_30)!)).toBe("Over the last 7 complete days the house used 27.1 kWh of electricity a day (0.7 kWh more than the 30-day mean), an estimated 2.45 therms of gas, 28 gal of watering and 6 gal of mist and fog.");
+  // An API before #2194 serves the sum only.
+  expect(plain(utilitiesAnswer({ ...MEANS, irrigation_gal: null, wetting_gal: null }, MEANS_30)!)).toMatch(/2\.45 therms of gas and 34 gal of crop water\.$/);
   expect(answerText(null, "x")).toBeNull();
   expect(answerText(dailyRecord(2), null)).toBe("No complete day is recorded yet, so there is no 7-day mean to report.");
   expect(checkAnswer(RELAY_CHECK)).toBe("The controller's own counters differed from the record on 1 of the last 2 days compared.");

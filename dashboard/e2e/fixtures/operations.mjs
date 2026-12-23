@@ -850,12 +850,14 @@ const CIRCUITS = [
   ["center_mister", "Center mister", "center", "mister", "L04", null], ["south_mister", "South mister", "south", "mister", "L07", "L08"],
   ["west_mister", "West mister", "west", "mister", "L09", "L10"],
 ];
-function circuitsOf(lines) {
+function circuitsOf(world) {
   const variant = (name, lineId) => {
-    const line = lines.find((item) => item.line_id === lineId);
+    const line = world.lines.find((item) => item.line_id === lineId);
     return { variant: name, line_id: lineId, wired: lineId !== null, master_valve: name === "fertilized" && lineId !== null, enabled: Boolean(line?.enabled), running: line?.state.code === "running" };
   };
-  return CIRCUITS.map(([circuit_id, name, zone, kind, clean, fert]) => ({ circuit_id, name, zone, kind, clean: variant("clean", clean), fertilized: variant("fertilized", fert) }));
+  return CIRCUITS.map(([circuit_id, name, zone, kind, clean, fert]) => ({
+    circuit_id, name, zone, kind, clean: variant("clean", clean), fertilized: variant("fertilized", fert), no_water_days: world.noWaterDays[circuit_id] ?? null,
+  }));
 }
 
 /** API-IRR-01, with each line's next run, the active runs and today's minutes by zone derived from the lines. */
@@ -880,7 +882,7 @@ export function irrigationBody(world) {
       manifold: manifold(line.kind), line_id: line.line_id, cause: line.state.cause, slot_id: line.state.slot_id, started_at: line.state.observed_at,
       ends_at: line.state.ends_at, pulses_done: null, pulses_total: null,
     })),
-    circuits: circuitsOf(world.lines),
+    circuits: circuitsOf(world),
     today: { date: today(world), zones }, limits: world.limits, leak: world.leak, occupancy: world.occupancy, fallback_active: world.fallback_active,
     freshness: world.irrFreshness,
   };

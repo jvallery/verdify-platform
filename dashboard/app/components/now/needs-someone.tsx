@@ -72,6 +72,15 @@ export function topAlerts(items: readonly Alert[], dismissed: ReadonlyMap<number
   return openAlertsOf(items, dismissed).slice(0, TOP_ALERTS);
 }
 
+/**
+ * The open critical alert the hero says first (`nowAnswer`), as the list orders them: one nobody has acknowledged before
+ * an acknowledged one, which the list no longer shows. Null for none.
+ */
+export function criticalAlert(items: readonly Alert[], dismissed: ReadonlyMap<number, Alert> = new Map()): Alert | null {
+  const critical = items.filter((alert) => alert.severity === "critical" && !isClosed(alert));
+  return openAlertsOf(critical, dismissed)[0] ?? critical.map((alert) => dismissed.get(alert.id) ?? alert)[0] ?? null;
+}
+
 /** The acknowledgements this page made, kept until the next read shows them (shared by the hero's count and the list). */
 export type Dismissed = { readonly acknowledged: ReadonlyMap<number, Alert>; readonly dismiss: (alert: Alert) => void };
 export function useDismissed(): Dismissed {

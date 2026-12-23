@@ -289,6 +289,8 @@ function inBand(now) {
       line("L10"),
       line("L11", { enabled: true, state: idle(at("05:16")), today: { minutes: 6, pulses: 9, gal: 2 }, last_water: { at: iso(at("05:10")), open_s: 360, pulses: 9, cause: "vpd" } }),
     ],
+    // #2194: the days without water of each physical line that went dry (API-IRR-01 `circuits[].no_water_days`), by circuit.
+    noWaterDays: {},
     limits: { saf4_gal: { used: 21, max: 360 }, soft_budget_gal: { used: 21, max: 300 } },
     // Soil-moisture targets per probe zone (#1345, migration 303): plant-agnostic, prod's thresholds.
     soilTargets: [
@@ -848,7 +850,7 @@ export const FIXTURES = {
       details: { differing: 4 }, first_seen_at: iso(since + 10 * MINUTE),
     });
   },
-  // #1129, Now: answer row 5 alone (a fresh 84.1 °F above the 62.0–70.0 °F band), a null RH with its reason, band rows
+  // #1129, Now: answer row 7 alone (a fresh 84.1 °F above the 62.0–70.0 °F band), a null RH with its reason, band rows
   // with no time, and the occupancy chip's states.
   "too-hot": (world) => {
     world.indoor.temp_f = reading(84.1, world.now - 20_000);

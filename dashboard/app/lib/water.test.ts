@@ -10,11 +10,11 @@ import { words } from "./words";
 import {
   HISTORY_DAYS, WET_EQUIPMENT, ZONE_KIND_WORDS, amountShort, amountWords, dayClockWords, dayStatesParams, daysWords, historyDays, historyMeasure, historySummary,
   historyWindows, lastWaterParts, lineZone, newScheduleUrl, nextRunOf, nextRunShort, runSeconds, runningLines, shortfallNote, shortfallWords, startWords, startsWords, tallyMinutes,
-  tallyRuns, waterUrl, zoneLastAt, zoneSummaries,
+  tallyRuns, waterUrl, zoneSummaries,
   NO_ENGINE_TEXT, RETRYING_TEXT, ROM_TEXT, agoWords, barsReport, blockAmount, boardLines, faultWords, feedStages, flowWords, headroomWords, lastWaterWords, limitItems,
   minutesCaps, misterLines, nextRunWords, occupancyWords, occurrenceReasonWords, occurrenceWords, pauseAfterRun, pauseWords, pausedNow, plannedToday, programBanner, runAmountWords,
   runGallons, runSpanWords, runsFilters, runsWindow, timeLeftWords, todayWords, weekDays, wetLines, whenWords, waterUseDays, waterUseSplit, type ProgramBannerInput,
-  waterAnswer, climateTodayWords, historyPurpose, runPurpose, vpdTodayWords, ZONE_ORDER_TEXT, lastRecordedDay, mistingRows, mistingState, recordWaterDays,
+  waterAnswer, climateTodayWords, historyPurpose, runPurpose, vpdTodayWords, ZONE_ORDER_TEXT, mistingRows, mistingState,
 } from "./water";
 
 const NOW = Date.parse("2026-11-02T17:42:00Z");
@@ -312,7 +312,7 @@ test("Today's cards, one per physical line (#1336), in their fixed order: their 
   expect(zoneSummaries({ ...from, today: { date: TODAY, zones: { wall: null } }, lines: from.lines.map((item) => ({ ...item, today: { minutes: null } })) }, null)[0].minutes).toBeNull();
 });
 
-test("a zone with a running line says so, and today's minutes never sit beside an older last water (#1308 visual QA 5)", () => {
+test("a zone with a running line says so (#1308 visual QA 5), and one that went dry says for how long (#2194)", () => {
   // L01 has run for 12 min (run now) while its last filed water is Friday's.
   const running = status("l01-running");
   const [wall, , center] = zoneSummaries(running, null);
@@ -322,18 +322,7 @@ test("a zone with a running line says so, and today's minutes never sit beside a
   // A running master valve counts for the wall, since it opens only with a feed.
   const master = { ...running, lines: running.lines.map((item) => (item.line_id === "L01" ? { ...item, state: { ...item.state, code: "idle" } } : item.line_id === "L03" ? { ...item, state: { ...item.state, code: "running" } } : item)) };
   expect(zoneSummaries(master as IrrigationStatus, null)[0].running).toBe(true);
-  // Once today's minutes are above 0, today's newest valve start (API-05, epoch s) stands in for an older last water.
-  const friday = "2026-10-30T14:31:00Z";
-  const starts = [Date.parse(denver("06:58")) / 1000, Date.parse(denver("10:30")) / 1000];
-  expect(zoneLastAt({ lastAt: friday, minutes: 12 }, starts, TODAY)).toBe(denver("10:30"));
-  // No minutes today, a last water already today, or no valve time known: the last water as filed.
-  expect(zoneLastAt({ lastAt: friday, minutes: 0 }, starts, TODAY)).toBe(friday);
-  expect(zoneLastAt({ lastAt: friday, minutes: null }, starts, TODAY)).toBe(friday);
-  expect(zoneLastAt({ lastAt: denver("07:31"), minutes: 12 }, starts, TODAY)).toBe(denver("07:31"));
-  expect(zoneLastAt({ lastAt: friday, minutes: 12 }, [], TODAY)).toBe(friday);
-  expect(zoneLastAt({ lastAt: null, minutes: 12 }, starts, TODAY)).toBe(denver("10:30"));
-  // A start from another day (the strip's window is today's) never stands in.
-  expect(zoneLastAt({ lastAt: friday, minutes: 12 }, [Date.parse("2026-11-01T20:00:00Z") / 1000], TODAY)).toBe(friday);
+  expect(zoneSummaries(status("wall-dry"), null).map((zone) => zone.noWater)).toEqual(["no water for 35 days", null, null, null, null, null]);
 });
 
 test("the status line's facts: what runs now and the earliest next run", () => {
@@ -352,6 +341,9 @@ test("a row's last water: its own outcome after it, another run's in the meta, o
   const skipped = { ...caretaker, last_outcome: { outcome: "skipped" as const, at: "2026-11-01T14:35:00Z", reason: "line paused" } };
   expect(plain(lastWaterParts(skipped, TODAY).state)).toBe("last 07:31, 12 min");
   expect(lastWaterParts(skipped, TODAY).meta).toMatch(/^last run Sun 07:35 · skipped · line paused$/);
+  // #2194: a later run opened the valve and brought no water, so its ok is not the last water's.
+  const dry = { ...caretaker, last_outcome: { outcome: "ok" as const, at: denver("10:30"), reason: null } };
+  expect([plain(lastWaterParts(dry, TODAY).state), lastWaterParts(dry, TODAY).meta]).toEqual(["last 07:31, 12 min", "last run 10:30 · ok"]);
   expect(lastWaterParts({ last_water: null, last_outcome: null }, TODAY)).toEqual({ state: "no water recorded", meta: null });
   expect(dayClockWords(denver("07:31"), TODAY)).toBe("07:31");
 });
@@ -494,27 +486,10 @@ test("the zone order is said as the controller makes it, with no retired words",
   expect(ZONE_ORDER_TEXT).not.toMatch(/\b(target|plan|mode|bypass|survival|burst)\b/i);
 });
 
-// ---------------------------------------------------------------------------------------------------- the daily record (W-31)
-test("the daily record's water: wetting, crop, house and total per day, a gap never zero, today so far, and the newest complete day", () => {
-  const water = (crop: number | null, complete = true) => ({ wetting_gal: crop === null ? null : crop / 2, crop_gal: crop, house_gal: crop === null ? null : 3, total_gal: crop === null ? null : crop + 3, complete });
-  const days = recordWaterDays([
-    { date: "2026-10-31", complete: true, water: water(40) },
-    { date: "2026-11-01", complete: true, water: water(null) },
-    { date: "2026-11-02", complete: false, water: water(12) },
-  ] as unknown as Parameters<typeof recordWaterDays>[0]);
-  expect(days).toEqual([
-    { date: "2026-10-31", wetting: 20, crop: 40, house: 3, total: 43, note: null },
-    { date: "2026-11-01", wetting: null, crop: null, house: null, total: null, note: null },
-    { date: "2026-11-02", wetting: 6, crop: 12, house: 3, total: 15, note: "so far" },
-  ]);
-  expect(lastRecordedDay(days)?.date).toBe("2026-10-31");
-  expect(lastRecordedDay(days.slice(1))).toBeNull();
-  const short = recordWaterDays([{ date: "2026-10-31", complete: true, water: water(40, false) }] as unknown as Parameters<typeof recordWaterDays>[0]);
-  expect(short[0].note).toBe("meter count incomplete");
-});
-
 test("Water's answer first (design review A4): what runs and until when, else the next run, in one sentence", () => {
   expect(waterAnswer(status("before-engine"), TODAY)).toBe("The controller reports no irrigation engine: no line runs from here until it does.");
   expect(waterAnswer(status("l01-running"), TODAY)).toMatch(/^Wall drip is running \(run now\)( until \d\d:\d\d)?\./);
   expect(waterAnswer(status(), TODAY)).toMatch(/^Nothing is running\./);
+  // #2194: a line that went dry comes first.
+  expect(waterAnswer(status("wall-dry"), TODAY)).toMatch(/^Wall drip has had no water for 35 days\. Nothing is running\. Next: /);
 });

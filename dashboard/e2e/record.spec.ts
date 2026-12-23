@@ -13,7 +13,7 @@ test("/record: the means row, the days newest first with today so far, the windo
   await load(page, "/record");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Daily record");
   await expect(page.getByRole("navigation", { name: "Record views" }).getByRole("link", { name: "Days" })).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("[data-mean]")).toHaveCount(8);
+  await expect(page.locator("[data-mean]")).toHaveCount(9);
   await expect(page.locator("[data-mean=in-band] .metric-value")).toHaveText(/^\d+\.\d%$/);
   const window = page.getByRole("list", { name: "Days shown" });
   await expect(window.getByRole("link", { name: "30 d" })).toHaveAttribute("aria-current", "page");
@@ -83,7 +83,7 @@ test("/record: before and after the law, between the means and the days; absent 
   await expect(periods).toContainText("Electricity counts only days with at least 70 % meter coverage.");
   await useScreensClock(page, request, ["in-band", "record-no-periods"]);
   await load(page, "/record");
-  await expect(page.locator("[data-mean]")).toHaveCount(8);
+  await expect(page.locator("[data-mean]")).toHaveCount(9);
   await expect(page.getByRole("heading", { name: "Before and after the law" })).toHaveCount(0);
 });
 

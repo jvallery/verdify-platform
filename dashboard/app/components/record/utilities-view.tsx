@@ -10,7 +10,7 @@ import { EmptyState, Panel, PanelErrorBoundary } from "../panel";
 import { Table, type TableColumn } from "../table";
 import { barDays } from "./band-view";
 import { DAY_ROWS, DayCell, unitHead } from "./days-table";
-import { irrigationGal, isSoFar, kwhCell, recordState, windowDays, type WindowDays } from "./record-model";
+import { irrigationGal, isSoFar, kwhCell, recordState, waterMeans, windowDays, type WindowDays } from "./record-model";
 
 export const UTILITIES_SYNC = "verdify:record-utilities";
 const SO_FAR = "so far";
@@ -30,13 +30,13 @@ export function electricityDays(days: readonly RecordDay[], record: DailyRecord)
   });
 }
 
-/** Water by use, bottom to top: wetting (misting and fog), irrigation, and house water. */
+/** Water by use, bottom to top: mist and fog, watering, and house water. */
 export const WATER_PARTS: readonly DailyStackPart[] = [
-  { key: "wetting", label: "Wetting", token: "--eq-mister" },
-  { key: "irrigation", label: "Irrigation", token: "--eq-water" },
+  { key: "wetting", label: "Mist and fog", token: "--eq-mister" },
+  { key: "irrigation", label: "Watering", token: "--eq-water" },
   { key: "house", label: "House", token: "--c-outdoor" },
 ];
-/** A day's water by use: irrigation is crop water less wetting (`irrigationGal`); today and an incomplete day lighter. */
+/** A day's water by use: watering is crop water less mist and fog (`irrigationGal`); today and an incomplete day lighter. */
 export function waterDays(days: readonly RecordDay[], record: DailyRecord): DailyStackDay[] {
   return days.map((day) => {
     const soFar = isSoFar(day, record);
@@ -61,8 +61,8 @@ const UTILITY_COLUMNS = (record: DailyRecord): readonly TableColumn<RecordDay>[]
   { key: "metered", header: "Reported", headerGroup: "Electricity, kWh", numeric: true, cell: (day) => formatNumber(day.energy.kwh_partial, 1) },
   { key: "coverage", header: unitHead("Coverage", "%"), numeric: true, cell: (day) => formatNumber(day.energy.coverage_pct, 0) },
   { key: "therms", header: unitHead("Gas", "therms (est.)"), numeric: true, cell: (day) => formatNumber(day.gas.therms_est, 2) },
-  { key: "wetting", header: "Wetting", headerGroup: "Water, gal", numeric: true, cell: (day) => formatNumber(day.water.wetting_gal, 0) },
-  { key: "irrigation", header: "Irrigation", headerGroup: "Water, gal", numeric: true, cell: (day) => formatNumber(irrigationGal(day.water), 0) },
+  { key: "wetting", header: "Mist and fog", headerGroup: "Water, gal", numeric: true, cell: (day) => formatNumber(day.water.wetting_gal, 0) },
+  { key: "irrigation", header: "Watering", headerGroup: "Water, gal", numeric: true, cell: (day) => formatNumber(irrigationGal(day.water), 0) },
   { key: "house", header: "House", headerGroup: "Water, gal", numeric: true, cell: (day) => formatNumber(day.water.house_gal, 0) },
   { key: "total", header: "All", headerGroup: "Water, gal", numeric: true, cell: (day) => formatNumber(day.water.total_gal, 0) },
 ];
@@ -102,7 +102,7 @@ export function UtilitiesView({ read, days }: { read: PanelRead<DailyRecord>; da
       </Panel>
     </div>
     <Panel title="Water per day by use" thing="water" reserve="lg" {...panel(noWater, "No water record in this window.")}
-      foot={`Crop water is wetting and irrigation; house water is the rest the meter counted, such as the hose. Crop water: ${meansLine(d7?.crop_gal, d30?.crop_gal, "gal")}.`}>
+      foot={`${waterMeans(d7).map(({ key, label }) => `${label}: ${meansLine(d7?.[key], d30?.[key], "gal")}.`).join(" ")} House water is the rest the meter counted, such as the hose.`}>
       {record && <PanelErrorBoundary thing="the water chart" onRetry={read.retry}>
         <DailyStack title="Water per day by use" captionHidden unit="gal" parts={WATER_PARTS} days={waterDays(shown, record)} format={gallons} syncKey={UTILITIES_SYNC} onPick={pick} />
       </PanelErrorBoundary>}

@@ -14,7 +14,7 @@ import { nowAnswer } from "../../lib/now-answer";
 import { panelRead, useApiRead, useNowRead } from "../../lib/queries";
 import { UUID, advance, renderWithApi, startFixtureApi, stopFixtureApi, writes } from "../../lib/test-fixture-api";
 import { text } from "../test-render";
-import { NOT_CONFIRMED_HREF, NeedsYou, RESOLVED_HREF, emptyLine, faultText, needsTally, openAlertsOf, resolvedCount, reviewRow, topAlerts } from "./needs-someone";
+import { NOT_CONFIRMED_HREF, NeedsYou, RESOLVED_HREF, criticalAlert, emptyLine, faultText, needsTally, openAlertsOf, resolvedCount, reviewRow, topAlerts } from "./needs-someone";
 
 afterEach(() => { cleanup(); stopFixtureApi(); });
 
@@ -216,6 +216,11 @@ test("the top three: critical, warning, info, each in API-14's order; acknowledg
   const resolved = [...items, alert(6, "critical", "2026-11-02T08:00:00Z", "resolved")];
   expect(topAlerts(resolved, new Map([[6, resolved[5]]])).map((item) => item.id)).toEqual([3, 2, 4]);
   expect(topAlerts(items.map((item) => (item.id === 5 ? { ...item, status: "resolved" } : item)), new Map([[5, items[4]]])).map((item) => item.id)).toEqual([3, 2, 4]);
+  // #2194: the answer says the critical one, first one nobody has acknowledged, then an acknowledged one that is still open.
+  expect(criticalAlert([items[4], items[2]])).toMatchObject({ id: 3, status: "open" });
+  expect(criticalAlert([items[2]], new Map([[3, { ...items[2], status: "acknowledged" }]]))).toMatchObject({ id: 3, status: "acknowledged" });
+  expect(criticalAlert(resolved.filter((item) => item.id !== 3))).toMatchObject({ id: 5, status: "acknowledged" });
+  expect(criticalAlert(resolved.filter((item) => item.severity !== "critical" || item.status === "resolved"))).toBeNull();
 });
 
 test("a late daily review: one row with Open into Review, and its daily_review_missed alert is not listed again", async () => {

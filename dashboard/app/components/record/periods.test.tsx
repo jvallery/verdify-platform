@@ -29,6 +29,10 @@ test("the change is the later mean less the earlier, as served; a null mean is a
   expect([row("nights").before, row("nights").since, row("nights").change]).toEqual(["0 of 29", "1 of 3", null]);
   // Drying is served in hours and shown in minutes.
   expect([row("drying").before, row("drying").since]).toEqual(["26", "53"]);
+  // The water and its two parts (#2194).
+  expect(["water", "watering", "mist"].map((key) => [row(key).label, row(key).since])).toEqual([
+    ["Water, gal", "34"], ["Of which watering, gal", "28"], ["Of which mist and fog, gal", "6"],
+  ]);
   // Run time has no plainly better direction, so it is never coloured.
   expect(row("heat1").tone).toBe("neutral");
 });

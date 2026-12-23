@@ -2375,8 +2375,10 @@ components:
         next_run: {anyOf: [{$ref: '#/components/schemas/NextRun'}, {type: 'null'}]}
         last_water:
           description: >-
-            The newest run on the line that opened a valve: relay-edge runs, joined to their ledger row when there is
-            one; the run in progress and VPD episodes included
+            When the line last gave water. A drip line: its newest finished run that brought water by the watering
+            alert's rule (half its planned time, and on the water meter a gallon a planned minute), else its valve's
+            newest opening before its first run on the ledger. A mist line and fog: the newest run that opened the
+            valve, the run in progress and VPD episodes included
           anyOf:
             - type: 'null'
             - type: object
@@ -2433,7 +2435,7 @@ components:
       description: >-
         A physical line (#1336): Wall drip (every wall and shelf), Center drip, and the Center, South and West misters,
         each with a clean and a fertilized variant mapped to its relay. Fog is a climate device, not a physical line
-      required: [circuit_id, name, zone, kind, clean, fertilized]
+      required: [circuit_id, name, zone, kind, clean, fertilized, no_water_days]
       properties:
         circuit_id: {$ref: '#/components/schemas/CircuitId'}
         name: {type: string}
@@ -2441,6 +2443,11 @@ components:
         kind: {type: string, enum: [drip, mister]}
         clean: {$ref: '#/components/schemas/CircuitVariant'}
         fertilized: {$ref: '#/components/schemas/CircuitVariant'}
+        no_water_days:
+          type: [integer, 'null']
+          description: >-
+            Local days since either variant last gave water, once they are more than twice the longest gap between the
+            days its enabled schedules plan; null before that, without a schedule and with no water on record
     IrrigationStatus:
       type: object
       required: [server_time, engine, program, lines, circuits, active_runs, today, limits, leak, occupancy, fallback_active, freshness]
@@ -3166,7 +3173,7 @@ components:
     RecordMeans:
       type: object
       description: Means over complete days only
-      required: [days, both_pct, temp_pct, vpd_pct, nights_dried, climate_starts, climate_run_h, heat1_run_h, heat2_run_h, kwh, therms_est, crop_gal, drying_h]
+      required: [days, both_pct, temp_pct, vpd_pct, nights_dried, climate_starts, climate_run_h, heat1_run_h, heat2_run_h, kwh, therms_est, crop_gal, irrigation_gal, wetting_gal, drying_h]
       properties:
         days: {type: integer, description: How many complete days the mean covers}
         both_pct: {type: [number, 'null']}
@@ -3180,6 +3187,8 @@ components:
         kwh: {type: [number, 'null']}
         therms_est: {type: [number, 'null']}
         crop_gal: {type: [number, 'null']}
+        irrigation_gal: {type: [number, 'null'], description: 'Watering: crop_gal less wetting_gal'}
+        wetting_gal: {type: [number, 'null'], description: Mist and fog}
         drying_h: {type: [number, 'null']}
     RelayCheck:
       type: object
