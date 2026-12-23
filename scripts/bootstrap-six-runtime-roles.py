@@ -11,10 +11,10 @@ import tempfile
 
 DUTIES = ("grafana", "planner", "setpoint_server", "lab_publisher", "vision")
 # Duties whose login has no consumer (RULINGS R2). The hook neither receives, installs nor attests their credential.
-# A retired duty retires in two steps (#2073): its login first loses its credential (328), then a migration drops its
-# roles (#1543). So the role contract checks a retired login only for absence, or for no verifier and no session, and
-# every seal predicate that names it holds while the role does not exist (retired_guard_sql).
-RETIRED_DUTIES = ()
+# A retired duty retires in two steps (#2073): its login first loses its credential (337), then a migration drops its
+# roles. So the role contract checks a retired login only for absence, or for no verifier and no session, and every seal
+# predicate that names it holds while the role does not exist (retired_guard_sql).
+RETIRED_DUTIES = ("planner",)
 ACTIVE_DUTIES = tuple(d for d in DUTIES if d not in RETIRED_DUTIES)
 PREDECESSORS = {
     "api": "ad619765f93959500d7ed438f90000ceaf614b2f744553d4a4e269a7b15103d3",
@@ -1771,6 +1771,29 @@ def sealed_sql_336():
         + predecessor.replace(current, seal_profile_sql(336, SUCCESSOR_336), 1)
         + " AND "
         + ledger_row_sql(*RETIRED_PARTS_MIGRATION)
+        + ")"
+    )
+
+
+DATABASE_LOGINS_MIGRATION = (
+    337,
+    "337-database-logins.sql",
+    "4e20ef19bf82e3cb9f22014a0b8819fcec77bcd7f5d3e93014753500e802ef6f",
+)
+# Three logins that no seal reads: the metrics exporter gets one, the planner's and agent are off. The seals stay 336's.
+SUCCESSOR_337 = SUCCESSOR_336
+
+
+def sealed_sql_337():
+    # Keep every 336 predicate and bind the exact 337 runner stamp with its seals.
+    predecessor = sealed_sql_336()
+    current = seal_profile_sql(336, SUCCESSOR_336)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(337, SUCCESSOR_337), 1)
+        + " AND "
+        + ledger_row_sql(*DATABASE_LOGINS_MIGRATION)
         + ")"
     )
 

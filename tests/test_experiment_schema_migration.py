@@ -432,6 +432,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "335-water-and-power-counted-right.sql",
         # The retired roles, views and table go, forward only.
         "336-retired-parts.sql",
+        # The metrics exporter gets its own login and two logins are switched off, forward only.
+        "337-database-logins.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

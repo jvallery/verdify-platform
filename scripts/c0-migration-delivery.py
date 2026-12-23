@@ -654,6 +654,12 @@ SUCCESSOR_336_DIGESTS = {
     "verdify_ingestor_runtime_login": "b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336",
 }
 SUCCESSOR_336_MCP_DIGEST = "c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336c336"
+# Exact337: three database logins that no seal reads. The metrics exporter gets one of its own, and two are switched off.
+# No seal moves. It follows 336.
+SUCCESSOR_337 = "337-database-logins.sql"
+SUCCESSOR_337_SHA256 = "4e20ef19bf82e3cb9f22014a0b8819fcec77bcd7f5d3e93014753500e802ef6f"
+SUCCESSOR_337_DIGESTS = SUCCESSOR_336_DIGESTS
+SUCCESSOR_337_MCP_DIGEST = SUCCESSOR_336_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -749,6 +755,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_334,
         SUCCESSOR_335,
         SUCCESSOR_336,
+        SUCCESSOR_337,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -831,6 +838,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_334_SHA256,
                 SUCCESSOR_335_SHA256,
                 SUCCESSOR_336_SHA256,
+                SUCCESSOR_337_SHA256,
             ),
             strict=True,
         ):
@@ -1161,6 +1169,7 @@ COMMIT;"""
         (SUCCESSOR_334, SUCCESSOR_334_DIGESTS),
         (SUCCESSOR_335, SUCCESSOR_335_DIGESTS),
         (SUCCESSOR_336, SUCCESSOR_336_DIGESTS),
+        (SUCCESSOR_337, SUCCESSOR_337_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1330,6 +1339,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_335_MCP_DIGEST
         if SUCCESSOR_336 in later:
             expected_mcp = SUCCESSOR_336_MCP_DIGEST
+        if SUCCESSOR_337 in later:
+            expected_mcp = SUCCESSOR_337_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

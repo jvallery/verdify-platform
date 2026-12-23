@@ -62,7 +62,7 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 
 | Secret | Key | Consumed by (ref type) |
 |---|---|---|
-| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup`, `verdify-db-base-backup` (#1548) and `verdify-db-exporter` (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
+| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup` and `verdify-db-base-backup` (#1548) (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
 | `verdify-app-secrets` | `VERDIFY_WRITE_API_KEY` | api (`secretKeyRef`, req; write guard `api/main.py`) |
 | `verdify-app-secrets` | `MQTT_USER`, `MQTT_PASS` | ingestor (`secretKeyRef`, req); the HAOS broker login of the Frigate occupancy subscriber (`ingestor/occupancy_mqtt.py`, #1370, read-only) |
 | `verdify-app-secrets` | `ESP32_API_KEY` | ingestor (`secretKeyRef`, req) and the firmware builder (compiled into the signed image); **device-affecting** |
@@ -247,8 +247,9 @@ require the owner's established URL-safe password generation.
 | `verdify-setpoint-server-runtime-db` | `password` | `verdify_setpoint_server_runtime_login` | setpoint-server; six-runtime-role bootstrap |
 | `verdify-lab-publisher-runtime-db` | `password` | `verdify_lab_publisher_runtime_login` | lab-publisher; six-runtime-role bootstrap |
 | `verdify-vision-runtime-db` | `password` | `verdify_vision_runtime_login` | vision CronJob; six-runtime-role bootstrap |
-| `verdify-planner-runtime-db` | `password` | `verdify_planner_runtime_login` | six-runtime-role bootstrap only (no runtime uses the login); leaves with the planner roles' drop (#1695) |
+| `verdify-planner-runtime-db` | `password` | `verdify_planner_runtime_login` | none (337 switched the login off); leaves with the planner roles' drop (#1695) |
 | `verdify-matview-refresh-runtime-db` | `password` | `verdify_matview_refresh_runtime_login` | `verdify-band-curve-refresh`; maintenance role bootstrap |
+| `verdify-db-exporter-runtime-db` | `password` | `verdify_db_exporter_runtime_login` (`pg_monitor` only) | `verdify-db-exporter`; maintenance role bootstrap |
 
 The maintenance bootstrap receives its keys and the owner key only for
 installation. It locks and rechecks NULL state, authenticates any existing

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Initial-only custody for the fixed #643 maintenance duty and, when its Secret holds a value, the dashboard
-login (#1143): set a password only while it is NULL, attest as the login, and refuse a mismatch. Nothing rotates."""
+"""Initial-only custody for the fixed #643 maintenance duty, the metrics exporter's login and, when its Secret holds a
+value, the dashboard login (#1143): set a password only while it is NULL, attest as the login, and refuse a mismatch.
+Nothing rotates."""
 
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ _spec.loader.exec_module(_ordinary)
 BootstrapError = _ordinary.BootstrapError
 psql = _ordinary.psql
 DUTIES = ("matview_refresh",)
+# The exporter's login (337) has pg_monitor and nothing else: no duty role, no schema and no attestation function.
+EXPORTER_DUTY = "db_exporter"
 # Exact bodies are bound from migration276. No arbitrary role/function argument.
 FUNCTIONS = {
     "verdify_matview_refresh_runtime.fn_attest_login()": (
@@ -103,8 +106,19 @@ def function_check(signature, body_sha, definer):
     )
 
 
+def exporter_sql():
+    """The exporter's login has one membership, pg_monitor without the admin option, and no other right or object."""
+    return (
+        "EXISTS(SELECT 1 FROM pg_roles r WHERE r.rolname='verdify_" + EXPORTER_DUTY + "_runtime_login'"
+        " AND r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication"
+        " AND NOT r.rolbypassrls AND pg_has_role(r.oid,'pg_monitor','USAGE')"
+        " AND (SELECT count(*)=1 AND NOT bool_or(m.admin_option) FROM pg_auth_members m WHERE m.member=r.oid)"
+        " AND NOT EXISTS(SELECT 1 FROM pg_shdepend d WHERE d.refclassid='pg_authid'::regclass AND d.refobjid=r.oid))"
+    )
+
+
 def contract_sql():
-    checks = [_ordinary.sealed_sql()]
+    checks = [_ordinary.sealed_sql(), exporter_sql()]
     for duty in DUTIES:
         login = "verdify_" + duty + "_runtime_login"
         checks.extend(duty_checks(duty))
@@ -144,7 +158,7 @@ def bootstrap():
     admin = os.environ.get("DB_ADMIN_PASSWORD", "")
     if os.environ.get("DB_ADMIN_USER") != "verdify" or not os.environ.get("DB_NAME") or not admin:
         raise BootstrapError("owner/configured database custody required")
-    credentials = {d: os.environ.get(d.upper() + "_DB_PASSWORD", "") for d in DUTIES}
+    credentials = {d: os.environ.get(d.upper() + "_DB_PASSWORD", "") for d in (*DUTIES, EXPORTER_DUTY)}
     dashboard = os.environ.get(DASHBOARD_DUTY.upper() + "_DB_PASSWORD", "")
     if dashboard:
         credentials[DASHBOARD_DUTY] = dashboard
@@ -174,7 +188,8 @@ def bootstrap():
 
     def attest(duty):
         role = "verdify_" + duty + "_runtime"
-        if psql(role + "_login", credentials[duty], ["SELECT " + role + ".fn_attest_login()"]) != "t":
+        check = exporter_sql() if duty == EXPORTER_DUTY else role + ".fn_attest_login()"
+        if psql(role + "_login", credentials[duty], ["SELECT " + check]) != "t":
             raise BootstrapError("actual bounded login attestation refused")
 
     for duty in credentials:
@@ -220,8 +235,10 @@ def bootstrap():
         attest(duty)
     if psql("verdify", admin, ["SELECT " + guard]) != "t":
         raise BootstrapError("ending maintenance contract changed")
-    count = "two exact logins" if dashboard else "one exact login"
-    print(f"[maintenance-runtime-bootstrap] {count} attested; initial-only custody; prior seals unchanged")
+    print(
+        f"[maintenance-runtime-bootstrap] {len(credentials)} exact logins attested; initial-only custody; "
+        "prior seals unchanged"
+    )
     if not dashboard:
         print("[maintenance-runtime-bootstrap] dashboard duty skipped: no DASHBOARD_DB_PASSWORD value")
 

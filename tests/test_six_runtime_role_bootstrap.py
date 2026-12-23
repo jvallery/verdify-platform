@@ -76,7 +76,7 @@ def test_existing_verifiers_authenticate_without_reinstallation(configured):
 
 
 def test_mismatched_existing_secret_cannot_rotate(configured):
-    calls = executor(configured, absent=False, denied="verdify_planner_runtime_login")
+    calls = executor(configured, absent=False, denied="verdify_vision_runtime_login")
     with pytest.raises(module.BootstrapError):
         module.bootstrap()
     assert not any(c[2].get("transactional") for c in calls)
@@ -84,7 +84,7 @@ def test_mismatched_existing_secret_cannot_rotate(configured):
 
 @pytest.mark.parametrize("bad", ["", "x" * 63, "x" * 65, "'" * 64, "\\" * 64])
 def test_unsafe_password_shape_has_no_database_effect(configured, bad):
-    configured.setenv("PLANNER_DB_PASSWORD", bad)
+    configured.setenv("VISION_DB_PASSWORD", bad)
     calls = executor(configured)
     with pytest.raises(module.BootstrapError):
         module.bootstrap()
@@ -92,7 +92,7 @@ def test_unsafe_password_shape_has_no_database_effect(configured, bad):
 
 
 def test_duplicate_credentials_have_no_database_effect(configured):
-    configured.setenv("PLANNER_DB_PASSWORD", module.os.environ["GRAFANA_DB_PASSWORD"])
+    configured.setenv("VISION_DB_PASSWORD", module.os.environ["GRAFANA_DB_PASSWORD"])
     calls = executor(configured)
     with pytest.raises(module.BootstrapError):
         module.bootstrap()
@@ -486,6 +486,17 @@ def test_the_hook_names_no_dropped_duty_so_it_passes_before_and_after_its_roles_
     calls = executor(configured)
     module.bootstrap()
     assert "admin_option" in str(calls) and "ha_backfill" not in str(calls)
+
+
+def test_the_retired_planner_duty_stays_in_the_contract_without_custody(configured):
+    assert module.RETIRED_DUTIES == ("planner",) and "planner" in module.DUTIES
+    # Checked only for no verifier and no session, or absence (#2073).
+    assert module.retired_login_sql("planner") in module.admin_role_contract_sql()
+    configured.setenv("PLANNER_DB_PASSWORD", "retired_fixture_".ljust(64, "p"))
+    calls = executor(configured)
+    module.bootstrap()
+    assert not any(c[0] == "verdify_planner_runtime_login" for c in calls)
+    assert "\\password verdify_planner_runtime_login" not in str(calls)
 
 
 # ── #2073: a retired duty's roles can be dropped without failing this hook ──────────────────────────────────────────
