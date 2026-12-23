@@ -20,6 +20,10 @@ DAILY_REVIEW = "DAILY_REVIEW"
 MANUAL = "MANUAL"
 REVIEW_EVENT_TYPES = {"daily": DAILY_REVIEW, "manual": MANUAL}
 
+# The two weeks the furnace and fan figures stand beside: the first with the present law, band and daily mist. The pull
+# request that changes the law, or that follows a change of the band, moves them; the new weeks may still lie ahead.
+REFERENCE_PERIOD = (date(2026, 11, 18), date(2026, 12, 1))
+
 # Plan section 5.7: the simulated price of each band edit, as the difference from the law on today's band.
 # Each cell is "model A / model B" (the two thermal models of section 5.1). Year and winter tables.
 PRICE_LIST_COLUMNS = (
@@ -74,12 +78,17 @@ greenhouse: your tools read, and review_write stores your review. Your job is to
 review.
 
 What to do on this wake-up:
-1. Read the record below (the reviewed day and the seven days before it, the band in force, the law's drying
-   record, alerts and the forecast). Use your read tools only where the record leaves a question open. What they
-   give as current is the state now, not the state on the reviewed day.
-2. Write the review: what happened, against the band and against the seven days before; what the relay starts,
-   run hours, electricity, gas and water say; when drying was wanted and refused, and why; anything that needs the
-   owner (a fault, a sensor, a lost OFF event, a stuck line). Plain text, at most 4000 characters, numbers with units.
+1. Read the record below. Use your read tools only where the record leaves a question open. What they give as current
+   is the state now, not the state on the reviewed day.
+2. Write the review: plain text, at most 4000 characters, numbers with units. The first paragraph holds only what needs
+   the owner: the line "Needs you:", then one line for each open item, in the order given:
+   "- <what is wrong, its cause if the record names it, what to do>: <age>."
+   Copy the age as it stands. Items with the same cause and the same age share a line. An acknowledged item is still
+   open: keep its line and say that it was acknowledged.
+   When nothing is open, the whole first paragraph is "Nothing needs you."
+   After an empty line comes the day: what happened, against the band, the seven days before and the reference period;
+   what the relay starts, run hours, electricity, gas and water say; when drying was wanted and refused, and why;
+   anything wrong that no open item names.
 3. If, and only if, the record supports it, propose ONE band edit: the new values of the band rows it changes and
    the price-list row(s) below that price it, quoted as written, with the season (year or winter). Say what the
    owner gives up for what. Never propose an edit the price list does not price. The owner applies it in the band
@@ -90,6 +99,8 @@ What to do on this wake-up:
 How to read the record:
 - heat1, the electric heater, is the primary heater: its long run time is intended. heat2, the gas furnace, is the
   backup.
+- The reference period had the law and the band of today. Cold alone makes the furnace run more: name outdoor_f with
+  every comparison.
 - kwh_metered comes from a meter, therms_est from the furnace's run time, and water_gal is all metered water. The
   scorecard's kwh is a model's estimate, and its water_gal leaves out the water that it cannot match to a run: quote
   the record's figures.
@@ -98,7 +109,7 @@ How to read the record:
   itself it judges the night that begins that evening.
 - Above about 85 F outdoors the house cannot hold the band. That is the building's limit, not the law's.
 - irrigation_status shows each watering line now, irrigation_history its runs. One missed run can stand in the
-  alerts, the history and the schedule: count it once. A line that shows no fault can still have missed its run."""
+  open items, the history and the schedule: count it once. A line that shows no fault can still have missed its run."""
 
 
 def _fmt(value: Any) -> str:
@@ -110,15 +121,14 @@ def _fmt(value: Any) -> str:
 
 
 def _table(columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
-    lines = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
-    lines += ["| " + " | ".join(_fmt(cell) for cell in row) + " |" for row in rows]
-    return "\n".join(lines)
+    lines = [columns, ["---"] * len(columns), *rows]
+    return "\n".join("|" + "|".join(_fmt(cell) for cell in line) + "|" for line in lines)
 
 
-# The daily record columns shown, in order (v_daily_record, migration 310).
+# The daily record columns shown, in order: v_daily_record's, and the day's outdoor mean, reservoir and controller.
 RECORD_COLUMNS = (
     "date",
-    "complete",
+    "outdoor_f",
     "both_in_band_pct",
     "temp_in_band_pct",
     "vpd_in_band_pct",
@@ -131,11 +141,8 @@ RECORD_COLUMNS = (
     "heat2_run_h",
     "fan1_run_h",
     "fan2_run_h",
-    "vent_run_h",
     "fog_starts",
     "fog_run_h",
-    "starts_misters",
-    "run_h_misters",
     "kwh_metered",
     "therms_est",
     "water_gal",
@@ -143,7 +150,70 @@ RECORD_COLUMNS = (
     "drying_runs",
     "furnace_starts_after_drying",
     "lost_off_h",
+    "reservoir_ph",
+    "reservoir_ec_us_cm",
+    "controller_memory_low_since_start_kb",
+    "controller_restarts",
 )
+BAND_EDGES = ("band_temp_low", "band_temp_high", "band_vpd_low", "band_vpd_high")
+BAND_ANCHORS = ("sr", "sm", "ss", "mid")
+
+
+def _mean_row(label: str, rows: Sequence[Mapping[str, Any]]) -> list[Any]:
+    """The mean of every record column with numbers."""
+    row: list[Any] = [label]
+    for column in RECORD_COLUMNS[1:]:
+        values = [float(r[column]) for r in rows if r.get(column) is not None and not isinstance(r[column], bool)]
+        row.append(round(sum(values) / len(values), 2) if values else None)
+    return row
+
+
+def _record_text(record: Sequence[Mapping[str, Any]], reference: Sequence[Mapping[str, Any]]) -> str:
+    rows = [[row.get(c) for c in RECORD_COLUMNS] for row in record]
+    if record[0].get("complete") is False:
+        rows[0][0] = f"{rows[0][0]} so far"
+    if record[1:]:
+        rows.append(_mean_row(f"mean of the {len(record) - 1} days before", record[1:]))
+    if reference:
+        label = "reference: mean of the {} days from {} to {}".format(len(reference), *REFERENCE_PERIOD)
+        rows.append(_mean_row(label, reference))
+    return _table(RECORD_COLUMNS, rows)
+
+
+def _age(days: int) -> str:
+    return "since today" if days < 1 else "1 day" if days == 1 else f"{days} days"
+
+
+def _open_items_text(
+    alerts: Sequence[Mapping[str, Any]], lasted: Mapping[tuple[str, str], tuple[int | None, str]]
+) -> str:
+    """Every alert nobody has closed, by severity, then age. A warning or a critical one is an item for the owner,
+    information is not. ``lasted``: the days of a trouble that can be older than its alert, by alert type and subject."""
+
+    def age(alert: Mapping[str, Any]) -> tuple[int, str]:
+        days, words = lasted.get((alert["alert_type"], alert["subject"]), (None, ""))
+        return (days, f"{_age(days)} {words}") if days else (alert["days"], _age(alert["days"]))
+
+    def order(alert: Mapping[str, Any]) -> tuple[int, int]:
+        return ("critical", "warning", "info").index(alert["severity"]), -age(alert)[0]
+
+    items, information = [], []
+    for alert in sorted(alerts, key=order):
+        times = alert["times"] or 1
+        row = (
+            alert["severity"],
+            alert["subject"],
+            age(alert)[1],
+            f"{times} times since {alert['first_day']}" if times > 1 else f"{alert['days_of_7']} of the last 7 days",
+            "yes" if alert["acknowledged"] else "no",
+            alert["message"],
+        )
+        (information if alert["severity"] == "info" else items).append(row)
+    columns = ("severity", "subject", "age", "raised", "acknowledged", "message")
+    text = _table(columns, items) if items else "Nothing is open."
+    if information:
+        text += "\n\nFor information only, not an open item:\n\n" + _table(columns, information)
+    return text
 
 
 def price_list_text() -> str:
@@ -157,19 +227,68 @@ def price_list_text() -> str:
 
 
 def render_context(context: Mapping[str, Any]) -> str:
-    """The record as text. ``context`` keys: record (rows of RECORD_COLUMNS, newest first), band (param -> value),
-    drying (dr -> minutes wanted and refused; None when the law did not report), drying_meter (latest JSON or None),
-    alerts (rows of alert_type, severity, opened, still_open), forecast (rows of day, min_f, max_f, min_rh)."""
+    """The record as text. ``context`` keys: open (the alerts nobody has closed), lines (one row for each watering line),
+    reservoir (its range, the last day in it and the days since), record (rows of RECORD_COLUMNS, newest first),
+    reference (the same for REFERENCE_PERIOD), band (param -> value), drying (dr -> minutes wanted and refused; None when
+    the law did not report), forecast (rows of day, min_f, max_f, min_rh)."""
     parts = []
+    lines = context.get("lines") or []
+    reservoir = context.get("reservoir") or {}
+    lasted = {
+        ("irrigation_run_missed", f"irrigation.{line['line_id']}"): (line["dry_days"], "without water")
+        for line in lines
+    }
+    lasted["reservoir_out_of_range", "device.hydro_probe"] = (reservoir.get("days"), "out of range")
+    alerts = context.get("open")
+    parts.append(
+        "## Open items\n\n"
+        + ("Not available. Take them from the alerts tool." if alerts is None else _open_items_text(alerts, lasted))
+    )
+    parts.append(
+        "## Watering lines\n\n"
+        + (
+            _table(
+                ("line", "last metered water", "days without water", "misses in a row", "why the newest was missed"),
+                [
+                    (
+                        f"{line['line_id']} {line['name']}" + ("" if line["scheduled"] else ", no schedule"),
+                        line["last_water"] or "never",
+                        line["dry_days"],
+                        line["misses"],
+                        line["why"],
+                    )
+                    for line in lines
+                ],
+            )
+            if lines
+            else "Not available."
+        )
+    )
+    columns = ("range", "last_day", "days")
+    parts.append(
+        "## The reservoir\n\n"
+        + (
+            _table(("its range", "last day in range", "days since"), [[reservoir[c] for c in columns]])
+            if reservoir
+            else "Not available."
+        )
+    )
     record = context.get("record") or []
     parts.append(
         "## The daily record (newest first)\n\n"
-        + (_table(RECORD_COLUMNS, [[row.get(c) for c in RECORD_COLUMNS] for row in record]) if record else "No rows.")
+        + (_record_text(record, context.get("reference") or []) if record else "No rows.")
     )
     band = context.get("band") or {}
     parts.append(
-        "## The band in force (edge anchors)\n\n"
-        + (_table(("row", "value"), sorted(band.items())) if band else "Not available.")
+        "## The band in force (a value's name is edge_anchor, as in band_temp_low_sr)\n\n"
+        + (
+            _table(
+                ("edge", *BAND_ANCHORS),
+                [[edge, *(band.get(f"{edge}_{anchor}") for anchor in BAND_ANCHORS)] for edge in BAND_EDGES],
+            )
+            if band
+            else "Not available."
+        )
     )
     drying = context.get("drying")
     if drying is None:
@@ -179,13 +298,7 @@ def render_context(context: Mapping[str, Any]) -> str:
         parts.append(
             "## The law's drying record (minutes with drying wanted, by why it did not run; 'none' = it ran)\n\n"
             + (_table(("reason", "minutes"), rows) if rows else "Drying was not wanted.")
-            + f"\n\nLatest drying meter: {_fmt(context.get('drying_meter'))}"
         )
-    alerts = context.get("alerts") or []
-    parts.append(
-        "## Alerts opened in the last 24 h\n\n"
-        + (_table(("alert_type", "severity", "opened", "still_open"), alerts) if alerts else "None.")
-    )
     forecast = context.get("forecast") or []
     parts.append(
         "## Forecast, next 72 h (local days)\n\n"

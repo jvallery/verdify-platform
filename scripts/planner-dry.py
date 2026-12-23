@@ -32,7 +32,7 @@ def check(prompt: str, run_id: str, review_date: date) -> list[str]:
         if needle not in prompt:
             problems.append(f"missing {needle!r}")
     for row in (*rp.PRICE_LIST_YEAR, *rp.PRICE_LIST_WINTER):
-        if "| " + " | ".join(row) + " |" not in prompt:
+        if "|" + "|".join(row) + "|" not in prompt:
             problems.append(f"price list row missing: {row[0]}")
     for tool in RETIRED_TOOLS:
         if tool in prompt:

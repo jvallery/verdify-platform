@@ -2,7 +2,7 @@
 
 The task requests yesterday's review after 07:00 local, delivers it to Hermes with bounded retries, records the run's
 end and usage, fails a review whose run ended without review_write, and raises daily_review_missed after 10:00 until
-the review is written. No test reaches a database or a network.
+the review is written. The last tests read the input it renders. No test reaches a database or a network.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ for key, value in {
 }.items():
     os.environ.setdefault(key, value)
 
+import review_prompt  # noqa: E402
 from tasks import heartbeat  # noqa: E402
 
 from verdify_schemas.alerts import AlertEnvelope  # noqa: E402
@@ -217,3 +218,124 @@ def test_the_missed_alert_payload_is_a_valid_envelope_with_no_free_text_failure(
         "attempts": 6,
         "failure": "attempts_exhausted",
     }
+
+
+def _input(**context) -> dict[str, str]:
+    """The rendered input by heading."""
+    sections = review_prompt.render_context(context).split("## ")[1:]
+    return {heading: text.strip() for heading, text in (section.split("\n", 1) for section in sections)}
+
+
+def _alert(**changes) -> dict:
+    """One row of the open-alerts query."""
+    return {
+        "alert_type": "house_cold",
+        "severity": "warning",
+        "subject": "climate.house",
+        "message": "Cold",
+        "acknowledged": False,
+        "days": 0,
+        "times": None,
+        "first_day": date(2026, 11, 17),
+        "days_of_7": 1,
+    } | changes
+
+
+def _line(**changes) -> dict:
+    """One row of the watering lines."""
+    return {
+        "line_id": "L01",
+        "name": "Drip",
+        "scheduled": True,
+        "last_water": date(2026, 11, 17),
+        "dry_days": 35,
+        "misses": 20,
+        "why": "L04 held the water",
+    } | changes
+
+
+def test_each_open_item_carries_the_age_the_review_copies():
+    text = _input(
+        open=[
+            _alert(subject="deploy", severity="info", days=1),
+            _alert(subject="climate.temp_intake", times=51, first_day=date(2026, 10, 24), days_of_7=7),
+            _alert(days=3, days_of_7=4, acknowledged=True),
+            _alert(alert_type="irrigation_fault", severity="critical", subject="irrigation.L01", days=2),
+            # Raised again yesterday, but the line has been without water for 35 days.
+            _alert(alert_type="irrigation_run_missed", severity="critical", subject="irrigation.L01", days=1),
+            _alert(alert_type="reservoir_out_of_range", subject="device.hydro_probe"),
+        ],
+        lines=[_line()],
+        reservoir={"range": "pH 5.5 to 6.5", "last_day": date(2026, 11, 25), "days": 27},
+    )["Open items"]
+    items, information = text.split("\n\nFor information only, not an open item:\n\n")
+    assert items.splitlines()[2:] == [
+        "|critical|irrigation.L01|35 days without water|1 of the last 7 days|no|Cold|",
+        "|critical|irrigation.L01|2 days|1 of the last 7 days|no|Cold|",
+        "|warning|device.hydro_probe|27 days out of range|1 of the last 7 days|no|Cold|",
+        "|warning|climate.house|3 days|4 of the last 7 days|yes|Cold|",
+        "|warning|climate.temp_intake|since today|51 times since 2026-10-24|no|Cold|",
+    ]
+    assert information.splitlines()[2:] == ["|info|deploy|1 day|1 of the last 7 days|no|Cold|"]
+
+
+def test_with_nothing_open_the_whole_first_paragraph_is_nothing_needs_you():
+    assert _input(open=[])["Open items"] == "Nothing is open."
+    assert _input(open=[_alert(severity="info")])["Open items"].startswith("Nothing is open.\n\nFor information only")
+    prompt = review_prompt.build_review_prompt(
+        run_id=RUN_ID, kind="daily", review_date=date(2026, 11, 16), context={"open": []}
+    )
+    assert 'When nothing is open, the whole first paragraph is "Nothing needs you."' in prompt
+
+
+def test_a_failed_alert_read_is_not_taken_for_nothing_open():
+    class Failing(Conn):
+        async def fetch(self, sql, *args):
+            if "FROM alert_log" in sql:
+                raise heartbeat.asyncpg.PostgresError
+            return await super().fetch(sql, *args)
+
+    conn = Failing(fetchrow={"last_day": None, "days": None})
+    context = asyncio.run(heartbeat.gather_review_context(conn, date(2026, 11, 16)))
+    assert _input(**context)["Open items"] == "Not available. Take them from the alerts tool."
+
+
+def test_each_watering_line_shows_its_last_water_and_what_held_its_run():
+    lines = [_line(), _line(line_id="L02", scheduled=False, last_water=None, dry_days=None, misses=0, why=None)]
+    assert _input(lines=lines)["Watering lines"].splitlines()[2:] == [
+        "|L01 Drip|2026-11-17|35|20|L04 held the water|",
+        "|L02 Drip, no schedule|never|-|0|-|",
+    ]
+
+
+def test_the_day_stands_beside_the_means_of_the_days_before_and_of_the_reference_period():
+    record = [
+        {"date": date(2026, 11, 17), "complete": False, "outdoor_f": 40.0, "heat2_run_h": 2.0, "night_dried_out": True},
+        {"date": date(2026, 11, 16), "complete": True, "outdoor_f": 30.0, "heat2_run_h": 4.0, "night_dried_out": True},
+        {"date": date(2026, 11, 15), "complete": True, "outdoor_f": None, "heat2_run_h": 5.0, "night_dried_out": True},
+    ]
+    text = _input(record=record, reference=[{"outdoor_f": 44.0, "heat2_run_h": 6.5}])["The daily record (newest first)"]
+    head, _rule, *rows = (line.strip("|").split("|") for line in text.splitlines())
+    columns = [head.index(name) for name in ("date", "outdoor_f", "heat2_run_h", "night_dried_out")]
+    assert [[row[column] for column in columns] for row in rows] == [
+        ["2026-11-17 so far", "40", "2", "True"],
+        ["2026-11-16", "30", "4", "True"],
+        ["2026-11-15", "-", "5", "True"],
+        ["mean of the 2 days before", "30", "4.5", "-"],
+        ["reference: mean of the 1 days from {} to {}".format(*review_prompt.REFERENCE_PERIOD), "44", "6.5", "-"],
+    ]
+
+
+def test_a_reference_period_in_progress_ends_with_the_reviewed_day():
+    asked = []
+
+    class Asked(Conn):
+        async def fetch(self, sql, *args):
+            if "v_daily_record" in sql:
+                asked.append(args)
+            return []
+
+    first = review_prompt.REFERENCE_PERIOD[0]
+    conn = Asked(fetchrow={"last_day": None, "days": None})
+    asyncio.run(heartbeat.gather_review_context(conn, first + timedelta(days=2)))
+    assert asked[1] == (first, first + timedelta(days=2))

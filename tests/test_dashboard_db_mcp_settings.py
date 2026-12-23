@@ -434,9 +434,9 @@ def test_alerts_merges_acts_on_every_repeat_and_matches_the_one_count(server, ds
     listed = json.loads(asyncio.run(server.alerts("list")))
     merged = {row["alert_type"]: row for row in listed}
     assert (merged["relay_stuck"]["id"], merged["relay_stuck"]["count"]) == (ids["first"], 2)
-    assert merged["vpd_high"]["resolved"] is True
-    unacknowledged = [row for row in listed if not row["acknowledged"]]
-    assert len(unacknowledged) == owner(dsn, open_count).open == 2
+    assert (merged["vpd_high"]["resolved"], merged["vpd_high"]["acknowledged"]) == (True, False)
+    still_open = [row for row in listed if row["disposition"] == "open"]
+    assert len(still_open) == owner(dsn, open_count).open == 2
 
     reply = json.loads(run_as(server, steward(server), server.alerts("acknowledge", ids["first"])))
     assert reply == {"ok": True, "alert_id": ids["first"], "action": "acknowledged"}

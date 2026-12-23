@@ -3186,9 +3186,12 @@ async def observations(action: str, crop_id: int = 0, data: str = "") -> str:
 
 
 def _alert_row(alert: alerts_service.Alert) -> dict[str, Any]:
-    """A merged alert in the tool's row shape. ``acknowledged`` is false exactly while the merged status is open
-    (a resolved row needs no acknowledgement), so the unacknowledged rows equal ``alerts.open_count()``."""
+    """A merged alert in the tool's row shape. A resolved row is acknowledged only when that came after its last raise:
+    a probe's alert opens again in its old row, which keeps the old acknowledgement."""
     seen = alert.last_seen_at or alert.first_seen_at
+    acknowledged = alert.status == "acknowledged"
+    if alert.status == "resolved" and alert.acknowledged_at is not None:
+        acknowledged = alert.acknowledged_at >= seen
     return {
         "id": alert.id,
         "time": seen.astimezone(ZoneInfo("America/Denver")).strftime("%m-%d %H:%M"),
@@ -3196,7 +3199,7 @@ def _alert_row(alert: alerts_service.Alert) -> dict[str, Any]:
         "severity": alert.severity,
         "message": alert.message,
         "disposition": alert.status,
-        "acknowledged": alert.status != "open",
+        "acknowledged": acknowledged,
         "resolved": alert.status == "resolved",
         "count": alert.count,
     }
@@ -3223,8 +3226,9 @@ def _alert_refusal(alert_id: int, refused: ServiceError) -> str:
 @mcp.tool()
 async def alerts(action: str = "list", alert_id: int = 0, data: str = "") -> str:
     """Manage greenhouse alerts. Actions: list, acknowledge, resolve.
-    list: every open alert plus those resolved in the last 24 h, repeats merged into one row with their count;
-    disposition is the merged status and the unacknowledged rows are the open-alert count
+    list: every open alert plus those resolved in the last 24 h, repeats merged into one row with their count.
+    disposition is open, acknowledged (somebody has seen it, and it is still open) or resolved; acknowledged is true
+    only when somebody acknowledged the alert, so it is false for one that closed by itself
     acknowledge: mark every repeat as seen
     resolve: close every repeat with resolution notes (data can be JSON or plain text)
     acknowledge and resolve are recorded as the calling credential (agent:<name> or

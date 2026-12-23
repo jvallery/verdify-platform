@@ -47,10 +47,13 @@ The context is built in Python by `gather_review_context` in `ingestor/tasks/hea
 
 | Input | Source | Notes |
 |---|---|---|
-| The daily record | `v_daily_record`, the reviewed day and the 7 days before it | served-band compliance, starts and run hours per relay, utilities (kWh, therms, water), drying figures, lost-OFF hours (plan section 10; #1668) |
+| Open items | `alert_log`, every alert nobody has closed | severity, subject, age, the days of the last seven it was open, whether a person acknowledged it, message. For missed watering and the reservoir the age is that of the trouble, because the alert can be younger. The review's first paragraph, "Needs you", takes its lines and their ages from here; an `info` alert is no item |
+| Watering lines | `irrigation_ledger`, by the rules of the `irrigation_run_missed` alert | one row per enabled line: its last metered water, the days without water (for a line that never had any, since its first missed run), the misses in a row, and why the newest run was missed |
+| The reservoir | `climate`, with the range of the `reservoir_out_of_range` alert (`RESERVOIR_RANGE`, `verdify_schemas/alerts.py`) | the range and the last day whose mean was inside it |
+| The daily record | `v_daily_record`, the reviewed day, the 7 days before it and their mean; `climate` and `diagnostics` for each day | served-band compliance, starts and run hours per relay, utilities (kWh, therms, water), drying figures, lost-OFF hours (plan section 10; #1668); the outdoor mean, the reservoir's pH and EC, the controller's lowest free memory since its last start and its restarts |
+| The reference period | the means of the same columns over the days of `REFERENCE_PERIOD` (`ingestor/review_prompt.py`) | two fixed weeks under the present law and band. The pull request that changes the law, or that follows a change of the band, moves the two dates to the weeks after the change; the line says how many of its days are over |
 | The house band in force | `crop_band_anchors`, the 16 edge anchors as the dispatcher reads them | |
-| The law's state over the day | `system_state` `climate_law_state`: minutes with drying wanted, split by the refusal reason `dr`; the newest `climate_drying_meter` | "not reported" when the day has no state rows |
-| Alerts | `alert_log`, the last 24 h by type and severity, with the count still open | |
+| The law's state over the day | `system_state` `climate_law_state`: minutes with drying wanted, split by the refusal reason `dr` | "not reported" when the day has no state rows |
 | Forecast | `weather_forecast`, the next 72 h, one line per day (min and max temperature, min RH) | |
 | Band price list | plan section 5.7, committed text in the prompt | a proposal quotes its simulated price from it |
 

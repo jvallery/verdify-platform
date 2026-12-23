@@ -1033,6 +1033,15 @@ SELECT CASE WHEN line.kind IN ('drip', 'fert_drip')
               ) reading) meter
  WHERE run.id = $1
 """
+# The enabled lines: whether a schedule runs the line, and the slot by which a run by hand is judged.
+_IRR_LINES_SQL = """
+SELECT l.line_id, l.name, min(s.slot_id) AS slot_id, coalesce(bool_or(s.enabled), false) AS scheduled
+  FROM irrigation_line l
+  LEFT JOIN irrigation_slot s ON s.line_id = l.line_id AND NOT s.degraded_only
+ WHERE l.enabled
+ GROUP BY l.line_id, l.name
+ ORDER BY l.line_id
+"""
 # The run of that day that held the water when a miss was reported; a report that comes days late finds none.
 _IRR_HOLDER_SQL = """
 SELECT line_id, ended_at FROM irrigation_ledger
@@ -1102,17 +1111,19 @@ class _IrrigationLedger:
             )
         return self.asked[key]
 
-    async def delivered_after(self, line_id: str, slot_id: int, day: date, moment: datetime) -> bool:
-        """A run of the line brought its water on a later controller day, or on ``day`` from ``moment`` on."""
+    async def last_water(
+        self, line_id: str, slot_id: int | None, since: tuple[date, datetime] | None = None
+    ) -> date | None:
+        """The day of the line's newest run that brought its water; ``since`` is a controller day and a moment on it."""
         for run in self.rows:
             if (
                 run["line_id"] == line_id
                 and run["outcome"] != "missed"
-                and (run["local_day"], run["started_at"]) >= (day, moment)
+                and (since is None or (run["local_day"], run["started_at"]) >= since)
                 and (await self.water(run, slot_id))["delivered"]
             ):
-                return True
-        return False
+                return run["local_day"]
+        return None
 
 
 async def _irrigation_view(conn) -> _IrrigationView:
@@ -1266,7 +1277,7 @@ async def _irrigation_ledger_missed(conn, ledger: _IrrigationLedger) -> list[_Mi
             ):
                 continue
             rule, moment = "no_water", row["ended_at"]
-        if await ledger.delivered_after(row["line_id"], row["slot_id"], row["local_day"], moment):
+        if await ledger.last_water(row["line_id"], row["slot_id"], (row["local_day"], moment)):
             continue
         if rule == "no_water":
             water = await ledger.water(row, row["slot_id"])
@@ -1341,16 +1352,46 @@ async def _irrigation_no_outcome(conn, applied: Mapping, now: datetime) -> list[
     return found
 
 
-async def _irrigation_holder(conn, state: IrrState | None, missed: _MissedOccurrence) -> str:
-    """The run that held the water when ``missed`` was reported and its end, the planned one while it still runs:
-    ", L04 until 19:10". Empty when the ledger has none."""
+async def _irrigation_missed_words(conn, state: IrrState | None, missed: _MissedOccurrence) -> str | None:
+    """Why ``missed`` counts as missed. When another run held the water, that run and its end, the planned one while it
+    still runs: "another run or valve held the water, L04 until 19:10"."""
+    if missed.rule == "no_water":
+        return "the water meter shows no water or too little"
+    words = REASON_WORDS.get(missed.reason or "")
+    if missed.reason != "man":
+        return words
     held = await conn.fetchrow(_IRR_HOLDER_SQL, missed.local_day, missed.watch_until)
     if held is None:
-        return ""
+        return words
     planned = {run.line_id: datetime.fromtimestamp(run.end_epoch, UTC) for run in (state.runs if state else ())}
     ends_at = held["ended_at"] or planned.get(held["line_id"])
     until = f"until {ends_at.astimezone(local_tz()):%H:%M}" if ends_at else "still running"
-    return f", {held['line_id']} {until}"
+    return f"{words}, {held['line_id']} {until}"
+
+
+async def _irrigation_line_rows(conn, now: datetime) -> list[dict]:
+    """The enabled lines for the daily review: the days without water, for a line that never had any since its first
+    missed run, the misses in a row, and why the newest run was missed."""
+    today = now.astimezone(local_tz()).date()
+    ledger = _IrrigationLedger(conn, await conn.fetch(_IRR_LEDGER_SQL, now))
+    missed: dict[str, list[_MissedOccurrence]] = {}
+    for item in await _irrigation_ledger_missed(conn, ledger):
+        missed.setdefault(item.line_id, []).append(item)
+    rows = []
+    for line in await conn.fetch(_IRR_LINES_SQL):
+        misses = missed.get(line["line_id"], [])  # newest first
+        last_water = await ledger.last_water(line["line_id"], line["slot_id"])
+        dry_since = last_water or (misses[-1].local_day if misses else None)
+        rows.append(
+            {
+                **line,
+                "last_water": last_water,
+                "dry_days": (today - dry_since).days if dry_since else None,
+                "misses": len(misses),
+                "why": await _irrigation_missed_words(conn, None, misses[0]) if misses else None,
+            }
+        )
+    return rows
 
 
 async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: datetime) -> list[dict]:
@@ -1399,8 +1440,8 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
     failures: dict[str, set[tuple[int, date]]] = {}
     pending: dict[str, dict[tuple[int, date], dict]] = {}
     for item in candidates:
-        if item.rule == "no_outcome" and await ledger.delivered_after(
-            item.line_id, item.slot_id, item.local_day, item.planned_start
+        if item.rule == "no_outcome" and await ledger.last_water(
+            item.line_id, item.slot_id, (item.local_day, item.planned_start)
         ):
             continue
         if (
@@ -1421,16 +1462,14 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
     alerts = []
     for line_id, item in sorted(newest.items()):
         consecutive = len(failures[line_id])
-        words = REASON_WORDS.get(item.reason or "")
-        if item.reason == "man":
-            words += await _irrigation_holder(conn, view.state, item)
+        words = await _irrigation_missed_words(conn, view.state, item)
         # A saved slot may have changed since this controller occurrence. Do not
         # label an old missed run with today's edited schedule time.
         when = "scheduled" if item.rule != "no_outcome" else item.planned_start.astimezone(local_tz()).strftime("%H:%M")
         because = f": {words}" if words else ""
         what = {
             "reported_missed": f"did not happen (the controller reported it missed{because})",
-            "no_water": "opened its valve, but the water meter shows no water or too little",
+            "no_water": f"opened its valve, but {words}",
             "no_outcome": "has no outcome 2 h after its planned start",
         }[item.rule]
         alerts.append(

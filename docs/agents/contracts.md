@@ -16,7 +16,7 @@ Reference detail for working in this repository. [AGENTS.md](../../AGENTS.md) ha
 Edit the source, then regenerate.
 
 - The dashboard ConfigMaps in `deploy/k8s/components/grafana/generated/` come from `grafana/dashboards/`: `python scripts/gen-grafana-dashboard-cms.py`, checked by `make grafana-cm-check`.
-- The law's constants come from `verdify_schemas/climate_law.yaml`: `python3 scripts/gen-climate-law-constants.py` generates the firmware header, the Python module and `docs/climate-law-constants.md`, and `make ci` runs it with `--check`. The same check fails when a law source file holds a numeric literal other than 0, 1 or 2. Changing a constant is a firmware release: the controller reports the hash of its compiled constants and the host alerts when it differs from the released file.
+- The law's constants come from `verdify_schemas/climate_law.yaml`: `python3 scripts/gen-climate-law-constants.py` generates the firmware header, the Python module and `docs/climate-law-constants.md`, and `make ci` runs it with `--check`. The same check fails when a law source file holds a numeric literal other than 0, 1 or 2. Changing a constant is a firmware release: the controller reports the hash of its compiled constants and the host alerts when it differs from the released file. A release that changes the law (a constant, a rule or the reading it steers by) also moves the daily review's reference period (`REFERENCE_PERIOD` in `ingestor/review_prompt.py`) to the two weeks after its flash. Dates that still lie ahead are safe: the review leaves the reference row out until the first of those days is recorded.
 
 ## Cross-layer contracts
 

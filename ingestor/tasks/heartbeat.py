@@ -20,9 +20,10 @@ planner_trigger_ledger.
 from datetime import date
 from datetime import time as dtime
 
-from review_prompt import REVIEW_EVENT_TYPES, build_review_prompt
+from review_prompt import REFERENCE_PERIOD, REVIEW_EVENT_TYPES, build_review_prompt
 
 from config import HERMES_API_KEY, HERMES_SESSION_PREFIX, HERMES_URL
+from verdify_schemas.alerts import RESERVOIR_RANGE
 
 from ._common import (
     _DENVER,
@@ -39,6 +40,7 @@ from ._common import (
     urllib,
     uuid,
 )
+from .alerts import _irrigation_line_rows
 
 REVIEW_LOCAL_TIME = dtime(7, 0)  # the record of yesterday is final after 00:32 local (the daily-record refresh)
 REVIEW_MISSED_LOCAL_TIME = dtime(10, 0)
@@ -286,18 +288,65 @@ def _fetch_hermes_run_status(run_id: str) -> dict[str, object] | None:
 # ── The review's context: the record, read in the ingestor (gather-plan-context.sh is retired) ──
 
 
+# The daily record with each day's outdoor mean, reservoir and controller.
+_REVIEW_RECORD_SQL = """
+SELECT r.*, c.*, d.*
+  FROM v_daily_record r
+ CROSS JOIN LATERAL (
+       SELECT r.date::timestamp AT TIME ZONE 'America/Denver' AS starts,
+              (r.date + 1)::timestamp AT TIME ZONE 'America/Denver' AS ends) day
+ CROSS JOIN LATERAL (
+       SELECT round(avg(outdoor_temp_f)::numeric, 1) AS outdoor_f, round(avg(hydro_ph)::numeric, 2) AS reservoir_ph,
+              round(avg(hydro_ec_us_cm)::numeric) AS reservoir_ec_us_cm
+         FROM climate
+        WHERE ts >= day.starts AND ts < day.ends) c
+ CROSS JOIN LATERAL (
+       SELECT round(min(heap_min_free_kb)::numeric, 1) AS controller_memory_low_since_start_kb,
+              max(restart_count) - min(restart_count) AS controller_restarts
+         FROM diagnostics
+        WHERE ts >= day.starts AND ts < day.ends) d
+ WHERE r.date BETWEEN $1 AND $2
+ ORDER BY r.date DESC
+"""
+# Every alert nobody has closed; "acknowledged" is by a person, not by an agent. A probe's alert opens again in its old
+# row: it is open since details.last_seen_at.
+_OPEN_ALERTS_SQL = """
+SELECT a.alert_type, a.severity, coalesce(a.sensor_id, a.alert_type) AS subject, a.message,
+       a.disposition = 'acknowledged' AND a.acknowledged_by NOT LIKE 'agent:%' AS acknowledged,
+       today - (coalesce((a.details->>'last_seen_at')::timestamptz, a.ts) AT TIME ZONE 'America/Denver')::date AS days,
+       (a.details->>'count')::int AS times, (a.ts AT TIME ZONE 'America/Denver')::date AS first_day,
+       (SELECT count(*) FROM generate_series(0, 6) AS back
+         WHERE EXISTS (
+               SELECT 1 FROM alert_log b
+                WHERE b.alert_type = a.alert_type AND b.sensor_id IS NOT DISTINCT FROM a.sensor_id
+                  AND (b.ts AT TIME ZONE 'America/Denver')::date <= today - back
+                  AND (coalesce(b.resolved_at, now()) AT TIME ZONE 'America/Denver')::date >= today - back)) AS days_of_7
+  FROM alert_log a, (SELECT (now() AT TIME ZONE 'America/Denver')::date AS today) t
+ WHERE a.resolved_at IS NULL AND a.disposition <> 'suppressed'
+ ORDER BY a.id
+"""
+# The last day whose mean stood inside the reservoir's range.
+_RESERVOIR_IN_RANGE_SQL = """
+SELECT max(day) AS last_day, (now() AT TIME ZONE 'America/Denver')::date - max(day) AS days
+  FROM (SELECT (ts AT TIME ZONE 'America/Denver')::date AS day, avg(hydro_ph) AS ph, avg(hydro_ec_us_cm) AS ec_us_cm
+          FROM climate
+         WHERE ts > now() - interval '90 days'
+         GROUP BY 1) means
+ WHERE ph BETWEEN $1 AND $2 AND ec_us_cm BETWEEN $3 AND $4
+"""
+
+
 async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> dict:
     """The record a review reads (contracts/reviewer.md). Each part degrades to "not available" on its own."""
     from .band_anchors import crop_band_anchor_values
 
     context: dict = {}
     try:
-        rows = await conn.fetch(
-            "SELECT * FROM v_daily_record WHERE date <= $1 AND date > $1 - $2::int ORDER BY date DESC LIMIT $2",
-            review_date,
-            REVIEW_RECORD_DAYS,
-        )
-        context["record"] = [dict(row) for row in rows]
+        first_day = review_date - _td(days=REVIEW_RECORD_DAYS - 1)
+        context["record"] = [dict(row) for row in await conn.fetch(_REVIEW_RECORD_SQL, first_day, review_date)]
+        first_day, last_day = REFERENCE_PERIOD
+        rows = await conn.fetch(_REVIEW_RECORD_SQL, first_day, min(last_day, review_date))
+        context["reference"] = [dict(row) for row in rows]
     except asyncpg.PostgresError as exc:
         log.warning("review context: daily record read failed: %s", type(exc).__name__)
     try:
@@ -330,28 +379,23 @@ async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> 
             day_end,
         )
         context["drying"] = {str(row["dr"]): float(row["minutes"]) for row in rows} if reported else None
-        context["drying_meter"] = await conn.fetchval(
-            "SELECT value FROM system_state WHERE entity = 'climate_drying_meter' AND ts < $1 ORDER BY ts DESC LIMIT 1",
-            day_end,
-        )
     except (asyncpg.PostgresError, ValueError) as exc:
         log.warning("review context: law state read failed: %s", type(exc).__name__)
         context["drying"] = None
     try:
-        rows = await conn.fetch(
-            """
-            SELECT alert_type, severity, count(*) AS opened,
-                   count(*) FILTER (WHERE resolved_at IS NULL) AS still_open
-              FROM alert_log
-             WHERE ts > now() - interval '24 hours'
-             GROUP BY alert_type, severity
-             ORDER BY opened DESC
-             LIMIT 30
-            """
-        )
-        context["alerts"] = [tuple(row.values()) for row in rows]
+        context["open"] = [dict(row) for row in await conn.fetch(_OPEN_ALERTS_SQL)]
     except asyncpg.PostgresError as exc:
         log.warning("review context: alert read failed: %s", type(exc).__name__)
+    try:
+        context["lines"] = await _irrigation_line_rows(conn, datetime.now(_DENVER))
+    except Exception as exc:  # the rows also come from the slots' rules; a failure here only drops the section
+        log.warning("review context: watering read failed: %s", type(exc).__name__)
+    try:
+        limits = (*RESERVOIR_RANGE["ph"], *RESERVOIR_RANGE["ec_us_cm"])
+        in_range = await conn.fetchrow(_RESERVOIR_IN_RANGE_SQL, *limits)
+        context["reservoir"] = {**in_range, "range": "pH {:g} to {:g}, EC {:g} to {:g} uS/cm".format(*limits)}
+    except asyncpg.PostgresError as exc:
+        log.warning("review context: reservoir read failed: %s", type(exc).__name__)
     try:
         rows = await conn.fetch(
             """

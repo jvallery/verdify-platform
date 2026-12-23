@@ -753,9 +753,27 @@ def test_list_returns_merged_rows_in_the_row_shape_with_their_count(server, aler
     assert (rows["sensor_offline"]["disposition"], rows["sensor_offline"]["acknowledged"]) == ("acknowledged", True)
     assert rows["vpd_high"]["id"] == resolved["id"]
     assert (rows["vpd_high"]["disposition"], rows["vpd_high"]["resolved"]) == ("resolved", True)
+    assert rows["vpd_high"]["acknowledged"] is False  # it closed by itself
 
 
-def test_the_unacknowledged_rows_equal_the_one_open_count(server, alert_rows):
+@pytest.mark.parametrize(("hours_after_the_raise", "acknowledged"), [(1, True), (-1, False)])
+def test_a_resolved_row_is_acknowledged_only_since_its_last_raise(
+    server, alert_rows, hours_after_the_raise, acknowledged
+):
+    raised = ALERTS_NOW - timedelta(hours=3)
+    alert_rows.add(
+        "sensor_offline",
+        ts=raised - timedelta(days=90),
+        details={"count": 30, "last_seen_at": raised.isoformat()},
+        disposition="resolved",
+        acknowledged_at=raised + timedelta(hours=hours_after_the_raise),
+        resolved_at=ALERTS_NOW - timedelta(hours=1),
+    )
+    [row] = json.loads(asyncio.run(server.alerts("list")))
+    assert (row["disposition"], row["acknowledged"]) == ("resolved", acknowledged)
+
+
+def test_the_open_rows_equal_the_one_open_count(server, alert_rows):
     alert_rows.add("relay_stuck", sensor_id="a")
     alert_rows.add("relay_stuck", sensor_id="a")
     alert_rows.add("relay_stuck", sensor_id="b")
@@ -765,8 +783,9 @@ def test_the_unacknowledged_rows_equal_the_one_open_count(server, alert_rows):
     alert_rows.add("leak", ts=ALERTS_NOW - timedelta(hours=2))
     alert_rows.add("leak", ts=ALERTS_NOW - timedelta(hours=1), disposition="acknowledged")
     rows = json.loads(asyncio.run(server.alerts("list")))
-    unacknowledged = [row for row in rows if not row["acknowledged"]]
-    assert len(unacknowledged) == asyncio.run(alerts_service.open_count(alert_rows)).open == 3
+    still_open = [row for row in rows if row["disposition"] == "open"]
+    assert len(still_open) == asyncio.run(alerts_service.open_count(alert_rows)).open == 3
+    assert not any(row["acknowledged"] for row in still_open)
 
 
 def test_list_reads_every_page(server, alert_rows):
