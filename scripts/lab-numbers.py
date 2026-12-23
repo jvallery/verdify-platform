@@ -111,6 +111,11 @@ def length(seconds: int) -> str:
     return " ".join(counted(n, unit) for n, unit in parts if n)
 
 
+def plain(text: str) -> str:
+    """A text a person has typed, without the signs that Markdown and HTML act on."""
+    return re.sub(r"[^\w '().,-]", "", text)
+
+
 def joined(words: list[str]) -> str:
     return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
 
@@ -195,7 +200,7 @@ class Run:
 
     @cached_property
     def walls(self) -> list[dict]:
-        """The shares of the four walls over the 30 days to the last finished one."""
+        """The shares of the walls with readings, over the 30 days to the last finished one."""
         if not self.last:
             return []
         shares = ", ".join(
@@ -315,8 +320,10 @@ def walls(run: Run) -> str:
         return f"There are no readings of single walls for {run.period(30)}." if run.last else NO_DAYS
     head = ("Wall", "Both", "Temperature", "Drying power", "Too cold", "Too warm", "Too humid", "Too dry")
     keys = ("both_in", "temp_in", "vpd_in", "temp_below", "temp_above", "vpd_below", "vpd_above")
+    # A wall without readings stays in the table and says so.
+    found = {wall: {} for wall in WALLS} | {row["wall"]: row for row in run.walls}
     return block(
-        table(head, [(row["wall"].capitalize(), *(pct(row[key]) for key in keys)) for row in run.walls]),
+        table(head, [(wall.capitalize(), *(pct(row.get(key)) for key in keys)) for wall, row in found.items()]),
         f"*Share of the time with readings, {run.period(30)}.*",
     )
 
@@ -360,7 +367,7 @@ def days(run: Run) -> str:
     ]
     return block(
         folded(f"Day by day, {run.period(30)}", table((*head, "Furnace (hours)", "Water (gallons)"), lines)),
-        f"Days without a measurement: {30 - len(lines)}. They are left out." if len(lines) < 30 else "",
+        f"Days left out, without a measurement: {30 - len(lines)}." if len(lines) < 30 else "",
         last_day(run),
     )
 
@@ -432,7 +439,8 @@ def tank_soil(run: Run) -> str:
     for key, (column, name, unit, digits, low, high) in TANK.items():
         value, (_, fault) = run.tank.get(key), run.sensors[column]
         reading = "none" if value is None else num(value, digits) + unit
-        state = f"not usable: {fault}" if fault else run.tank_out.get(key, "in range")
+        fine = "unknown" if value is None else "in range"
+        state = f"not usable: {fault}" if fault else run.tank_out.get(key, fine)
         lines.append((name, reading, f"{low:,} to {high:,}", state))
     for column, name in SOIL.items():
         value, fault = run.sensors[column]
@@ -449,14 +457,12 @@ def plants(run: Run) -> str:
     found = run.rows("SELECT name, zone, position, planted_date FROM crops WHERE is_active ORDER BY planted_date, name")
     lines = []
     for row in found:
-        places = re.findall("north|south|east|west|center", (row["position"] or "").lower()) or [
-            row["zone"] or "not recorded"
-        ]
+        places = re.findall("north|south|east|west|center", (row["position"] or "").lower())
         planted = row["planted_date"]
         lines.append(
             (
-                re.sub(r"[^\w '().,-]", "", row["name"]).capitalize(),
-                joined(places),
+                plain(row["name"]).capitalize(),
+                joined(places) or plain(row["zone"] or "") or "not recorded",
                 f"{date.fromisoformat(planted):%B %Y}" if planted else "not recorded",
             )
         )
@@ -489,14 +495,16 @@ def months_use(run: Run) -> str:
     sums = []
     for row in found:
         heater, lamps, air, therms = (float(row[key] or 0) for key in ("heater", "lamps", "air", "therms"))
-        gallons = float(water.get(row["month"], 0))
-        dollars = (heater + lamps + air) * DOLLARS["kwh"] + therms * DOLLARS["therm"] + gallons * DOLLARS["gallon"]
-        sums.append((heater, lamps, air, therms, gallons, dollars))
+        gallons = water.get(row["month"])  # None: the meter was silent for the whole month
+        dollars = (heater + lamps + air) * DOLLARS["kwh"] + therms * DOLLARS["therm"]
+        dollars += float(gallons or 0) * DOLLARS["gallon"]
+        sums.append((dollars, heater, lamps, air, therms, gallons))
     lines = [(month(row), *map(num, values)) for row, values in zip(found, sums, strict=True)]
-    lines.append(("**Total**", *(f"**{num(sum(column))}**" for column in zip(*sums, strict=True))))
+    totals = (sum(value or 0 for value in column) for column in zip(*sums, strict=True))
+    lines.append(("**Total**", *(f"**{num(total)}**" for total in totals)))
     head = ("Heater (kWh)", "Lamps (kWh)", "Fogger, fans, vent (kWh)", "Gas (therms)", "Water (gallons)")
     return block(
-        table(("Month", *head, "Cost (dollars)"), lines),
+        table(("Month", "Cost (dollars)", *head), lines),
         f"Prices: {DOLLARS['kwh']} dollars a kWh, {DOLLARS['therm']} a therm of gas, {DOLLARS['gallon']} a gallon. "
         "Of these numbers only the water is measured. Electricity is calculated from the hours each machine ran, gas "
         "from the hours of the furnace, at 0.75 therm an hour. The heater counts as zero before May 23, 2026, because "

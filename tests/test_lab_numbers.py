@@ -113,6 +113,7 @@ FULL = {
     "FROM crops": [
         {"name": "vanda orchids", "zone": "center", "position": "CENTER-HANG", "planted_date": "2026-04-01"},
         {"name": "Canna <lilies>", "zone": "south", "position": "South and west walls", "planted_date": None},
+        {"name": "Fig", "zone": "rack | <b>2</b>", "position": None, "planted_date": "2026-05-01"},
     ],
     "FROM lab_water_day": [
         {"month": "2026-11-01", "days": 30, "gallons": 1675},
@@ -168,9 +169,10 @@ def test_every_block_with_full_data(tmp_path):
         "band-values": "| Lowest temperature (F) | 60.7 | 60.7 | 60.7 | 60.7 |",
         "watering": "| Mist, orchids in the center | 14 | 0 | 0 |",
         "tank-soil": "| Tank, salt level | 1,200 µS/cm | 800 to 2,000 | in range |",
-        "plants": "| Vanda orchids | center | April 2026 |\n| Canna lilies | south and west | not recorded |",
+        "plants": "| Vanda orchids | center | April 2026 |\n| Canna lilies | south and west | not recorded |\n"
+        "| Fig | rack  b2b | May 2026 |",
         "months-water": "| December 2026 (21 days) | 1,408 | 67 |\n| **Total** | **3,083** | **60** |",
-        "months-use": "| December 2026 (21 days) | 619 | 365 | 15 | 139 | 1,408 | 233 |",
+        "months-use": "| December 2026 (21 days) | 233 | 619 | 365 | 15 | 139 | 1,408 |",
         "light": "| 7 days, December 15 to 21, 2026 | 3.76 | 1.85 | 5.00 | 3 | 4 |",
         "reviews": "37 daily reviews, November 15 to December 21, 2026; no day is missing.",
         "files": '| <a href="/static/data/verdify-daily.csv">verdify-daily.csv</a> | 2 | August 5, 2025 | December 21',
@@ -207,7 +209,7 @@ def test_finished_days_without_any_other_row_are_shown_as_missing():
     assert "| Last full day, December 21, 2026 | no reading | no reading | no reading |" in lab.band_week(run)
     assert "There are no readings of single walls for these days." in lab.band_week(run)
     assert lab.walls(run) == "There are no readings of single walls for November 22 to December 21, 2026."
-    assert "Days without a measurement: 30. They are left out." in lab.days(run)
+    assert "Days left out, without a measurement: 30." in lab.days(run)
     assert lab.months_water(run) == "The water meter has no reading in the last 12 months."
     assert lab.light(run) == "The light meter has no full day for November 22 to December 21, 2026."
     for block in (lab.months_band, lab.months_use):
@@ -222,12 +224,22 @@ def test_partly_missing_days_are_counted_and_not_guessed():
     holes = DAY | dict.fromkeys(("outdoors", "starts", "gallons"))
     table = lab.days(full({"FROM daily_summary s": [{"date": "2026-12-21", **holes}]}))
     assert "| December 21 | 89.6% | 58.7 | 79.8 | no reading | no reading | 6.1 | no reading |" in table
-    assert "Days without a measurement: 29. They are left out." in table
-    # A wall without a graded minute is no wall with 0%, and an unknown probe is not a wall.
+    assert "Days left out, without a measurement: 29." in table
+    # A wall without a graded minute, or without a row, is no wall with 0%, and an unknown probe is not a wall.
     walls = [{"wall": "north", **dict.fromkeys(WALL)}, {"wall": "south", **WALL}, {"wall": "roof", **WALL}]
     run = full({"FROM lab_wall_day": walls})
-    assert lab.walls(run).count("\n| ") == 2 and "| South | 67.1% |" in lab.walls(run)
+    shown = dict(line.split(" | ")[:2] for line in lab.walls(run).splitlines()[2:6])
+    assert shown == {"| North": "no reading", "| East": "no reading", "| South": "67.1%", "| West": "no reading"}
+    assert "Roof" not in lab.walls(run) and "Walls inside" not in lab.attention(run)
     assert "from 67.1% (south) to 67.1% (south)" in lab.band_week(run)
+    # A month in which the water meter was silent is not a month without water.
+    table = lab.months_use(full({"FROM lab_water_day": FULL["FROM lab_water_day"][1:]}))
+    assert "| November 2026 | 259 | 881 | 476 | 15 | 128 | no reading |" in table
+    assert "| **Total** | **491** | **1,500** | **841** | **30** | **267** | **1,408** |" in table
+    # The tank sends its values one by one, so the last row can lack one.
+    tank = FULL["FROM lab_tank"][0] | {"salt": None, "salt_in_range": None}
+    text = lab.tank_soil(full({"FROM lab_tank": [tank]}))
+    assert "| Tank, salt level | none | 800 to 2,000 | unknown |" in text
     # No row for a day with a review means: that day is missing.
     reviews = [{"reviews": 35, "first": "2026-11-15", "last": "2026-12-21"}]
     assert "; 2 days without one." in lab.reviews(full({"FROM lab_review_day": reviews}))
