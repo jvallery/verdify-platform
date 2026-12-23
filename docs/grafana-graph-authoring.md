@@ -144,15 +144,31 @@ Query `equipment_state` **directly** (its rows are state-change *events*) — **
 a `generate_series`/`time_bucket` grid. Event-based = granular at any zoom; a
 30-second pulse renders as a 30-second rectangle, not a 5-min bin.
 
+A row comes only when the state changes and when the link to the controller
+starts anew. The rows inside the window therefore miss a machine that has been on
+since before it, and end the stripe of a machine that is on now at its last row.
+So every query adds a row at both ends: the state at the start of the window, and
+the state at its end or now, whichever is earlier.
+
 ```sql
 -- single actuator (refId per actuator: E,F,G,…):
-SELECT $__time(ts),
-       CASE WHEN state THEN <y_high>::float8 ELSE <y_low>::float8 END AS "Vent",
-       <y_low>::float8 AS "Vent Base"
-FROM equipment_state
-WHERE greenhouse_id='vallery' AND equipment='vent' AND $__timeFilter(ts)
-ORDER BY ts
+SELECT $__time(ts), CASE WHEN state THEN <y_high> ELSE <y_low> END AS "Vent", <y_low> AS "Vent Base" FROM (
+  SELECT ts, state FROM equipment_state WHERE equipment='vent' AND $__timeFilter(ts)
+  UNION ALL
+  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (
+    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (
+      SELECT state FROM equipment_state WHERE equipment='vent' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest
+    LIMIT 1) at_edge
+) relay ORDER BY ts
 ```
+
+- Change only the machine and the values.
+  `tests/test_13_grafana_band_traceability.py` checks every chart.
+- The newest row is looked for in the last 7 days first, and without a limit only
+  when they hold none. Grafana reads the table through a view that does not pass
+  the `LIMIT 1` on, so without the 7 days it would read every older row.
+- A state timeline draws its last value on past now, so its value is
+  `CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END`.
 
 **CRITICAL — use `ELSE <y_low>`, NOT `ELSE NULL`.** With `ELSE NULL`, every ON
 event becomes a value with NULLs on both sides; under `lineInterpolation:
@@ -160,23 +176,6 @@ stepAfter` it cannot form a line segment, so Grafana renders it as a **point —
 even with `showPoints: never`** → a field of dots. Dropping the line to its
 `y_low` (the Base level) when off keeps the series **continuous**: no islands →
 no dots, and off periods sit flush on Base so the fill is zero-height (invisible).
-
-Composite stripe (e.g. **Misters** = OR of `mister_center/south/west`) — merge
-the OR-state per event:
-```sql
-WITH ev AS (SELECT ts,equipment,state FROM equipment_state
-            WHERE greenhouse_id='vallery' AND equipment IN ('mister_center','mister_south','mister_west') AND $__timeFilter(ts)),
-     pts AS (SELECT DISTINCT ts FROM ev),
-     merged AS (
-       SELECT p.ts, bool_or(COALESCE(l.state,false)) AS on
-       FROM pts p CROSS JOIN (VALUES ('mister_center'),('mister_south'),('mister_west')) k(key)
-       LEFT JOIN LATERAL (SELECT e.state FROM ev e WHERE e.equipment=k.key AND e.ts<=p.ts ORDER BY e.ts DESC LIMIT 1) l ON true
-       GROUP BY p.ts)
-SELECT $__time(m.ts),
-       CASE WHEN m.on THEN <y_high>::float8 ELSE <y_low>::float8 END AS "Misters",
-       <y_low>::float8 AS "Misters Base"
-FROM merged m ORDER BY m.ts
-```
 
 ### Per-series render overrides
 - ON series `"<Name>"`: `lineInterpolation: stepAfter`, `showPoints: never`,
@@ -220,11 +219,11 @@ zero), which lets the stripes sit in clear gutters over the climate chart.
 ### VPD axis crowding — the top-rail + sub-zero solution
 Humidify equipment (Fog/Misters) fires when VPD is **high (dry)** — the same
 region the data spikes into. So:
-- **Dry-side stripes → a top rail** above the data (≈4.20–4.55 kPa).
+- **Dry-side stripes → a top rail** above the data (4.20–4.96 kPa).
 - **Wet-side stripes → a sub-zero status lane** below the data (0 → −0.96 kPa;
   VPD is never negative, so it's free gutter space).
-- **Pin the VPD axis hard** (`min: -1.0, max: 4.6`) so the rail and lane never
-  autoscale-drift. (Temp uses soft bounds 44/104.)
+- **Pin the VPD axis hard** (`min: -1.0, max: 5.05`) so the rail and lane never
+  autoscale-drift. (Temp uses soft bounds 44/112.)
 
 ### Current homepage stripe coordinates (panels 30 temp °F / 31 vpd kPa)
 | Actuator | key | temp side / y_low–y_high | vpd side / y_low–y_high | color |
@@ -233,12 +232,11 @@ region the data spikes into. So:
 | Fan 1 | `fan1` | above 93.4–95.8 | below −0.36–−0.20 | `#4DB6AC` |
 | Fan 2 | `fan2` | above 96.2–98.6 | below −0.56–−0.40 | `#5C6BC0` |
 | Fog | `fog` | above 99.0–101.4 | above 4.20–4.36 | `#4FC3F7` |
-| Misters | `mister_center∥south∥west` | above 101.8–104.2 | above 4.39–4.55 | `#E040FB` |
+| Mister South | `mister_south` | above 101.8–104.2 | above 4.40–4.56 | `#BA68C8` |
+| Mister West | `mister_west` | above 104.6–107.0 | above 4.60–4.76 | `#D500F9` |
+| Mister Center | `mister_center` | above 107.4–109.8 | above 4.80–4.96 | `#7B1FA2` |
 | Heat 1 (Electric) | `heat1` | below 52.0–54.4 | below −0.76–−0.60 | `#FF9800` |
 | Heat 2 (Gas) | `heat2` | below 48.4–50.8 | below −0.96–−0.80 | `#F4511E` |
-
-(3 mister circuits merge into one "Misters" stripe to cut clutter; South `#CE93D8`
-/ West `#F48FB1` are retired from these two panels.)
 
 ---
 
@@ -246,6 +244,8 @@ region the data spikes into. So:
 
 - **Dots:** `ELSE NULL` for off-state → NULL-island points that render even with
   `showPoints: never`. Use **`ELSE <y_low>`** (continuous). (§4)
+- **No stripe for a machine that is on all the time:** the window holds no row of it.
+  Add the state at both ends. (§4)
 - **Not granular at zoom:** `generate_series`/`time_bucket` quantizes state. Use
   **raw `equipment_state` events**. (§4)
 - **Panel defaults fight you:** the timeseries default is `spanNulls: true` +
@@ -266,8 +266,8 @@ region the data spikes into. So:
   without reading their values before any rollout. Production remains a
   task-authorized manual sync; dashboards remain Git-provisioned, so preview
   through the validated deployment path.
-- **Band panels project into the future** (`now+30h`); `equipment_state` only
-  exists up to now, so stripes correctly stop at "now".
+- **Band panels project into the future** (`now+30h`); the stripes stop at "now",
+  where their query puts the last row. (§4)
 - **`rg` is unreliable in this repo** (silently misses, esp. `.sql`); use
   `grep -rnE` or Python.
 

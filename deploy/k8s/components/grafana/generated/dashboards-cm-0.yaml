@@ -600,11 +600,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -628,6 +628,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fan 1 Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fan 1 Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#26A69A",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -646,11 +713,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -674,6 +741,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fan 2 Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fan 2 Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#5C6BC0",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -692,11 +826,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -720,6 +854,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fog Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fog Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#00ACC1",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -738,11 +939,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -766,6 +967,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Heat 1 (Electric) Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Heat 1 (Electric) Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#FF9800",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -784,11 +1052,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -812,6 +1080,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Heat 2 (Gas) Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Heat 2 (Gas) Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "rgba(255,140,50,0.7)",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               }
@@ -961,7 +1296,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 82 ELSE NULL END AS \"Fan 1\" FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 83.6 ELSE 82 END AS \"Fan 1\", 82 AS \"Fan 1 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "G",
               "sql": {
                 "columns": [
@@ -989,7 +1324,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 84 ELSE NULL END AS \"Fan 2\" FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 85.6 ELSE 84 END AS \"Fan 2\", 84 AS \"Fan 2 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "H",
               "sql": {
                 "columns": [
@@ -1017,7 +1352,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 86 ELSE NULL END AS \"Fog\" FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 87.6 ELSE 86 END AS \"Fog\", 86 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "I",
               "sql": {
                 "columns": [
@@ -1045,7 +1380,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 58 ELSE NULL END AS \"Heat 1 (Electric)\" FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 59.6 ELSE 58 END AS \"Heat 1 (Electric)\", 58 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "J",
               "sql": {
                 "columns": [
@@ -1073,7 +1408,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 56 ELSE NULL END AS \"Heat 2 (Gas)\" FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 57.6 ELSE 56 END AS \"Heat 2 (Gas)\", 56 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "K",
               "sql": {
                 "columns": [
@@ -1339,31 +1674,9 @@ data:
                 "uid": "verdify-tsdb"
               },
               "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 58 ELSE NULL END AS \"Heat 1\" FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts) ORDER BY ts",
-              "refId": "G"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 56 ELSE NULL END AS \"Heat 2 (gas)\" FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts) ORDER BY ts",
-              "refId": "I"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 82 ELSE NULL END AS \"Fan 1\" FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 83.6 ELSE 82 END AS \"Fan 1\", 82 AS \"Fan 1 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "E",
               "sql": {
                 "columns": [
@@ -1391,7 +1704,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 84 ELSE NULL END AS \"Fan 2\" FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 85.6 ELSE 84 END AS \"Fan 2\", 84 AS \"Fan 2 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "F",
               "sql": {
                 "columns": [
@@ -1419,7 +1732,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 86 ELSE NULL END AS \"Fog\" FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 87.6 ELSE 86 END AS \"Fog\", 86 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "H",
               "sql": {
                 "columns": [
@@ -1447,7 +1760,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 58 ELSE NULL END AS \"Heat 1 (Electric)\" FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 59.6 ELSE 58 END AS \"Heat 1 (Electric)\", 58 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "L",
               "sql": {
                 "columns": [
@@ -1475,7 +1788,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 56 ELSE NULL END AS \"Heat 2 (Gas)\" FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 57.6 ELSE 56 END AS \"Heat 2 (Gas)\", 56 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "M",
               "sql": {
                 "columns": [
@@ -1695,52 +2008,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Heat 1"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FF9800",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "points"
-                  },
-                  {
-                    "id": "custom.pointSize",
-                    "value": 3
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Heat 2 (gas)"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "rgba(255,140,50,0.7)",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "points"
-                  },
-                  {
-                    "id": "custom.pointSize",
-                    "value": 3
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "Reconstructed High"
                 },
                 "properties": [
@@ -1827,11 +2094,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -1855,6 +2122,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fan 1 Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fan 1 Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#26A69A",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -1873,11 +2207,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -1901,6 +2235,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fan 2 Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fan 2 Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#5C6BC0",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -1919,11 +2320,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -1947,6 +2348,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fog Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fog Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#00ACC1",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -1965,11 +2433,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -1993,6 +2461,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Heat 1 (Electric) Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Heat 1 (Electric) Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#FF9800",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -2011,11 +2546,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -2039,6 +2574,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Heat 2 (Gas) Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Heat 2 (Gas) Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "rgba(255,140,50,0.7)",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               }
@@ -2082,7 +2684,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1 ELSE 0 END AS \"Fan 1\" FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1 ELSE 0 END AS \"Fan 1\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "A"
             },
             {
@@ -2093,7 +2695,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2 ELSE 0 END AS \"Fan 2\" FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2 ELSE 0 END AS \"Fan 2\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "B"
             },
             {
@@ -2104,7 +2706,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 3 ELSE 0 END AS \"Vent\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays (vent stayed open 10h on 2026-07-12) have no\n  -- transitions inside short windows; carry the state at window start\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE equipment='vent' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 3 ELSE 0 END AS \"Vent\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='vent' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "C"
             },
             {
@@ -2115,7 +2717,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4 ELSE 0 END AS \"Fog\" FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4 ELSE 0 END AS \"Fog\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "D"
             }
           ],
@@ -2940,31 +3542,9 @@ data:
                 "uid": "verdify-tsdb"
               },
               "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 58 ELSE NULL END AS \"Heat 1\" FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts) ORDER BY ts",
-              "refId": "G"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 56 ELSE NULL END AS \"Heat 2 (gas)\" FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts) ORDER BY ts",
-              "refId": "I"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 82 ELSE NULL END AS \"Fan 1\" FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 83.6 ELSE 82 END AS \"Fan 1\", 82 AS \"Fan 1 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "E",
               "sql": {
                 "columns": [
@@ -2992,7 +3572,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 84 ELSE NULL END AS \"Fan 2\" FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 85.6 ELSE 84 END AS \"Fan 2\", 84 AS \"Fan 2 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "F",
               "sql": {
                 "columns": [
@@ -3020,7 +3600,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 86 ELSE NULL END AS \"Fog\" FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 87.6 ELSE 86 END AS \"Fog\", 86 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "H",
               "sql": {
                 "columns": [
@@ -3048,7 +3628,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 58 ELSE NULL END AS \"Heat 1 (Electric)\" FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 59.6 ELSE 58 END AS \"Heat 1 (Electric)\", 58 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "L",
               "sql": {
                 "columns": [
@@ -3076,7 +3656,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 56 ELSE NULL END AS \"Heat 2 (Gas)\" FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 57.6 ELSE 56 END AS \"Heat 2 (Gas)\", 56 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "M",
               "sql": {
                 "columns": [
@@ -3296,52 +3876,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Heat 1"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FF9800",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "points"
-                  },
-                  {
-                    "id": "custom.pointSize",
-                    "value": 3
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Heat 2 (gas)"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "rgba(255,140,50,0.7)",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "points"
-                  },
-                  {
-                    "id": "custom.pointSize",
-                    "value": 3
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "Reconstructed High"
                 },
                 "properties": [
@@ -3428,11 +3962,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -3456,6 +3990,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fan 1 Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fan 1 Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#26A69A",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -3474,11 +4075,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -3502,6 +4103,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fan 2 Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fan 2 Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#5C6BC0",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -3520,11 +4188,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -3548,6 +4216,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fog Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fog Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#00ACC1",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -3566,11 +4301,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -3594,6 +4329,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Heat 1 (Electric) Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Heat 1 (Electric) Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#FF9800",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -3612,11 +4414,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -3640,6 +4442,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Heat 2 (Gas) Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Heat 2 (Gas) Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "rgba(255,140,50,0.7)",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               }
@@ -4263,11 +5132,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -4291,6 +5160,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fog Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fog Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#00ACC1",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -4309,11 +5245,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -4337,6 +5273,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Mister South Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Mister South Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#CE93D8",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -4355,11 +5358,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -4383,6 +5386,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Mister West Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Mister West Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#F48FB1",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -4401,11 +5471,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -4429,6 +5499,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Mister Center Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Mister Center Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#E040FB",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               }
@@ -4505,7 +5642,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.8 ELSE NULL END AS \"Mister South\" FROM equipment_state WHERE equipment='mister_south' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.88 ELSE 1.8 END AS \"Mister South\", 1.8 AS \"Mister South Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "E",
               "sql": {
                 "columns": [
@@ -4533,7 +5670,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.9 ELSE NULL END AS \"Mister West\" FROM equipment_state WHERE equipment='mister_west' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.98 ELSE 1.9 END AS \"Mister West\", 1.9 AS \"Mister West Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "F",
               "sql": {
                 "columns": [
@@ -4561,7 +5698,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.0 ELSE NULL END AS \"Mister Center\" FROM equipment_state WHERE equipment='mister_center' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.08 ELSE 2.0 END AS \"Mister Center\", 2.0 AS \"Mister Center Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_center' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "G",
               "sql": {
                 "columns": [
@@ -4589,7 +5726,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.1 ELSE NULL END AS \"Fog\" FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.18 ELSE 2.1 END AS \"Fog\", 2.1 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "H",
               "sql": {
                 "columns": [
@@ -4872,11 +6009,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -4900,6 +6037,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Fog Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Fog Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#00ACC1",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -4918,11 +6122,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -4946,6 +6150,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Mister South Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Mister South Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#CE93D8",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -4964,11 +6235,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -4992,6 +6263,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Mister West Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Mister West Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#F48FB1",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -5010,11 +6348,11 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "custom.hideFrom",
@@ -5038,6 +6376,73 @@ data:
                         }
                       }
                     ]
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Mister Center Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 38
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Mister Center Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#E040FB",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               }
@@ -5165,7 +6570,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.8 ELSE NULL END AS \"Mister South\" FROM equipment_state WHERE equipment='mister_south' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.88 ELSE 1.8 END AS \"Mister South\", 1.8 AS \"Mister South Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "E",
               "sql": {
                 "columns": [
@@ -5193,7 +6598,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.9 ELSE NULL END AS \"Mister West\" FROM equipment_state WHERE equipment='mister_west' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.98 ELSE 1.9 END AS \"Mister West\", 1.9 AS \"Mister West Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "F",
               "sql": {
                 "columns": [
@@ -5221,7 +6626,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.0 ELSE NULL END AS \"Mister Center\" FROM equipment_state WHERE equipment='mister_center' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.08 ELSE 2.0 END AS \"Mister Center\", 2.0 AS \"Mister Center Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='mister_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='mister_center' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "G",
               "sql": {
                 "columns": [
@@ -5249,7 +6654,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.1 ELSE NULL END AS \"Fog\" FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 2.18 ELSE 2.1 END AS \"Fog\", 2.1 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "H",
               "sql": {
                 "columns": [
@@ -17399,7 +18804,7 @@ data:
                 "limit": 50
               },
               "refId": "E",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 93.0::float8 ELSE 90.6::float8 END AS \"Vent\", 90.6::float8 AS \"Vent Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays have no transitions inside short windows\n  -- (the vent held open 10h on 2026-07-12 and vanished from graphs)\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 93.0::float8 ELSE 90.6::float8 END AS \"Vent\", 90.6::float8 AS \"Vent Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17427,7 +18832,7 @@ data:
                 "limit": 50
               },
               "refId": "F",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 95.8::float8 ELSE 93.4::float8 END AS \"Fan 1\", 93.4::float8 AS \"Fan 1 Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan1' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 95.8::float8 ELSE 93.4::float8 END AS \"Fan 1\", 93.4::float8 AS \"Fan 1 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17455,7 +18860,7 @@ data:
                 "limit": 50
               },
               "refId": "G",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 98.6::float8 ELSE 96.2::float8 END AS \"Fan 2\", 96.2::float8 AS \"Fan 2 Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan2' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 98.6::float8 ELSE 96.2::float8 END AS \"Fan 2\", 96.2::float8 AS \"Fan 2 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17483,7 +18888,7 @@ data:
                 "limit": 50
               },
               "refId": "H",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 101.4::float8 ELSE 99.0::float8 END AS \"Fog\", 99.0::float8 AS \"Fog Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fog' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 101.4::float8 ELSE 99.0::float8 END AS \"Fog\", 99.0::float8 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17511,7 +18916,7 @@ data:
                 "limit": 50
               },
               "refId": "I",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 104.2::float8 ELSE 101.8::float8 END AS \"Mister South\", 101.8::float8 AS \"Mister South Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_south' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 104.2::float8 ELSE 101.8::float8 END AS \"Mister South\", 101.8::float8 AS \"Mister South Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17539,7 +18944,7 @@ data:
                 "limit": 50
               },
               "refId": "N",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 107.0::float8 ELSE 104.6::float8 END AS \"Mister West\", 104.6::float8 AS \"Mister West Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_west' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 107.0::float8 ELSE 104.6::float8 END AS \"Mister West\", 104.6::float8 AS \"Mister West Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17567,7 +18972,7 @@ data:
                 "limit": 50
               },
               "refId": "O",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 109.8::float8 ELSE 107.4::float8 END AS \"Mister Center\", 107.4::float8 AS \"Mister Center Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_center' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 109.8::float8 ELSE 107.4::float8 END AS \"Mister Center\", 107.4::float8 AS \"Mister Center Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_center' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17595,7 +19000,7 @@ data:
                 "limit": 50
               },
               "refId": "L",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 54.4::float8 ELSE 52.0::float8 END AS \"Heat 1 (Electric)\", 52.0::float8 AS \"Heat 1 (Electric) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat1' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 54.4::float8 ELSE 52.0::float8 END AS \"Heat 1 (Electric)\", 52.0::float8 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -17623,7 +19028,7 @@ data:
                 "limit": 50
               },
               "refId": "M",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 50.8::float8 ELSE 48.4::float8 END AS \"Heat 2 (Gas)\", 48.4::float8 AS \"Heat 2 (Gas) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 50.8::float8 ELSE 48.4::float8 END AS \"Heat 2 (Gas)\", 48.4::float8 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             }
           ],
           "title": "Temperature Against the Band",
@@ -18903,7 +20308,7 @@ data:
                 "limit": 50
               },
               "refId": "E",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.36::float8 ELSE 4.2::float8 END AS \"Fog\", 4.2::float8 AS \"Fog Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fog' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.36::float8 ELSE 4.2::float8 END AS \"Fog\", 4.2::float8 AS \"Fog Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fog' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fog' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -18931,7 +20336,7 @@ data:
                 "limit": 50
               },
               "refId": "F",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.56::float8 ELSE 4.40::float8 END AS \"Mister South\", 4.40::float8 AS \"Mister South Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_south' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.56::float8 ELSE 4.40::float8 END AS \"Mister South\", 4.40::float8 AS \"Mister South Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_south' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_south' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -18959,7 +20364,7 @@ data:
                 "limit": 50
               },
               "refId": "N",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.76::float8 ELSE 4.60::float8 END AS \"Mister West\", 4.60::float8 AS \"Mister West Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_west' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.76::float8 ELSE 4.60::float8 END AS \"Mister West\", 4.60::float8 AS \"Mister West Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_west' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_west' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -18987,7 +20392,7 @@ data:
                 "limit": 50
               },
               "refId": "O",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.96::float8 ELSE 4.80::float8 END AS \"Mister Center\", 4.80::float8 AS \"Mister Center Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_center' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 4.96::float8 ELSE 4.80::float8 END AS \"Mister Center\", 4.80::float8 AS \"Mister Center Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_center' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='mister_center' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -19015,7 +20420,7 @@ data:
                 "limit": 50
               },
               "refId": "G",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 0.0::float8 ELSE -0.16::float8 END AS \"Vent\", -0.16::float8 AS \"Vent Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays have no transitions inside short windows\n  -- (the vent held open 10h on 2026-07-12 and vanished from graphs)\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 0.0::float8 ELSE -0.16::float8 END AS \"Vent\", -0.16::float8 AS \"Vent Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='vent' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -19043,7 +20448,7 @@ data:
                 "limit": 50
               },
               "refId": "H",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.2::float8 ELSE -0.36::float8 END AS \"Fan 1\", -0.36::float8 AS \"Fan 1 Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan1' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.2::float8 ELSE -0.36::float8 END AS \"Fan 1\", -0.36::float8 AS \"Fan 1 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -19071,7 +20476,7 @@ data:
                 "limit": 50
               },
               "refId": "I",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.4::float8 ELSE -0.56::float8 END AS \"Fan 2\", -0.56::float8 AS \"Fan 2 Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan2' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.4::float8 ELSE -0.56::float8 END AS \"Fan 2\", -0.56::float8 AS \"Fan 2 Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='fan2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -19099,7 +20504,7 @@ data:
                 "limit": 50
               },
               "refId": "L",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.6::float8 ELSE -0.76::float8 END AS \"Heat 1 (Electric)\", -0.76::float8 AS \"Heat 1 (Electric) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat1' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.6::float8 ELSE -0.76::float8 END AS \"Heat 1 (Electric)\", -0.76::float8 AS \"Heat 1 (Electric) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat1' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat1' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             },
             {
               "datasource": {
@@ -19127,7 +20532,7 @@ data:
                 "limit": 50
               },
               "refId": "M",
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.8::float8 ELSE -0.96::float8 END AS \"Heat 2 (Gas)\", -0.96::float8 AS \"Heat 2 (Gas) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts) ORDER BY ts"
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.8::float8 ELSE -0.96::float8 END AS \"Heat 2 (Gas)\", -0.96::float8 AS \"Heat 2 (Gas) Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts"
             }
           ],
           "title": "VPD Against the Band",
@@ -19348,15 +20753,94 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "unit",
                     "value": "short"
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Grow Light Main Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 78
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": false,
+                      "tooltip": true,
+                      "viz": false
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Grow Light Main Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#9CCC65",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               },
@@ -19375,15 +20859,94 @@ data:
                   },
                   {
                     "id": "custom.drawStyle",
-                    "value": "points"
+                    "value": "line"
                   },
                   {
                     "id": "custom.pointSize",
-                    "value": 3
+                    "value": 0
                   },
                   {
                     "id": "unit",
                     "value": "short"
+                  },
+                  {
+                    "id": "custom.fillBelowTo",
+                    "value": "Grow Light Grow Base"
+                  },
+                  {
+                    "id": "custom.lineInterpolation",
+                    "value": "stepAfter"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 78
+                  },
+                  {
+                    "id": "custom.spanNulls",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": false,
+                      "tooltip": true,
+                      "viz": false
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Grow Light Grow Base"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#C6FF00",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "custom.drawStyle",
+                    "value": "line"
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.fillOpacity",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.showPoints",
+                    "value": "never"
+                  },
+                  {
+                    "id": "custom.pointSize",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.hideFrom",
+                    "value": {
+                      "legend": true,
+                      "tooltip": true,
+                      "viz": false
+                    }
                   }
                 ]
               }
@@ -19528,7 +21091,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.0 ELSE NULL END AS \"Grow Light Main\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='grow_light_main' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays (vent stayed open 10h on 2026-07-12) have no\n  -- transitions inside short windows; carry the state at window start\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE equipment='grow_light_main' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 1.05 ELSE 1.0 END AS \"Grow Light Main\", 1.0 AS \"Grow Light Main Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='grow_light_main' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='grow_light_main' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "D"
             },
             {
@@ -19539,7 +21102,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 0.5 ELSE NULL END AS \"Grow Light Grow\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='grow_light_grow' AND $__timeFilter(ts)\n  UNION ALL\n  -- seed: long-hold relays (vent stayed open 10h on 2026-07-12) have no\n  -- transitions inside short windows; carry the state at window start\n  SELECT $__timeFrom(), state FROM (\n    SELECT state FROM equipment_state WHERE equipment='grow_light_grow' AND ts <= $__timeFrom()\n    ORDER BY ts DESC LIMIT 1) seed\n) x ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 0.55 ELSE 0.5 END AS \"Grow Light Grow\", 0.5 AS \"Grow Light Grow Base\" FROM (\n  SELECT ts, state FROM equipment_state WHERE equipment='grow_light_grow' AND $__timeFilter(ts)\n  UNION ALL\n  SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (\n    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (\n      SELECT state FROM equipment_state WHERE equipment='grow_light_grow' AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest\n    LIMIT 1) at_edge\n) relay ORDER BY ts",
               "refId": "F"
             }
           ],
@@ -19949,7 +21512,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "WITH bounds AS (\n  SELECT\n    $__timeFrom()::timestamptz AS raw_from_ts,\n    ($__timeFrom()::timestamptz - interval '30 minutes') AS from_ts,\n    $__timeTo()::timestamptz AS to_ts\n), events AS (\n  SELECT from_ts AS ts,\n         COALESCE((SELECT state FROM equipment_state WHERE equipment='heat2' AND ts <= from_ts ORDER BY ts DESC LIMIT 1), false) AS state\n  FROM bounds\n  UNION ALL\n  SELECT es.ts, es.state\n  FROM equipment_state es, bounds\n  WHERE es.equipment='heat2' AND es.ts > bounds.from_ts AND es.ts < bounds.to_ts\n  UNION ALL\n  SELECT to_ts, false FROM bounds\n), intervals AS (\n  SELECT ts AS start_ts, lead(ts) OVER (ORDER BY ts) AS end_ts, state\n  FROM events\n), buckets AS (\n  SELECT gs AS bucket_start, gs + interval '1 minute' AS bucket_end\n  FROM bounds, generate_series(time_bucket('1 minute', from_ts), to_ts, interval '1 minute') AS gs\n), minute_rates AS (\n  SELECT b.bucket_start AS time,\n         (SUM(\n           CASE\n             WHEN i.start_ts IS NULL OR i.end_ts IS NULL THEN 0\n             ELSE GREATEST(EXTRACT(EPOCH FROM LEAST(i.end_ts, b.bucket_end) - GREATEST(i.start_ts, b.bucket_start)), 0) / 3600.0\n           END\n         ) * 75000 / 100000) AS therms_per_min\n  FROM buckets b\n  LEFT JOIN intervals i\n    ON i.state IS TRUE\n   AND i.end_ts IS NOT NULL\n   AND i.start_ts < b.bucket_end\n   AND i.end_ts > b.bucket_start\n  GROUP BY b.bucket_start\n), smoothed AS (\n  SELECT time,\n         AVG(therms_per_min) OVER (ORDER BY time ROWS BETWEEN 29 PRECEDING AND CURRENT ROW) AS therms_per_min_30m\n  FROM minute_rates\n)\nSELECT time,\n       ROUND(therms_per_min_30m::numeric, 5) AS \"Gas 30-min avg (therms/min)\"\nFROM smoothed, bounds\nWHERE time >= bounds.raw_from_ts\nORDER BY time",
+              "rawSql": "WITH bounds AS (\n  SELECT\n    $__timeFrom()::timestamptz AS raw_from_ts,\n    ($__timeFrom()::timestamptz - interval '30 minutes') AS from_ts,\n    LEAST($__timeTo()::timestamptz, now()) AS to_ts\n), events AS (\n  SELECT from_ts AS ts,\n         COALESCE((SELECT state FROM equipment_state WHERE equipment='heat2' AND ts <= from_ts ORDER BY ts DESC LIMIT 1), false) AS state\n  FROM bounds\n  UNION ALL\n  SELECT es.ts, es.state\n  FROM equipment_state es, bounds\n  WHERE es.equipment='heat2' AND es.ts > bounds.from_ts AND es.ts < bounds.to_ts\n  UNION ALL\n  SELECT to_ts, false FROM bounds\n), intervals AS (\n  SELECT ts AS start_ts, lead(ts) OVER (ORDER BY ts) AS end_ts, state\n  FROM events\n), buckets AS (\n  SELECT gs AS bucket_start, gs + interval '1 minute' AS bucket_end\n  FROM bounds, generate_series(time_bucket('1 minute', from_ts), to_ts, interval '1 minute') AS gs\n), minute_rates AS (\n  SELECT b.bucket_start AS time,\n         (SUM(\n           CASE\n             WHEN i.start_ts IS NULL OR i.end_ts IS NULL THEN 0\n             ELSE GREATEST(EXTRACT(EPOCH FROM LEAST(i.end_ts, b.bucket_end) - GREATEST(i.start_ts, b.bucket_start)), 0) / 3600.0\n           END\n         ) * 75000 / 100000) AS therms_per_min\n  FROM buckets b\n  LEFT JOIN intervals i\n    ON i.state IS TRUE\n   AND i.end_ts IS NOT NULL\n   AND i.start_ts < b.bucket_end\n   AND i.end_ts > b.bucket_start\n  GROUP BY b.bucket_start\n), smoothed AS (\n  SELECT time,\n         AVG(therms_per_min) OVER (ORDER BY time ROWS BETWEEN 29 PRECEDING AND CURRENT ROW) AS therms_per_min_30m\n  FROM minute_rates\n)\nSELECT time,\n       ROUND(therms_per_min_30m::numeric, 5) AS \"Gas 30-min avg (therms/min)\"\nFROM smoothed, bounds\nWHERE time >= bounds.raw_from_ts\nORDER BY time",
               "refId": "A"
             },
             {

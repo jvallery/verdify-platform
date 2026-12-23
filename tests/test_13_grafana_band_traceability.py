@@ -66,6 +66,18 @@ FORBIDDEN_OPERATOR_FIELDS = (
     "Sealed Fog Above",
 )
 
+# The rows of one machine, from docs/grafana-graph-authoring.md section 4.
+RELAY_ROWS = " ".join(
+    """
+    SELECT ts, state FROM equipment_state WHERE {machine} AND $__timeFilter(ts)
+    UNION ALL
+    SELECT edge, state FROM unnest(ARRAY[$__timeFrom()::timestamptz, LEAST($__timeTo()::timestamptz, now())]) edge, LATERAL (
+    SELECT state FROM unnest(ARRAY[edge - interval '7 days', '-infinity']) since, LATERAL (
+    SELECT state FROM equipment_state WHERE {machine} AND ts BETWEEN since AND edge ORDER BY ts DESC LIMIT 1) newest
+    LIMIT 1) at_edge
+    """.split()
+)
+
 
 def _dashboard_paths() -> list[Path]:
     return [path for root in DASHBOARD_ROOTS for path in sorted(root.glob("*.json"))]
@@ -122,6 +134,59 @@ def test_grafana_panels_have_unique_target_ref_ids():
                 failures.append(f"{path}:{panel.get('title', '<untitled>')}: duplicate refIds {duplicates}")
 
     assert not failures, "\n".join(failures)
+
+
+def _draws_state_from_start_to_now(panel: dict, sql: str) -> bool:
+    """A row comes only with a change, so the rows inside the window miss a machine that has been on since before it."""
+    sql = " ".join(sql.split())
+    window = re.search(r"FROM equipment_state WHERE (.+?) AND \$__timeFilter\(ts\)", sql)
+    if window:
+        # A state timeline draws its last value on past now.
+        stops = panel["type"] != "state-timeline" or "CASE WHEN ts >= now() THEN NULL" in sql
+        return RELAY_ROWS.format(machine=window[1]) in sql and stops
+    start = re.search(r"ts <= \S+ ORDER BY (e\.)?ts DESC LIMIT 1", sql)
+    end = re.search(r"LEAST\((\$__timeTo\(\)::timestamptz|to_ts), now\(\)\)", sql)
+    return bool(start and end)
+
+
+def test_charts_of_machines_draw_the_state_from_the_start_of_the_window_to_now():
+    failures: list[str] = []
+    checked = 0
+
+    for path in _dashboard_paths():
+        for panel in _iter_panels(json.loads(path.read_text())):
+            for target in panel["targets"] if panel["type"] in ("timeseries", "state-timeline") else ():
+                sql = target.get("rawSql", "")
+                if "equipment_state" not in sql:
+                    continue
+                checked += 1
+                if not _draws_state_from_start_to_now(panel, sql):
+                    failures.append(f"{path}: panel {panel['id']} {panel['title']}, query {target['refId']}")
+
+    assert checked >= 100, "coverage of the machine charts unexpectedly disappeared"
+    assert not failures, "\n".join(failures)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (RELAY_ROWS[RELAY_ROWS.index(" UNION ALL") :], ""),
+        ("$__timeFrom()::timestamptz, LEAST(", "LEAST("),
+        (", LEAST($__timeTo()::timestamptz, now())]", "]"),
+        ("LEAST($__timeTo()::timestamptz, now())", "$__timeTo()::timestamptz"),
+        (", '-infinity'", ""),
+        ("{machine} AND ts BETWEEN", "equipment='fan2' AND ts BETWEEN"),
+        ("$__timeFilter(ts)", "ts BETWEEN $__timeFrom() AND $__timeTo()"),
+        ("WHEN ts >= now() THEN NULL ", ""),
+    ],
+)
+def test_a_machine_chart_without_the_state_at_both_ends_is_refused(old, new):
+    sql = "SELECT $__time(ts), CASE WHEN ts >= now() THEN NULL WHEN state THEN 'ON' ELSE 'OFF' END AS \"Fan 1\" FROM ("
+    sql += RELAY_ROWS + " ) relay ORDER BY ts"
+    machine, panel = "equipment='fan1'", {"type": "state-timeline"}
+    assert old in sql
+    assert _draws_state_from_start_to_now(panel, sql.format(machine=machine))
+    assert not _draws_state_from_start_to_now(panel, sql.replace(old, new).format(machine=machine))
 
 
 def test_fn_band_timeline_panels_show_explicit_reconstruction():
