@@ -13,7 +13,7 @@ import {
   ALERT_SEVERITIES, ALERT_STATUSES, BAND_VERDICTS, BURST_KINDS, DELIVERY_SENDERS, FLOW_TABLES, LINE_FAULTS, LINE_STATE_CODES, PROBE_SENSORS, PROBLEM_CODES, SENDING_CODES,
   STATE_REASON_CODES, VPD_SOURCES, deliverySender, isControllerReport,
 } from "./vocab";
-import { HISTORICAL_ALERT_TYPES, WORDS, alertAbout, hasWords, sendingWords, unknownWords, words, wordsOrUnknown } from "./words";
+import { HISTORICAL_ALERT_TYPES, WORDS, alertAbout, alertSteps, hasWords, sendingWords, unknownWords, words, wordsOrUnknown } from "./words";
 
 const repo = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 type Schema = { enum?: (string | null)[]; properties?: Record<string, Schema> };
@@ -118,6 +118,22 @@ test("every alert type in ALERT_TYPES has a title and one sentence, the leak ale
     expect(`${words("alert_type", type)} ${about}`, type).not.toMatch(/hermes|esp32|nvs|dispatcher|mcp|_/i);
   }
   expect(alertAbout("pump_cavitation")).toBeNull();
+});
+
+test("every alert that rings the phone says what to do first, and its page exists", () => {
+  const rings = /^## What rings\n([\s\S]*?)^## /m.exec(repo("docs/observability/alerts.md"))![1];
+  const types = [...rings.matchAll(/^\| .*\|(.*)\|$/gm)].flatMap(([, cell]) => [...cell.matchAll(/`([a-z0-9_]+)`/g)].map(([, type]) => type));
+  expect(types.length).toBeGreaterThanOrEqual(18);
+  expect(types.filter((type) => !alertSteps(type))).toEqual([]);
+  for (const type of alertTypes()) {
+    const first = alertSteps(type);
+    if (!first) continue;
+    expect(first.steps.length, type).toBeGreaterThan(1);
+    for (const step of first.steps) expect(step, type).toMatch(/^[A-Z][^]*\.$/);
+    expect(first.steps.join(" "), type).not.toMatch(/hermes|esp32|slack|planner|openclaw|experiment|dispatcher|mcp|_/i);
+    if (first.page) expect(repo(`docs/runbooks/${first.page}`), type).toMatch(/^# The /);
+  }
+  expect(alertSteps("planner_stale")).toBeNull();
 });
 
 test("the retired checks keep a title marked as retired, and no other type is so marked", () => {

@@ -216,8 +216,7 @@ open rows `list` returns. `ack` and `resolve` act on every repeat in one `record
 a resolve for its alert type (the MCP adapter keeps its `planner_tool_dependency_failed` retrieval check); only
 an unknown id or text holding a NUL is refused.
 
-The login needs SELECT on `alert_log`, `slack_alert_runbooks`, `setpoint_snapshot`, `equipment_state`,
-`setpoint_changes`, `setpoint_clamps`, `system_state`, `climate`, `crop_band_anchors`, `v_active_plan`,
+The login needs SELECT on `alert_log`, `setpoint_snapshot`, `equipment_state`, `setpoint_changes`, `setpoint_clamps`, `system_state`, `climate`, `crop_band_anchors`, `v_active_plan`,
 `desired_state` and `v_desired_state_current`, UPDATE on the `alert_log` ack and resolve columns and the three
 `crop_band_anchors` columns, and EXECUTE on `fn_current_season()` and `fn_mcp_armed_assignment_context()`
 (the experiment check every read and write makes): migrations 259, 261 and 280 grant the MCP login all of

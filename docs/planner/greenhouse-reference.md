@@ -52,15 +52,16 @@ this dated owner report is context, not proof that their database records have b
 ## Equipment
 
 The controller runs every climate relay with the band-edge law (`docs/CONTROL-ARCHITECTURE.md`); the thresholds below
-are fixed offsets from the served band (`low`, `high`, `vpd_low`, `vpd_high`).
+are fixed offsets from the served band (`low`, `high`, `vpd_low`, `vpd_high`). "Measured" means read from the
+greenhouse's own power and water meters, December 2 to 23, 2026.
 
 | Device | Capacity | Control |
 |--------|----------|---------|
-| Fan 1 (SW) | 2,450 CFM, 52W | Cooling above `high` with the vent; the lead fan alternates per episode |
-| Fan 2 (SE) | 2,450 CFM, 52W | Joins above `high + 1.5`; both fans at 100 F |
+| Fan 1 (SW) | 2,450 CFM, 107 W measured | Cooling above `high` with the vent; the lead fan alternates per episode |
+| Fan 2 (SE) | 2,450 CFM, 107 W measured | Joins above `high + 1.5`; both fans at 100 F |
 | Heater 1 (electric) - PRIMARY | 1,500W | On below `low + 3.5`, off above `low + 4.5`: it holds a line inside the band. The primary heater (Jason, 2026-11-05): solar/Powerwall-backed and independent of gas supply; long electric run time is intended |
 | Heater 2 (gas/Lennox) - BACKUP | 75,000 BTU/hr nameplate, ~48,000-54,000 actual (altitude derated 20%) | On below `low + 0.5`, off at `low + 3.0`; never with the vent open. The backup heater (Jason, 2026-11-05). Overshoot: ~1-2 F typical |
-| AquaFog XE 2000 | 1,644W observed draw, centrifugal atomizer (4-25 um droplets, ~90% evap efficiency) | On above `vpd_high`, off below `vpd_high - 0.15`; runs with the vent open or closed. Max 15.8 GPH (0.26 GPM). |
+| AquaFog XE 2000 | 395 W and 0.9 gallons a minute measured, centrifugal atomizer (4-25 um droplets, ~90% evap efficiency) | On above `vpd_high`, off below `vpd_high - 0.15`; runs with the vent open or closed |
 | Intake vent (north) | 24"x24" (4 sq ft) - critically undersized, needs 2-3x more area | Opens with the lead fan for cooling, and for drying with outdoor air when it is drier and the heat cost per kg of water is within the drying cost limit |
 | Grow lights (main) | 630W, 15x4FT LED | DLI-based automation |
 | Grow lights (shelf) | 816W, 15x2FT LED | DLI-based automation |
@@ -89,13 +90,14 @@ are fixed offsets from the served band (`low`, `high`, `vpd_low`, `vpd_high`).
 
 ## Water System
 
-- Mister flow is approximately 1 GPM per zone; this is not the wall-drip flow or a fertilizer-injector calibration.
+- The center misters use about 1.6 gallons a minute while a pulse runs; the south and west misters are not measured.
+  This is not the wall-drip flow or a fertilizer-injector calibration.
   The irrigation engine runs one scheduled line at a time, including its pulse gaps, prewet and flush.
 - Warm water (86 F from Rinnai tankless) aids evaporation
 
-**Climate humidification order:** the fogger comes first, at `vpd_high` (AquaFog ~0.26 GPM, the lowest-water
-device though the higher-power one); the opted-in zone misters (~1 GPM per zone) pulse only above `vpd_high + 0.30`,
-one zone at a time through the irrigation engine, and the fog keeps running while they pulse.
+**Climate humidification order:** the fogger comes first, at `vpd_high` (AquaFog: 0.9 gallons a minute, about
+half of what a mister pulse uses, and 395 W); the opted-in zone misters pulse only above `vpd_high + 0.30`, one zone at a
+time through the irrigation engine, and the fog keeps running while they pulse.
 - At 15% outdoor RH, evaporation is near-instant (gap can be very short)
 
 ## Key Physics

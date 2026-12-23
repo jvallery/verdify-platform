@@ -377,7 +377,7 @@ const ALERT_TYPE = {
 const RETIRED_CHECK = "A retired check: nothing raises it now, and old alerts keep its name.";
 /**
  * Each alert type in one sentence: what the host or the controller saw that raised it, with its numbers. The alert
- * detail shows it under the title; the runbook, when the alert has one, follows it.
+ * detail shows it under the title; what to do first (`ALERT_STEPS`) follows it.
  */
 const ALERT_ABOUT = {
   alert_validation_failed: "The host raised an alert whose details failed its own checks, and stored this one in its place.",
@@ -425,7 +425,7 @@ const ALERT_ABOUT = {
   climate_action_proof_stale: "Neither a record of what the controller did nor a record of its law arrived in the last 5 minutes.",
   clock_unconfirmed: "The controller's clock is more than 2 minutes off, or has not synced for 30 minutes.",
   relay_stuck: "A relay stayed on or off against what the controller asked of it.",
-  reservoir_out_of_range: "The reservoir's pH or nutrient strength (EC) was outside its range for 24 hours, critical at values that harm the plants: check both with a hand meter first, then change the water.",
+  reservoir_out_of_range: "The reservoir's pH or nutrient strength (EC) was outside its range for 24 hours, critical at values that harm the plants.",
   sensor_fault: "For 2 minutes the controller had no indoor reading and ran on its rules for running alone.",
   sensor_offline: "A probe or a data feed has not answered for longer than it should.",
   setpoint_delivery_stuck: "A value the host sent has not been confirmed by readback for 15 minutes; after 45 minutes it is critical.",
@@ -434,7 +434,7 @@ const ALERT_ABOUT = {
   soil_dryout: "A soil probe read below its zone's wilting point for its whole window.",
   soil_sensor_offline: "A soil probe has stopped sending readings.",
   temp_safety: "The house was below 40 °F or above 100 °F, where the protection limits override everything.",
-  house_cold: "The house average was under 55 °F for 15 minutes: check the gas, the electric heater's breaker and that the vent is shut.",
+  house_cold: "The house average was under 55 °F for 15 minutes.",
   vpd_extreme: "The house VPD was below 0.3 kPa or above 3.0 kPa.",
   writer_absent: "The host's telemetry writer holds no lease, so nothing new is being stored.",
   telemetry_stall: "The newest climate record is more than 10 minutes old.",
@@ -463,6 +463,124 @@ const ALERT_ABOUT = {
   vent_vpd_moisture_gap: RETIRED_CHECK,
   vpd_stress: RETIRED_CHECK,
 } as const satisfies Record<keyof typeof ALERT_TYPE, string>;
+
+const HOUSE_IS_COLD = "house-is-cold.md", CONTROLLER_IS_DEAD = "controller-is-dead.md";
+type AlertSteps = { readonly steps: readonly string[]; readonly page?: string };
+const VALUE_NOT_TAKEN: AlertSteps = { steps: [
+  "Nothing is wrong in the greenhouse: the controller goes on with the value it has.",
+  "See on Controller whether it is connected, and on Data which value is waiting.",
+  "If it is connected and still does not take the value, restart it on Controller.",
+] };
+/**
+ * What to do first, for every alert that rings the phone (docs/observability/alerts.md) and a few warnings. A step is
+ * something to do in the greenhouse or to read on this dashboard; `page` is the file in docs/runbooks that says more.
+ */
+const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>> = {
+  temp_safety: { page: HOUSE_IS_COLD, steps: [
+    "Too cold: check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut.",
+    "Too hot: see whether both fans run and the vent is open. If a fan stands still, check its breaker.",
+    "Too hot, and cooler outside: let the outside air in by hand as well.",
+  ] },
+  house_cold: { page: HOUSE_IS_COLD, steps: [
+    "If you smell gas, go outside and call a professional.",
+    "Check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut. The controller switches the heaters by itself.",
+    "If the house stays under 55 °F, carry the plants that hang in the middle indoors.",
+    "Under 40 °F, carry the pots along the south and west walls too.",
+    "If no heater runs, or no new readings arrive here, the controller may be dead. The page below leads on from there.",
+  ] },
+  sensor_fault: { page: HOUSE_IS_COLD, steps: [
+    "The gas furnace stays off until a reading returns; only the electric heater helps. On a cold night be ready to carry plants indoors.",
+    "All indoor probes hang on one cable. Check that it is plugged in at the controller and undamaged.",
+    "Restart the controller on Controller.",
+  ] },
+  case_sensor_only: { steps: [
+    "The house is held on the probe in the controller's case. Fog, misters and drying wait.",
+    "Check the cable to the wall probes.",
+    "Restart the controller on Controller.",
+  ] },
+  outdoor_none_indoor_degraded: { steps: [
+    "The house is held, but it cannot dry with outside air.",
+    "See on Data which probes are silent, and check their cable.",
+    "Check that the weather station's hub has power and network.",
+  ] },
+  leak_detected: { steps: [
+    "Check the hose, the sink and the hydroponics.",
+    "If no one is using water, close the spigot.",
+    "Walk the wall line and the manifold for a break.",
+    "Then resolve this alert: it never closes by itself.",
+  ] },
+  irrigation_fence_breach: { steps: [
+    "Press Stop all water on Water.",
+    "If water still runs, close the spigot.",
+    "Leave it closed until Equipment shows every valve off.",
+  ] },
+  irrigation_run_missed: { steps: [
+    "Read the reason in the alert, then open Water.",
+    "Press Run… on the line's card and see that the water meter counts.",
+    "If no water comes, check that the spigot is open.",
+    "Until the line runs again, water the pots by hand.",
+  ] },
+  soil_dryout: { steps: [
+    "Feel the soil beside the probe.",
+    "Dry: water the pots by hand now, then see on Water why the line did not run.",
+    "Wet: the probe has lost contact. Press it into the soil again.",
+  ] },
+  reservoir_out_of_range: { steps: [
+    "Measure pH and EC with a hand meter: the probe can be wrong.",
+    "If the meter agrees, change the water.",
+    "If it does not, clean the probe and calibrate it.",
+  ] },
+  setpoint_delivery_stuck: VALUE_NOT_TAKEN,
+  setpoint_unconfirmed: VALUE_NOT_TAKEN,
+  clock_unconfirmed: { steps: [
+    "The climate goes on. Scheduled watering waits, or runs at the wrong time.",
+    "The clock comes from the internet: check that the greenhouse's network works.",
+    "Restart the controller on Controller. If a run is overdue, press Run… on the line's card.",
+  ] },
+  esp32_reboot: { page: CONTROLLER_IS_DEAD, steps: [
+    "After each start the house is held again within a minute, by the gas furnace after five.",
+    "If it restarts again and again, check its plug and its breaker: a loose contact does this.",
+    "If it goes on, follow the page below.",
+  ] },
+  heap_pressure_critical: { steps: [
+    "The house is still held. Out of memory, the controller restarts by itself and goes on.",
+    "If this comes back the same day, the firmware needs a look.",
+  ] },
+  lighting_cfg_threshold_drift: { steps: [
+    "The lamps can switch at another brightness than you set. Nothing else is affected.",
+    "Save the light's setting again on Lights.",
+  ] },
+  reviewer_wrote_climate: { steps: [
+    "Compare Band with the band you want. If it differs, save yours again.",
+    "The Activity log says what was changed, and when.",
+  ] },
+  band_fn_null: { steps: [
+    "The controller goes on with the band it has.",
+    "Open Band. If it shows no edges, save your band again.",
+  ] },
+  // Warnings: they do not ring.
+  heat_no_power: { steps: [
+    "Check the electric heater's breaker and its own switch.",
+    "The gas furnace heats meanwhile.",
+  ] },
+  sensor_offline: { steps: [
+    "See on Data which probe or feed is silent, and since when.",
+    "A probe: check its cable. The house goes on with the others.",
+    "The weather or the forecast: it comes back by itself.",
+  ] },
+  soil_sensor_offline: { steps: [
+    "Check the probe's cable, and that it sits firmly in the soil.",
+    "The watering schedules run without it.",
+  ] },
+  vpd_extreme: { steps: [
+    "Below 0.3 kPa the air is too damp: see on Drying whether the house dries, and what it costs.",
+    "Above 3.0 kPa it is too dry: see on Equipment whether the fogger and the misters run.",
+  ] },
+  drying_refused_all_day: { steps: [
+    "The house is humid, not in danger. Open Drying and read the price against the limit.",
+    "Raise the limit only if the house must dry tonight.",
+  ] },
+};
 
 // ---------------------------------------------------------------------------------------------------- the record and the activity log
 /**
@@ -912,6 +1030,11 @@ export function sendingWords(stage: string | null | undefined): string | null {
   const paced = /^paced (\d+)\/(\d+)$/.exec(stage);
   if (paced) return `pacing: ${paced[1]} of ${paced[2]} sent this pass`;
   return wordsOrUnknown("sending", stage);
+}
+
+/** What to do first about an alert type, or null when nothing is written for it. */
+export function alertSteps(type: string): AlertSteps | null {
+  return Object.hasOwn(ALERT_STEPS, type) ? ALERT_STEPS[type as keyof typeof ALERT_STEPS]! : null;
 }
 
 /** An alert type's one sentence, or null for a type this build does not know (its title then reads raw). */
