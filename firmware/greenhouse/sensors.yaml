@@ -704,7 +704,7 @@ sensor:
   # PAR quantum sensor at canopy height (#1184, par_probe at address 10):
   # function 03, holding register 0x0000, 1 count = 1 µmol/m²/s. Telemetry only;
   # no control logic reads it. While the meter is absent or silent the value is
-  # unavailable (timeout) and the interior DLI entities keep ADR-0008's reason.
+  # unavailable (timeout). The database makes the light sum from it (v_dli_daily).
   - platform: modbus_controller
     id: canopy_ppfd
     name: "Canopy PPFD"
