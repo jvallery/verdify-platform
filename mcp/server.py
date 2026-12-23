@@ -205,6 +205,8 @@ _BEARER_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9._~+/\-]+=*")
 _TOOL_AUTH_LOGGER = logging.getLogger("verdify.mcp.auth")
 _TOOL_AUDIT_LOGGER = logging.getLogger("verdify.mcp.audit")
 _TOOL_AUDIT_LOGGER.setLevel(logging.INFO)
+# MCPTransportAuthMiddleware writes the line of a refused call; the web server's own would only repeat it.
+logging.getLogger("uvicorn.access").addFilter(lambda record: record.args[-1] != 401)
 _MCP_PATH = "/mcp"
 
 
@@ -541,6 +543,7 @@ class MCPTransportAuthMiddleware:
     def __init__(self, app, *, mcp_path: str = _MCP_PATH) -> None:
         self.app = app
         self.mcp_path = mcp_path.rstrip("/") or "/"
+        self.next_missing_token_line = 0.0
 
     async def __call__(self, scope, receive, send) -> None:
         path = str(scope.get("path", "")).rstrip("/") or "/"
@@ -559,17 +562,22 @@ class MCPTransportAuthMiddleware:
             return
 
         enforced = mode == "enforce" or denial["reason"] == "duplicate_token_configuration"
-        _TOOL_AUTH_LOGGER.warning(
-            "%s",
-            _json(
-                {
-                    "event": "mcp_transport_authn_denial",
-                    "mode": mode,
-                    "enforced": enforced,
-                    **denial,
-                }
-            ),
-        )
+        # Probes call without a token every few seconds: one line an hour stands for all of them.
+        if denial["reason"] != "missing_token" or time.monotonic() >= self.next_missing_token_line:
+            if denial["reason"] == "missing_token":
+                self.next_missing_token_line = time.monotonic() + 3600
+            _TOOL_AUTH_LOGGER.warning(
+                "%s",
+                _json(
+                    {
+                        "event": "mcp_transport_authn_denial",
+                        "mode": mode,
+                        "enforced": enforced,
+                        "peer_ip": (scope.get("client") or [None])[0],
+                        **denial,
+                    }
+                ),
+            )
         if enforced:
             await _send_transport_unauthorized(send)
             return

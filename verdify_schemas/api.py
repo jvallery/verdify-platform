@@ -32,8 +32,6 @@ class HealthChecks(BaseModel):
     active_alerts_1h: int
     last_setpoint_change_seconds: int | None
     greenhouse_mode: str | None
-    compliance_pct: float | None = None
-    planner_score: float | None = None
     service_ingestor: Literal["ok", "stale"]
     service_climate_action_log: Literal["ok", "stale"]
     service_controller: Literal["ok", "stale"]
