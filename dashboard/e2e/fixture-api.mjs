@@ -13,7 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { OPERATION_IDS, answer, buildWorld, routeOf } from "./fixtures/index.mjs";
+import { OPERATION_IDS, answer, buildWorld, routeOf, selection } from "./fixtures/index.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -53,7 +53,7 @@ export function createFixtureHandler({ clock = () => Date.now(), ...start } = {}
   const history = { readsAfter: (operationId, after) => reads.filter((read) => read.operationId === operationId && read.serial > after).length };
   function select(names, options) {
     // Throws on an unknown name or an unreadable now, before anything is reset.
-    buildWorld(names, options.now === undefined ? { ...options, now: 0 } : options);
+    selection(names, options);
     selected = { names, options };
     effects = [];
     requests = [];

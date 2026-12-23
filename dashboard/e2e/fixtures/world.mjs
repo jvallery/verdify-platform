@@ -13,41 +13,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { baseCrops } from "./crops.mjs";
+import { addDays, iso, local, localInstant } from "./time.mjs";
 
-export const ZONE = "America/Denver";
+export { ZONE, addDays, iso, local, localInstant } from "./time.mjs";
 export const REVISION = "0123456789abcdef0123456789abcdef01234567";
 export const PROGRAM_SHA256 = "6b1f0c4e9a2d8b7350e1f4c2a9d6b8e03c5f7a1d2e4b6c8f0a3d5e7f9b1c2d4e";
 const MINUTE = 60_000;
-const HOUR = 3_600_000;
 export const DAY = 86_400_000;
 
 // ---------------------------------------------------------------------------------------------------- time
-const PARTS = new Intl.DateTimeFormat("en-CA", {
-  timeZone: ZONE, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short",
-});
-export const iso = (ms) => new Date(ms).toISOString();
-/** America/Denver wall-clock parts of an instant. */
-export function local(ms) {
-  const part = Object.fromEntries(PARTS.formatToParts(new Date(ms)).map(({ type, value }) => [type, value]));
-  return { date: `${part.year}-${part.month}-${part.day}`, hour: Number(part.hour), minute: Number(part.minute), weekday: part.weekday.toLowerCase().slice(0, 3) };
-}
-export const addDays = (date, days) => {
-  const [year, month, day] = date.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-};
-/** The instant of a local wall time on a local date; a missing or repeated hour resolves as the clock reads it. */
-export function localInstant(date, hhmm = "00:00") {
-  const [year, month, day] = date.split("-").map(Number);
-  const [hour, minute] = hhmm.split(":").map(Number);
-  const wall = Date.UTC(year, month - 1, day, hour, minute);
-  let guess = wall + 7 * HOUR;
-  for (let pass = 0; pass < 3; pass += 1) {
-    const seen = local(guess);
-    const [y, m, d] = seen.date.split("-").map(Number);
-    guess += wall - Date.UTC(y, m - 1, d, seen.hour, seen.minute);
-  }
-  return guess;
-}
 export const nextMidnight = (ms) => localInstant(addDays(local(ms).date, 1));
 const REFERENCE_MINUTES = 10 * 60 + 42;
 /** The screens' clock: `at("07:02")` is 3 h 40 min before now, as it is at 10:42; `days` shifts whole days. */
@@ -198,6 +172,12 @@ const programRev42 = (now) => ({
   pushed_at: iso(now - 3 * MINUTE), confirmed_at: iso(now - 2 * MINUTE), reject_code: null, next_retry_at: null,
 });
 
+/** Puts a plain value in place of the accessor `target[key]`, which made it: what nobody reads or sets is never made. */
+export function made(target, key, value) {
+  Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+  return value;
+}
+
 /** The base greenhouse, `in-band`: screens SCR-01 with nothing running and nothing open. */
 function inBand(now) {
   const at = clock(now);
@@ -267,9 +247,10 @@ function inBand(now) {
       moisture_block_reason: { code: "no_humidity_demand", since: iso(at("07:12")), observed_at: iso(at("07:12")) },
     },
     alerts: [],
-    metrics: structuredClone(METRICS),
+    metrics: METRICS.map((metric) => ({ ...metric })),
     // Every registry row and the Band in force rows, rendered from the registry (settings.json).
-    settings: baseSettings(now),
+    get settings() { return made(this, "settings", baseSettings(now)); },
+    set settings(rows) { made(this, "settings", rows); },
     activity: [
       { id: 14, ts: iso(written), actor: actor("iris", "iris"), action: "plan.write", target: planId, detail: { trigger: "SUNRISE", changes: [{ param: "outdoor_staleness_max_s", at: iso(at("13:00")), value: 720 }, { param: "mister_min_off_s", at: iso(at("16:30")), value: 55 }] }, reason: "Hot, dry afternoon: engage misting earlier from 13:00 and widen the pulse gap at dusk.", state: "confirmed", confirmed_at: iso(written + 2 * MINUTE), experiment_id: null, request_id: null },
       { id: 13, ts: iso(at("06:30")), actor: actor("system", "forecast-engine"), action: "setting.write", target: "mister_min_off_s", detail: { before: 45, value: 50 }, reason: "Forecast rule: hot afternoon", state: "confirmed", confirmed_at: iso(at("06:31")), experiment_id: null, request_id: null },
@@ -879,6 +860,22 @@ export function registerFixtures(owner, fixtures) {
 }
 
 /**
+ * What `names` (one name or a list) and `options.now` (epoch ms or an ISO time; default the current time) select. Throws
+ * on an unknown name, an unreadable time or settings not rendered yet, before any world is built.
+ * @param {string | string[]} names
+ * @param {{ now?: number | string }} options
+ */
+export function selection(names, options) {
+  const list = Array.isArray(names) ? names : [names];
+  const unknown = list.filter((name) => !Object.hasOwn(FIXTURES, name));
+  if (!list.length || unknown.length) throw new Error(`Unknown fixture ${unknown.join(", ") || "(none)"}; known: ${Object.keys(FIXTURES).join(", ")}`);
+  const now = options.now === undefined ? Date.now() : typeof options.now === "number" ? options.now : Date.parse(options.now);
+  if (!Number.isFinite(now)) throw new Error("now must be epoch milliseconds or an ISO time");
+  loadSettings();
+  return { list, now };
+}
+
+/**
  * The world for `names` (one name or a list, applied in order over `in-band`) at `now`. Options: `now` (epoch ms or
  * an ISO time; default the current time), `confirm` (`requested-to-confirmed` only: false makes the write read
  * not_confirmed) and `fail` ({operationId: status}).
@@ -886,11 +883,7 @@ export function registerFixtures(owner, fixtures) {
  * @param {{ now?: number | string, confirm?: boolean, fail?: Record<string, number> }} [options]
  */
 export function buildWorld(names = "in-band", options = {}) {
-  const list = Array.isArray(names) ? names : [names];
-  const unknown = list.filter((name) => !Object.hasOwn(FIXTURES, name));
-  if (!list.length || unknown.length) throw new Error(`Unknown fixture ${unknown.join(", ") || "(none)"}; known: ${Object.keys(FIXTURES).join(", ")}`);
-  const now = options.now === undefined ? Date.now() : typeof options.now === "number" ? options.now : Date.parse(options.now);
-  if (!Number.isFinite(now)) throw new Error("now must be epoch milliseconds or an ISO time");
+  const { list, now } = selection(names, options);
   const world = inBand(now);
   world.flags.confirm = options.confirm !== false;
   world.fail = { ...(options.fail ?? {}) };
