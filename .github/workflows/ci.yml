@@ -134,7 +134,8 @@ jobs:
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: validate-${{ matrix.part }}
-      run: VALIDATE_PART=${{ matrix.part }} ci/gha/validate.sh
+      # The firmware part builds its native tests with -O2 (ci/gha/optimized/g++).
+      run: ${{ matrix.part == 'containment-firmware' && 'PATH="$PWD/ci/gha/optimized:$PATH" ' || '' }}VALIDATE_PART=${{ matrix.part }} ci/gha/validate.sh
       runner: verdify-platform-ci
       in-job-image: true
       timeout-minutes: 45
@@ -175,9 +176,9 @@ jobs:
       timeout-minutes: 5
 
   # campaign-qualification runs the tool's default selection (48 files, among them
-  # every tests/test_dashboard_db_*.py, about 46 min serially) as six parallel
-  # shards balanced by measured file time (CAMPAIGN_SHARD, #1535, #1984;
-  # ci/gha/campaign-shard-weights.json), about 8 min each. Two required contexts aggregate the
+  # every tests/test_dashboard_db_*.py) as six parallel shards balanced by measured
+  # file time (CAMPAIGN_SHARD, #1535, #1984; ci/gha/campaign-shard-weights.json), on
+  # databases that never flush to disk (ci/gha/campaign_shard.py). Two required contexts aggregate the
   # same shards: "ci / campaign-qualification" and "ci / campaign" (the old campaign
   # job ran the dashboard-db subset of this selection a second time; CI audit
   # 2026-11-16). A light (docs or pins) change runs no shard.

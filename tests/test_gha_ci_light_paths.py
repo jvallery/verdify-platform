@@ -455,7 +455,10 @@ def test_campaign_shard_refuses_a_tool_whose_selection_lacks_dashboard_db_files(
     (tmp_path / "tests" / "test_dashboard_db_a.py").write_text("")
     selected = '["tests/test_dashboard_db_a.py"]' if covers else '["tests/test_other.py"]'
     tool = tmp_path / "tool.py"
-    tool.write_text(f"def selection(select=None):\n    return {selected}, []\n\ndef main():\n    return 0\n")
+    tool.write_text(
+        f"def selection(select=None):\n    return {selected}, []\n\n"
+        "def postgres_bin(workspace, timescale=False):\n    return workspace\n\ndef main():\n    return 0\n"
+    )
     result = subprocess.run(
         [sys.executable, str(GHA / "campaign_shard.py"), str(tool)], cwd=tmp_path, capture_output=True, text=True
     )
@@ -467,6 +470,21 @@ def _campaign_shard_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_campaign_databases_never_flush_to_disk(tmp_path):
+    """The tool's servers and the tests' own ones start from this initdb; without its flags a shard takes 15 minutes."""
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    for program in ("initdb", "pg_ctl"):
+        (binaries / program).write_text('#!/bin/sh\necho "$(basename "$0")" "$@"\n')
+        (binaries / program).chmod(0o755)
+    directory = _campaign_shard_module().without_flushes(binaries, tmp_path / "without-flushes")
+    calls = {
+        program: subprocess.run([directory / program, "-D", "data"], check=True, capture_output=True, text=True).stdout
+        for program in ("initdb", "pg_ctl")
+    }
+    assert calls == {"initdb": "initdb --no-sync --set fsync=off -D data\n", "pg_ctl": "pg_ctl -D data\n"}
 
 
 def test_campaign_shards_partition_the_selection_by_measured_time():
