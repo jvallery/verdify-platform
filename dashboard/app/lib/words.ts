@@ -386,7 +386,7 @@ const ALERT_ABOUT = {
   band_device_db_divergence: "The edges the controller reports differ from the band the owner saved, by more than 1 °F or 0.10 kPa, on its newest records.",
   band_fn_null: "The database gave no edges for the band at this time of day.",
   esp32_push_failed: "The host tried to send a value to the controller and the send failed.",
-  esp32_reboot: "The controller restarted without new firmware; three restarts in an hour make it critical.",
+  esp32_reboot: "The controller restarted without new firmware; three restarts reported within an hour make it critical.",
   firmware_relief_ceiling: "The controller reported two or more heat relief vents in a row.",
   firmware_vent_latched: "The controller reported the vent held open for 10 minutes or more.",
   firmware_version_mismatch: "The firmware the controller reports is not the release pinned for it.",

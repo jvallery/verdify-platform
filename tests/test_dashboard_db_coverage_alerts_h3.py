@@ -383,6 +383,24 @@ def test_reboot_sql_counts_every_step_of_the_count_however_long_the_silence(dsn)
     scenario(dsn, body)
 
 
+def test_reboot_sql_sees_the_restarts_that_the_count_does_not_show(dsn):
+    async def body(conn, t0):
+        for minutes_ago, uptime in (
+            (70, 50000.0),
+            (50, 40.0),  # the running time fell
+            (49, 35.0),  # and fell again, within a minute
+            (30, 600.0),  # it rose, but the silence was longer
+            (29, 660.0),  # running on
+        ):
+            await conn.execute(DIAGNOSTICS, t0 - minutes_ago * MIN, uptime, "v2", "Software reset", 0)
+        for count in (0, 1):  # it cannot be stored, or its storage is erased at every start
+            await conn.execute("UPDATE diagnostics SET restart_count = $1", count)
+            env = cov.reboot_alert(await conn.fetch(cov.REBOOT_SQL, cov.REBOOT_WINDOW_MIN))
+            assert env["severity"] == "critical" and env["details"]["restarts_60m"] == 3
+
+    scenario(dsn, body)
+
+
 def test_the_daily_review_counts_a_restart_in_a_silence_over_midnight_on_the_day_it_is_reported(dsn):
     async def body(conn, t0):
         await conn.execute("CREATE TABLE v_daily_record (date date)")  # a stand-in: the test reads no other column
@@ -393,7 +411,7 @@ def test_the_daily_review_counts_a_restart_in_a_silence_over_midnight_on_the_day
             ("2026-12-08 13:00", 6),
             ("2026-12-08 23:30", 6),
             ("2026-12-09 00:30", 8),  # silent over midnight, two restarts
-            ("2026-12-10 12:00", 1),  # the storage was erased; no report at all on the 11th
+            ("2026-12-10 12:00", 1),  # the storage was erased: a restart, but the count gives 0; no report on the 11th
         ):
             await conn.execute(
                 "INSERT INTO diagnostics (ts, restart_count) VALUES ($1::text::timestamp AT TIME ZONE 'America/Denver', $2)",

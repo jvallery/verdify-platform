@@ -289,7 +289,8 @@ def _fetch_hermes_run_status(run_id: str) -> dict[str, object] | None:
 
 
 # The daily record with each day's outdoor mean, reservoir and controller. The day's restarts are the steps of the
-# controller's count since the last one before the day, so a silence over midnight hides none.
+# controller's count since the last one before the day, so a silence over midnight hides none. A count that fell or is 0
+# (its storage was erased or cannot be written) gives no true number.
 _REVIEW_RECORD_SQL = """
 SELECT r.*, c.*, d.*
   FROM v_daily_record r
