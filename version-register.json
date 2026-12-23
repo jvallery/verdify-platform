@@ -86,7 +86,7 @@
     {
       "component": "verdify-setpoint-server",
       "kind": "service",
-      "notes": "First-party image, hand-pinned. Runtime support follows python-3.13.",
+      "notes": "First-party image. Runtime support follows python-3.13.",
       "installed": {
         "digest": "sha256:e969c1eaed8baeedb38c24e8f3f97e64433c3b86c509659278b82780e121c306",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-setpoint-server",

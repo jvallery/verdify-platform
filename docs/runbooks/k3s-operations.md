@@ -52,9 +52,10 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
   pull request with ci green -> merge to main
     -> GitHub Actions build (.github/workflows/build.yml, ARC set verdify-platform-build,
        Kaniko into the zot origin, tag gha-<sha12>, recorded by digest)
-    -> pin PR: api/mcp/ingestor/migrate build candidates in overlays/prod kustomization images:
-       (not rendered) and the dashboard-web digest
-    -> promotion: digest-only release-pin commit (overlays/prod/release-pins.yaml)
+    -> two standing pin PRs: estate-ci/pin-host-images (overlays/prod kustomization images:, where
+       api/mcp/ingestor/migrate are build candidates and do not render) and estate-ci/pin-dashboard-web
+    -> promotion: merge estate-ci/pin-host-images, then a digest-only release-pin commit
+       (overlays/prod/release-pins.yaml)
     -> prod: explicit full sync of verdify-prod-dark after render/diff validation
   ```
   The build, pin and promotion flow is in [`prod-promotion.md`](prod-promotion.md); the sync mechanics are in
@@ -62,9 +63,8 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
   Pre-check with `kustomize build deploy/k8s/overlays/prod | kubectl diff -f -` and confirm the **ingestor
   Deployment** (the single device writer) changes only when intended. Argo CD app `verdify-prod-dark` is
   **manual sync, prune off**, so a manifest removed from Git leaves its live object until it is deleted by exact
-  name after the sync. The setpoint-server and lab-publisher pins are edited by hand in
-  `overlays/prod/kustomization.yaml`; the Hermes, Grafana image renderer and timescaledb digests are edited by hand
-  in their own manifests. The dashboard web ships through its own automated app (`dashboard.md`).
+  name after the sync. The Hermes, Grafana image renderer and timescaledb digests are edited by hand in their own
+  manifests. The dashboard web ships through its own automated app (`dashboard.md`).
 - **Grafana dashboards** (not on the control path, safe to iterate): edit `grafana/dashboards/*.json`, run
   `python3 scripts/gen-grafana-dashboard-cms.py`, commit, then server-side apply the ConfigMap; the provisioner
   reloads on a **300 s** cycle (force with `kubectl -n verdify-prod rollout restart deploy/verdify-grafana`). Full

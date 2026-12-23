@@ -53,15 +53,17 @@ scripts/verdify-db.sh prod -c "SELECT kind, review_date, status, failure, writte
 
 - **Merge to `main`:** the GitHub Actions `build` workflow (`.github/workflows/build.yml`, ARC set
   `verdify-platform-build`) builds each path-impacted image with Kaniko into the zot origin, tagged `gha-<sha12>`
-  and recorded by digest. Its `pin` job opens one pull request that records the api, mcp, ingestor and migrate
-  digests in the `images:` block of `overlays/prod/kustomization.yaml` as build candidates, and moves the
-  dashboard-web digest. The candidates do not render: `overlays/prod/release-pins.yaml`, a `transformers:` entry
-  applied after `images:`, holds the digests production runs, so `main` keeps rendering what is live (#808). A
-  merge is a Git change only.
-- **Promote:** run `python3 scripts/promote-release-pins.py` (it copies the candidate
-  digests into `release-pins.yaml`, all four by default: the migrate hook carries the schema the others expect),
-  commit that digest-only change, merge it, then run the gated sync below. The setpoint-server and lab-publisher
-  release pins are edited by hand in the `images:` block. Details: [`prod-promotion.md`](./prod-promotion.md).
+  and recorded by digest. It keeps two standing pull requests, which every build updates until somebody merges
+  them: the one from branch `estate-ci/pin-host-images` moves the api, mcp, ingestor, migrate, setpoint-server and
+  lab-publisher digests in the `images:` block of `overlays/prod/kustomization.yaml`, and the one from
+  `estate-ci/pin-dashboard-web` moves the dashboard-web digest. The first four are build candidates and do not
+  render: `overlays/prod/release-pins.yaml`, a `transformers:` entry applied after `images:`, holds the digests
+  production runs (#808). The other two go live with the next full sync, so leave that pull request open until you
+  release. A merge is a Git change only.
+- **Promote:** merge the pull request from `estate-ci/pin-host-images`, run `python3 scripts/promote-release-pins.py`
+  (it copies the candidate digests into `release-pins.yaml`, all four by default: the migrate hook carries the schema
+  the others expect), commit that digest-only change, merge it, then run the gated sync below. Details:
+  [`prod-promotion.md`](./prod-promotion.md).
   Check the rendered change first:
   ```bash
   kustomize build deploy/k8s/overlays/prod | grep -o 'verdify-[a-z0-9-]*@sha256:[0-9a-f]*' | sort -u

@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -495,15 +496,18 @@ def test_the_daily_and_meter_statements_are_key_bounded():
     assert {group.name: group.period_s for group in pm.GROUPS}.items() >= {"compliance": 300, "utilities": 300}.items()
 
 
-def test_release_pins_come_from_the_mounted_file(tmp_path):
-    overlay = (ROOT / "deploy/k8s/overlays/prod/release-pins.yaml").read_text()
-    pins = tmp_path / "release-pins.yaml"
-    pins.write_text(overlay)
-    got = lines(pm.render(pm.read_release_pins(pins)))
-    images = {re.search(r'image="([^"]+)"', name).group(1) for name in got}
-    assert {"verdify-api", "verdify-mcp", "verdify-ingestor", "verdify-migrate"} <= images
-    assert all(re.search(r'digest="sha256:[0-9a-f]{64}"', name) for name in got)
-    assert pm.read_release_pins(tmp_path / "missing.yaml") == []
+@pytest.mark.parametrize("source", ["release-pins.yaml", "kustomization.yaml"])
+def test_release_pins_come_from_the_mounted_file(source):
+    """Transformer documents and an `images:` block (#2218) both give the four released images, each with its digest."""
+    path = ROOT / "deploy/k8s/overlays/prod" / source
+    documents = list(yaml.safe_load_all(path.read_text()))
+    entries = documents[0].get("images") or [document["imageTag"] for document in documents]
+    pins = {entry.get("newName", entry["name"]).rsplit("/", 1)[1]: entry["digest"] for entry in entries}
+    assert sorted(pm.read_release_pins(path)) == sorted(
+        pm.sample("verdify_release_pin_info", 1, image=image, digest=pins[image])
+        for image in ("verdify-api", "verdify-mcp", "verdify-ingestor", "verdify-migrate")
+    )
+    assert pm.read_release_pins(ROOT / "missing.yaml") == []
 
 
 def test_release_pins_are_read_again_when_the_mounted_file_changes(tmp_path):

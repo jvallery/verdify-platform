@@ -190,7 +190,9 @@ RELEASE_IMAGES = frozenset(
         "verdify-migrate",
     }
 )
-_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# An image and the digest on its next line: `name` in an ImageTagTransformer document, `newName` in the `images:` block
+# of a kustomization.yaml.
+_RELEASE_PIN = re.compile(r"^ +(?:name|newName): \S+/([a-z0-9-]+)\n +digest: (sha256:[0-9a-f]{64})$", re.MULTILINE)
 _FIRMWARE_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
@@ -345,7 +347,7 @@ FAMILIES: dict[str, Family] = {
     "verdify_meter_age_seconds": Family("gauge", "Seconds since a power-meter channel's source sample (1 h window)."),
     "verdify_meter_quality": Family("gauge", "1 for the quality of a power-meter channel's newest row."),
     # deployment
-    "verdify_release_pin_info": Family("gauge", "1 per image digest release-pins.yaml pins."),
+    "verdify_release_pin_info": Family("gauge", "1 per image digest that the production overlay pins."),
     "verdify_firmware_pin_info": Family("gauge", "1 for the firmware version the ingestor's pin expects."),
     # the exporter itself
     "verdify_metrics_refresh_success": Family("gauge", "1 when the group's last refresh succeeded."),
@@ -914,21 +916,17 @@ def alert_tally(by_type: Mapping[tuple[str, str], int]) -> dict[tuple[str, str],
 
 
 def read_release_pins(path: Path = RELEASE_PINS_PATH) -> list[Sample]:
-    """``verdify_release_pin_info{image,digest}`` from the mounted release-pins.yaml (ImageTagTransformer documents).
+    """``verdify_release_pin_info{image,digest}`` from the mounted copy of the overlay's file that holds the digests.
     A missing or unreadable file gives no series; the other groups are unaffected."""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return []
-    out: list[Sample] = []
-    for document in text.split("\n---"):
-        name = re.search(r"^\s+name:\s*\S*/([a-z0-9-]+)\s*$", document, re.MULTILINE)
-        digest = re.search(r"^\s+digest:\s*(\S+)\s*$", document, re.MULTILINE)
-        if name and digest and _DIGEST.fullmatch(digest.group(1)):
-            image = bounded(name.group(1), RELEASE_IMAGES)
-            if image != OTHER:
-                out.append(sample("verdify_release_pin_info", 1, image=image, digest=digest.group(1)))
-    return out
+    return [
+        sample("verdify_release_pin_info", 1, image=image, digest=digest)
+        for image, digest in _RELEASE_PIN.findall(text)
+        if image in RELEASE_IMAGES
+    ]
 
 
 # ── groups and the timer ────────────────────────────────────────────────────
@@ -1051,7 +1049,7 @@ class ProductMetrics:
     started_at: float = 0.0
     release_pins: list[Sample] = field(default_factory=list)
     on_failure: Callable[[str, str], None] | None = None
-    # The file's identity when release_pins was read (#1734 C-5): the ConfigMap keeps its name across promotions and
+    # The file's identity when release_pins was read (#1734 C-5): the ConfigMap keeps its name across releases and
     # the kubelet swaps the mounted file in place, so render() reads it again whenever it changes.
     _release_pins_stamp: tuple[int, int, int] | None = None
 

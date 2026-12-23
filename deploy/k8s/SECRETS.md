@@ -224,7 +224,7 @@ cluster-admin.** The device writer (ingestor `replicas: 1` + the gated
 
 | Principal | Scope held | Device-write? | Cluster-admin? | Verdict |
 |---|---|---|---|---|
-| CI `GITHUB_TOKEN` (per job) | scoped per-job `permissions:`; the build workflow pushes images to the zot origin from its own ARC runner set and its pin job opens the pin PR through the pin-bot App | no (CI never touches the cluster or the device) | no | least-privilege |
+| CI `GITHUB_TOKEN` (per job) | scoped per-job `permissions:`; the build workflow pushes images to the zot origin from its own ARC runner set and its pin jobs open and update the pin PRs through the pin-bot App | no (CI never touches the cluster or the device) | no | least-privilege |
 | `LAB_REPO_TOKEN` (external PAT) | pushes lab content to the lab repo | no | no | confirm it is fine-grained and single-repo (org-level check, Jason) |
 | Grafana datasource | its own runtime login, `verdify_grafana_runtime_login` (`verdify-grafana-runtime-db`), not the database owner | no | no | least-privilege |
 | Iris (Hermes) and named MCP agents | MCP bearer tokens; reads and its own review for Iris; reads, irrigation, planting and soil-target tools, alert states and operator switches for named agents | no climate write (the band, the drying cost limit and every climate setting are refused to an agent) | no | least-privilege |
