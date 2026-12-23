@@ -29,6 +29,7 @@ case "$step" in
     # dashboard-db one), optionally one CAMPAIGN_SHARD=i/n of it: the workflow's
     # campaign-qualification-shard matrix (#1535) runs every n-th file
     # from i, so the n shards together run every file exactly once.
+    # CAMPAIGN_PROCESSES runs several shards at once on this one environment.
     unset VERDIFY_CAMPAIGN_SELECT
     export PYTHONPATH="$PWD" && uv sync --python 3.12 --extra dev --extra api --extra planner && uv pip install --python .venv/bin/python -r ingestor/requirements-image.txt && python3 ci/gha/campaign_shard.py /usr/local/bin/verdify-campaign-ci
     ;;

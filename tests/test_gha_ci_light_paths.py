@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -488,17 +489,71 @@ def test_campaign_databases_never_flush_to_disk(tmp_path):
     assert calls == {"initdb": "initdb --no-sync --set fsync=off -D data\n", "pg_ctl": "pg_ctl -D data\n"}
 
 
+@pytest.mark.parametrize(("ending", "code"), [("return 0", 0), ("return 3", 1), ("os.kill(os.getpid(), 9)", 1)])
+def test_a_campaign_runner_runs_its_shards_side_by_side_on_one_toolchain(tmp_path, ending, code):
+    """Two runners of three shards run every file once, and one shard that fails or is killed fails its runner."""
+    files = [f"tests/test_dashboard_db_{letter}.py" for letter in "abcdefghij"]
+    (tmp_path / "tests").mkdir()
+    for name in files:
+        (tmp_path / name).write_text("")
+    tool = tmp_path / "tool.py"
+    tool.write_text(f"""
+import os, tempfile
+from pathlib import Path
+
+def selection(select=None):
+    return {files}, []
+
+def postgres_bin(workspace, timescale=False):
+    with open("toolchains", "a") as log:
+        log.write("fetched\\n")
+    (workspace / "bin").mkdir()
+    (workspace / "bin" / "initdb").write_text("")
+    return workspace / "bin"
+
+def main():
+    with tempfile.TemporaryDirectory() as workspace:
+        assert (postgres_bin(Path(workspace), timescale=True) / "initdb").is_file()
+    for name in selection()[0]:
+        print("ran", name, flush=True)
+    if "tests/test_dashboard_db_a.py" in selection()[0]:
+        {ending}
+    return 0
+""")
+    results = [
+        subprocess.run(
+            [sys.executable, str(GHA / "campaign_shard.py"), str(tool)],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            env=os.environ | {"CAMPAIGN_SHARD": f"{index}/2", "CAMPAIGN_PROCESSES": "3"},
+        )
+        for index in (1, 2)
+    ]
+    output = "".join(result.stdout for result in results)
+    ran = re.findall(r"^\[(\d)/6\] ran (\S+)$", output, re.MULTILINE)
+    assert sorted(name for _, name in ran) == files, output
+    assert {shard for shard, _ in ran} == set("123456")
+    assert (tmp_path / "toolchains").read_text() == "fetched\n" * 2
+    assert sorted(result.returncode for result in results) == [0, code], output
+
+
 def test_campaign_shards_partition_the_selection_by_measured_time():
     """#1984: every file runs in exactly one shard and the shards are near-equal in measured seconds."""
     module = _campaign_shard_module()
     weights = json.loads((GHA / "campaign-shard-weights.json").read_text())
     files = sorted(weights["seconds"]) + ["tests/test_dashboard_db_new_file.py"]
-    count = int(
+    job = _workflow_jobs()["campaign-qualification-shard"]
+    runners, processes = map(
+        int,
         re.search(
-            r"CAMPAIGN_SHARD=\$\{\{ matrix.shard \}\}/(\d+)", (ROOT / ".github/workflows/ci.yml").read_text()
-        ).group(1)
+            r"CAMPAIGN_SHARD=\$\{\{ matrix.shard \}\}/(\d+) CAMPAIGN_PROCESSES=(\d+) ", job["with"]["run"]
+        ).groups(),
     )
-    assert _workflow_jobs()["campaign-qualification-shard"]["strategy"]["matrix"]["shard"] == list(range(1, count + 1))
+    assert job["strategy"]["matrix"]["shard"] == list(range(1, runners + 1))
+    count = runners * processes
+    groups = [module.group(index, runners, processes) for index in range(1, runners + 1)]
+    assert sum(groups, []) == [f"{shard}/{count}" for shard in range(1, count + 1)]
     shards = module.partition(files, count, weights)
     assert sorted(f for shard in shards for f in shard) == sorted(files)
     assert module.partition(files, count, weights) == shards  # deterministic

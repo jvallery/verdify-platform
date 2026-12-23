@@ -164,10 +164,12 @@ jobs:
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
-  # campaign-qualification runs the tool's default selection (48 files, among them
-  # every tests/test_dashboard_db_*.py) as six parallel shards balanced by measured
+  # campaign-qualification runs the tool's default selection (every
+  # tests/test_dashboard_db_*.py and a few more) as six parallel shards balanced by measured
   # file time (CAMPAIGN_SHARD, #1535, #1984; ci/gha/campaign-shard-weights.json), on
-  # databases that never flush to disk (ci/gha/campaign_shard.py). Two required contexts aggregate the
+  # databases that never flush to disk (ci/gha/campaign_shard.py). Three shards share a runner
+  # (CAMPAIGN_PROCESSES), because each runner first spends about 40 s on the same packages; the
+  # memory limit of verdify-platform-ci-tools is sized for three. Two required contexts aggregate the
   # same shards: "ci / campaign-qualification" and "ci / campaign" (the old campaign
   # job ran the dashboard-db subset of this selection a second time; CI audit
   # 2026-11-16). A light (docs or pins) change runs no shard.
@@ -178,11 +180,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2]
     uses: ./.github/workflows/estate-checks.yml
     with:
-      name: campaign-qualification-${{ matrix.shard }}of6
-      run: CAMPAIGN_SHARD=${{ matrix.shard }}/6 ci/gha/registry-step.sh campaign-qualification
+      name: campaign-qualification-${{ matrix.shard }}of2
+      run: CAMPAIGN_SHARD=${{ matrix.shard }}/2 CAMPAIGN_PROCESSES=3 ci/gha/registry-step.sh campaign-qualification
       runner: verdify-platform-ci-tools
       in-job-image: true
       timeout-minutes: 30

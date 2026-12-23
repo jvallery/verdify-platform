@@ -12,19 +12,20 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / path-impact` | classifies the change (light paths below) |
 | `ci / validate` | aggregate of the validate parts: containment-firmware, pure-logic-1, pure-logic-2, rest |
 | `ci / dashboard` | aggregate of the three `dashboard-<part>` jobs (`checks`, `browser-1of2`, `browser-2of2`), each running its share of the dashboard checks when its path impact selects them |
-| `ci / campaign` | aggregate of the `campaign-qualification-<i>of6` shards |
+| `ci / campaign` | aggregate of the two `campaign-qualification-<i>of2` jobs |
 | `ci / lint` | lint |
 | `ci / platform-static` | aggregate of the validate parts (its ruff passes are a subset of validate-rest's) |
 | `ci / platform-tests` | aggregate of the validate parts, which run every platform test |
 | `ci / firmware-logic` | aggregate of the validate parts; `containment-firmware` runs the firmware logic, gap-log, override-replay, running-alone, climate-law and invariant suites |
 | `ci / firmware-secretless-compile` | aggregate of the two compile shards (`-greenhouse`, `-greenhouse-recovery`) |
-| `ci / campaign-qualification` | aggregate of the six campaign-qualification shards, balanced by measured file time (`ci/gha/campaign-shard-weights.json`) |
+| `ci / campaign-qualification` | aggregate of the two `campaign-qualification-<i>of2` jobs; each runs three of the six shards at the same time, balanced by measured file time (`ci/gha/campaign-shard-weights.json`) |
 | `ci / buildcheck` | builds the impacted images without pushing; outside a pull request it reports the skipped impact as a pass |
 | `ci / secret-scan` | gitleaks over the checked-out tree (`ci/gha/gitleaks.sh`, `.gitleaks.toml`); runs on every event, no path filter |
 
 Shard contexts are not required themselves; their aggregate is. Every job and shard should finish
 within 15 minutes (STD-CI-03). The campaign shards and the dashboard parts were split for that
-budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when a shard nears it.
+budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when a shard nears it
+(each line of a campaign log starts with its shard, for example `[4/6]`).
 
 ## Light paths
 
