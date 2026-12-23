@@ -971,17 +971,17 @@ def test_confirmed_miss_survives_reconnect_age_disable_and_delete(replay, task, 
         assert alert["details"]["consecutive_misses"] == 2
         return alert["severity"]
 
-    # Critical only while the line has an enabled slot; the misses stay either way.
+    # Critical only while the line has an enabled slot, else information; the misses stay either way.
     assert severity() == "critical"
     execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
-    assert severity() == "warning"
+    assert severity() == "info"
     execute("UPDATE public.irrigation_slot SET enabled = true WHERE slot_id = $1", slot)
     assert severity() == "critical"
     execute("UPDATE public.irrigation_line SET enabled = false WHERE line_id = $1", line_id)
-    assert severity() == "warning"
+    assert severity() == "info"
     execute("UPDATE public.irrigation_line SET enabled = true WHERE line_id = $1", line_id)
     execute("DELETE FROM public.irrigation_slot WHERE slot_id = $1", slot)
-    assert severity() == "warning"
+    assert severity() == "info"
 
 
 def test_an_enabled_wall_schedule_waters_all_three_walls(alerts):
@@ -1055,9 +1055,6 @@ def metered(start: datetime, *gallons: float) -> None:
         ("L02", 10, (0, 2, 3, 3, 3, 3, 3, 3, 3, 3), False),
         ("L02", 10, (0, 9, 18, 18, 19, 20, 21, 23, 24, 25), False),
         ("L02", 10, (0, 2, 4, 5, 6, 7, 8, 10, 11, 12), True),
-        # Mist: any metered flow, under a gallon too.
-        ("L04", 1, (0, 0.4), True),
-        ("L04", 1, (5, 5), False),
     ],
 )
 def test_a_miss_ends_only_with_enough_metered_water(replay, task, alerts, line_id, minutes, gallons, delivers, by_hand):
@@ -1071,6 +1068,43 @@ def test_a_miss_ends_only_with_enough_metered_water(replay, task, alerts, line_i
     start = now() - timedelta(minutes=20)
     ran(line_id, start, start + timedelta(minutes=minutes), slot=None if by_hand else slot)
     metered(start, *gallons)
+    assert (of_type(engine_alerts(alerts), "irrigation_run_missed") == []) is delivers
+
+
+@pytest.mark.parametrize(
+    ("pulse_before", "fog", "delivers"),
+    [
+        # Seconds before the one reading with flow: the pulse, and the fogger's newest edge with its state.
+        (150, None, True),
+        (151, None, False),
+        (None, None, False),
+        (60, (False, 121), True),
+        (60, (False, 119), False),
+        (60, (True, 3600), False),
+    ],
+)
+def test_mist_ends_a_miss_only_by_flow_of_its_own(replay, task, alerts, pulse_before, fog, delivers):
+    planned = whole(now() - timedelta(days=2))
+    replay.events(f"92,{irr.DEVICE_IDX['L04']},{schedule('L04', planned)},{day_number(local_day(planned))},mi,man")
+    replay.tick()
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")
+    reading = now() - timedelta(minutes=20)
+    ran("L04", reading - timedelta(minutes=10), reading + timedelta(minutes=10))
+    metered(reading - timedelta(minutes=1), 5, 5.4, 5.4)  # flow at the reading only
+
+    def edge(equipment: str, state: bool, before: int) -> None:
+        execute(
+            "INSERT INTO public.equipment_state (ts, equipment, state) VALUES ($1, $2, $3)",
+            reading - timedelta(seconds=before),
+            equipment,
+            state,
+        )
+
+    if pulse_before is not None:
+        edge("mister_center", True, pulse_before)
+    if fog is not None:
+        edge("fog", *fog)
+    edge("mister_west", True, 30)  # another line's pulse proves nothing
     assert (of_type(engine_alerts(alerts), "irrigation_run_missed") == []) is delivers
 
 
@@ -1168,7 +1202,7 @@ def test_inferred_misses_persist_and_escalate_without_recounting(task, alerts):
     execute("DELETE FROM public.irrigation_slot WHERE slot_id=$1", slot)
     execute("UPDATE public.alert_log SET resolved_at = now()")
     [aged] = of_type(engine_alerts(alerts), "irrigation_run_missed")
-    assert aged["severity"] == "warning" and aged["details"]["consecutive_misses"] == 2
+    assert aged["severity"] == "info" and aged["details"]["consecutive_misses"] == 2
     start = now() - timedelta(minutes=20)
     ran("L01", start, start + timedelta(minutes=10))
     metered(start, 100, 103, 106, 109)

@@ -175,7 +175,6 @@ controller dark, and DB down or backup stale.
 | Relay starts per hour above the rollback criteria | ingestor `relay_starts_high` | warning | no | hourly | test_coverage_alerts.py, test_dashboard_db_coverage_alerts.py | none (gap #1 built) | H2 |
 | Relay commanded, no power drawn (heater) | ingestor `heat_no_power` (heat1 on 15 min, fresh samples < 500 W) | warning | no | 15 min | test_climate_alerts_1_3.py, test_dashboard_db_climate_alerts.py | none (meters exist for the heaters only) | H1 |
 | Power drawn, relay off (heater) | ingestor `heat_manual_override` (> 1000 W with both heat relays off for 15 min) | warning | no | 15 min | as above | none | H1 |
-| Relay stuck on against demand | ingestor `relay_stuck` | warning | no | monitor pass | test_dashboard_db_settings_alerts.py | none | today |
 | Manual override left on | ingestor `owner_value_changed` (an owner-held value read back different for 15 min); `setpoint_delivery_stuck` | warning | no | 15 min | test_dashboard_db_coverage_alerts_h3.py | none (folded into gap #18) | H3 |
 | Drying meter not growing or stepping back | ingestor `drying_meter_fault` | warning | no | 10 min | test_coverage_alerts_h3.py | none (gap #12 built) | H3 |
 | Fog or misters below the band's low edge | ingestor `wetting_below_vpd_band` (held 5 min) | warning | no | 5 min | test_dashboard_db_coverage_alerts_h3.py | none (gap #11 built) | H3 |

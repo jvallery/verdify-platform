@@ -30,7 +30,6 @@ from verdify_schemas.irrigation import (
 from ._common import (
     _FORECAST_STALE_SENSOR_ID,
     _FORECAST_STALE_THRESHOLD_S,
-    AIR_EXCHANGE_RELAY_STUCK_MODES,
     EXPECTED_FIRMWARE_VERSION,
     EXPECTED_FIRMWARE_VERSION_FILE,
     HEAP_CRITICAL_RECOVERY_FREE_KB,
@@ -966,16 +965,31 @@ SELECT equipment,
  WHERE ts >= now() - interval '1 day' AND equipment = ANY($2::text[])
  GROUP BY equipment
 """
-# A run that ends a miss; a feed's rinse is no run of the clean line. Mist: any metered flow. Drip: half of its planned
-# seconds and a gallon for each planned minute, for a feed from its third minute on. A complete scheduled run is its
-# own plan, so a later edit of its slot does not judge it again. Any other run is held to its slot as it is now, a
-# manual one to the missed slot ({slot}). The gallons are the meter's rises, because it returns to 0 when the
-# controller restarts.
+# A run that ends a miss; a feed's rinse is no run of the clean line. Drip: half of its planned seconds and a gallon for
+# each planned minute, for a feed from its third minute on. A complete scheduled run is its own plan, so a later edit of
+# its slot does not judge it again. Any other run is held to its slot as it is now, a manual one to the missed slot
+# ({slot}). The gallons are the meter's rises, because it returns to 0 when the controller restarts. Mist gives less
+# than a gallon a pulse, and the fogger's water passes the same meter: its reading counts up to 150 s after one of the
+# run's own pulses, with the fogger off for two minutes (7-22 December 2026: the meter showed flow up to 120 s after fog
+# and up to 150 s after a pulse).
 _IRR_DELIVERED = """delivered.open_s > 0 AND delivered.ended_at IS NOT NULL
 AND delivered.cause NOT IN ('prewet', 'flush') AND (
     SELECT CASE WHEN line.kind IN ('drip', 'fert_drip')
                 THEN delivered.open_s * 2 >= plan.open_s AND meter.gallons * 60 >= plan.open_s - skip.s
-                ELSE meter.flowed END
+                ELSE EXISTS (
+                     SELECT 1 FROM climate reading
+                      WHERE reading.greenhouse_id = delivered.greenhouse_id AND reading.flow_gpm > 0
+                        AND reading.ts BETWEEN delivered.started_at AND delivered.ended_at + interval '150 seconds'
+                        AND EXISTS (SELECT 1 FROM equipment_state pulse
+                                     WHERE pulse.equipment = line.equipment AND pulse.state
+                                       AND pulse.ts BETWEEN reading.ts - interval '150 seconds' AND reading.ts
+                                       AND pulse.ts >= delivered.started_at)
+                        AND NOT coalesce((SELECT fog.state OR fog.ts > reading.ts - interval '2 minutes'
+                                            FROM equipment_state fog
+                                           WHERE fog.equipment = 'fog'
+                                             AND fog.ts BETWEEN reading.ts - interval '1 day' AND reading.ts
+                                           ORDER BY fog.ts DESC
+                                           LIMIT 1), false)) END
       FROM irrigation_line line
      CROSS JOIN LATERAL (SELECT CASE line.kind WHEN 'fert_drip' THEN 120 ELSE 0 END AS s) skip
      CROSS JOIN LATERAL (
@@ -984,8 +998,8 @@ AND delivered.cause NOT IN ('prewet', 'flush') AND (
                                AND (delivered.slot_id IS NULL OR delivered.outcome IS DISTINCT FROM 'ok')),
                            delivered.open_s) AS open_s) plan
      CROSS JOIN LATERAL (
-           SELECT bool_or(flow_gpm > 0) AS flowed, sum(rise) FILTER (WHERE rise > 0) AS gallons
-             FROM (SELECT flow_gpm, water_total_gal - lag(water_total_gal) OVER (ORDER BY ts) AS rise
+           SELECT sum(rise) FILTER (WHERE rise > 0) AS gallons
+             FROM (SELECT water_total_gal - lag(water_total_gal) OVER (ORDER BY ts) AS rise
                      FROM climate
                     WHERE greenhouse_id = delivered.greenhouse_id AND water_total_gal IS NOT NULL
                       AND ts BETWEEN delivered.started_at + skip.s * interval '1 second' AND delivered.ended_at
@@ -1295,8 +1309,9 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
     """Confirmed misses survive observer gaps; inferred missing outcomes need coverage.
 
     One miss warns; two distinct missed occurrences since delivered water page
-    through the existing critical-alert metric/Alertmanager path (#2162) while
-    the line has an enabled slot. On a line that should not run they only warn.
+    through the existing critical-alert metric/Alertmanager path (#2162). On a
+    line without an enabled slot they stay on record as information: someone
+    switched it off, so nobody waits for its water.
     """
     candidates = await _irrigation_reported_missed(conn, now)
     # An inferred miss was established under continuous observation once. Keep
@@ -1375,7 +1390,7 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
         alerts.append(
             {
                 "alert_type": "irrigation_run_missed",
-                "severity": "critical" if consecutive >= 2 and line_id in scheduled else "warning",
+                "severity": "info" if line_id not in scheduled else "critical" if consecutive >= 2 else "warning",
                 "category": "water",
                 "sensor_id": f"irrigation.{line_id}",
                 "zone": (view.zones or {}).get(line_id),
@@ -1665,127 +1680,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         if clock is not None:
             alerts.append(clock)
 
-        # 2. relay_stuck
-        # v_relay_stuck is derived from commanded switch state, not independent
-        # relay feedback. Treat long heater runtime as normal when current
-        # climate still demands heat; only alert when heat remains commanded
-        # above the active band where it is physically contradictory. The band is the served one,
-        # fn_band_setpoints (RULINGS AF2): fn_setpoint_at is a settings-ledger read whose stale temp_high
-        # (72.4 F against a served 87.7 F) made heat1's daily reheat to target fire this (RLY-F7).
-        relay_context = await conn.fetchrow(
-            """
-            WITH latest_climate AS (
-                SELECT ts, temp_avg, vpd_avg
-                  FROM climate
-                 WHERE ts >= now() - interval '10 minutes'
-                   AND temp_avg IS NOT NULL
-                   AND vpd_avg IS NOT NULL
-                 ORDER BY ts DESC
-                 LIMIT 1
-            )
-            SELECT c.temp_avg,
-                   c.vpd_avg,
-                   b.temp_high AS sp_temp_high,
-                   b.vpd_low AS sp_vpd_low,
-                   b.vpd_high AS sp_vpd_high,
-                   fn_equip_at('heat1', c.ts) AS heat1,
-                   fn_equip_at('heat2', c.ts) AS heat2,
-                   fn_equip_at('vent', c.ts) AS vent,
-                   fn_equip_at('fan1', c.ts) AS fan1,
-                   fn_equip_at('fan2', c.ts) AS fan2,
-                   (
-                       SELECT ss.value
-                         FROM system_state ss
-                        WHERE ss.entity = 'greenhouse_state'
-                          AND ss.ts <= c.ts
-                        ORDER BY ss.ts DESC
-                        LIMIT 1
-                   ) AS greenhouse_mode,
-                   c.ts
-              FROM latest_climate c
-              LEFT JOIN LATERAL fn_band_setpoints(c.ts) b ON true
-            """
-        )
-        for r in await conn.fetch(
-            "SELECT equipment, hours_on, threshold_hours FROM v_relay_stuck WHERE is_stuck = true"
-        ):
-            equipment = r["equipment"]
-            details = {
-                "hours_on": float(r["hours_on"]),
-                "threshold_hours": float(r["threshold_hours"]),
-                "state_source": "commanded_equipment_state",
-            }
-            if equipment in ("heat1", "heat2") and relay_context:
-                temp_avg = relay_context["temp_avg"]
-                sp_temp_high = relay_context["sp_temp_high"]
-                heat_commanded = bool(relay_context[equipment])
-                details.update(
-                    {
-                        "temp_avg": float(temp_avg) if temp_avg is not None else None,
-                        "sp_temp_high": float(sp_temp_high) if sp_temp_high is not None else None,
-                        "greenhouse_mode": relay_context["greenhouse_mode"],
-                        "context_ts": relay_context["ts"].isoformat() if relay_context["ts"] else None,
-                    }
-                )
-                if (
-                    heat_commanded
-                    and temp_avg is not None
-                    and sp_temp_high is not None
-                    and float(temp_avg) <= float(sp_temp_high) + 0.5
-                ):
-                    continue
-                message = (
-                    f"Heater `{equipment}` commanded ON for {r['hours_on']:.1f}h "
-                    f"while temp is not below the active band"
-                )
-            elif equipment in ("vent", "fan1", "fan2") and relay_context:
-                temp_avg = relay_context["temp_avg"]
-                vpd_avg = relay_context["vpd_avg"]
-                sp_temp_high = relay_context["sp_temp_high"]
-                sp_vpd_low = relay_context["sp_vpd_low"]
-                greenhouse_mode = (relay_context["greenhouse_mode"] or "").upper()
-                relay_commanded = bool(relay_context[equipment])
-                temp_demands_air_exchange = (
-                    temp_avg is not None and sp_temp_high is not None and float(temp_avg) > float(sp_temp_high)
-                )
-                vpd_demands_dehum = (
-                    vpd_avg is not None and sp_vpd_low is not None and float(vpd_avg) < float(sp_vpd_low)
-                )
-                details.update(
-                    {
-                        "temp_avg": float(temp_avg) if temp_avg is not None else None,
-                        "vpd_avg": float(vpd_avg) if vpd_avg is not None else None,
-                        "sp_temp_high": float(sp_temp_high) if sp_temp_high is not None else None,
-                        "sp_vpd_low": float(sp_vpd_low) if sp_vpd_low is not None else None,
-                        "sp_vpd_high": float(relay_context["sp_vpd_high"])
-                        if relay_context["sp_vpd_high"] is not None
-                        else None,
-                        "greenhouse_mode": relay_context["greenhouse_mode"],
-                        "context_ts": relay_context["ts"].isoformat() if relay_context["ts"] else None,
-                    }
-                )
-                if relay_commanded and (
-                    greenhouse_mode in AIR_EXCHANGE_RELAY_STUCK_MODES or temp_demands_air_exchange or vpd_demands_dehum
-                ):
-                    continue
-                message = f"Relay `{equipment}` commanded ON for {r['hours_on']:.1f}h without current mode demand"
-            else:
-                message = f"Relay `{equipment}` commanded ON for {r['hours_on']:.1f}h without an OFF command"
-            alerts.append(
-                {
-                    "alert_type": "relay_stuck",
-                    "severity": "warning",
-                    "category": "equipment",
-                    "sensor_id": f"equipment.{equipment}",
-                    "zone": None,
-                    "message": message,
-                    "details": details,
-                    "metric_value": float(r["hours_on"]),
-                    "threshold_value": float(r["threshold_hours"]),
-                }
-            )
-
-        # 2b. Irrigation fence breaches (2026-07-11 audit): the replay harness
+        # 2. Irrigation fence breaches (2026-07-11 audit): the replay harness
         # and the 15 invariants model the CLIMATE FSM only — none of the #450
         # recovery irrigation contracts are observable there. Assert them on
         # live relay truth instead. Any breach is CRITICAL: these relays are
