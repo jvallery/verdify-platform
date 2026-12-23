@@ -53,7 +53,8 @@ struct EdgeConst {
   // ---- protection limits (absolute, independent of the band)
   double safe_max = 100, safe_min = 40;
   // ---- adopted later (#2186), off by default: the published figures were made without it
-  bool warm_to_dry = false;           // only the temperature holds drying back: the furnace comes on and warms the house for it
+  bool warm_to_dry = false;           // VPD below its low edge and only the temperature holds drying back: the furnace
+                                      // comes on and warms the house for it
 
   // ---- study options: simulated, not adopted, off by default, not part of the law
   bool effect_check = false;          // without outdoor data: open the vent, and judge by the indoor dew point whether to go on
@@ -153,7 +154,7 @@ struct EdgeController {
     const bool was_run = run;
     if (!dry || !air_ok || cooling || h2 || T < u.tlo + k.dt_stop) run = false;
     else if (cost_ok ? T >= u.tlo + k.dt_start_gas : (k.dry_spare && T >= u.tlo + k.dt_start - (k.hold_dry ? hold : 0.0))) run = true;
-    if (k.warm_to_dry && dry && cost_ok && !cooling && !run && T < u.tlo + k.dt_start_gas) h2 = true;   // not during a run: the latch would end it
+    if (k.warm_to_dry && dry && V < u.vlo && cost_ok && !cooling && !run && T < u.tlo + k.dt_start_gas) h2 = true;   // not during a run: the latch would end it
     if (!u.out_ok && k.effect_check) {
       if (run && !was_run) { probe_t = 0; probe_dp0 = u.dp_f; probed = false; }
       if (run && !probed) {

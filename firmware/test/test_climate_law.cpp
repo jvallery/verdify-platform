@@ -105,7 +105,7 @@ static void port_equals_reference_law() {
                                 lo + WET_MIN_ABOVE_LOW_F, SAFETY_MAX_F, SAFETY_MIN_F};
       const double v_lines[] = {vhi + FOG_ON_ABOVE_VPD_HIGH_KPA, vhi - FOG_OFF_BELOW_VPD_HIGH_KPA,
                                 vhi + MIST_ON_ABOVE_VPD_HIGH_KPA, vhi + MIST_OFF_ABOVE_VPD_HIGH_KPA,
-                                vlo + DRY_ON_ABOVE_VPD_LOW_KPA, vlo + DRY_OFF_ABOVE_VPD_LOW_KPA};
+                                vlo, vlo + DRY_ON_ABOVE_VPD_LOW_KPA, vlo + DRY_OFF_ABOVE_VPD_LOW_KPA};
       const bool on_line_t = r.coin(0.15), on_line_v = r.coin(0.15);
       if (on_line_t) T = t_lines[r.next() % (sizeof t_lines / sizeof t_lines[0])];
       if (on_line_v) V = v_lines[r.next() % (sizeof v_lines / sizeof v_lines[0])];
@@ -306,8 +306,7 @@ static void rule7_drying() {
   // start and stop lines on temperature
   s = {};
   q = L::step(s, drying_inputs(lo + DRY_START_ABOVE_LOW_F - 0.01, vl));
-  CHECK(!q.drying && q.dry_refusal == L::DRY_FURNACE, "no start below low+1.5: the furnace comes first (#2186)");
-  s = {};
+  CHECK(!q.drying && q.dry_refusal == L::DRY_TOO_COLD, "no start below low+1.5");
   q = L::step(s, drying_inputs(lo + DRY_START_ABOVE_LOW_F, vl));
   CHECK(q.drying, "starts at low+1.5");
   q = L::step(s, drying_inputs(lo + DRY_STOP_ABOVE_LOW_F, vl));
@@ -395,28 +394,33 @@ static void rule7_drying() {
 
 // -- #2186: too humid, the cost within the limit, only the temperature in the way: the furnace warms the house --------
 static void furnace_warms_the_house_to_dry() {
-  const double lo = kBand.low, vl = kBand.vpd_low;
+  const double lo = kBand.low, humid = kBand.vpd_low - 0.01;  // air below the band
   const double T = lo + 1.0;  // below the line where a run may start, above the line where one stops
   L::State s;
-  L::Output q = L::step(s, drying_inputs(T, vl));
+  L::Output q = L::step(s, drying_inputs(T, humid));
   CHECK(q.heat2 && q.heat1 && !q.vent && q.dry_refusal == L::DRY_FURNACE, "#2186: the furnace, in the same pass");
   // its own stop line ends the burn, above the start line of a run, and the run starts in the same pass
-  q = L::step(s, drying_inputs(lo + DRY_START_ABOVE_LOW_F, vl));
+  q = L::step(s, drying_inputs(lo + DRY_START_ABOVE_LOW_F, humid));
   CHECK(q.heat2 && !q.drying, "#2186: the furnace goes on past the line where a run may start");
-  q = L::step(s, drying_inputs(lo + HEAT2_OFF_ABOVE_LOW_F - 0.01, vl));
+  q = L::step(s, drying_inputs(lo + HEAT2_OFF_ABOVE_LOW_F - 0.01, humid));
   CHECK(q.heat2 && !q.drying, "#2186: up to its own stop line");
-  q = L::step(s, drying_inputs(lo + HEAT2_OFF_ABOVE_LOW_F, vl));
+  q = L::step(s, drying_inputs(lo + HEAT2_OFF_ABOVE_LOW_F, humid));
   CHECK(!s.h2 && q.drying && q.vent, "#2186: where drying starts");
   // the run cools the house through the same temperatures: the furnace's latch would end it
   for (double above : {DRY_START_ABOVE_LOW_F - 0.01, 1.0, DRY_STOP_ABOVE_LOW_F}) {
-    q = L::step(s, drying_inputs(lo + above, vl));
+    q = L::step(s, drying_inputs(lo + above, humid));
     CHECK(q.drying && !s.h2, "#2186: no furnace during a run");
   }
-  q = L::step(s, drying_inputs(lo + DRY_STOP_ABOVE_LOW_F - 0.01, vl));
+  q = L::step(s, drying_inputs(lo + DRY_STOP_ABOVE_LOW_F - 0.01, humid));
   CHECK(!q.drying && q.heat2, "#2186: the run ended by its own line, with the air still too humid: the furnace again");
+  // drying is wanted a little before the air leaves the band: no furnace until it has left it
+  s = {};
+  q = L::step(s, drying_inputs(T, kBand.vpd_low));
+  CHECK(s.dry && !q.heat2 && q.dry_refusal == L::DRY_TOO_COLD, "#2186: drying wanted inside the band: no furnace");
+  CHECK(L::step(s, drying_inputs(T, humid)).heat2, "#2186: the furnace once the air is below the band");
   // a cost above the limit: the furnace waits for its own line, 0.5 F above the edge
   const auto dear = [&](double temp) {
-    L::Inputs v = drying_inputs(temp, vl);
+    L::Inputs v = drying_inputs(temp, humid);
     v.dry_cost_limit = 0.25;  // drying_inputs() costs 0.26
     return v;
   };
@@ -428,11 +432,10 @@ static void furnace_warms_the_house_to_dry() {
   // whatever else holds drying back leaves the furnace alone
   const auto furnace = [&](auto change) {
     L::State fresh;
-    L::Inputs v = drying_inputs(T, vl);
+    L::Inputs v = drying_inputs(T, humid);
     change(v);
     return L::step(fresh, v).heat2;
   };
-  CHECK(!furnace([&](L::Inputs& v) { v.vpd = vl + DRY_ON_ABOVE_VPD_LOW_KPA; }), "#2186: not too humid, no furnace");
   CHECK(!furnace([](L::Inputs& v) { v.humidity_valid = false; }), "#2186: no humidity, no furnace");
   CHECK(!furnace([](L::Inputs& v) { v.out_ok = false; }), "#2186: no outdoor data, no furnace");
   CHECK(!furnace([](L::Inputs& v) { v.out_dp_f += 0.01; }), "#2186: outdoor air not drier, no furnace");
@@ -440,7 +443,7 @@ static void furnace_warms_the_house_to_dry() {
         "#2186: no moisture to carry out, no furnace whatever the limit");
   {
     L::State cooling;  // only an unchecked band has the cooling line this low
-    L::Inputs u = drying_inputs(T, vl);
+    L::Inputs u = drying_inputs(T, humid);
     u.band.high = T - 1;
     L::step(cooling, u);
     CHECK(cooling.cool && !cooling.h2, "#2186: cooling, no furnace");
@@ -450,11 +453,12 @@ static void furnace_warms_the_house_to_dry() {
   for (bool dry : {true, false}) {
     const auto later = [&](double temp) { return dry ? drying_inputs(temp, kBand.vpd_high) : dear(temp); };
     s = {};
-    L::step(s, drying_inputs(T, vl));
+    L::step(s, drying_inputs(T, humid));
     CHECK(L::step(s, later(stop - 0.01)).heat2, "#2186: a burn that began goes on to its stop line");
     q = L::step(s, later(stop));
     CHECK(!s.h2 && !q.heat2 && !q.drying, "#2186: and no further, with no run after it");
   }
+  CHECK(L::step(s, drying_inputs(stop, humid)).drying, "#2186: the run waits until its cost is back within the limit");
 }
 
 // -- protection, with a band that bypasses validation ---------------------
@@ -2489,9 +2493,9 @@ static void drying_meter_counts_the_tail() {
   }
 }
 
-// #2186 with the relays. On the damp night of 27 November 2026 the house stood about 1 F above the edge, too humid, for
-// 173 minutes. Here it stands there until the furnace warms it 22 F an hour or the open vent cools it 17 F an hour, as
-// measured that night, and the air stays too humid throughout, the worst case.
+// #2186 with the relays. On the damp night of 27 November 2026 the house stood about 1 F above the edge for 173
+// minutes, 162 of them with the air too humid. Here it stands there until the furnace warms it 22 F an hour or the open
+// vent cools it 17 F an hour, as measured that night, and the air stays too humid throughout, the worst case.
 static void furnace_and_drying_take_turns() {
   for (double above : {1.0, 1.4}) {  // from 1.4 the house is warm before the furnace's minimum on time is over
     MeteredRun g;
@@ -2500,7 +2504,7 @@ static void furnace_and_drying_take_turns() {
     bool cut = false, together = false;
     for (int sec = 0; sec < 3 * 3600; ++sec) {
       const bool burned = g.phys.heat2, dried = g.law.drying;
-      g.pass(drying_inputs(T, kBand.vpd_low));
+      g.pass(drying_inputs(T, kBand.vpd_low - 0.01));
       if (g.phys.heat2 && !burned) {
         if (starts++) shortest = std::min(shortest, sec - last_start);
         last_start = sec;

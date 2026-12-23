@@ -96,7 +96,7 @@ indoor temperature, `V` the indoor VPD; the band is `low`, `high`, `vpd_low`, `v
 | Rule | Latch | On | Off |
 |---|---|---|---|
 | 1 Electric heater | `h1` | `T < low + 3.5` | `T > low + 4.5` |
-| 2 Gas furnace | `h2` | `T < low + 0.5`, or `T < low + 1.5` when only the temperature holds drying back (section 4.3) | `T >= low + 3.0` |
+| 2 Gas furnace | `h2` | `T < low + 0.5`, or `T < low + 1.5` while `V < vpd_low` and only the temperature holds drying back (section 4.3) | `T >= low + 3.0` |
 | 3 Cooling (vent, lead fan) | `cool` | `T > high` | `T < high - 2.0` |
 | 4 Second fan | `cool2` | `T > high + 1.5` | `T < high` |
 | 5 Fogger | `wet` | `V > vpd_high` | `V < vpd_high - 0.15` |
@@ -140,16 +140,18 @@ if the outdoor air turns colder, until a stop condition. The state record carrie
 wanted and not running, the first refusal that applies: `no_outdoor`, `cooling`, `furnace`, `not_drier`,
 `too_cold`, `cost`; or `humidity_invalid`, `no_temperature`.
 
-**The furnace warms the house for a run** (#2186). While `dry` is set, the outdoor air is drier, `e` is within the
-limit, nothing is cooling and no run is on, `T < low + 1.5` sets `h2`. The furnace stops at its own line, `low + 3.0`,
-above the line where a run may start. The run starts in the same pass if its other conditions (section 4.1) still hold,
-and the vent opens once the furnace relay is off (section 5.3). While the house warms, `V` rises and `e` can rise. So a
-burn can end without a run, or the run waits until `e` is back within the limit. During a run the rule does nothing,
-because the furnace latch would end the run. When a run has ended below `low + 0.75` and the conditions of the rule
-hold, the furnace comes on again, at the earliest after its minimum on and off times (section 5.1).
+**The furnace warms the house for a run** (#2186). While `V < vpd_low`, `dry` is set, the outdoor air is drier, `e` is
+within the limit, nothing is cooling and no run is on, `T < low + 1.5` sets `h2`. Drying is wanted before the air has
+left the band, but the furnace waits until it has: air inside the band is not worth the gas. The furnace stops at its
+own line, `low + 3.0`, above the line where a run may start. The run starts in the same pass if its other conditions
+(section 4.1) still hold, and the vent opens once the furnace relay is off (section 5.3). While the house warms, `V`
+rises and `e` can rise. So a burn can end without a run, or the run waits until `e` is back within the limit. During a
+run the rule does nothing, because the furnace latch would end the run. When a run has ended below `low + 0.75` and the
+conditions of the rule hold, the furnace comes on again, at the earliest after its minimum on and off times
+(section 5.1).
 
-While the furnace warms the house the refusal reads `furnace`. `too_cold` is left for a run that would also cost more
-than the limit.
+While the furnace warms the house the refusal reads `furnace`. `too_cold` is left for a house that the furnace does not
+warm for a run: the air is still inside the band, or the cost is above the limit.
 
 If the furnace gives no heat, its latch stays on until the house reaches `low + 3.0` some other way, and no run starts
 before that. So nothing dries on a mild night on which the electric heater alone would have carried the house to
