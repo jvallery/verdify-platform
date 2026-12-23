@@ -44,8 +44,8 @@ metadata:
     app.kubernetes.io/component: lab-publisher
 spec:
   # The job may read the database from :10 to :31 and from :40 to :01, between two refreshes of its tables. Outside
-  # of that it ends quietly and publishes nothing, so a manual run has to start inside, too. A publication is valid
-  # for three hours, so one lost run does no harm.
+  # of that it publishes nothing, so a manual run has to start inside, too. It ends quietly then, but it fails once the
+  # last publication is more than six hours old. A publication is valid for three hours, so one lost run does no harm.
   schedule: "10 * * * *"
   # A start that comes up to ten minutes late still finds the database open.
   startingDeadlineSeconds: 600

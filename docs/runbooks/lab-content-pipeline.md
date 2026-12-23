@@ -17,7 +17,7 @@ photos in the object store, prefix lab/photos -----------------------+   at minu
 
 ## Time
 
-- The tables behind the publisher's views are refreshed at :02 and :32. The job may read the database **from :10 to :31 and from :40 to :01**. Outside of that it ends quietly: exit code 0, `class=database_window_closed` in the log and in the receipt, nothing uploaded.
+- The tables behind the publisher's views are refreshed at :02 and :32. The job may read the database **from :10 to :31 and from :40 to :01**. Outside of that it ends quietly: exit code 0, `class=database_window_closed` in the log and in the receipt, nothing uploaded. Once the last publication is more than six hours old, such a run fails instead (exit code 3), and the alert on failed jobs tells the operator.
 - A normal run takes less than three minutes, and within three more the web servers have the new site. So a merged sentence is on the site within 70 minutes.
 - A publication is valid for three hours from the start of its run. One lost run does no harm. An expired site stays up; only its receipt says that it is old.
 
@@ -38,7 +38,7 @@ A good run ends with `Lab publish complete seconds=...`. Without that line look 
 
 | Class | What to look at |
 |---|---|
-| `database_window_closed` | The run started late, or by hand at the wrong time. The next one comes within the hour |
+| `database_window_closed` | The run started late, or by hand at the wrong time. The next one comes within the hour. When the Job fails with it, no run has published for six hours: see why they start late |
 | `active_cache_contention` (exit code 75) | Another run or `prepare-lab-cache` holds the lock. A lock file that nobody holds does not block |
 | `data_files`, `numbers` | A query failed, or a page has a block that `lab-numbers.py` does not know. The lines above name it |
 | `photo_missing` | The store does not have a photo that a page names. The log lists the names |

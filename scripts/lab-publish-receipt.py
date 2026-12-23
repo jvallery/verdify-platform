@@ -18,6 +18,8 @@ _CLASS = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 # How long a publication counts as fresh, from the start of its run. The job runs once an hour, so two runs in a row
 # may fail or be skipped.
 FRESH_SECONDS = 3 * 3600
+# A run that finds the database closed ends quietly up to this age of the last publication.
+RECENT = timedelta(hours=6)
 
 
 def _now() -> datetime:
@@ -94,7 +96,7 @@ def _store(path: Path, value: dict) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("event", choices=("start", "failure", "success", "commit", "contention"))
+    parser.add_argument("event", choices=("start", "failure", "success", "commit", "contention", "recent"))
     parser.add_argument("--state-dir", required=True, type=Path)
     parser.add_argument("--class", dest="failure_class")
     parser.add_argument("--candidate", type=Path)
@@ -132,6 +134,11 @@ def main() -> int:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = _load(status_path)
         now = _now()
+        if args.event == "recent":
+            last = value["last_success"]
+            if last and now - datetime.strptime(last["at_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC) <= RECENT:
+                return 0
+            raise SystemExit("The lab site has not been published for more than six hours")
         if args.event == "contention":
             value["last_contention_at_utc"] = _stamp(now)
         elif args.event == "start":

@@ -49,7 +49,8 @@ if [[ "${VERDIFY_CACHE_LOCK_HELD_FD:-}" != 8 ]]; then
     -- bash "$0" || rc=$?
   case "$rc" in
     "$LOCKED_RC") receipt contention || echo "Lab publisher contention receipt failed" >&2 ;;
-    "$WINDOW_CLOSED_RC") rc=0 ;; # Not a failure: nothing was uploaded, and the next run comes within the hour.
+    # Nothing was uploaded, and the next run comes within the hour: a failure only once the last publication is old.
+    "$WINDOW_CLOSED_RC") if receipt recent; then rc=0; fi ;;
   esac
   exit "$rc"
 fi
