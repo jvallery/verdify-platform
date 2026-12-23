@@ -1831,13 +1831,13 @@ def sealed_sql_338():
 FAST_READS_MIGRATION = (
     339,
     "339-fast-reads.sql",
-    "f884ace470daa1653c47eb4a4d2416d2120fd3e98c5fbc326a8801ed931b7561",
+    "4e30cfff3fa9d19940ff9237f2575ed55332a4db77d7693a5154a8cb35f8a56f",
 )
 # #2118, #2235: the lighting reads, the health score and one right of the dashboard. The api and ingestor seals move.
 SUCCESSOR_339 = {
     **SUCCESSOR_338,
-    "api": "a339a339a339a339a339a339a339a339a339a339a339a339a339a339a339a339",
-    "ingestor": "b339b339b339b339b339b339b339b339b339b339b339b339b339b339b339b339",
+    "api": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
+    "ingestor": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
 }
 
 

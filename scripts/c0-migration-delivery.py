@@ -673,10 +673,10 @@ SUCCESSOR_338_MCP_DIGEST = SUCCESSOR_337_MCP_DIGEST
 # has each figure, and the dashboard may read how far the water ledger is booked. The ordinary seals hash all of these,
 # so both move. It follows 338.
 SUCCESSOR_339 = "339-fast-reads.sql"
-SUCCESSOR_339_SHA256 = "f884ace470daa1653c47eb4a4d2416d2120fd3e98c5fbc326a8801ed931b7561"
+SUCCESSOR_339_SHA256 = "4e30cfff3fa9d19940ff9237f2575ed55332a4db77d7693a5154a8cb35f8a56f"
 SUCCESSOR_339_DIGESTS = {
-    "verdify_api_runtime_login": "a339a339a339a339a339a339a339a339a339a339a339a339a339a339a339a339",
-    "verdify_ingestor_runtime_login": "b339b339b339b339b339b339b339b339b339b339b339b339b339b339b339b339",
+    "verdify_api_runtime_login": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
+    "verdify_ingestor_runtime_login": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
 }
 SUCCESSOR_339_MCP_DIGEST = SUCCESSOR_338_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
