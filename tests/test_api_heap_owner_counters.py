@@ -255,3 +255,11 @@ def test_counter_logs_only_existing_snapshot_events():
     assert "gh_take_control_loop_overrun_count()" in controls
     for text in [config, controls]:
         assert "api_pending_b=%u" in text and "api_shared_b=%u" in text
+
+
+def test_the_wifi_driver_takes_at_most_16_buffers_each_way():
+    # ESP-IDF's default of 32 each way can take more than the whole free heap on a link that stalls (#2121).
+    config = (ROOT / "firmware/greenhouse.yaml").read_text()
+    options = config.split("    sdkconfig_options:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    for way in ("RX", "TX"):
+        assert f'      CONFIG_ESP_WIFI_DYNAMIC_{way}_BUFFER_NUM: "16"' in options

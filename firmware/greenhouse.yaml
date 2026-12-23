@@ -144,6 +144,12 @@ esp32:
     sdkconfig_options:
       # lwIP otherwise defaults to one slot and silently ignores the second server.
       CONFIG_LWIP_SNTP_MAX_SERVERS: "2"
+      # The WiFi driver takes a heap buffer of up to about 1.6 KB for every frame that waits. On a link that stalls,
+      # the default of 32 each way can take about 102 KB, more than the whole free heap; 16 each way, about 51 KB. At
+      # the limit the driver refuses the frame: TCP sends the data again, a UDP packet is lost. The receive limit must
+      # not be lower than the 10 static receive buffers or the block-ack window of 6 (both ESP-IDF defaults).
+      CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM: "16"
+      CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM: "16"
 
 
 packages:
