@@ -30,7 +30,7 @@ Verdify is a small controller in the greenhouse, one program that talks to it, a
 <div class="system-node"><strong>This site</strong><p>Fixed texts with fresh numbers from the database. It only reads.</p></div>
 </div>
 
-A reading travels from the sensors through the controller and the one writer into the database, and from there to the dashboard, the review and this site. A setting travels the other way: from the dashboard through the one writer to the controller.
+Most readings travel from the sensors through the controller and the one writer into the database, and from there to the dashboard, the review and this site. Those of the electricity meter and of the probe in the tank reach the one writer without the controller. A setting travels the other way: from the dashboard through the one writer to the controller.
 
 ## Why only one writer
 
@@ -48,7 +48,7 @@ A change of the rules needs a new program, and that takes five steps:
 <div class="flow-step"><strong>One version</strong><p>The program is built from one exact version of the public code.</p></div>
 <div class="flow-step"><strong>Tests</strong><p>A simulated greenhouse runs through a whole year of weather, minute by minute, with the new rules and with a reference. Every difference is an error.</p></div>
 <div class="flow-step"><strong>Signature</strong><p>The finished program is signed. What is loaded later must match the signature and its checksum.</p></div>
-<div class="flow-step"><strong>Refusal</strong><p>The release stops while an urgent alert is open, while the last reading is older than five minutes, or when the old version is not at hand for the way back.</p></div>
+<div class="flow-step"><strong>Refusal</strong><p>The release stops while an urgent alert is open (only the one for the tank does not count), while the last reading is older than five minutes, or when the old version is not at hand for the way back.</p></div>
 <div class="flow-step"><strong>Check</strong><p>Afterwards the controller must report the new version and send good readings.</p></div>
 </div>
 
