@@ -20,7 +20,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / firmware-secretless-compile` | aggregate of the two compile shards (`-greenhouse`, `-greenhouse-recovery`) |
 | `ci / campaign-qualification` | aggregate of the two `campaign-qualification-<i>of2` jobs; each runs three of the six shards at the same time, balanced by measured file time (`ci/gha/campaign-shard-weights.json`) |
 | `ci / buildcheck` | builds, without pushing, the images whose recipe the pull request changes ([below](#image-builds-of-a-pull-request)); outside a pull request it reports the skipped impact as a pass |
-| `ci / secret-scan` | gitleaks over the checked-out tree (`ci/gha/gitleaks.sh`, `.gitleaks.toml`); runs on every event, no path filter |
+| `ci / secret-scan` | gitleaks (`ci/gha/gitleaks.sh`, `.gitleaks.toml`): on a pull request over every file that it adds or changes, in the nightly run, in a run by hand and when the rules or the script change over the whole tree; runs on every event, no path filter |
 
 The campaign runs on the TimescaleDB version of production: the one to which the last migration with
 a first-command line moves it (323: 2.29.2), so a pull request that moves production runs its own
@@ -29,8 +29,9 @@ says so; the image comes first ([how](../runbooks/laptop-operator.md#arming-the-
 
 Shard contexts are not required themselves; their aggregate is. Every job and shard should finish
 within 15 minutes (STD-CI-03). The campaign shards and the dashboard parts were split for that
-budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when a shard nears it
-(each line of a campaign log starts with its shard, for example `[4/6]`). `validate-tests` runs
+budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when the two campaign
+jobs take clearly different times (each line of a campaign log starts with its shard, for example `[4/6]`,
+and a line `CI result` ends each file). `validate-tests` runs
 several processes at the same time: the `rest` part of `scripts/ci-local.sh` and the shards of its
 pure-logic list. Its log ends with the time of each; when one shard is much longer than the others,
 correct the few figures in `ci/gha/side_by_side.py`. The processes slow each other down, so a test

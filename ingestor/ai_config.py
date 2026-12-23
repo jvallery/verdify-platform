@@ -83,7 +83,7 @@ class AIConfig:
         return Path(key_file).read_text().strip()
 
     def get_client(self, task: str):
-        """Create an API client for the given task's provider."""
+        """Create an API client for the given task's provider. Cortex is the only one."""
         provider = self.config["models"][task]["provider"]
         if provider == "cortex":
             from openai import OpenAI
@@ -94,14 +94,6 @@ class AIConfig:
                 timeout=90.0,
                 max_retries=0,
             )
-        if provider == "openai":
-            from openai import OpenAI
-
-            return OpenAI(api_key=self.api_key(provider))
-        if provider == "anthropic":
-            import anthropic
-
-            return anthropic.Anthropic(api_key=self.api_key(provider))
         raise ValueError(f"Unsupported AI provider for {task}: {provider}")
 
     def template_path(self, task: str, template_key: str) -> Path:
@@ -116,14 +108,6 @@ class AIConfig:
     def load_template(self, task: str, template_key: str) -> str:
         """Load a template file as text."""
         return self.template_path(task, template_key).read_text()
-
-    def render_template(self, task: str, template_key: str, **kwargs) -> str:
-        """Render a Jinja2 template with the given variables."""
-        from jinja2 import BaseLoader, Environment
-
-        env = Environment(loader=BaseLoader(), keep_trailing_newline=True)
-        template = env.from_string(self.load_template(task, template_key))
-        return template.render(**kwargs)
 
 
 # Singleton instance

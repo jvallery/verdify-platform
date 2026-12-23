@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
-# GHA secret-scan: gitleaks from the estate-ci toolbox over the checked-out tree
-# (verdify-platform#1542). Findings are redacted in the log;
+# GHA secret-scan: gitleaks from the estate-ci toolbox (verdify-platform#1542). Findings are redacted in the log;
 # reviewed false positives are allowlisted in .gitleaks.toml.
-set -eu
+# A pull request: every file that its merge with main adds or changes, read whole. All others were read when they came
+# in. Every other run, and a pull request that changes the rules or this script: all files of the checked-out tree.
+set -euo pipefail
 command -v gitleaks >/dev/null || { echo "secret-scan: gitleaks is not on the runner image" >&2; exit 1; }
 gitleaks version
-exec gitleaks dir --redact --no-banner --config .gitleaks.toml .
+rules="$PWD/.gitleaks.toml"
+# The checkout is GitHub's merge commit, and its first parent is main. Where that is missing, all files are read.
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git diff --quiet HEAD^1 HEAD -- .gitleaks.toml ci/gha/gitleaks.sh; then
+  changed="$(mktemp -d)"
+  trap 'rm -rf "$changed"' EXIT
+  git diff -z --name-only --no-renames --diff-filter=d HEAD^1 HEAD | git checkout-index -z --stdin --prefix="$changed/"
+  cd "$changed"
+  echo "secret-scan: the $(find . ! -type d | wc -l) files that this pull request adds or changes"
+fi
+gitleaks dir --redact --no-banner --config "$rules" .
