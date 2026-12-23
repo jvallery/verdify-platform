@@ -144,7 +144,7 @@ regexes = [
   # firmware/secrets.example.yaml's labelled example API key (verdify-platform#1990): the base64 of the
   # ASCII text EXAMPLE-ONLY-NOT-A-REAL-API-KEY!, which protects nothing. Reviewed 2026-12-06.
   '''^RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtQVBJLUtFWSE=$''',
-  # ESPHome 2026.11.1 API patch (firmware/build_api_batch_patch.py, verdify-platform#1988):
+  # ESPHome 2026.11.1 API patch (firmware/components/api_batch_patch/patch.py, verdify-platform#1988):
   # SHA-256 digests of exact upstream ESPHome 2026.11.1 source files and of their patched
   # bytes, as listed in tests/fixtures/esphome_api_batch/README.md. Content hashes, not credentials.
   '''^54e979d754ae848de30b8924f1ba8b8fd023ebc45429af03fb8ceab922700dbe$''',  # upstream api_server.h

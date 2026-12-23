@@ -1,18 +1,23 @@
 """Guarded source correction for the ESPHome DeferredBatch allocation abort.
 
-Patch only reviewed generated API batching/overflow sources before compilation. The one
-reviewed ESPHome release (2026.11.1) is checked against the ESPHOME_VERSION in
-src/esphome/core/version.h. Unknown source or release fails closed, including partially
-patched files; original/patched hashes identify exact provenance.
+corrected_sources() makes the corrected API batching/overflow files from the installed
+ESPHome's own, for the one reviewed release (2026.11.1). Unknown source or release fails
+closed; original/patched hashes identify exact provenance. The component in this folder
+puts the files into the build. Run as a program after a compile, this file checks the
+sources that were compiled:
+
+    python3 firmware/components/api_batch_patch/patch.py firmware/.esphome/build/greenhouse
+
 This is not a global allocator override or protocol change.
 """
 
 from __future__ import annotations
 
 import hashlib
+import sys
 from pathlib import Path
 
-SOURCE_DIR = Path(__file__).parent if "__file__" in globals() else None
+SOURCE_DIR = Path(__file__).parent
 
 
 def replace_once(text: str, old: str, new: str) -> str:
@@ -82,7 +87,7 @@ UPSTREAM_HASHES_2026_11_1 = {
 
 
 def replacement_batch_2026_11_1() -> str:
-    return (SOURCE_DIR / "patches/deferred_batch_2026_11_1.inc").read_text()
+    return (SOURCE_DIR / "deferred_batch_2026_11_1.inc").read_text()
 
 
 def transform_2026_11_1(name: str, text: str) -> str:
@@ -109,7 +114,7 @@ def transform_2026_11_1(name: str, text: str) -> str:
         return replace_once(
             text,
             "  // Get reference to shared buffer for API connections",
-            (SOURCE_DIR / "patches/api_heap_snapshot_2026_11_1.inc").read_text()
+            (SOURCE_DIR / "api_heap_snapshot_2026_11_1.inc").read_text()
             + "\n  // Get reference to shared buffer for API connections",
         )
     if name == "components/api/api_overflow_buffer.h":
@@ -117,7 +122,7 @@ def transform_2026_11_1(name: str, text: str) -> str:
             text,
             "  bool empty() const { return this->count_ == 0; }",
             "  bool empty() const { return this->count_ == 0; }\n"
-            + (SOURCE_DIR / "patches/api_overflow_snapshot_2026_11_1.inc").read_text().rstrip("\n"),
+            + (SOURCE_DIR / "api_overflow_snapshot_2026_11_1.inc").read_text().rstrip("\n"),
         )
     if name == "components/api/api_deferred_batch.h":
         text = replace_once(text, "#include <vector>", "#include <cstdlib>\n#include <cstring>\n#include <type_traits>")
@@ -191,40 +196,35 @@ def transform_2026_11_1(name: str, text: str) -> str:
     raise ValueError("unexpected ESPHome patch target")
 
 
-def esphome_version(project: Path) -> str:
-    lines = (project / "src/esphome/core/version.h").read_text().splitlines()
-    if f'#define ESPHOME_VERSION "{UPSTREAM_VERSION_2026_11_1}"' in lines:
-        return UPSTREAM_VERSION_2026_11_1
-    raise ValueError("ESPHome version mismatch; review the API correction before upgrading")
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
-def apply(project: Path) -> None:
-    esphome_version(project)
-    apply_2026_11_1(project)
+def corrected_sources(esphome: Path, version: str) -> dict[str, bytes]:
+    """The files the correction changes, made from the installed ESPHome in this folder.
 
-
-def apply_2026_11_1(project: Path) -> None:
-    root = project / "src/esphome"
-    prepared = {}
-    # Verify every guarded file before writing any: a mismatch leaves the tree untouched.
+    Every guarded file is checked first, so an unknown one leaves nothing half corrected.
+    """
+    if version != UPSTREAM_VERSION_2026_11_1:
+        raise ValueError(f"ESPHome version mismatch: review the API correction before upgrading to {version}")
+    corrected = {}
     for name, expected in UPSTREAM_HASHES_2026_11_1.items():
-        path = root / name
-        data = path.read_bytes()
-        actual = hashlib.sha256(data).hexdigest()
-        # Repeated PlatformIO compile may see our exact prior output. Never
-        # accept an arbitrary marker or unknown upstream/partially edited file.
-        patched_digest = PATCHED_HASHES_2026_11_1[name]
-        if actual == patched_digest:
-            continue
-        if actual != expected:
+        data = (esphome / name).read_bytes()
+        if sha256(data) != expected:
             raise ValueError(f"ESPHome{UPSTREAM_VERSION_2026_11_1} API upstream hash mismatch: {name}")
         patched = transform_2026_11_1(name, data.decode()).encode()
-        if hashlib.sha256(patched).hexdigest() != patched_digest:
-            raise ValueError("source-owned API patch output hash mismatch")
-        prepared[path] = patched
-    for path, data in prepared.items():
-        path.write_bytes(data)
-    print(f"Verified Verdify fallible DeferredBatch/overflow patch for ESPHome{UPSTREAM_VERSION_2026_11_1}")
+        if sha256(patched) != PATCHED_HASHES_2026_11_1[name]:
+            raise ValueError(f"source-owned API patch output hash mismatch: {name}")
+        if patched != data:
+            corrected[name] = patched
+    return corrected
+
+
+def verify(project: Path) -> None:
+    """Refuse a generated project whose API sources are not the corrected ones."""
+    for name, expected in PATCHED_HASHES_2026_11_1.items():
+        if sha256((project / "src/esphome" / name).read_bytes()) != expected:
+            raise ValueError(f"built without the verified API correction: {name}")
 
 
 # Bound to the exact reviewed patch bytes; updated only with focused tests. A verified-only
@@ -244,14 +244,7 @@ PATCHED_HASHES_2026_11_1 = {
     "core/component_iterator.cpp": UPSTREAM_HASHES_2026_11_1["core/component_iterator.cpp"],
 }
 
-if "Import" in globals():
-    Import("env")  # noqa: F821 — PlatformIO/SCons supplied, no runtime device API.
-    project = Path(env.subst("$PROJECT_DIR"))  # noqa: F821
-    SOURCE_DIR = project.resolve().parents[2]  # firmware/.esphome/build/greenhouse
-    apply(project)
-elif __name__ == "__main__":
-    import argparse
 
-    parser = argparse.ArgumentParser()
-    parser.add_argument("project", type=Path)
-    apply(parser.parse_args().project)
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]))
+    print(f"The compiled API sources are the corrected ones of ESPHome {UPSTREAM_VERSION_2026_11_1}")

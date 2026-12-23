@@ -2,7 +2,7 @@
 
 `2026.11.1/` holds the exact unmodified upstream ESPHome 2026.11.1 sources the
 build-time correction is bound to (`UPSTREAM_HASHES_2026_11_1` in
-`firmware/build_api_batch_patch.py`), plus the selected callers the native tests
+`firmware/components/api_batch_patch/patch.py`), plus the selected callers the native tests
 compile (`api_buffer.cpp`, `api_frame_helper.cpp`, `component_iterator.cpp`,
 `list_entities.cpp`, `list_entities.h`). They are test fixtures only.
 Upstream: https://github.com/esphome/esphome/tree/2026.11.1/esphome/components/api

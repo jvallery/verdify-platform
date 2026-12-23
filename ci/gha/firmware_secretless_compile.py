@@ -14,13 +14,11 @@ IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0d
 # The one accepted toolchain (#1990): the upstream index the job image is built on. The report
 # records it with the installed version.
 ACCEPTED_TOOLCHAINS = {VERSION: IMAGE}
-# ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default, which runs no
-# PlatformIO extra_scripts (so no API correction patch) and ignores platform_version. Select the
-# PlatformIO toolchain on the command line until the native build applies the patch (#2084).
+# ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default. The firmware stays on
+# PlatformIO until this check has compiled it natively (#2223).
 TOOLCHAIN_ARGS = {VERSION: ["--toolchain", "platformio"]}
-# Printed by firmware/build_api_batch_patch.py when PlatformIO runs it; a compile without it
-# built without the reviewed API correction.
-PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome{version}"
+# The reviewed correction of ESPHome's API sources. As a program it refuses a build that was compiled without it.
+CORRECTION = "firmware/components/api_batch_patch/patch.py"
 TARGET = "greenhouse"  # firmware/greenhouse.yaml, the one image
 COMPILERS = frozenset(
     prefix + "-" + suffix
@@ -151,9 +149,8 @@ def source_files(root):
         result[path] = subprocess.check_output(["git", "cat-file", "blob", oid.decode()], cwd=root)
     if "firmware/" + TARGET + ".yaml" not in result:
         raise RuntimeError("declared firmware target missing")
-    # The original script applies a guarded correction to exactly this ESPHome.
-    patch_script = result.get("firmware/build_api_batch_patch.py", b"")
-    if not all(version.encode() in patch_script for version in ACCEPTED_TOOLCHAINS):
+    # The correction is made for exactly this ESPHome.
+    if not all(version.encode() in result.get(CORRECTION, b"") for version in ACCEPTED_TOOLCHAINS):
         raise RuntimeError("firmware/toolchain contract mismatch")
     return result
 
@@ -217,10 +214,10 @@ def main():
         sys.stdout.flush()
         if compiled.returncode != 0:
             raise subprocess.CalledProcessError(compiled.returncode, compiled.args)
-        if PATCH_LINE.format(version=installed).encode() not in (compiled.stdout or b""):
-            raise RuntimeError("compiled without the verified API correction patch")
+        project = firmware / ".esphome/build/greenhouse"
+        subprocess.run([sys.executable, str(tree / CORRECTION), str(project)], env=env, check=True)
         static_dram = static_dram_gate(compiled.stdout)
-        binary = firmware / ".esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin"
+        binary = project / ".pioenvs/greenhouse/firmware.ota.bin"
         if not binary.is_file() or not binary.stat().st_size:
             raise RuntimeError("compiler succeeded without OTA-format binary")
         image_size_gate(binary.stat().st_size)
@@ -233,8 +230,8 @@ def main():
                         {k: hashlib.sha256(v).hexdigest() for k, v in sorted(files.items())}, sort_keys=True
                     ).encode()
                 ).hexdigest(),
-                "generated_cpp_sha256": digest(firmware / ".esphome/build/greenhouse/src/main.cpp"),
-                "platformio_ini_sha256": digest(firmware / ".esphome/build/greenhouse/platformio.ini"),
+                "generated_cpp_sha256": digest(project / "src/main.cpp"),
+                "platformio_ini_sha256": digest(project / "platformio.ini"),
                 "binary_sha256": digest(binary),
                 "binary_bytes": binary.stat().st_size,
                 "static_dram_bytes": static_dram,
