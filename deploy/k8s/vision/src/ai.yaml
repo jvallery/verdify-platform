@@ -4,8 +4,7 @@
 
 # ── API Keys ─────────────────────────────────────────────────────
 # Keys are stored in external files (never in this config).
-# Paths can be overridden via environment variables. Keys without a default
-# (anthropic) have no mounted file and need their env var set.
+# Paths can be overridden via environment variables.
 # #1351 (Jason 2026-11-05): every image or vision request goes to Cortex
 # llm.primary.longctx; the Gemini and OpenAI keys are gone
 # (scripts/check-ai-routes.py).
@@ -13,9 +12,6 @@ keys:
   cortex:
     file: ${CORTEX_API_KEY_FILE:-/vcortex/api_key.txt}
     provider: cortex
-  anthropic:
-    file: ${ANTHROPIC_API_KEY_FILE}
-    provider: anthropic
 
 # ── Models ───────────────────────────────────────────────────────
 models:
