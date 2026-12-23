@@ -4,7 +4,7 @@
 // two band gauges, temperature and VPD, against the band the controller uses (law.band), each with its reading and its
 // relation in words; RH, the dew point and outdoor with its source as plain values; when it was updated; and "All
 // readings" with the law's record and the labelled AI snapshot. No mode, no plan, no DERIVED. The honest states: no
-// relation and STALE values while rows 1 to 3 or 8 hold, no gauges with the API down, a null reading as "—" with its reason.
+// relation and STALE values while rows 1 to 3 or 9 hold, no gauges with the API down, a null reading as "—" with its reason.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

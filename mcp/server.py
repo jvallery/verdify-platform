@@ -4199,9 +4199,10 @@ async def irrigation_status():
 
     It only reads and does not count as your plan for a trigger. Returns server_time, the engine flag and the
     program sync, every line (state with its cause and observed_at, flags, manual, pause, fault, today's minutes
-    and gallons, next run, last water, last outcome), the active runs, today's minutes by zone, the limits, the leak
-    state, occupancy and freshness. Unknown values are null, never 0; a line reads state unknown while the controller
-    is not reporting.
+    and gallons, next run, last water, last outcome), the physical lines (circuits), the active runs, today's minutes by
+    zone, the limits, the leak state, occupancy and freshness. A drip line's last water is its newest run that the water
+    meter saw, and a circuit's no_water_days is set once a scheduled line has had no water for more than twice its longest
+    planned gap. Unknown values are null, never 0; a line reads state unknown while the controller is not reporting.
 
     It takes no arguments, so invalid_request and window_too_large never apply. Refusals return the Problem JSON with
     isError: query_timeout (the database stopped the query) and unavailable (the database is out of reach); both are

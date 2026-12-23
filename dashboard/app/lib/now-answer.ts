@@ -12,49 +12,53 @@
  *    with the line that it keeps holding the band on its own.
  * 4. The leak alert is open and flow has not stopped: "Water flowing with every Verdify valve closed".
  * 5. A protection limit is on (the law's `hot` or `cold` request): "Too hot: the hot limit is on" or "Too cold: …".
- * 6. A fresh reading is outside the band the controller is using (`law.band`; the host's band while the law has not
+ * 6. A critical alert is open, one nobody has acknowledged before an acknowledged one: its title in words, such as "A
+ *    scheduled watering was missed". Before the alerts read answers, API-02's count of the critical alerts nobody has
+ *    acknowledged: "A critical alert is open".
+ * 7. A fresh reading is outside the band the controller is using (`law.band`; the host's band while the law has not
  *    reported): the steady headline "Out of band", and `conditions` says which edge and by how much, temperature first,
  *    each as a plain phrase ("Too hot: 14.1 °F above the high edge (84.1 °F, band 61.2–70 °F)"). With a dwell state
  *    (`stepBandHold`) a reading counts as out only after `BAND_DWELL_S` out, and as back in after the same, so the
  *    headline does not flicker at an edge. The band gauges keep the raw relation.
- * 7. Things that need someone: what Needs you lists (`needs`, counted from the same alerts read as the panel, so the
+ * 8. Things that need someone: what Needs you lists (`needs`, counted from the same alerts read as the panel, so the
  *    headline counts what the panel lists), or, before that read answers, API-02's count of the open alerts nobody has
  *    acknowledged and a band proposal waiting for the owner: "1 thing needs someone".
- * 8. The climate data is stale: "Waiting for fresh data".
- * 9. "All OK".
+ * 9. The climate data is stale: "Waiting for fresh data".
+ * 10. "All OK".
  *
  * Rows 2 and 3 use the shell's own tests (`heartbeatFresh`, `climateFresh`), so the sentence and the fault banner never
- * disagree. Row 8 holds while API-02 marks the climate source stale, an indoor reading is older than twice the climate
+ * disagree. Row 9 holds while API-02 marks the climate source stale, an indoor reading is older than twice the climate
  * cadence at `server_time`, or a reading with a band has no value.
  */
 import { formatValue, shortTime } from "./format";
-import type { Now, Reading } from "./operator-api";
+import type { Alert, Now, Reading } from "./operator-api";
 import { climateFresh, heartbeatFresh } from "./shell";
+import { words } from "./words";
 
-export type AnswerKind = "unreachable" | "ingestor" | "controller" | "flow" | "limit" | "band" | "needs" | "stale" | "ok";
+export type AnswerKind = "unreachable" | "ingestor" | "controller" | "flow" | "limit" | "alert" | "band" | "needs" | "stale" | "ok";
 /** Where the sentence links: the page that explains it. `to` starting with "#" is an anchor on Now itself. */
 export type AnswerLink = { readonly to: string; readonly label: string };
 export type BandMetric = "temp" | "vpd";
 export type BandVerdict = "in" | "above" | "below";
-/** Row 6: one reading out of the band, as a plain phrase with its Graphs panel. */
+/** Row 7: one reading out of the band, as a plain phrase with its Graphs panel. */
 export type BandCondition = { readonly metric: BandMetric; readonly verdict: "above" | "below"; readonly text: string; readonly link: AnswerLink };
 export type NowAnswer = {
-  /** The row of the table that holds, 1 to 9; 0 while API-02 has not answered and nothing is known. */
+  /** The row of the table that holds, 1 to 10; 0 while API-02 has not answered and nothing is known. */
   readonly row: number;
   readonly kind: AnswerKind | "loading";
   readonly text: string;
-  /** A plain line under the headline that is not a condition (row 3: the controller holds the band on its own). */
+  /** A plain line under the headline that is not a condition (row 3: the controller holds the band on its own; row 6: the alert is acknowledged). */
   readonly detail: string | null;
   readonly link: AnswerLink | null;
-  /** Row 6: every reading out of the band, temperature then VPD; empty on every other row. */
+  /** Row 7: every reading out of the band, temperature then VPD; empty on every other row. */
   readonly conditions: readonly BandCondition[];
-  /** Rows 1 to 3 and 8 (and loading): no verdict anywhere, and the values muted with STALE. */
+  /** Rows 1 to 3 and 9 (and loading), and row 6 over old readings: no verdict anywhere, and the values muted with STALE. */
   readonly muted: boolean;
   /** Rows 1 to 3: the source is not reporting or out of reach; the freshness dot reads off. */
   readonly notReporting: boolean;
   /** Rows 1 to 3: the equipment state is unknown since this instant; null when there is none. */
   readonly unknownSince: string | null;
-  /** Row 8: when the data the page still shows was read. Null on every other row, or with no time. */
+  /** Row 9, and row 6 over old readings: when the data the page still shows was read. Null on every other row, or with no time. */
   readonly lastDataAt: string | null;
 };
 export type AnswerInput = {
@@ -62,12 +66,14 @@ export type AnswerInput = {
   readonly now: Now | null;
   /** The newest API-02 read failed. */
   readonly failed: boolean;
-  /** The dwell state over the polls so far (`stepBandHold`); without it row 6 reads each poll as it is. */
+  /** The dwell state over the polls so far (`stepBandHold`); without it row 7 reads each poll as it is. */
   readonly hold?: BandHold | null;
+  /** The critical alert to say (`criticalAlert` in components/now/needs-someone.tsx), null for none; omitted before the alerts read answers. */
+  readonly critical?: Pick<Alert, "id" | "alert_type" | "status"> | null;
   /**
    * What Needs you lists (`needsTally` in components/now/needs-someone.tsx: its open alerts, a late review, a waiting
    * proposal, a mister's fault), from the alerts read the panel shows; null or omitted before that read answers, when
-   * row 7 counts API-02's open alerts instead.
+   * row 8 counts API-02's open alerts instead.
    */
   readonly needs?: number | null;
 };
@@ -160,7 +166,7 @@ export function rawVerdicts(now: Now): Readonly<Record<BandMetric, BandVerdict>>
   return out;
 }
 
-/** The dwell state behind row 6: per reading, the verdict that holds and a different one waiting since `since` (epoch s). */
+/** The dwell state behind row 7: per reading, the verdict that holds and a different one waiting since `since` (epoch s). */
 export type BandHold = {
   readonly at: number;
   readonly metrics: Readonly<Record<BandMetric, { readonly held: BandVerdict; readonly next: BandVerdict | null; readonly since: number }>>;
@@ -183,7 +189,7 @@ export function stepBandHold(prev: BandHold | null | undefined, now: Now | null 
   return { at, metrics: next };
 }
 
-/** Row 6: every fresh reading out of the band, which edge and by how much, temperature then VPD. */
+/** Row 7: every fresh reading out of the band, which edge and by how much, temperature then VPD. */
 export function bandConditions(now: Now, hold?: BandHold | null): BandCondition[] {
   const raw = rawVerdicts(now);
   const out: BandCondition[] = [];
@@ -200,25 +206,25 @@ export function bandConditions(now: Now, hold?: BandHold | null): BandCondition[
   return out;
 }
 
-/** Row 8: when the data the page still shows was read, when it is stale; null when fresh. */
-function staleness(now: Now): { at: string | null } | null {
+/** Row 9: the values muted, and when the data the page still shows was read; null when it is fresh. */
+function staleness(now: Now): Pick<NowAnswer, "muted" | "lastDataAt"> | null {
   const readings = [now.indoor.temp_f, now.indoor.vpd_kpa, now.indoor.rh_pct];
   const old = readings.filter((reading) => hasValue(reading) && !readingFresh(reading, now));
   const missing = metrics(now).some(({ reading, band }) => band !== null && !hasValue(reading));
   if (!now.freshness.climate.stale && !old.length && !missing) return null;
   const times = old.map((reading) => reading.observed_at).filter(validTime).sort((a, b) => Date.parse(a) - Date.parse(b));
   const climate = now.freshness.climate.stale && validTime(now.freshness.climate.observed_at) ? now.freshness.climate.observed_at : null;
-  return { at: times[0] ?? climate };
+  return { muted: true, lastDataAt: times[0] ?? climate };
 }
 
-/** Row 7's count: the open alerts nobody has acknowledged, and a band proposal waiting for the owner. */
+/** Row 8's count: the open alerts nobody has acknowledged, and a band proposal waiting for the owner. */
 export function needsCount(now: Pick<Now, "alerts" | "review">): number {
   const open = finite(now.alerts.open) ? Math.max(0, now.alerts.open) : 0;
   return open + (now.review?.proposal_waiting ? 1 : 0);
 }
 
 /** The first row of the worst-first table that holds. */
-export function nowAnswer({ now, failed, hold, needs = null }: AnswerInput): NowAnswer {
+export function nowAnswer({ now, failed, hold, critical, needs = null }: AnswerInput): NowAnswer {
   if (failed) return answer(1, "unreachable", UNREACHABLE_TEXT, { muted: true, notReporting: true, unknownSince: validTime(now?.server_time) ? now.server_time : null });
   if (!now) return LOADING;
   const { ingestor, climate } = now.freshness;
@@ -238,13 +244,19 @@ export function nowAnswer({ now, failed, hold, needs = null }: AnswerInput): Now
   if (requests.includes("hot")) return answer(5, "limit", HOT_TEXT, { link: { to: "/climate", label: "Climate law" } });
   if (requests.includes("cold")) return answer(5, "limit", COLD_TEXT, { link: { to: "/climate", label: "Climate law" } });
   const conditions = bandConditions(now, hold);
-  if (conditions.length) return answer(6, "band", OUT_OF_BAND_TEXT, { conditions });
+  const stale = conditions.length ? null : staleness(now);
+  if (critical) {
+    // Row 4 says a leak that flows: here it has stopped.
+    const text = critical.alert_type === "leak_detected" ? "Water flowed with every Verdify valve closed" : words("alert_type", critical.alert_type);
+    return answer(6, "alert", text, { ...stale, detail: critical.status === "acknowledged" ? "Acknowledged, still open." : null, link: { to: `/activity?alert=${critical.id}`, label: "Open the alert" } });
+  }
+  if (critical === undefined && now.alerts.critical > 0) return answer(6, "alert", "A critical alert is open", { ...stale, link: { to: "/activity", label: "Activity" } });
+  if (conditions.length) return answer(7, "band", OUT_OF_BAND_TEXT, { conditions });
   const count = needs !== null && finite(needs) ? Math.max(0, needs) : needsCount(now);
   if (count > 0) {
     const onlyProposal = now.review?.proposal_waiting && count === 1;
-    return answer(7, "needs", count === 1 ? "1 thing needs someone" : `${count} things need someone`, { link: onlyProposal ? { to: "/review", label: "Review" } : { to: "#needs-you", label: "Needs you" } });
+    return answer(8, "needs", count === 1 ? "1 thing needs someone" : `${count} things need someone`, { link: onlyProposal ? { to: "/review", label: "Review" } : { to: "#needs-you", label: "Needs you" } });
   }
-  const stale = staleness(now);
-  if (stale) return answer(8, "stale", STALE_TEXT, { muted: true, lastDataAt: stale.at });
-  return answer(9, "ok", ALL_OK);
+  if (stale) return answer(9, "stale", STALE_TEXT, stale);
+  return answer(10, "ok", ALL_OK);
 }

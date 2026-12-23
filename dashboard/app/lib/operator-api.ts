@@ -415,7 +415,10 @@ const programSync = z.object({
 const usedOfMax = z.object({ used: num.nullable(), max: num.nullable() });
 /** #1336: one variant of a physical line; an API from before it sends no `circuits`, read as none. */
 const circuitVariant = z.object({ variant: code, line_id: maybe(text), wired: flag, master_valve: flag, enabled: flag, running: flag });
-const circuit = z.object({ circuit_id: code, name: text, zone: code, kind: code, clean: circuitVariant, fertilized: circuitVariant });
+// An API before #2194 sends no `no_water_days` and no means of watering and of mist and fog: read as null.
+const circuit = z.object({
+  circuit_id: code, name: text, zone: code, kind: code, clean: circuitVariant, fertilized: circuitVariant, no_water_days: maybe(int),
+});
 const irrigationStatus = z.object({
   server_time: text, engine: flag, program: programSync, lines: z.array(irrigationLine), circuits: z.array(circuit).default([]),
   active_runs: z.array(z.object({
@@ -565,7 +568,7 @@ const recordDay = z.object({
 const recordMeans = z.object({
   days: int, both_pct: maybe(num), temp_pct: maybe(num), vpd_pct: maybe(num), nights_dried: maybe(int), climate_starts: maybe(num),
   climate_run_h: maybe(num), heat1_run_h: maybe(num), heat2_run_h: maybe(num), kwh: maybe(num), therms_est: maybe(num), crop_gal: maybe(num),
-  drying_h: maybe(num),
+  irrigation_gal: maybe(num), wetting_gal: maybe(num), drying_h: maybe(num),
 });
 const recordPeriod = z.object({ from: text, to: text, excluded_days: int, means: recordMeans });
 const dailyRecord = z.object({

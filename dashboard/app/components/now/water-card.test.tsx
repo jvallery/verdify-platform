@@ -58,6 +58,12 @@ test("a running zone says so with its cause; a cap reached or passed says so in 
   expect(row("center")?.querySelector(".meter.is-capped")).not.toBeNull();
 });
 
+test("#2194: a zone that went dry says for how long in the warning style; the center's mist is not the wall's water", () => {
+  renderCard(read(statusOf("wall-dry")));
+  expect(["wall", "center"].map(rowWords)).toEqual([{ amount: "0 / 60 min", last: "no water for 35 days" }, { amount: "14 / 120 min", last: "misted 06:58 (VPD)" }]);
+  expect([...document.querySelectorAll(".now-water-dry")].map((node) => node.closest("[data-water]")?.getAttribute("data-water"))).toEqual(["wall"]);
+});
+
 test("the zones from API-IRR-01: caps summed over the enabled lines that have one, misters by kind; a zone with no enabled line not set up", () => {
   const zones = zoneWater(statusOf("in-band"), NOW);
   expect(zones.map(({ zone, minutes, cap, domain, last }) => [zone, minutes, cap, domain, last.state])).toEqual([

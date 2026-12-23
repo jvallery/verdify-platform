@@ -17,10 +17,11 @@ afterEach(cleanup);
 
 const tile = (key: string) => document.querySelector(`[data-mean="${key}"]`);
 
-test("the means row: eight stats, each the served 7-day mean, its change against the 30-day mean, a 30-day sparkline", () => {
+test("the means row: nine stats, each the served 7-day mean, its change against the 30-day mean, a 30-day sparkline", () => {
   renderUi(<MeansRow read={readOf(dailyRecord())} days={30} />);
   expect([...document.querySelectorAll(".metric-label")].map((label) => label.textContent)).toEqual([
-    "Time in band", "Nights dried", "Climate starts a day", "Heater hours a day", "Electricity a day", "Gas a day, estimated", "Crop water a day", "Drying a day",
+    "Time in band", "Nights dried", "Climate starts a day", "Heater hours a day", "Electricity a day", "Gas a day, estimated",
+    "Watering a day", "Mist and fog a day", "Drying a day",
   ]);
   expect(text(tile("in-band")?.querySelector(".metric-value"))).toBe("62.4%");
   expect(text(tile("in-band")?.querySelector(".metric-delta"))).toBe(" up 2.4 pts vs 30-day mean");
@@ -30,29 +31,32 @@ test("the means row: eight stats, each the served 7-day mean, its change against
   expect(text(tile("heater")?.querySelector(".metric-value"))).toBe("17.4 h");
   expect(text(tile("kwh")?.querySelector(".metric-delta"))).toBe(" up 0.7 kWh vs 30-day mean");
   expect(text(tile("starts")?.querySelector(".metric-delta"))).toBe("No change vs 30-day mean");
-  expect(document.querySelectorAll(".metric-tile svg.spark")).toHaveLength(8);
+  expect(["irrigation_gal", "wetting_gal"].map((key) => text(tile(key)?.querySelector(".metric-value")))).toEqual(["28 gal", "6 gal"]);
+  expect(document.querySelectorAll(".metric-tile svg.spark")).toHaveLength(9);
   // The label opens the view where the figure is drawn, in the same window.
   expect(within(tile("in-band") as HTMLElement).getByRole("link", { name: "Time in band" }).getAttribute("href")).toBe("/record/compliance");
-  expect(meanStats(90)[0].href).toBe("/record/compliance?days=90");
+  expect(meanStats(90, MEANS)[0].href).toBe("/record/compliance?days=90");
+  // An API before #2194 serves the sum only.
+  expect(meanStats(30, { ...MEANS, irrigation_gal: null, wetting_gal: null }).map((stat) => stat.label).filter((label) => /water|mist/i.test(label))).toEqual(["Crop water a day"]);
   expect(nightsText(null)).toBeNull();
   expect(nightsText({ ...MEANS, nights_dried: null })).toBeNull();
 });
 
 test("the means row's states: a skeleton per tile, the error with Retry, STALE over old values, and empty", () => {
   renderUi(<MeansRow read={readOf(null, { pending: true })} days={30} />);
-  expect(document.querySelectorAll(".metric-tile[aria-busy=true]")).toHaveLength(8);
+  expect(document.querySelectorAll(".metric-tile[aria-busy=true]")).toHaveLength(9);
   cleanup();
   renderUi(<MeansRow read={readOf(null, { failed: true })} days={30} />);
-  expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(8);
+  expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(9);
   expect(screen.getByText("Couldn't load time in band.")).toBeTruthy();
   cleanup();
   renderUi(<MeansRow read={readOf(dailyRecord(), { failed: true })} days={30} />);
-  expect(document.querySelectorAll(".metric-tile [data-badge=stale]")).toHaveLength(8);
+  expect(document.querySelectorAll(".metric-tile [data-badge=stale]")).toHaveLength(9);
   cleanup();
   const record = dailyRecord(2);
   const blank = { ...record, means: { d7: null, d30: null }, days: record.days.map((day) => ({ ...recordDay(day.date, 0), complete: false, band: null, relays: null, climate_starts: null, energy: { kwh: null, kwh_partial: null, coverage_pct: null }, gas: { therms_est: null }, water: { total_gal: null, crop_gal: null, wetting_gal: null, house_gal: null, complete: null }, drying: null })) };
   renderUi(<MeansRow read={readOf(blank)} days={30} />);
-  expect(screen.getAllByText("No record in these days")).toHaveLength(8);
+  expect(screen.getAllByText("No record in these days")).toHaveLength(9);
 });
 
 test("the days table: newest first, today marked so far, partial electricity, em dashes, each day a link to Graphs on that day", () => {

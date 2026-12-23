@@ -319,7 +319,7 @@ function RunsSection({ names, today, days, purpose, search, setSearch }: {
  * SCR-04 History (`/water/history`, redesign §5.4): which history (`purpose`, #1348: irrigation by default, or the climate
  * mist and fog, so fog and VPD pulses never bury the watering), one period for the page (`range=7d|30d|90d|365d`), Group by
  * (zone, line, cause) and Measure (minutes, gallons), all in the URL; then the KPIs against the previous equal period, minutes or
- * gallons by group, daily water use, the day's water from the daily record (API-32: wetting, crop and house, the record
+ * gallons by group, daily water use, the day's water from the daily record (API-32: watering, mist and fog, and house, the record
  * named as the source) and the run ledger. The period's summary is the page's status line.
  */
 export default function WaterHistory() {

@@ -167,6 +167,8 @@ class RecordMeans(_Model):
     kwh: float | None
     therms_est: float | None
     crop_gal: float | None
+    irrigation_gal: float | None
+    wetting_gal: float | None
     drying_h: float | None
 
 
@@ -451,6 +453,12 @@ def _run_s(day: RecordDay, name: str) -> float | None:
     return relay.run_s if relay is not None else None
 
 
+def _irrigation_gal(water: RecordWater) -> float | None:
+    if water.crop_gal is None or water.wetting_gal is None:
+        return None
+    return max(0.0, water.crop_gal - water.wetting_gal)
+
+
 def record_means(days: Sequence[RecordDay], end: date, span: int) -> RecordMeans | None:
     """The means over the complete days among the ``span`` days ending on ``end``; null with none (pure)."""
     first = end - timedelta(days=span - 1)
@@ -474,6 +482,8 @@ def means_of(complete: Sequence[RecordDay]) -> RecordMeans:
         kwh=_mean((day.energy.kwh for day in complete), 2),
         therms_est=_mean((day.gas.therms_est for day in complete), 3),
         crop_gal=_mean((day.water.crop_gal for day in complete), 1),
+        irrigation_gal=_mean((_irrigation_gal(day.water) for day in complete), 1),
+        wetting_gal=_mean((day.water.wetting_gal for day in complete), 1),
         drying_h=_mean((day.drying.seconds if day.drying else None for day in complete), 2, 3600.0),
     )
 

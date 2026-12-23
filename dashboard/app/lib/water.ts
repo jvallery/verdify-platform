@@ -12,9 +12,10 @@ import { causeWords } from "../charts/causes";
 import type { MinutesGroup } from "../charts/minutes-by-zone";
 import type { MinutesReport as BarsReport } from "../charts/types";
 import { TIME_UNAVAILABLE, TIME_ZONE, dateShift, dayTitle, duration, formatNumber, formatValue, localDate, localDayStart, shortDateTime, shortTime } from "./format";
+import { noWaterWords } from "./last-water";
 import { LINES, ZONE_WORDS, lineById, lineDisplayName, minutesZone, nameLineCodes, type MinutesZone } from "./lines";
 import {
-  CAUSES, OUTCOMES, groupPurpose, purposeOf, type IrrigationLine, type IrrigationStatus, type LawView, type Leak, type RecordDay, type MinutesReport, type Occupancy, type Occurrence,
+  CAUSES, OUTCOMES, groupPurpose, purposeOf, type IrrigationLine, type IrrigationStatus, type LawView, type Leak, type MinutesReport, type Occupancy, type Occurrence,
   type Purpose, type Run, type Schedule, type ScheduleAgenda,
 } from "./operator-api";
 import type { PolledQueryResult } from "./use-current";
@@ -326,13 +327,15 @@ const DRY_OUTCOMES: readonly string[] = ["skipped", "missed", "cap"];
 const SAME_RUN_SLACK_MS = 2 * 60_000;
 /**
  * True when `last_outcome` is the last water's own: an outcome of a run that watered, stamped no earlier than that run
- * began. `last_water` (the newest run that opened a valve, VPD episodes included) and `last_outcome` (the newest ended
- * ledger row) are separate facts, so a later skip or an older scheduled run's outcome is never pinned on the last water.
+ * began and, on a drip, no later than it ended (#2194: a later run can open the valve and bring no water). `last_water`
+ * and `last_outcome` (the newest ended ledger row) are separate facts, so a later skip or an older scheduled run's
+ * outcome is never pinned on the last water.
  */
 function outcomeOfLastWater(water: NonNullable<IrrigationLine["last_water"]>, outcome: NonNullable<IrrigationLine["last_outcome"]>): boolean {
   if (DRY_OUTCOMES.includes(outcome.outcome)) return false;
   const start = Date.parse(water.at);
   const at = Date.parse(outcome.at);
+  if (water.pulses === null && at > start + water.open_s * 1000 + SAME_RUN_SLACK_MS) return false;
   return Number.isFinite(start) && Number.isFinite(at) && at >= start - SAME_RUN_SLACK_MS;
 }
 
@@ -659,35 +662,6 @@ export function mistingState(row: MistingRow): { readonly text: string; readonly
   return row.hold ? { text: "Wanted, held", tone: "warn" } : { text: row.asked ? "Wanted, asked for" : "Wanted", tone: "neutral" };
 }
 
-// ---------------------------------------------------------------------------------------------------- the daily record (History)
-export type RecordWaterDay = {
-  readonly date: string;
-  readonly wetting: number | null;
-  readonly crop: number | null;
-  readonly house: number | null;
-  readonly total: number | null;
-  /** The day has not ended, or its water count is not complete: drawn lighter, with this note. */
-  readonly note: string | null;
-};
-/**
- * The day's water as the daily record counts it (API-32, parity W-31): wetting (mist and fog), crop (wetting plus wall
- * irrigation and fertigation, the compared figure) and house (the rest of the metered water), ascending by date. A day
- * with no record is all null, never zero; today reads "so far", and a day whose water count is not complete says so.
- */
-export function recordWaterDays(days: readonly Pick<RecordDay, "date" | "complete" | "water">[]): RecordWaterDay[] {
-  return days.map((day) => {
-    const { water } = day;
-    const note = !day.complete ? "so far" : water.complete === false ? "meter count incomplete" : null;
-    return { date: day.date, wetting: finiteOrNull(water.wetting_gal), crop: finiteOrNull(water.crop_gal), house: finiteOrNull(water.house_gal), total: finiteOrNull(water.total_gal), note };
-  });
-}
-const finiteOrNull = (value: number | null | undefined): number | null => (finite(value) ? value : null);
-/** The newest complete day with a crop figure: the record's answer for "the day's water". */
-export function lastRecordedDay(days: readonly RecordWaterDay[]): RecordWaterDay | null {
-  for (let index = days.length - 1; index >= 0; index -= 1) if (days[index].note !== "so far" && days[index].crop !== null) return days[index];
-  return null;
-}
-
 // ---------------------------------------------------------------------------------------------------- the run ledger
 const DATE = /^\d{4}-\d\d-\d\d$/;
 const validDate = (value: string | null): value is string => value !== null && DATE.test(value) && Number.isFinite(Date.parse(`${value}T12:00:00Z`));
@@ -801,6 +775,8 @@ export type ZoneSummary = {
   readonly reserve: number | null;
   /** The newest `last_water.at` among the zone's lines. */
   readonly lastAt: string | null;
+  /** "no water for 35 days" once the physical line went dry (`noWaterWords`); null otherwise. */
+  readonly noWater: string | null;
   /** A line of the zone, L03 included, reads `running` now: the head then says "running now" (redesign §5.2). */
   readonly running: boolean;
   /** The physical line's variants with no relay (#1336): shown "not wired", never scheduled or run. */
@@ -830,22 +806,9 @@ export function zoneSummaries(status: Pick<IrrigationStatus, "lines" | "today"> 
       zone, lines, master: inZone.find(isMaster) ?? null, mister, minutes, planned: plannedHere, unwired,
       cap: capped && capped.daily_cap_min > 0 ? capped.daily_cap_min : null, capLine: capped?.line_id ?? null,
       reserve: mister && finite(mister.vpd_reserve_min) && mister.vpd_reserve_min > 0 ? mister.vpd_reserve_min : null, lastAt: newest, running,
+      noWater: circuit ? noWaterWords(circuit) : null,
     };
   });
-}
-
-/**
- * When a zone's head says it last watered (redesign §5.2): its newest `last_water`, unless today's minutes are above 0
- * and that is from an earlier day (a run the API has not filed yet), when today's newest valve start (`starts`, epoch
- * seconds from API-05) stands in. Null when neither is known; a running zone reads "running now" instead.
- */
-export function zoneLastAt(summary: Pick<ZoneSummary, "lastAt" | "minutes">, starts: readonly number[], today: string): string | null {
-  const { lastAt, minutes } = summary;
-  if (!finite(minutes) || minutes <= 0 || (validTime(lastAt) && localDate(lastAt) === today)) return lastAt;
-  const newest = starts.filter((start) => Number.isFinite(start)).reduce((best, start) => Math.max(best, start), Number.NEGATIVE_INFINITY);
-  if (!Number.isFinite(newest)) return lastAt;
-  const at = new Date(newest * 1000).toISOString();
-  return localDate(at) === today ? at : lastAt;
 }
 
 /** The lines running now (`state.code` running), in register order; L03 and fog included, since a running valve is news. */
@@ -1096,16 +1059,19 @@ export const dayClockWords = (at: string, today: string): string => (validTime(a
 const andWords = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 /**
- * Water → Today's answer, its first block (design review A4): what is running now and why, a latched mister fault, and
- * the next scheduled run with its amount. "Nothing is running. Next: Wall drip on Wed 07:35 for 12 min.", "Center mister
- * is running (VPD) until 10:55. Nothing is scheduled this week." Built from API-IRR-01 (and API-IRR-02's schedules for
- * the amount); it infers nothing from an age.
+ * Water → Today's answer, its first block (design review A4): a line that went dry, what is running now and why, a
+ * latched mister fault, and the next scheduled run with its amount. "Wall drip has had no water for 35 days. Nothing is
+ * running. Next: Wall drip on Wed 07:35 for 12 min.", "Center mister is running (VPD) until 10:55. Nothing is scheduled
+ * this week." Built from API-IRR-01 (and API-IRR-02's schedules for the amount); it infers nothing from an age.
  */
-export function waterAnswer(status: Pick<IrrigationStatus, "engine" | "lines">, today: string, schedules: readonly Pick<Schedule, "slot_id" | "on_s" | "count">[] = []): string {
+export function waterAnswer(status: Pick<IrrigationStatus, "engine" | "lines" | "circuits">, today: string, schedules: readonly Pick<Schedule, "slot_id" | "on_s" | "count">[] = []): string {
   if (!status.engine) return "The controller reports no irrigation engine: no line runs from here until it does.";
   const lines = status.lines.filter((line) => !isMaster(line));
   const running = lines.filter((line) => line.state.code === "running").sort(byLineId);
-  const parts: string[] = [];
+  const parts = status.circuits.flatMap((circuit) => {
+    const dry = noWaterWords(circuit);
+    return dry ? [`${circuit.name} has had ${dry}.`] : [];
+  });
   if (running.length === 1) {
     const [line] = running;
     const why = line.state.cause ? ` (${causeWords(line.state.cause)})` : "";

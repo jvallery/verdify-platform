@@ -103,6 +103,7 @@
 .now-water-over{font-weight:600;color:var(--critical)}
 .now-water-last{min-width:0;font-size:var(--fs-sm);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .now-water-running{font-weight:600;color:var(--text)}
+.now-water-dry{font-weight:600;color:var(--warn-text);white-space:normal}
 .now-water-saf4{margin-bottom:var(--space-1);padding-bottom:var(--space-2);border-bottom:1px solid var(--border)}
 .now-water-primary{font-weight:400}
 /* Its name takes a line of its own (#1339), so "Daily mist & fog limit" and its tip never cut. */

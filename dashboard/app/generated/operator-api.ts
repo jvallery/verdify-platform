@@ -1611,6 +1611,8 @@ export interface components {
             /** @enum {string} */
             readonly kind: "drip" | "mister";
             readonly name: string;
+            /** @description Local days since either variant last gave water, once they are more than twice the longest gap between the days its enabled schedules plan; null before that, without a schedule and with no water on record */
+            readonly no_water_days: number | null;
             /** @enum {string} */
             readonly zone: "wall" | "center" | "south" | "west";
         };
@@ -2075,7 +2077,7 @@ export interface components {
                 readonly outcome: components["schemas"]["RunOutcome"];
                 readonly reason?: string | null;
             };
-            /** @description The newest run on the line that opened a valve: relay-edge runs, joined to their ledger row when there is one; the run in progress and VPD episodes included */
+            /** @description When the line last gave water. A drip line: its newest finished run that brought water by the watering alert's rule (half its planned time, and on the water meter a gallon a planned minute), else its valve's newest opening before its first run on the ledger. A mist line and fog: the newest run that opened the valve, the run in progress and VPD episodes included */
             readonly last_water?: null | {
                 /** Format: date-time */
                 readonly at: string;
@@ -3237,12 +3239,16 @@ export interface components {
             readonly drying_h: number | null;
             readonly heat1_run_h: number | null;
             readonly heat2_run_h: number | null;
+            /** @description Watering: crop_gal less wetting_gal */
+            readonly irrigation_gal: number | null;
             readonly kwh: number | null;
             /** @description Nights that dried out among those days */
             readonly nights_dried: number | null;
             readonly temp_pct: number | null;
             readonly therms_est: number | null;
             readonly vpd_pct: number | null;
+            /** @description Mist and fog */
+            readonly wetting_gal: number | null;
         };
         /** @description A fixed period of local days, from and to inclusive, and its means over its complete days less the days on which the house band was changed. A period with no such day has means.days 0 and every mean null; a real figure, zero included, always comes with days above 0, so a reader tells the two apart by days */
         readonly RecordPeriod: {

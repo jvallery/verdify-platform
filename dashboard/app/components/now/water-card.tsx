@@ -44,8 +44,8 @@ export type ZoneWater = {
 };
 
 /** Each watering zone in its fixed order (Wall, Center, South, West), with its minutes, cap, domain and last water. */
-export function zoneWater(status: Pick<IrrigationStatus, "lines" | "today">, clock: number): ZoneWater[] {
-  const last = lastWater(status.lines, clock);
+export function zoneWater(status: Pick<IrrigationStatus, "lines" | "circuits" | "today">, clock: number): ZoneWater[] {
+  const last = lastWater(status, clock);
   return WATER_ZONES.map((zone, index) => {
     const lines = status.lines.filter((line) => line.zone === zone && line.enabled);
     const caps = lines.map((line) => line.daily_cap_min).filter((cap) => finite(cap) && cap > 0);
@@ -109,7 +109,7 @@ function ZoneRow({ row, stale }: { row: ZoneWater; stale: boolean }) {
           {vpd && <span className="meta" data-water="vpd"><span className="now-water-sep"> · </span>{vpd}</span>}</span>
       </span>
       : <span className="now-water-none meta">Not set up</span>}
-    <span className={cls("now-water-last", row.last.state === "running" && "now-water-running")}>
+    <span className={cls("now-water-last", row.last.state === "running" && "now-water-running", row.last.state === "dry" && "now-water-dry")}>
       {setUp ? row.last.text : null}{row.last.reason && <span className="meta"> ({row.last.reason})</span>}
     </span>
   </li>;

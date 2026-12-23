@@ -8,7 +8,7 @@ import { expect, test } from "vitest";
 import { fixture } from "../../e2e/fixtures/index.mjs";
 import {
   ALL_OK, ALONE_TEXT, BAND_DWELL_S, COLD_TEXT, HOT_TEXT, LOADING, OUT_OF_BAND_TEXT, STALE_TEXT, UNREACHABLE_TEXT, bandText, houseBand, needsCount, nowAnswer,
-  readingFresh, stepBandHold, type BandHold, type NowAnswer,
+  readingFresh, stepBandHold, type AnswerInput, type BandHold, type NowAnswer,
 } from "./now-answer";
 import { parseNow, type Freshness, type Now, type Reading } from "./operator-api";
 
@@ -26,7 +26,7 @@ const ask = (now: Now | null, failed = false, hold: BandHold | null = null): Now
   const answer = nowAnswer({ now, failed, hold });
   return { ...answer, text: plain(answer.text), conditions: answer.conditions.map((condition) => ({ ...condition, text: plain(condition.text) })) };
 };
-/** Row 6's condition line, the phrases joined as the hero shows them. */
+/** Row 7's condition line, the phrases joined as the hero shows them. */
 const line = (answer: NowAnswer) => answer.conditions.map((condition) => condition.text).join(" · ");
 const withLaw = (now: Now, law: Partial<NonNullable<Now["law"]>>): Now => ({ ...now, law: { ...(now.law as NonNullable<Now["law"]>), ...law } });
 
@@ -47,24 +47,24 @@ test("each row of the table, set alone in a fixture, produces its sentence", () 
   expect(ask(served("in-band")).text).toBe(ALL_OK);
 });
 
-test("each row says where it is explained, and rows 1 to 3 and 8 hide every verdict", () => {
+test("each row says where it is explained, and rows 1 to 3 and 9 hide every verdict", () => {
   const rows = {
     failed: ask(served("in-band"), true), ingestor: ask(served("ingestor-not-running")), controller: ask(served("controller-not-reporting")),
-    flow: ask(served("flow-valves-closed")), limit: ask(withLaw(served("in-band"), { requests: ["hot"] })), band: ask(served("too-hot")),
-    alerts: ask(served("alerts-merged")), stale: ask(served("stale-data")), ok: ask(served("in-band")),
+    flow: ask(served("flow-valves-closed")), limit: ask(withLaw(served("in-band"), { requests: ["hot"] })), critical: ask(served("flow-stopped")),
+    band: ask(served("too-hot")), alerts: ask(served("alerts-merged")), stale: ask(served("stale-data")), ok: ask(served("in-band")),
   };
-  expect(Object.values(rows).map((answer) => answer.row)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  expect(Object.values(rows).map((answer) => answer.row)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   expect(Object.values(rows).map((answer) => answer.link?.to ?? null))
-    .toEqual([null, "/system/data", "/system/controller", "/activity?alert=201", "/climate", null, "#needs-you", null, null]);
+    .toEqual([null, "/system/data", "/system/controller", "/activity?alert=201", "/climate", "/activity", null, "#needs-you", null, null]);
   expect(rows.band.conditions.map((condition) => condition.link.to)).toEqual(["/graphs?range=24h#temperature"]);
   expect(Object.values(rows).filter((answer) => answer.conditions.length)).toEqual([rows.band]);
-  expect(Object.values(rows).map((answer) => answer.muted)).toEqual([true, true, true, false, false, false, false, true, false]);
-  expect(Object.values(rows).map((answer) => answer.notReporting)).toEqual([true, true, true, false, false, false, false, false, false]);
+  expect(Object.values(rows).map((answer) => answer.muted)).toEqual([true, true, true, false, false, false, false, false, true, false]);
+  expect(Object.values(rows).map((answer) => answer.notReporting)).toEqual([true, true, true, false, false, false, false, false, false, false]);
   expect(rows.failed.unknownSince).toBe(iso(NOW));
   expect(rows.ingestor.unknownSince).toBe(secondsAgo(240));
   expect(rows.controller.unknownSince).toBe(secondsAgo(360));
   expect(rows.ok.unknownSince).toBeNull();
-  expect(Object.values(rows).map((answer) => answer.lastDataAt)).toEqual([null, null, null, null, null, null, null, secondsAgo(14 * 60), null]);
+  expect(Object.values(rows).map((answer) => answer.lastDataAt)).toEqual([null, null, null, null, null, null, null, null, secondsAgo(14 * 60), null]);
 });
 
 test("before API-02 first answers nothing is claimed; a failed first read is row 1", () => {
@@ -76,17 +76,18 @@ test("before API-02 first answers nothing is claimed; a failed first read is row
 const source = (ageS: number, staleAfter = 120): Freshness => ({ observed_at: secondsAgo(ageS), age_s: ageS, cadence_s: 60, stale: ageS > staleAfter });
 const readingAt = (reading: Reading, ageS: number): Reading => ({ ...reading, observed_at: secondsAgo(ageS) });
 const indoorAt = (now: Now, ageS: number): Now["indoor"] => ({ temp_f: readingAt(now.indoor.temp_f, ageS), rh_pct: readingAt(now.indoor.rh_pct, ageS), vpd_kpa: readingAt(now.indoor.vpd_kpa, ageS) });
-/** Each row's condition, made true on an API-02 answer and nothing else: rows 2 to 8 (row 1 is the failed read). */
+/** Each row's condition, made true on an API-02 answer and nothing else: rows 2 to 9 (row 1 is the failed read). */
 const SETTERS: Record<number, (now: Now) => Now> = {
   2: (now) => ({ ...now, freshness: { ...now.freshness, ingestor: source(240, 180) } }),
   3: (now) => ({ ...now, freshness: { ...now.freshness, ingestor: source(30, 180), climate: source(360) }, indoor: indoorAt(now, 360) }),
   4: (now) => ({ ...now, leak: { active: true, since: secondsAgo(240), flow_gpm: 1, gal_last_10min: 3, alert_id: 201, stopped_at: null } }),
   5: (now) => withLaw(now, { requests: ["vent", "fan1", "fan2", "cooling", "hot"] }),
-  6: (now) => ({ ...now, indoor: { ...now.indoor, temp_f: { value: 84.1, observed_at: secondsAgo(20), reason: null } } }),
-  7: (now) => ({ ...now, alerts: { open: 2, critical: 0, warning: 1, info: 1 } }),
-  8: (now) => ({ ...now, freshness: { ...now.freshness, ingestor: source(30, 180), climate: source(240) }, indoor: indoorAt(now, 240) }),
+  6: (now) => ({ ...now, alerts: { open: 1, critical: 1, warning: 0, info: 0 } }),
+  7: (now) => ({ ...now, indoor: { ...now.indoor, temp_f: { value: 84.1, observed_at: secondsAgo(20), reason: null } } }),
+  8: (now) => ({ ...now, alerts: { open: 2, critical: 0, warning: 1, info: 1 } }),
+  9: (now) => ({ ...now, freshness: { ...now.freshness, ingestor: source(30, 180), climate: source(240) }, indoor: indoorAt(now, 240) }),
 };
-const ROWS = [1, 2, 3, 4, 5, 6, 7, 8];
+const ROWS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 /** Rows set together: the highest row first, the lowest last, so the lowest certainly holds. */
 const IN_BAND = served("in-band");
 function combine(rows: readonly number[]): NowAnswer {
@@ -119,7 +120,7 @@ test("the band is the controller's while the law reports, the host's otherwise",
   expect(line(band((now) => ({ ...now, law: null, indoor: { ...now.indoor, temp_f: fresh(61.5) } })))).toBe("Too cold: 0.5 °F below the low edge (61.5 °F, band 62–70 °F)");
 });
 
-test("row 6: a steady headline, and a condition line naming each reading out, its edge and by how much", () => {
+test("row 7: a steady headline, and a condition line naming each reading out, its edge and by how much", () => {
   const out = (patch: (now: Now) => Now) => { const answer = band(patch); expect(answer.text).toBe(OUT_OF_BAND_TEXT); return line(answer); };
   expect(out((now) => ({ ...now, indoor: { ...now.indoor, temp_f: fresh(58.2) } }))).toBe("Too cold: 3.0 °F below the low edge (58.2 °F, band 61.2–70 °F)");
   expect(out((now) => ({ ...now, indoor: { ...now.indoor, vpd_kpa: fresh(1.12) } }))).toBe("Air too dry: 0.32 kPa above the high edge (1.12 kPa, band 0.45–0.80 kPa)");
@@ -206,7 +207,24 @@ test("a stale reading outside the band is no verdict: it reads Waiting for fresh
   expect(band((now) => ({ ...now, indoor: { ...now.indoor, rh_pct: fresh(null) } })).text).toBe(ALL_OK);
 });
 
-test("row 7 counts the open alerts and a waiting band proposal", () => {
+test("row 6 (#2194): an open critical alert is the headline while the climate is out of band, also once somebody has acknowledged it", () => {
+  const say = (critical: AnswerInput["critical"]) => nowAnswer({ now: served(["too-hot", "wall-dry"]), failed: false, critical });
+  const missed = { id: 701, alert_type: "irrigation_run_missed", status: "open" };
+  expect(say(missed)).toMatchObject({ row: 6, text: "A scheduled watering was missed", detail: null, link: { to: "/activity?alert=701" } });
+  expect(say({ ...missed, status: "acknowledged" })).toMatchObject({ row: 6, text: "A scheduled watering was missed", detail: "Acknowledged, still open." });
+  expect(say(null)).toMatchObject({ row: 7, text: OUT_OF_BAND_TEXT });
+  // Before the alerts read answers, API-02 counts it.
+  expect(say(undefined)).toMatchObject({ row: 6, text: "A critical alert is open", link: { to: "/activity" } });
+  // Old readings stay muted under it; a fresh one out of the band keeps its verdict.
+  const over = (now: Now, critical: AnswerInput["critical"]) => nowAnswer({ now: { ...now, alerts: { ...now.alerts, critical: 1 } }, failed: false, critical });
+  const hot = served("too-hot");
+  for (const critical of [missed, undefined]) {
+    expect(over(served("stale-data"), critical)).toMatchObject({ row: 6, muted: true, lastDataAt: secondsAgo(14 * 60) });
+    expect(over({ ...hot, indoor: { ...hot.indoor, vpd_kpa: fresh(null) } }, critical)).toMatchObject({ row: 6, muted: false, lastDataAt: null });
+  }
+});
+
+test("row 8 counts the open alerts and a waiting band proposal", () => {
   expect(needsCount({ alerts: { open: 2, critical: 0, warning: 2, info: 0 }, review: null })).toBe(2);
   const proposal = served("review-proposal-waiting");
   expect(proposal.review?.proposal_waiting).toBe(true);
@@ -215,21 +233,22 @@ test("row 7 counts the open alerts and a waiting band proposal", () => {
   expect(ask({ ...only, alerts: { ...only.alerts, open: 1 } })).toMatchObject({ text: "2 things need someone", link: { to: "#needs-you" } });
 });
 
-test("row 7 counts what Needs you lists once its alerts read answers, so the headline and the panel agree (B11)", () => {
+test("row 8 counts what Needs you lists once its alerts read answers, so the headline and the panel agree (B11)", () => {
   const three = { ...served("in-band"), alerts: { open: 3, critical: 0, warning: 3, info: 0 } };
   // API-02 says three open, the list Needs you shows holds none: the headline follows the list.
   expect(nowAnswer({ now: three, failed: false, needs: 0 }).text).toBe(ALL_OK);
-  expect(nowAnswer({ now: served("in-band"), failed: false, needs: 2 })).toMatchObject({ row: 7, text: "2 things need someone" });
+  expect(nowAnswer({ now: served("in-band"), failed: false, needs: 2 })).toMatchObject({ row: 8, text: "2 things need someone" });
   // Before the list answers, API-02's count stands.
   expect(nowAnswer({ now: three, failed: false, needs: null }).text).toBe("3 things need someone");
 });
 
 test("rows 2 to 4 at their edges: no time without one, the heartbeat limit, and flow that has stopped", () => {
   expect(band((now) => ({ ...now, freshness: { ...now.freshness, ingestor: { observed_at: null, age_s: null, cadence_s: 60, stale: true } } })).text).toBe("Ingestor not running");
-  expect(band((now) => ({ ...now, freshness: { ...now.freshness, ingestor: source(180, 180) } })).row).toBe(9);
+  expect(band((now) => ({ ...now, freshness: { ...now.freshness, ingestor: source(180, 180) } })).row).toBe(10);
   expect(band((now) => ({ ...now, freshness: { ...now.freshness, ingestor: source(181, 180) } })).row).toBe(2);
   expect(band((now) => ({ ...now, freshness: { ...now.freshness, climate: { observed_at: null, age_s: null, cadence_s: 60, stale: true } } })).text).toBe("Controller not reporting");
-  expect(ask(served("flow-stopped")).text).toBe("1 thing needs someone");
+  expect(nowAnswer({ now: served("flow-stopped"), failed: false, critical: { id: 201, alert_type: "leak_detected", status: "open" } }))
+    .toMatchObject({ row: 6, text: "Water flowed with every Verdify valve closed", link: { to: "/activity?alert=201" } });
   const flowing = served("flow-valves-closed");
   expect(ask({ ...flowing, leak: { ...flowing.leak, stopped_at: "not a time" } }).row).toBe(4);
 });

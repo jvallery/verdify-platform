@@ -18,6 +18,7 @@ from verdify_schemas.irrigation import (
     DEVICE_IDX,
     LINE_KIND,
     REASON_WORDS,
+    RUN_WATER_SQL,
     IrrState,
     ProgramId,
     ProgramRecordError,
@@ -988,54 +989,9 @@ SELECT id, line_id, slot_id, local_day, outcome, reason, started_at, ended_at, r
     OR (open_s > 0 AND ended_at IS NOT NULL AND cause NOT IN ('prewet', 'flush'))
  ORDER BY local_day DESC, id DESC
 """
-# What the water meter says about run $1: whether it brought its water, and whether readings cover half of its time.
-# Drip: half of its planned seconds and a gallon for each planned minute, for a feed from its third minute on. A
-# complete scheduled run is its own plan, so a later edit of its slot does not judge it again. Any other run is held to
-# its slot as it is now, a manual one to the missed slot ($4). The gallons are the meter's rises, because it returns to 0
-# when the controller restarts. Mist gives less than a gallon a pulse, and the fogger's water passes the same meter: its
-# reading counts up to 150 s after one of the run's own pulses, with the fogger off for two minutes (7-22 December 2026:
-# the meter showed flow up to 120 s after fog and up to 150 s after a pulse).
-# The run's times are parameters ($2 and $3), so that the planner reads its day alone and not every chunk of history.
-_IRR_WATER_SQL = """
-SELECT CASE WHEN line.kind IN ('drip', 'fert_drip')
-            THEN run.open_s * 2 >= plan.open_s AND coalesce(meter.gallons, 0) * 60 >= plan.open_s - skip.s
-            ELSE EXISTS (
-                 SELECT 1 FROM climate reading
-                  WHERE reading.greenhouse_id = run.greenhouse_id AND reading.flow_gpm > 0
-                    AND reading.ts BETWEEN $2 AND $3::timestamptz + interval '150 seconds'
-                    AND EXISTS (SELECT 1 FROM equipment_state pulse
-                                 WHERE pulse.equipment = line.equipment AND pulse.state
-                                   AND pulse.ts BETWEEN $2 AND $3::timestamptz + interval '150 seconds'
-                                   AND pulse.ts BETWEEN reading.ts - interval '150 seconds' AND reading.ts)
-                    AND NOT coalesce((SELECT fog.state OR fog.ts > reading.ts - interval '2 minutes'
-                                        FROM equipment_state fog
-                                       WHERE fog.equipment = 'fog'
-                                         AND fog.ts BETWEEN $2::timestamptz - interval '1 day'
-                                                        AND $3::timestamptz + interval '150 seconds'
-                                         AND fog.ts BETWEEN reading.ts - interval '1 day' AND reading.ts
-                                       ORDER BY fog.ts DESC
-                                       LIMIT 1), false)) END AS delivered,
-       coalesce(meter.covered * 2 >= run.ended_at - run.started_at, false) AS metered
-  FROM irrigation_ledger run
-  JOIN irrigation_line line USING (line_id)
- CROSS JOIN LATERAL (SELECT CASE line.kind WHEN 'fert_drip' THEN 120 ELSE 0 END AS s) skip
- CROSS JOIN LATERAL (
-       SELECT coalesce((SELECT on_s * count FROM irrigation_slot
-                         WHERE slot_id = coalesce(run.slot_id, $4)
-                           AND (run.slot_id IS NULL OR run.outcome IS DISTINCT FROM 'ok')),
-                       run.open_s) AS open_s) plan
- CROSS JOIN LATERAL (
-       SELECT sum(rise) FILTER (WHERE rise > 0) AS gallons, max(ts) - min(ts) AS covered
-         FROM (SELECT ts, water_total_gal - lag(water_total_gal) OVER (ORDER BY ts) AS rise
-                 FROM climate
-                WHERE greenhouse_id = run.greenhouse_id AND water_total_gal IS NOT NULL
-                  AND ts BETWEEN $2 AND $3 AND ts >= $2::timestamptz + skip.s * interval '1 second'
-              ) reading) meter
- WHERE run.id = $1
-"""
-# The enabled lines: whether a schedule runs the line, and the slot by which a run by hand is judged.
+# The enabled lines, and whether a schedule runs the line.
 _IRR_LINES_SQL = """
-SELECT l.line_id, l.name, min(s.slot_id) AS slot_id, coalesce(bool_or(s.enabled), false) AS scheduled
+SELECT l.line_id, l.name, coalesce(bool_or(s.enabled), false) AS scheduled
   FROM irrigation_line l
   LEFT JOIN irrigation_slot s ON s.line_id = l.line_id AND NOT s.degraded_only
  WHERE l.enabled
@@ -1103,11 +1059,11 @@ class _IrrigationLedger:
     def __init__(self, conn, rows: Sequence[Mapping]) -> None:
         self.conn, self.rows, self.asked = conn, rows, {}
 
-    async def water(self, run: Mapping, slot_id: int) -> Mapping:
+    async def water(self, run: Mapping, slot_id: int | None) -> Mapping:
         key = (run["id"], slot_id)
         if key not in self.asked:
             self.asked[key] = await self.conn.fetchrow(
-                _IRR_WATER_SQL, run["id"], run["started_at"], run["ended_at"], slot_id
+                RUN_WATER_SQL, run["id"], run["started_at"], run["ended_at"], slot_id
             )
         return self.asked[key]
 
@@ -1380,7 +1336,7 @@ async def _irrigation_line_rows(conn, now: datetime) -> list[dict]:
     rows = []
     for line in await conn.fetch(_IRR_LINES_SQL):
         misses = missed.get(line["line_id"], [])  # newest first
-        last_water = await ledger.last_water(line["line_id"], line["slot_id"])
+        last_water = await ledger.last_water(line["line_id"], None)
         dry_since = last_water or (misses[-1].local_day if misses else None)
         rows.append(
             {

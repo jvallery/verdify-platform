@@ -878,7 +878,7 @@ def test_a_status_validates_against_the_committed_schema():
         engine=False,
         program=water.ProgramSync(state="requested", desired_sha256=DESIRED, src=None, reason=water.NOT_ON_CONTROLLER),
         lines=[water.IrrigationLine(**line_dict())],
-        circuits=water.circuits_of([water.IrrigationLine(**line_dict())]),
+        circuits=water.circuits_of([water.IrrigationLine(**line_dict())], [], MONDAY),
         active_runs=[water.ActiveRun(manifold="drip", line_id="L01", cause="run_now", started_at=AT)],
         today=water.TodayMinutes(date=MONDAY, zones={"wall": 1.5, "south": None}),
         limits=water.Limits(
@@ -1136,7 +1136,7 @@ def test_the_status_and_schedules_routes_serve_the_committed_shape(client, monke
                 state="requested", desired_sha256=DESIRED, src=None, reason=water.NOT_ON_CONTROLLER
             ),
             lines=[water.IrrigationLine(**line_dict())],
-            circuits=water.circuits_of([water.IrrigationLine(**line_dict())]),
+            circuits=water.circuits_of([water.IrrigationLine(**line_dict())], [], MONDAY),
             active_runs=[],
             today=water.TodayMinutes(date=MONDAY, zones={"wall": 0.0, "south": None}),
             limits=water.Limits(
@@ -1213,17 +1213,16 @@ def test_they_read_nothing_the_mcp_login_cannot_and_never_the_unbounded_views():
 
 
 def test_every_hypertable_query_is_bounded_by_ts():
-    """Each FROM <hypertable> carries a ts bound up to its next FROM; the newest ON row walks its index to one row."""
-    unbounded = []
+    """Each FROM <hypertable> carries a ts bound up to its next FROM; the newest ON row, bounded above only, walks its
+    index to one row."""
+    assert "reads.RUN_WATER_SQL" in dict(statements())
     for name, sql in statements():
         for match in re.finditer(r"\bFROM\s+([a-z_]+)", sql):
             if match.group(1) not in HYPERTABLES:
                 continue
             following = sql[match.end() :]
             scope = following[: following.find(" FROM ")] if " FROM " in following else following
-            if not re.search(r"\bts\s*(>|>=|<|<=)", scope):
-                unbounded.append(f"{name}: {match.group(1)}")
-    assert unbounded == ["reads._NEWEST_ON_SQL: equipment_state"]
+            assert re.search(r"\bts\s*(>|>=|<|<=|BETWEEN\b)", scope), f"{name}: {match.group(1)}"
 
 
 def test_engine_flag_and_program_id_readings():
@@ -1253,10 +1252,47 @@ def test_the_physical_lines_group_the_relays_and_mark_what_is_not_wired():
         water.IrrigationLine(**line_dict(line_id=line_id, kind=kind, enabled=line_id != "L02"))
         for line_id, kind in (("L01", "drip"), ("L02", "fert_drip"), ("L04", "mister"))
     ]
-    circuits = {c.circuit_id: c for c in water.circuits_of(lines)}
+    circuits = {c.circuit_id: c for c in water.circuits_of(lines, [], MONDAY)}
     assert list(circuits) == ["wall_drip", "center_drip", "center_mister", "south_mister", "west_mister"]
     wall = circuits["wall_drip"]
     assert (wall.clean.line_id, wall.clean.enabled, wall.clean.master_valve) == ("L01", True, False)
     assert (wall.fertilized.line_id, wall.fertilized.enabled, wall.fertilized.master_valve) == ("L02", False, True)
     center = circuits["center_mister"]
     assert (center.fertilized.wired, center.fertilized.line_id, center.fertilized.enabled) == (False, None, False)
+
+
+@pytest.mark.parametrize(
+    ("days", "since", "warned"),
+    [
+        (("mon", "wed", "fri", "sun"), 4, None),  # the longest gap is two days
+        (("mon", "wed", "fri", "sun"), 5, 5),
+        (irr.WEEKDAYS, 2, None),
+        (irr.WEEKDAYS, 3, 3),
+        (("mon",), 14, None),
+        (("mon",), 15, 15),
+    ],
+)
+def test_a_line_is_dry_beyond_twice_the_longest_gap_of_its_schedule(days, since, warned):
+    def wall(slots=({},), last=since, fertilized_last=None, **line):
+        def water_at(ago):
+            return ago and water.LastWater(
+                at=AT - timedelta(days=ago), open_s=600, cause="schedule", purpose="irrigation"
+            )
+
+        lines = [
+            water.IrrigationLine(**line_dict(last_water=water_at(last), **line)),
+            water.IrrigationLine(**line_dict(line_id="L02", kind="fert_drip", last_water=water_at(fertilized_last))),
+        ]
+        specs = [
+            irr.ScheduleSpec(**{"line_id": "L01", "days": days, "start": {"kind": "sunrise"}, "on_s": 600} | slot)
+            for slot in slots
+        ]
+        return water.circuits_of(lines, specs, MONDAY)[0].no_water_days
+
+    assert wall() == warned
+    assert wall(slots=[{"line_id": "L02"}]) == warned
+    assert wall(fertilized_last=1) is None  # the plants had water, whichever valve gave it
+    assert wall(last=None) is None
+    # A schedule that will not run plans nothing.
+    assert wall(slots=[]) is wall(slots=[{"enabled": False}]) is wall(slots=[{"degraded_only": True}]) is None
+    assert wall(enabled=False) is wall(schedule_member=False) is None

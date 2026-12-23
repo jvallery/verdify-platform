@@ -9,9 +9,9 @@
  * "All readings" (block 10) is the disclosure under it: every reading with its source and time, the law's record as
  * reported, each source's freshness, and the five-minute AI snapshot as a labelled paragraph.
  *
- * Honesty: rows 1 to 3 and 8 of the answer mute the values with STALE and show no relation, and the gauges say when
- * their numbers were read ("As of 10:28"). While the dashboard API is down the gauges do not render. A null reading is
- * "—" with its reason, never 0.
+ * Honesty: rows 1 to 3 and 9 of the answer, and row 6 over old readings, mute the values with STALE and show no
+ * relation, and the gauges say when their numbers were read ("As of 10:28"). While the dashboard API is down the gauges
+ * do not render. A null reading is "—" with its reason, never 0.
  */
 import { Fragment, useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";

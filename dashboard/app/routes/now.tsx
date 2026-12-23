@@ -26,7 +26,7 @@ import { useClockValue } from "../components/freshness";
 import { ControllerDoing } from "../components/now/doing";
 import { NowHero } from "../components/now/hero";
 import { NowLights } from "../components/now/lights";
-import { NeedsYou, needsTally, useDismissed } from "../components/now/needs-someone";
+import { NeedsYou, criticalAlert, needsTally, useDismissed } from "../components/now/needs-someone";
 import { useCaseRead, useDayRead } from "../components/now/reads";
 import { ReservoirReadings } from "../components/now/reservoir";
 import { NowReview } from "../components/now/review";
@@ -50,7 +50,7 @@ export const links = () => chartLinks();
 export const ALERTS_POLL_MS = 15_000;
 
 /**
- * The answer's dwell state over the API-02 answers this page has seen (`stepBandHold`), so row 6's headline and condition
+ * The answer's dwell state over the API-02 answers this page has seen (`stepBandHold`), so row 7's headline and condition
  * line do not flicker at a band edge. Derived state, stepped once per new `server_time`.
  */
 export function useBandHold(now: NowData | null | undefined): BandHold | null {
@@ -80,7 +80,8 @@ export default function Now() {
   const needs = failed ? null : needsTally({
     alerts: alerts.failed ? null : alerts.data, review: shell.data?.review, lines: irrigation.failed ? null : irrigation.data?.lines, dismissed: dismissed.acknowledged,
   });
-  const answer = nowAnswer({ now: shell.data, failed, hold, needs });
+  const critical = alerts.failed || !alerts.data ? undefined : criticalAlert(alerts.data.items, dismissed.acknowledged);
+  const answer = nowAnswer({ now: shell.data, failed, hold, critical, needs });
   const retryNow = useCallback(() => { void client.refetchQueries({ queryKey: readKey("API-02"), exact: true }); }, [client]);
   const stopControl = { stop: () => { void stop(); }, sending, confirming };
   return <div className="page now-page">
