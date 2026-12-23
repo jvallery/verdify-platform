@@ -70,8 +70,12 @@ esphome:
             id(persist_starts_fan2)  = s.counters.starts[3];
             id(persist_starts_fog)   = s.counters.starts[4];
             id(persist_starts_vent)  = s.counters.starts[5];
-            id(persist_fan1_run_s)   = s.counters.fan_run_s[0];
-            id(persist_fan2_run_s)   = s.counters.fan_run_s[1];
+            id(persist_heat1_run_s)  = s.counters.run_s[0];
+            id(persist_heat2_run_s)  = s.counters.run_s[1];
+            id(persist_fan1_run_s)   = s.counters.run_s[2];
+            id(persist_fan2_run_s)   = s.counters.run_s[3];
+            id(persist_fog_run_s)    = s.counters.run_s[4];
+            id(persist_vent_run_s)   = s.counters.run_s[5];
           }
           gap_log_dev::shutdown();  // the open quarter, as a partial one (contracts/gap-log.md)
   # Cold-start safety: turn every relay OFF before the first control pass

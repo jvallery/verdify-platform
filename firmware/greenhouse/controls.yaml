@@ -307,18 +307,20 @@ interval:
           // and economiser gate are gone. The law takes the band (section 8+9) and
           // its compiled numbers, the 40/100 F protection limits included.
 
-                    /**************** 7 — fan run seconds and the lead ****************/
+                    /**************** 7 — relay counters and the lead fan *************/
           // Phase 2: the lifetime counters, restored once from flash at the first
           // tick into the RAM store the shutdown hook also reads. They are
-          // telemetry; the lead alternates by episode (ruling AB8), and the run
+          // telemetry; the lead alternates by episode (ruling AB8), and the fans' run
           // seconds pick only the first lead after a restart.
           RelayCounterStore& counter_store = relay_counter_store();
           if (!counter_store.restored) {
             const uint32_t saved_starts[kCountedRelays] = {
                 id(persist_starts_heat1), id(persist_starts_heat2), id(persist_starts_fan1),
                 id(persist_starts_fan2), id(persist_starts_fog), id(persist_starts_vent)};
-            const uint32_t saved_fan_s[2] = {id(persist_fan1_run_s), id(persist_fan2_run_s)};
-            counter_store.counters = relay_counters_restore(saved_starts, saved_fan_s);
+            const uint32_t saved_run_s[kCountedRelays] = {
+                id(persist_heat1_run_s), id(persist_heat2_run_s), id(persist_fan1_run_s),
+                id(persist_fan2_run_s), id(persist_fog_run_s), id(persist_vent_run_s)};
+            counter_store.counters = relay_counters_restore(saved_starts, saved_run_s);
             counter_store.restored = true;
           }
           RelayCounters& relay_counters = counter_store.counters;
@@ -728,8 +730,8 @@ interval:
           const bool drying_wet_hold =
               climate_law::drying_wet_hold(drying_wet_hold_ms, law_request, law_relays.drying_air, raw_dt_ms);
           climate_law::RelayInputs law_relay_in{};
-          law_relay_in.fan1_run_s = relay_counters.fan_run_s[0];
-          law_relay_in.fan2_run_s = relay_counters.fan_run_s[1];
+          law_relay_in.fan1_run_s = relay_counters.run_s[kFan1Index];
+          law_relay_in.fan2_run_s = relay_counters.run_s[kFan2Index];
           law_relay_in.fog_hold = fog_hold;
           // F5: the law's layers count the wall-clock interval (now - last, unsigned), as the contract states; each
           // saturates, so a stall counts as the time it lasted (a pulse closes on time, a minimum time is not
@@ -770,8 +772,8 @@ interval:
           if (law_relays.lead_fan1 != id(fan_lead_is_fan1) || !lead_fan_published) {
             if (law_relays.lead_fan1 != id(fan_lead_is_fan1)) {
               ESP_LOGI("lead", "Lead fan -> %s (fan1=%lus fan2=%lus)", law_relays.lead_fan1 ? "Fan 1" : "Fan 2",
-                       static_cast<unsigned long>(relay_counters.fan_run_s[0]),
-                       static_cast<unsigned long>(relay_counters.fan_run_s[1]));
+                       static_cast<unsigned long>(relay_counters.run_s[kFan1Index]),
+                       static_cast<unsigned long>(relay_counters.run_s[kFan2Index]));
             }
             id(fan_lead_is_fan1) = law_relays.lead_fan1;
             id(ts_lead_fan).publish_state(law_relays.lead_fan1 ? "Fan 1" : "Fan 2");
@@ -817,7 +819,7 @@ interval:
           if(!relay_was_on[4] && id(fog_rly)->state)   id(cnt_fog_today) += 1;
           if(!relay_was_on[5] && id(vent_rly)->state)  id(cnt_vent_today) += 1;
 
-          // Phase 2: lifetime relay starts and fan run seconds (Relay Counters).
+          // Phase 2: lifetime relay starts and run seconds (Relay Counters).
           // Counted in RAM every tick, copied to the restore_value globals ten
           // minutes after a boot, then at most once an hour (so flash is written at
           // most hourly), and on a planned shutdown (greenhouse.yaml on_shutdown);
@@ -835,8 +837,12 @@ interval:
               id(persist_starts_fan2)  = relay_counters.starts[3];
               id(persist_starts_fog)   = relay_counters.starts[4];
               id(persist_starts_vent)  = relay_counters.starts[5];
-              id(persist_fan1_run_s)   = relay_counters.fan_run_s[0];
-              id(persist_fan2_run_s)   = relay_counters.fan_run_s[1];
+              id(persist_heat1_run_s)  = relay_counters.run_s[0];
+              id(persist_heat2_run_s)  = relay_counters.run_s[1];
+              id(persist_fan1_run_s)   = relay_counters.run_s[2];
+              id(persist_fan2_run_s)   = relay_counters.run_s[3];
+              id(persist_fog_run_s)    = relay_counters.run_s[4];
+              id(persist_vent_run_s)   = relay_counters.run_s[5];
               counter_store.last_save_ms = now_ms;
               counter_store.saved_since_boot = true;
             }
@@ -844,13 +850,8 @@ interval:
             static bool counters_published = false;
             if ((!counters_published && now_ms >= 15000UL) ||
                 (counters_published && now_ms - counters_pub_ms >= 300000UL)) {
-              static char counters_json[160];
-              snprintf(counters_json, sizeof(counters_json),
-                       "{\"v\":1,\"h1\":%lu,\"h2\":%lu,\"f1\":%lu,\"f2\":%lu,\"fg\":%lu,\"vt\":%lu,\"f1s\":%lu,\"f2s\":%lu}",
-                       (unsigned long) relay_counters.starts[0], (unsigned long) relay_counters.starts[1],
-                       (unsigned long) relay_counters.starts[2], (unsigned long) relay_counters.starts[3],
-                       (unsigned long) relay_counters.starts[4], (unsigned long) relay_counters.starts[5],
-                       (unsigned long) relay_counters.fan_run_s[0], (unsigned long) relay_counters.fan_run_s[1]);
+              static char counters_json[kRelayCountersJsonSize];
+              relay_counters_json(relay_counters, counters_json);
               id(gh_relay_counters).publish_state(counters_json);
               counters_pub_ms = now_ms;
               counters_published = true;

@@ -1839,7 +1839,7 @@ struct RelayRig {
   void step(const L::Output& req, Mode mode = IDLE, ManualOverrides ov = ManualOverrides{}) {
     const bool was[6] = {phys.heat1, phys.heat2, phys.fan1, phys.fan2, phys.fog, phys.vent};
     const uint32_t since_before = r.heat1.since_ms;
-    const L::RelayPass p = L::relay_pass(r, req, L::RelayInputs{double(c.fan_run_s[0]), double(c.fan_run_s[1]),
+    const L::RelayPass p = L::relay_pass(r, req, L::RelayInputs{double(c.run_s[kFan1Index]), double(c.run_s[kFan2Index]),
                                                                 false, 1000}, phys, ov, false, mode);
     if (p.out.heat1 != phys.heat1) ++heat1_edges;
     const bool air_was = phys.vent || phys.fan1 || phys.fan2;

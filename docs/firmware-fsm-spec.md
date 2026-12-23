@@ -299,8 +299,8 @@ read-only on the host. Irrigation and lighting keep their own clock tests.
 
 The law's constants are compiled; the anchors and the drying cost limit are in flash; the ephemeris is computed
 on-chip; the outdoor reading has a local second source (the intake probe). WiFi loss causes no restart
-(`wifi.reboot_timeout: 0s`). The relay counters and fan run seconds are copied to flash 10 minutes after a boot, then
-at most once an hour and on a planned shutdown, and restored at boot. The drying meter is not persisted; it counts
+(`wifi.reboot_timeout: 0s`). The relay counters are copied to flash 10 minutes after a boot, then at most
+once an hour and on a planned shutdown, and restored at boot. The drying meter is not persisted; it counts
 from 0 at every boot.
 
 ### 9.3 The gap log (`gap_log.h`, `gap_log_esphome.h`)
@@ -369,8 +369,8 @@ during the boot grace:
 - `climate_drying_meter`: `s` seconds of a drying run with the vent open, the tail of its minimum on time included
   (#2189: a run lasts as long as its air, `drying_air` of section 5.3), `g` grams of water and `wh` watt-hours of
   heat carried out (with the compiled air exchange), `rw` seconds drying was wanted and not running. Not persisted.
-- `relay_counters`: lifetime starts of heat1, heat2, fan1, fan2, fog and vent, and fan run seconds; persisted. A
-  start is an OFF-to-ON edge after the relay layer has run.
+- `relay_counters` (version 2): lifetime starts (`h1`, `h2`, `f1`, `f2`, `fg`, `vt`) and run seconds (`h1s` and so on)
+  of heat1, heat2, fan1, fan2, fog and vent; persisted. A start is an OFF-to-ON edge after the relay layer has run.
 - `outdoor_source`, `band_source`, `sntp_valid`, and `climate_law_constants` (the hash of the compiled constants).
 - **Controller health**, every 60 s: Free Heap Minute Low and Largest Heap Block Minute Low (kB), Control Loop Worst
   Minute (ms), NVS Write Worst Minute (ms, 0 when nothing was written), each over its own one-minute window; Restart

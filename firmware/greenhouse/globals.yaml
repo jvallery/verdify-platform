@@ -123,7 +123,7 @@ globals:
     restore_value: no
     initial_value: '0'
 
-  # ─── Phase 2: relay start counters and fan run seconds (lifetime) ───
+  # ─── Phase 2: relay start counters and run seconds (lifetime) ───
   # Kept in RAM by the control loop and copied here at most once an hour
   # (relay_counters_save_due(), lib/running_alone.h), so flash is written at
   # most hourly. Restored at boot; published as the Relay Counters JSON.
@@ -151,11 +151,27 @@ globals:
     type: uint32_t
     restore_value: yes
     initial_value: '0'
+  - id: persist_heat1_run_s
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: persist_heat2_run_s
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
   - id: persist_fan1_run_s
     type: uint32_t
     restore_value: yes
     initial_value: '0'
   - id: persist_fan2_run_s
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: persist_fog_run_s
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  - id: persist_vent_run_s
     type: uint32_t
     restore_value: yes
     initial_value: '0'

@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 
 #include "climate_law_constants_generated.h"
 #include "greenhouse_solar.h"
@@ -43,7 +44,7 @@ constexpr float NO_INDOOR_VENT_HYSTERESIS_F = 1.0f;
 // are held during a manual fan run, so a long run with dead probes would leave the house
 // unheated.
 constexpr uint32_t MANUAL_FANS_NO_TEMP_MAX_MS = 15u * 60000u;
-// Relay counters and fan run seconds: first copy to flash this long after a boot, then
+// Relay starts and run seconds: first copy to flash this long after a boot, then
 // at most once per interval (review-1703 minor 7; RULINGS G8).
 constexpr uint32_t COUNTER_FIRST_SAVE_MS = 600000;
 constexpr uint32_t COUNTER_SAVE_INTERVAL_MS = climate_law_k::FAN_RUNTIME_SAVE_INTERVAL_S * 1000u;
@@ -351,7 +352,7 @@ inline bool relay_start_allowed(uint32_t now_ms, uint32_t last_off_ms, uint32_t 
     return (now_ms - last_off_ms) >= min_off_ms;
 }
 
-// ── 6. Relay starts and fan run seconds, kept across a restart ────────────
+// ── 6. Relay starts and run seconds, kept across a restart ────────────────
 // Lifetime counters (never reset at midnight), kept in RAM, copied to the restore_value
 // globals ten minutes after a boot, then at most once an hour, and on a planned
 // shutdown (greenhouse.yaml on_shutdown), and restored at boot. Index order: heat1,
@@ -363,8 +364,8 @@ constexpr int kFan2Index = 3;
 
 struct RelayCounters {
     uint32_t starts[kCountedRelays];
-    uint32_t fan_run_s[2];
-    uint32_t fan_run_ms_carry[2];
+    uint32_t run_s[kCountedRelays];
+    uint32_t run_ms_carry[kCountedRelays];
 };
 
 // The RAM copy, shared by the control loop and the shutdown hook.
@@ -381,11 +382,12 @@ inline RelayCounterStore& relay_counter_store() noexcept {
 }
 
 inline RelayCounters relay_counters_restore(const uint32_t saved_starts[kCountedRelays],
-                                            const uint32_t saved_fan_run_s[2]) noexcept {
+                                            const uint32_t saved_run_s[kCountedRelays]) noexcept {
     RelayCounters c{};
-    for (int i = 0; i < kCountedRelays; ++i) c.starts[i] = saved_starts[i];
-    c.fan_run_s[0] = saved_fan_run_s[0];
-    c.fan_run_s[1] = saved_fan_run_s[1];
+    for (int i = 0; i < kCountedRelays; ++i) {
+        c.starts[i] = saved_starts[i];
+        c.run_s[i] = saved_run_s[i];
+    }
     return c;
 }
 
@@ -395,15 +397,25 @@ inline void relay_counters_tick(RelayCounters& c, const bool was_on[kCountedRela
                                 const bool is_on[kCountedRelays], uint32_t dt_ms) noexcept {
     for (int i = 0; i < kCountedRelays; ++i) {
         if (!was_on[i] && is_on[i] && c.starts[i] != UINT32_MAX) c.starts[i] += 1;
-    }
-    const int fans[2] = {kFan1Index, kFan2Index};
-    for (int f = 0; f < 2; ++f) {
-        if (!was_on[fans[f]]) continue;
-        const uint32_t ms = c.fan_run_ms_carry[f] + dt_ms;
+        if (!was_on[i]) continue;
+        const uint32_t ms = c.run_ms_carry[i] + dt_ms;
         const uint32_t add_s = ms / 1000u;
-        c.fan_run_ms_carry[f] = ms % 1000u;
-        c.fan_run_s[f] = (UINT32_MAX - c.fan_run_s[f] < add_s) ? UINT32_MAX : c.fan_run_s[f] + add_s;
+        c.run_ms_carry[i] = ms % 1000u;
+        c.run_s[i] = (UINT32_MAX - c.run_s[i] < add_s) ? UINT32_MAX : c.run_s[i] + add_s;
     }
+}
+
+// The Relay Counters payload, version 2: starts per relay, then run seconds, the fans first as in version 1. The
+// host drops a payload with any other key or version (verdify_schemas/telemetry.py). With every counter at its
+// maximum it has 205 characters; a Home Assistant state holds 255.
+constexpr size_t kRelayCountersJsonSize = 206;
+inline void relay_counters_json(const RelayCounters& c, char (&out)[kRelayCountersJsonSize]) noexcept {
+    const auto n = [&c](int relay) { return static_cast<unsigned long>(c.starts[relay]); };
+    const auto s = [&c](int relay) { return static_cast<unsigned long>(c.run_s[relay]); };
+    std::snprintf(out, sizeof(out),
+                  "{\"v\":2,\"h1\":%lu,\"h2\":%lu,\"f1\":%lu,\"f2\":%lu,\"fg\":%lu,\"vt\":%lu,"
+                  "\"f1s\":%lu,\"f2s\":%lu,\"h1s\":%lu,\"h2s\":%lu,\"fgs\":%lu,\"vts\":%lu}",
+                  n(0), n(1), n(2), n(3), n(4), n(5), s(2), s(3), s(0), s(1), s(4), s(5));
 }
 
 // The flash copy is due COUNTER_FIRST_SAVE_MS after the boot, then once a full interval
