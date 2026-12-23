@@ -131,11 +131,12 @@ FROM (SELECT ts, state, lag(state) OVER (ORDER BY ts) AS was FROM equipment_stat
 WHERE state AND was IS DISTINCT FROM true GROUP BY 1"""
 # Every five minutes of the period, also those without a reading. Phase 0 is sunrise, 1 solar noon, 2 sunset, 3 midnight.
 STEPS = f"""
-SELECT extract(epoch FROM t)::bigint AS t, fn_solar_phase(t + interval '150 seconds') AS phase, outdoor, outdoor_rh, sun, wind,
+SELECT extract(epoch FROM t)::bigint AS t, fn_solar_phase(t + interval '150 seconds') AS phase, outdoor, outdoor_rh, sun, wind, steers_by,
        {", ".join(f"temp_{wall}, vpd_{wall}" for wall in (*WALLS, "south"))}
 FROM generate_series({{start}}, {{end}} - interval '5 minutes', interval '5 minutes') t LEFT JOIN (
   SELECT date_bin('5 minutes', ts, '2000-01-01 00:00+00') AS bin, avg(outdoor_temp_f) AS outdoor,
          avg(outdoor_rh_pct) AS outdoor_rh, avg(solar_irradiance_w_m2) AS sun, avg(wind_speed_mph) AS wind,
+         avg(temp_avg) AS steers_by,
          {", ".join(f"avg(temp_{wall}) AS temp_{wall}, avg(vpd_{wall}) AS vpd_{wall}" for wall in (*WALLS, "south"))}
   FROM climate WHERE greenhouse_id = 'vallery' AND ts >= {{start}} AND ts < {{end}}
     AND ts NOT IN (SELECT ts FROM fn_climate_frozen_rows({{start}}, {{end}}))
@@ -150,7 +151,9 @@ def rows(sql: str) -> list[dict]:
     command = [str(ROOT / "scripts/verdify-db.sh"), "prod", "-X", "-q", "--csv", "-v", "ON_ERROR_STOP=1"]
     command += ["-c", "SET default_transaction_read_only = on; SET statement_timeout = '30s'"]
     command += ["-c", "SET max_parallel_workers_per_gather = 0", "-c", sql]
-    out = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True, text=True).stdout
+    out = subprocess.run(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True, text=True, timeout=120
+    ).stdout
     return [{name: value or None for name, value in row.items()} for row in csv.DictReader(io.StringIO(out))]
 
 
@@ -210,6 +213,12 @@ def too_cold(step: dict, wall: str) -> bool | None:
     return None if step[f"temp_{wall}"] is None else step[f"temp_{wall}"] < band("temp_low", step["phase"])
 
 
+def lead(step: dict) -> float | None:
+    """How far the reading the controller steers by lies above the mean of the three walls."""
+    walls = [step[f"temp_{wall}"] for wall in WALLS]
+    return None if None in (*walls, step["steers_by"]) else step["steers_by"] - fmean(walls)
+
+
 def moisture(step: dict) -> float | None:
     """Grams of water in a cubic metre of outdoor air (Magnus formula)."""
     if step["outdoor"] is None or step["outdoor_rh"] is None:
@@ -256,6 +265,7 @@ def day_values(day: date, record: dict, steps: list[dict]) -> dict:
         "free_kb": value("free_kb"),
         "programs": (record.get("programs") or "").split(),
         "south_probe": average(steps, lambda step: step["temp_south"]) is not None,
+        "lead": average(steps, lead),
         "timed_mist": (value("mist_pulses") or 0) >= 30,  # the timer gives 60 pulses a day
         "short_mist": (value("mist_pulses") or 0) >= 30 and (value("late_pulses") or 0) < 10,
         "wall_water": bool(value("drip_wall_starts")),
@@ -387,7 +397,7 @@ def flow(text: str) -> str:
 def mean_of(days: list[dict], key: str, digits: int) -> str:
     """The plain mean of a figure over some days."""
     found = [day[key] for day in days if day[key] is not None]
-    return f"{fmean(found):.{digits}f}" if found else "no data"
+    return f"{fmean(found):z.{digits}f}" if found else "no data"
 
 
 def figures(chosen: Iterable[Figure], before: list[dict], after: list[dict], limits: dict = LIMITS) -> list[list[str]]:
@@ -401,6 +411,8 @@ def figures(chosen: Iterable[Figure], before: list[dict], after: list[dict], lim
             counts = len({day["day"] for _, partners in result.pairs for day in partners}), len(result.pairs)
             weather = signed(result.weather, n) if limits else "–"
             difference = f"{signed(result.difference, n)} ± {'?' if error is None else f'{error:.{n}f}'}"
+            if figure.key == "dried":  # the weather cannot be taken out of a yes or no
+                weather, difference = "–", signed(result.after - result.before, n)
         else:  # nothing to compare: show each period by itself
             shown = [mean_of(days, figure.key, n) for days in (before, after)]
             counts = [sum(day[figure.key] is not None for day in days) for days in (before, after)]
@@ -452,6 +464,10 @@ def report(periods: list[tuple[date, date]], before: list[dict], after: list[dic
         count("Days under the climate law of 16 November 2026", "climate_law"),
         count("Days on which the greenhouse was steered by the band used here", "same_band"),
         count("Days with readings of the south wall probe", "south_probe"),
+        [
+            "What the controller steers by, above the mean of the three walls (°F)",
+            *(mean_of(days, "lead", 1) for days in compared),
+        ],
         count("Days with the orchids' mist on its timer", "timed_mist"),
         count("Days on which this mist was over by about 16:00", "short_mist"),
         count("Days with water for the pots on the walls", "wall_water"),
@@ -464,7 +480,7 @@ def report(periods: list[tuple[date, date]], before: list[dict], after: list[dic
         shown = {"outdoor": 0, "band_day": 0, "band_night": 0, "dry_minutes": 0, "starts": 0, "gas": 1}
         lines = [[short([day["day"]]), *(mean_of([day], key, n) for key, n in shown.items())] for day in apart]
         header = "Day | Outdoor mean (°F) | In the band by day (%) | By night (%) | Dry minutes | Relay starts | Gas (therms)"
-        evening = f"They are not in the comparison above. So few days decide nothing.\n\n{table(header, lines)}"
+        evening = f"Such days are not in the comparison above. So few days decide nothing.\n\n{table(header, lines)}"
     matched_lines = [
         [short([day["day"]]), *(f"{day[name]:.1f}" for name in LIMITS), short(links[day["day"]])]
         for day in chain(*reversed(compared))
@@ -495,28 +511,34 @@ climate law is the set of rules by which the controller has steered heat, air an
 - Not decided: {", ".join(calls["not decided"]) or "none"}.
 
 {len(compared[1])} of the {(last_after - first_after).days + 1} days after can be compared. They have a partner: a day
-before with about the same weather. Their outdoor mean was {min(outdoor[0]):.0f} to {max(outdoor[0]):.0f} °F. All days
+before with about the same weather. Their partners are {len(compared[0])} of the {(last_before - first_before).days + 1}
+days before, from {span(compared[0][0]["day"], compared[0][-1]["day"])}. Their outdoor mean was {min(outdoor[0]):.0f} to {max(outdoor[0]):.0f} °F. All days
 after had {min(outdoor[1]):.0f} to {max(outdoor[1]):.0f} °F. The report says nothing about weather that the compared
 days did not have.
 
 {table(columns, main)}
 
 - **Weather** is the part of the change that the weather explains. Difference = after − before − weather.
-- **In the band**: temperature and humidity (VPD) are both inside the owner's band. The figure is the mean of the north,
+- **In the band**: temperature and humidity (as VPD, which says how dry the air is) are both inside the owner's band. The figure is the mean of the north,
   west and east wall. The south wall is left out, because its probe was missing until 14 November 2026. The day lasts
   from sunrise to sunset.
 - **Dry time**: minutes in which the air at these three walls was dry enough to dry the plants. A night with 240 of
   them dried out.
 - **Climate relays**: the electric heater, the gas furnace, two fans, the vent and the fogger.
 - **Gas** is an estimate from the run hours of the furnace, because no gas meter is read.
-- **Water** is metered. The orchids' mist takes about 30 gallons a day of it when its timer runs.
+- **Water** is metered. The orchids' mist takes about 30 gallons a day of it when its timer runs. If the timer runs in
+  only one of the two periods, about 30 gallons of the difference come from it.
 - **Electricity** is metered on two circuits. Nearly all of it is the electric heater. The lamps are not on this meter.
 
 ## What the comparison cannot tell apart
 
-The compared days have about the same temperature, humidity and sun, but other things differ. Each line here can be a
-cause of a difference above. The report cannot say which one it is. Slow changes, such as pots that dry out, stay in the
-difference too.
+The compared days have about the same temperature, humidity and sun, but other things differ. A line that differs between
+the two columns can be a cause of a difference above. The report cannot say which one it is. Slow changes, such as pots
+that dry out, stay in the difference too.
+
+The south wall probe sits in heated air. It came back on 14 November 2026, and until the controller update (#2121) the
+controller steers by the mean of all four wall probes. When that reading lies above the mean of the three walls, they are
+kept colder and damper by about as much (#2184).
 
 {table("On the compared days | Before | After", others)}
 
@@ -567,7 +589,8 @@ With the shorter evening mist (#2162) the orchids' mist is over by about 16:00. 
   Relays that run by a timer. The count of dried nights, because the weather cannot be taken out of a yes or no. The dry
   time stands for it.
 - **Band.** All days are graded by the band the owner set on 16 November 2026. Until then the greenhouse was steered by
-  another band, which was 2 °F narrower at each edge at noon and at sunset.
+  another band. At noon and at sunset its lower temperature edge was 2 °F higher and its upper one 2 °F lower. Its upper
+  humidity (VPD) edge was 0.1 kPa lower all day.
 - **Rounding.** A sum can be off by one in the last digit.
 
 ## Matched days

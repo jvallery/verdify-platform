@@ -144,7 +144,7 @@ def steps(first: date, days: int, **values: str | None) -> list[dict]:
     start = int(datetime(first.year, first.month, first.day, tzinfo=law.DENVER).timestamp())
     last = first + timedelta(days=days)
     end = int(datetime(last.year, last.month, last.day, tzinfo=law.DENVER).timestamp())
-    reading = {"phase": "3.5", "outdoor": "50", "outdoor_rh": "50", "sun": "100", "wind": "2"}
+    reading = {"phase": "3.5", "outdoor": "50", "outdoor_rh": "50", "sun": "100", "wind": "2", "steers_by": "65.3"}
     for wall in ("north", "west", "east", "south"):
         reading |= {f"temp_{wall}": "64", f"vpd_{wall}": "0.9"}
     return [{"t": str(t), **reading, **values} for t in range(start, end, 300)]
@@ -231,7 +231,10 @@ def test_the_report_says_what_is_missing_and_sets_the_short_mist_apart() -> None
     assert text == law.report(periods, before, after)
     assert "34 of the 36 days after can be compared." in text
     assert "| no data | 0.0 | – | no data on one side | 0 / 34 | not decided |" in text
-    assert "That was so on 1 of the 35 days after. They are not in the comparison above." in text
+    assert "That was so on 1 of the 35 days after. Such days are not in the comparison above." in text
+    assert "Their partners are 28 of the 28 days before, from 17 October to 13 November 2026." in text
+    assert "| What the controller steers by, above the mean of the three walls (°F) | 1.3 | 1.3 |" in text
+    assert "| Nights that dried out (% of nights) | 100 | 100 | – | 0 | 28 / 34 | not judged |" in text
     assert "| 22 Dec | 48 |" in text
     assert "- Not on record as a complete day: 23 Dec.\n" in text
     assert "Lowest free memory** of the controller: no data before, no data after." in text
