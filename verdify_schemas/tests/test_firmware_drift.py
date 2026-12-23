@@ -57,7 +57,7 @@ def _esphome_slug(name: str) -> str:
     Lowercase, then replace each character outside [a-z0-9_-] with `_`
     individually: hyphens survive and underscores are neither collapsed nor
     trimmed ("Cfg On-Chip Band Enabled" → `cfg_on-chip_band_enabled`,
-    "Vent Latch Timer (s)" → `vent_latch_timer__s_`).
+    "Water Flow (gpm)" → `water_flow__gpm_`).
     """
     return re.sub(r"[^a-z0-9_-]", "_", name.lower())
 
@@ -876,7 +876,6 @@ def test_heap_recovery_coalesces_diagnostics_and_records_loop_high_water():
     assert "if(climate_continuous_diag_due && strcmp(last_climate_moisture_exchange" in controls
     assert "if (climate_band_diag_due)" in controls
     assert "climate_diag_republish" not in controls
-    assert "if(++ctl_diag_ctr >= 60)" in controls
 
     # No extra entity is needed: loop timing and heap fragmentation share one
     # allocation-free, low-rate log packet after the 15-minute boot transient.

@@ -365,7 +365,7 @@ class TestHeapPressureObservability:
 
 
 class TestBandFirstControlDiagnostics:
-    """band-first controller timers and assist flags must be observable."""
+    """The controller's own control diagnostics, and the columns that keep the history of the retired ones."""
 
     def test_migration_094_applied(self):
         cols = db_query(
@@ -376,28 +376,11 @@ class TestBandFirstControlDiagnostics:
         )
         assert cols == "mist_backoff_timer_s,sealed_timer_s,vent_mist_assist_active,vpd_watch_timer_s"
 
-    def test_firmware_declares_band_first_diagnostic_sensors(self):
-        body = (REPO_ROOT / "firmware/greenhouse/sensors.yaml").read_text()
-        assert "id: ctl_sealed_timer_s" in body
-        assert "id: ctl_vpd_watch_timer_s" in body
-        assert "id: ctl_mist_backoff_timer_s" in body
-        assert "id: ctl_vent_mist_assist_active" in body
-
-    def test_controls_publishes_band_first_diagnostics_and_assist_override(self):
+    def test_controls_publishes_assist_override(self):
         body = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
-        assert "ctl_state.vent_mist_assist_active" in body
         assert 'add("vent_mist_assist")' in body
         # C-m6 (package 4.3): the fog heat assist tag went with the old mode machine.
         assert 'add("fog_heat_assist")' not in body
-        assert "id(ctl_mist_backoff_timer_s).publish_state(" in body
-        assert "id(ctl_vent_mist_assist_active).publish_state(" in body
-
-    def test_entity_map_and_ingestor_route_band_first_diagnostics(self):
-        entity_map = (REPO_ROOT / "ingestor/entity_map.py").read_text()
-        ingestor = (REPO_ROOT / "ingestor/ingestor.py").read_text()
-        for col in ("sealed_timer_s", "vpd_watch_timer_s", "mist_backoff_timer_s", "vent_mist_assist_active"):
-            assert f'"{col}": "{col}"' in entity_map
-            assert col in ingestor
 
     def test_effective_control_diagnostics_are_persisted(self):
         cols = db_query(
@@ -436,17 +419,6 @@ class TestContractDriftGuardrails:
         tasks_source = _tasks_source()
         assert "fn_band_setpoints(now())" in tasks_source
         assert "param in BAND_DRIVEN_PARAMS" in tasks_source
-
-    def test_alert_monitor_covers_obs3_relief_and_latch(self):
-        tasks_source = _tasks_source()
-        assert '"alert_type": "firmware_relief_ceiling"' in tasks_source
-        assert '"alert_type": "firmware_vent_latched"' in tasks_source
-        assert 'sensor_id": "diag.relief_cycle_count"' in tasks_source
-        assert 'sensor_id": "diag.vent_latch_timer_s"' in tasks_source
-        assert "relief >= 2" in tasks_source
-        assert "relief >= 3" in tasks_source
-        assert "latch >= 600" in tasks_source
-        assert "latch >= 1200" in tasks_source
 
     def test_alert_monitor_checks_expected_firmware_pin(self):
         config_source = (REPO_ROOT / "ingestor" / "config.py").read_text()
@@ -645,10 +617,6 @@ class TestSprint18Wiring:
     """Sprint 18: deterministic dispatch — DI-1, PL-5, FW-2, FW-3, OBS-3."""
 
     TASKS_PATH = REPO_ROOT / "ingestor" / "tasks.py"
-    SENSORS_PATH = REPO_ROOT / "firmware" / "greenhouse" / "sensors.yaml"
-    CONTROLS_PATH = REPO_ROOT / "firmware" / "greenhouse" / "controls.yaml"
-    ENTITY_MAP_PATH = REPO_ROOT / "ingestor" / "entity_map.py"
-    INGESTOR_PATH = REPO_ROOT / "ingestor" / "ingestor.py"
 
     @staticmethod
     def _read(path: Path) -> str:
@@ -730,31 +698,6 @@ class TestSprint18Wiring:
         )
         assert cols == "relief_cycle_count,vent_latch_timer_s", (
             f"OBS-3 migration 082 did not apply cleanly (got: {cols!r})"
-        )
-
-    def test_obs3_sensors_declared(self):
-        body = self._read(self.SENSORS_PATH)
-        assert "id: ctl_relief_cycle_count" in body, "OBS-3: ctl_relief_cycle_count sensor missing"
-        assert "id: ctl_vent_latch_timer_s" in body, "OBS-3: ctl_vent_latch_timer_s sensor missing"
-
-    def test_obs3_controls_publishes_state(self):
-        body = self._read(self.CONTROLS_PATH)
-        assert "id(ctl_relief_cycle_count).publish_state(" in body, (
-            "OBS-3: controls.yaml must publish relief_cycle_count every cycle"
-        )
-        assert "id(ctl_vent_latch_timer_s).publish_state(" in body, (
-            "OBS-3: controls.yaml must publish vent_latch_timer_s every cycle"
-        )
-
-    def test_obs3_entity_map_routes(self):
-        body = self._read(self.ENTITY_MAP_PATH)
-        assert '"relief_cycle_count": "relief_cycle_count"' in body
-        assert '"vent_latch_timer_s": "vent_latch_timer_s"' in body
-
-    def test_obs3_ingestor_writes_columns(self):
-        body = self._read(self.INGESTOR_PATH)
-        assert "relief_cycle_count" in body and "vent_latch_timer_s" in body, (
-            "OBS-3: ingestor INSERT must cover new columns"
         )
 
 

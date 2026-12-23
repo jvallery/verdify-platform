@@ -257,14 +257,7 @@ class Diagnostics(BaseModel):
     probe_health: str | None = None
     reset_reason: str | None = None
     firmware_version: str | None = None
-    # FW-10 + OBS-3 additions
     active_probe_count: int | None = Field(default=None, ge=0, le=4)
-    relief_cycle_count: int | None = Field(default=None, ge=0)
-    vent_latch_timer_s: int | None = Field(default=None, ge=0, le=1800)
-    sealed_timer_s: int | None = Field(default=None, ge=0)
-    vpd_watch_timer_s: int | None = Field(default=None, ge=0)
-    mist_backoff_timer_s: int | None = Field(default=None, ge=0)
-    vent_mist_assist_active: int | None = Field(default=None, ge=0, le=1)
     effective_heat_target_f: float | None = Field(default=None, ge=0, le=120)
     effective_cool_stage2_delta_f: float | None = Field(default=None, ge=0, le=30)
     effective_vpd_hysteresis_kpa: float | None = Field(default=None, ge=0, le=5)

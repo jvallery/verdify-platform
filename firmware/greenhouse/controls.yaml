@@ -1477,20 +1477,6 @@ interval:
             }
           }
 
-          /*** OBS-3 — Relief-cycle state exposure (Sprint 18) ***/
-          {
-            static uint8_t ctl_diag_ctr = 59;
-            if(++ctl_diag_ctr >= 60){
-              ctl_diag_ctr = 0;
-              id(ctl_relief_cycle_count).publish_state((float)ctl_state.relief_cycle_count);
-              id(ctl_vent_latch_timer_s).publish_state((float)(ctl_state.vent_latch_timer_ms / 1000));
-              id(ctl_sealed_timer_s).publish_state((float)(ctl_state.sealed_timer_ms / 1000));
-              id(ctl_vpd_watch_timer_s).publish_state((float)(ctl_state.vpd_watch_timer_ms / 1000));
-              id(ctl_mist_backoff_timer_s).publish_state((float)(ctl_state.mist_backoff_timer_ms / 1000));
-              id(ctl_vent_mist_assist_active).publish_state(ctl_state.vent_mist_assist_active ? 1.0f : 0.0f);
-            }
-          }
-
           /*** A1 — State transition logging ***/
           {
             static Mode prev_log_mode = IDLE;
