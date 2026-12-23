@@ -312,6 +312,10 @@ def test_controller_intent_on_and_lutron_off_store_separate_keys(env, monkeypatc
         (observed_at, "grow_light_main_intent", True),
         (T0, "grow_light_main", False),
     ]
+    # A switch that does not answer is not a lamp that is off: nothing is stored.
+    env.ha.states = {"switch.greenhouse_main": {"entity_id": "switch.greenhouse_main", "state": "unavailable"}}
+    asyncio.run(ha.ha_sensor_sync(env.store))
+    assert len(env.store.equipment) == 2
     assert entity_map.EQUIPMENT_SWITCH_MAP["grow_light_main"] == "grow_light_main_intent"
     assert entity_map.EQUIPMENT_SWITCH_MAP["grow_light_grow"] == "grow_light_grow_intent"
     assert ha._LIGHT_ENTITIES == {

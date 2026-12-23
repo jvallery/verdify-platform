@@ -190,6 +190,31 @@ def test_fan_power_counts_good_samples_between_controller_rows(dsn):
     scenario(dsn, body)
 
 
+def test_lamps_are_judged_against_the_command_that_stands(dsn):
+    async def judge_lamps(conn):
+        names = [*cov.LAMP_NAMES, *(f"{lamp}_intent" for lamp in cov.LAMP_NAMES)]
+        return cov.lamps_alert(await conn.fetch(cov.LAMPS_SQL, names))
+
+    async def body(conn, t0):
+        for lamp in cov.LAMP_NAMES:
+            await edge(conn, t0 - 90 * MIN, f"{lamp}_intent", True)
+            await edge(conn, t0 - 85 * MIN, lamp, True)
+            await edge(conn, t0 - 25 * MIN, f"{lamp}_intent", False)
+            await edge(conn, t0 - 21 * MIN, lamp, True)
+        # The controller repeats its command after a reconnect: that is no new command.
+        await edge(conn, t0 - 6 * MIN, "grow_light_main_intent", False)
+        assert await judge_lamps(conn) is None
+        await edge(conn, t0 - 5 * MIN, "grow_light_main", True)
+        await edge(conn, t0 - 5 * MIN, "grow_light_grow", False)
+        assert (await judge_lamps(conn))["details"] == {"still": {"main lights": "on"}, "unread": []}
+        # It followed; what a person switches afterwards is no fault.
+        await edge(conn, t0 - 4 * MIN, "grow_light_main", False)
+        await edge(conn, t0 - 2 * MIN, "grow_light_main", True)
+        assert await judge_lamps(conn) is None
+
+    scenario(dsn, body)
+
+
 async def relay_run(conn, start, minutes, equipment="fog"):
     await edge(conn, start, equipment, True)
     await edge(conn, start + minutes * MIN, equipment, False)
