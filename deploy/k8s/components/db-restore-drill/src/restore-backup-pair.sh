@@ -127,9 +127,10 @@ fi
 # initdb needs one bootstrap superuser. It is the manifest's database owner;
 # skip exactly its CREATE ROLE line while replaying the real roles artifact.
 initdb -D "${PGDATA}" --username="${owner}" --auth-local=trust --auth-host=reject --data-checksums >/dev/null
-# No background jobs: the retention jobs in the copy would delete its old readings.
+# No background jobs: the retention jobs in the copy would delete its old readings. No parallel index builds: one of
+# them asks for 61 MB of /dev/shm, and a container has 64 MB for everything.
 pg_ctl -D "${PGDATA}" \
-  -o "-k ${PGHOST} -p ${PGPORT} -c listen_addresses='' -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off -c timescaledb.max_background_workers=0" \
+  -o "-k ${PGHOST} -p ${PGPORT} -c listen_addresses='' -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off -c timescaledb.max_background_workers=0 -c max_parallel_maintenance_workers=0" \
   -w start >/dev/null
 cleanup() {
   pg_ctl -D "${PGDATA}" -m fast -w stop >/dev/null 2>&1 || true
@@ -190,7 +191,8 @@ grep -v 'MATERIALIZED VIEW DATA' "${work_dir}/restore.toc" > "${work_dir}/restor
 if ! pg_restore --exit-on-error --role "${owner}" \
     --use-list="${work_dir}/restore.toc.filtered" --dbname="${PGDATABASE}" "${dump}" \
     >"${work_dir}/restore.stdout" 2>"${work_dir}/restore.stderr"; then
-  echo "[restore-pair] FATAL: database restore failed; raw SQL output withheld" >&2
+  echo "[restore-pair] FATAL: database restore failed; the SQL itself is withheld" >&2
+  grep '^pg_restore: error' "${work_dir}/restore.stderr" | head -n 5 | cut -c1-300 >&2 || true
   exit 1
 fi
 psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" \

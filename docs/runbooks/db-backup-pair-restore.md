@@ -191,6 +191,8 @@ Prometheus through kube-state-metrics CronJob status, the same channel as
 | Date (UTC) | Job | Backup | Achieved RPO | Measured RTO | Result |
 |---|---|---|---|---|---|
 | 2026-11-30 | `verdify-db-restore-drill-29933447` | `verdify-20261129T091711Z` | 63,024 s | 529 s | pass |
+| 2026-12-23 | `restore-rehearsal-1` | `verdify-20261223T091712Z` | 10,042 s | 732 s | fail: one index is built in parallel and found no room in the container's 64 MB of `/dev/shm`. The script builds indexes without parallel workers since then |
+| 2026-12-23 | `restore-rehearsal-2` | `verdify-20261223T091712Z` | 11,731 s | 705 s | pass; API, ingestor and MCP server log in |
 
 ## Point-in-time recovery (#1548)
 
@@ -431,8 +433,9 @@ The drill took 263 s on 22 December 2026, on a throwaway volume. The last planne
 ### From a nightly set instead
 
 Only when the archive cannot give the copy. A nightly set is up to a day old, and a restore from a dump makes a new
-cluster, so four things differ. They have not been rehearsed together. The set must hold the newest migration: a
-migration names the digests of the database it was written for, and refuses another one.
+cluster, so four things differ. The restore of step 3 was rehearsed on 23 December 2026 (705 seconds), the four together
+were not. The set must hold the newest migration: a migration names the digests of the database it was written for, and
+refuses another one.
 
 **Step 3** restores the set, with the repository's `.venv` (`make setup`). The roles have new ids then, so the Job
 renews the login receipts. It also gives the database its name back and logs in as the three services. Its log ends with

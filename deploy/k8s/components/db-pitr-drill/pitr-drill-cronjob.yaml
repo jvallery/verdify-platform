@@ -35,6 +35,14 @@ spec:
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
+          # The copy goes to the node's own disk, so it prefers a worker that is marked for large local writes.
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - {key: storage.vallery.net/heavy-scratch, operator: In, values: ["true"]}
           imagePullSecrets:
             - name: zot-origin-cluster-pull  # zot origin (ADR-0021)
           securityContext:

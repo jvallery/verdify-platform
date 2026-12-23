@@ -71,6 +71,8 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     ready += ("fn_runtime_ordinary_boundary_digest(login_name)", "fn_mcp_runtime_boundary_digest()", 'accepted="$(psql')
     assert [restore.index(step) for step in ready] == sorted(restore.index(step) for step in ready)
     assert "timescaledb.max_background_workers=0" in restore and "--data-checksums" in restore
+    # A parallel build of the notes' search index does not fit into a container's /dev/shm (2026-12-23).
+    assert "max_parallel_maintenance_workers=0" in restore
     assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
     assert job["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert job["spec"]["ttlSecondsAfterFinished"] == 86400
