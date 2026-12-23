@@ -288,6 +288,14 @@ def test_the_dashboard_fixture_takes_its_packages_from_the_lock_and_a_new_lock_s
         assert IMPACT.checks_for([path])["dashboard-check"] is True
 
 
+def test_a_change_of_the_scripts_that_the_dashboard_jobs_run_selects_these_jobs():
+    # Without this, the pull request that breaks one of them is green, and the next change of the dashboard is red.
+    for name in ("dashboard.sh", "dashboard-checks.sh", "lib.sh"):
+        assert (GHA / name).is_file()
+        assert IMPACT.checks_for([f"ci/gha/{name}"])["dashboard-check"] is True
+    assert IMPACT.checks_for(["ci/gha/validate.sh", "ci/gha/campaign.sh"])["dashboard-check"] is False
+
+
 def test_firmware_only_and_unrelated_schema_changes_skip_the_dashboard_job():
     assert IMPACT.checks_for(["firmware/greenhouse/controls.yaml", "firmware/lib/logic.h"])["dashboard-check"] is False
     assert IMPACT.checks_for(["verdify_schemas/review.py"])["dashboard-check"] is False
