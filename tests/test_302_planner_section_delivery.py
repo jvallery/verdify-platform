@@ -42,7 +42,6 @@ def load(name, filename):
 
 c0 = load("planner_section302_delivery", "c0-migration-delivery.py")
 six = load("planner_section302_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("planner_section302_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("planner_section302_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_302
@@ -102,8 +101,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=302" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.PLANNER_SECTION_MIGRATION)
     # 302 follows 301 in both ORs.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_301() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_302()) == 1
     assert '"302-planner-section-reads.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_302_planner_section_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

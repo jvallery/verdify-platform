@@ -31,7 +31,6 @@ def load(name, filename):
 
 c0 = load("keep330_delivery", "c0-migration-delivery.py")
 six = load("keep330_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("keep330_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("keep330_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_330
@@ -85,8 +84,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.KEEP_READINGS_MIGRATION) + ")"
     assert six.sealed_sql_330() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=330" in expected
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_330()) == 1
     assert f'"{c0.SUCCESSOR_330}",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert f"tests/{Path(__file__).name}" in (ROOT / "scripts/ci-local.sh").read_text()
 

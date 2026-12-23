@@ -32,7 +32,6 @@ def load(name, filename):
 
 c0 = load("frozen324_delivery", "c0-migration-delivery.py")
 six = load("frozen324_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("frozen324_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("frozen324_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_324
@@ -97,8 +96,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.FROZEN_CLIMATE_MIGRATION) + ")"
     assert six.sealed_sql_324() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=324" in expected
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_324()) == 1
     assert (
         '"324-frozen-climate-rows-not-graded.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     )

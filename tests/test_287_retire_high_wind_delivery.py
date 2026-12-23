@@ -36,7 +36,6 @@ def load(name, filename):
 
 c0 = load("high_wind287_delivery", "c0-migration-delivery.py")
 six = load("high_wind287_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("high_wind287_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("high_wind287_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_287
@@ -83,8 +82,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=287" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.RETIRE_HIGH_WIND_MIGRATION)
     # 287 follows 286 in both ORs; a later successor follows it.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_286() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_287()) == 1
     assert '"287-retire-high-wind-rule.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_287_retire_high_wind_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

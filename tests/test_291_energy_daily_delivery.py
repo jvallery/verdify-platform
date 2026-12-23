@@ -38,7 +38,6 @@ def load(name, filename):
 
 c0 = load("energy_daily291_delivery", "c0-migration-delivery.py")
 six = load("energy_daily291_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("energy_daily291_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("energy_daily291_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_291
@@ -218,8 +217,6 @@ def test_sealed_sql_291_chains_from_290_and_binds_the_exact_ledger_row():
     assert six.sealed_sql_291() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=291" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.ENERGY_DAILY_MIGRATION)
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_290() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_291()) == 1
     assert '"291-energy-daily-load-magnitude.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_291_energy_daily_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

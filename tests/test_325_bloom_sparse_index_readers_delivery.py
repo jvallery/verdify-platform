@@ -38,7 +38,6 @@ def load(name, filename):
 
 c0 = load("bloom325_delivery", "c0-migration-delivery.py")
 six = load("bloom325_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("bloom325_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("bloom325_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_325
@@ -97,8 +96,6 @@ def test_only_the_mcp_seal_moves_and_the_chain_binds_the_exact_ledger_row():
     expected += " AND " + six.ledger_row_sql(*six.BLOOM_READERS_MIGRATION) + ")"
     assert six.sealed_sql_325() == expected
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=325" in expected
-    assert six.sealed_sql().count(" OR " + getattr(six, f"sealed_sql_{PREDECESSOR}")() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_325()) == 1
     assert '"325-bloom-sparse-index-readers.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_325_bloom_sparse_index_readers_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

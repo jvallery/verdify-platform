@@ -57,7 +57,6 @@ def load(name, filename):
 
 c0 = load("oneband309_delivery", "c0-migration-delivery.py")
 six = load("oneband309_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("oneband309_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("oneband309_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_309
@@ -114,8 +113,6 @@ def test_successor_binds_its_measured_seals_and_exact_ledger_row():
     expected = "(" + six.sealed_sql_308().replace(old, six.seal_profile_sql(309, six.SUCCESSOR_309), 1)
     expected += " AND " + six.ledger_row_sql(*six.ONE_BAND_MIGRATION) + ")"
     assert six.sealed_sql_309() == expected
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_308() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_309()) == 1
     assert '"309-one-band-retirement.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_309_one_band_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

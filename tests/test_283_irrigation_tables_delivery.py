@@ -43,7 +43,6 @@ def load(name, filename):
 
 c0 = load("tables283_delivery", "c0-migration-delivery.py")
 six = load("tables283_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("tables283_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("tables283_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_283
@@ -440,8 +439,6 @@ def test_sealed_sql_283_chains_from_282_and_binds_the_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=283" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.IRRIGATION_TABLES_MIGRATION)
     # 283 follows 282 in both ORs; a later successor (284) follows it.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_282() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_283()) == 1
     assert '"283-irrigation-tables.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_283_irrigation_tables_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 

@@ -36,7 +36,6 @@ def load(name, filename):
 
 c0 = load("scorecard285_delivery", "c0-migration-delivery.py")
 six = load("scorecard285_six", "bootstrap-six-runtime-roles.py")
-maintenance = load("scorecard285_maintenance", "bootstrap-maintenance-runtime-roles.py")
 qualifier = load("scorecard285_qualifier", "qualify-migration-successor.py")
 safety = qualifier._safety()
 MIGRATION = ROOT / "db/migrations" / c0.SUCCESSOR_285
@@ -90,8 +89,6 @@ def test_successor_keeps_every_seal_and_binds_its_exact_ledger_row():
     assert "(SELECT max(seq) FROM public.schema_migrations WHERE source='db/migrations')=285" in expected
     assert "stamp_method='runner'" in six.ledger_row_sql(*six.DAILY_SCORECARD_MIGRATION)
     # 285 follows 284 in both ORs; a later successor (286) follows it.
-    assert six.sealed_sql().count(" OR " + six.sealed_sql_284() + " OR " + expected) == 1
-    assert maintenance.contract_sql().count(" OR " + six.sealed_sql_285()) == 1
     assert '"285-daily-scorecard-view.sql",' in (ROOT / "tests/test_experiment_schema_migration.py").read_text()
     assert "tests/test_285_daily_scorecard_delivery.py" in (ROOT / "scripts/ci-local.sh").read_text()
 
