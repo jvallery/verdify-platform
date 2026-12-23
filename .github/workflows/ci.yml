@@ -263,8 +263,8 @@ jobs:
 
   # Native `dashboard`: the checks run in the set's job image (ci/gha/dashboard.sh),
   # as three parallel parts so each job stays inside the 15-minute budget (#1984):
-  # "checks" (lint, types, unit tests, contract) and two groups of the browser
-  # shards (DASHBOARD_PART, ci/gha/dashboard-checks.sh). "ci / dashboard" is the
+  # "checks" (lint, types, unit tests, contract) and two parts of the browser
+  # suite (DASHBOARD_PART, ci/gha/dashboard-checks.sh). "ci / dashboard" is the
   # aggregate. The parts start only when the dashboard is affected (path impact
   # dashboard-check): their runners are large, and most changes gave them no work.
   dashboard-part:

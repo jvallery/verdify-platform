@@ -2,8 +2,8 @@
 /**
  * What every browser spec shares (#1128), after weather's web/e2e/public.spec.ts. Specs import `test` and `expect` from
  * here: `test` guards each page for the whole test, so no spec can forget. Each test selects its fixture first (one
- * fixture API holds one state, so each shard of the suite has its own and runs one worker). No test passes by loosening
- * the app: a CSP violation, a page error or a request off localhost fails it.
+ * fixture API holds one state, so each worker has its own). No test passes by loosening the app: a CSP violation, a page
+ * error or a request off localhost fails it.
  *
  * Two things a real browser does that the unit tests' DOM does not, both found by the suite's first CI run:
  * - The pages put a no-break space between a number and its unit ("0.70 kWh/kg", "24 h"). Playwright normalises
@@ -20,7 +20,7 @@ import { suitePorts } from "./ports.mjs";
 
 export { expect };
 
-/** This shard's fixture API (`e2e/ports.mjs`): its control endpoint, its request log and its reads. */
+/** This worker's fixture API (`e2e/ports.mjs`): its control endpoint, its request log and its reads. */
 export const FIXTURE_API = `http://localhost:${suitePorts().api}`;
 /** 10:42 America/Denver on Monday 2026-11-02 (MST), the screens' clock and the vitest route tests'. */
 export const NOW = "2026-11-02T17:42:00.000Z";

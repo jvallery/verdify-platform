@@ -579,7 +579,7 @@ def test_campaign_shards_partition_the_selection_by_measured_time():
 
 
 def test_dashboard_is_the_aggregate_of_its_parts():
-    """#1984: "ci / dashboard" aggregates the checks part and the browser shard groups."""
+    """#1984: "ci / dashboard" aggregates the checks part and the parts of the browser suite."""
     jobs = _workflow_jobs()
     parts = jobs["dashboard-part"]["strategy"]["matrix"]["part"]
     assert parts == ["checks", "browser-1of2", "browser-2of2"]
@@ -598,3 +598,26 @@ def test_dashboard_is_the_aggregate_of_its_parts():
     checks = (GHA / "dashboard-checks.sh").read_text()
     for part in parts:
         assert part.split("-")[0] in checks
+
+
+def test_the_browser_jobs_run_the_whole_suite_between_them(tmp_path):
+    """Each browser job asks Playwright for its own part, 1/G to G/G once each: a part left out would fail no check."""
+    script = GHA / "dashboard-checks.sh"
+    pins = dict(re.findall(r'\[ "\$(\w+)_version" = (\S+) \]', script.read_text()))
+    for name, version, answer in (("node", pins["node"], pins["playwright"]), ("pnpm", pins["pnpm"], "pnpm $*")):
+        stub = tmp_path / name
+        stub.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo {version}; else echo "{answer}"; fi\n')
+        stub.chmod(0o755)
+    parts = [part for part in _workflow_jobs()["dashboard-part"]["strategy"]["matrix"]["part"] if part != "checks"]
+    output = "".join(
+        subprocess.run(
+            ["bash", str(script)],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=os.environ | {"DASHBOARD_PART": part, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        ).stdout
+        for part in parts
+    )
+    shards = re.findall(r"^pnpm run --if-present test:browser --shard=(\S+)$", output, re.MULTILINE)
+    assert shards == [f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)], output
