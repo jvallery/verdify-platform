@@ -374,7 +374,7 @@ struct MisterState {
 struct MisterInputs {
     bool request;                     // the law's mister request with every hold of section 8.7 applied
     bool allowed[ZONE_COUNT];         // irr_climate_zone_allowed() per zone (east never: no mister)
-    double zone_vpd[ZONE_COUNT];      // each zone's VPD (centre: the house average); NaN unknown
+    double zone_vpd[ZONE_COUNT];      // each zone's VPD (centre: the house reading); NaN unknown
     double vpd_high;                  // the band's VPD high edge
     uint32_t since_fire_ms[ZONE_COUNT];  // since that zone's last climate pulse: a per-zone counter advanced by dt_ms
                                          // and saturating at UINT32_MAX, which is also its value at boot (never fired);
@@ -500,17 +500,15 @@ inline void mister_opened(MisterState& s, int zone, uint32_t pulse_ms) noexcept 
 }
 
 // -- Section 8.7 with ruling C2: what the irrigation engine reads from the climate path -------------
-// VPD emergency: the highest of the house and zone VPD readings above the compiled emergency level.
+// VPD emergency: the house VPD, or the second-highest of the three zone probes, above the compiled emergency level
+// (#2184): one probe in heated air raises none, and with a single valid probe the house reading alone counts.
 inline bool vpd_emergency(double house_vpd, const double (&zone_vpd)[ZONE_COUNT]) noexcept {
-    double m = std::numeric_limits<double>::quiet_NaN();
-    auto merge = [&](double v) {
-        if (std::isfinite(v)) m = std::isfinite(m) ? std::max(m, v) : v;
-    };
-    merge(house_vpd);
+    auto above = [](double v) { return std::isfinite(v) && v > VPD_EMERGENCY_KPA; };
+    int zones = 0;
     for (int z = 0; z < ZONE_COUNT; ++z) {
-        if (z != ZONE_CENTER) merge(zone_vpd[z]);
+        if (z != ZONE_CENTER && above(zone_vpd[z])) ++zones;
     }
-    return std::isfinite(m) && m > VPD_EMERGENCY_KPA;
+    return above(house_vpd) || zones >= 2;
 }
 
 // The zone gate's safety term: no occupancy, no feed hold, the house VPD above the band's high edge and the dew
@@ -538,7 +536,7 @@ struct LegacyInputs {
     double T, vpd;
     Band band;
     bool vent_on, fog_on, mister_on, heat1_on, heat2_on;  // relays as they are
-    bool drying;                                          // the law's drying request
+    bool drying;                                          // RelayState::drying_air: the drying run's air, tail included
 };
 
 struct LegacyState {
@@ -610,8 +608,9 @@ inline Output output_from_relays(const RelayOutputs& t) noexcept {
 
 // -- Section 4.5: the drying meter ------------------------------------------
 // Lifetime counters (contract phase3-entities, `climate_drying_meter`): seconds of a drying run with the vent open,
-// water and heat carried out with the compiled air exchange, and seconds the dry latch was set with no run. The
-// fractions are kept so 1 s steps add up exactly; the published values are whole units.
+// water and heat carried out with the compiled air exchange, and seconds the dry latch was set with no run. A run
+// lasts as long as its air: the vent finishing its minimum on time after the request counts (#2189). The fractions
+// are kept so 1 s steps add up exactly; the published values are whole units.
 struct DryingMeter {
     uint32_t s = 0, g = 0, wh = 0, rw = 0;
     double s_frac = 0, g_frac = 0, wh_frac = 0, rw_frac = 0;
@@ -628,12 +627,12 @@ inline void meter_add(uint32_t& whole, double& frac, double add) noexcept {
 }
 }  // namespace detail
 
-// One pass. `law` and `state` are this pass's law output and latches, the relays as they are after the relay layer,
-// the readings the law used. Non-finite readings add no water or heat (the seconds still count).
-inline void drying_meter_step(DryingMeter& m, const State& state, const Output& law, bool vent_on, bool fan_on,
+// One pass. `state` is this pass's latches, `drying_air` and the relays are as they are after the relay layer, `u` the
+// readings the law used. Non-finite readings add no water or heat (the seconds still count).
+inline void drying_meter_step(DryingMeter& m, const State& state, bool drying_air, bool vent_on, bool fan_on,
                               const Inputs& u, uint32_t dt_ms) noexcept {
     const double dt = double(dt_ms) / double(MS_PER_S);
-    if (law.drying && vent_on) {
+    if (drying_air && vent_on) {
         const double mv = DRY_METER_VENT_KG_PER_S + (fan_on ? DRY_METER_FAN_KG_PER_S : 0.0);
         detail::meter_add(m.s, m.s_frac, dt);
         const double dw = u.w_in - u.w_out;  // g/kg

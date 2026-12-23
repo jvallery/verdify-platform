@@ -716,11 +716,13 @@ struct GluePass {
   bool law_fog_hold = false;    // the law's fog rails (occupancy, the soft budget, SAF-4, SAF-5, the drips)
   bool press_fog_held = false;  // a press's own holds (manual_fog_hold_reason(): SAF-5, the drips, SAF-4)
   bool run_once = false;        // a fog run-once of the irrigation engine
+  uint32_t drying_hold_ms = 0;  // the wet hold of a drying run (#2185): the time left
+  bool held = false;
   int vent_edges = 0;
-  L::Output law{};
+  L::Output law{}, request{};  // the law's output, and what the hold leaves of its requests
   L::RelayPass last{};
-  void run(double T, double vpd = 1.0) {
-    L::Inputs u = base_inputs(T, vpd);
+  void run(double T, double vpd = 1.0) { run(base_inputs(T, vpd)); }
+  void run(const L::Inputs& u, uint32_t dt_ms = 1000) {
     law = L::step_checked(s, u, nullptr);
     L::clear_latches_at_protection(law, fans_until_ms, fog_until_ms);  // X4: the controller's own call
     const Mode mode = law.hot ? SAFETY_COOL : law.cold ? SAFETY_HEAT : IDLE;
@@ -728,7 +730,9 @@ struct GluePass {
     const ManualOverrides ov{fans, vent_closed, fog, press_fog_held, fans_prev && !fans, fog_prev && !fog};
     fans_prev = fans;
     fog_prev = fog;
-    last = L::relay_pass(r, law, L::RelayInputs{0, 0, law_fog_hold, 1000}, phys, ov, run_once, mode);
+    request = law;
+    held = L::drying_wet_hold(drying_hold_ms, request, r.drying_air, dt_ms);
+    last = L::relay_pass(r, request, L::RelayInputs{0, 0, law_fog_hold, dt_ms}, phys, ov, run_once, mode);
     if (last.out.vent != phys.vent) ++vent_edges;
     phys = last.out;
     L::relay_sync(r, phys);
@@ -1365,8 +1369,15 @@ static void mister_request() {
 
 // -- 8.7: the engine's inputs ---------------------------------------------
 static void engine_inputs() {
-  const double z[ZONE_COUNT] = {NAN, 1.0, VPD_EMERGENCY_KPA + 0.1, NAN};
-  CHECK(L::vpd_emergency(1.0, z), "VPD emergency from a zone reading");
+  // #2184: the second-highest of the three zone probes; the house reading alone while only one is valid
+  const double over = VPD_EMERGENCY_KPA + 0.1;
+  const double one[ZONE_COUNT] = {NAN, over, 1.0, 1.1}, two[ZONE_COUNT] = {NAN, over, 1.0, over};
+  CHECK(!L::vpd_emergency(1.0, one), "one zone probe above the level: no VPD emergency");
+  CHECK(L::vpd_emergency(1.0, two), "two zone probes above the level: VPD emergency");
+  const double at[ZONE_COUNT] = {NAN, over, VPD_EMERGENCY_KPA, NAN};
+  CHECK(!L::vpd_emergency(1.0, at), "the second probe at the level, not above it: no VPD emergency");
+  const double single[ZONE_COUNT] = {NAN, over, NAN, NAN};
+  CHECK(!L::vpd_emergency(1.0, single) && L::vpd_emergency(over, single), "one valid zone probe: the house alone counts");
   const double z2[ZONE_COUNT] = {NAN, NAN, NAN, NAN};
   CHECK(!L::vpd_emergency(VPD_EMERGENCY_KPA, z2) && L::vpd_emergency(VPD_EMERGENCY_KPA + 0.01, z2),
         "VPD emergency above the compiled level");
@@ -1524,11 +1535,11 @@ static void nonfinite_and_gaps() {
   const L::Band nb = L::check_band({70.0, NAN, 1.0, NAN}).band;
   CHECK(nb.high == 70.0 + BAND_MIN_WIDTH_F && std::fabs(nb.vpd_high - (1.0 + BAND_MIN_WIDTH_KPA)) < 1e-12,
         "m11: non-finite high edges");
-  // m11: vpd_emergency leaves out the centre zone (it is the house average)
-  const double zc[ZONE_COUNT] = {VPD_EMERGENCY_KPA + 0.1, NAN, NAN, NAN};
+  // m11: vpd_emergency leaves out the centre zone (it is the house reading)
+  const double zc[ZONE_COUNT] = {VPD_EMERGENCY_KPA + 0.1, VPD_EMERGENCY_KPA + 0.1, NAN, NAN};
   CHECK(!L::vpd_emergency(2.0, zc), "m11: the centre zone is not an emergency term");
-  const double zs[ZONE_COUNT] = {NAN, VPD_EMERGENCY_KPA + 0.1, NAN, NAN};
-  CHECK(L::vpd_emergency(2.0, zs), "m11: south is");
+  const double zs[ZONE_COUNT] = {NAN, VPD_EMERGENCY_KPA + 0.1, VPD_EMERGENCY_KPA + 0.1, NAN};
+  CHECK(L::vpd_emergency(2.0, zs), "m11: south and west are");
   // m11: fairness fires strictly after the overdue time
   L::MisterInputs m = mister_inputs(1.6);
   m.allowed[ZONE_SOUTH] = true;
@@ -1627,10 +1638,11 @@ static void stage_b_payloads() {
   L::DryingMeter m;
   L::Inputs u = drying_inputs(70, kBand.vpd_low);  // out_T 65, w_in 9, w_out 6
   L::Output q;
+  RelayOutputs phys{false, false, false, false, false, false};
   for (int i = 0; i < 1800; ++i) {
     q = L::step_checked(s, u);
-    L::relay_step(rs, q, L::RelayInputs{0, 0, false, 1000});
-    L::drying_meter_step(m, s, q, rs.vent.on, rs.fan1.on || rs.fan2.on, u, 1000);
+    phys = L::relay_pass(rs, q, L::RelayInputs{0, 0, false, 1000}, phys, ManualOverrides{}, false, IDLE).out;
+    L::drying_meter_step(m, s, rs.drying_air, phys.vent, phys.fan1 || phys.fan2, u, 1000);
   }
   CHECK(q.drying && m.s == 1800, "meter: 1800 s of drying with the vent open");
   const double mv = DRY_METER_VENT_KG_PER_S + DRY_METER_FAN_KG_PER_S;
@@ -1649,7 +1661,7 @@ static void stage_b_payloads() {
   cold.w_out = 8.5;
   for (int i = 0; i < 600; ++i) {
     q = L::step_checked(s2, cold);
-    L::drying_meter_step(m, s2, q, false, false, cold, 1000);
+    L::drying_meter_step(m, s2, false, false, false, cold, 1000);
   }
   CHECK(q.dry_refusal == L::DRY_COST && m.rw == 600, "meter: refused seconds");
   n = L::format_state_record(rec, sizeof rec, s2, q, cold.dry_cost_limit, false, cold.band);
@@ -1800,9 +1812,10 @@ static void law_fog_wet_rails() {
         "AG2: the engine's fog demand reads the same gated request");
   // The telemetry reads the same gated request: fog_block_reason names the hold, and the vent-assist status (vent
   // open for cooling, nothing wet on) is not "blocked" on a fog the margin dropped.
-  CHECK(std::strcmp(L::law_fog_wait_word(law.fog, req.fog), "dew_margin") == 0, "AG2: the ladder says dew_margin");
-  CHECK(std::strcmp(L::law_fog_wait_word(true, true), "relay_min_off") == 0 &&
-            std::strcmp(L::law_fog_wait_word(false, false), "none") == 0,
+  CHECK(std::strcmp(L::law_fog_wait_word(law.fog, req.fog, false), "dew_margin") == 0,
+        "AG2: the ladder says dew_margin");
+  CHECK(std::strcmp(L::law_fog_wait_word(true, true, false), "relay_min_off") == 0 &&
+            std::strcmp(L::law_fog_wait_word(false, false, false), "none") == 0,
         "AG2: the ladder's other rungs keep their words");
   L::LegacyInputs vx{};
   vx.T = T; vx.vpd = 1.3; vx.band = kBand; vx.vent_on = true;
@@ -1826,7 +1839,7 @@ struct RelayRig {
   void step(const L::Output& req, Mode mode = IDLE, ManualOverrides ov = ManualOverrides{}) {
     const bool was[6] = {phys.heat1, phys.heat2, phys.fan1, phys.fan2, phys.fog, phys.vent};
     const uint32_t since_before = r.heat1.since_ms;
-    const L::RelayPass p = L::relay_pass(r, req, L::RelayInputs{double(c.fan_run_s[0]), double(c.fan_run_s[1]),
+    const L::RelayPass p = L::relay_pass(r, req, L::RelayInputs{double(c.run_s[kFan1Index]), double(c.run_s[kFan2Index]),
                                                                 false, 1000}, phys, ov, false, mode);
     if (p.out.heat1 != phys.heat1) ++heat1_edges;
     const bool air_was = phys.vent || phys.fan1 || phys.fan2;
@@ -1984,6 +1997,165 @@ static void glue_drying_tail() {
   }
 }
 
+// -- #2185: no fog and no climate mist of the law's own while the house dries, or for ten minutes after --------
+// A drying run as the house has them: wet air for 96 s, then air above the fog and mister lines while the vent
+// finishes its minimum on time and after it.
+static const double kDryingT = kBand.low + DRY_START_ABOVE_LOW_F + 2;  // inside every line but the heater's
+static const L::Inputs kWetAir = drying_inputs(kDryingT, kBand.vpd_low);
+static const L::Inputs kDryAir = drying_inputs(kDryingT, kBand.vpd_high + 0.5);
+static const int kHoldPasses = int(L::DRYING_WET_HOLD_MS / MS_PER_S);
+
+static GluePass after_drying_run() {
+  GluePass g;
+  for (int i = 0; i < 96; ++i) g.run(kWetAir);
+  return g;
+}
+
+static void drying_holds_the_laws_wetting() {
+  CHECK(kHoldPasses == 600, "#2185: the hold lasts ten minutes after the drying air");
+  // From the start of the run until ten minutes after its air: nothing asked of the fogger, the misters or a drip.
+  {
+    GluePass g = after_drying_run();
+    CHECK(g.law.drying && g.r.drying_air && g.phys.vent, "#2185 setup: the vent is open for drying");
+    int closed = -1, fog = -1;
+    bool wanted = true, asked = false, named = true;
+    for (int i = 0; i < 2000 && fog < 0; ++i) {
+      g.run(kDryAir);
+      if (closed < 0 && !g.phys.vent) closed = i;
+      if (g.phys.fog) fog = i;
+      if (fog >= 0) continue;
+      wanted = wanted && g.law.fog && g.law.mist && L::climate_demand(g.law, false, true, false, false);
+      asked = asked || g.request.fog || g.request.mist || L::climate_demand(g.request, false, true, false, false);
+      named = named && std::strcmp(L::law_fog_wait_word(g.law.fog, g.request.fog, g.held), "vent_interlock") == 0;
+    }
+    CHECK(closed > 0 && wanted, "#2185 setup: the law asks for fog and mist from the end of the drying request on");
+    CHECK(!asked && fog - closed == kHoldPasses, "#2185: no wetting of the law's own until ten minutes after the vent");
+    CHECK(named, "#2185: the record says vent_interlock");
+    CHECK(g.request.mist && !g.held, "#2185: the misters are released with the fogger");
+  }
+  // Cooling ends the hold in the same pass, with the drying vent still open or in the ten minutes after it, and for
+  // good: when the cooling stops the law's fog goes on.
+  for (int before : {30, 500}) {
+    GluePass g = after_drying_run();
+    for (int i = 0; i < before; ++i) g.run(kDryAir);
+    CHECK(g.held && !g.phys.fog && g.phys.vent == (before == 30), "#2185 setup: inside the hold");
+    g.run(kBand.high + 3.0, kBand.vpd_high + 0.5);
+    CHECK(g.law.cooling && !g.held && g.request.fog && g.request.mist && g.phys.fog,
+          "#2185: a cooling request ends the hold in the same pass");
+    for (int i = 0; i < 10; ++i) g.run(kDryAir);
+    CHECK(!g.law.cooling && !g.held && g.phys.fog, "#2185: the hold does not come back after the cooling");
+  }
+  // A fogger already running when the vent opens finishes its minimum on time, then waits like any other.
+  {
+    GluePass g;
+    int fog_s = 0;
+    for (int i = 0; i < 10; ++i, ++fog_s) g.run(kDryAir);
+    for (int i = 0; i < 20; ++i, ++fog_s) g.run(kWetAir);
+    CHECK(g.phys.fog && g.phys.vent && g.r.drying_air, "#2185 setup: the vent opens beside a running fogger");
+    while (g.phys.fog && fog_s < 1000) {
+      g.run(kDryAir);
+      fog_s += g.phys.fog;
+    }
+    CHECK(fog_s == int(FOG_MIN_ON_S) && g.law.fog && g.held, "#2185: a running fogger stops at its minimum on time");
+  }
+  // A person's fog and a fog run-once are not the law's: both run inside the hold. The end of a press stops the
+  // fogger at once, because the law's own request is held.
+  {
+    GluePass g = after_drying_run();
+    for (int i = 0; i < 30; ++i) g.run(kDryAir);
+    g.fog_until_ms = 600000;
+    g.run(kDryAir);
+    CHECK(g.held && g.phys.fog && L::climate_fog_wanted(g.request.fog, false, g.last.force.fog, false, true),
+          "#2185: a fogger press fogs inside the hold, and a drip yields to it");
+    g.fog_until_ms = 0;
+    g.run(kDryAir);
+    CHECK(g.held && !g.phys.fog, "#2185: the press ends, the hold does not");
+    g.run_once = true;
+    g.run(kDryAir);
+    CHECK(g.held && g.phys.fog, "#2185: a fog run-once fogs inside the hold");
+  }
+  // A dryness emergency does not lift the hold: cooling is the only exception.
+  {
+    GluePass g = after_drying_run();
+    const double zones[ZONE_COUNT] = {NAN, 3.0, 3.0, 3.0};
+    bool wet = false;
+    for (int i = 0; i < 500; ++i) {
+      g.run(drying_inputs(kDryingT, 3.0));
+      wet = wet || g.request.fog || g.request.mist || g.phys.fog;
+    }
+    CHECK(L::vpd_emergency(3.0, zones) && g.held && !wet, "#2185: a dryness emergency waits out the hold too");
+  }
+  // The ten minutes across the wrap of millis(), with the interval the controller computes.
+  {
+    GluePass g = after_drying_run();
+    for (int i = 0; i < 400 && g.phys.vent; ++i) g.run(kDryAir);
+    CHECK(!g.phys.vent && g.held, "#2185 setup: the ten minutes begin");
+    uint32_t last_ms = UINT32_MAX - 299500u, waited_ms = 0;
+    bool wrapped = false;
+    while (!g.phys.fog && waited_ms < 2 * L::DRYING_WET_HOLD_MS) {
+      const uint32_t now_ms = last_ms + 1003u;  // a pass is never exactly 1 s
+      wrapped = wrapped || now_ms < last_ms;
+      g.run(kDryAir, elapsed_intervals(now_ms, last_ms).raw_ms);
+      waited_ms += 1003u;
+      last_ms = now_ms;
+    }
+    CHECK(wrapped && waited_ms >= L::DRYING_WET_HOLD_MS && waited_ms < L::DRYING_WET_HOLD_MS + 1003u,
+          "#2185: ten minutes across the wrap of millis()");
+  }
+  // A restart loses the hold with the rest of the RAM: the law's fog does not wait for a run it does not know.
+  {
+    GluePass g;
+    g.run(kDryAir);
+    CHECK(!g.held && g.phys.fog, "#2185: no hold after a restart");
+  }
+  // A drying request that never opened the vent (the furnace finishing its minimum on time) leaves no hold.
+  {
+    GluePass g;
+    for (int i = 0; i < 5; ++i) g.run(drying_inputs(kBand.low - 1.0, 1.0));
+    for (int i = 0; i < 5; ++i) g.run(kWetAir);
+    CHECK(g.law.drying && g.phys.heat2 && !g.phys.vent, "#2185 setup: the drying air waits for the furnace");
+    g.run(kDryAir);
+    CHECK(!g.held && g.phys.fog, "#2185: no drying air, no hold");
+  }
+  // The engine's scheduled mist is plant water, not the law's: its window opens inside the hold.
+  {
+    namespace E = verdify_irr;
+    E::IrrProgram p = E::irr_rom_default();
+    p.schedule_member_mask = p.vpd_member_mask;  // the centre misters
+    E::IrrSlot& window = p.slots[p.slot_count++];
+    window.slot_id = 1;
+    window.line = E::kL04;
+    window.weekday_mask = 0x7F;
+    window.start = 600;
+    window.on_s = 45;
+    window.count = 1;
+    E::IrrPersist claims;
+    claims.save = [](const E::IrrClaims&, void*) { return true; };
+    claims.sync = [](void*) { return true; };
+    E::IrrRtcBlock rtc{};
+    E::IrrEngine eng{};
+    E::irr_engine_init(eng, &rtc, claims, true, nullptr);
+    const uint8_t hash[32] = {};
+    E::irr_use_program(eng, p, hash);
+    E::IrrOutputs out{};
+    const uint32_t due = 1793602800u + 600u * 60u;  // 2026-11-02 10:00 MST
+    GluePass g = after_drying_run();
+    int mist_s = 0;
+    for (int i = 0; i < 600; ++i) {  // the vent closes at about 200 s, the window is due at 400 s
+      g.run(kDryAir);
+      if (i % 5 != 0) continue;
+      E::IrrInputs in = E::irr_inputs_idle();
+      in.now_ms = uint32_t(100000 + i * 1000);
+      in.clock = E::irr_clock_from_epoch(due - 400u + uint32_t(i), -420);
+      in.relay_on_mask = out.relay_mask;
+      in.climate_demand = L::climate_demand(g.request, false, true, false, false);
+      E::irr_tick(eng, in, out);
+      if (g.held && (out.relay_mask & E::irr_bit(E::kL04))) mist_s += 5;
+    }
+    CHECK(g.held && !g.phys.vent && mist_s == int(window.on_s), "#2185: a scheduled mist pulse runs inside the hold");
+  }
+}
+
 // -- Review tests T1, T2, T3 ------------------------------------------------------------------------
 static void glue_review_t1_t2_t3() {
   // T1: a furnace start the AE10 cut holds off (a FANS press on the pass the relay layer would start heat2) is
@@ -2031,31 +2203,30 @@ static void glue_review_t1_t2_t3() {
 
 // -- F5: the boot grace waits for all four wall probes (third-flash boot, 2026-11-17 02:08:33Z) -------------
 // The wall readings of that boot (north, west, south, east): north is the wettest wall. Band 66.3 to 78.8,
-// VPD 0.80 to 1.33; 50 F outside. Each pass averages the probes that have reported, as the sensors.yaml lambdas
-// do, and the gate is told whether all four were in.
+// VPD 0.80 to 1.33; 50 F outside. Each pass takes the median of the probes that have reported, as the sensors.yaml
+// lambdas do (#2184), and the gate is told whether all four were in.
 struct F5Boot {
   int relay_passes = 0, first_relay_s = -1, dry_passes = 0;
   bool boot_wait_at_end = true;
 };
 static F5Boot f5_boot(const int report_s[4]) {
-  const double Tw[4] = {67.28, 68.90, 71.42, 71.96}, Vw[4] = {0.785, 0.856, 1.148, 1.132};
+  const float Tw[4] = {67.28f, 68.90f, 71.42f, 71.96f}, Vw[4] = {0.785f, 0.856f, 1.148f, 1.132f};
   L::State s;
   L::RelayState r = after_boot_wait();
   RelayOutputs phys{false, false, false, false, false, false};
   BootGrace grace{};
   F5Boot o;
   for (int sec = 0; sec < 90; ++sec) {
-    double T = 0, V = 0;
+    float T[4], V[4];
     int n = 0;
     for (int k = 0; k < 4; ++k)
       if (report_s[k] >= 0 && sec >= report_s[k]) {
-        T += Tw[k];
-        V += Vw[k];
-        ++n;
+        T[n] = Tw[k];
+        V[n++] = Vw[k];
       }
     const bool valid = n > 0;
     const bool wait = indoor_gate(grace, valid, n == 4, uint32_t(sec) * 1000u) == IndoorGate::kBootWait;
-    L::Inputs u = base_inputs(valid ? T / n : NAN, valid ? V / n : NAN);
+    L::Inputs u = base_inputs(wall_median(T, n), wall_median(V, n));
     u.band = L::Band{66.3, 78.8, 0.80, 1.33};
     u.temp_valid = !wait && valid;
     u.humidity_valid = u.temp_valid;
@@ -2084,8 +2255,8 @@ static F5Boot f5_boot(const int report_s[4]) {
 // temperature and humidity at 20 s, VPD at 35 s, the dew point (from the pair) at 50 s. Until every one is whole
 // the gate holds: no relay and no drying, and the grace ends at 50 s, not at 20 or 35.
 static void f5_boot_grace_skewed_readings() {
-  const double T4 = (67.28 + 68.90 + 71.42 + 71.96) / 4, T2 = (67.28 + 68.90) / 2;
-  const double V4 = (0.785 + 0.856 + 1.148 + 1.132) / 4, V2 = (0.785 + 0.856) / 2;
+  const double T4 = (68.90 + 71.42) / 2, T2 = (67.28 + 68.90) / 2;  // the medians of four and of two walls
+  const double V4 = (0.856 + 1.132) / 2, V2 = (0.785 + 0.856) / 2;
   L::State s;
   L::RelayState r = after_boot_wait();
   RelayOutputs phys{false, false, false, false, false, false};
@@ -2124,7 +2295,7 @@ static void f5_boot_grace_skewed_readings() {
 
 static void f5_boot_grace_all_walls() {
   // The hazard: north and west (the first two wall probes on the bus) are a drying request (VPD 0.82, under
-  // low + 0.05; 68.1 F, over low + 1.5); the four walls are not (0.98 kPa). North alone is under the start edge.
+  // low + 0.05; 68.1 F, over low + 1.5); the four walls are not (0.99 kPa). North alone is under the start edge.
   {
     L::State s;
     L::Inputs u = base_inputs((67.28 + 68.90) / 2, (0.785 + 0.856) / 2);  // north and west, first on the bus
@@ -2142,7 +2313,7 @@ static void f5_boot_grace_all_walls() {
     const int rep[4] = {3, 5, 20, 20};
     const F5Boot o = f5_boot(rep);
     CHECK((o.first_relay_s < 0 || o.first_relay_s >= 20) && o.dry_passes == 0 && !o.boot_wait_at_end,
-          "F5: no relay before the fourth probe; no drying run on the four-wall average");
+          "F5: no relay before the fourth probe; no drying run on the four walls");
   }
   // North at 3 s, west at 5 s, south at 20 s, east never: the grace ends at 60 s and the law runs on three.
   {
@@ -2178,6 +2349,80 @@ static void drying_meter_cadence() {
   CHECK(!L::drying_meter_due(true, 70000, 70000, 50000, false, false), "RLY-70: idle waits 300 s");
 }
 
+// #2189: the meter and the published label count a drying run for as long as its air, the vent finishing its minimum on
+// time after the request included. A pass is the controller's: the law, the relay pass, then both on its result.
+struct MeteredRun {
+  L::State s;
+  L::RelayState r = after_boot_wait();
+  RelayOutputs phys{false, false, false, false, false, false};
+  L::Output law{};
+  L::DryingMeter meter;
+  int vent_s = 0, labelled_s = 0;  // seconds the vent is open, and those labelled DEHUM_VENT
+  void pass(const L::Inputs& u, const ManualOverrides& ov = ManualOverrides{}) {
+    law = L::step_checked(s, u);
+    phys = L::relay_pass(r, law, L::RelayInputs{0, 0, false, 1000}, phys, ov, false, IDLE).out;
+    L::relay_sync(r, phys);
+    L::drying_meter_step(meter, s, r.drying_air, phys.vent, phys.fan1 || phys.fan2, u, 1000);
+    L::LegacyInputs in{};
+    in.T = u.T; in.vpd = u.vpd; in.band = u.band;
+    in.vent_on = phys.vent; in.fog_on = phys.fog; in.heat1_on = phys.heat1; in.drying = r.drying_air;
+    vent_s += phys.vent;
+    labelled_s += L::legacy_state(in).mode == DEHUM_VENT;
+  }
+};
+
+static void drying_meter_counts_the_tail() {
+  const double T = kBand.low + DRY_START_ABOVE_LOW_F + 2;
+  const L::Inputs wet = drying_inputs(T, kBand.vpd_low);  // asks for drying; `dry` is above its off line, in the band
+  const L::Inputs dry = drying_inputs(T, kBand.vpd_low + DRY_OFF_ABOVE_VPD_LOW_KPA + 0.1);
+  const ManualOverrides fans{true, false, false, false, false, false};
+  const ManualOverrides fans_closed{true, true, false, false, false, false};
+  MeteredRun after_demand;
+  for (int i = 0; i < 96; ++i) after_demand.pass(wet);
+  CHECK(after_demand.law.drying && after_demand.meter.s == 96, "#2189 setup: 1.6 minutes of demand");
+  // 1.6 minutes of demand and 5 minutes of open vent: 5 minutes in the meter and in the label, with the water and the
+  // heat of all of them.
+  {
+    MeteredRun g = after_demand;
+    for (int i = 0; i < 900; ++i) g.pass(dry);
+    CHECK(!g.phys.vent && g.vent_s >= int(VENT_MIN_ON_S) && g.vent_s <= int(VENT_MIN_ON_S) + 2,
+          "#2189 setup: 5 minutes of open vent");
+    CHECK(int(g.meter.s) == g.vent_s && g.labelled_s == g.vent_s, "#2189: the meter and the label count all of it");
+    MeteredRun held;  // the same open time with the demand held throughout
+    for (int i = 0; i < g.vent_s; ++i) held.pass(wet);
+    CHECK(held.meter.s == g.meter.s && std::abs(int(held.meter.g) - int(g.meter.g)) <= 1 &&
+              std::abs(int(held.meter.wh) - int(g.meter.wh)) <= 1 && g.meter.g > 0 && g.meter.wh > 0,
+          "#2189: the tail's water and heat count as the demand's");
+  }
+  // The tail counts as drying, not as drying refused, when the run stopped with the air still wet.
+  {
+    MeteredRun g = after_demand;
+    const L::Inputs cooler = drying_inputs(kBand.low + DRY_STOP_ABOVE_LOW_F - 0.01, kBand.vpd_low);
+    for (int i = 0; i < 900; ++i) g.pass(cooler);
+    CHECK(!g.law.drying && g.s.dry && int(g.meter.s) == g.vent_s && int(g.meter.rw) == 996 - g.vent_s,
+          "#2189: seconds refused begin when the vent has closed");
+  }
+  // Air that something else takes over in the tail is no longer the drying run's: cooling, or a person's fans.
+  {
+    MeteredRun g = after_demand;
+    for (int i = 0; i < 30; ++i) g.pass(base_inputs(kBand.high + 3, 1.0));
+    CHECK(g.law.cooling && g.phys.vent && g.meter.s == 96 && g.labelled_s == 96, "#2189: cooling is not drying");
+  }
+  {
+    MeteredRun g = after_demand;
+    for (int i = 0; i < 30; ++i) g.pass(dry, fans);
+    CHECK(g.phys.vent && g.phys.fan1 && g.phys.fan2 && g.meter.s == 96 && g.labelled_s == 96,
+          "#2189: a manual fan run in the tail is not drying");
+  }
+  // Nor is a person's fan run with the vent closed while the law asks to dry: the mark is set, the vent is not open.
+  {
+    MeteredRun g;
+    for (int i = 0; i < 30; ++i) g.pass(wet, fans_closed);
+    CHECK(g.law.drying && g.r.drying_air && !g.phys.vent && g.meter.s == 0 && g.meter.rw == 30 && g.labelled_s == 0,
+          "#2189: fans behind a closed vent carry nothing out");
+  }
+}
+
 int main() {
   port_equals_reference_law();
   port_equals_simulator_relay_layer();
@@ -2192,8 +2437,10 @@ int main() {
   law_fog_wet_rails();
   glue_heater_air_interlock();
   glue_drying_tail();
+  drying_holds_the_laws_wetting();
   f5_boot_grace_all_walls();
   drying_meter_cadence();
+  drying_meter_counts_the_tail();
   f5_boot_grace_skewed_readings();
   glue_review_t1_t2_t3();
   manual_runs();

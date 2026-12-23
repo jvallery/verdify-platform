@@ -49,6 +49,17 @@ def test_wall_probe_registers_have_end_to_end_bindings(controller, address, pref
         assert METRICS[f"climate.{column}"].raw.column == column
 
 
+def test_every_temperature_register_is_read_signed():
+    """#2182: below 0 °C the register holds a negative number; read unsigned, the reading is thrown away."""
+    for probe in ("exterior_intake", "case", "north_wall", "west_wall", "south_wall", "east_wall"):
+        config = _sensor(f"{probe}_temperature")
+        assert "address: 0x0000" in config
+        assert "value_type: S_WORD" in config
+    converted = [block for block in SENSORS.split("\n  - platform:") if "- lambda: ${modbus_temp_lambda}" in block]
+    assert len(converted) == 8  # the six air probes and the two soil probes
+    assert all("value_type: S_WORD" in block for block in converted)
+
+
 def test_native_qualification_is_bound_to_exact_migration():
     migration = ROOT / "db/migrations/322-sen0604-wall-soil-telemetry.sql"
     receipt = json.loads(

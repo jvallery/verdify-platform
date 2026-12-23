@@ -26,9 +26,9 @@ against `firmware/lib/climate_law.h`, `climate_law_glue.h`, `running_alone.h`, `
 - **One pass**, in order: the occupancy expiry; the indoor and outdoor readings (`running_alone.h`); the band (curve
   or corridor); the indoor gate (boot grace, run, or no indoor temperature); `climate_law::step_checked()` (the band
   check, then the law); the protection clear of the manual latches; the no-indoor table when there is no indoor
-  temperature; the fog dew-margin gate; `climate_law::relay_pass()` (the relay layer, then the manual runs and the
-  interlocks over the result); the relay drivers; the mister pulse request to the irrigation engine; the relay
-  counters and the drying meter; the gap log's collection; the published state.
+  temperature; the fog dew-margin gate; the drying hold on the law's fog and mist; `climate_law::relay_pass()` (the
+  relay layer, then the manual runs and the interlocks over the result); the relay drivers; the mister pulse request
+  to the irrigation engine; the relay counters and the drying meter; the gap log's collection; the published state.
 - **Pure core.** The law, the relay layer, the mister request, the input selection and the gap log's format and rules
   are pure functions over plain structs, with no ESPHome type, no clock and no hour, season or zone branch in the
   law. The same code runs on the ESP32 and in the host tests.
@@ -47,20 +47,25 @@ compiled from `verdify_schemas/climate_law.yaml`.
 
 | Source | Temperature | Humidity, VPD, dew point |
 |---|---|---|
-| Wall probes (north, west, south, east), averaged | the average, if inside -20 to 140 F | from the average; an averaged humidity above 100 % and up to 110 % reads as 100 % (a sensor at saturation); outside 0 to 110 %: no humidity |
+| Wall probes (north, west, south, east) | the median of the valid probes, if inside -20 to 140 F | the medians, and the dew point of the median temperature and humidity; a humidity above 100 % and up to 110 % reads as 100 % (a sensor at saturation); outside 0 to 110 %: no humidity |
 | Case sensor, while fresh (the walls invalid) | the case reading less the compiled offset, 1.6 F (`CASE_SENSOR_OFFSET_F`) | from the case probe's own temperature and humidity |
 | Neither | none: the state of section 7 | none |
 
+- **The house is the median of the wall probes** (`wall_median()`, #2184), so one probe in heated air does not steer
+  it: with four valid probes the mean of the middle two, with three the middle one, with two their mean. A probe is
+  valid for a quantity while that value is finite and the probe answered in the last 300 s. When the fourth probe
+  drops out or comes back, the house reading moves by half the distance between the middle two. The entities keep the
+  name average.
 - **Temperature and humidity are valid apart.** A valid temperature is all rules 1 to 4, 8 and 9 need. With no
   valid humidity, fog, misters and drying hold and nothing is substituted.
-- **The law's humidity rules run on the wall average only** (`law_humidity_valid()`): on the case sensor alone rules
+- **The law's humidity rules run on the wall probes only** (`law_humidity_valid()`): on the case sensor alone rules
   5 to 7 hold, at 100 F included; rules 1 to 4, 8 and 9 run.
-- **No substituted values.** A missing reading is missing. A plausible but wrong wall probe stays in the average;
+- **No substituted values.** A missing reading is missing. A plausible but wrong wall probe stays one of the four;
   `probe_validity.h` reports a probe that steps more than 6 F between samples (JUMP) or holds an identical reading for
   60 minutes (FLAT) in `probe_health`, as text only.
 - Per-zone VPD for the mister zone choice uses `zone_vpd_with_fallback()` (`firmware/lib/zone_vpd.h`): the zone's
-  own fresh probe, else the mean of the fresh peer probes, else the house average; the centre always uses the house
-  average.
+  own fresh probe, else the mean of the fresh peer probes, else the house reading; the centre always uses the house
+  reading.
 
 ### 3.2 Outdoor reading (`select_outdoor_reading()`)
 
@@ -119,6 +124,12 @@ indoor temperature, `V` the indoor VPD; the band is `low`, `high`, `vpd_low`, `v
 - **The law's own fog keeps the 8 F dew-point margin** (`law_fog_dew_margin_ok()`): outside the no-indoor state the
   fog request is dropped while the indoor temperature minus the dew point is under `WET_DEW_MARGIN_F`. The same gated
   request feeds the irrigation engine's climate demand.
+- **No wetting of the law's own while the house dries, or for ten minutes after** (`drying_wet_hold()`, #2185): the
+  fog and mist requests are dropped from the start of the drying air (`drying_air`, the minimum-on tail included,
+  section 5.3) until `DRYING_WET_HOLD_MS` after it. A cooling request ends the hold in the same pass, for good;
+  nothing else does, a VPD emergency included. A running fogger still finishes its minimum on time. A fogger press, a
+  fog run-once and the engine's scheduled mist are not held. The mister request and the engine's climate demand read
+  the held requests, so no drip yields to them. The time left is in RAM: after a restart there is no hold.
 
 ### 4.3 The drying cost
 
@@ -165,10 +176,10 @@ furnace starts at once. No climate relay is switched during the boot grace (sect
   cooling, and finishes its minimum on time even when the electric heater stops.
 - **The electric heater and the air.** The electric heater does not start into, and is cut at once by, an open vent
   or a running fan, except during the law's own drying and at the 40 F limit. The drying run's own vent and fan
-  finishing their minimum on time after the run stops count as drying: the heater keeps running through that tail
-  and gets no minimum-off stamp. The mark is cleared when the air is off or something else asks for it (cooling, the
-  no-indoor table, a manual run). A start also waits for the physical air to read off. A cut is not a start: it moves
-  no relay counter and no switch time.
+  finishing their minimum on time after the request ends count as drying: the heater keeps running through that tail
+  and gets no minimum-off stamp. The mark (`drying_air`) is cleared when the air is off or something else asks for it
+  (cooling, the no-indoor table, a manual run). A start also waits for the physical air to read off. A cut is not a
+  start: it moves no relay counter and no switch time.
 - **Manual fan runs** stop both heaters, vent open or closed.
 
 ### 5.4 When a minimum time is cut short
@@ -206,8 +217,9 @@ drip run (`irrigation`), the soft water budget (`resource_budget`, lifted in a V
 daily water ceiling (`water_ceiling`, SAF-4). The leak signal is not a hold: it raises the leak alert only.
 
 `fog_block_reason` publishes the hold's word, `served` while the fogger runs, `relay_min_off` while the law asks for
-fog and the fogger waits its minimum off time, `dew_margin` while the law's fog is held by the dew-point margin, or
-`none`.
+fog and the fogger waits its minimum off time, `vent_interlock` while the law's fog is held by the drying hold of
+section 4.2, `dew_margin` while it is held by the dew-point margin, or `none`. `moisture_block_reason` uses the same
+word for the misters.
 
 ### 6.2 The climate mister pulse request (`mister_step()`)
 
@@ -230,7 +242,7 @@ irrigation engine for one pulse at a time through `irr_vpd_grant()`:
 ### 7.1 Boot grace
 
 After a boot the controller waits (`indoor_gate()` in `firmware/lib/running_alone.h`). From the fourth flash
-(#1738) the boot grace ends when the indoor temperature is valid and every wall average the law reads was last
+(#1738) the boot grace ends when the indoor temperature is valid and every wall reading the law uses was last
 computed over all four wall probes, or 60 seconds after boot, whichever comes first; before it, at the first valid
 indoor temperature or 60 seconds. Until then no climate relay is switched. Meanwhile the label is not a sensor fault (so the irrigation engine sees none), no
 alert is raised and no state record is published; the manual runs still act. After the grace, a missing indoor
@@ -287,8 +299,8 @@ read-only on the host. Irrigation and lighting keep their own clock tests.
 
 The law's constants are compiled; the anchors and the drying cost limit are in flash; the ephemeris is computed
 on-chip; the outdoor reading has a local second source (the intake probe). WiFi loss causes no restart
-(`wifi.reboot_timeout: 0s`). The relay counters and fan run seconds are copied to flash 10 minutes after a boot, then
-at most once an hour and on a planned shutdown, and restored at boot. The drying meter is not persisted; it counts
+(`wifi.reboot_timeout: 0s`). The relay counters are copied to flash 10 minutes after a boot, then at most
+once an hour and on a planned shutdown, and restored at boot. The drying meter is not persisted; it counts
 from 0 at every boot.
 
 ### 9.3 The gap log (`gap_log.h`, `gap_log_esphome.h`)
@@ -304,9 +316,9 @@ While the host is away there is no anchor reconciliation and no live telemetry. 
   ring. A power cut or panic loses at most the open quarter; a clean restart loses nothing.
 - **Time.** A quarter written while the clock is trusted carries epoch seconds and the offset from uptime; one
   written without a trusted clock carries uptime seconds, and the host places it from an offset of the same boot.
-- **Liveness.** The recorder is the API client whose `client_info` is exactly the library default (`aioesphomeapi`)
-  or starts with `verdify-ingestor`, keyed on its connection id; Home Assistant is not the recorder. A quarter is
-  live when the same recorder connection was up for all of it. Live quarters are never replayed.
+- **Liveness.** The recorder is the API client whose `client_info` starts with `verdify-ingestor`, keyed on its
+  connection id; Home Assistant, a tool or a client without a name of its own is not the recorder. A quarter is live
+  when the same recorder connection was up for all of it. Live quarters are never replayed.
 - **Replay.** A pass starts while there is a quarter to send and the recorder has been connected for 60 s, its
   connection has nothing queued, and the free heap is at least 20 KB with a minute low of at least 24 KB. It sends
   `G1` lines (a begin line, each quarter's header, climate and transition lines, an end line) on the text sensor
@@ -354,10 +366,11 @@ during the boot grace:
 
 ### 11.2 Other records
 
-- `climate_drying_meter`: `s` seconds of a drying run with the vent open, `g` grams of water and `wh` watt-hours of
+- `climate_drying_meter`: `s` seconds of a drying run with the vent open, the tail of its minimum on time included
+  (#2189: a run lasts as long as its air, `drying_air` of section 5.3), `g` grams of water and `wh` watt-hours of
   heat carried out (with the compiled air exchange), `rw` seconds drying was wanted and not running. Not persisted.
-- `relay_counters`: lifetime starts of heat1, heat2, fan1, fan2, fog and vent, and fan run seconds; persisted. A
-  start is an OFF-to-ON edge after the relay layer has run.
+- `relay_counters` (version 2): lifetime starts (`h1`, `h2`, `f1`, `f2`, `fg`, `vt`) and run seconds (`h1s` and so on)
+  of heat1, heat2, fan1, fan2, fog and vent; persisted. A start is an OFF-to-ON edge after the relay layer has run.
 - `outdoor_source`, `band_source`, `sntp_valid`, and `climate_law_constants` (the hash of the compiled constants).
 - **Controller health**, every 60 s: Free Heap Minute Low and Largest Heap Block Minute Low (kB), Control Loop Worst
   Minute (ms), NVS Write Worst Minute (ms, 0 when nothing was written), each over its own one-minute window; Restart
@@ -376,7 +389,7 @@ The mode, action and priority axis are derived from the relays, the first row th
 | At or below 40 F | `SAFETY_HEAT` | `SAFETY_HEAT` | safety |
 | Vent open, fogger on | `VENTILATE` | `VENT_COOL_FOG_ASSIST` | temp |
 | Vent open, a mister on | `VENTILATE` | `VENT_COOL_MIST_ASSIST` | temp |
-| Vent open for drying | `DEHUM_VENT` | `DEHUM_VENT` | vpd |
+| Vent open for drying, the run's tail included (`drying_air`, section 5.3) | `DEHUM_VENT` | `DEHUM_VENT` | vpd |
 | Vent open otherwise | `VENTILATE` | `VENT_COOL` | temp |
 | Vent closed, fogger on | `SEALED_MIST` (stage `FOG`) | `SEALED_FOG` | vpd |
 | Vent closed, a mister on | `SEALED_MIST` (stage `S1`) | `SEALED_HUMIDIFY` | vpd |

@@ -118,7 +118,7 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   `ota.on_begin` closes every wet relay (L01 to L10 and fog). Fans, vent and heat keep their state until the
   reboot.
 - **What a flash resets.** The controller's relays drop at the reboot. Under the law no climate relay is switched
-  until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall average
+  until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall reading
   computed over all four wall probes, or 60 s after boot, whichever comes first; before it, the first valid indoor
   temperature or 60 s); then every relay is available except the furnace, which waits one minimum off time (300 s; not at or below 40 F). The band
   edges, the drying cost limit and the soft water budget are kept in the controller's flash, and the law's

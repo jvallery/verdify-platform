@@ -22,7 +22,7 @@ Sources:
 **Heap is the one tight resource, and only at a reconnect.**
 - Free heap is about 70 KB in steady state, but a host reconnect takes about 60 KB for a moment.
 - The since-boot low-water mark is 8.5 KB on the running build, and October builds went down to 1.4 KB without a reset [F].
-- The cause is the per-connection burst of entity information and states, and it scales with the entity count (536 entities [F]).
+- The likely cause is the WiFi driver's buffers on a link that cannot deliver, not the burst of entity information and states (section 2) [E].
 
 **The gap log (about 14 KB) does not fit today.**
 - It fits only after the 4.3 deletions remove about a third of the entities [E].
@@ -76,10 +76,11 @@ At about 98 KB of .bss for 536 entities and 301 globals, an entity costs about 1
 - Earlier builds: since-boot low-water 2.3 KB (10-17 to 10-24) and 1.4 KB (10-24 on), with no reset (reset=3, software, the flash). July: chronic 3-8 KB ended in a task watchdog reset (#428).
 
 **What a reconnect costs (about 60 KB for a moment).** Read from the firmware, ESPHome 2026.6.5's API and the logs:
-- **(1) The dominant cost [E, strongest candidate]:** a client that connects (the ingestor, or the second peer) gets the entity list and then every state.
-  - At about 100-120 B per entity description, 536 entities come to about 55-65 KB.
-  - The batch and overflow buffers (patched, `build_api_batch_patch.py`) and lwIP's send queue hold what the socket cannot take yet. WiFi transmit buffers ([D] dynamic, up to 32 at about 1.6 KB) hold frames until the access point acknowledges them.
-  - The measured batch-buffer growth (2 to 5-8 KB) and the fragmentation afterwards (largest block 68 to 38 KB) match this.
+- **(1) The dominant cost [E, strongest candidate; the device does not report where its memory sits]:** the WiFi driver's dynamic buffers, `CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM` and `CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM`, on a link that cannot deliver.
+  - Every frame that waits holds a heap buffer of its own length, up to about 1.6 KB: a sent one until the driver is done with it, a received one until lwIP and the application have read it. ESP-IDF's default is 32 in each direction, about 102 KB together and more than the whole free heap [F, ESP-IDF 5.5.4 `components/esp_wifi/Kconfig` and the WiFi guide, "Wi-Fi Buffer Usage"].
+  - `firmware/greenhouse.yaml` sets both limits to 16, about 51 KB together. A good link gains nothing, because a buffer exists only while its frame waits. A stall can take up to about 26 KB less in each direction [E].
+  - At the limit the driver refuses the frame. lwIP keeps TCP data and sends it again; a UDP packet is lost [F, `wlanif.c`]. The TCP send buffer stays at 5,760 B for each connection [D].
+  - Not the entity list and the states, the first candidate of this note. Build 2026.11.25.2228.ddeb6d5a has 382 entities instead of 536, and free memory still fell to 2.7 KB (27 November) and 3.9 KB (18 December). Minutes after that second stall about 21 KB were still missing (66.5 KB free, before and after it 88 KB), while the API's overflow and pending bytes were 0 and its batch buffer held 2 KB, as before [F, `heap_profile`].
 - (2) The dispatcher's seed and reconcile: 56 + 18 setting writes. Each is a small message plus a preference write, and ESPHome batches flash writes, so this is small.
 - (3) Station packet JSON: one parse of about 400 B every 60 s, a few KB transient; rapid_wind is ignored by design.
 - (4) Logs: task log buffer 768 B, small.

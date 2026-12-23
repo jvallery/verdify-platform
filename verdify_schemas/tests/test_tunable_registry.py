@@ -651,7 +651,7 @@ class TestActivityDirectWetGuards:
             "if(!west_wet_allowed) irr_climate_close(id(west_wall_mister), verdify_irr::kL09);",
             "if(!center_wet_allowed) irr_climate_close(id(center_mister), verdify_irr::kL04);",
             "const bool any_mister_wet_allowed = south_wet_allowed || west_wet_allowed || center_wet_allowed;",
-            "law.mist && any_mister_wet_allowed",
+            "law_request.mist && any_mister_wet_allowed",
             "active_zone_gate_closed",
             "mister_in.allowed[ZONE_CENTER] = center_wet_allowed;",
             "mister_in.allowed[ZONE_SOUTH] = south_wet_allowed;",

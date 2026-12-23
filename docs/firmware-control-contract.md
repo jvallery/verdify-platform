@@ -13,7 +13,7 @@ system overview in [`CONTROL-ARCHITECTURE.md`](CONTROL-ARCHITECTURE.md).
 | Kind | What | Where it comes from | Changed by |
 |---|---|---|---|
 | Compiled constant | Every number of the climate law: thresholds relative to the band, relay minimum times, protection limits, mister cadence, the values the irrigation engine and lighting read from the climate path (appendix E of the plan) | `verdify_schemas/climate_law.yaml`, generated into `firmware/lib/climate_law_constants_generated.h` | A firmware release |
-| Stored setting | The band anchors, the drying cost limit, the operator switches, `manual_override_timeout_min`, the soft water budget, the lighting settings, the irrigation program | The database, delivered by the ingestor, kept in flash on the controller | The owner on the dashboard (agents: operator switches only) |
+| Stored setting | The band anchors, the drying cost limit, the operator switches, `manual_override_timeout_min`, the soft water budget, the lighting settings, the irrigation program | The database, delivered by the ingestor, kept in flash on the controller. The numbers among the lighting settings (hours, light levels, minimum times) are not: after a start the built-in ones apply until the ingestor has written them | The owner on the dashboard (agents: operator switches only) |
 | Physics and calibration | Psychrometric coefficients, unit conversions, sensor plausibility ranges, the case sensor offset | The constants file where the law uses them; named constants in `firmware/lib/running_alone.h` for input selection | A firmware release |
 
 The law reads no climate setting except the band and the drying cost limit. There is no planner setting.
@@ -148,6 +148,9 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
 - **Occupancy.** A confirmed occupancy (pushed by the ingestor, expiring after 60 minutes) holds the law's fog, the
   misters, scheduled and run-now mist and the fog run-once; unknown occupancy holds nothing; drips never read it; the
   law's fans and vent run with a person inside.
+- **Drying.** From the start of the drying air until ten minutes after it the law's fog and mister requests are
+  dropped, unless the law asks for cooling (`climate_law::drying_wet_hold()`), and no drip yields to a dropped request.
+  A fogger press, a fog run-once and the engine's scheduled mist run on.
 - **Water.** SAF-4 and the soft budget count the site meter whenever a mister relay or the fogger is on, whatever
   opened it. The soft budget holds the law's fog and the misters except in a VPD emergency (2.5 kPa, compiled).
 - **Leak.** `leak_detected` raises the leak alert and nothing else.
@@ -156,9 +159,10 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   then 30, and latches on its third fault; a schedule-only zone, L08 or L10 latches on its first. A latch holds until
   local midnight or `clear_fault`; `irr_state` publishes each end time.
 - **Engine inputs.** `sensor_fault` is no valid indoor temperature after the boot wait; `safety_cool` is 100 F or
-  above; `vpd_emergency` is the highest house or zone VPD above 2.5 kPa; `climate_demand` is the law's fog or mist
-  request with every hold but the drips passing (`climate_law::climate_demand()`), so a request held by occupancy,
-  the water ceiling or the cold-house guard never makes a drip yield.
+  above; `vpd_emergency` is the house VPD, or the second-highest of the three zone probes, above 2.5 kPa, so one probe
+  in heated air raises none and with a single valid probe the house reading alone counts; `climate_demand` is the
+  law's fog or mist request with every hold but the drips passing (`climate_law::climate_demand()`), so a request held
+  by occupancy, the water ceiling or the cold-house guard never makes a drip yield.
 
 ## 9. Lighting
 
@@ -192,6 +196,19 @@ when the deadline passes the schedule's decision applies at once, measured from 
 sends `light_<c>_auto`, which zeroes the deadline; `clear` leaves light holds alone. A hold is not restored after a
 reboot, and invalid controller time still forces both relays OFF.
 
+### 9.3 Lamp commands (#2121, #2190)
+
+A lamp command is one call to Home Assistant over its API connection; the call is lost while that connection is away,
+and the controller's switch then shows what was asked, not what the lamp did. Every change of the decision is sent at
+once. After a start the current decision is also sent once, whatever the restored switch shows, as soon as Home
+Assistant is ready: 30 s after the first exchange on its own connection (the ingestor's does not count). A command
+that went out while Home Assistant was not ready is treated the same way: the decision of that moment is sent once
+when it is ready, but not while a manual light hold runs. Nothing else is repeated, because a loop would fight a
+person's own switch. The rule is `lamp_command_due()` in `firmware/lib/greenhouse_logic.h`.
+
+After a start in full sun both lamps burn for up to a minute and a half. Until the weather station has reported, the
+light sensor in the house counts, and it reads far too low; a lamp then stays on for at least 120 s.
+
 ## 10. Literals outside the constants file
 
 | Category | Where | Rule |
@@ -199,6 +216,7 @@ reboot, and invalid controller time still forces both relays OFF.
 | Indoor plausibility (-20 to 140 F), wall humidity read as 100 % up to 110 %, probe staleness (300 s), boot grace (at most 60 s), no-indoor hysteresis (1.0 F), counter save times | `firmware/lib/running_alone.h` (`running_alone_k`) | Named constants, host-tested in `firmware/test/test_running_alone.cpp` |
 | The doubly blind restart windows (10 and 60 minutes) | `running_alone.h` | Named there so the constants hash does not move; ratified by the owner |
 | State record cadence (5 s on change, 60 s heartbeat) | `climate_law_glue.h` | Presentation, not control |
+| The hold on the law's fog and mist after a drying run (10 minutes, `DRYING_WET_HOLD_MS`) | `climate_law_glue.h` | Named there so the constants hash does not move (#2185); host-tested in `firmware/test/test_climate_law.cpp` |
 | Gap log format, ring size, arming and stopping gates, replay conditions | `firmware/lib/gap_log.h` | Named constants, host-tested in `firmware/test/test_gap_log.cpp` |
 | Manual run minutes (1 to 120) | `greenhouse_logic.h` (`manual_override_minutes()`) | The same range as the registry row and the service |
 | Psychrometric constants of the law | `climate_law.yaml` | Compiled with the law |

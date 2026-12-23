@@ -245,7 +245,7 @@ text_sensor:
     update_interval: never
     lambda: |-
       return { id(fan_lead_is_fan1) ? "Fan 1" : "Fan 2" };
-  # Phase 2 (contracts/phase2-entities.md): lifetime relay starts and fan run
+  # Phase 2 (contracts/phase2-entities.md): lifetime relay starts and run
   # seconds as one JSON object, and the outdoor source the controller uses.
   # Both are published by the control loop (controls.yaml).
   - platform: template

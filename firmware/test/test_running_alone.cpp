@@ -10,8 +10,10 @@
 #include "probe_validity.h"
 #include "heap_diagnostics.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -239,6 +241,40 @@ TEST(fog_and_misters_work_on_the_corridor_with_no_clock) {
 }
 
 // ── 2. The indoor reading: validity split, no substituted value (RULINGS G2) ──
+
+static float median_of(std::vector<float> v) { return wall_median(v.data(), int(v.size())); }
+
+TEST(house_reading_is_the_median_of_the_valid_wall_probes) {
+    // #2184. The second probe stands in heated air, 12 F above the others.
+    ASSERT_NEAR(median_of({68.4f, 80.4f, 67.2f, 69.0f}), 68.7f, 1e-4f);  // four: the mean of the middle two
+    ASSERT_EQ(median_of({80.4f, 67.2f, 69.0f}), 69.0f);                  // three: the middle one
+    ASSERT_NEAR(median_of({80.4f, 67.2f}), 73.8f, 1e-4f);                // two: their mean
+    ASSERT_EQ(median_of({80.4f}), 80.4f);                                // one: itself
+    ASSERT_TRUE(std::isnan(median_of({})));                              // none: no reading, never 0
+    std::vector<float> walls = {67.2f, 68.4f, 69.0f, 80.4f};             // whichever probe stands where
+    do {
+        ASSERT_NEAR(median_of(walls), 68.7f, 1e-4f);
+    } while (std::next_permutation(walls.begin(), walls.end()));
+    // However far the one probe runs away, up or down, the house stays inside the other three.
+    for (float wrong : {-40.0f, 60.0f, 68.5f, 80.4f, 500.0f}) {
+        const float house = median_of({68.4f, wrong, 67.2f, 69.0f});
+        ASSERT_TRUE(house >= 67.2f && house <= 69.0f);
+    }
+    PASS();
+}
+
+TEST(a_wall_probe_that_comes_and_goes_moves_the_house_by_half_the_middle_gap) {
+    // #2184: the step when four valid probes become three, whichever one drops out: half the distance between the
+    // middle two (68.4 and 69.0), and never toward the probe in heated air.
+    const std::vector<float> walls = {67.2f, 68.4f, 69.0f, 80.4f};
+    const float four = median_of(walls);
+    for (size_t gone = 0; gone < walls.size(); ++gone) {
+        std::vector<float> three = walls;
+        three.erase(three.begin() + long(gone));
+        ASSERT_NEAR(median_of(three) - four, gone < 2 ? 0.3f : -0.3f, 1e-4f);
+    }
+    PASS();
+}
 
 TEST(wall_probes_are_used_while_their_temperature_is_valid) {
     const IndoorReading r = select_indoor_reading(70.0f, 55.0f, 1.10f, 52.0f, true, 75.0f, 40.0f);
@@ -637,9 +673,9 @@ TEST(every_relay_but_the_furnace_is_available_at_boot) {
     PASS();
 }
 
-// ── 6. Relay starts and fan run seconds across a restart ─────────────────
+// ── 6. Relay starts and run seconds across a restart ─────────────────────
 
-TEST(relay_counters_count_starts_and_fan_seconds) {
+TEST(relay_counters_count_starts_and_run_seconds) {
     RelayCounters c{};
     const bool off[kCountedRelays] = {false, false, false, false, false, false};
     bool on[kCountedRelays] = {true, false, true, false, false, true};
@@ -648,17 +684,49 @@ TEST(relay_counters_count_starts_and_fan_seconds) {
     ASSERT_EQ(c.starts[2], 1u);
     ASSERT_EQ(c.starts[5], 1u);
     ASSERT_EQ(c.starts[1] + c.starts[3] + c.starts[4], 0u);
-    ASSERT_EQ(c.fan_run_s[0], 0u);  // fan1 was off over the interval that ended
+    ASSERT_EQ(c.run_s[kFan1Index], 0u);  // fan1 was off over the interval that ended
     for (int i = 0; i < 9; ++i) relay_counters_tick(c, on, on, 250u);
     ASSERT_EQ(c.starts[2], 1u);
-    ASSERT_EQ(c.fan_run_s[0], 2u);
-    ASSERT_EQ(c.fan_run_ms_carry[0], 250u);
-    ASSERT_EQ(c.fan_run_s[1], 0u);
+    ASSERT_EQ(c.run_s[kFan1Index], 2u);
+    ASSERT_EQ(c.run_ms_carry[kFan1Index], 250u);
+    ASSERT_EQ(c.run_s[kFan2Index], 0u);
     relay_counters_tick(c, on, off, 750u);  // the last ON interval still counts
-    ASSERT_EQ(c.fan_run_s[0], 3u);
-    ASSERT_EQ(c.fan_run_ms_carry[0], 0u);
+    ASSERT_EQ(c.run_s[kFan1Index], 3u);
+    ASSERT_EQ(c.run_ms_carry[kFan1Index], 0u);
     relay_counters_tick(c, off, on, 1000u);  // a second start
     ASSERT_EQ(c.starts[2], 2u);
+    // Version 2: every relay counts its own seconds, and a relay that is off counts none.
+    for (int i = 0; i < kCountedRelays; ++i) {
+        RelayCounters one{};
+        bool only[kCountedRelays] = {false, false, false, false, false, false};
+        only[i] = true;
+        relay_counters_tick(one, only, only, 1500u);
+        relay_counters_tick(one, only, off, 2500u);
+        relay_counters_tick(one, off, off, 60000u);
+        for (int j = 0; j < kCountedRelays; ++j) ASSERT_EQ(one.run_s[j], j == i ? 4u : 0u);
+        one.run_s[i] = UINT32_MAX - 1u;  // stops at the maximum instead of starting again at 0
+        relay_counters_tick(one, only, only, 5000u);
+        ASSERT_EQ(one.run_s[i], UINT32_MAX);
+    }
+    PASS();
+}
+
+TEST(relay_counters_payload_is_version_2) {
+    // The keys, their order and the version as the host takes them (verdify_schemas/telemetry.py). Every value
+    // differs, so a counter under the wrong key shows.
+    const uint32_t starts[kCountedRelays] = {11u, 12u, 13u, 14u, 15u, 16u};
+    const uint32_t run_s[kCountedRelays] = {21u, 22u, 23u, 24u, 25u, 26u};
+    char json[kRelayCountersJsonSize];
+    relay_counters_json(relay_counters_restore(starts, run_s), json);
+    ASSERT_EQ(std::string(json),
+              std::string("{\"v\":2,\"h1\":11,\"h2\":12,\"f1\":13,\"f2\":14,\"fg\":15,\"vt\":16,"
+                          "\"f1s\":23,\"f2s\":24,\"h1s\":21,\"h2s\":22,\"fgs\":25,\"vts\":26}"));
+    // Every counter at its maximum still fits, whole.
+    uint32_t most[kCountedRelays];
+    for (uint32_t& m : most) m = UINT32_MAX;
+    relay_counters_json(relay_counters_restore(most, most), json);
+    ASSERT_EQ(std::strlen(json), sizeof(json) - 1);
+    ASSERT_EQ(json[sizeof(json) - 2], '}');
     PASS();
 }
 
@@ -673,20 +741,22 @@ TEST(relay_counters_are_saved_at_ten_minutes_then_hourly_and_restored) {
     RelayCounterStore& store = relay_counter_store();
     ASSERT_FALSE(store.restored || store.saved_since_boot);
     const uint32_t saved_starts[kCountedRelays] = {11u, 2u, 30u, 29u, 7u, 41u};
-    const uint32_t saved_fans[2] = {86400u, 86000u};
-    store.counters = relay_counters_restore(saved_starts, saved_fans);
+    const uint32_t saved_run_s[kCountedRelays] = {700000u, 9000u, 86400u, 86000u, 54000u, 120000u};
+    store.counters = relay_counters_restore(saved_starts, saved_run_s);
     store.restored = true;
     RelayCounters& c = relay_counter_store().counters;
     ASSERT_EQ(c.starts[0], 11u);
     ASSERT_EQ(c.starts[5], 41u);
-    ASSERT_EQ(c.fan_run_s[1], 86000u);
-    ASSERT_EQ(c.fan_run_ms_carry[0], 0u);
+    for (int i = 0; i < kCountedRelays; ++i) {
+        ASSERT_EQ(c.run_s[i], saved_run_s[i]);
+        ASSERT_EQ(c.run_ms_carry[i], 0u);
+    }
     const bool off[kCountedRelays] = {false, false, false, false, false, false};
     const bool on[kCountedRelays] = {false, false, false, true, false, true};
     relay_counters_tick(c, off, on, 1000u);
     relay_counters_tick(c, on, on, 5000u);
     ASSERT_EQ(relay_counter_store().counters.starts[3], 30u);
-    ASSERT_EQ(relay_counter_store().counters.fan_run_s[1], 86005u);
+    ASSERT_EQ(relay_counter_store().counters.run_s[kFan2Index], 86005u);
     PASS();
 }
 

@@ -192,7 +192,7 @@ interval:
           }
           // Phase 2 (#1643, RULINGS G2): no substituted indoor value, and validity
           // split into temperature and humidity (select_indoor_reading(),
-          // lib/running_alone.h). The temperature is the wall average, else the
+          // lib/running_alone.h). The temperature is the wall median, else the
           // fresh case probe less the compiled offset; humidity only from the same
           // source (else NaN: humidity control holds, temperature control runs).
           // No valid temperature is SENSOR_FAULT and the outdoor rule of decision
@@ -206,7 +206,7 @@ interval:
           const float Tin = indoor.temp_f;
           const float RHin = indoor.rh_pct;
           // G3, F5: after a boot, wait until all four wall probes are in every wall
-          // reading the law uses (the three averages and the dew point: wall_avgs_full
+          // reading the law uses (temperature, humidity, VPD, dew point: wall_avgs_full
           // 15), at most 60 s: no climate relay is switched and the mode is not a sensor
           // fault. After 60 s the law runs on the probes it has.
           static BootGrace boot_grace{};
@@ -307,18 +307,20 @@ interval:
           // and economiser gate are gone. The law takes the band (section 8+9) and
           // its compiled numbers, the 40/100 F protection limits included.
 
-                    /**************** 7 — fan run seconds and the lead ****************/
+                    /**************** 7 — relay counters and the lead fan *************/
           // Phase 2: the lifetime counters, restored once from flash at the first
           // tick into the RAM store the shutdown hook also reads. They are
-          // telemetry; the lead alternates by episode (ruling AB8), and the run
+          // telemetry; the lead alternates by episode (ruling AB8), and the fans' run
           // seconds pick only the first lead after a restart.
           RelayCounterStore& counter_store = relay_counter_store();
           if (!counter_store.restored) {
             const uint32_t saved_starts[kCountedRelays] = {
                 id(persist_starts_heat1), id(persist_starts_heat2), id(persist_starts_fan1),
                 id(persist_starts_fan2), id(persist_starts_fog), id(persist_starts_vent)};
-            const uint32_t saved_fan_s[2] = {id(persist_fan1_run_s), id(persist_fan2_run_s)};
-            counter_store.counters = relay_counters_restore(saved_starts, saved_fan_s);
+            const uint32_t saved_run_s[kCountedRelays] = {
+                id(persist_heat1_run_s), id(persist_heat2_run_s), id(persist_fan1_run_s),
+                id(persist_fan2_run_s), id(persist_fog_run_s), id(persist_vent_run_s)};
+            counter_store.counters = relay_counters_restore(saved_starts, saved_run_s);
             counter_store.restored = true;
           }
           RelayCounters& relay_counters = counter_store.counters;
@@ -512,7 +514,7 @@ interval:
           law_in.dp_f = indoor.dew_point_f;
           law_in.band = {sv2_temp_low, sv2_temp_high, sv2_vpd_low, sv2_vpd_high};
           law_in.temp_valid = law_temp_valid;
-          // RULINGS AG1 (plan 4.2): the humidity rules run on the wall averages only; on the
+          // RULINGS AG1 (plan 4.2): the humidity rules run on the wall probes only; on the
           // case sensor they hold (no fog, mist or drying on the case air, 100 F included).
           law_in.humidity_valid = climate_law::law_humidity_valid(law_temp_valid, indoor);
           law_in.out_ok = outdoor.source != OutdoorSource::kNone && outdoor_data_fresh(outdoor.age_s);
@@ -633,7 +635,7 @@ interval:
           // water budget is exhausted. Include house and zone VPD so a
           // safety miss is not hidden by stale/missing local sensors.
           // Phase 3 (B3): the emergency level is compiled (VPD_EMERGENCY_KPA), the
-          // terms are today's (the house and the raw zone probes).
+          // terms are the house and the second-highest raw zone probe (#2184).
           const double emergency_zone_vpd[ZONE_COUNT] = {
               NAN, id(vpd_south).state, id(vpd_west).state, id(vpd_east).state};
           const bool climate_vpd_emergency = climate_law::vpd_emergency(VPD, emergency_zone_vpd);
@@ -722,9 +724,14 @@ interval:
           // SENSOR_FAULT, under WET_DEW_MARGIN_F the request drops); the engine's fog demand
           // below reads the same gated request.
           if (!climate_law::law_fog_dew_margin_ok(mode, Tin, indoor.dew_point_f)) law_request.fog = false;
+          // #2185: no fog and no climate mist of the law's own from the start of the drying air
+          // until ten minutes after it, except while cooling.
+          static uint32_t drying_wet_hold_ms = 0;
+          const bool drying_wet_hold =
+              climate_law::drying_wet_hold(drying_wet_hold_ms, law_request, law_relays.drying_air, raw_dt_ms);
           climate_law::RelayInputs law_relay_in{};
-          law_relay_in.fan1_run_s = relay_counters.fan_run_s[0];
-          law_relay_in.fan2_run_s = relay_counters.fan_run_s[1];
+          law_relay_in.fan1_run_s = relay_counters.run_s[kFan1Index];
+          law_relay_in.fan2_run_s = relay_counters.run_s[kFan2Index];
           law_relay_in.fog_hold = fog_hold;
           // F5: the law's layers count the wall-clock interval (now - last, unsigned), as the contract states; each
           // saturates, so a stall counts as the time it lasted (a pulse closes on time, a minimum time is not
@@ -765,8 +772,8 @@ interval:
           if (law_relays.lead_fan1 != id(fan_lead_is_fan1) || !lead_fan_published) {
             if (law_relays.lead_fan1 != id(fan_lead_is_fan1)) {
               ESP_LOGI("lead", "Lead fan -> %s (fan1=%lus fan2=%lus)", law_relays.lead_fan1 ? "Fan 1" : "Fan 2",
-                       static_cast<unsigned long>(relay_counters.fan_run_s[0]),
-                       static_cast<unsigned long>(relay_counters.fan_run_s[1]));
+                       static_cast<unsigned long>(relay_counters.run_s[kFan1Index]),
+                       static_cast<unsigned long>(relay_counters.run_s[kFan2Index]));
             }
             id(fan_lead_is_fan1) = law_relays.lead_fan1;
             id(ts_lead_fan).publish_state(law_relays.lead_fan1 ? "Fan 1" : "Fan 2");
@@ -812,7 +819,7 @@ interval:
           if(!relay_was_on[4] && id(fog_rly)->state)   id(cnt_fog_today) += 1;
           if(!relay_was_on[5] && id(vent_rly)->state)  id(cnt_vent_today) += 1;
 
-          // Phase 2: lifetime relay starts and fan run seconds (Relay Counters).
+          // Phase 2: lifetime relay starts and run seconds (Relay Counters).
           // Counted in RAM every tick, copied to the restore_value globals ten
           // minutes after a boot, then at most once an hour (so flash is written at
           // most hourly), and on a planned shutdown (greenhouse.yaml on_shutdown);
@@ -830,8 +837,12 @@ interval:
               id(persist_starts_fan2)  = relay_counters.starts[3];
               id(persist_starts_fog)   = relay_counters.starts[4];
               id(persist_starts_vent)  = relay_counters.starts[5];
-              id(persist_fan1_run_s)   = relay_counters.fan_run_s[0];
-              id(persist_fan2_run_s)   = relay_counters.fan_run_s[1];
+              id(persist_heat1_run_s)  = relay_counters.run_s[0];
+              id(persist_heat2_run_s)  = relay_counters.run_s[1];
+              id(persist_fan1_run_s)   = relay_counters.run_s[2];
+              id(persist_fan2_run_s)   = relay_counters.run_s[3];
+              id(persist_fog_run_s)    = relay_counters.run_s[4];
+              id(persist_vent_run_s)   = relay_counters.run_s[5];
               counter_store.last_save_ms = now_ms;
               counter_store.saved_since_boot = true;
             }
@@ -839,13 +850,8 @@ interval:
             static bool counters_published = false;
             if ((!counters_published && now_ms >= 15000UL) ||
                 (counters_published && now_ms - counters_pub_ms >= 300000UL)) {
-              static char counters_json[160];
-              snprintf(counters_json, sizeof(counters_json),
-                       "{\"v\":1,\"h1\":%lu,\"h2\":%lu,\"f1\":%lu,\"f2\":%lu,\"fg\":%lu,\"vt\":%lu,\"f1s\":%lu,\"f2s\":%lu}",
-                       (unsigned long) relay_counters.starts[0], (unsigned long) relay_counters.starts[1],
-                       (unsigned long) relay_counters.starts[2], (unsigned long) relay_counters.starts[3],
-                       (unsigned long) relay_counters.starts[4], (unsigned long) relay_counters.starts[5],
-                       (unsigned long) relay_counters.fan_run_s[0], (unsigned long) relay_counters.fan_run_s[1]);
+              static char counters_json[kRelayCountersJsonSize];
+              relay_counters_json(relay_counters, counters_json);
               id(gh_relay_counters).publish_state(counters_json);
               counters_pub_ms = now_ms;
               counters_published = true;
@@ -953,7 +959,7 @@ interval:
             const bool irrigation_block = irrigation_water_conflict;
             // The pulse request with every hold of plan 8.7 (SAF-4 and the watchdog act
             // through the zone gate above).
-            const bool mister_request = law.mist && !budget_block && !occupancy_blocks && !irrigation_block;
+            const bool mister_request = law_request.mist && !budget_block && !occupancy_blocks && !irrigation_block;
             static climate_law::MisterState mister_law;
             static uint32_t mister_since_fire_ms[ZONE_COUNT] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
             for (int z = 0; z < ZONE_COUNT; z++) {
@@ -1033,6 +1039,8 @@ interval:
               snprintf(moisture_block_reason, sizeof(moisture_block_reason), "occupancy");
             } else if (irrigation_block) {
               snprintf(moisture_block_reason, sizeof(moisture_block_reason), "irrigation");
+            } else if (drying_wet_hold) {
+              snprintf(moisture_block_reason, sizeof(moisture_block_reason), "vent_interlock");
             } else if (!any_mister_wet_allowed) {
               snprintf(moisture_block_reason, sizeof(moisture_block_reason),
                        wet_dew_margin_f < climate_law::WET_DEW_MARGIN_F ? "dew_margin" : "no_zone_available");
@@ -1077,7 +1085,7 @@ interval:
               // Phase 3: the law's request in place of the mode's; the zone and global
               // stress terms read retired climate settings and the law's request implies
               // them (house VPD above vpd_high + 0.30), so they are dropped (wiring note 6).
-              const bool climate_mist_wanted = law.mist && any_mister_wet_allowed
+              const bool climate_mist_wanted = law_request.mist && any_mister_wet_allowed
                   && !budget_block && !occupancy_blocks && wall_clock_valid;
               irr_in.climate_demand = climate_mist_wanted || climate_fog_wanted;
               irr_in.occupied = occupancy_moisture_block;
@@ -1117,7 +1125,7 @@ interval:
           legacy_in.mister_on = id(south_wall_mister).state || id(west_wall_mister).state || id(center_mister).state;
           legacy_in.heat1_on = id(heat1_rly)->state;
           legacy_in.heat2_on = id(heat2_rly)->state;
-          legacy_in.drying = law.drying;
+          legacy_in.drying = law_relays.drying_air;  // the run's tail too (#2189), as the meter below
           const climate_law::LegacyState legacy =
               climate_law::published_label(climate_law::legacy_state(legacy_in), boot_wait);
           if (!boot_wait) mode = legacy.mode;
@@ -1137,10 +1145,10 @@ interval:
             } else if(id(fog_rly)->state) {
               snprintf(fog_block_reason, sizeof(fog_block_reason), "served");
             } else {
-              // Phase 3: the law's fog waiting the fogger's minimum off time, held by the
-              // dew-point margin (RULINGS AG2, phase 2's "dew_margin"), or not asked for.
+              // Phase 3: the law's fog waiting the fogger's minimum off time, held by the drying
+              // air (#2185) or the dew-point margin (RULINGS AG2), or not asked for.
               snprintf(fog_block_reason, sizeof(fog_block_reason), "%s",
-                       climate_law::law_fog_wait_word(law.fog, law_request.fog));
+                       climate_law::law_fog_wait_word(law.fog, law_request.fog, drying_wet_hold));
             }
           }
           // Phase 3 (contract phase3-entities): the drying meter, the law's state record
@@ -1150,7 +1158,7 @@ interval:
           // buffers; the text sensor's own string is the only allocation per publish.
           {
             static climate_law::DryingMeter drying_meter;
-            climate_law::drying_meter_step(drying_meter, law_state, law, id(vent_rly)->state,
+            climate_law::drying_meter_step(drying_meter, law_state, law_relays.drying_air, id(vent_rly)->state,
                                            id(fan1_rly)->state || id(fan2_rly)->state, law_in, raw_dt_ms);  // F5
             static char law_record[256];
             static char law_record_key[256] = "";
@@ -1175,7 +1183,7 @@ interval:
             static uint32_t meter_ms = 0, constants_ms = 0;
             static bool meter_sent = false, constants_sent = false, meter_running = false;
             const bool boot_publish_due = millis() >= 10000UL;  // "within 15 s of boot"
-            const bool meter_running_now = law.drying && id(vent_rly)->state;  // drying_meter_step's run condition
+            const bool meter_running_now = law_relays.drying_air && id(vent_rly)->state;  // as drying_meter_step()
             const bool meter_due = climate_law::drying_meter_due(meter_sent, millis(), now_ms, meter_ms,
                                                                  meter_running_now, meter_running);
             meter_running = meter_running_now;
@@ -1577,6 +1585,11 @@ interval:
           {
             static LightingState gl_main_state = initial_lighting_state();
             static LightingState gl_grow_state = initial_lighting_state();
+            static LampCommand main_lamp;
+            static LampCommand grow_lamp;
+            static HomeAssistantLink ha_link;
+            const auto ha = id(ha_api).recorder_snapshot(is_home_assistant_client);
+            const bool ha_ready = home_assistant_ready(ha_link, ha.connection_id, ha.syncing != 0, now_ms);
             static bool prev_main_want_on = false;
             static bool prev_grow_want_on = false;
             static const char* prev_main_reason = "init";
@@ -1590,11 +1603,11 @@ interval:
             const bool lighting_heartbeat_due = (now_ms - id(gl_last_check_ms)) >= 60000;
             auto time = id(sntp_time).now();
             if(!time.is_valid()){
-              if(id(grow_light_main).state){
+              if(lamp_command_due(main_lamp, false, id(grow_light_main).state, ha_ready, false)){
                 id(grow_light_main).turn_off();
                 ESP_LOGW("grow_light","main OFF: time_invalid");
               }
-              if(id(grow_light_grow).state){
+              if(lamp_command_due(grow_lamp, false, id(grow_light_grow).state, ha_ready, false)){
                 id(grow_light_grow).turn_off();
                 ESP_LOGW("grow_light","grow OFF: time_invalid");
               }
@@ -1690,21 +1703,19 @@ interval:
                 light_in, grow_sp, gl_grow_state, id(grow_light_grow).state, now_ms, lighting_dt_s,
                 id(gl_grow_hold_until_ms), id(gl_grow_hold_on));
 
-              auto apply_light = [&](const char* label, esphome::switch_::Switch* sw, LightingDecision dec){
-                if(dec.want_on && !sw->state){
-                  sw->turn_on();
-                  ESP_LOGI("grow_light","%s ON: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
-                           label, dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
-                           dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
-                } else if(!dec.want_on && sw->state){
-                  sw->turn_off();
-                  ESP_LOGI("grow_light","%s OFF: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
-                           label, dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
-                           dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
-                }
+              auto apply_light = [&](const char* label, esphome::switch_::Switch* sw, LampCommand& lamp,
+                                     LightingDecision dec, bool held){
+                if(!lamp_command_due(lamp, dec.want_on, sw->state, ha_ready, held)) return;
+                if(dec.want_on) sw->turn_on();
+                else sw->turn_off();
+                ESP_LOGI("grow_light","%s %s: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
+                         label, dec.want_on ? "ON" : "OFF", dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
+                         dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
               };
-              apply_light("main", id(grow_light_main), main_dec);
-              apply_light("grow", id(grow_light_grow), grow_dec);
+              apply_light("main", id(grow_light_main), main_lamp, main_dec,
+                          manual_latch_active(id(gl_main_hold_until_ms), now_ms));
+              apply_light("grow", id(grow_light_grow), grow_lamp, grow_dec,
+                          manual_latch_active(id(gl_grow_hold_until_ms), now_ms));
 
               const bool main_changed = main_dec.want_on != prev_main_want_on
                 || strcmp(prev_main_reason, main_dec.reason) != 0;

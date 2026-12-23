@@ -97,9 +97,9 @@ inline RelayPass relay_pass(RelayState& r, const Output& request, const RelayInp
     p.run_once = fog_run_once && mode != SAFETY_COOL && mode != SAFETY_HEAT;
     if (p.run_once) p.out.fog = true;
     const bool air = p.out.vent || p.out.fan1 || p.out.fan2;
-    // AG3a: the drying run's own air tail (its vent and fan finishing their minimum on after the run stops) keeps the
-    // electric heater as the run did: no cut and no minimum-off stamp. The mark is set while the run asks for the
-    // air and cleared when the air is off or something else asks for it (cooling, the no-indoor table, a press).
+    // AG3a: the drying run's own air tail (its vent and fan finishing their minimum on after the request ends) keeps
+    // the electric heater too: no cut and no minimum-off stamp. The mark is set while the law asks for the drying air
+    // and cleared when the air is off or something else asks for it (cooling, the no-indoor table, a press).
     if (request.drying && air) r.drying_air = true;
     else if (!air || p.force.fans || (!request.drying && (request.vent || request.fans > 0))) r.drying_air = false;
     if (p.force.fans) p.out.heat1 = p.out.heat2 = false;
@@ -116,7 +116,7 @@ inline RelayPass relay_pass(RelayState& r, const Output& request, const RelayInp
     return p;
 }
 
-// RULINGS AG1 (plan 4.2): the law's humidity rules (5 fog, 6 misters, 7 drying) run only on the wall averages with a
+// RULINGS AG1 (plan 4.2): the law's humidity rules (5 fog, 6 misters, 7 drying) run only on the wall probes with a
 // valid humidity; on the case sensor they hold and rules 1 to 4, 8 and 9 run. No exception at 100 F: the
 // protection's vent and fans run, the law's fog does not. A fogger press reads no humidity (AD1); the centre bursts
 // keep reading indoor.humidity_valid (the case dew point, G2).
@@ -131,11 +131,29 @@ inline bool law_fog_dew_margin_ok(Mode mode, double temp_f, double dew_point_f) 
     return mode == SENSOR_FAULT || (temp_f - dew_point_f >= WET_DEW_MARGIN_F);
 }
 
+// #2185: the fogger and the drying vent undo each other, so the law's own fog and climate mist wait from the start of
+// the drying air (RelayState::drying_air) until DRYING_WET_HOLD_MS after it. A cooling request ends the hold in the
+// same pass; a dryness emergency does not. Only the two requests drop: a running fogger finishes its minimum on time,
+// and a fogger press, a fog run-once and the engine's scheduled mist are not the law's. The caller runs it before
+// relay_pass() and feeds the same request to the misters and to the engine's demand. `left_ms` is RAM and counts the
+// passes' elapsed time down, so a restart leaves no wait and the wrap of millis() does not matter.
+constexpr uint32_t DRYING_WET_HOLD_MS = 600000;
+inline bool drying_wet_hold(uint32_t& left_ms, Output& request, bool drying_air, uint32_t dt_ms) noexcept {
+    if (request.cooling) left_ms = 0;
+    else if (drying_air) left_ms = DRYING_WET_HOLD_MS;
+    else left_ms = left_ms > dt_ms ? left_ms - dt_ms : 0;
+    if (left_ms == 0) return false;
+    request.fog = request.mist = false;
+    return true;
+}
+
 // The fog_block_reason ladder's last rungs (after the rails, the press's safety block and `served`): the law's fog
-// waiting the fogger's minimum off time, the law's fog held by the dew-point margin (RULINGS AG2; phase 2's word), or
-// no fog asked for. `request_fog` is the gated law_request.fog.
-inline const char* law_fog_wait_word(bool law_fog, bool request_fog) noexcept {
+// waiting the fogger's minimum off time, the law's fog held by the drying air or the ten minutes after it (#2185), the
+// law's fog held by the dew-point margin (RULINGS AG2; phase 2's word), or no fog asked for. `request_fog` is the gated
+// law_request.fog.
+inline const char* law_fog_wait_word(bool law_fog, bool request_fog, bool drying_hold) noexcept {
     if (request_fog) return "relay_min_off";
+    if (law_fog && drying_hold) return "vent_interlock";
     if (law_fog) return "dew_margin";
     return "none";
 }
@@ -177,8 +195,9 @@ inline const char* climate_fog_block_word(const char* ladder) noexcept {
 // machine state): the action and axis of the label (so vent + fog is VENT_COOL_FOG_ASSIST and vent + mister
 // VENT_COOL_MIST_ASSIST, IDLE with heat keyed on the physical relays), the band errors against the band the law used,
 // the summary and cost of that action, the fog margin against the law's fog threshold, the moisture exchange from the
-// law's drying run (a = vent_dehum while it runs, r = its refusal, of = the law's outdoor validity). The assist state,
-// zone and next mist are the caller's, from moisture_assist(); the old projections publish their neutral values.
+// law's drying request (a = vent_dehum while it stands, so not in the run's tail, r = its refusal, of = the law's
+// outdoor validity). The assist state, zone and next mist are the caller's, from moisture_assist(); the old
+// projections publish their neutral values.
 inline ClimateActionDecision describe_law_decision(const LegacyState& label, const SensorInputs& in, const Output& law,
                                                    const Band& band, bool out_ok,
                                                    const char* fog_ladder_word) noexcept {
@@ -244,9 +263,9 @@ inline bool law_record_due(bool boot_wait, bool sent, bool changed, uint32_t now
 }
 
 // RLY-70: the climate_drying_meter publish decision. The meter lives in RAM, so a restart loses what it counted
-// since its last publish; drying runs here last one to two minutes. The first publish once the controller has been
+// since its last publish; a metered run here lasts about five minutes. The first publish once the controller has been
 // up DRYING_METER_BOOT_MS; then on the pass a metered run ends, every DRYING_METER_RUN_MS while one runs, and every
-// DRYING_METER_IDLE_MS otherwise. `running` is the meter's own condition (law.drying with the vent on).
+// DRYING_METER_IDLE_MS otherwise. `running` is the meter's own condition (the drying air with the vent on).
 constexpr uint32_t DRYING_METER_BOOT_MS = 10000;
 constexpr uint32_t DRYING_METER_RUN_MS = 60000;
 constexpr uint32_t DRYING_METER_IDLE_MS = 300000;

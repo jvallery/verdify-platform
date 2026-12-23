@@ -78,7 +78,8 @@ ESPHome configuration (`firmware/greenhouse.yaml`, `firmware/greenhouse/*.yaml`)
 - `climate_law.h`: the law (rules 1 to 9), the controller's band check, the relay layer, the lead fan, the mister
   pulse request, the drying meter, the published labels and the inputs the irrigation engine reads.
 - `climate_law_glue.h`: one relay pass (the relay layer, then the manual runs and the interlocks over its result),
-  the protection clear of the manual runs, the law's humidity and fog dew-margin gates, the state record cadence.
+  the protection clear of the manual runs, the law's humidity and fog dew-margin gates, the hold on its fog and mist
+  while the house dries, the state record cadence.
 - `climate_law_constants_generated.h`: the compiled constants, generated from `verdify_schemas/climate_law.yaml`.
 - `running_alone.h`: the band's clock trust and the no-clock corridor, the indoor and outdoor reading selection with
   no substituted values, the no-indoor-temperature state, the boot grace, relay counters, the sensor-bus restart.
@@ -174,12 +175,13 @@ now:
 | 8 At or above 100 F | vent open, both fans, both heaters off | |
 | 9 At or below 40 F | vent closed, fans off, both heaters on, fog and misters off | |
 
-No fog or mist while the house is below `low`. The law's own fog also waits while the indoor temperature is less
-than 8 F above the dew point. Fog, misters and drying run only on the wall probes' humidity, not on the case sensor
+No fog or mist while the house is below `low`. The law's own fog also waits while the indoor temperature is less than
+8 F above the dew point. The law starts no fog and no mist while the house dries with outdoor air, or for ten minutes
+after, unless it is cooling. Fog, misters and drying run only on the wall probes' humidity, not on the case sensor
 alone. A drying run starts only while the outdoor air is fresh and drier (dew point at least 3 F below indoor, more
-than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the
-heat carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. The law has no
-modes, no clock, season or zone branch, and no setting a planner can change.
+than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the heat
+carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. The law has no modes,
+no clock, season or zone branch, and no setting a planner can change.
 
 **Relay layer.** Minimum on and off times of 300 s for the heaters, fans and vent and 120 s for the fogger. Every
 relay is available as soon as the boot grace ends except the furnace, which waits 300 s (at or below 40 F it starts at once).
@@ -226,7 +228,7 @@ holds that protect equipment and water (the fertiliser master, a drip, the daily
 |---|---|
 | WiFi down | Keeps running; no restart (`wifi.reboot_timeout: 0s`). A stuck WiFi stack stays stuck until a manual restart, with the house still controlled. |
 | Ingestor, API or reviewer down | No effect on climate. |
-| Reboot | Constants compiled; anchors and the drying cost limit from flash; every relay but the furnace available at once, the furnace after 300 s; no climate relay switched until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall average the law reads computed over all four wall probes, or 60 s, whichever comes first; before it, the first valid indoor temperature or 60 s); fan run seconds and relay counters restored; no manual run survives. |
+| Reboot | Constants compiled; anchors and the drying cost limit from flash; every relay but the furnace available at once, the furnace after 300 s; no climate relay switched until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall reading the law uses computed over all four wall probes, or 60 s, whichever comes first; before it, the first valid indoor temperature or 60 s); fan run seconds and relay counters restored; no manual run survives. |
 | Clock not trusted (no SNTP sync since boot) | The corridor band; fog and misters work. Irrigation and lighting keep their own clock tests. |
 | No outdoor data | The intake probe on the controller's own sensor bus takes over from the weather station; with neither fresh (600 s) there is no drying with outdoor air. |
 | Wall probes invalid | The case sensor, less its 1.6 F offset, for the temperature rules; fog, misters and drying hold. |
@@ -255,8 +257,8 @@ free, after three quarter writes in a row over 200 ms, or on an NVS error.
 - **Law state record** (`climate_law_state`): latch and request bit masks, the drying refusal, the drying cost, the
   limit, whether the band check repaired the band, and the band the law used. Published on change (at most every
   5 s) and on a 60 s heartbeat.
-- **Drying meter** (`climate_drying_meter`): seconds of drying, water and heat carried out, seconds wanted and
-  refused. Counts from 0 at every boot.
+- **Drying meter** (`climate_drying_meter`): seconds of drying, water and heat carried out, all for as long as the
+  vent is open for it, and seconds wanted and refused. Counts from 0 at every boot.
 - **Relay counters** (`relay_counters`): lifetime starts per relay and fan run seconds, persisted. The daily record
   is built from relay events; the counters are the independent check. The host also accepts version 2, which adds the
   run seconds of both heaters, the fogger and the vent; the running firmware sends version 1.

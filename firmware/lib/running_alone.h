@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 
 #include "climate_law_constants_generated.h"
 #include "greenhouse_solar.h"
@@ -23,12 +24,12 @@ constexpr float CASE_SENSOR_OFFSET_F = static_cast<float>(climate_law_k::CASE_SE
 constexpr uint32_t OUTDOOR_MAX_AGE_S = climate_law_k::OUTDOOR_MAX_AGE_S;
 // The age reported when there is no outdoor reading at all (today's sentinel).
 constexpr uint32_t OUTDOOR_AGE_NONE_S = 99999;
-// An indoor probe sample older than this is not used (the wall averages' window).
+// An indoor probe sample older than this is not used (the house reading's window).
 constexpr uint32_t INDOOR_PROBE_STALE_MS = 300000;
 // The indoor temperature range a reading must fall in (sensors_plausible()'s range).
 constexpr float INDOOR_TEMP_MIN_F = -20.0f;
 constexpr float INDOOR_TEMP_MAX_F = 140.0f;
-// An averaged wall humidity above 100 % and up to this is a sensor at saturation and
+// A wall humidity (the median) above 100 % and up to this is a sensor at saturation and
 // reads as 100 % (RULINGS G2). Above it, or below 0 %, there is no humidity reading.
 constexpr float WALL_RH_SATURATION_MAX_PCT = 110.0f;
 // After a boot the controller waits at most this long for all four wall probes to be in
@@ -43,7 +44,7 @@ constexpr float NO_INDOOR_VENT_HYSTERESIS_F = 1.0f;
 // are held during a manual fan run, so a long run with dead probes would leave the house
 // unheated.
 constexpr uint32_t MANUAL_FANS_NO_TEMP_MAX_MS = 15u * 60000u;
-// Relay counters and fan run seconds: first copy to flash this long after a boot, then
+// Relay starts and run seconds: first copy to flash this long after a boot, then
 // at most once per interval (review-1703 minor 7; RULINGS G8).
 constexpr uint32_t COUNTER_FIRST_SAVE_MS = 600000;
 constexpr uint32_t COUNTER_SAVE_INTERVAL_MS = climate_law_k::FAN_RUNTIME_SAVE_INTERVAL_S * 1000u;
@@ -103,7 +104,7 @@ inline BandCorridor band_corridor(const BandAnchors& temp_low, const BandAnchors
 }
 
 // ── 2. The indoor reading, with no substituted value (#1643, RULINGS G2) ──
-// Validity is split. A valid indoor TEMPERATURE is the wall-probe average, else the
+// Validity is split. A valid indoor TEMPERATURE is the wall probes' median, else the
 // controller-case probe (fresh sample) less the compiled offset; it is all the
 // temperature rules and the protection limits need. HUMIDITY is valid only with a
 // humidity from the same source: then the VPD and the dew point are computed from that
@@ -123,6 +124,20 @@ struct IndoorReading {
     IndoorSource source;
     bool humidity_valid;
 };
+
+// #2184: the house reading of one quantity is the median of the `n` wall probes valid for it (at most four; with an
+// even number the mean of the middle two), so one probe in heated air cannot steer the house. The entities keep the
+// name average_*. Sorts `v`; no valid probe is no reading (NaN).
+inline float wall_median(float* v, int n) noexcept {
+    if (n < 1) return NAN;
+    for (int i = 1; i < n; ++i) {
+        const float x = v[i];
+        int j = i;
+        for (; j > 0 && x < v[j - 1]; --j) v[j] = v[j - 1];
+        v[j] = x;
+    }
+    return 0.5f * (v[(n - 1) / 2] + v[n / 2]);
+}
 
 // The controller's own VPD formula (Magnus, b = 237.3; the former controls.yaml vpd_calc).
 inline float indoor_vpd_kpa(float temp_f, float rh_pct) noexcept {
@@ -160,7 +175,7 @@ inline IndoorReading select_indoor_reading(float avg_temp_f, float avg_rh_pct, f
     if (indoor_temp_valid(avg_temp_f)) {
         const float rh = humidity_reading_pct(avg_rh_pct, running_alone_k::WALL_RH_SATURATION_MAX_PCT);
         if (!std::isfinite(rh)) return {avg_temp_f, NAN, NAN, NAN, IndoorSource::kWall, false};
-        // The averages' own VPD and dew point while the humidity is the measured one;
+        // The house reading's own VPD and dew point while the humidity is the measured one;
         // computed from the pair when it reads at saturation or they are missing.
         const bool measured = rh == avg_rh_pct;
         const float vpd = measured && std::isfinite(avg_vpd_kpa) ? avg_vpd_kpa : indoor_vpd_kpa(avg_temp_f, rh);
@@ -181,7 +196,7 @@ inline IndoorReading select_indoor_reading(float avg_temp_f, float avg_rh_pct, f
     return {NAN, NAN, NAN, NAN, IndoorSource::kNone, false};
 }
 
-// VPD-chasing (humidify, drying, fog for humidity) runs only on the wall averages with
+// VPD-chasing (humidify, drying, fog for humidity) runs only on the wall probes with
 // a valid humidity; anything else is degraded sensing (SensorInputs.sensor_degraded).
 inline bool indoor_reading_degraded(const IndoorReading& r) noexcept {
     return r.source != IndoorSource::kWall || !r.humidity_valid;
@@ -288,12 +303,12 @@ inline RelayOutputs no_indoor_relays(NoIndoorBranch b, bool lead_is_fan1) noexce
 
 // ── 5. The boot and the relays at boot ────────────────────────────────────
 // Boot grace (RULINGS G3, F5): after a boot the controller waits until every wall
-// probe has reported into the wall averages once, at most BOOT_GRACE_MS. While it waits
+// probe has reported into the house reading once, at most BOOT_GRACE_MS. While it waits
 // no climate relay is switched, the mode is not a sensor fault (so the irrigation engine
 // sees none) and no alert is raised. The first probes on the bus are not the house: on
 // 2026-11-17 the law dried on north and west (0.82 kPa) while the four-wall average was
 // 0.96 to 0.98 kPa. When the grace runs out with a probe still silent, the law runs on
-// the probes it has (the averages of whatever is fresh, as after the grace); with no
+// the probes it has (the median of whatever is fresh, as after the grace); with no
 // temperature at all it is the state of decision 7. After the grace nothing changes.
 
 enum class IndoorGate : uint8_t { kRun, kBootWait, kNoIndoor };
@@ -302,7 +317,7 @@ struct BootGrace {
     bool over;
 };
 
-// `walls_complete`: every wall reading the law uses (the three averages and the dew
+// `walls_complete`: every wall reading the law uses (temperature, humidity, VPD and dew
 // point) was last computed over all four wall probes (controls.yaml: wall_avgs_full 15).
 inline IndoorGate indoor_gate(BootGrace& grace, bool temp_valid, bool walls_complete, uint32_t now_ms,
                               uint32_t grace_ms = running_alone_k::BOOT_GRACE_MS) noexcept {
@@ -337,7 +352,7 @@ inline bool relay_start_allowed(uint32_t now_ms, uint32_t last_off_ms, uint32_t 
     return (now_ms - last_off_ms) >= min_off_ms;
 }
 
-// ── 6. Relay starts and fan run seconds, kept across a restart ────────────
+// ── 6. Relay starts and run seconds, kept across a restart ────────────────
 // Lifetime counters (never reset at midnight), kept in RAM, copied to the restore_value
 // globals ten minutes after a boot, then at most once an hour, and on a planned
 // shutdown (greenhouse.yaml on_shutdown), and restored at boot. Index order: heat1,
@@ -349,8 +364,8 @@ constexpr int kFan2Index = 3;
 
 struct RelayCounters {
     uint32_t starts[kCountedRelays];
-    uint32_t fan_run_s[2];
-    uint32_t fan_run_ms_carry[2];
+    uint32_t run_s[kCountedRelays];
+    uint32_t run_ms_carry[kCountedRelays];
 };
 
 // The RAM copy, shared by the control loop and the shutdown hook.
@@ -367,11 +382,12 @@ inline RelayCounterStore& relay_counter_store() noexcept {
 }
 
 inline RelayCounters relay_counters_restore(const uint32_t saved_starts[kCountedRelays],
-                                            const uint32_t saved_fan_run_s[2]) noexcept {
+                                            const uint32_t saved_run_s[kCountedRelays]) noexcept {
     RelayCounters c{};
-    for (int i = 0; i < kCountedRelays; ++i) c.starts[i] = saved_starts[i];
-    c.fan_run_s[0] = saved_fan_run_s[0];
-    c.fan_run_s[1] = saved_fan_run_s[1];
+    for (int i = 0; i < kCountedRelays; ++i) {
+        c.starts[i] = saved_starts[i];
+        c.run_s[i] = saved_run_s[i];
+    }
     return c;
 }
 
@@ -381,15 +397,25 @@ inline void relay_counters_tick(RelayCounters& c, const bool was_on[kCountedRela
                                 const bool is_on[kCountedRelays], uint32_t dt_ms) noexcept {
     for (int i = 0; i < kCountedRelays; ++i) {
         if (!was_on[i] && is_on[i] && c.starts[i] != UINT32_MAX) c.starts[i] += 1;
-    }
-    const int fans[2] = {kFan1Index, kFan2Index};
-    for (int f = 0; f < 2; ++f) {
-        if (!was_on[fans[f]]) continue;
-        const uint32_t ms = c.fan_run_ms_carry[f] + dt_ms;
+        if (!was_on[i]) continue;
+        const uint32_t ms = c.run_ms_carry[i] + dt_ms;
         const uint32_t add_s = ms / 1000u;
-        c.fan_run_ms_carry[f] = ms % 1000u;
-        c.fan_run_s[f] = (UINT32_MAX - c.fan_run_s[f] < add_s) ? UINT32_MAX : c.fan_run_s[f] + add_s;
+        c.run_ms_carry[i] = ms % 1000u;
+        c.run_s[i] = (UINT32_MAX - c.run_s[i] < add_s) ? UINT32_MAX : c.run_s[i] + add_s;
     }
+}
+
+// The Relay Counters payload, version 2: starts per relay, then run seconds, the fans first as in version 1. The
+// host drops a payload with any other key or version (verdify_schemas/telemetry.py). With every counter at its
+// maximum it has 205 characters; a Home Assistant state holds 255.
+constexpr size_t kRelayCountersJsonSize = 206;
+inline void relay_counters_json(const RelayCounters& c, char (&out)[kRelayCountersJsonSize]) noexcept {
+    const auto n = [&c](int relay) { return static_cast<unsigned long>(c.starts[relay]); };
+    const auto s = [&c](int relay) { return static_cast<unsigned long>(c.run_s[relay]); };
+    std::snprintf(out, sizeof(out),
+                  "{\"v\":2,\"h1\":%lu,\"h2\":%lu,\"f1\":%lu,\"f2\":%lu,\"fg\":%lu,\"vt\":%lu,"
+                  "\"f1s\":%lu,\"f2s\":%lu,\"h1s\":%lu,\"h2s\":%lu,\"fgs\":%lu,\"vts\":%lu}",
+                  n(0), n(1), n(2), n(3), n(4), n(5), s(2), s(3), s(0), s(1), s(4), s(5));
 }
 
 // The flash copy is due COUNTER_FIRST_SAVE_MS after the boot, then once a full interval

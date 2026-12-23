@@ -53,9 +53,9 @@ inline constexpr const char* MIST_NAMES[] = {"WATCH", "FOG", "S1", "S2"};
 
 // ── Sensor inputs (ONLY actual sensor readings, no config) ──
 struct SensorInputs {
-    float temp_f;           // indoor average temperature (°F)
-    float vpd_kpa;          // indoor average VPD (kPa)
-    float rh_pct;           // indoor average RH (%)
+    float temp_f;           // house temperature (°F)
+    float vpd_kpa;          // house VPD (kPa)
+    float rh_pct;           // house RH (%)
     float dew_point_f;      // indoor dew point (°F)
     float outdoor_rh_pct;   // outdoor RH (%)
     float enthalpy_delta;   // outdoor - indoor enthalpy (kJ/kg)

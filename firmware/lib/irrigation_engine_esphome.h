@@ -362,7 +362,7 @@ inline void irr_esp_command(const std::string& cmd, int32_t line, int32_t on_s, 
 inline verdify_irr::IrrInputs& irr_climate_inputs() { return verdify_irr::irr_esp().climate; }
 
 // The VPD source per mister zone for irr_state's v= token (D-IRP-13). Center has no probe and
-// always reads the house average.
+// always takes the house reading.
 inline void irr_set_vpd_sources(VpdSource south, VpdSource west) {
   auto code = [](VpdSource s) { return s == VpdSource::OWN ? 'o' : s == VpdSource::PEER ? 'p' : 'h'; };
   char* v = verdify_irr::irr_esp().extras.vpd_source;

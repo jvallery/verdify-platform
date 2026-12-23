@@ -252,6 +252,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_anchor_service_sync.py
     tests/test_gap_replay.py
     tests/test_relay_boot_edges.py
+    tests/test_relay_counters_native.py
     tests/test_forecast_fetch_retry.py
     tests/test_esp32_log_tag.py
     tests/test_api_light_command_boundary.py
@@ -304,6 +305,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_grafana_saved_public.py
     tests/test_278_grafana_delivery.py
     tests/test_ha_light_writer_boundary.py
+    tests/test_lamp_commands_native.py
     tests/test_ha_trim.py
     tests/test_hydro_probe.py
     tests/test_ingestor_heartbeat.py

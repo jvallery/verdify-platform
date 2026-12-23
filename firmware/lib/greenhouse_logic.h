@@ -30,6 +30,8 @@
  * accessed from ISRs or other tasks without synchronization.
  */
 
+#include <cstring>
+
 #include "greenhouse_types.h"
 #include "greenhouse_solar.h"
 #include "running_alone.h"
@@ -2992,6 +2994,50 @@ inline LightingDecision evaluate_lighting_held(
     dec.reason = hold_on ? "manual_hold_on" : "manual_hold_off";
     state.last_reason = dec.reason;
     return dec;
+}
+
+// ── Lamp commands ─────────────────────────────────────────────────────────
+// The lamps hang on Home Assistant. A command is one call to it, and the call is lost while it is away. The lamp's
+// switch shows what was asked, not what the lamp did, and after a start it shows a restored state.
+
+// Home Assistant's own API connection, by the name it announces ("Home Assistant <version>"). The ingestor is
+// connected too but switches no lamp. The API patch's recorder_snapshot() takes this function as its test.
+inline bool is_home_assistant_client(const char* client_info) noexcept {
+    constexpr char kPrefix[] = "Home Assistant";
+    return client_info != nullptr && std::strncmp(client_info, kPrefix, sizeof(kPrefix) - 1) == 0;
+}
+
+// Home Assistant subscribes to the calls only after it has read the entities, and nobody has tested how soon after
+// that it takes one. So a connection is ready this long after its first exchange. (On a connection older than 49.7
+// days the difference wraps, and for this long a command goes out twice, which changes nothing.)
+constexpr uint32_t HOME_ASSISTANT_SETTLE_MS = 30000u;
+struct HomeAssistantLink {
+    uint32_t connection_id = 0;  // new after every reconnect; 0 while Home Assistant is away
+    uint32_t busy_ms = 0;        // the last pass that saw the first exchange
+};
+inline bool home_assistant_ready(HomeAssistantLink& link, uint32_t connection_id, bool syncing,
+                                 uint32_t now_ms) noexcept {
+    if (connection_id != link.connection_id || syncing) link.busy_ms = now_ms;
+    link.connection_id = connection_id;
+    return connection_id != 0u && now_ms - link.busy_ms >= HOME_ASSISTANT_SETTLE_MS;
+}
+
+// A lamp is told every change of its decision at once. After a start it is also told the current decision, once, as
+// soon as Home Assistant is ready and whatever the switch shows (#2121). The same holds for a command that went out
+// while Home Assistant was not ready (#2190): it may be lost, so the lamp is told once more, with the decision of that
+// moment, unless a person holds the lamp by hand. Nothing compares the lamp with its decision and repeats in a loop:
+// that would fight a person's own switch.
+struct LampCommand {
+    bool pending = true;
+};
+inline bool lamp_command_due(LampCommand& lamp, bool want_on, bool switch_on, bool ready, bool held) noexcept {
+    if (want_on != switch_on) {
+        lamp.pending = !ready;
+        return true;
+    }
+    if (!lamp.pending || !ready) return false;
+    lamp.pending = false;
+    return !held;
 }
 
 // Whether the fan->vent interlock should force the vent OPEN this cycle. The

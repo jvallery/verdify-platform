@@ -8,8 +8,10 @@ sensor panel.
 """
 
 import hashlib
+import itertools
 import json
 import math
+import statistics
 import subprocess
 from pathlib import Path
 
@@ -68,6 +70,7 @@ def native_diagnostics(tmp_path_factory, record_testsuite_property):
 #if __has_include("probe_validity.h")
 #include "probe_validity.h"
 #endif
+#include "running_alone.h"  // wall_median()
 using std::isnan;
 #define id(x) x
 struct Sensor { float state = 0.0f; };
@@ -215,6 +218,10 @@ def test_recent_samples_remain_fresh_across_uint32_rollover(native_diagnostics):
     assert observe(native_diagnostics, now=15, overrides={p: {0: before_wrap} for p in PROBES}) == (4, "OK")
 
 
+def house_without(gone):
+    return tuple(statistics.median(v[field] for name, v in WALL_VALUES.items() if name != gone) for field in range(3))
+
+
 def observe_averages(native_diagnostics, *, now=NOW, overrides=None):
     return observe_averages_and_mask(native_diagnostics, now=now, overrides=overrides)[:3]
 
@@ -242,7 +249,7 @@ def observe_averages_and_mask(native_diagnostics, *, now=NOW, overrides=None):
 @pytest.mark.parametrize("invalid", ("nan", "inf", "-inf"))
 def test_nonfinite_contributor_does_not_contaminate_healthy_field_peers(native_diagnostics, probe, field, invalid):
     expected = list(AVERAGES)
-    expected[field - 1] = sum(values[field - 1] for name, values in WALL_VALUES.items() if name != probe) / 3
+    expected[field - 1] = statistics.median(v[field - 1] for name, v in WALL_VALUES.items() if name != probe)
     assert observe_averages(native_diagnostics, overrides={probe: {field: invalid}}) == pytest.approx(expected)
 
 
@@ -256,12 +263,30 @@ def test_no_finite_contributor_returns_nan_only_for_that_field(native_diagnostic
             assert actual[index] == pytest.approx(AVERAGES[index])
 
 
+@pytest.mark.parametrize("valid", [walls for n in (4, 3, 2, 1) for walls in itertools.combinations(WALL_VALUES, n)])
+def test_house_reading_is_the_median_of_whichever_probes_are_valid(native_diagnostics, valid):
+    # #2184: the south probe stands in heated air, 12 °F above the west one.
+    walls = {
+        "North": (67.2, 62.0, 0.86),
+        "West": (68.4, 60.0, 0.94),
+        "South": (80.4, 41.0, 2.08),
+        "East": (69.0, 59.0, 0.99),
+    }
+    overrides = {probe: dict(enumerate(values, 1)) for probe, values in walls.items()}
+    for silent in walls.keys() - set(valid):
+        overrides[silent][0] = 0
+    actual = observe_averages(native_diagnostics, overrides=overrides)
+    assert actual == pytest.approx([statistics.median(walls[probe][field] for probe in valid) for field in range(3)])
+    if len(valid) == 4:
+        assert actual == pytest.approx((68.7, 59.5, 0.965))
+
+
 def test_partial_probes_keep_their_other_valid_fields_in_each_aggregate(native_diagnostics):
     actual = observe_averages(
         native_diagnostics,
         overrides={"North": {1: "nan"}, "West": {2: "inf"}, "East": {3: "-inf"}},
     )
-    assert actual == pytest.approx((90.0, 220.0 / 3.0, 1.0))
+    assert actual == pytest.approx((90.0, 80.0, 1.0))
 
 
 @pytest.mark.parametrize("probe", PROBES[1:])
@@ -269,18 +294,13 @@ def test_partial_probes_keep_their_other_valid_fields_in_each_aggregate(native_d
 def test_aggregate_preserves_300_second_boundary_independent_of_health_warning(native_diagnostics, probe, age):
     expected = AVERAGES
     if age >= 300_000:
-        expected = tuple(
-            sum(values[field] for name, values in WALL_VALUES.items() if name != probe) / 3 for field in range(3)
-        )
+        expected = house_without(probe)
     assert observe_averages(native_diagnostics, overrides={probe: {0: NOW - age}}) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("probe", PROBES[1:])
 def test_missing_timestamp_excludes_all_fields_from_that_probe(native_diagnostics, probe):
-    expected = tuple(
-        sum(values[field] for name, values in WALL_VALUES.items() if name != probe) / 3 for field in range(3)
-    )
-    assert observe_averages(native_diagnostics, overrides={probe: {0: 0}}) == pytest.approx(expected)
+    assert observe_averages(native_diagnostics, overrides={probe: {0: 0}}) == pytest.approx(house_without(probe))
 
 
 @pytest.mark.parametrize("age", (299_999, 300_000))
@@ -296,10 +316,7 @@ def test_aggregate_freshness_boundary_survives_uint32_rollover(native_diagnostic
 
 def test_finite_recovery_rejoins_each_independent_aggregate(native_diagnostics):
     invalid = {"South": {1: "inf", 2: "-inf", 3: "nan"}}
-    expected = tuple(
-        sum(values[field] for name, values in WALL_VALUES.items() if name != "South") / 3 for field in range(3)
-    )
-    assert observe_averages(native_diagnostics, overrides=invalid) == pytest.approx(expected)
+    assert observe_averages(native_diagnostics, overrides=invalid) == pytest.approx(house_without("South"))
     assert observe_averages(native_diagnostics) == pytest.approx(AVERAGES)
 
 
@@ -344,3 +361,86 @@ def test_wall_avgs_full_clears_when_a_probe_drops_out_after_being_whole(native_d
     # The clear branch from a set state: every bit falls on the next update after a wall probe drops out.
     assert observe_mask_sequence(native_diagnostics, "adx2a") == [7, 15, 8]
     assert observe_mask_sequence(native_diagnostics, "adx2ad") == [7, 15, 8, 0]
+
+
+@pytest.fixture(scope="module")
+def native_registers(tmp_path_factory):
+    """#2182: one register word on every air probe, through each probe's own value_type and the shared conversion,
+    then the house temperature of four such walls and the law's heater requests."""
+    sensors = yaml.safe_load((ROOT / "firmware/greenhouse/sensors.yaml").read_text())
+    by_id = {item["id"]: item for item in sensors["sensor"] if "id" in item}
+    # What ESPHome's modbus_controller hands to the filter for a one-register value_type.
+    wire_type = {"S_WORD": "int16_t", "U_WORD": "uint16_t"}
+    probes = [
+        f"{p}_temperature" for p in ("case", "north_wall", "west_wall", "south_wall", "east_wall", "exterior_intake")
+    ]
+    assert all(by_id[p]["filters"] == [{"lambda": "${modbus_temp_lambda}"}] for p in probes)
+    work = tmp_path_factory.mktemp("probe-registers")
+    source = work / "registers.cpp"
+    source.write_text(
+        r"""
+#include <iostream>
+#include "climate_law_glue.h"
+#define id(x) x
+struct Sensor { float state = NAN; };
+uint32_t millis() { return 1000000; }
+uint32_t last_north_ms = 999000, last_west_ms = 999000, last_south_ms = 999000, last_east_ms = 999000;
+uint8_t wall_avgs_full = 0;
+"""
+        + "Sensor "
+        + ", ".join(probes)
+        + ";\nfloat convert(float x) {\n"
+        + sensors["substitutions"]["modbus_temp_lambda"]
+        + "\n}\nfloat average_temperature() {\n"
+        + by_id["average_temperature"]["lambda"]
+        + "\n}\nint main(int, char** argv) {\n  const uint16_t word = uint16_t(std::strtoul(argv[1], nullptr, 10));\n"
+        + "".join(f"  {p}.state = convert(float({wire_type[by_id[p]['value_type']]}(word)));\n" for p in probes)
+        + "".join(f'  std::cout << {p}.state << " ";\n' for p in probes)
+        + r"""
+  const float T = average_temperature();
+  const IndoorReading indoor = select_indoor_reading(T, 60.0f, NAN, NAN, false, NAN, NAN);
+  climate_law::Inputs in{};
+  in.T = indoor.temp_f;
+  in.vpd = indoor.vpd_kpa;
+  in.dp_f = indoor.dew_point_f;
+  in.band = {62.0, 74.0, 0.7, 1.1};
+  in.temp_valid = indoor.source != IndoorSource::kNone;
+  in.humidity_valid = climate_law::law_humidity_valid(in.temp_valid, indoor);
+  climate_law::State state;
+  const climate_law::Output law = climate_law::step_checked(state, in);
+  std::cout << T << " " << law.heat1 << " " << law.heat2 << "\n";
+}
+"""
+    )
+    binary = work / "registers"
+    subprocess.run(
+        ["c++", "-std=c++17", "-I", str(ROOT / "firmware/lib"), str(source), "-o", str(binary)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    def read(raw):
+        out = subprocess.run([str(binary), str(raw & 0xFFFF)], capture_output=True, text=True, timeout=5, check=True)
+        *temps, heat1, heat2 = out.stdout.split()
+        return [float(t) for t in temps], (heat1, heat2)
+
+    return read
+
+
+@pytest.mark.parametrize(("raw", "temp_f"), ((200, 68.0), (0, 32.0), (-1, 31.82), (-10, 30.2), (-399, -39.82)))
+def test_every_air_probe_reads_on_below_freezing(native_registers, raw, temp_f):
+    temps, _ = native_registers(raw)
+    assert temps == pytest.approx([temp_f] * 7, abs=1e-3)  # the six probes and the house
+
+
+@pytest.mark.parametrize("raw", (0x7FFF, -400, -32768))
+def test_the_fault_code_and_minus_forty_are_no_reading(native_registers, raw):
+    temps, heaters = native_registers(raw)
+    assert all(math.isnan(t) for t in temps)
+    assert heaters == ("0", "0")  # no indoor temperature: the law asks for nothing
+
+
+def test_a_house_below_freezing_is_still_heated(native_registers):
+    assert native_registers(-10)[1] == ("1", "1")

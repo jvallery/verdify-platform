@@ -8,9 +8,9 @@
 substitutions:
   upd_int: 10s
   modbus_temp_lambda: |
-    /* raw register = 0.1 °C; convert → °F.
-       0x7FFF (32767) = Modbus sensor error sentinel → NAN */
-    if(x >= 32000.0f) return NAN;
+    /* raw register, signed (S_WORD) = 0.1 °C; convert → °F.
+       0x7FFF (32767) = Modbus sensor error sentinel → NAN; -400 (-40 °C) or less is no reading → NAN */
+    if(x >= 32000.0f || x <= -400.0f) return NAN;
     return (x * 0.1f) * 9.0f / 5.0f + 32.0f;
   vpd_lambda: |-
     /* VPD [kPa] from T (°F) & RH (%) */
@@ -285,7 +285,7 @@ sensor:
     modbus_controller_id: case_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -320,7 +320,7 @@ sensor:
     modbus_controller_id: north_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -366,7 +366,7 @@ sensor:
     modbus_controller_id: west_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -412,7 +412,7 @@ sensor:
     modbus_controller_id: south_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -458,7 +458,7 @@ sensor:
     modbus_controller_id: east_wall_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -504,7 +504,7 @@ sensor:
     modbus_controller_id: exterior_intake_probe
     register_type: holding
     address: 0x0000
-    value_type: U_WORD
+    value_type: S_WORD
     device_class: temperature
     unit_of_measurement: "°F"
     state_class: measurement
@@ -787,13 +787,13 @@ sensor:
       float avp= es * RH / 100.0f;
       return 216.7f * (avp / (tc + 273.15f));
 
-  # Interior averages — FW-10 (Sprint 17): skip stale probes.
+  # House readings: the median of the valid wall probes (wall_median(), #2184). Stale probes are skipped (FW-10).
   #
   # When a Modbus probe times out, its sensor state retains the last
   # successful reading rather than going NaN, so !isnan() alone is not
   # sufficient to exclude a dead probe from the aggregate. We also check
   # the per-probe last_update timestamp against PROBE_STALE_MS. A probe
-  # older than 5 min is considered dead for averaging purposes; its
+  # older than 5 min is considered dead for the house reading; its
   # reading is dropped until it comes back. Matches the watchdog's 300s
   # wall-probe threshold in controls.yaml.
   - platform: template
@@ -808,13 +808,13 @@ sensor:
       const uint32_t now = millis();
       const uint32_t STALE = 300000; // 5 min, matches watchdog
       auto ok = [&](uint32_t ts){ return ts > 0 && (now - ts) < STALE; };
-      float s = 0; int n = 0;
-      if(ok(id(last_north_ms)) && std::isfinite(id(north_wall_temperature).state)){ s += id(north_wall_temperature).state; n++; }
-      if(ok(id(last_west_ms))  && std::isfinite(id(west_wall_temperature).state)) { s += id(west_wall_temperature).state;  n++; }
-      if(ok(id(last_south_ms)) && std::isfinite(id(south_wall_temperature).state)){ s += id(south_wall_temperature).state; n++; }
-      if(ok(id(last_east_ms))  && std::isfinite(id(east_wall_temperature).state)) { s += id(east_wall_temperature).state;  n++; }
+      float v[4]; int n = 0;
+      if(ok(id(last_north_ms)) && std::isfinite(id(north_wall_temperature).state)) v[n++] = id(north_wall_temperature).state;
+      if(ok(id(last_west_ms))  && std::isfinite(id(west_wall_temperature).state))  v[n++] = id(west_wall_temperature).state;
+      if(ok(id(last_south_ms)) && std::isfinite(id(south_wall_temperature).state)) v[n++] = id(south_wall_temperature).state;
+      if(ok(id(last_east_ms))  && std::isfinite(id(east_wall_temperature).state))  v[n++] = id(east_wall_temperature).state;
       if (n == 4) id(wall_avgs_full) |= 1; else id(wall_avgs_full) &= uint8_t(~1);  // F5 boot grace
-      return n ? s/n : NAN;
+      return wall_median(v, n);
 
   - platform: template
     id: average_humidity
@@ -828,13 +828,13 @@ sensor:
       const uint32_t now = millis();
       const uint32_t STALE = 300000;
       auto ok = [&](uint32_t ts){ return ts > 0 && (now - ts) < STALE; };
-      float s = 0; int n = 0;
-      if(ok(id(last_north_ms)) && std::isfinite(id(north_wall_humidity).state)){ s += id(north_wall_humidity).state; n++; }
-      if(ok(id(last_west_ms))  && std::isfinite(id(west_wall_humidity).state)) { s += id(west_wall_humidity).state;  n++; }
-      if(ok(id(last_south_ms)) && std::isfinite(id(south_wall_humidity).state)){ s += id(south_wall_humidity).state; n++; }
-      if(ok(id(last_east_ms))  && std::isfinite(id(east_wall_humidity).state)) { s += id(east_wall_humidity).state;  n++; }
+      float v[4]; int n = 0;
+      if(ok(id(last_north_ms)) && std::isfinite(id(north_wall_humidity).state)) v[n++] = id(north_wall_humidity).state;
+      if(ok(id(last_west_ms))  && std::isfinite(id(west_wall_humidity).state))  v[n++] = id(west_wall_humidity).state;
+      if(ok(id(last_south_ms)) && std::isfinite(id(south_wall_humidity).state)) v[n++] = id(south_wall_humidity).state;
+      if(ok(id(last_east_ms))  && std::isfinite(id(east_wall_humidity).state))  v[n++] = id(east_wall_humidity).state;
       if (n == 4) id(wall_avgs_full) |= 2; else id(wall_avgs_full) &= uint8_t(~2);  // F5 boot grace
-      return n ? s/n : NAN;
+      return wall_median(v, n);
 
   - platform: template
     id: average_vpd_kpa
@@ -847,13 +847,13 @@ sensor:
       const uint32_t now = millis();
       const uint32_t STALE = 300000;
       auto ok = [&](uint32_t ts){ return ts > 0 && (now - ts) < STALE; };
-      float s = 0; int n = 0;
-      if(ok(id(last_north_ms)) && std::isfinite(id(vpd_north).state)){ s += id(vpd_north).state; n++; }
-      if(ok(id(last_west_ms))  && std::isfinite(id(vpd_west).state)) { s += id(vpd_west).state;  n++; }
-      if(ok(id(last_south_ms)) && std::isfinite(id(vpd_south).state)){ s += id(vpd_south).state; n++; }
-      if(ok(id(last_east_ms))  && std::isfinite(id(vpd_east).state)) { s += id(vpd_east).state;  n++; }
+      float v[4]; int n = 0;
+      if(ok(id(last_north_ms)) && std::isfinite(id(vpd_north).state)) v[n++] = id(vpd_north).state;
+      if(ok(id(last_west_ms))  && std::isfinite(id(vpd_west).state))  v[n++] = id(vpd_west).state;
+      if(ok(id(last_south_ms)) && std::isfinite(id(vpd_south).state)) v[n++] = id(vpd_south).state;
+      if(ok(id(last_east_ms))  && std::isfinite(id(vpd_east).state))  v[n++] = id(vpd_east).state;
       if (n == 4) id(wall_avgs_full) |= 4; else id(wall_avgs_full) &= uint8_t(~4);  // F5 boot grace
-      return n ? s/n : NAN;
+      return wall_median(v, n);
 
   # Complete wall probes eligible to contribute all three climate fields.
   # Each existing aggregate still independently filters its own field; a probe
@@ -1003,8 +1003,8 @@ sensor:
     accuracy_decimals: 1
     update_interval: 15s
     lambda: |
-      // F5 boot grace: bit 8 = this value was computed from temperature and humidity
-      // averages that were both whole (bits 1 and 2), and is finite.
+      // F5 boot grace: bit 8 = this value was computed from a house temperature and
+      // humidity that were both whole (bits 1 and 2), and is finite.
       const bool pair_whole = (id(wall_avgs_full) & 3) == 3;
       id(wall_avgs_full) &= uint8_t(~8);
       if(isnan(id(average_temperature).state) || isnan(id(average_humidity).state)) return NAN;

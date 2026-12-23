@@ -184,11 +184,11 @@ int main() {
   const auto *items = a.deferred_batch_.items;
   // Review GL-1: the recorder among the clients, by its Hello name; the oldest of several, never a removed one.
   for (size_t i = 0; i < 20; ++i) server.clients[i]->verdify_connection_id_ = uint32_t(100 + i);
-  auto is_rec = [](const char *n) { return std::strcmp(n, "aioesphomeapi") == 0; };
+  auto is_rec = [](const char *n) { return std::strcmp(n, "verdify-ingestor") == 0; };
   assert(server.recorder_snapshot(+is_rec).connection_id == 0);
-  b.helper_->client_name_ = "aioesphomeapi";  // removed: not the recorder
-  a.helper_->client_name_ = "aioesphomeapi";
-  server.clients[7]->helper_->client_name_ = "aioesphomeapi";
+  b.helper_->client_name_ = "verdify-ingestor";  // removed: not the recorder
+  a.helper_->client_name_ = "verdify-ingestor";
+  server.clients[7]->helper_->client_name_ = "verdify-ingestor";
   for (size_t repeat = 0; repeat < 10000; ++repeat) {
     auto rec = server.recorder_snapshot(+is_rec);
     assert(rec.connection_id == 100 && rec.syncing == 1 && rec.batch_items == 10);
@@ -255,3 +255,11 @@ def test_counter_logs_only_existing_snapshot_events():
     assert "gh_take_control_loop_overrun_count()" in controls
     for text in [config, controls]:
         assert "api_pending_b=%u" in text and "api_shared_b=%u" in text
+
+
+def test_the_wifi_driver_takes_at_most_16_buffers_each_way():
+    # ESP-IDF's default of 32 each way can take more than the whole free heap on a link that stalls (#2121).
+    config = (ROOT / "firmware/greenhouse.yaml").read_text()
+    options = config.split("    sdkconfig_options:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    for way in ("RX", "TX"):
+        assert f'      CONFIG_ESP_WIFI_DYNAMIC_{way}_BUFFER_NUM: "16"' in options
