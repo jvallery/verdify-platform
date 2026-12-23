@@ -11,10 +11,7 @@ SELECT set_config('verdify.timescale_version', :'timescale_version', true) IS NO
 DO $precondition$
 BEGIN
     IF current_database() <> 'verdify_rehearsal'
-       OR (current_setting('listen_addresses') <> ''
-          AND NOT (current_setting('cluster_name') IN ('verdify-cnpg-rehearsal','verdify-cnpg-s2')
-                   AND current_setting('server_version_num')::integer = 160013
-                   AND inet_client_addr() IS NULL AND NOT pg_is_in_recovery()))
+       OR current_setting('listen_addresses') <> ''
        OR current_setting('verdify.timescale_version') !~ '^[0-9]+\.[0-9]+\.[0-9]+$'
        OR (SELECT extversion FROM pg_extension WHERE extname = 'timescaledb')
           IS DISTINCT FROM current_setting('verdify.timescale_version')
