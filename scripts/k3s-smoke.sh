@@ -27,8 +27,9 @@
 #     device-monitor      — prod exactly-one-writer monitor. Counts the
 #                          ESTABLISHED TCP sockets in the target namespace
 #                          (default verdify-prod) connected to
-#                          192.168.10.111:6053 (the live ESP32
-#                          ESPHome native API) and asserts the count is exactly
+#                          the live ESP32's ESPHome native API (port 6053; the
+#                          address is ESP32_HOST, or the key of that name in
+#                          ConfigMap verdify-device-endpoints) and asserts the count is exactly
 #                          one. An unreadable pod makes the result unknown.
 #
 # SAFETY (hard rules this script obeys — see AGENTS.md + k3s-cutover-sequence.md)
@@ -78,8 +79,7 @@ OPERATOR_API_PORT="18090"
 TIMEOUT="10"
 EXPECTED_API_SHA=""
 EXPECTED_API_DIGEST=""
-DEVICE_VLAN_CIDR="192.168.10.0/24"
-DEVICE_ESP32_IP="192.168.10.111"
+DEVICE_ESP32_IP="${ESP32_HOST:-}"
 DEVICE_PORT="6053"
 
 # ── Arg parse ────────────────────────────────────────────────────────────────
@@ -476,11 +476,20 @@ pod_departed() {
 
 run_device_monitor() {
   echo "=== k3s device-route monitor ($(date '+%Y-%m-%d %H:%M:%S')) — namespace=${NAMESPACE} ==="
-  echo "(READ-ONLY: inspects pods' own sockets; asserts EXACTLY ONE writer to ${DEVICE_ESP32_IP}:${DEVICE_PORT}.)"
+  echo "(READ-ONLY: inspects pods' own sockets; asserts EXACTLY ONE writer to the ESP32 on port ${DEVICE_PORT}.)"
   echo ""
   local pods final_pods pod uid sockets=0 unknown=0 out count containers container observed_uid
   local socket_holders=""
   local octet1 octet2 octet3 octet4 remote_hex
+  if [ -z "${DEVICE_ESP32_IP}" ]; then
+    DEVICE_ESP32_IP="$(bounded_kubectl get configmap verdify-device-endpoints \
+      -o jsonpath='{.data.ESP32_HOST}' 2>/dev/null)" || DEVICE_ESP32_IP=""
+  fi
+  # Without the controller's address no socket can match, which would read as "zero writers".
+  if [[ ! "${DEVICE_ESP32_IP}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    fail "device-monitor: the ESP32's IPv4 address is unknown; set ESP32_HOST (writer count UNKNOWN)"
+    print_summary; return
+  fi
   IFS=. read -r octet1 octet2 octet3 octet4 <<< "${DEVICE_ESP32_IP}"
   remote_hex="$(printf '%02X%02X%02X%02X:%04X' "${octet4}" "${octet3}" "${octet2}" "${octet1}" "${DEVICE_PORT}")"
   if ! pods="$(bounded_kubectl get pods --field-selector=status.phase=Running \

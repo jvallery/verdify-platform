@@ -36,7 +36,7 @@
 #                       tooling host that has kubectl but no Postgres socket —
 #                       the headless verdify-db Service is in-cluster only).
 #                       VERDIFY_KUBECTL may be a multi-token remote driver, e.g.
-#                       "ssh jason@192.168.30.32 sudo k3s kubectl".
+#                       "ssh <control-plane node> sudo k3s kubectl".
 # VERDIFY_DB_BACKEND is the documented top-level knob. It is implemented on top
 # of the lower-level VERDIFY_PSQL_MODE (below): docker -> docker-exec,
 # dsn -> direct. If a caller sets VERDIFY_PSQL_MODE explicitly it still wins
@@ -97,7 +97,7 @@ VERDIFY_DB_NAME="${VERDIFY_DB_NAME:-${DB_NAME:-verdify}}"
 # host that has kubectl, NOT a Postgres socket). Defaults target verdify-prod/
 # verdify-db-0 (container `postgres`). VERDIFY_KUBECTL lets the call run the
 # binary verbatim OR through a remote driver, e.g.
-#   VERDIFY_KUBECTL="ssh jason@192.168.30.32 sudo k3s kubectl"
+#   VERDIFY_KUBECTL="ssh <control-plane node> sudo k3s kubectl"
 # (it is word-split intentionally so a multi-token driver works).
 VERDIFY_KUBECTL="${VERDIFY_KUBECTL:-kubectl}"
 VERDIFY_DB_NAMESPACE="${VERDIFY_DB_NAMESPACE:-verdify-prod}"

@@ -102,7 +102,7 @@ class _Clock:
 def _run_task(monkeypatch, tmp_path, pool, *, key_dir=None, polls=1, clock=None):
     """Poll as the scheduler does, with the env and key files the prod patch provides."""
     key_dir = key_dir if key_dir is not None else _key_dir(tmp_path)
-    env = {"VERDIFY_HYDRO_PROBE_HOST": "192.168.10.105", "VERDIFY_HYDRO_PROBE_TUYA_VERSION": "3.3"}
+    env = {"VERDIFY_HYDRO_PROBE_HOST": "192.0.2.10", "VERDIFY_HYDRO_PROBE_TUYA_VERSION": "3.3"}
     clock = clock if clock is not None else _Clock()
     monkeypatch.setattr(hydro_task, "_idle_logged", False)
     monkeypatch.setattr(hydro_task, "_sleep", clock.sleep)
@@ -155,11 +155,11 @@ def test_decode_refuses_a_status_without_measurements():
 
 
 def test_config_needs_host_and_both_key_files_and_hides_the_keys(tmp_path):
-    env = {"VERDIFY_HYDRO_PROBE_HOST": "192.168.10.105", "VERDIFY_HYDRO_PROBE_TUYA_VERSION": "3.4"}
+    env = {"VERDIFY_HYDRO_PROBE_HOST": "192.0.2.10", "VERDIFY_HYDRO_PROBE_TUYA_VERSION": "3.4"}
     key_dir = _key_dir(tmp_path)
     config = hydro_probe.load_config(env, key_dir)
     assert (config.host, config.version, config.device_id, config.local_key) == (
-        "192.168.10.105",
+        "192.0.2.10",
         "3.4",
         DEVICE_ID,
         CANARY,
@@ -281,12 +281,12 @@ def test_reader_session_is_one_short_status_query(monkeypatch):
 
     fake.Device = Recording
     monkeypatch.setitem(sys.modules, "tinytuya", fake)
-    assert hydro_probe.read_status(hydro_probe.ProbeConfig("192.168.10.105", "3.4", DEVICE_ID, CANARY)) == {"10": 621}
+    assert hydro_probe.read_status(hydro_probe.ProbeConfig("192.0.2.10", "3.4", DEVICE_ID, CANARY)) == {"10": 621}
     assert calls == ["init", "status", "close"]
     ((dev_id, kwargs),) = created
     assert dev_id == DEVICE_ID
     assert kwargs == {
-        "address": "192.168.10.105",
+        "address": "192.0.2.10",
         "local_key": CANARY,
         "version": 3.4,
         "connection_timeout": 5,

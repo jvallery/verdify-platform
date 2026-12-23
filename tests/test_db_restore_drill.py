@@ -1,5 +1,6 @@
 """#1549: the scheduled verdify-db restore drill stays isolated and its script copies match scripts/."""
 
+import ipaddress
 import os
 import re
 import subprocess
@@ -149,7 +150,8 @@ def test_gate_fails_closed_while_connects_open(rendered, tmp_path):
 
 
 def test_gate_refuses_a_lan_target(rendered, tmp_path):
-    out = _run_gate(rendered, tmp_path, "192.168.1.1", 53, 2)
+    lan = str(ipaddress.ip_network("192.168.0.0/16")[-2])
+    out = _run_gate(rendered, tmp_path, lan, 53, 2)
     assert out.returncode == 1 and "no in-cluster IPv4 target" in out.stdout
 
 

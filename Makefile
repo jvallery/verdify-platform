@@ -9,7 +9,8 @@ RUFF := $(VENV)/bin/ruff
 ESPHOME := $(VENV)/bin/esphome
 BOOTSTRAP_PYTHON ?=
 BOOTSTRAP_EXTRAS ?= dev,api,planner
-ESP32_DEVICE ?= 192.168.10.111
+# The controller's address: export ESP32_HOST, which scripts/firmware-rollback.sh reads too.
+ESP32_DEVICE ?= $(ESP32_HOST)
 QUIET_MINUTES ?= 30
 IRRIGATION_FEEDBACK_TIMEOUT ?= 1800
 IRRIGATION_FEEDBACK_INTERVAL ?= 60
@@ -425,6 +426,7 @@ irrigation-post-deploy-acceptance-plan: ## Print non-mutating post-deploy accept
 irrigation-post-deploy-acceptance: irrigation-full-acceptance ## Post-deploy production proof after merge/restart/site publish
 
 firmware-deploy: ## Compile + OTA deploy to ESP32 + post-deploy sensor-health sweep + auto-rollback on failure
+	@test -n "$(ESP32_DEVICE)" && test -n "$$ESP32_HOST" || { echo "✗ Export ESP32_HOST (the controller's address) first: the upload and the rollback both need it."; exit 1; }
 	VERDIFY_DB_BACKEND=$(FIRMWARE_DB_BACKEND) FIRMWARE_ROLLBACK_BIN="$(FIRMWARE_ROLLBACK_BIN)" FIRMWARE_ROLLBACK_SHA256="$(FIRMWARE_ROLLBACK_SHA256)" bash scripts/firmware-deploy-preflight.sh
 	@mkdir -p firmware/artifacts
 	@DIRTY="$$(git diff --quiet -- . && git diff --cached --quiet -- . || echo .dirty)"; \

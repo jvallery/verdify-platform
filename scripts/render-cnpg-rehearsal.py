@@ -141,10 +141,10 @@ def render(image: str) -> list[dict]:
                         "ports": [{"protocol": proto, "port": 53} for proto in ("TCP", "UDP")],
                     },
                     {
-                        "to": [{"ipBlock": {"cidr": "192.168.7.10/32"}}, {"ipBlock": {"cidr": "10.43.0.1/32"}}],
+                        "to": [{"ipBlock": {"cidr": "10.43.0.1/32"}}],
                         "ports": [{"protocol": "TCP", "port": 443}],
                     },
-                    # Garage HTTPS traverses the apps VIP then Traefik websecure8443.
+                    # Garage HTTPS: the apps address is translated to a Traefik pod's websecure 8443 first.
                     # Keep namespace and pod selectors in one peer (AND), never OR.
                     {
                         "to": [
@@ -163,10 +163,7 @@ def render(image: str) -> list[dict]:
                     # Include observed API backend endpoints as well as the VIP; policy
                     # implementations may evaluate service traffic after DNAT.
                     {
-                        "to": [
-                            {"ipBlock": {"cidr": ip + "/32"}}
-                            for ip in ("192.168.30.240", "192.168.30.31", "192.168.30.32", "192.168.30.33")
-                        ],
+                        "to": [{"ipBlock": {"cidr": "192.168.0.0/16"}}],
                         "ports": [{"protocol": "TCP", "port": 6443}],
                     },
                 ],

@@ -96,7 +96,7 @@ GF=$(docker exec verdify-grafana curl -s -o /dev/null -w "%{http_code}" http://l
 check "grafana" "$([ "$GF" = "200" ] && echo ok || echo "http $GF")"
 
 # 7. ESP32 reachable
-PING=$(ping -c 1 -W 2 192.168.10.111 > /dev/null 2>&1 && echo ok || echo unreachable)
+PING=$(ping -c 1 -W 2 "${ESP32_HOST:-}" > /dev/null 2>&1 && echo ok || echo "unreachable (ESP32_HOST=${ESP32_HOST:-unset})")
 check "esp32" "$PING"
 
 # 8. Systemd services active

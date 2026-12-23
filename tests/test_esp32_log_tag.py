@@ -31,7 +31,7 @@ def logs(monkeypatch):
     ("message", "tag"),
     [
         ("\x1b[0;33m[W][modbus:063]: Stop waiting for response from 1 1001ms after last send\x1b[0m", "modbus"),
-        ("[W][api.connection:2503]: verdify-ingestor (10.0.0.1): Reading failed", "api.connection"),
+        ("[W][api.connection:2503]: verdify-ingestor (192.0.2.1): Reading failed", "api.connection"),
         ("Heap pressure: 7 KB free", None),
     ],
 )

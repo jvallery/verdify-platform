@@ -2,7 +2,7 @@
 -- Lane VerdifyConsultancy/verdify-platform#221 (band-tuning tooling).
 --
 -- Usage (dev DB — NEVER point this WRITE-side; this is read-only):
---   ssh jason@192.168.30.32 \
+--   ssh <control-plane node> \
 --     "sudo k3s kubectl -n verdify-dev exec -i statefulset/verdify-db -- \
 --      psql -U verdify -d verdify -v crop=orchid -v season=spring" \
 --      < scripts/band-curve-export.sql
