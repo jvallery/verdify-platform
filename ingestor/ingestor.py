@@ -4632,8 +4632,8 @@ def _launch_due_tasks(
 
     started: list[str] = []
     for name, interval, coro_fn in tasks:
-        forced_due = name in forced and (last_run[name] == 0.0 or now - last_run[name] >= _FORCED_TASK_RETRY_MIN_S)
-        due = forced_due or now - last_run[name] >= interval
+        since = now - last_run.get(name, -math.inf)
+        due = since >= interval or (name in forced and since >= _FORCED_TASK_RETRY_MIN_S)
         if not due or name in running:
             continue
         if name == "setpoint_dispatch" and shared.setpoint_dispatch_lock.locked():
@@ -4699,7 +4699,7 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         # Climate refactor 5.1: the daily review (and the manual one MCP review_run requests) and the MCP probe.
         ("daily_review", 60, daily_review),
     ]
-    last_run: dict[str, float] = {name: 0.0 for name, _, _ in TASKS}
+    last_run: dict[str, float] = {}
     running: dict[str, asyncio.Task[None]] = {}
 
     # Stagger startup: wait 30s for ESP32 connection to establish first
