@@ -74,8 +74,9 @@ def test_site_hosts_and_other_ports_are_refused(allow, address, port):
 def test_the_mail_policy_opens_public_587_and_nothing_else(rendered):  # noqa: F811
     mail = policies(rendered)[MAIL]
     assert reaches(mail, "104.18.94.41", 587)
+    other_private = str(ipaddress.ip_network("172.16.0.0/12")[1])
     for address, port in (
         *(("104.18.94.41", port) for port in (25, 80, 443, 465)),
-        *((address, 587) for address in (SITE_HOST, "10.43.0.10", "100.64.0.1", "169.254.169.254", "172.16.0.1")),
+        *((address, 587) for address in (SITE_HOST, "10.43.0.10", "100.64.0.1", "169.254.169.254", other_private)),
     ):
         assert not reaches(mail, address, port), (address, port)
