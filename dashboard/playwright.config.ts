@@ -42,7 +42,9 @@ export default defineConfig({
   // The failure reporter prints each failure as it happens, so a run the step's deadline kills still names them.
   reporter: [["list"], ["./e2e/failure-reporter.ts"], ["json", { outputFile: "../artifacts/playwright-results.json" }]],
   // Each worker reads this file again, so the port is the one of its own ingress.
-  use: { baseURL: `http://localhost:${suitePorts().ingress}`, trace: "retain-on-failure" },
+  // No trace: recording one slows every test, and nothing would keep it, because CI uploads no files and deletes the job's
+  // Pod. The failure reporter prints what failed. `--trace on` records one for a run whose files can be read.
+  use: { baseURL: `http://localhost:${suitePorts().ingress}`, trace: "off" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     // Phones run Safari: the 360 and 390 px checks and the viewer check run here too, tagged @webkit.
