@@ -7,7 +7,7 @@
 #   ci/gha/path-impact.sh --push --include-carried   the same for a manual dispatch,
 #                                  which also publishes carried inputs
 #
-# The nightly run of main has no base, so it is always full.
+# The nightly run of main and a run started by hand have no base, so they are always full.
 #
 # ci/gha/verdify_path_impact.py is the only classifier (#1397).
 #
@@ -19,7 +19,7 @@ ci_fetch_history
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 ci_classify "$out" "$@"
-for flag in dashboard-check firmware-check full; do
+for flag in dashboard-check firmware-check climate-law-year full; do
   case "$(cat "$out/$flag")" in
     true|false) ;;
     *) echo "path impact wrote no boolean ${flag}" >&2; exit 1 ;;

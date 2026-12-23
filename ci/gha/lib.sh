@@ -34,7 +34,7 @@ ci_fetch_history() {
 #   push to main: the previous main head (first parent); for build.yml
 #                 (VERDIFY_BASE_LAST_BUILT=true) the last main commit whose push
 #                 build succeeded (#1534), falling back to the first parent;
-#   dispatch (pin branches): the merge base with origin/main;
+#   dispatch: the merge base with origin/main (in ci.yml for the diff gates only, see ci_classify);
 #   schedule (the nightly full run, #1716 C1): no base, so everything is impacted.
 # Prints nothing when no usable base exists; the classifier then falls back to
 # "everything impacted", as the native pipeline does.
@@ -66,10 +66,15 @@ ci_base() {
 }
 
 # Run the vendored path-impact classifier into $1. Extra args go to it (--push).
+# A ci.yml run started by hand gets no base, like the nightly run: it runs everything, whatever
+# the last commit changed. build.yml also has a dispatch; it passes --push and keeps its base.
 ci_classify() {
-  local out="$1"; shift
+  local out="$1" base=""; shift
+  if [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ] || [ "${1:-}" = --push ]; then
+    base="$(ci_base)" || base=""
+  fi
   python3 ci/gha/verdify_path_impact.py --root . --head "$(git rev-parse HEAD)" \
-    --base "$(ci_base)" --output "$out" "$@"
+    --base "$base" --output "$out" "$@"
 }
 
 # The estate-ci runner image (estate-ci#39) provides kustomize on PATH and a

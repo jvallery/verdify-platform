@@ -411,6 +411,7 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_lab_plantings_render.py
     tests/test_product_metrics.py
     tests/test_verdify_services_soil.py
+    tests/test_climate_law_year.py
   )
   case "$VALIDATE_PART" in
     pure-logic-1) shard=0 ;;
@@ -565,14 +566,12 @@ if in_part containment-firmware; then
 
   step "climate law closed-loop simulation: the firmware's law reproduces the reference over the weather year (#1671)"
   # The full weather year (about 80 simulated years, 3 to 6 minutes of one core) runs only when the caller asks
-  # for it with CLIMATE_LAW_SIM=full (ci/gha/validate.sh does, and checks the receipt); a workstation `make ci`
-  # runs the two-week smoke of the same comparison. The mode is never inferred from the environment (G10).
+  # for it with CLIMATE_LAW_SIM=full (ci/gha/validate.sh asks for the form that is due, and checks the receipt); a
+  # workstation `make ci` runs the two-week smoke of the same comparison. The mode is never inferred from the
+  # environment (G10). One command for both forms, so a quick run also proves the line that starts the full one.
   if command -v g++ >/dev/null; then
-    if [ "${CLIMATE_LAW_SIM:-quick}" = full ]; then
-      $PY firmware/test/climate_law_sim.py --full ${CLIMATE_LAW_SIM_RECEIPT:+--receipt "$CLIMATE_LAW_SIM_RECEIPT"}
-    else
-      $PY firmware/test/climate_law_sim.py --quick
-    fi
+    $PY firmware/test/climate_law_sim.py "--${CLIMATE_LAW_SIM:-quick}" \
+      ${CLIMATE_LAW_SIM_RECEIPT:+--receipt "$CLIMATE_LAW_SIM_RECEIPT"}
   else
     echo "SKIP: g++ not available on this host (required in the CI image)"
   fi

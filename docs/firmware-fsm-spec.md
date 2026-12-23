@@ -391,7 +391,7 @@ During the boot grace the label is `IDLE`. A manual fan run with the vent closed
 | Check | What it pins |
 |---|---|
 | `make test-climate-law` (`firmware/test/test_climate_law.cpp`) | The law equals the reference implementation (`docs/reviews/control-review-2026-11-15/sim/band_edge_controller.h`) on one vector set; the rules, the band check, the relay layer, the lead fan, the mister request, the glue, the manual runs and the interlocks |
-| `make climate-law-sim` (`firmware/test/climate_law_sim.py --full`, CI only) | The firmware's law and relay layer reproduce the reference's per-minute relay trajectory over the whole weather year |
+| `make climate-law-sim` (`firmware/test/climate_law_sim.py --full`, CI only) | The firmware's law and relay layer reproduce the reference's per-minute relay trajectory over the whole weather year; a pull request that changes neither the firmware nor another input of the simulation runs two weeks of each season (`--quick`) |
 | `make climate-law-replay` (`firmware/test/test_climate_law_replay.cpp`) | The law over the recorded corpus: the furnace and the vent never together, no fan without the vent, the furnace's boot wait, the 100 F and 40 F rules on injected traces, a NaN trace requests nothing, no latch changes faster than its relay allows |
 | `make test-running-alone` | Input selection, the clock trust and corridor, the no-indoor table, the boot grace, the counters, the sensor-bus and doubly blind restarts |
 | `make test-gap-log` (`firmware/test/test_gap_log.cpp`) | The gap log's format, ring, clockless stamping, arming and stopping, the recorder test, replay, in both record formats |

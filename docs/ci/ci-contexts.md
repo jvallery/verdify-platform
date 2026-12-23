@@ -38,10 +38,20 @@ still reports; a check that the class does not need passes as "not impacted":
 |---|---|---|
 | `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml`, `deploy/k8s/overlays/prod/release-pins.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | `validate-pins` in place of the validate parts (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape and release-pin tests), secret-scan, lint, buildcheck |
 | `docs` | every changed path is Markdown whose file name no file under `tests/`, `verdify_schemas/tests/`, `scripts/`, `ci/`, `.github/` or the `Makefile` mentions | secret-scan, lint, buildcheck (the ingestor image copies `docs/`), dashboard when its own flag selects it |
-| full | anything else, every classifier fallback, and the nightly `schedule` run (09:17 UTC, no base) | everything, as before |
+| full | anything else, every classifier fallback, the nightly `schedule` run (09:17 UTC) and a run started by hand (`gh workflow run ci.yml`), both without a base | everything, as before |
 
 A pull request run tests its merge with `main`, so no run follows the merge. `main` itself
 runs once a night, always in full.
+
+Independently, `climate-law-year` picks the form of the climate law's closed-loop simulation in
+the validate `containment-firmware` part. The full weather year runs every night, in a run started
+by hand, and on a pull request unless every changed path is listed in `OUTSIDE_SIMULATION`
+(`ci/gha/verdify_path_impact.py`); then two weeks of each season run. So a change of the firmware,
+`verdify_schemas/`, the reference simulator, the CI plumbing or a path nobody listed runs the year.
+A line of `scripts/ci-local.sh` that names one test file does not. `tests/test_climate_law_year.py`
+records what the simulation reads and fails when the list holds one of those files. The part fails
+unless the simulation's receipt names the form that was due, and its log ends with that receipt
+(`mode=full` or `mode=quick`).
 
 Independently, `firmware-check` (the firmware tree, `ci/esphome-ci.Dockerfile`,
 `ci/gha/**` or `.github/workflows/**` changed) selects the two

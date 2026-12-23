@@ -52,12 +52,16 @@ python3 -m pip --disable-pip-version-check -q install --no-deps --only-binary=:a
 uv_install() { "$impact/uv/bin/uv" pip install --python .venv/bin/python --link-mode=copy "$@"; }
 python3 -m venv --without-pip .venv
 uv_install -r "$impact/reqs.txt" paho-mqtt 'mcp[cli]' pydantic-settings pytest pytest-asyncio
-# G10: the closed-loop climate law simulation runs its full weather year here, asked for explicitly, and the
-# job fails unless the full run wrote its receipt.
-sim_full=0
-case "${VALIDATE_PART:-all}" in all | containment-firmware) sim_full=1 ;; esac
-if [ "$sim_full" = 1 ]; then
-  export CLIMATE_LAW_SIM=full CLIMATE_LAW_SIM_RECEIPT="$impact/climate_law_sim.receipt"
+# G10: the closed-loop climate law simulation runs in the form asked for here, and the job fails unless that
+# form wrote its receipt. The form is the full weather year, except on a pull request whose changed files all
+# lie outside the simulation (climate-law-year in ci/gha/verdify_path_impact.py).
+sim_form=""
+case "${VALIDATE_PART:-all}" in all | containment-firmware) sim_form=full ;; esac
+if [ -n "$sim_form" ]; then
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "$(cat "$impact/climate-law-year")" = false ]; then
+    sim_form=quick
+  fi
+  export CLIMATE_LAW_SIM="$sim_form" CLIMATE_LAW_SIM_RECEIPT="$impact/climate_law_sim.receipt"
 fi
 case "${VALIDATE_PART:-all}" in
   all | rest)
@@ -66,8 +70,8 @@ case "${VALIDATE_PART:-all}" in
     ;;
 esac
 bash scripts/ci-local.sh
-if [ "$sim_full" = 1 ]; then
-  grep -q '^mode=full ' "$CLIMATE_LAW_SIM_RECEIPT" 2>/dev/null \
-    || { echo "climate law simulation: the full-year run did not execute (no receipt)" >&2; exit 1; }
+if [ -n "$sim_form" ]; then
+  grep -q "^mode=$sim_form " "$CLIMATE_LAW_SIM_RECEIPT" 2>/dev/null \
+    || { echo "climate law simulation: the $sim_form form is due and left no receipt" >&2; exit 1; }
   cat "$CLIMATE_LAW_SIM_RECEIPT"
 fi
