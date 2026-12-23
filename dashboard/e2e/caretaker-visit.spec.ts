@@ -111,13 +111,9 @@ test("a viewer's visit at 360 × 740: the same pages with no control, no write a
   await expect(page.locator("#run-by-hand")).toHaveCount(0);
   await expectNoControl(page);
 
-  // A moment after Water's lines are drawn, the app asks for the routes behind their links, the log's among them. The test
-  // leaves the page once that is answered: WebKit reports a request that the next load cuts off as a page error.
-  const lineRoutes = page.waitForResponse(/\/__manifest\?.*%2Factivity%2Flog/);
   await tab(page, /^Water/).click();
   await expect(lineRow(page, "L01")).toBeVisible();
   await expectNoControl(page);
-  await (await lineRoutes).finished();
 
   await useScreensClock(page, request, [VISIT, "viewer-session", "flow-valves-closed"]);
   await load(page, "/");
