@@ -8,11 +8,11 @@ import { useModalDialog } from "../forms/modal";
 /**
  * "+ Metric" (screens.md section 7.1): a native `<dialog>` listing every API-03 metric but the forecast keys, which the
  * outdoor layer draws, and the keys the law retired (`retiredReason`: the targets, the plan counts, the reservoir
- * battery, a daily light integral), by group, each with its label, key, unit, cadence, provenance and the registry's
- * note (an unreliable sensor says so here, parity R-16), and a filter box. The daily keys are listed last (D-UX-04):
- * each draws one point per day, in a panel of its own. A choice is a link that adds `m=<key>` to the URL; the metric then
- * joins its unit's panel or opens a new one. Keys come only from API-03. At 8 metrics per window the picker says so and
- * offers no more.
+ * battery), by group, each with its label, key, unit, cadence, provenance and the registry's note (an unreliable sensor
+ * says so here, parity R-16), and a filter box. The daily keys are listed last (D-UX-04), the daily light sum under
+ * light: each draws one point per day, in a panel of its own. A choice is a link that adds `m=<key>` to the URL; the
+ * metric then joins its unit's panel or opens a new one. Keys come only from API-03. At 8 metrics per window the picker
+ * says so and offers no more.
  */
 export const PICKER_GROUPS: readonly string[] = ["house climate", "zones", "water and soil", "light", "outdoor", "controller", "power"];
 
