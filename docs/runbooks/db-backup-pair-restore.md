@@ -93,6 +93,56 @@ source revision, hashes, role parity, data/schema counts, and current Argo
 revision. A one-off candidate Job proves the mechanism but not the scheduled
 delivery condition.
 
+### Monthly sets
+
+The first good set of each month is also linked into the folder `monthly`, beside
+the nightly sets, and stays there for two years. A hard link is a second name for
+the same file, so nothing is copied, and the set stays when its nightly name is
+pruned after 14 days. If the link fails, the nightly set stays and the Job fails,
+so the alert for a failed backup rings. The copies off site are maintained outside
+this repository.
+
+The newest nightly Job lists the monthly sets at the end of its log:
+
+```sh
+kubectl --context vallery -n verdify-prod logs "$(kubectl --context vallery -n verdify-prod get jobs \
+  --sort-by=.metadata.creationTimestamp -o name | grep /verdify-db-backup- | tail -1)" --tail=80
+```
+
+Open one like any other pair, with `--folder monthly` and the TimescaleDB version it
+was written with:
+
+| Written | `--timescale-version` |
+|---|---|
+| from December 2026 | `2.29.2` |
+
+The Job's image keeps the library of every version in this table, and a test checks
+it. When production moves to a new version, add a row. Remove a library from
+`db/Dockerfile.timescaledb`, and its row here, only when the last monthly set that
+needs it is gone.
+
+The Job checks a copy against the roles and functions of its own checkout. If it
+refuses an old set for that reason, render the Job from a checkout of `main` of the
+set's month, and give it the image that today's checkout renders.
+
+### Read rows from a copy
+
+If only some rows are wrong or missing, read them from a copy. Keep it open: in the
+rendered file, change the Job's command to
+
+```yaml
+command: ["/bin/bash", "-c", ". /scripts/restore-backup-pair.sh; sleep 1800"]
+```
+
+After the `PASS` line the copy, now named `verdify`, can be read for half an hour. The
+Job ends an hour after its start at the latest.
+
+```sh
+kubectl --context vallery -n verdify-prod exec job/verdify-backup-pair-restore-chosen-id -- \
+  psql -U verdify -d verdify -c "COPY (SELECT * FROM climate WHERE ts >= '2026-12-24' AND ts < '2026-12-25')
+  TO STDOUT CSV HEADER" > rows.csv
+```
+
 ## Scheduled restore drill (#1549)
 
 CronJob `verdify-prod/verdify-db-restore-drill` (component
@@ -236,10 +286,12 @@ checks took). Delete the Job by exact name after recording the receipt below.
 
 ## Put a recovered copy into service
 
-For when the database is lost, or when so much of it is wrong that all of it has to go back to an earlier moment. The
-copy goes on a new volume and the old one is kept, so every step can be undone (step 8). Meanwhile the controller runs
-the greenhouse by itself, except the lights ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). Alerts will
-fire.
+For when the database is lost, or when so much of it is wrong that all of it has to go back to an earlier moment. If
+only some rows are wrong or missing, [read them from a copy](#read-rows-from-a-copy) instead.
+
+The copy goes on a new volume and the old one is kept, so every step can be undone (step 8). Meanwhile the controller
+runs the greenhouse by itself, except the lights ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). Alerts
+will fire.
 
 Nobody may sync `verdify-prod-dark` before step 6: a sync starts the writers. Work in one `bash`, on a new branch from
 `main`, with `kubectl`, `jq` and `perl`.

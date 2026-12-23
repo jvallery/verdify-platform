@@ -52,6 +52,13 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     assert container["image"] == drill_pod["containers"][0]["image"]
     with pytest.raises(ValueError, match="X.Y.Z"):
         module.render("verdify-20260927T081703Z", "owner-check", "latest")
+    # A monthly set is in a folder of its own on the same volume (#2214).
+    assert env["BACKUP_DIR"] == "/backups"
+    monthly = module.render("verdify-20261224T091700Z", "monthly-1", "2.29.2", folder="monthly")[2]
+    monthly_container = monthly["spec"]["template"]["spec"]["containers"][0]
+    assert {"name": "BACKUP_DIR", "value": "/backups/monthly"} in monthly_container["env"]
+    with pytest.raises(ValueError, match="folder"):
+        module.render("verdify-20261224T091700Z", "monthly-1", "2.29.2", folder="../archive")
     restore = scripts["restore-backup-pair.sh"]
     assert restore.index("timescaledb_post_restore()") < restore.index('-f "${OWNERSHIP_SQL}"')
     assert restore.index('-f "${OWNERSHIP_SQL}"') < restore.index('-f "${OWNER_REPAIR_TEST_SQL}"')
@@ -67,6 +74,17 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
     assert job["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert job["spec"]["ttlSecondsAfterFinished"] == 86400
+
+
+def test_restore_image_opens_every_monthly_set():
+    """A dump opens only with the TimescaleDB version it was written with, and a monthly set is kept for two years."""
+    runbook = (ROOT / "docs/runbooks/db-backup-pair-restore.md").read_text()
+    versions = re.findall(r"^\| from [A-Z][a-z]+ \d{4} \| `([0-9.]+)` \|$", runbook, re.M)
+    drill = yaml.safe_load((ROOT / "deploy/k8s/components/db-restore-drill/restore-drill-cronjob.yaml").read_text())
+    env = drill["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]
+    assert {"name": "TIMESCALE_VERSION", "value": versions[-1]} in env, "add a row for the version written now"
+    image = (ROOT / "db/Dockerfile.timescaledb").read_text()
+    assert [v for v in versions if f"test -e /usr/local/lib/postgresql/timescaledb-{v}.so;" not in image] == []
 
 
 def test_optional_v2_interface_audit_uses_same_denied_restore_and_blocks_on_drift():

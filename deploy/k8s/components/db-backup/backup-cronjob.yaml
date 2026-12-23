@@ -1,4 +1,5 @@
-# Nightly pg_dump -Fc of verdify-db -> the verdify-db-dumps PVC, with retention
+# Nightly pg_dump -Fc of verdify-db -> the verdify-db-dumps PVC, with retention:
+# 14 days, and one set a month for two years (#2214).
 # (M3.3 prod DB substrate; refs #84/#28/#130).
 #
 # READ-ONLY-ON-THE-DB: this is a BACKUP reader, NOT a second writer. It runs
@@ -41,7 +42,7 @@ spec:
     spec:
       backoffLimit: 2
       # A hung dump must not hold the Forbid slot into the next night's run
-      # (typical runtime ~2 min; this bounds all attempts together).
+      # (a run takes 4 to 9 min; this bounds all attempts together).
       activeDeadlineSeconds: 3600
       # Reap the Job 48h after it finishes, so a failed run is still there to
       # inspect after a weekend.
@@ -220,6 +221,20 @@ spec:
                     find "${BACKUP_DIR}" -maxdepth 1 -type f -name "${pattern}" \
                       -mtime +1 -print -delete || true
                   done
+                  # The first good set of a month is kept for two years. A hard link
+                  # is a second name for the same file: nothing is copied, and the set
+                  # stays when its nightly name is pruned above. The marker is linked
+                  # last. An error here fails the Job; the nightly set stays.
+                  monthly="${BACKUP_DIR}/monthly"
+                  mkdir -p "${monthly}"
+                  if [ -z "$(find "${monthly}" -maxdepth 1 -name "verdify-${ts:0:6}*.sha256")" ]; then
+                    ln "${out}" "${roles}" "${monthly}/"
+                    ln "${manifest}" "${monthly}/"
+                    echo "[backup] kept verdify-${ts} as the set of its month"
+                  fi
+                  find "${monthly}" -maxdepth 1 -type f -name 'verdify-*' \
+                    -mtime +730 -print -delete
+                  ls -l "${monthly}"
                   echo "[backup] done"
               env:
                 # Non-secret connection fields from the shared verdify-config

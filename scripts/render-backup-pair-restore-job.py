@@ -22,13 +22,17 @@ SCRIPT_NAMES = (
 )
 
 
-def render(stem: str, run_id: str, timescale_version: str, *, v2_interface_audit: bool = False) -> list[dict]:
+def render(
+    stem: str, run_id: str, timescale_version: str, *, folder: str = "", v2_interface_audit: bool = False
+) -> list[dict]:
     if not re.fullmatch(r"verdify-[0-9]{8}T[0-9]{6}Z", stem):
         raise ValueError("backup stem must be verdify-YYYYMMDDTHHMMSSZ")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", timescale_version):
         raise ValueError("TimescaleDB version must be X.Y.Z")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,15}", run_id):
         raise ValueError("run id must be 1-16 lowercase letters, digits or hyphens")
+    if not re.fullmatch(r"[a-z0-9-]*", folder):
+        raise ValueError("folder must be one plain folder name")
     name = f"verdify-backup-pair-restore-{run_id}"
     component = f"backup-pair-restore-{run_id}"
     labels = {"app.kubernetes.io/part-of": "verdify", "app.kubernetes.io/component": component}
@@ -51,7 +55,7 @@ def render(stem: str, run_id: str, timescale_version: str, *, v2_interface_audit
         "spec": {"podSelector": {"matchLabels": labels}, "policyTypes": ["Ingress", "Egress"]},
     }
     env = {
-        "BACKUP_DIR": "/backups",
+        "BACKUP_DIR": f"/backups/{folder}".rstrip("/"),
         "BACKUP_STEM": stem,
         "PGDATA": "/restore/pgdata",
         "PGHOST": "/run/postgresql",
@@ -136,6 +140,9 @@ def main() -> None:
     parser.add_argument("--backup-stem", required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument(
+        "--folder", default="", help="folder of the pair on the backup volume: monthly for a monthly set"
+    )
+    parser.add_argument(
         "--timescale-version",
         required=True,
         help="TimescaleDB version the pair was dumped at (the live verdify-db extension version then)",
@@ -144,7 +151,13 @@ def main() -> None:
     args = parser.parse_args()
     print(
         yaml.safe_dump_all(
-            render(args.backup_stem, args.run_id, args.timescale_version, v2_interface_audit=args.v2_interface_audit),
+            render(
+                args.backup_stem,
+                args.run_id,
+                args.timescale_version,
+                folder=args.folder,
+                v2_interface_audit=args.v2_interface_audit,
+            ),
             sort_keys=False,
         ),
         end="",
