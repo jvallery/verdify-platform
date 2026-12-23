@@ -208,7 +208,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT COUNT(*) AS \"Reboots\" FROM v_reboot_log",
+          "rawSql": "SELECT count(*) AS \"Reboots\" FROM (SELECT uptime_s < lag(uptime_s) OVER (ORDER BY ts) AS restarted FROM diagnostics WHERE ts > now() - interval '30 days' AND uptime_s IS NOT NULL) d WHERE restarted",
           "refId": "A",
           "format": "table",
           "datasource": {

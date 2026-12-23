@@ -1377,7 +1377,7 @@
       }
     },
     {
-      "description": "Shows current soil moisture conditions across the monitored greenhouse zones.",
+      "description": "Shows current soil moisture conditions across the monitored greenhouse zones. A probe that is not trusted is left out.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1463,7 +1463,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
           "refId": "C"
         }
       ],

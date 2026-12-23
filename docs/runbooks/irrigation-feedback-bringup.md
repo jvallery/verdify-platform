@@ -1,6 +1,6 @@
 # Irrigation Feedback Bring-Up
 
-This runbook is for closing the remaining irrigation acceptance gap: south soil probe 1 must report credible nonzero moisture/EC, and the center path must have root-zone moisture plus runoff pH/EC feedback.
+This runbook is for closing the remaining irrigation acceptance gap: south soil probe 1 must report credible nonzero moisture/EC, and the center path must have root-zone moisture plus runoff pH/EC feedback. The south probe was replaced on November 25, 2026, and migration 340 marks its row `complete`, so only the center path remains.
 
 Since VD-48 feedback reaches the database only through the controller's Native API (ESPHome): probes join the ESP32 Modbus bus (irrigation design §7, HA-06). The Home Assistant and MQTT feedback paths, their discovery flags and the retained-topic cleanup targets are gone.
 

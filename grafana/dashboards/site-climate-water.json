@@ -921,7 +921,7 @@
       }
     },
     {
-      "description": "Shows current soil moisture conditions across the monitored zones.",
+      "description": "Shows current soil moisture conditions across the monitored zones. A probe that is not trusted is left out.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1007,7 +1007,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
           "refId": "C"
         }
       ],
@@ -1020,7 +1020,7 @@
       }
     },
     {
-      "description": "Shows current soil moisture conditions across the monitored greenhouse zones.",
+      "description": "Shows current soil moisture conditions across the monitored greenhouse zones. A probe that is not trusted is left out.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1106,7 +1106,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
           "refId": "C"
         }
       ],
@@ -1253,7 +1253,7 @@
       "id": 218,
       "type": "timeseries",
       "title": "Soil Moisture vs VPD",
-      "description": "Root-zone moisture plotted against atmospheric demand. VPD is scaled to percent-like units (kPa \u00d7 25) so drawdown can be visually compared on one axis.",
+      "description": "Root-zone moisture plotted against atmospheric demand. VPD is scaled to percent-like units (kPa \u00d7 25) so drawdown can be visually compared on one axis. A probe that is not trusted is left out.",
       "gridPos": {
         "h": 8,
         "w": 16,
@@ -1280,7 +1280,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall moisture\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall moisture\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
           "refId": "C"
         },
         {

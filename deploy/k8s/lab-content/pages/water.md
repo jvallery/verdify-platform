@@ -37,9 +37,9 @@ Pots can also stay dry while every run counts as done, because a valve that open
 
 One pot at the south wall and one at the west wall have a probe for soil moisture. Look at the south line: it falls as long as no water comes.
 
-<iframe class="home-panel-card__iframe" title="Soil moisture at the south and west walls, last 30 days" src="https://graphs.verdify.ai/d-solo/site-irrigation/?orgId=1&panelId=10&theme=light&from=now-30d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
+<iframe class="home-panel-card__iframe" title="Soil moisture at the south wall, last 30 days" src="https://graphs.verdify.ai/d-solo/site-irrigation/?orgId=1&panelId=10&theme=light&from=now-30d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
-The west line stands at exactly 100%, which cannot be right, so the chart says nothing about the west pots.
+The west probe has stood at exactly 100% since November 25, 2026, which cannot be right, so nobody knows how wet the west pots are.
 
 The south pot fell from 61% on November 26 to 40% on December 22, 2026. An alarm for dry soil rings at 20%. It would have stayed silent, though: it rang only for a wall with plants in the register, and the canna lilies were entered there only on December 22.
 

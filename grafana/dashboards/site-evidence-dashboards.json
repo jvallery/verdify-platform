@@ -950,7 +950,7 @@
       }
     },
     {
-      "description": "Shows current soil moisture conditions across the monitored zones.",
+      "description": "Shows current soil moisture conditions across the monitored zones. A probe that is not trusted is left out.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1036,7 +1036,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_west IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) AND (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') ORDER BY ts",
           "refId": "C"
         }
       ],
@@ -3269,7 +3269,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. Includes feels-like and dew point.",
+      "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. The dew point is computed from the observed outdoor temperature and humidity.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -3335,25 +3335,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Feels Like"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FFA726",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "Dew Point"
             },
             "properties": [
@@ -3367,35 +3348,6 @@
               {
                 "id": "custom.lineWidth",
                 "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Wet Bulb"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#26A69A",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 1
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "dash": [
-                    2,
-                    4
-                  ],
-                  "fill": "dot"
-                }
               }
             ]
           }
@@ -3444,29 +3396,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), feels_like_f AS \"Feels Like\" FROM climate WHERE $__timeFilter(ts) AND feels_like_f IS NOT NULL ORDER BY ts",
-          "refId": "C"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts), dew_point AS \"Dew Point\" FROM climate WHERE $__timeFilter(ts) AND dew_point IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), 32 + 427.14 * g / (17.27 - g) AS \"Dew Point\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts",
           "refId": "D"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts), wet_bulb_temp_f AS \"Wet Bulb\" FROM climate WHERE $__timeFilter(ts) AND wet_bulb_temp_f IS NOT NULL ORDER BY ts",
-          "refId": "E"
         }
       ],
-      "title": "Indoor vs Outdoor Temperature",
+      "title": "Outdoor Temperature \u2014 Observed vs Forecast",
       "type": "timeseries",
       "transparent": true
     },

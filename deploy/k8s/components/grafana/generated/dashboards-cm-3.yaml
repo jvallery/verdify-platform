@@ -196,7 +196,7 @@ data:
         {
           "id": 11,
           "type": "stat",
-          "title": "Feels Like",
+          "title": "Wind Gust",
           "gridPos": {
             "h": 4,
             "w": 3,
@@ -209,7 +209,7 @@ data:
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "fahrenheit",
+              "unit": "velocitymph",
               "decimals": 1,
               "color": {
                 "mode": "thresholds"
@@ -218,20 +218,20 @@ data:
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "#42A5F5",
+                    "color": "#73BF69",
                     "value": null
                   },
                   {
-                    "color": "#73BF69",
-                    "value": 40
-                  },
-                  {
                     "color": "#FDD835",
-                    "value": 75
+                    "value": 15
                   },
                   {
                     "color": "#EF5350",
-                    "value": 90
+                    "value": 30
+                  },
+                  {
+                    "color": "#AB47BC",
+                    "value": 50
                   }
                 ]
               }
@@ -256,12 +256,12 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT ts AS time, feels_like_f AS \"Feels Like\" FROM climate WHERE ts > now() - interval '1 hour' AND feels_like_f IS NOT NULL ORDER BY ts DESC LIMIT 1",
+              "rawSql": "SELECT ts AS time, wind_gust_mph AS \"Gust\" FROM climate WHERE ts > now() - interval '1 hour' AND wind_gust_mph IS NOT NULL ORDER BY ts DESC LIMIT 1",
               "format": "table",
               "refId": "A"
             }
           ],
-          "description": "Shows the apparent outdoor temperature after wind and humidity effects are considered."
+          "description": "Shows the strongest outdoor gust in the newest reading."
         },
         {
           "id": 12,
@@ -392,7 +392,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT ts AS time, dew_point AS \"Dew Point\" FROM climate WHERE ts > now() - interval '1 hour' AND dew_point IS NOT NULL ORDER BY ts DESC LIMIT 1",
+              "rawSql": "SELECT ts AS time, 32 + 427.14 * g / (17.27 - g) AS \"Dew Point\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE ts > now() - interval '1 hour' AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts DESC LIMIT 1",
               "format": "table",
               "refId": "A"
             }
@@ -700,7 +700,7 @@ data:
           "id": 20,
           "type": "timeseries",
           "title": "Temperature \u2014 Observed vs Forecast",
-          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. Includes feels-like and dew point.",
+          "description": "Solid = Tempest observed. Dashed = Open-Meteo forecast. The dew point is computed from the observed outdoor temperature and humidity.",
           "gridPos": {
             "h": 9,
             "w": 16,
@@ -781,25 +781,6 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Feels Like"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "#FDD835"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
                   "options": "Dew Point"
                 },
                 "properties": [
@@ -813,35 +794,6 @@ data:
                   {
                     "id": "custom.lineWidth",
                     "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Wet Bulb"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "#26A69A"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dot",
-                      "dash": [
-                        2,
-                        4
-                      ]
-                    }
                   }
                 ]
               }
@@ -883,27 +835,9 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), feels_like_f AS \"Feels Like\" FROM climate WHERE $__timeFilter(ts) AND feels_like_f IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "C"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), dew_point AS \"Dew Point\" FROM climate WHERE $__timeFilter(ts) AND dew_point IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), 32 + 427.14 * g / (17.27 - g) AS \"Dew Point\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts",
               "format": "time_series",
               "refId": "D"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), wet_bulb_temp_f AS \"Wet Bulb\" FROM climate WHERE $__timeFilter(ts) AND wet_bulb_temp_f IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "E"
             }
           ],
           "transparent": true
@@ -1124,7 +1058,7 @@ data:
           "id": 31,
           "type": "timeseries",
           "title": "VPD & Dew Point Spread",
-          "description": "VPD from forecast + observed dew spread (air temp \u2212 dew point). Condensation risk when spread nears 0.",
+          "description": "Outdoor VPD and dew spread (air temp \u2212 dew point), computed from the observed temperature and humidity. Dashed = forecast. Dew forms outdoors when the spread nears 0.",
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -1310,7 +1244,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), vpd_control AS \"VPD (kPa)\" FROM climate WHERE $__timeFilter(ts) AND vpd_control IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), 0.6108 * exp(17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14)) * (1 - outdoor_rh_pct / 100) AS \"VPD (kPa)\" FROM climate WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "A"
             },
@@ -1328,7 +1262,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), (outdoor_temp_f - dew_point) AS \"Dew Spread Observed (\u00b0F)\" FROM climate WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND dew_point IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), outdoor_temp_f - (32 + 427.14 * g / (17.27 - g)) AS \"Dew Spread Observed (\u00b0F)\" FROM climate, LATERAL (SELECT ln(outdoor_rh_pct / 100) + 17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14) AS g) dew WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct > 0 ORDER BY ts",
               "format": "time_series",
               "refId": "C"
             },
@@ -1556,7 +1490,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), precip_intensity_in_h AS \"Observed (in/hr)\" FROM climate WHERE $__timeFilter(ts) AND precip_intensity_in_h IS NOT NULL AND precip_intensity_in_h > 0 ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), COALESCE(precip_intensity_in_h, precip_in * 60 / 25.4) AS \"Observed (in/hr)\" FROM climate WHERE $__timeFilter(ts) AND precip_in > 0 ORDER BY ts",
               "format": "time_series",
               "refId": "D"
             }
@@ -1877,7 +1811,7 @@ data:
           "id": 41,
           "type": "timeseries",
           "title": "Wind Direction",
-          "description": "Compass degrees (0\u00b0=N, 90\u00b0=E, 180\u00b0=S, 270\u00b0=W). Points=instantaneous, line=average.",
+          "description": "Compass degrees (0\u00b0=N, 90\u00b0=E, 180\u00b0=S, 270\u00b0=W). Points = observed, dashed = forecast.",
           "gridPos": {
             "h": 8,
             "w": 8,
@@ -1924,51 +1858,6 @@ data:
                   {
                     "id": "custom.pointSize",
                     "value": 2
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Average"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "rgba(180, 180, 180, 0.5)"
-                    }
-                  },
-                  {
-                    "id": "custom.drawStyle",
-                    "value": "line"
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.showPoints",
-                    "value": "never"
-                  },
-                  {
-                    "id": "custom.lineInterpolation",
-                    "value": "smooth"
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        6,
-                        4
-                      ]
-                    }
-                  },
-                  {
-                    "id": "custom.fillOpacity",
-                    "value": 0
                   }
                 ]
               },
@@ -2036,15 +1925,6 @@ data:
               "rawSql": "SELECT $__time(ts), wind_direction_deg AS \"Instantaneous\" FROM climate WHERE $__timeFilter(ts) AND wind_direction_deg IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "A"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), wind_direction_avg_deg AS \"Average\" FROM climate WHERE $__timeFilter(ts) AND wind_direction_avg_deg IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "B"
             },
             {
               "datasource": {
@@ -3006,7 +2886,7 @@ data:
           "id": 61,
           "type": "timeseries",
           "title": "Air Density & Vapor Pressure",
-          "description": "Air density affects evaporation and convective heat loss. Vapor pressure = absolute moisture content.",
+          "description": "Air density affects evaporation and convective heat loss. Vapor pressure = absolute moisture content. Both are computed from the observed pressure, temperature and humidity.",
           "gridPos": {
             "h": 8,
             "w": 8,
@@ -3108,7 +2988,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), air_density_kg_m3 AS \"Air Density (kg/m\u00b3)\" FROM climate WHERE $__timeFilter(ts) AND air_density_kg_m3 IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), pressure_hpa * 180 / (287.05 * (outdoor_temp_f + 459.67)) AS \"Air Density (kg/m\u00b3)\" FROM climate WHERE $__timeFilter(ts) AND pressure_hpa IS NOT NULL AND outdoor_temp_f IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "A"
             },
@@ -3117,7 +2997,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), vapor_pressure_inhg AS \"Vapor Pressure (inHg)\" FROM climate WHERE $__timeFilter(ts) AND vapor_pressure_inhg IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), 0.6108 * exp(17.27 * (outdoor_temp_f - 32) / (outdoor_temp_f + 395.14)) * outdoor_rh_pct / 100 * 0.2953 AS \"Vapor Pressure (inHg)\" FROM climate WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "B"
             }
