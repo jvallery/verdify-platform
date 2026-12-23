@@ -314,10 +314,9 @@ def test_initial_observer_late_packet_after_timeout_cannot_complete_persisted_ga
     assert len(persisted) == 1  # No stale cached equipment row was invented.
 
 
-def test_the_ingestor_is_the_recorder_by_name_and_the_tools_are_not():
+def test_the_ingestor_is_the_recorder_by_name():
     """The gap log keys liveness and replay on the recorder's own connection (contracts gap-log GL-1): the ingestor
-    announces client_info "verdify-ingestor", which the firmware's prefix matches; a repository tool announces
-    "verdify-tool", which it does not, so a tool attached during an ingestor outage is never taken for the recorder."""
+    announces client_info "verdify-ingestor", which the firmware's prefix matches."""
     import re
 
     header = (ROOT / "firmware" / "lib" / "gap_log.h").read_text()
@@ -325,6 +324,3 @@ def test_the_ingestor_is_the_recorder_by_name_and_the_tools_are_not():
     source = (ROOT / "ingestor" / "ingestor.py").read_text()
     assert source.count('client_info="verdify-ingestor"') == 1
     assert "verdify-ingestor".startswith(prefix)
-    tool = (ROOT / "scripts" / "validate-irrigation-feedback.py").read_text()
-    assert 'client_info="verdify-tool"' in tool
-    assert not "verdify-tool".startswith(prefix)

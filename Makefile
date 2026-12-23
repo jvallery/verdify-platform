@@ -11,17 +11,6 @@ BOOTSTRAP_PYTHON ?=
 # The controller's address: export ESP32_HOST, which scripts/firmware-rollback.sh reads too.
 ESP32_DEVICE ?= $(ESP32_HOST)
 QUIET_MINUTES ?= 30
-IRRIGATION_FEEDBACK_TIMEOUT ?= 1800
-IRRIGATION_FEEDBACK_INTERVAL ?= 60
-IRRIGATION_FEEDBACK_PROOF ?= /srv/verdify/state/irrigation-feedback-proof.json
-IRRIGATION_FIELD_WATCH_PROOF ?= /srv/verdify/state/irrigation-field-watch-proof.txt
-IRRIGATION_DISCOVERY_PROOF ?= /srv/verdify/state/irrigation-discovery-proof.txt
-IRRIGATION_FINALIZER_PROOF ?= /srv/verdify/state/irrigation-finalizer-proof.txt
-IRRIGATION_FINALIZER_DRY_RUN_PROOF ?= /srv/verdify/state/irrigation-finalizer-dry-run-proof.txt
-IRRIGATION_WORK_ORDER_PROOF ?= /srv/verdify/state/irrigation-work-order.txt
-IRRIGATION_FIELD_SENSOR_HEALTH_PROOF ?= /srv/verdify/state/irrigation-field-sensor-health-proof.txt
-IRRIGATION_SENSOR_HEALTH_PROOF ?= /srv/verdify/state/irrigation-sensor-health-proof.txt
-IRRIGATION_MIGRATION_PROOF ?= /srv/verdify/state/irrigation-migration-proof.txt
 FIRMWARE_ESPHOME := scripts/firmware-esphome-worktree.sh
 FIRMWARE_OTA_BIN := firmware/.esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin
 # #254: the firmware-deploy preflight DB handle is re-homed off the dead .150 VM
@@ -37,7 +26,7 @@ FIRMWARE_STATE_DIR ?= $(HOME)/.verdify/state
 REPLAY_CORPUS_GZ := firmware/test/data/replay_overrides.csv.gz
 REPLAY_CORPUS_TMP ?= /tmp/verdify-replay-overrides.csv
 
-.PHONY: help setup venv-check tool-check test test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay firmware-recovery-check lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety irrigation-migration-check irrigation-migration-proof irrigation-field-diagnostics irrigation-field-sensor-health-proof irrigation-feedback-check irrigation-feedback-discover irrigation-feedback-discovery-proof irrigation-feedback-work-order irrigation-feedback-work-order-proof irrigation-feedback-watch irrigation-feedback-watch-field irrigation-feedback-watch-field-proof irrigation-feedback-finalize-dry-run irrigation-feedback-finalize-dry-run-proof irrigation-feedback-finalize irrigation-feedback-finalize-proof irrigation-feedback-proof-json irrigation-sensor-health-proof irrigation-acceptance irrigation-full-acceptance irrigation-post-deploy-acceptance-plan irrigation-post-deploy-acceptance
+.PHONY: help setup venv-check tool-check test test-policy-vector test-policy-engine test-policy-recovery test-policy-injection test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay firmware-recovery-check lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -254,106 +243,6 @@ solar-constants-check: ## Verify solar site constants (lat/lon/zenith) agree acr
 migration-rollback-safety: ## Classify db/migrations as self-committing vs safe-to-wrap (#23 guard)
 	@$(PYTHON) scripts/check_migration_rollback_safety.py --list
 
-irrigation-migration-check: ## Replay irrigation migration 134 inside a rollback transaction
-	@# Preflight (#23): refuse to wrap a self-committing migration in an outer
-	@# BEGIN..ROLLBACK — its own top-level COMMIT / commit-forcing statement would
-	@# defeat the rollback and commit to the LIVE DB (2026-05-30 live-commit incident).
-	@$(PYTHON) scripts/check_migration_rollback_safety.py --rollback-wrap db/migrations/134-irrigation-fertigation-canonical.sql
-	@set -o pipefail; . scripts/lib/psql-verdify.sh; { printf 'BEGIN;\n'; cat db/migrations/134-irrigation-fertigation-canonical.sql; printf '\nROLLBACK;\n'; } | verdify_psql_stdin -v ON_ERROR_STOP=1 -q
-	@echo "OK: migration 134 replays cleanly in rollback transaction"
-
-irrigation-migration-proof: ## Replay and persist irrigation migration rollback proof
-	@mkdir -p "$(dir $(IRRIGATION_MIGRATION_PROOF))"
-	@# Preflight (#23): refuse to wrap a self-committing migration (see irrigation-migration-check).
-	@$(PYTHON) scripts/check_migration_rollback_safety.py --rollback-wrap db/migrations/134-irrigation-fertigation-canonical.sql
-	@set -o pipefail; . scripts/lib/psql-verdify.sh; { { printf 'BEGIN;\n'; cat db/migrations/134-irrigation-fertigation-canonical.sql; printf '\nROLLBACK;\n'; } | verdify_psql_stdin -v ON_ERROR_STOP=1 -q && echo "OK: migration 134 replays cleanly in rollback transaction"; } 2>&1 | tee "$(IRRIGATION_MIGRATION_PROOF)"
-
-irrigation-field-diagnostics: ## Run non-gating field diagnostics for physical feedback blockers
-	$(MAKE) irrigation-field-sensor-health-proof
-	$(MAKE) irrigation-feedback-work-order-proof
-	$(MAKE) irrigation-feedback-discovery-proof
-	$(MAKE) irrigation-feedback-finalize-dry-run-proof
-
-irrigation-field-sensor-health-proof: ## Persist short-window sensor-health proof for field diagnostics
-	@mkdir -p "$(dir $(IRRIGATION_FIELD_SENSOR_HEALTH_PROOF))"
-	@set -o pipefail; $(MAKE) sensor-health SINCE='2 minutes' 2>&1 | tee "$(IRRIGATION_FIELD_SENSOR_HEALTH_PROOF)"
-
-irrigation-feedback-check: ## Validate south probe + center root-zone/runoff feedback bring-up
-	$(PYTHON) scripts/validate-irrigation-feedback.py --include-db-history
-
-irrigation-feedback-discover: ## List ESPHome feedback-like sensor entities; tolerate known missing hardware
-	@$(PYTHON) scripts/validate-irrigation-feedback.py --discover-esphome --include-db-history; rc=$$?; \
-	if [ $$rc -eq 1 ]; then exit 0; fi; \
-	exit $$rc
-
-irrigation-feedback-discovery-proof: ## Persist ESPHome feedback discovery evidence for field diagnostics
-	@mkdir -p "$(dir $(IRRIGATION_DISCOVERY_PROOF))"
-	@set -o pipefail; { $(PYTHON) scripts/validate-irrigation-feedback.py --discover-esphome --include-db-history; rc=$$?; if [ $$rc -eq 1 ]; then exit 0; fi; exit $$rc; } 2>&1 | tee "$(IRRIGATION_DISCOVERY_PROOF)"
-
-irrigation-feedback-work-order: irrigation-feedback-work-order-proof ## Print and persist field checklist for remaining irrigation feedback work
-
-irrigation-feedback-work-order-proof: ## Print and persist field checklist for remaining irrigation feedback work
-	@mkdir -p "$(dir $(IRRIGATION_WORK_ORDER_PROOF))"
-	@set -o pipefail; $(PYTHON) scripts/validate-irrigation-feedback.py --work-order 2>&1 | tee "$(IRRIGATION_WORK_ORDER_PROOF)"
-
-irrigation-feedback-watch: ## Poll until physical feedback rows are healthy; alert resolution is finalized separately
-	$(PYTHON) scripts/validate-irrigation-feedback.py --watch --status-only --timeout-s $(IRRIGATION_FEEDBACK_TIMEOUT) --interval-s $(IRRIGATION_FEEDBACK_INTERVAL)
-
-irrigation-feedback-watch-field: irrigation-feedback-watch-field-proof ## Field watch with DB and ESPHome feedback evidence during repair/install
-
-irrigation-feedback-watch-field-proof: ## Persist field watch evidence during repair/install
-	@mkdir -p "$(dir $(IRRIGATION_FIELD_WATCH_PROOF))"
-	@set -o pipefail; $(PYTHON) scripts/validate-irrigation-feedback.py --watch --status-only --discover-esphome --include-db-history --timeout-s $(IRRIGATION_FEEDBACK_TIMEOUT) --interval-s $(IRRIGATION_FEEDBACK_INTERVAL) 2>&1 | tee "$(IRRIGATION_FIELD_WATCH_PROOF)"
-
-irrigation-feedback-finalize-dry-run: ## Check planned irrigation feedback closure without mutating DB rows
-	$(PYTHON) scripts/finalize-irrigation-feedback.py --dry-run
-
-irrigation-feedback-finalize-dry-run-proof: ## Persist non-mutating finalizer dry-run proof; tolerate known physical blockers
-	@mkdir -p "$(dir $(IRRIGATION_FINALIZER_DRY_RUN_PROOF))"
-	@set -o pipefail; $(PYTHON) scripts/finalize-irrigation-feedback.py --dry-run 2>&1 | tee "$(IRRIGATION_FINALIZER_DRY_RUN_PROOF)"; rc=$${PIPESTATUS[0]}; if [ $$rc -eq 1 ] && grep -q '^Irrigation feedback still blocked: .*not_ok=' "$(IRRIGATION_FINALIZER_DRY_RUN_PROOF)"; then exit 0; fi; exit $$rc
-
-irrigation-feedback-finalize: irrigation-feedback-finalize-proof ## Resolve irrigation feedback alerts after physical feedback validates
-
-irrigation-feedback-finalize-proof: ## Resolve irrigation feedback alerts and persist finalizer closure proof
-	@mkdir -p "$(dir $(IRRIGATION_FINALIZER_PROOF))"
-	@set -o pipefail; { $(PYTHON) scripts/validate-irrigation-feedback.py --status-only --discover-esphome --include-db-history && $(PYTHON) scripts/finalize-irrigation-feedback.py --dry-run && $(PYTHON) scripts/finalize-irrigation-feedback.py && $(PYTHON) scripts/validate-irrigation-feedback.py --include-db-history; } 2>&1 | tee "$(IRRIGATION_FINALIZER_PROOF)"
-
-irrigation-feedback-proof-json: ## Emit machine-readable final irrigation feedback proof
-	@mkdir -p "$(dir $(IRRIGATION_FEEDBACK_PROOF))"
-	@set -o pipefail; $(PYTHON) scripts/validate-irrigation-feedback.py --json --discover-esphome --include-db-history | tee "$(IRRIGATION_FEEDBACK_PROOF)"
-
-irrigation-sensor-health-proof: ## Run and persist final sensor-health proof for irrigation acceptance
-	@mkdir -p "$(dir $(IRRIGATION_SENSOR_HEALTH_PROOF))"
-	@set -o pipefail; $(MAKE) sensor-health SINCE='5 minutes' 2>&1 | tee "$(IRRIGATION_SENSOR_HEALTH_PROOF)"
-
-irrigation-acceptance: ## Wait for physical feedback, resolve alerts, then write the final feedback proof
-	$(MAKE) irrigation-feedback-watch-field-proof
-	$(MAKE) irrigation-feedback-discovery-proof
-	$(MAKE) irrigation-sensor-health-proof
-	$(MAKE) irrigation-feedback-finalize
-	$(MAKE) irrigation-feedback-proof-json
-
-irrigation-full-acceptance: ## Full final proof: lint, tests, migration replay, and irrigation acceptance
-	$(MAKE) lint
-	$(MAKE) test
-	$(MAKE) irrigation-migration-proof
-	$(MAKE) irrigation-acceptance
-
-irrigation-post-deploy-acceptance-plan: ## Print non-mutating post-deploy acceptance sequence
-	@printf '%s\n' \
-		'Post-deploy irrigation acceptance plan (prints only; does not run checks):' \
-		'1. make lint' \
-		'2. make test' \
-		'3. make irrigation-migration-proof' \
-		'4. make irrigation-feedback-watch-field-proof' \
-		'5. make irrigation-feedback-discovery-proof' \
-		'6. make irrigation-sensor-health-proof' \
-		'7. make irrigation-feedback-finalize' \
-		'8. make irrigation-feedback-proof-json' \
-		'Run make irrigation-post-deploy-acceptance only after merge and service restart.'
-
-irrigation-post-deploy-acceptance: irrigation-full-acceptance ## Post-deploy production proof after merge/restart
-
 firmware-deploy: ## Compile + OTA deploy to ESP32 + post-deploy sensor-health sweep + auto-rollback on failure
 	@test -n "$(ESP32_DEVICE)" && test -n "$$ESP32_HOST" || { echo "✗ Export ESP32_HOST (the controller's address) first: the upload and the rollback both need it."; exit 1; }
 	VERDIFY_DB_BACKEND=$(FIRMWARE_DB_BACKEND) FIRMWARE_ROLLBACK_BIN="$(FIRMWARE_ROLLBACK_BIN)" FIRMWARE_ROLLBACK_SHA256="$(FIRMWARE_ROLLBACK_SHA256)" bash scripts/firmware-deploy-preflight.sh
@@ -439,13 +328,6 @@ hermes-smoke: ## Check the local Hermes gateway health endpoint
 # The VM-era `docker compose` lifecycle targets (up/down/ps/logs) were removed
 # with the docker-compose.yml stack on the k3s single-env migration. Use
 # `kubectl -n verdify-prod ...` / ArgoCD for the live stack.
-
-ingestor-restart: ## Restart the ingestor service
-	sudo systemctl restart verdify-ingestor
-	systemctl status verdify-ingestor --no-pager | head -5
-
-ingestor-logs: ## Tail ingestor logs
-	journalctl -u verdify-ingestor -f
 
 # ── Database ────────────────────────────────────────────────────────
 

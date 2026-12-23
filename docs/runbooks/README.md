@@ -39,7 +39,6 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [mcp-observer-probe.md](mcp-observer-probe.md) | The `observer` identity that checks MCP from outside |
 | [shelly-source-clock-consumer.md](shelly-source-clock-consumer.md) | How a power-meter sample is accepted or refused |
 | [health-coverage-keys.md](health-coverage-keys.md) | Which metric shows that a workload, a job or a meter is up |
-| [irrigation-feedback-bringup.md](irrigation-feedback-bringup.md) | Bringing the south soil probe and the center feedback into service |
 
 What rings the phone, and what nobody is told: [../observability/alerts.md](../observability/alerts.md).
 
