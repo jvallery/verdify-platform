@@ -3,9 +3,9 @@ revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and platform_python_implementation == 'PyPy' and sys_platform == 'win32'",
-    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version >= '3.14' and platform_python_implementation == 'PyPy' and sys_platform != 'win32'",
     "python_full_version < '3.14' and sys_platform == 'win32'",
@@ -1995,6 +1995,10 @@ api = [
     { name = "pydantic" },
     { name = "uvicorn", extra = ["standard"] },
 ]
+dashboard-fixture = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
 dev = [
     { name = "aioesphomeapi" },
     { name = "anthropic" },
@@ -2057,6 +2061,10 @@ api = [
     { name = "opentelemetry-api", specifier = "<1.46" },
     { name = "pydantic", specifier = ">=2.8,<3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34,<1" },
+]
+dashboard-fixture = [
+    { name = "pydantic", specifier = ">=2.8,<3" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
 ]
 dev = [
     { name = "aioesphomeapi", specifier = "==44.24.2" },

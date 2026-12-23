@@ -126,8 +126,10 @@ def test_a_change_of_any_script_that_starts_the_simulation_runs_the_full_year():
     commands = re.sub(r"(?m)^\s*#.*$", "", "\n".join(texts))
     words = {os.path.normpath(word) for word in re.findall(r"[\w./+-]+", commands)}
     named = {word for word in words if not os.path.isabs(word) and (ROOT / word).is_file()}
-    assert {HARNESS, IMPACT.GATE_PATH, *scripts[:2], "ci/gha/verdify_path_impact.py", "pyproject.toml"} <= named
+    assert {HARNESS, IMPACT.GATE_PATH, *scripts[:2], "ci/gha/verdify_path_impact.py"} <= named
+    assert "ci/gha/uv-requirements.txt" in named
     unnamed = {".github/workflows/ci.yml", "ci/gha/lib.sh", "ci/gha/optimized/g++", "ci/validate.Dockerfile"}
+    unnamed |= {"pyproject.toml", "uv.lock"}  # `uv sync` reads them
     assert runs_no_year(named | unnamed) == []
 
 

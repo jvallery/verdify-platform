@@ -15,9 +15,10 @@ scenario values the screens draw (readbacks and desired rows). Every time is rel
 The writability rule below is test data only. In production the operator API's settings service (VD-67) decides it;
 the dashboard never does, and shows ``writable`` and ``read_only_reason`` as API-09 serves them.
 
-It needs only pydantic and pyyaml, because the dashboard CI step has no repository environment::
+It needs only pydantic and pyyaml, because the dashboard CI step has no repository environment. Both come from uv.lock,
+and ``--isolated`` leaves a repository ``.venv`` alone::
 
-    uv run --no-project --with 'pydantic>=2.8,<3' --with 'pyyaml>=6,<7' python scripts/gen-dashboard-settings-fixture.py
+    uv run --isolated --frozen --only-group dashboard-fixture python scripts/gen-dashboard-settings-fixture.py
 """
 
 from __future__ import annotations

@@ -54,11 +54,17 @@ pins-check = [
     "pytest>=9.0",
     "pyyaml>=6.0,<7",
 ]
+# All that scripts/gen-dashboard-settings-fixture.py needs in the dashboard job.
+dashboard-fixture = [
+    "pydantic>=2.8,<3",
+    "pyyaml>=6.0,<7",
+]
 dev = [
     {include-group = "api"},
     {include-group = "mcp"},
     {include-group = "ingestor"},
     {include-group = "pins-check"},
+    {include-group = "dashboard-fixture"},
     # Protocol-v2's pre-draw joint-power and frozen analyzer tests are part of
     # the release gate, not an optional notebook-only environment.
     "numpy>=2.2,<3",

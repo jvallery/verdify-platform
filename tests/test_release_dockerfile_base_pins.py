@@ -1,5 +1,6 @@
 """Immutable base-image contract for the experiment-v2 release build closure."""
 
+import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parents[1]
@@ -61,9 +62,13 @@ def test_runtime_stages_drop_build_only_pip():
 
 def test_each_image_installs_only_its_group_of_the_lock_and_checks_hashes():
     # #2217: what CI tested is what an image runs, and the public API image never carries another image's packages.
+    groups = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["dependency-groups"]
     for image in ("api", "mcp", "ingestor"):
+        assert all(isinstance(package, str) for package in groups[image]), image  # an include-group is a table
         text = (REPO_ROOT / image / "Dockerfile").read_text(encoding="utf-8")
         assert f" uv export -q --frozen --only-group {image} -o requirements.txt " in text, image
         installs = [line for line in text.splitlines() if "pip install" in line]
         assert len(installs) == 2, installs  # uv itself, then the exported group
         assert all("--require-hashes" in line for line in installs), installs
+        # A package that comes as source is refused, or built with the setuptools of uv-requirements.txt.
+        assert "--only-binary=:all:" in installs[1] or "--no-build-isolation" in installs[1], installs

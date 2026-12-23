@@ -92,12 +92,15 @@ DASHBOARD_FIXTURE_INPUTS = (
 # Check flags beside the profile flags. They select the PR
 # checks that run on the exact checkout, not image builds; every fallback sets them all.
 CHECKS = {
-    # The dashboard package, its contract and the sources its words table reads.
+    # The dashboard package, its contract, the sources its words table reads, and the
+    # Python packages that render its settings fixture (group dashboard-fixture).
     "dashboard-check": (
         "dashboard/**",
         "docs/design/dashboard/openapi/**",
         "firmware/lib/greenhouse_types.h",
         *DASHBOARD_FIXTURE_INPUTS,
+        "pyproject.toml",
+        "uv.lock",
     ),
     # The ESPHome secretless compile: the firmware tree, the compile program and
     # its job image, and the CI plumbing that runs it. (The firmware logic suites
@@ -116,11 +119,11 @@ CHECKS = {
 # reads nor compiles them, and nothing in them starts it. A pull request that changes
 # nothing else runs two weeks of each season instead of the weather year. The list names
 # what is outside, so a path nobody thought of runs the year. Left out on purpose:
-# firmware/, verdify_schemas/ (the law's constants), ci/, .github/, pyproject.toml, Makefile.
+# firmware/, verdify_schemas/ (the law's constants), ci/, .github/, pyproject.toml, uv.lock, Makefile.
 # scripts/ holds the generator of the constants; the files the law reads are in the first two.
 # tests/test_climate_law_year.py runs the simulation, records every file it uses and
-# fails when one of them is listed here. The job image and the package versions of the day
-# are not paths of this repository: the nightly run, always the full year, covers them.
+# fails when one of them is listed here. The job image is not a path of this repository:
+# the nightly run, always the full year, covers it.
 OUTSIDE_SIMULATION = (
     "*.md",
     "api/**",

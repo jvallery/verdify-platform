@@ -46,8 +46,10 @@ trap 'rm -rf "$tools"' EXIT
 "$python_bin" -m venv "$tools"
 "$tools/bin/python" -m pip --disable-pip-version-check -q install --no-deps --only-binary=:all: --require-hashes \
   -r ci/gha/uv-requirements.txt
-# --inexact keeps what was added to the venv by hand, for example esphome.
-UV_PROJECT_ENVIRONMENT="$venv" "$tools/bin/uv" sync --locked --inexact --python "$(command -v "$python_bin")"
+# A venv that is there keeps its Python: uv deletes one whose version is not that of --python, with all that is in it.
+# --inexact keeps what was added by hand, for example esphome.
+[[ -x "$venv/bin/python" ]] || "$python_bin" -m venv "$venv"
+UV_PROJECT_ENVIRONMENT="$venv" "$tools/bin/uv" sync --locked --inexact --python "$venv/bin/python"
 
 if command -v pre-commit >/dev/null 2>&1 || [[ -x "$venv/bin/pre-commit" ]]; then
   "$venv/bin/pre-commit" install

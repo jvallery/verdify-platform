@@ -82,7 +82,7 @@ make help              # List all targets
 **Tooling:** ruff (lint + format), pytest, pre-commit hooks, and GitHub Actions
 on in-cluster runners. Images are built with Kaniko, pushed to the estate
 registry and promoted by digest pins.
-**Config:** `pyproject.toml` is the single source of truth for deps, lint rules, and test config. `uv.lock` holds the tested version and the hashes of every Python package: `make setup`, CI and the api, mcp and ingestor images install from it. After a change of a dependency run `uv lock` and commit both files.
+**Config:** `pyproject.toml` is the single source of truth for deps, lint rules, and test config. `uv.lock` holds the tested version and the hashes of every package these deps bring in: `make setup`, CI and the api, mcp and ingestor images install from it. After a change of a dependency run `uv lock` (uv 0.12 or newer) and commit both files. The setpoint server and lab publisher images keep their own lists.
 
 ### Agents
 
