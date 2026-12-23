@@ -146,7 +146,7 @@
     {
       "component": "verdify-timescaledb",
       "kind": "runtime",
-      "notes": "First-party build on timescale/timescaledb:2.29.2-pg16 (sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef). Support date is PostgreSQL 16's end of life. Rebuilt with barman-cloud and libxml2 2.13.9-r2 (#1548, #1932), then with OpenSSL 3.5.10-r0 (#2042) and the Alpine security updates of 2026-12-21 (#2152). The experiment-v2 restore-rehearsal component still pins an older build (sha256:e5f7512763357fe0e9d39fd96d220a0a3ea40cad3f26a2426c85849a8d54485e).",
+      "notes": "First-party build on timescale/timescaledb:2.29.2-pg16 (sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef). Support date is PostgreSQL 16's end of life. Rebuilt with barman-cloud and libxml2 2.13.9-r2 (#1548, #1932), then with OpenSSL 3.5.10-r0 (#2042) and the Alpine security updates of 2026-12-21 (#2152).",
       "installed": {
         "version": "timescaledb 2.29.2-pg16",
         "digest": "sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348",

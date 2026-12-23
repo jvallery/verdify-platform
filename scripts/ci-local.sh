@@ -251,7 +251,6 @@ if in_part pure-logic; then
     tests/test_experiment_qualification_regimes.py
     tests/test_experiment_schema_migration.py
     tests/test_experiment_v2_counter_source.py
-    tests/test_experiment_v2_restore_rehearsal.py
     tests/test_experiment_v2_data_contract.py
     tests/test_experiment_v2_day1_authorization.py
     tests/test_experiment_v2_direct_launch_runtime.py
@@ -409,7 +408,6 @@ if in_part rest; then
     tests/test_c0_boundary_transition.py \
     tests/test_c0_migration_delivery.py \
     tests/test_c0_resource_transition.py \
-    tests/test_c0_restore_inspection.py \
     tests/test_inline_climate_capture.py \
     tests/test_ordinary_boundary_diff.py \
     tests/test_shelly_modbus_source.py \
