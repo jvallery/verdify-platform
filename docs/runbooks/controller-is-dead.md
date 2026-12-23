@@ -16,8 +16,8 @@ has them, and it must be the version for 12 volts: there is one for 24, but the 
 
 **Load a board**
 
-1. Switch the old board off at the breaker and pull its network cable, which can feed it too. Never run two at once: both
-   use the same network address.
+1. If you load a spare, first switch the old board off at the breaker and pull its network cable, which can feed it too.
+   Never run two at once: both use the same network address.
 2. Give the board its 12 volts: the USB socket brings data, not power. It takes the square USB plug (type B), as on a
    printer. Connect it to a computer with a data cable and run, with
    [esptool 5](https://docs.espressif.com/projects/esptool/en/latest/esp32/installation.html):
