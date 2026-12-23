@@ -3610,7 +3610,7 @@ def test_irrigation_feedback_finalizer_rolls_back_if_alerts_remain(monkeypatch):
     assert pool.conn.rolled_back is True
 
 
-def test_irrigation_relay_state_panel_uses_dense_timeline():
+def test_irrigation_relay_state_panel_draws_every_relay():
     # The provisioning/json/ site-* shadow copies were retired (L1 Phase 0); the
     # live source is grafana/dashboards/ (preferred by gen-grafana-dashboard-cms.py).
     dashboard_path = Path("grafana/dashboards/site-irrigation.json")
@@ -3618,7 +3618,7 @@ def test_irrigation_relay_state_panel_uses_dense_timeline():
 
     relay_panel = next(panel for panel in dashboard["panels"] if panel["title"] == "Relay State")
     relay_panel_json = json.dumps(relay_panel)
-    raw_sql = relay_panel["targets"][0]["rawSql"]
+    queries = [target["rawSql"] for target in relay_panel["targets"]]
 
     assert relay_panel["type"] == "state-timeline"
     assert relay_panel["fieldConfig"]["defaults"]["unit"] == "none"
@@ -3628,30 +3628,23 @@ def test_irrigation_relay_state_panel_uses_dense_timeline():
     assert mapping_options["0"]["text"] == ""
     assert mapping_options["1"]["text"] == ""
     assert "bool_on_off" not in relay_panel_json
-    assert "CASE WHEN state THEN 'ON'" not in raw_sql
-    assert "CASE WHEN state THEN 'OFF'" not in raw_sql
-    assert "CASE WHEN state THEN 1 ELSE 0 END AS value FROM equipment_state" not in raw_sql
 
-    for token in (
-        "generate_series",
-        "time_bucket",
-        "state_seed",
-        "state_events",
-        "state_timeline",
-        "state_segments",
-        "COALESCE(seed.state, false)",
+    relays = (
+        "drip_center",
+        "drip_center_fert",
         "drip_wall",
         "drip_wall_fert",
+        "fert_master_valve",
         "mister_south",
         "mister_south_fert",
         "mister_west",
         "mister_west_fert",
-        "drip_center",
-        "drip_center_fert",
-        "fert_master_valve",
         "water_flowing",
-    ):
-        assert token in raw_sql
+    )
+    assert len(queries) == len(relays)
+    for relay, sql in zip(relays, queries, strict=True):
+        assert f"equipment='{relay}'" in sql
+        assert f'WHEN state THEN 1 ELSE 0 END AS "{relay.replace("_", " ").title()}"' in sql
 
 
 # ── S24.9.7 — _deliver_and_log sentinel skip (integration-shape) ───
