@@ -369,7 +369,7 @@ def test_the_output_guard_reads_the_filled_pages_before_the_build(harness):
 
 @pytest.mark.parametrize("minute", [2, 9, 31, 32, 39, 61])
 def test_a_closed_database_window_ends_the_run_quietly(harness, minute):
-    harness.last_published(minutes_ago=5 * 60 + 59)
+    harness.last_published(minutes_ago=5 * 60 + 50)
     run = harness(FIXTURE_NOW=str(HOUR + minute * 60))
     assert run.returncode == 0, run.stdout + run.stderr
     assert "class=database_window_closed;" in run.stderr
