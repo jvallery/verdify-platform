@@ -7,6 +7,9 @@ measured seconds in ci/gha/campaign-shard-weights.json, heaviest file first onto
 the lightest shard (ties: file name, then the lower shard), so the n shards are
 near-equal in time and together run every file exactly once (#1984). Unset or
 empty runs the tool's full selection exactly as before.
+With CAMPAIGN_PROCESSES=p the split has n*p shards, and i/n runs the i-th p of
+them at the same time, on one PostgreSQL toolchain. Every line of their output
+starts with the shard's name, for example [4/6].
 """
 
 import importlib.machinery
@@ -14,7 +17,10 @@ import importlib.util
 import json
 import os
 import shlex
+import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WEIGHTS = Path(__file__).with_name("campaign-shard-weights.json")
@@ -53,6 +59,40 @@ def without_flushes(binaries, directory):
     return directory
 
 
+def group(index, count, processes):
+    """The shards that run `index` of `count` takes when it has several processes."""
+    first = (index - 1) * processes + 1
+    return [f"{shard}/{count * processes}" for shard in range(first, first + processes)]
+
+
+def side_by_side(tool, module, shards):
+    """Run every shard in a process of its own at the same time; fails when one of them fails."""
+    with tempfile.TemporaryDirectory(prefix="verdify-campaign-shared-") as directory:
+        # postgres_bin also sets this process's LD_LIBRARY_PATH, which the shards inherit.
+        binaries = module.postgres_bin(Path(directory), timescale=True)
+
+        def run(shard):
+            environment = os.environ | {
+                "CAMPAIGN_SHARD": shard,
+                "CAMPAIGN_PROCESSES": "1",
+                "CAMPAIGN_POSTGRES_BIN": str(binaries),
+                "CI_TEST_REPORT": f"{directory}/report-{shard.replace('/', 'of')}.json",
+            }
+            command = [sys.executable, __file__, tool]
+            with subprocess.Popen(
+                command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+            ) as process:
+                for line in process.stdout:
+                    print(f"[{shard}] {line}", end="", flush=True)
+            return process.returncode
+
+        with ThreadPoolExecutor(len(shards)) as pool:
+            codes = list(pool.map(run, shards))
+    for shard, code in zip(shards, codes, strict=True):
+        print(f"campaign shard {shard}: exit {code}", flush=True)
+    return 1 if any(codes) else 0
+
+
 def main(tool):
     loader = importlib.machinery.SourceFileLoader("verdify_campaign_ci", tool)
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -70,17 +110,22 @@ def main(tool):
             "campaign selection lacks dashboard-db files (move the agents-ci-tools digest): " + ", ".join(absent)
         )
 
+    shard = os.environ.get("CAMPAIGN_SHARD", "")
+    index, count = (int(part) for part in (shard or "1/1").split("/"))
+    if not 1 <= index <= count:
+        raise SystemExit(f"invalid CAMPAIGN_SHARD={shard}")
+    processes = int(os.environ.get("CAMPAIGN_PROCESSES") or 1)
+    if processes > 1:
+        return side_by_side(tool, module, group(index, count, processes))
+
     # The tool passes this directory to every server it starts and to the tests that start their own.
     toolchain = module.postgres_bin
+    shared = os.environ.get("CAMPAIGN_POSTGRES_BIN")
     module.postgres_bin = lambda workspace, **options: without_flushes(
-        toolchain(workspace, **options), workspace / "postgres-without-flushes"
+        Path(shared) if shared else toolchain(workspace, **options), workspace / "postgres-without-flushes"
     )
 
-    shard = os.environ.get("CAMPAIGN_SHARD", "")
     if shard:
-        index, count = (int(part) for part in shard.split("/"))
-        if not 1 <= index <= count:
-            raise SystemExit(f"invalid CAMPAIGN_SHARD={shard}")
         full_selection = module.selection
 
         def selection(select=None):
