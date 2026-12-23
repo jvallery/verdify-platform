@@ -16,13 +16,15 @@ A day in December 2026 cost about 11 dollars, almost four times as much as a day
 
 <!-- block: months-use -->
 
+The gallons are the same as on [Water](/water), which also says which months are not exact. One false run is in the machine hours: about 13 of the kilowatt hours for fogger, fans and vent in September 2026 belong to 17 hours of fog that never happened. [The data page](/data) lists the days with such errors.
+
 ## What is measured and what is calculated
 
-Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. Over 55 days the meter and the calculation differed by 3%.
+Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. Over 55 days between October 21 and December 22, 2026 the meter and the calculation differed by 3%.
 
-The lamps are on no meter. The table takes the watts on their labels and the hours they were on. Even their number is uncertain: one list of the equipment counts 34 lamps over the shelves, another counts 15. The table goes by 34. With 15, the lamps would use about two fifths of the electricity instead of half.
+The lamps are on no meter. The table takes the watts on their labels and the hours they were on. Even their number was uncertain in December 2026: one list of the equipment counted 34 lamps over the shelves, another 15. The table goes by 34. With 15, the lamps would use about two fifths of the electricity instead of half.
 
-Gas is the weakest number. The table takes the furnace at its label, 75,000 BTU an hour. That is probably too much, because in the thin air up here the burner gives about a fifth less. How much heat reaches the greenhouse is not settled either: our estimates run from about 30,000 to about 50,000 BTU for each hour of burning. The rest is gas that was never burned, or heat that was lost on the way. How much of each, only a reading of the gas meter can tell.
+Gas is the weakest number. The table takes the furnace at its label, 75,000 BTU an hour. That is probably too much, because in the thin air up here the burner gives about a fifth less. How much heat reaches the greenhouse is not settled either: our estimates run from about 30,000 to about 60,000 BTU for each hour of burning. The rest is gas that was never burned, or heat that was lost on the way. How much of each, only a reading of the gas meter can tell.
 
 ## Heat
 
@@ -46,7 +48,7 @@ This gas is calculated from the run time of the furnace, not measured.
 
 ## Light
 
-There are two circuits, the main lamps and the lamps over the shelves. Both go on when it is darker than 40,000 lux outdoors, and off above 48,000. The main lamps may run from 7 AM to 8 PM, the shelf lamps from 7 AM to 10 PM. Together they took about half of the electricity of 2026, and a good third in December, when the heater works most.
+There are two circuits, the main lamps and the lamps over the shelves. In December 2026 both went on when it was darker than 40,000 lux outdoors, and off above 48,000. The main lamps could run from 7 AM to 8 PM, the shelf lamps from 7 AM to 10 PM. Together they took about half of the electricity of 2026, and a good third in December, when the heater works most.
 
 <figure class="media-figure"><a href="/static/photos/interior-cannas-hydro-growlights.jpg"><img src="/static/photos/interior-cannas-hydro-growlights.jpg" alt="Rows of bright tube lamps over yellow canna lilies, with a hydroponic rack full of green plants beside them." loading="lazy" style="object-position: top"></a><figcaption>The lamps over canna lilies and the rack, March 2024.</figcaption></figure>
 
@@ -54,11 +56,11 @@ A light meter adds up the light of each day.
 
 <!-- block: light -->
 
-After dark, with all lamps on, this meter shows less than 1 micromole per square meter a second. On a clear day in December the sun brings it to about 550. So the lamps light what stands below them, but not the place of the meter. Nobody has recorded where that place is, so the light that [the orchids](/plants) get may be quite different.
+This meter hardly sees the lamps. After dark in December 2026, with all lamps on, it showed at most 1 micromole per square meter a second, and in the sun of a clear day about 550. A micromole is a millionth of a mol. So the lamps light what stands below them, but not the place of the meter. By December 22, 2026 nobody had recorded where that place is, so the light that [the orchids](/plants) get may be quite different.
 
 ## What would save money
 
-Three things are open. We name no amount, because nobody could check it yet.
+On December 22, 2026 three things were open. We name no amount, because nobody had checked it.
 
 - End the orchid mist in the afternoon. Water that evaporates after sunset costs heat twice: once to evaporate it, and once to warm the outside air that replaces the damp air.
 - Do not run the fogger while the vent is open to dry the greenhouse.

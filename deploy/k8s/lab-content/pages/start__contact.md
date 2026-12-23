@@ -142,13 +142,13 @@ Write to us about corrections, technical questions, press or an idea for working
 
 Verdify began as a greenhouse that Jason Vallery and his son James built together, and the two of them run it. In the photo they stand in front of the open box of the controller, the small computer that switches the fans, the heaters and the valves.
 
-**Jason Vallery** works in cloud product leadership at VAST Data. He also founded Longmont NextWave and speaks about practical, local AI literacy. You can find him on [LinkedIn](https://www.linkedin.com/in/jvallery) and [GitHub](https://github.com/jvallery).
+**Jason Vallery** works in cloud product leadership at VAST Data (as of December 2026). He also founded Longmont NextWave and speaks about practical, local AI literacy. You can find him on [LinkedIn](https://www.linkedin.com/in/jvallery) and [GitHub](https://github.com/jvallery).
 
-**James Vallery** studies computer science at the University of Colorado Boulder. He builds software and hackathon projects. One of them is Token Gauge, made at HackCU 12, which keeps track of what programs spend on AI services. You can find him on [LinkedIn](https://www.linkedin.com/in/james-vallery-583855212) and [GitHub](https://github.com/jrvallery).
+**James Vallery** studies computer science at the University of Colorado Boulder (as of December 2026). He builds software and hackathon projects. One of them is Token Gauge, made at HackCU 12, which keeps track of what programs spend on AI services. You can find him on [LinkedIn](https://www.linkedin.com/in/james-vallery-583855212) and [GitHub](https://github.com/jrvallery).
 
 ## What this site stores about you
 
-This site counts its visits with Google Analytics and loads its fonts from Google. The form stores what you fill in, the time, the page you came from, the kind of browser you use, the number of your request and a scrambled form of your network address, which we need against spam. What you write also goes to the owner by e-mail.
+This site counts its visits with Google Analytics and loads its fonts from Google. The form stores what you fill in, the time, the page you came from, the kind of browser you use, the number of your request and a scrambled form of your network address, which we need against spam. What you write also goes to the owner by e-mail. Before you can send the form, a check by Cloudflare makes sure that you are a person. For that, Cloudflare sees your network address. The form stores the result of the check.
 
 ## For press
 
@@ -156,7 +156,7 @@ The name is spoken VER-duh-fy. The greenhouse stands in Longmont, Colorado.
 
 One sentence that is correct: "Verdify is a 367-square-foot greenhouse in Longmont, Colorado, whose rules, readings and code are public."
 
-An AI does not run it. One planned the climate until November 16, 2026, and [the page about the AI](/ai) says what came of that. Since then the controller has kept the climate by [fixed rules](/climate), and an AI writes a review once a day.
+An AI does not run it. One planned the climate until November 16, 2026, and [the page about the AI](/ai) says what came of that. Since then the controller has kept the climate by [fixed rules](https://lab.verdify.ai/climate), and an AI writes a review once a day.
 
 If you quote a number from this site, please quote its date too, because many numbers here change every day. If you find a mistake, here or in print, tell us with the form above. The address of the page and the sentence that is wrong are enough.
 

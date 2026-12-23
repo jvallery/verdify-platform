@@ -38,7 +38,7 @@ In November 2026 we compared the plans with the record. The numbers come from [o
 
 | Question | Answer | How sure is that? |
 |---|---|---|
-| Did the plans arrive? | Often not. On 44 of the 94 days from August 13 to November 14, 2026 the controller confirmed no value of any plan. | Counted. The controller's earlier answers were not kept. |
+| Did the plans arrive? | Often not. On 44 of the 94 days from August 13 to November 14, 2026 the controller confirmed no value of any plan. | Counted. From April 11 to August 5, 2026 the controller had confirmed at least one value on every day. |
 | Do sensible settings help? | Yes, by 8.4 points against the start-up values. | Between 3.8 and 13.1 points. Part of it may be the season. |
 | Is a fresh plan better than an old one? | By 1.7 points. | Between −5.7 and +9.1 points, so it may be chance. |
 | Does the AI judge its own plans well? | No. From August 13 to September 29 it gave them 6.6 of 10 on the days when nothing arrived, and 4.4 on the other days. In October there was no difference. | Counted. |
@@ -61,7 +61,7 @@ Its search for causes was weak. The pots on two walls got no automatic water for
 
 Part of that was our doing. We had not told the AI what the watering line delivered, and it saw only the alerts of the last 24 hours, so a lasting fault dropped out of its sight on the second day. Three times it proposed a change of the band. The owner made none of them.
 
-**Pictures.** Several times a day a second AI model describes the pictures of the two cameras and gives the plants marks. That is not a measurement. From November 9 to December 22, 2026 the weekly average of its marks for the plants at these two walls lay between 6.7 and 7.5 of 10. The missing water does not show in it, but from November 19 to December 5 no pictures were described at all.
+**Pictures.** In 2026 a second AI model described the pictures of the two cameras several times a day and gave the plants marks. That was not a measurement. From November 9 to December 22, 2026 the weekly average of its marks for the plants at these two walls lay between 6.7 and 7.5 of 10. The missing water does not show in it, but from November 19 to December 5 no pictures were described at all.
 
 **Program code.** Most of the code here is written together with AI agents, and so are the texts of this site. Of the last 200 changes up to December 22, 2026, about 150 name Claude as co-author. The audit was AI work too: eleven agents wrote 110 findings, and a second group tried to refute each one. None fell as a whole, but 75 had to be corrected in a figure, a cause or the scope. Every change to the code passes automatic tests, and [a new program for the controller](/built#how-a-change-reaches-the-greenhouse) has to pass more than that.
 
