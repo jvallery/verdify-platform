@@ -323,7 +323,7 @@ const ALERT_TYPE = {
   owner_value_changed: "An owner's value changed on the controller",
   outdoor_none_indoor_degraded: "No outdoor reading and too few indoor probes",
   outdoor_intake_only: "Outdoor air read from the intake probe only",
-  furnace_saturated: "Gas furnace cannot hold the band",
+  furnace_saturated: "Gas furnace heats too little",
   heat_staging_inversion: "Gas heat on while electric heat is off",
   house_band_drift: "VPD outside the band",
   irrigation_feedback_gap: "Watering feedback missing",
@@ -414,7 +414,7 @@ const ALERT_ABOUT = {
   owner_value_changed: "A value the owner set was confirmed, then the controller reported a different value for 15 minutes.",
   outdoor_none_indoor_degraded: "For 10 minutes there was no outdoor reading and fewer than four indoor probes answered.",
   outdoor_intake_only: "The weather station was silent for 30 minutes, so the controller reads outdoor air from the intake probe.",
-  furnace_saturated: "The gas furnace ran for 90 % of the last hour and the house stayed more than 1 °F below the low edge.",
+  furnace_saturated: "The gas furnace was on for 90 % of the last hour and the house stayed more than 1 °F below the low edge, or it was on for the whole hour although it was above 25 °F outdoors.",
   heat_staging_inversion: "The gas furnace ran while electric heat, which the law brings on first, was off.",
   house_band_drift: "For most of the last 45 minutes the house VPD was more than 0.12 kPa outside the band.",
   irrigation_feedback_gap: "A watering run has no matching reading from the water meter or the soil probes.",
@@ -558,6 +558,11 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   heat_no_power: { steps: [
     "Check the electric heater's breaker and its own switch.",
     "The gas furnace heats meanwhile.",
+  ] },
+  furnace_saturated: { page: HOUSE_IS_COLD, steps: [
+    "If you smell gas, go outside and call a professional.",
+    "Look whether the furnace burns. If it does not, check that the gas is on and that the furnace has power.",
+    "The electric heater alone holds the house only in mild weather: get it repaired before the next cold night.",
   ] },
   sensor_offline: { steps: [
     "See on Data which probe or feed is silent, and since when.",

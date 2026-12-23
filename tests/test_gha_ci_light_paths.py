@@ -661,7 +661,7 @@ def test_dashboard_is_the_aggregate_of_its_parts():
     """#1984: "ci / dashboard" aggregates the checks part and the parts of the browser suite."""
     jobs = _workflow_jobs()
     parts = jobs["dashboard-part"]["strategy"]["matrix"]["part"]
-    assert parts == ["checks", "browser-1of2", "browser-2of2"]
+    assert parts == ["checks", "browser-1of4", "browser-2of4", "browser-3of4", "browser-4of4"]
     assert "DASHBOARD_PART=${{ matrix.part }}" in jobs["dashboard-part"]["with"]["run"]
     # The parts start only when the dashboard is affected; the aggregate then passes as "not impacted".
     assert jobs["path-impact"]["outputs"]["dashboard-check"] == "${{ steps.impact.outputs.dashboard-check }}"

@@ -11,7 +11,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / trusted-precheck` | refuses fork pull requests and untrusted events |
 | `ci / path-impact` | classifies the change (light paths below) |
 | `ci / validate` | aggregate of the validate parts: `containment-firmware`, and `tests`, which runs the pure-logic test list and the other steps of `scripts/ci-local.sh` side by side; for a pin-only change, of `validate-pins` instead |
-| `ci / dashboard` | aggregate of the three `dashboard-<part>` jobs (`checks`, `browser-1of2`, `browser-2of2`), each running its share of the dashboard checks when its path impact selects them |
+| `ci / dashboard` | aggregate of the five `dashboard-<part>` jobs (`checks`, `browser-1of4` to `browser-4of4`), each running its share of the dashboard checks when its path impact selects them |
 | `ci / campaign` | aggregate of the two `campaign-qualification-<i>of2` jobs |
 | `ci / lint` | lint |
 | `ci / platform-static` | aggregate of the validate parts (its ruff passes are a subset of those in `validate-tests`) |
