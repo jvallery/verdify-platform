@@ -4,6 +4,8 @@
 # Scope: runtime = a running Verdify pod or the controller reaches it; build = image or firmware
 # builds only; browser = lab.verdify.ai visitors' browsers; reference = an identifier or doc link
 # that is never fetched by Verdify code at runtime; remove = still in code, removal tracked.
+# The mail host of the contact form (VERDIFY_CONTACT_SMTP_HOST in deploy/k8s/base/api-deployment.yaml, #2222) is no
+# row: the check reads URLs only, and mail has none.
 hosts:
   # Accepted runtime egress.
   api.open-meteo.com: {scope: runtime, decision: "#1351 row 6 accepted (verdify-outbound:8083)"}

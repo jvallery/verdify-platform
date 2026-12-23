@@ -16,7 +16,7 @@
 # (#1351, Jason 2026-11-06: local-only except the planner); its own policy allows DNS + DB only.
 # Two components keep public egress through egress-api-hermes-allowlist.yaml (#1496): hermes-iris
 # (api.openai.com, direct) and api, whose contact form calls Cloudflare Turnstile siteverify
-# (challenges.cloudflare.com; accepted for now on #1351 row 7).
+# (challenges.cloudflare.com; accepted for now on #1351 row 7) and mails the message to the owner (#2222).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -44,7 +44,7 @@ spec:
           - db-restore-drill
           # #1548: DNS plus the archive endpoint only (components/db-pitr-drill, db-backup).
           - db-pitr-drill
-          # On egress-api-hermes-allowlist (public tcp/443): see the header.
+          # On egress-api-hermes-allowlist (public tcp/443, and the api's mail): see the header.
           - api
           - hermes-iris
   policyTypes:

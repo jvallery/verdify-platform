@@ -110,7 +110,8 @@ http:
       - verdify-web
       middlewares:
       - verdify-strip-identity-headers
-      rule: Host(`graphs.verdify.ai`)
+      priority: 50
+      rule: Host(`graphs.verdify.ai`) && !PathPrefix(`/metrics`) && !PathPrefix(`/swagger`)
       service: verdify-t2-graphs-2
     verdify-t2-lab-0:
       entryPoints:

@@ -50,6 +50,31 @@ def test_descheduler_source_is_enforcing_and_pulls_custody_copies() -> None:
         assert "@sha256:" in image, image
 
 
+def test_the_namespace_enforces_the_restricted_profile_and_the_job_meets_it() -> None:
+    def pod_security(namespace: dict) -> dict:
+        labels = namespace["metadata"]["labels"]
+        return {k: v for k, v in labels.items() if k.startswith("pod-security.kubernetes.io/")}
+
+    (namespace,) = [d for d in _documents() if d["kind"] == "Namespace"]
+    prod = yaml.safe_load((ROOT / "deploy/k8s/overlays/prod/namespace.yaml").read_text())
+    assert pod_security(namespace) == pod_security(prod)
+    assert pod_security(namespace)["pod-security.kubernetes.io/enforce"] == "restricted"
+
+    # The namespace refuses a pod outside the profile, so the hourly job would create none.
+    spec = _cronjob()["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert not {"hostNetwork", "hostPID", "hostIPC"} & set(spec)
+    assert spec["securityContext"]["runAsNonRoot"] is True and spec["securityContext"]["runAsUser"] > 0
+    assert spec["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert {kind for volume in spec["volumes"] for kind in set(volume) - {"name"}} <= {"configMap", "emptyDir"}
+    for container in spec["initContainers"] + spec["containers"]:
+        assert container["securityContext"] == {
+            "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True,
+            "capabilities": {"drop": ["ALL"]},
+        }, container["name"]
+        assert not any("hostPort" in port for port in container.get("ports", []))
+
+
 def test_the_namespace_reaches_only_the_kubernetes_api_and_dns() -> None:
     policies = [d for d in _documents() if d["kind"] == "NetworkPolicy"]
     (egress,) = [p for p in policies if "Egress" in p["spec"]["policyTypes"]]

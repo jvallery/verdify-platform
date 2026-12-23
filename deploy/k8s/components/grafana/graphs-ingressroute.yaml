@@ -55,8 +55,15 @@ spec:
               sameSite: Lax
               path: /render/
               maxAge: 300
+    # Everything else goes to Grafana itself: the shared boards and solo panels
+    # that the site embeds, their assets and saved queries, and admin sign-in.
+    # Grafana's service pages /metrics and /swagger are left out, because no page
+    # uses them here: they get the 404 of a path without a rule. The priority is
+    # written out because Traefik otherwise takes the length of the rule, and
+    # /render/ must stay above this one.
     - kind: Rule
-      match: Host(`graphs.verdify.ai`)
+      match: Host(`graphs.verdify.ai`) && !PathPrefix(`/metrics`) && !PathPrefix(`/swagger`)
+      priority: 50
       middlewares:
         - name: verdify-strip-identity-headers
       services:

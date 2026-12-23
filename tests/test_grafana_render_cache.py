@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "deploy/k8s/components/grafana"
+BOARD = "0123456789abcdef" * 2
 
 
 def _documents(name: str) -> list[dict]:
@@ -45,7 +48,9 @@ def test_public_render_path_uses_cache_without_becoming_a_second_grafana_front_d
             },
         }
     ]
-    assert dashboard["match"] == "Host(`graphs.verdify.ai`)"
+    assert dashboard["match"] == "Host(`graphs.verdify.ai`) && !PathPrefix(`/metrics`) && !PathPrefix(`/swagger`)"
+    # Written out: Traefik ranks a rule without a priority by its length, and /render/ must win over this one.
+    assert dashboard["priority"] < render["priority"]
     assert dashboard["services"] == [{"name": "verdify-grafana", "port": 3000}]
 
     config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
@@ -54,6 +59,42 @@ def test_public_render_path_uses_cache_without_becoming_a_second_grafana_front_d
     assert "proxy_pass http://verdify-api:8080;" in config
     # The renderer is reached only through the loopback limit server.
     assert config.count("proxy_pass http://verdify-api:8080;") == 1
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "service"),
+    [
+        ("GET", f"/public-dashboards/{BOARD}", "verdify-grafana"),
+        ("GET", f"/api/public/dashboards/{BOARD}", "verdify-api"),
+        ("POST", f"/api/public/dashboards/{BOARD}/panels/30/query", "verdify-grafana"),
+        ("GET", "/d-solo/site-home/home", "verdify-grafana"),
+        ("GET", "/public/build/app.js", "verdify-grafana"),
+        ("GET", "/render/d-solo/site-home/home", "verdify-grafana-render-cache"),
+        ("GET", "/login", "verdify-grafana"),
+        ("GET", "/metrics", None),
+        ("GET", "/metrics/plugins/any", None),
+        ("GET", "/swagger", None),
+        ("GET", "/swagger-ui", None),
+    ],
+)
+def test_the_chart_host_serves_what_the_site_embeds(method, path, service):
+    """The Service of the highest rule that matches; None is the 404 of a path that no rule lists."""
+    matchers = {
+        "Host": lambda value: value == "graphs.verdify.ai",
+        "Method": lambda value: value == method,
+        "PathPrefix": path.startswith,
+        "PathRegexp": lambda value: re.search(value, path) is not None,
+    }
+    matching = [
+        route
+        for route in _documents("graphs-ingressroute.yaml")[0]["spec"]["routes"]
+        if all(
+            matchers[name](value) != bool(negated)
+            for negated, name, value in re.findall(r"(!?)(\w+)\(`([^`]+)`\)", route["match"])
+        )
+    ]
+    highest = max(matching, key=lambda route: route["priority"], default=None)
+    assert (highest and highest["services"][0]["name"]) == service
 
 
 def test_render_cache_coalesces_cold_renders_without_unbounded_server_stale():

@@ -379,6 +379,8 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_verdify_traefik_placement.py
     tests/test_verdify_tier1_owner_exclusions.py
     tests/test_dashboard_manifests.py
+    tests/test_contact_mail.py
+    tests/test_egress_api_hermes_allowlist.py
     tests/test_egress_boundary.py
     tests/test_no_site_addresses.py
     tests/test_egress_local_only.py

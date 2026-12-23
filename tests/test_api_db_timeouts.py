@@ -7,6 +7,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 _SPEC = util.spec_from_file_location("verdify_api_main", Path(__file__).parents[1] / "api" / "main.py")
 assert _SPEC and _SPEC.loader
@@ -65,6 +66,22 @@ async def test_scorecard_statement_timeout_degrades_to_empty_metrics(caplog):
     assert rows == []
     assert conn.executed == ["SET LOCAL statement_timeout = '6000ms'"]
     assert caplog.messages == ["planner scorecard read cancelled after 6000 ms"]
+
+
+def test_detailed_health_answers_with_a_general_message_and_logs_the_database_error(monkeypatch, caplog):
+    class _DownPool:
+        def acquire(self):
+            raise asyncpg.CannotConnectNowError("the database system is starting up")
+
+    monkeypatch.setattr(main, "pool", _DownPool())
+    answer = TestClient(main.app).get("/health/detailed")
+
+    assert answer.status_code == 200
+    assert answer.json()["status"] == "not_ready"
+    assert answer.json()["checks"] == {"db_reachable": False, "db_error": "database unavailable"}
+    assert set(answer.json()) == {"status", "git_sha", "git_ref", "build_time", "checks"}
+    details = "CannotConnectNowError('the database system is starting up')"
+    assert f"detailed health: the database could not be read: {details}" in caplog.messages
 
 
 class _Pool:
