@@ -102,11 +102,6 @@ spec:
             secretKeyRef:
               name: verdify-grafana-runtime-db
               key: password
-        - name: PLANNER_DB_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: verdify-planner-runtime-db
-              key: password
         - name: SETPOINT_SERVER_DB_PASSWORD
           valueFrom:
             secretKeyRef:

@@ -1,10 +1,9 @@
 # verdify-db store exporter (jvallery/monitoring-stack#1597).
 #
 # A standalone postgres_exporter Deployment, not a sidecar, so verdify-db does not
-# restart. It reads verdify-db over its headless Service as the existing verdify
-# user, taking the password from the existing Secret verdify-app-secrets
-# (POSTGRES_PASSWORD) by reference: no new role, Secret or value (a dedicated
-# pg_monitor role is a later hardening). monitoring-stack job app-postgres-exporter
+# restart. It reads verdify-db over its headless Service with its own login
+# (migration 337), which has pg_monitor and nothing else: every collector that is on
+# by default runs with those rights. The Prometheus job app-postgres-exporter
 # scrapes pod port `metrics` (9187), selected by namespace and
 # app.kubernetes.io/name; there are no prometheus.io annotations
 # (producers do not decide collection). NetworkPolicies: networkpolicy.yaml
@@ -12,10 +11,9 @@
 # falls under the overlay's egress-local-only (private ranges only), which covers
 # the DB and cluster DNS.
 #
-# Image: the zot origin custody copy of quay.io/prometheuscommunity/postgres-exporter
-# v0.19.1 (storage-infra registry-origin custody, already run by
-# observability/postgres-exporter), pulled with zot-origin-cluster-pull. It is an
-# upstream image, so the `images:` transformer does not rewrite it.
+# Image: the zot origin custody copy of quay.io/prometheuscommunity/postgres-exporter,
+# already run by observability/postgres-exporter, pulled with zot-origin-cluster-pull.
+# It is an upstream image, so the `images:` transformer does not rewrite it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -55,12 +53,12 @@ spec:
             - name: DATA_SOURCE_URI
               value: verdify-db:5432/verdify?sslmode=disable
             - name: DATA_SOURCE_USER
-              value: verdify
+              value: verdify_db_exporter_runtime_login
             - name: DATA_SOURCE_PASS
               valueFrom:
                 secretKeyRef:
-                  name: verdify-app-secrets
-                  key: POSTGRES_PASSWORD
+                  name: verdify-db-exporter-runtime-db
+                  key: password
             - name: GOMAXPROCS
               value: "1"
           ports:
@@ -91,7 +89,6 @@ spec:
               cpu: 10m
               memory: 192Mi  # OOMKilled at 128Mi; peak 108Mi, class target (#2012)
             limits:
-              cpu: 200m
               memory: 256Mi  # at least 1.5x the peak (#2012)
           securityContext:
             allowPrivilegeEscalation: false

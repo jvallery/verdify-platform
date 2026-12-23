@@ -277,7 +277,8 @@ free, after three quarter writes in a row over 200 ms, or on an NVS error.
 ## 8. Alerts and metrics
 
 Alert rules live in `jvallery/monitoring-stack`. The climate set keeps outcome and equipment alerts (band drift,
-VPD extremes, temperature safety, stuck relays, a heater on with no power drawn #1637, staging inversion,
+VPD extremes, temperature safety, a fan or the fogger that does not follow its command,
+a heater on with no power drawn #1637, staging inversion,
 band divergence between controller and host, the two delivery alerts) and adds: clock unconfirmed, band from ROM, no
 outdoor source, relay starts above their norm, daily review missed, constants differing from the release, running on
 the case probe alone (pages after 10 minutes), no outdoor source together with a degraded indoor reading (pages),

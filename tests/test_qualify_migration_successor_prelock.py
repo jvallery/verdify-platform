@@ -167,6 +167,8 @@ def test_prelock_sql_locks_in_plan_order_under_a_short_timeout_then_restores_the
     rows = [sql.index(text) for text in ('(1, \'"public"."a"\'', '(2, \'"Odd"."Na""me"\'', '(3, \'"public"."z"\'')]
     assert rows == sorted(rows)
     assert "ORDER BY want.ord" in sql and "IN %s MODE" in sql
+    # LOCK TABLE refuses a materialized view ('m') and a foreign table ('f').
+    assert "c.relkind IN ('r', 'p', 'v', 'i', 'I')" in sql
     assert "COMMIT" not in sql and "ROLLBACK" not in sql
     assert qualifier.prelock_sql([]) == ""
 

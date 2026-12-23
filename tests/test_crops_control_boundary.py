@@ -35,8 +35,6 @@ CROPS_READERS = {
     "public.fn_lighting_policy": "control (decision for Jason)",
     # Control fallback only when the house crop_band_anchors are missing; it joins the orchid catalog row.
     "public.fn_center_band_setpoints": "control fallback (anchors missing)",
-    # Grading and health reads; they steer nothing.
-    "public.fn_operational_health": "health score",
     # Migration 255's fixed-panel crop-assignment lineage triggers.
     "public.fn_capture_crop_assignment_revision": "lineage",
     "public.fn_guard_fixed_panel_source_history": "lineage",

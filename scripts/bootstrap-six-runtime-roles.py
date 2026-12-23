@@ -9,12 +9,12 @@ import re
 import subprocess
 import tempfile
 
-DUTIES = ("grafana", "planner", "setpoint_server", "ha_backfill", "lab_publisher", "vision")
+DUTIES = ("grafana", "planner", "setpoint_server", "lab_publisher", "vision")
 # Duties whose login has no consumer (RULINGS R2). The hook neither receives, installs nor attests their credential.
-# A retired duty retires in two steps (#2073): its login first loses its credential (328), then a migration drops its
-# roles (#1543). So the role contract checks a retired login only for absence, or for no verifier and no session, and
-# every seal predicate that names it holds while the role does not exist (retired_guard_sql).
-RETIRED_DUTIES = ("ha_backfill",)
+# A retired duty retires in two steps (#2073): its login first loses its credential (337), then a migration drops its
+# roles. So the role contract checks a retired login only for absence, or for no verifier and no session, and every seal
+# predicate that names it holds while the role does not exist (retired_guard_sql).
+RETIRED_DUTIES = ("planner",)
 ACTIVE_DUTIES = tuple(d for d in DUTIES if d not in RETIRED_DUTIES)
 PREDECESSORS = {
     "api": "ad619765f93959500d7ed438f90000ceaf614b2f744553d4a4e269a7b15103d3",
@@ -172,7 +172,6 @@ def native_reader_scope_sql():
             ("ingestor", False),
             ("planner", False),
             ("setpoint_server", False),
-            ("ha_backfill", False),
             ("lab_publisher", False),
             ("vision", False),
         )
@@ -1744,6 +1743,57 @@ def sealed_sql_335():
         + predecessor.replace(current, seal_profile_sql(335, SUCCESSOR_335), 1)
         + " AND "
         + ledger_row_sql(*WATER_POWER_MIGRATION)
+        + ")"
+    )
+
+
+RETIRED_PARTS_MIGRATION = (
+    336,
+    "336-retired-parts.sql",
+    "2fdaa7a2ded1d85ef28b1fa71d3da7efc3d2e60d89ae6a27f5c04885291100c4",
+)
+# #2118, #2203, #2187, #2279: retired parts leave. The digest function names three relations fewer and the MCP role loses
+# its grant on the alert runbook table, so all three seals move.
+SUCCESSOR_336 = {
+    "api": "a949149ec3ba951586f0d8ab63ff4dcb7b302d264304b0a99dc85d4d15fb63d8",
+    "ingestor": "5858089540bd2ca2723e93ccc820e47e5fe84c3e2ae2147c36631e417c5bc7fb",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b",
+}
+
+
+def sealed_sql_336():
+    # Keep every 335 predicate and bind the exact 336 runner stamp with its seals.
+    predecessor = sealed_sql_335()
+    current = seal_profile_sql(335, SUCCESSOR_335)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(336, SUCCESSOR_336), 1)
+        + " AND "
+        + ledger_row_sql(*RETIRED_PARTS_MIGRATION)
+        + ")"
+    )
+
+
+DATABASE_LOGINS_MIGRATION = (
+    337,
+    "337-database-logins.sql",
+    "129a888bb45f4b524999f3e52069a00e2bfdff03b269f6094152188ed5411bd2",
+)
+# Three logins that no seal reads: the metrics exporter gets one, the planner's and agent are off. The seals stay 336's.
+SUCCESSOR_337 = SUCCESSOR_336
+
+
+def sealed_sql_337():
+    # Keep every 336 predicate and bind the exact 337 runner stamp with its seals.
+    predecessor = sealed_sql_336()
+    current = seal_profile_sql(336, SUCCESSOR_336)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(337, SUCCESSOR_337), 1)
+        + " AND "
+        + ledger_row_sql(*DATABASE_LOGINS_MIGRATION)
         + ")"
     )
 

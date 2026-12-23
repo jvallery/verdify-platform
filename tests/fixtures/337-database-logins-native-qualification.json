@@ -1,0 +1,150 @@
+{
+  "migration": "337-database-logins.sql",
+  "measured_at": "2026-12-23T14:54:50Z",
+  "before": {
+    "api": "60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e",
+    "ingestor": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "qualified_successor": {
+    "api": "a949149ec3ba951586f0d8ab63ff4dcb7b302d264304b0a99dc85d4d15fb63d8",
+    "ingestor": "5858089540bd2ca2723e93ccc820e47e5fe84c3e2ae2147c36631e417c5bc7fb",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
+  },
+  "after_rollback": {
+    "api": "60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e",
+    "ingestor": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c",
+    "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+  },
+  "exact_final_migration_sha256": "129a888bb45f4b524999f3e52069a00e2bfdff03b269f6094152188ed5411bd2",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "3abeeb04a4693ff16908dd062f44e6592a9769bc7a58935b41ad29198713f7d8",
+  "qualification_source_sha256": "5426a9fe5bfbce5842732e1c5bac5169fe4126ef9e4c811163a75b6e7038479e",
+  "applied_first": [
+    {
+      "migration": "335-water-and-power-counted-right.sql",
+      "seq": 335,
+      "sha256": "22f5fde1a21ffea1765afcad19c1f3fd67826f6d2a2bc26d0905fabdeea10d6d"
+    },
+    {
+      "migration": "336-retired-parts.sql",
+      "seq": 336,
+      "sha256": "2fdaa7a2ded1d85ef28b1fa71d3da7efc3d2e60d89ae6a27f5c04885291100c4"
+    }
+  ],
+  "applied_first_seals": {
+    "api": "a949149ec3ba951586f0d8ab63ff4dcb7b302d264304b0a99dc85d4d15fb63d8",
+    "ingestor": "5858089540bd2ca2723e93ccc820e47e5fe84c3e2ae2147c36631e417c5bc7fb",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
+  },
+  "prelock": [
+    [
+      "public.mcp_runtime_boundary_receipt",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.runtime_ordinary_login_attestation_receipts",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.schema_migrations",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.slack_alert_runbooks",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.utility_cost",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_climate_merged",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_energy_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_iris_planning_context",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_comparison",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_relay_stuck",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_resource_accounting_health",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_runtime_setpoint_plan_write",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_water_meter_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_climate_merged",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.climate",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.diagnostics",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.energy",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.equipment_state",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.setpoint_snapshot",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_ha_backfill_runtime.system_state",
+      "ACCESS EXCLUSIVE"
+    ]
+  ],
+  "compressed_readers": {
+    "reads": 21,
+    "checked": 44,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "checks": [
+      "exporter_login_reads_its_metrics",
+      "exporter_login_reads_no_product_relation",
+      "two_logins_off"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "9f6d4395963cd58ed3a1d818dc91747a773b4fd4fc15ba9773d7c8494844fe7d",
+  "target": "copy",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "ledger_rows": 334,
+    "ledger_max_seq": 334,
+    "ledger_sha256": "da3e7f87e203c4b157abdfb00eb3f370eb0d715c0a6eb2bbdc38a170e438b0dc"
+  }
+}

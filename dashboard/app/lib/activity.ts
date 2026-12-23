@@ -129,7 +129,7 @@ const ALERT_VIEW: Readonly<Record<string, ViewId>> = {
   house_temp_band_drift: "climate-law", house_band_drift: "climate-law", temp_safety: "climate-law", house_cold: "climate-law", vpd_extreme: "climate-law",
   wetting_below_vpd_band: "climate-law", furnace_saturated: "climate-law", heat_staging_inversion: "climate-law", sensor_fault: "climate-law",
   outdoor_source_none: "climate-law", outdoor_intake_only: "climate-law", outdoor_none_indoor_degraded: "climate-law", climate_action_proof_stale: "climate-law",
-  relay_stuck: "system-equipment", relay_pair_forbidden: "system-equipment", relay_starts_high: "system-equipment", heat_no_power: "system-equipment",
+  relay_pair_forbidden: "system-equipment", relay_starts_high: "system-equipment", heat_no_power: "system-equipment",
   heat_manual_override: "system-equipment",
   fan_fog_power_mismatch: "system-equipment", fog_without_water: "system-equipment",
   esp32_reboot: "system-controller", heap_pressure_warning: "system-controller", heap_pressure_critical: "system-controller", firmware_version_mismatch: "system-controller",

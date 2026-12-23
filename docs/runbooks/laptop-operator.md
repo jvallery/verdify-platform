@@ -135,8 +135,7 @@ under the qualifier with `--target production`, stalls production while it waits
 - The login attestation of MCP (`fn_mcp_runtime_attest_ordinary_login()`) and of the API
   (`fn_runtime_attest_ordinary_login()`; the operator API attests through its own login) reads the relations the
   hook's locks hold and deadlocks with them, so the hook loses its locks or a runtime loses its session.
-- The ingestor refreshes its materialized views every 300 s (`fn_runtime_refresh_materialized_views()`), and its
-  lifecycle persistence gives up after about 15 s of blocked writes, which restarts the ingestor.
+- The ingestor's lifecycle persistence gives up after about 15 s of blocked writes, which restarts the ingestor.
 
 **When the pause is used.** Only when the release's migrations take ACCESS EXCLUSIVE locks on relations that the
 login attestation above reads (a drop, or an `ALTER` of an existing table or view the runtimes read), or when the
@@ -160,13 +159,11 @@ The procedure for a full sync whose hook takes such locks:
    no node is being drained (`kubectl get nodes` shows no worker cordoned), and no CronJob of the Application has a
    failed last run.
 2. Pre-check `pg_stat_activity`: no transaction open longer than 20 s and no lock wait. Start at least 15 minutes
-   clear of the 02:29Z and 14:29Z compression jobs, off the ingestor's 5-minute view refresh and the :02/:32
-   band-curve and daily-record refresh, outside 14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly
-   backup at 02:17 local, `verdify-db-backup`: its whole-database dump holds every table for about 4 minutes, longer
-   than a migration's lock retry; in daylight time it runs an hour earlier, 08:10-08:30Z), and not during another
-   sync.
-3. About 15 s after an ingestor view refresh, so that the hook does not meet the next one, run from a checkout at
-   the release commit, with the repository's `.venv` (`make setup`):
+   clear of the 02:29Z and 14:29Z compression jobs, off the :02/:32 band-curve and daily-record refresh, outside
+   14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly backup at 02:17 local, `verdify-db-backup`: its
+   whole-database dump holds every table for about 4 minutes, longer than a migration's lock retry; in daylight time
+   it runs an hour earlier, 08:10-08:30Z), and not during another sync.
+3. Run from a checkout at the release commit, with the repository's `.venv` (`make setup`):
    ```bash
    .venv/bin/python scripts/prod-sync-paused.py --revision '<exact-main-sha>' --operator '<operator>' \
      --kubectl 'kubectl --context <context>'

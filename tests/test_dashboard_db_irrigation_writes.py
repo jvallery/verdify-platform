@@ -56,7 +56,6 @@ READS_OBJECTS = (
     ("alert_log id", "DEFAULT"),
     ("alert_log alert_log_pkey", "CONSTRAINT"),
     ("idx_alert_log_type", "INDEX"),
-    ("slack_alert_runbooks", "TABLE"),
     ("setpoint_snapshot", "TABLE"),
     ("setpoint_snapshot_ts_idx", "INDEX"),
     ("idx_snapshot_param", "INDEX"),
@@ -70,8 +69,8 @@ READS_OBJECTS = (
 # 259 grants these to the MCP duty; VD-74 grants them, and the rest below, to the dashboard duty.
 STAND_IN_GRANTS = """
 GRANT SELECT ON public.alert_log, public.climate, public.equipment_state, public.setpoint_changes,
-    public.setpoint_clamps, public.setpoint_snapshot, public.slack_alert_runbooks, public.system_state,
-    public.v_active_plan, public.diagnostics TO verdify_mcp_runtime, verdify_dashboard_runtime;
+    public.setpoint_clamps, public.setpoint_snapshot, public.system_state, public.v_active_plan,
+    public.diagnostics TO verdify_mcp_runtime, verdify_dashboard_runtime;
 GRANT SELECT ON public.v_desired_state_current, public.v_irrigation_day_coverage TO verdify_dashboard_runtime;
 GRANT SELECT, INSERT ON public.activity_log TO verdify_dashboard_runtime;
 GRANT USAGE ON SEQUENCE public.activity_log_id_seq TO verdify_dashboard_runtime;

@@ -1685,21 +1685,3 @@ class AlertAction(BaseModel):
     action: AlertActionKind
     alert_id: int | None = None  # ignored for list
     data: AlertAckPayload | AlertResolvePayload | None = None
-
-
-class AlertRunbookRow(BaseModel):
-    """A runbook row the dashboard renders under an alert (table ``slack_alert_runbooks`` until renamed, #1352)."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: int | None = None
-    greenhouse_id: str = "vallery"
-    alert_type: str
-    severity: str | None = None
-    title: str
-    summary: str
-    runbook_url: str | None = None
-    steps: list[str] = Field(default_factory=list)
-    is_active: bool = True
-    created_at: AwareDatetime | None = None
-    updated_at: AwareDatetime | None = None

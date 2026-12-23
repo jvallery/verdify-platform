@@ -59,7 +59,7 @@ REVOKE EXECUTE ON FUNCTION public.fn_current_season() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_current_season(), public.fn_mcp_armed_assignment_context() TO {DUTY};
 GRANT SELECT ON public.climate, public.system_state, public.setpoint_snapshot, public.equipment_state,
     public.setpoint_changes, public.setpoint_clamps, public.v_active_plan, public.v_desired_state_current,
-    public.crop_band_anchors, public.alert_log, public.slack_alert_runbooks TO {DUTY};
+    public.crop_band_anchors, public.alert_log TO {DUTY};
 GRANT SELECT, INSERT ON public.desired_state, public.activity_log TO {DUTY};
 GRANT USAGE ON SEQUENCE public.desired_state_id_seq, public.activity_log_id_seq TO {DUTY};
 GRANT UPDATE (disposition, acknowledged_at, acknowledged_by, notes, resolved_at, resolved_by, resolution)

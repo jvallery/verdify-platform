@@ -16,19 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "db/migrations/276-ordinary-maintenance-runtime-boundaries.sql"
 DASHBOARD_MIGRATION = ROOT / "db/migrations/282-dashboard-runtime-login.sql"
 DASHBOARD_LOGIN = "verdify_dashboard_runtime_login"
+EXPORTER_LOGIN = "verdify_db_exporter_runtime_login"
 DASHBOARD_VALUE = "dashboard_fixture_".ljust(64, "d")
 spec = importlib.util.spec_from_file_location(
     "maintenance_bootstrap", ROOT / "scripts/bootstrap-maintenance-runtime-roles.py"
 )
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-
-
-def watchdog():
-    # Historical migration-276 caller contract; never rendered or deployed.
-    docs = yaml.safe_load_all((ROOT / "tests/fixtures/retired-watchdogs/writer-watchdog.yaml").read_text())
-    job = next(d for d in docs if d["kind"] == "CronJob")
-    return job, job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+REQUIRED = (*module.DUTIES, module.EXPORTER_DUTY)  # only the dashboard login's password may be missing
 
 
 @pytest.fixture
@@ -36,7 +31,7 @@ def configured(monkeypatch):
     monkeypatch.setenv("DB_ADMIN_USER", "verdify")
     monkeypatch.setenv("DB_ADMIN_PASSWORD", "private-owner-fixture")
     monkeypatch.setenv("DB_NAME", "verdify")
-    for i, duty in enumerate(module.ACTIVE_DUTIES):
+    for i, duty in enumerate(REQUIRED):
         monkeypatch.setenv(duty.upper() + "_DB_PASSWORD", ("fixture_" + str(i)).ljust(64, "z"))
     monkeypatch.delenv("DASHBOARD_DB_PASSWORD", raising=False)
     return monkeypatch
@@ -44,7 +39,7 @@ def configured(monkeypatch):
 
 def fake_psql(monkeypatch, *, nulls=None, refused=None):
     calls = []
-    state = {"verdify_" + d + "_runtime_login": True for d in module.ACTIVE_DUTIES} if nulls is None else nulls
+    state = {"verdify_" + d + "_runtime_login": True for d in REQUIRED} if nulls is None else nulls
 
     def run(user, password, commands, **kwargs):
         calls.append((user, commands, kwargs))
@@ -63,7 +58,7 @@ def test_initial_install_is_atomic_fixed_two_and_private(configured):
     module.bootstrap()
     [(user, commands, kwargs)] = [c for c in calls if c[2].get("transactional")]
     assert user == "verdify"
-    assert commands[1:] == ["\\password verdify_" + d + "_runtime_login" for d in module.ACTIVE_DUTIES]
+    assert commands[1:] == ["\\password verdify_" + d + "_runtime_login" for d in REQUIRED]
     assert "LOCK TABLE pg_catalog.pg_authid" in commands[0]
     assert "IS DISTINCT FROM TRUE" in commands[0]
     for protection in [
@@ -74,7 +69,7 @@ def test_initial_install_is_atomic_fixed_two_and_private(configured):
         "password_encryption='scram-sha-256'",
     ]:
         assert protection in commands[0]
-    for duty in module.ACTIVE_DUTIES:
+    for duty in REQUIRED:
         value = os.environ[duty.upper() + "_DB_PASSWORD"]
         assert value not in str(commands)
         assert kwargs["password_input"].count(value) == 2
@@ -82,7 +77,7 @@ def test_initial_install_is_atomic_fixed_two_and_private(configured):
 
 
 def test_matching_existing_verifiers_are_never_reinstalled(configured):
-    state = {"verdify_" + d + "_runtime_login": False for d in module.ACTIVE_DUTIES}
+    state = {"verdify_" + d + "_runtime_login": False for d in REQUIRED}
     calls = fake_psql(configured, nulls=state)
     module.bootstrap()
     assert not any(c[2].get("transactional") for c in calls)
@@ -90,8 +85,7 @@ def test_matching_existing_verifiers_are_never_reinstalled(configured):
 
 
 def test_wrong_existing_credential_blocks_missing_peer_install(configured):
-    configured.setenv("DASHBOARD_DB_PASSWORD", DASHBOARD_VALUE)
-    state = {"verdify_matview_refresh_runtime_login": False, DASHBOARD_LOGIN: True}
+    state = {"verdify_matview_refresh_runtime_login": False, EXPORTER_LOGIN: True}
     calls = fake_psql(configured, nulls=state, refused="verdify_matview_refresh_runtime_login")
     with pytest.raises(module.BootstrapError):
         module.bootstrap()
@@ -148,8 +142,9 @@ def test_bad_custody_has_no_database_effect(configured, bad):
     "state",
     [
         {},
-        {"verdify_matview_refresh_runtime_login": None},
-        {"verdify_matview_refresh_runtime_login": 1, "verdify_writer_watchdog_runtime_login": True},
+        {"verdify_matview_refresh_runtime_login": True},
+        {"verdify_matview_refresh_runtime_login": True, EXPORTER_LOGIN: None},
+        {"verdify_matview_refresh_runtime_login": True, EXPORTER_LOGIN: 1},
     ],
 )
 def test_missing_null_or_nonboolean_metadata_never_grants_install(configured, state):
@@ -160,7 +155,7 @@ def test_missing_null_or_nonboolean_metadata_never_grants_install(configured, st
 
 
 def maintenance_states(value=False):
-    return {"verdify_" + d + "_runtime_login": value for d in module.ACTIVE_DUTIES}
+    return {"verdify_" + d + "_runtime_login": value for d in REQUIRED}
 
 
 @pytest.mark.parametrize("value", [None, ""])
@@ -172,9 +167,9 @@ def test_a_missing_or_empty_dashboard_value_skips_only_that_duty(configured, cap
     assert DASHBOARD_LOGIN not in str(calls) and "verdify_dashboard_runtime" not in str(calls)
     assert calls[0][1] == ["SELECT " + module.contract_sql()]
     [(_, commands, _)] = [c for c in calls if c[2].get("transactional")]
-    assert commands[1:] == ["\\password verdify_" + d + "_runtime_login" for d in module.ACTIVE_DUTIES]
+    assert commands[1:] == ["\\password verdify_" + d + "_runtime_login" for d in REQUIRED]
     out = capsys.readouterr().out
-    assert "one exact login attested" in out and "dashboard duty skipped" in out
+    assert "2 exact logins attested" in out and "dashboard duty skipped" in out
 
 
 def test_a_dashboard_value_is_set_only_while_null_then_attested_as_the_login(configured, capsys):
@@ -193,7 +188,7 @@ def test_a_dashboard_value_is_set_only_while_null_then_attested_as_the_login(con
     assert calls[attested[0]][1] == ["SELECT verdify_dashboard_runtime.fn_attest_login()"]
     assert DASHBOARD_VALUE not in str([c[1] for c in calls])
     out = capsys.readouterr().out
-    assert "two exact logins attested" in out and "skipped" not in out and DASHBOARD_VALUE not in out
+    assert "3 exact logins attested" in out and "skipped" not in out and DASHBOARD_VALUE not in out
 
 
 def test_a_dashboard_value_with_a_set_password_is_attested_and_never_reinstalled(configured):
@@ -285,15 +280,12 @@ def test_exact_new_profile_retains_275_body_and_bounds_function_drift():
         name, args, attrs, _, body = m.groups()
         signature = name + "(" + ",".join(a.strip().split()[-1] for a in args.split(",") if a.strip()) + ")"
         found[signature] = (hashlib.sha256(body.encode()).hexdigest(), "SECURITY DEFINER" in attrs)
-    assert found == module.FUNCTIONS and len(found) == 6
-    for signature, (sha, _) in found.items():
-        # A retired duty's functions are no longer bound (#2073), so a migration can drop them with its roles.
-        bound = not module.retired_function(signature)
-        assert (signature in module.contract_sql()) is bound and (sha in module.contract_sql()) is bound, signature
-    assert sorted(s for s in found if module.retired_function(s)) == [
-        "verdify_writer_watchdog_runtime.fn_attest_login()",
-        "verdify_writer_watchdog_runtime.fn_sweep(text,bigint)",
-    ]
+    # 336 drops the writer watchdog's two functions with its roles (#2118).
+    dropped = {signature for signature in found if signature.startswith("verdify_writer_watchdog_runtime.")}
+    assert len(found) == 6 and len(dropped) == 2
+    assert {signature: bound for signature, bound in found.items() if signature not in dropped} == module.FUNCTIONS
+    for signature, (sha, _) in module.FUNCTIONS.items():
+        assert signature in module.contract_sql() and sha in module.contract_sql(), signature
     assert "a.grantee NOT IN (p.proowner" in module.contract_sql()
     assert "count(*)=0 FROM pg_auth_members WHERE member=" in module.contract_sql()
 
@@ -319,24 +311,18 @@ def test_no_raw_or_cross_workload_grants_and_fixed_owner_objects():
     assert "276 changed an existing sealed runtime boundary" in sql
 
 
-def test_only_two_callers_and_initial_hook_receive_new_custody():
-    _, watch = watchdog()
+def test_only_the_refresh_and_the_initial_hook_receive_new_custody():
     refresh = yaml.safe_load((ROOT / "deploy/k8s/components/grafana/band-curve-refresh-cronjob.yaml").read_text())
-    refresh = refresh["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
-    for duty, container in [("writer_watchdog", watch), ("matview_refresh", refresh)]:
-        env = {e["name"]: e for e in container["env"]}
-        assert env["PGUSER"]["value"] == "verdify_" + duty + "_runtime_login"
-        assert env["PGPASSWORD"]["valueFrom"]["secretKeyRef"] == {
-            "name": "verdify-" + duty.replace("_", "-") + "-runtime-db",
-            "key": "password",
-        }
-        command = container["command"][-1]
-        assert "fn_attest_login()" in command and '[ "$attested" = t ]' in command
-        assert (
-            "INSERT INTO" not in command
-            and "UPDATE alert_log" not in command
-            and "REFRESH MATERIALIZED VIEW" not in command
-        )
+    container = refresh["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+    env = {e["name"]: e for e in container["env"]}
+    assert env["PGUSER"]["value"] == "verdify_matview_refresh_runtime_login"
+    assert env["PGPASSWORD"]["valueFrom"]["secretKeyRef"] == {
+        "name": "verdify-matview-refresh-runtime-db",
+        "key": "password",
+    }
+    command = container["command"][-1]
+    assert "fn_attest_login()" in command and '[ "$attested" = t ]' in command
+    assert "INSERT INTO" not in command and "REFRESH MATERIALIZED VIEW" not in command
     hook = yaml.safe_load(
         (ROOT / "deploy/k8s/components/runtime-role-boundary/maintenance-bootstrap-job.yaml").read_text()
     )
@@ -349,10 +335,10 @@ def test_only_two_callers_and_initial_hook_receive_new_custody():
         for e in pod["containers"][0]["env"]
         if "secretKeyRef" in e.get("valueFrom", {})
     }
-    # The retired writer watchdog login (RULINGS R2) receives no custody any more.
     assert set(refs) == {
         "DB_ADMIN_PASSWORD",
         "MATVIEW_REFRESH_DB_PASSWORD",
+        "DB_EXPORTER_DB_PASSWORD",
         "DASHBOARD_DB_PASSWORD",
     }
     # Only the dashboard login's reference is optional: without its Secret the hook still runs and skips that duty.
@@ -362,6 +348,33 @@ def test_only_two_callers_and_initial_hook_receive_new_custody():
         "key": "password",
         "optional": True,
     }
+
+
+def test_the_exporter_has_its_own_login_and_no_other_right(configured):
+    calls = fake_psql(configured, nulls={"verdify_matview_refresh_runtime_login": False, EXPORTER_LOGIN: True})
+    module.bootstrap()
+    [(_, commands, _)] = [c for c in calls if c[2].get("transactional")]
+    assert commands[1:] == ["\\password " + EXPORTER_LOGIN]
+    # It has no schema and no attestation function: it proves its own rights, which every release checks as well.
+    assert [c[1] for c in calls if c[0] == EXPORTER_LOGIN] == [["SELECT " + module.exporter_sql()]]
+    assert module.exporter_sql() in module.contract_sql()
+    assert "count(*)=1 AND NOT bool_or(m.admin_option)" in module.exporter_sql()
+    manifest = yaml.safe_load_all((ROOT / "deploy/k8s/base/db-exporter.yaml").read_text())
+    [pod] = [d["spec"]["template"]["spec"] for d in manifest if d["kind"] == "Deployment"]
+    [container] = pod["containers"]
+    env = {e["name"]: e for e in container["env"]}
+    assert env["DATA_SOURCE_USER"]["value"] == EXPORTER_LOGIN
+    hook = yaml.safe_load(
+        (ROOT / "deploy/k8s/components/runtime-role-boundary/maintenance-bootstrap-job.yaml").read_text()
+    )
+    [custody] = [
+        e for e in hook["spec"]["template"]["spec"]["containers"][0]["env"] if e["name"] == "DB_EXPORTER_DB_PASSWORD"
+    ]
+    assert env["DATA_SOURCE_PASS"]["valueFrom"] == custody["valueFrom"]
+    assert custody["valueFrom"] == {"secretKeyRef": {"name": "verdify-db-exporter-runtime-db", "key": "password"}}
+    # Nothing in the exporter reads another credential, and it has no CPU limit.
+    assert [name for name, e in env.items() if "valueFrom" in e] == ["DATA_SOURCE_PASS"]
+    assert set(container["resources"]["limits"]) == {"memory"}
 
 
 def maintenance_image_scripts(dockerfile):
@@ -404,36 +417,6 @@ def test_maintenance_packaging_detects_missing_entrypoint_or_sibling(missing):
     assert "/scripts/" + missing not in maintenance_image_scripts(without_required)
 
 
-@pytest.mark.parametrize("lease", ["ok 1');SELECT pg_sleep(99);--", "ok -1", "ok ", "ok 1\n2"])
-def test_malicious_or_malformed_lease_never_reaches_psql(tmp_path, lease):
-    _, container = watchdog()
-    script = container["command"][-1]
-    state = tmp_path / "lease"
-    state.write_text(lease)
-    script = script.replace("/shared/lease_state", str(state))
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    called = tmp_path / "psql-called"
-    for name, body in [("pg_isready", "exit 0"), ("psql", "touch " + shlex.quote(str(called)))]:
-        p = bin_dir / name
-        p.write_text("#!/bin/sh\n" + body + "\n")
-        p.chmod(0o700)
-    result = subprocess.run(
-        ["/bin/sh", "-ceu", script], env={"PATH": str(bin_dir) + ":/usr/bin:/bin"}, capture_output=True, text=True
-    )
-    assert result.returncode != 0 and not called.exists()
-    assert lease not in result.stdout + result.stderr
-
-
-def test_valid_lease_uses_psql_stdin_quoting(tmp_path):
-    _, container = watchdog()
-    script = container["command"][-1]
-    assert ":'lease_state'" in script and ":'lease_age'" in script
-    assert '--set=lease_state="$LEASE_KIND"' in script
-    assert "<<'SQL'" in script
-    assert "${LEASE_AGE_S}" not in script.split("SELECT * FROM", 1)[1]
-
-
 def test_retired_product_watchdog_objects_cannot_reenter_the_production_render():
     rendered = subprocess.run(
         ["kustomize", "build", "deploy/k8s/overlays/prod"],
@@ -453,69 +436,24 @@ def test_retired_product_watchdog_objects_cannot_reenter_the_production_render()
     assert ("PersistentVolumeClaim", "db-data-verdify-db-0") in objects
 
 
-def test_retired_watchdog_duty_stays_in_the_contract_without_custody(configured):
-    assert module.RETIRED_DUTIES == ("writer_watchdog",) and module.ACTIVE_DUTIES == ("matview_refresh",)
-    # Checked only for no verifier and no session, or absence (#2073).
-    assert module._ordinary.retired_login_sql("writer_watchdog") in module.contract_sql()
-    configured.setenv("WRITER_WATCHDOG_DB_PASSWORD", "retired_fixture_".ljust(64, "w"))
+def test_the_hook_names_no_dropped_duty_so_it_passes_before_and_after_its_roles_go(configured):
+    configured.setenv("WRITER_WATCHDOG_DB_PASSWORD", "dropped_fixture_".ljust(64, "w"))
     calls = fake_psql(configured)
     module.bootstrap()
-    assert not any(c[0] == "verdify_writer_watchdog_runtime_login" for c in calls)
-    assert "\\password verdify_writer_watchdog_runtime_login" not in str(calls)
+    assert "fn_refresh_mv_band_curve()" in str(calls)
+    assert "writer_watchdog" not in str(calls) and "ha_backfill" not in str(calls)
 
 
-# ── #2073: the retired writer watchdog's roles can be dropped without failing this hook ─────────────────────────────
-
-QUALIFIED = ROOT / "tests/fixtures/runtime-bootstrap-329/bootstrap-maintenance-runtime-roles.py"
-
-
-def qualified_module():
-    spec = importlib.util.spec_from_file_location("maintenance_bootstrap_qualified_329", QUALIFIED)
-    loaded = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(loaded)
-    return loaded
-
-
-def test_the_contract_drops_only_the_retired_duty_and_keeps_every_active_predicate():
-    before = qualified_module().contract_sql()
-    after = module.contract_sql()
-    ordinary = module._ordinary
-    # The seal chain moves only by the guarded retired-login predicates of the six-role helper.
-    old_chain, new_chain = qualified_module()._ordinary, ordinary
-    for helper in ("native_reader_scope_sql", "physical_reader_scope_sql"):
-        before = before.replace(getattr(old_chain, helper)(), getattr(new_chain, helper)())
-    # Every active duty's checks and every active function binding are unchanged and present.
-    for duty in module.ACTIVE_DUTIES:
-        for check in module.duty_checks(duty):
-            assert check in before and check in after, duty
+def test_the_contract_keeps_every_other_predicate_of_the_qualified_helper():
+    spec = importlib.util.spec_from_file_location(
+        "maintenance_bootstrap_qualified_329",
+        ROOT / "tests/fixtures/runtime-bootstrap-329/bootstrap-maintenance-runtime-roles.py",
+    )
+    qualified = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(qualified)
+    before, after = qualified.contract_sql(), module.contract_sql()
+    for check in module.duty_checks("matview_refresh"):
+        assert check in before and check in after
     for signature, (sha, definer) in module.FUNCTIONS.items():
         check = module.function_check(signature, sha, definer)
-        assert check in before
-        assert (check in after) is (not module.retired_function(signature)), signature
-    for duty in module.RETIRED_DUTIES:
-        for check in module.duty_checks(duty):
-            assert check in before and check not in after, duty
-        assert ordinary.retired_login_sql(duty) in after
-
-
-def test_a_catalog_without_the_watchdog_roles_reaches_nothing_by_their_names():
-    """Acceptance (#2073): with verdify_writer_watchdog_runtime(_login) and the HA backfill roles dropped, the contract
-    names them only in guards that read true for a missing role and in pg_authid / pg_stat_activity comparisons."""
-    sql = module.contract_sql()
-    ordinary = module._ordinary
-    for duty in (*module.RETIRED_DUTIES, *ordinary.RETIRED_DUTIES):
-        sql = sql.replace(ordinary.retired_login_sql(duty), "TRUE")
-        login = "verdify_" + duty + "_runtime_login"
-        prefix = "(CASE WHEN to_regrole('" + login + "') IS NULL THEN TRUE ELSE ("
-        while prefix in sql:
-            start = sql.index(prefix)
-            sql = sql[:start] + "TRUE" + sql[sql.index(") END)", start) + len(") END)") :]
-    for duty in (*module.RETIRED_DUTIES, *ordinary.RETIRED_DUTIES):
-        assert "verdify_" + duty + "_runtime" not in sql, duty
-
-
-def test_the_hook_runs_with_the_watchdog_roles_absent(configured):
-    calls = fake_psql(configured)
-    module.bootstrap()
-    reads = [c for c in calls if "json_object_agg" in c[1][0]]
-    assert reads and "writer_watchdog" not in reads[0][1][0]
+        assert check in before and check in after, signature

@@ -272,14 +272,14 @@ const LIGHT_TARGET = {
 
 // ---------------------------------------------------------------------------------------------------- alerts
 /**
- * The alert types that belong to the retired model: no producer raises them now (the ingestor resolves their open rows
- * once, `RETIRED_PLANNER_ALERT_TYPES` in ingestor/tasks/heartbeat.py, migration 316 for the experiment platform), but
- * old rows keep them, so each keeps a title marked "(retired check)" and a sentence that says so.
+ * The alert types no producer raises now: those of the retired model (the ingestor resolves their open rows once,
+ * `RETIRED_PLANNER_ALERT_TYPES` in ingestor/tasks/heartbeat.py, migration 316 for the experiment platform) and
+ * `relay_stuck` (#2187). Old rows keep them, so each keeps a title marked "(retired check)" and a sentence that says so.
  */
 const HISTORICAL = [
   "forecast_deviation", "forecast_action_alert", "component_experiment_integrity", "plan_context_failed", "plan_not_delivered",
   "planner_band_ownership_drift", "planner_evaluation_missed", "planner_gateway_delivery_failed", "planner_plan_horizon_missing",
-  "planner_required_plan_missed", "planner_stale", "planner_trigger_sla_timeout", "planner_tunable_range_drift", "safety_invalid",
+  "planner_required_plan_missed", "planner_stale", "planner_trigger_sla_timeout", "planner_tunable_range_drift", "relay_stuck", "safety_invalid",
   "tunable_zero_variance", "vent_moisture_capacity_limit", "vent_vpd_moisture_gap", "vpd_stress",
 ] as const;
 export const HISTORICAL_ALERT_TYPES: ReadonlySet<string> = new Set(HISTORICAL);
@@ -335,7 +335,6 @@ const ALERT_TYPE = {
   lighting_cfg_threshold_drift: "Light switching levels changed on the controller",
   climate_action_proof_stale: "Climate control evidence is out of date",
   clock_unconfirmed: "The controller's clock is wrong or not set",
-  relay_stuck: "Relay stuck",
   reservoir_out_of_range: "The reservoir is out of range",
   sensor_fault: "No indoor reading",
   sensor_offline: "Sensor offline",
@@ -368,6 +367,7 @@ const ALERT_TYPE = {
   planner_stale: "Nothing new from the settings writer (retired check)",
   planner_trigger_sla_timeout: "Settings writer answered late (retired check)",
   planner_tunable_range_drift: "A written value was out of range (retired check)",
+  relay_stuck: "Relay stuck (retired check)",
   safety_invalid: "A protection value was invalid (retired check)",
   tunable_zero_variance: "A setting stayed unchanged for a week (retired check)",
   vent_moisture_capacity_limit: "Venting and misting could not reach the band (retired check)",
@@ -427,7 +427,6 @@ const ALERT_ABOUT = {
   lighting_cfg_threshold_drift: "The daylight level at which the controller switches a light differs from the value sent to it.",
   climate_action_proof_stale: "Neither a record of what the controller did nor a record of its law arrived in the last 5 minutes.",
   clock_unconfirmed: "The controller's clock is more than 2 minutes off, or has not synced for 30 minutes.",
-  relay_stuck: "A relay stayed on or off against what the controller asked of it.",
   reservoir_out_of_range: "The reservoir's pH or nutrient strength (EC) was outside its range for 24 hours, critical at values that harm the plants.",
   sensor_fault: "For 2 minutes the controller had no indoor reading and ran on its rules for running alone.",
   sensor_offline: "A probe or a data feed has not answered for longer than it should.",
@@ -459,6 +458,7 @@ const ALERT_ABOUT = {
   planner_stale: RETIRED_CHECK,
   planner_trigger_sla_timeout: RETIRED_CHECK,
   planner_tunable_range_drift: RETIRED_CHECK,
+  relay_stuck: RETIRED_CHECK,
   safety_invalid: RETIRED_CHECK,
   tunable_zero_variance: RETIRED_CHECK,
   vent_moisture_capacity_limit: RETIRED_CHECK,
