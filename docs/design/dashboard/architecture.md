@@ -591,8 +591,9 @@ bounded `time_bucket_gapfill` series endpoint. There is no new rollup layer in t
   VD-72 keeps one row per offline probe (`soil_sensor_offline`, keyed on the probe, and every `v_sensor_staleness`
   `sensor_offline` but the forecast feed's): a probe that stays offline refreshes its open row, a repeat failure
   re-opens the row the system closed (bumping `details.count` and `details.last_seen_at`, keeping its first `ts`
-  and any acknowledgement), and neither posts anything new to Slack; a silent soil probe stays open at night, and an
-  unpotted zone raises nothing. The row resolves by itself once `details.last_seen_at` (else `ts`) is older than
+  and any acknowledgement), and neither posts anything new to Slack; a silent soil probe stays open at night, an
+  unpotted zone raises nothing, and none opens in the 10 minutes after an ingestor start, when every value is as old
+  as the stop. The row resolves by itself once `details.last_seen_at` (else `ts`) is older than
   `VERDIFY_PROBE_OFFLINE_RESOLVE_DAYS` (default 7; marked `details.long_offline` until the probe reports again).
   The leak alert never auto-resolves: after the flag clears it reads "Flow stopped at HH:MM" (America/Denver) with
   `details.stopped_at` once the meter reads under 0.1 gal/min twice, goes back to the flowing text if flow starts

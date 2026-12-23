@@ -68,6 +68,8 @@ AlertType = Literal[
     "case_sensor_only",
     "boot_stuck",
     "power_meter_stale",
+    "fan_fog_power_mismatch",
+    "fog_without_water",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -153,6 +155,8 @@ ALERT_TYPES: tuple[str, ...] = (
     "case_sensor_only",
     "boot_stuck",
     "power_meter_stale",
+    "fan_fog_power_mismatch",
+    "fog_without_water",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -838,6 +842,19 @@ class PowerMeterStaleDetails(_DetailsBase):
     age_s: dict[str, float | None]
 
 
+class FanFogPowerMismatchDetails(_DetailsBase):
+    # The last two settled readings (W) of each combination of the fans and the fogger that does not fit; "nothing" =
+    # all three off.
+    watts: dict[str, list[float]] = Field(..., min_length=1)
+
+
+class FogWithoutWaterDetails(_DetailsBase):
+    # Minutes of fog on ``day`` (America/Denver) with no other water within 2 minutes, and what the water meter counted.
+    day: str
+    minutes: float = Field(..., ge=0)
+    gallons: float = Field(..., ge=0)
+
+
 class DailyRecordMissingDetails(_DetailsBase):
     # After 06:00 America/Denver, yesterday's daily_record and/or daily_band_compliance row is absent.
     day: str
@@ -880,6 +897,16 @@ class BootStuckAlert(_AlertBase):
 class PowerMeterStaleAlert(_AlertBase):
     alert_type: Literal["power_meter_stale"]
     details: PowerMeterStaleDetails
+
+
+class FanFogPowerMismatchAlert(_AlertBase):
+    alert_type: Literal["fan_fog_power_mismatch"]
+    details: FanFogPowerMismatchDetails
+
+
+class FogWithoutWaterAlert(_AlertBase):
+    alert_type: Literal["fog_without_water"]
+    details: FogWithoutWaterDetails
 
 
 class DailyRecordMissingAlert(_AlertBase):
@@ -1461,6 +1488,8 @@ AlertEnvelopeUnion = Annotated[
     | CaseSensorOnlyAlert
     | BootStuckAlert
     | PowerMeterStaleAlert
+    | FanFogPowerMismatchAlert
+    | FogWithoutWaterAlert
     | DailyRecordMissingAlert
     | HouseTempBandDriftAlert
     | RelayStartsHighAlert

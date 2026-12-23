@@ -464,6 +464,8 @@ _STALE_EXCLUDE = frozenset(
 # Change-only entities: a relay or state that does not change writes no row, so age is not silence (gap 10).
 # The controller's silence is the diagnostics device row and VerdifyControllerDark.
 _CHANGE_ONLY_PREFIXES = ("equipment.", "state.")
+# At an ingestor start every value is as old as the stop: for 10 minutes no offline alert opens (#2187).
+_STARTED_AT = datetime.now(UTC)
 
 
 def _offline_device(sensor_id: str) -> str | None:
@@ -2795,12 +2797,18 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         # insert, extension or early end applies on the next one.
         silences = await _active_alert_silences(conn)
 
+        refresh_only_keys = set(leak_refresh_only_keys)
+        if datetime.now(UTC) - _STARTED_AT < _td(minutes=10):
+            refresh_only_keys.update(
+                (a["alert_type"], a["sensor_id"]) for a in alerts if a["alert_type"] in PROBE_OFFLINE_ALERT_TYPES
+            )
+
         await _sync_monitor_alerts(
             conn,
             alerts,
             keep_open_keys=soil_keep_open_keys,
             unpotted_keys=soil_unpotted_keys,
-            refresh_only_keys=leak_refresh_only_keys,
+            refresh_only_keys=refresh_only_keys,
             silences=silences,
             # An open alert stays open while its read failed (state unknown).
             preserve_open_types=delivery_preserved | read_preserved | irrigation_preserved,
@@ -3019,8 +3027,9 @@ async def _sync_monitor_alerts(
     at once. ``now`` is the lifecycle clock
     (tests); it defaults to the current time. The leak alert never
     auto-resolves: only a person or agent resolve closes it (US-WAT-18, J6).
-    A ``refresh_only_keys`` envelope (the leak alert after its flag cleared)
-    only refreshes its open row and is never inserted.
+    A ``refresh_only_keys`` envelope (the leak alert after its flag cleared, an
+    offline alert just after a start) only refreshes its open row and is never
+    inserted.
 
     ``silences`` (the monitor's alert_silence rows, migration 289): a key
     one holds at ``now`` is not raised, its open row closes as suppressed with a
@@ -3187,8 +3196,8 @@ async def _sync_monitor_alerts(
                 await conn.execute("UPDATE alert_log SET disposition = $2 WHERE id = $1", existing["id"], "open")
             continue
         if key in refresh_only_keys:
-            # Raised only to refresh its open row, which closed after the
-            # producer read it (a person resolved the leak alert): insert nothing.
+            # Raised only to refresh an open row, and there is none (a person
+            # resolved the leak alert, or the ingestor has just started): insert nothing.
             continue
         reopen = None
         if probe:
