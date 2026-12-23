@@ -709,9 +709,9 @@ wake and every 60 s:
   whole-gallon meter delta attributed to the run or mist episode (±1 gal; the meter also counts the
   hose, sink and hydro). There is no per-run rate and no flow flag; a run that moved no water reads
   "0 gal". These figures stop nothing. A day's `gal` sums `v_water_run_accounting.meter_attributed_gal`
-  over the runs that start that day; when none of them overlapped an accepted delta it reads 0 if the
-  meter recorded one that day and NULL if it recorded none. L03's valve minutes have no gallons: its
-  water counts on the line it feeds.
+  over the runs that start that day, without a delta that ended more than 5 min after its run; when none
+  of them overlapped an accepted delta it reads 0 if the meter recorded one that day and NULL if it
+  recorded none. L03's valve minutes have no gallons: its water counts on the line it feeds.
 - **As built (VD-40).** `verdify_services/irrigation/runs.py` builds runs from a window's own
   `equipment_state` rows, seeded as `fn_irrigation_minutes_daily` seeds them (any row on at the newest
   timestamp before the window, and a run already on keeps its true start) rather than with `fn_equip_at`'s

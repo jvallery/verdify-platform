@@ -287,8 +287,8 @@ def test_deltas_overlap_as_the_run_accounting_view_says():
             delta(run_start + S, run_start - MIN, event_id=2),
             delta(run_end + MIN, run_end - S, event_id=3),  # its span reaches back into the run
             delta(run_end + MIN, run_end, event_id=4),  # prior_ts not before the end
-            delta(run_end + 5 * MIN, run_end - S, event_id=5),  # the longest accepted delta
-            delta(run_end + 6 * MIN, run_end - S, event_id=6),  # past any accepted delta's span
+            delta(run_end + 5 * MIN, run_end - S, event_id=5),
+            delta(run_end + 6 * MIN, run_end - S, event_id=6),  # after a gap in the readings: the view counts it
             delta(run_start + MIN, None, event_id=7),  # no interval
         ]
     )
