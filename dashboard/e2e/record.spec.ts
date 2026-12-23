@@ -97,6 +97,8 @@ test("a viewer reads every Record view with no write control", WEBKIT, async ({ 
 });
 
 test("every Record view fits 390 px with no horizontal scroll; the days table scrolls inside its card", WEBKIT, async ({ page, request }) => {
+  // Every Record view in one test: up to 27 s with one WebKit browser on a busy node, and three run side by side.
+  test.slow();
   await page.setViewportSize(PHONE);
   await useScreensClock(page, request, "in-band");
   for (const path of VIEWS) {
