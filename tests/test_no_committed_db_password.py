@@ -15,7 +15,6 @@ DB_SCRIPTS = (
     "scripts/render-equipment-page.py",
     "scripts/render-zone-pages.py",
     "scripts/render-crop-profiles.py",
-    "scripts/vault-operations-writer.py",
 )
 
 

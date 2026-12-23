@@ -3,7 +3,6 @@
   "default_seconds": 34,
   "seconds": {
     "tests/test_apply_migrations_runner.py": 7,
-    "tests/test_c0_release_rehearsal.py": 344,
     "tests/test_dashboard_db_280.py": 90,
     "tests/test_dashboard_db_282.py": 130,
     "tests/test_dashboard_db_284.py": 25,

@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 import yaml
+from c0_release_support import snapshot
 from test_c0_migration_delivery import delivery
 from test_c0_migration_delivery import isolated_pg as isolated_pg
 from test_c0_migration_delivery import owning as owning
-from test_c0_release_rehearsal import snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "deploy/k8s/components/experiment-v2-restore-rehearsal"

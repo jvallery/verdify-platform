@@ -10,14 +10,14 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_c0_boundary_transition import DIGESTS, PATHS, fixture_contract, receipts
-from test_c0_release_rehearsal import (
+from c0_release_support import (
     assert_applied,
     attestation_probe,
     combined_baseline,
     install_actual_attestation_probe,
     snapshot,
 )
+from test_c0_boundary_transition import DIGESTS, PATHS, fixture_contract, receipts
 from test_scorecard_semantics import isolated_pg as plain_isolated_pg
 
 ROOT = Path(__file__).resolve().parents[1]

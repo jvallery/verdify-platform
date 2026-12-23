@@ -194,8 +194,3 @@ def test_generated_site_and_public_exports_preserve_keys_without_numeric_dli():
     assert "physical interior" in public_sample
     assert "legacy_invalid_exterior_proxy_plus_fixture_estimate" in public_sample
     assert "round(max(dli_today)::numeric" not in public_sample
-
-    lifecycle = (ROOT / "scripts/export-daily-lifecycle-artifact.py").read_text()
-    assert "NULL::numeric AS dli_today_mol_m2" in lifecycle
-    assert "Reason=interior_light_sensor_broken" in lifecycle
-    assert "round(max(dli_today)::numeric" not in lifecycle

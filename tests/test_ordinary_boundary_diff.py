@@ -8,13 +8,13 @@ import re
 from pathlib import Path
 
 import pytest
-from test_c0_release_rehearsal import (
+from c0_release_support import (
     MIGRATIONS,
     attestation_probe,
     copy_migrations,
     install_actual_attestation_probe,
 )
-from test_c0_release_rehearsal import rehearsal as rehearsal
+from c0_release_support import rehearsal as rehearsal
 from test_scorecard_semantics import isolated_pg as isolated_pg
 
 ROOT = Path(__file__).resolve().parents[1]

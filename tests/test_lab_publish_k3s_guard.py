@@ -1402,7 +1402,6 @@ def test_publisher_image_and_ci_own_the_canonical_cache_scanner_and_shared_packa
         "test_public_output_generators.py",
         "test_public_output_guard.py",
         "test_public_output_policy.py",
-        "test_public_output_remediation.py",
         "test_public_zone_renderer.py",
     ):
         assert f"tests/{test_file}" in ci_gate

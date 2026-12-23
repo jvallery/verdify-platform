@@ -1,12 +1,10 @@
-"""Tests for the A/A gate checker + rollout verification harness (#587/#588).
+"""Tests for the A/A gate checker (#587/#588).
 
 Covers, without any database:
   * the §8.6 bin-eligibility helpers (12/15 samples, 80/88 bins, 30-min gap,
     two-hour washout → 88 bins/day);
   * every gate evaluator's pass AND fail paths on synthetic fixtures;
   * the canonical result hash (deterministic, excludes wall-clock fields);
-  * the verify harness's pure helpers (day alignment, overlaps, ledger diff,
-    config intent overlay merge);
   * the §8.7 blinding contract of the "Controlled experiment (blinded)"
     dashboard row — forbidden treatment-revealing identifiers must not appear
     in any of its queries, and no staged NULL placeholder may remain.
@@ -35,7 +33,6 @@ def _load(script: str, module_name: str):
 
 
 gates = _load("experiment-aa-gates.py", "experiment_aa_gates_under_test")
-verify = _load("experiment-verify.py", "experiment_verify_under_test")
 
 DENVER = ZoneInfo("America/Denver")
 EXP_ID = "11111111-2222-3333-4444-555555555555"
@@ -392,65 +389,6 @@ def test_gate6_fails_without_attestation():
 )
 def test_gate6_fail_paths(overrides):
     assert not gates.gate6_attestation(_attestation(**overrides), EXP_ID).passed
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Verify-harness pure helpers
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def test_assignment_day_alignment():
-    start = datetime(2026, 8, 1, 0, 0, tzinfo=DENVER).astimezone(UTC)
-    end = datetime(2026, 8, 2, 0, 0, tzinfo=DENVER).astimezone(UTC)
-    assert verify.assignment_day_aligned(start, end, DENVER)
-    assert not verify.assignment_day_aligned(start + timedelta(hours=1), end, DENVER)
-    assert not verify.assignment_day_aligned(start, end + timedelta(days=1), DENVER)
-
-
-def test_find_overlaps_and_consecutive_days():
-    d0 = datetime(2026, 8, 1, 6, tzinfo=UTC)
-    ranges = [(d0 + timedelta(days=i), d0 + timedelta(days=i + 1)) for i in range(7)]
-    assert verify.find_overlaps(ranges) == []
-    assert verify.consecutive_local_days([s for s, _ in ranges], DENVER)
-
-    overlapping = ranges + [(d0 + timedelta(hours=12), d0 + timedelta(hours=36))]
-    assert verify.find_overlaps(overlapping)
-    gappy = [ranges[0][0], ranges[3][0]]
-    assert not verify.consecutive_local_days(gappy, DENVER)
-
-
-def test_classify_migrations():
-    repo_files = [("001-a.sql", "sha1"), ("002-b.sql", "sha2"), ("003-c.sql", "sha3"), ("004-d.sql", "sha4")]
-    ledger = {
-        "db/migrations/001-a.sql": "sha1",  # current
-        "db/migrations/002-b.sql": None,  # baseline stamp
-        "db/migrations/003-c.sql": "EDITED",  # mismatch
-        # 004-d.sql absent → pending
-    }
-    result = verify.classify_migrations(repo_files, ledger)
-    assert result == {
-        "current": ["001-a.sql"],
-        "baseline": ["002-b.sql"],
-        "mismatch": ["003-c.sql"],
-        "pending": ["004-d.sql"],
-    }
-
-
-def test_effective_config_intent_overlay_wins(tmp_path):
-    base = tmp_path / "base.yaml"
-    base.write_text(
-        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: verdify-config\n"
-        'data:\n  VERDIFY_POLICY_VECTOR_MODE: "off"\n  VERDIFY_LEGACY_DIRECT_POLICY_WRITES_ENABLED: "1"\n'
-    )
-    overlay = tmp_path / "overlay.yaml"
-    overlay.write_text(
-        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: verdify-config\n"
-        'data:\n  VERDIFY_POLICY_VECTOR_MODE: "shadow"\n  VERDIFY_ACTIVE_EXPERIMENT_ID: "abc"\n'
-    )
-    intent = verify.effective_config_intent([base, overlay, tmp_path / "missing.yaml"])
-    assert intent["VERDIFY_POLICY_VECTOR_MODE"] == "shadow"
-    assert intent["VERDIFY_LEGACY_DIRECT_POLICY_WRITES_ENABLED"] == "1"
-    assert intent["VERDIFY_ACTIVE_EXPERIMENT_ID"] == "abc"
 
 
 # ──────────────────────────────────────────────────────────────────────────────

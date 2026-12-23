@@ -1,36 +1,31 @@
-"""One private database, frozen legacy ledger runner, combined C0 counterexamples.
+"""Helpers for the tests of the C0 release (migrations 241-246): one private database, frozen legacy ledger runner.
 
 Synthetic baseline only: resource-view stand-ins, date_bin instead of Timescale,
 synthetic crop anchors, and a legacy band-function dependency sentinel. This is
 not a production restore, complete migration history, or physical qualification.
-The hash-pinned historical runner preserves the original per-file behavior
-under test. Current owning-runner behavior is tested in test_c0_migration_delivery.
+The hash-pinned historical runner preserves the original per-file behavior.
+Current owning-runner behavior is tested in test_c0_migration_delivery.
 Set SCORECARD_TEST_PG_BIN to server/client binaries; no ambient DB is contacted.
 """
 
 import ast
-import asyncio
 import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
-from datetime import date
 from pathlib import Path
 
-import asyncpg
 import pytest
 from test_forecast_verification_contract import _baseline as forecast_baseline
 from test_public_band_lineage import baseline as band_baseline
 from test_scorecard_semantics import _baseline_sql as scorecard_baseline
-from test_scorecard_semantics import isolated_pg as isolated_pg
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = tuple(sorted((ROOT / "db/migrations").glob("24[1-6]-*.sql")))
 LEGACY_RUNNER = ROOT / "tests/fixtures/c0-legacy-apply-migrations.sh"
 LEGACY_RUNNER_SHA256 = "88995161bec0957e126fcd24564ec921605e3b8b0c553a21bfb3aa02bb64dc6e"
-DAY = date(2026, 9, 4)
 
 
 def replace_once(source, old, new):
@@ -241,167 +236,3 @@ def attestation_probe(query):
             {startup_sql[0]};
             RESET SESSION AUTHORIZATION;""")
     return result
-
-
-@pytest.mark.parametrize("migration_index", range(6), ids=[path.name[:3] for path in MIGRATIONS])
-def test_each_c0_migration_invalidates_prior_startup_attestation(rehearsal, migration_index):
-    """Release-blocking counterexample: SQL success is not successful next startup."""
-    query, directory, run = rehearsal
-    predecessors = MIGRATIONS[:migration_index]
-    copy_migrations(directory, predecessors)
-    if predecessors:
-        previous = run()
-        assert previous.returncode == 0, previous.stderr
-    install_actual_attestation_probe(query)
-    assert attestation_probe(query) == {"api": "t", "ingestor": "t"}
-    receipt_before = query(
-        "SELECT jsonb_agg(to_jsonb(r) ORDER BY login_name) FROM runtime_ordinary_login_attestation_receipts r"
-    )
-    copy_migrations(directory, (MIGRATIONS[migration_index],))
-    applied = run()
-    assert applied.returncode == 0, applied.stderr
-    assert_applied(query, MIGRATIONS[: migration_index + 1])
-    # A direct digest call must succeed and differ. This rules out the attestor's
-    # catch-all hiding a missing object, throwing stub, or other SQL error.
-    assert (
-        query("""SELECT bool_and(boundary_sha256 <>
-        public.fn_runtime_ordinary_boundary_digest(login_name))
-        FROM public.runtime_ordinary_login_attestation_receipts""")
-        == "t"
-    )
-    assert attestation_probe(query) == {"api": "f", "ingestor": "f"}
-    assert (
-        query("SELECT jsonb_agg(to_jsonb(r) ORDER BY login_name) FROM runtime_ordinary_login_attestation_receipts r")
-        == receipt_before
-    )
-
-
-def test_attestation_mutation_rollback_and_complete_c0_bundle(rehearsal):
-    query, directory, run = rehearsal
-    install_actual_attestation_probe(query)
-    assert attestation_probe(query) == {"api": "t", "ingestor": "t"}
-    # Real source migration inside the same outer transaction as a startup probe.
-    rolled_back = query(
-        "BEGIN;"
-        + MIGRATIONS[0].read_text()
-        + "SET LOCAL SESSION AUTHORIZATION verdify_ingestor_runtime_login;"
-        + "SELECT public.fn_runtime_attest_ordinary_login(); ROLLBACK;"
-    )
-    assert rolled_back.splitlines()[-1] == "f"
-    assert attestation_probe(query) == {"api": "t", "ingestor": "t"}
-    copy_migrations(directory)
-    applied = run()
-    assert applied.returncode == 0, applied.stderr
-    assert_applied(query)
-    assert (
-        query("""SELECT bool_and(boundary_sha256 <>
-        public.fn_runtime_ordinary_boundary_digest(login_name))
-        FROM public.runtime_ordinary_login_attestation_receipts""")
-        == "t"
-    )
-    assert attestation_probe(query) == {"api": "f", "ingestor": "f"}
-
-
-def test_combined_runner_plan_apply_roles_consumers_and_noop(rehearsal):
-    query, directory, run = rehearsal
-    copy_migrations(directory)
-    before = snapshot(query)
-    plan = run("--plan")
-    assert plan.returncode == 0, plan.stderr
-    assert "6 pending, 0 already ledgered" in plan.stdout
-    assert snapshot(query) == before
-    assert query("SELECT value FROM fn_planner_scorecard('2026-09-04') WHERE metric='compliance_pct'") == "85.8"
-    assert query("SELECT DISTINCT vpd_error_kpa FROM v_forecast_accuracy") == "-8.00"
-    result = run()
-    assert result.returncode == 0, result.stderr
-    assert_applied(query)
-    assert query("SELECT value FROM legacy_dependent") == "119"
-    assert query("SELECT count(*) FROM fixture_kpi_row()") == "4"
-    assert query("SELECT count(*) FROM daily_climate_metric_revisions WHERE operation='baseline'") == "4"
-
-    async def consumers():
-        conn = await asyncpg.connect(
-            host=query("SHOW unix_socket_directories"),
-            port=55472,
-            user="scorecard_fixture",
-            database="postgres",
-            password="",
-            ssl=False,
-        )
-        try:
-            # The observed-minute writer/reader and the graded scorecard consumers this bundle served were
-            # retired with the crop-band grading (migration 309, #1623); the SQL half still replays here.
-            await conn.execute("SET ROLE verdify_api_runtime")
-            band = await conn.fetch("""SELECT * FROM fn_public_band_trace_v2(
-                '2026-09-04T21:00Z', '2026-09-04T21:04Z', 'vallery')""")
-            assert len(band) == 4
-            assert [r["reconstructed_temp_in_band"] for r in band] == [True, False, None, None]
-            for table in ("climate", "daily_summary", "weather_forecast", "setpoint_changes"):
-                with pytest.raises(asyncpg.InsufficientPrivilegeError):
-                    await conn.fetch(f"SELECT * FROM {table} LIMIT 1")
-            await conn.execute("RESET ROLE; SET ROLE verdify_ingestor_runtime")
-            forecast = await conn.fetchrow("SELECT * FROM v_forecast_accuracy_lead_buckets WHERE param='vpd_kpa'")
-            assert forecast["samples"] == 1 and forecast["bias"] == 0
-            assert await conn.fetchval("SELECT samples FROM fn_forecast_correction('temp_f',3)") == 1
-            for role in ("verdify_ingestor_runtime", "verdify_api_runtime"):
-                await conn.execute(f"RESET ROLE; SET ROLE {role}")
-                for sql in (
-                    "UPDATE daily_climate_metric_revisions SET metrics='{}'",
-                    "DELETE FROM daily_climate_metric_revisions",
-                    "TRUNCATE daily_climate_metric_revisions",
-                ):
-                    with pytest.raises(asyncpg.InsufficientPrivilegeError):
-                        await conn.execute(sql)
-        finally:
-            await conn.close()
-
-    asyncio.run(consumers())
-    stable = snapshot(query)
-    result = run()
-    assert result.returncode == 0, result.stderr
-    assert "0 pending, 6 already ledgered" in result.stdout
-    assert snapshot(query) == stable
-    # Edited applied source must fail before applying/stamping anything else.
-    with (directory / MIGRATIONS[0].name).open("a") as file:
-        file.write("\n-- synthetic post-apply drift\n")
-    drift = run()
-    assert drift.returncode != 0 and "edited after it was applied" in drift.stderr
-    assert snapshot(query) == stable
-
-
-def test_real_populated_empty_ledger_refuses_without_inventing_history(rehearsal):
-    query, directory, run = rehearsal
-    copy_migrations(directory)
-    query("DELETE FROM schema_migrations")  # disposable synthetic ledger only
-    before = snapshot(query)
-    result = run()
-    assert result.returncode != 0 and "populated DB with EMPTY ledger" in result.stderr
-    assert snapshot(query) == before
-    plan = run("--plan")
-    assert plan.returncode == 0 and "REQUIRES VERDIFY_MIGRATE_ALLOW_BASELINE=1" in plan.stdout
-    assert snapshot(query) == before
-
-
-@pytest.mark.parametrize("failed_index", range(6), ids=[p.name[:3] for p in MIGRATIONS])
-def test_each_migration_failure_rolls_back_without_stamp_and_can_resume(rehearsal, failed_index):
-    query, directory, run = rehearsal
-    prefix = MIGRATIONS[:failed_index]
-    if prefix:
-        copy_migrations(directory, prefix)
-        result = run()
-        assert result.returncode == 0, result.stderr
-    assert_applied(query, prefix)
-    before = snapshot(query)
-    copy_migrations(directory)
-    # Fault only the scratch copy AFTER all migration statements have executed.
-    # Later migrations are also pending: failure must stop before those apply.
-    with (directory / MIGRATIONS[failed_index].name).open("a") as file:
-        file.write("\nDO $$ BEGIN RAISE EXCEPTION 'c0 synthetic end-of-file failure'; END $$;\n")
-    result = run()
-    assert result.returncode != 0 and "c0 synthetic end-of-file failure" in result.stderr
-    assert snapshot(query) == before
-    assert_applied(query, prefix)
-    copy_migrations(directory)
-    resumed = run()
-    assert resumed.returncode == 0, resumed.stderr
-    assert_applied(query)

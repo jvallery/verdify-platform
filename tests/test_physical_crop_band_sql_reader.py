@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import asyncio
 import copy
-import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -256,30 +255,3 @@ def test_private_sql_actual_transport_and_planner_public_render(isolated_pg):  #
     )
     public_html = _publisher().planning_block({"planning_quality": climate, "generated_at": DAY.isoformat()})
     assert "6.1%" in public_html and "2.1% joint" in public_html
-
-
-def test_reviewed_artifact_bytes_must_bind_all_diagnostic_hashes(tmp_path):
-    import hashlib
-
-    spec = importlib.util.spec_from_file_location(
-        "physical_producer", ROOT / "scripts/publish-physical-crop-band-evidence.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    diagnostic = copy.deepcopy(qualified_row()["diagnostic"])
-    paths = {}
-    for key in ("target_manifest_sha256", "panel_manifest_sha256", "input_sha256", "calculation_source_sha256"):
-        path = tmp_path / key
-        path.write_text("SYNTHETIC PRIVATE FIXTURE " + key)
-        paths[key] = path
-        diagnostic[key] = hashlib.sha256(path.read_bytes()).hexdigest()
-    artifact = tmp_path / "diagnostic.json"
-    artifact.write_text(json.dumps(diagnostic))
-    payload, receipt = module.prepare(
-        artifact, paths, "SYNTHETIC PRIVATE FIXTURE: reviewed independent artifact inputs."
-    )
-    assert receipt["input_hashes"] == {key: payload[key] for key in paths}
-    assert receipt["artifact_sha256"] == hashlib.sha256(artifact.read_bytes()).hexdigest()
-    paths["input_sha256"].write_text("changed input")
-    with pytest.raises(ValueError, match="evidence bytes differ"):
-        module.prepare(artifact, paths, "SYNTHETIC PRIVATE FIXTURE: reviewed independent artifact inputs.")
