@@ -871,7 +871,7 @@ def print_work_order(report: dict[str, Any]) -> None:
     print("   Alias-only feedback changes do not require verdify-mcp unless schemas or mcp/server.py changed.")
     print("   Do not restart from a dirty shared worktree; rerun discovery and feedback-check after deploy.")
     print("   Final acceptance is a post-deploy proof, not a deploy target; run it only after the")
-    print("   branch is merged, required services are restarted, and the public site/dashboard artifacts are live.")
+    print("   branch is merged and required services are restarted.")
     print()
     print("4. Tracking records that must close")
     _print_tracking_records(report)
@@ -885,23 +885,19 @@ def print_work_order(report: dict[str, Any]) -> None:
     print("   make irrigation-feedback-finalize")
     print("   make irrigation-feedback-proof-json")
     print("   make irrigation-sensor-health-proof")
-    print("   make irrigation-stack-proof")
-    print("   make irrigation-completion-audit-proof")
-    print("   make irrigation-completion-audit")
     print("   make irrigation-acceptance")
     print("   make irrigation-full-acceptance")
     print("   make irrigation-post-deploy-acceptance-plan")
     print("   make irrigation-post-deploy-acceptance")
     print(
         "   Finalize target runs dry-run before mutation; acceptance runs persisted field watch, "
-        "sensor-health proof, finalizer, feedback JSON proof, live stack proof, "
-        "completion audit proof, and strict completion audit."
+        "sensor-health proof, finalizer, and feedback JSON proof."
     )
     print("   Full/post-deploy acceptance adds lint, tests, and migration replay before the same final gate.")
     print("   Plan target is print-only; it does not run checks, wait on sensors, or invoke the finalizer.")
     print("   Dry-run pass criteria: expected_open_feedback_alerts_after_finalize=0.")
     print("   Expected final state: no open irrigation_feedback_gap alerts, field requirements complete,")
-    print("   registry targets validated, validation maintenance logs present, and strict live stack audit passing.")
+    print("   registry targets validated, and validation maintenance logs present.")
 
 
 def main() -> int:

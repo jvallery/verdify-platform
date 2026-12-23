@@ -97,13 +97,6 @@ spec:
                 secretKeyRef:
                   name: verdify-hermes
                   key: VERDIFY_MCP_TOKEN
-            # The legacy VM uses a local systemd path unit for immediate site
-            # publishing. In k3s, the source-owned lab-publisher CronJob is the
-            # publisher; disable the VM-only file trigger instead of writing to
-            # the container's intentionally read-only root filesystem.
-            # Post-merge restart: verdify-mcp.
-            - name: VERDIFY_SITE_PUBLISH_TRIGGER_PATH
-              value: ""
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

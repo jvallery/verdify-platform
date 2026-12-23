@@ -166,24 +166,3 @@ def test_all_dli_dashboard_queries_report_unavailable_without_proxy_laundering()
         for token in forbidden:
             assert token not in queries, (path, title, token)
     assert found >= 10
-
-
-def test_generated_site_and_public_exports_preserve_keys_without_numeric_dli():
-    daily_plan = (ROOT / "scripts/generate-daily-plan.py").read_text()
-    assert "d.crop_dli_mol_m2_day AS dli_final" in daily_plan
-    assert '"dli_availability"' in daily_plan
-    assert "### Interior Light Evidence" in daily_plan
-    assert "FROM daily_summary ds\n            LEFT JOIN v_dli_daily d" in daily_plan
-
-    vault = (ROOT / "scripts/vault-daily-writer.py").read_text()
-    assert 'dli=_round(row.get("dli_product_value"))' in vault
-    assert 'frontmatter["dli"] = None' in vault
-    assert "Interior crop DLI:** unavailable" in vault
-    assert "LEFT JOIN v_dli_daily d" in vault
-
-    public_sample = (ROOT / "scripts/export-public-sample-dataset.sh").read_text()
-    assert "NULL::numeric AS dli_today_mol_m2" in public_sample
-    assert "interior_light_sensor_broken" in public_sample
-    assert "physical interior" in public_sample
-    assert "legacy_invalid_exterior_proxy_plus_fixture_estimate" in public_sample
-    assert "round(max(dli_today)::numeric" not in public_sample

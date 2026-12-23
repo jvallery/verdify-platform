@@ -316,12 +316,6 @@ class TestHeapPressureObservability:
         assert '"alert_type": "heap_pressure_critical"' in body
         assert '"sensor_id": "equipment.heap_pressure_critical"' in body
 
-    def test_prometheus_heap_metric_uses_firmware_kb_units(self):
-        metrics = (REPO_ROOT / "scripts" / "verdify-metrics.py").read_text()
-        assert "heap_bytes is a legacy column name" in metrics
-        assert "round(heap_bytes::numeric, 1) as free_heap_kb" in metrics
-        assert "heap_bytes / 1024.0" not in metrics
-
     def test_firmware_artifact_archive_captures_dirty_source_provenance(self):
         script = (REPO_ROOT / "scripts" / "archive-firmware-artifacts.sh").read_text()
         assert "git-status.txt" in script
@@ -613,8 +607,6 @@ class TestContractDriftGuardrails:
             # #46: alert_monitor lives in the ingestor/tasks/ package (alerts submodule).
             "alert_monitor": REPO_ROOT / "ingestor" / "tasks" / "alerts.py",
             "firmware_preflight": REPO_ROOT / "scripts" / "firmware-deploy-preflight.sh",
-            "health_check": REPO_ROOT / "scripts" / "health-check.sh",
-            "liveness_check": REPO_ROOT / "scripts" / "liveness-check.sh",
         }
         for label, path in proof_surfaces.items():
             body = path.read_text()
@@ -627,29 +619,6 @@ class TestContractDriftGuardrails:
             assert "sensor_status->>'temp_avg_present' IS DISTINCT FROM 'true'" in body
             assert "sensor_status->>'vpd_avg_present' IS DISTINCT FROM 'true'" in body
             assert "sensor_status->>'band_context_complete' IS DISTINCT FROM 'true'" in body
-
-    def test_climate_authority_post_deploy_proof_target_gates_ota(self):
-        makefile = (REPO_ROOT / "Makefile").read_text()
-        script = (REPO_ROOT / "scripts" / "validate-climate-authority-post-deploy.sh").read_text()
-
-        assert "climate-authority-post-deploy-proof-plan:" in makefile
-        assert "climate-authority-post-deploy-proof:" in makefile
-        assert "bash scripts/validate-climate-authority-post-deploy.sh" in makefile
-        assert "does not restart services or run OTA" in makefile
-        assert "Wait at least 120 seconds" in makefile
-        assert "Only after that proof passes should an operator consider make firmware-deploy" in makefile
-
-        for required_command in (
-            "bash scripts/health-check.sh",
-            'curl -fsS "$API_HEALTH_URL"',
-            "scripts/audit-climate-intent-contract.py",
-            "bash scripts/firmware-deploy-preflight.sh",
-        ):
-            assert required_command in script
-        assert "climate_action_log_proof_missing" in script
-        assert "service_climate_action_log" in script
-        assert "climate_action_log_age_seconds" in script
-        assert "does not restart services and does not flash firmware" in script
 
     def test_site_publish_has_a_traffic_backpressure_guard(self):
         rebuild_source = (REPO_ROOT / "scripts" / "rebuild-site.sh").read_text()
@@ -1081,32 +1050,6 @@ class TestSetpointConfirmation:
         assert "latest_readback" in migration
         assert "confirmed_at = latest_readback.ts" in migration
         assert "newer.ts <= latest_readback.ts" in migration
-
-
-class TestForecastPageGeneration:
-    """Phase 7 (Sprint 20): forecast website page exists + non-empty."""
-
-    PAGE_PATH = "/mnt/iris/verdify-vault/website/data/forecast/index.md"
-
-    def test_forecast_page_exists(self):
-        import os
-
-        assert os.path.isfile(self.PAGE_PATH), (
-            f"forecast page missing at {self.PAGE_PATH} — run generate-forecast-page.py"
-        )
-
-    def test_forecast_page_has_sections(self):
-        with open(self.PAGE_PATH) as f:
-            body = f.read()
-        for section in ("# Greenhouse Weather Forecast", "## Hourly — next 72 h", "## Days 4\u20137 outlook"):
-            assert section in body, f"forecast page missing section: {section!r}"
-
-    def test_forecast_page_has_short_route_alias(self):
-        with open(self.PAGE_PATH) as f:
-            body = f.read()
-        assert "aliases:" in body
-        assert ("  - forecast" in body) or ("- forecast" in body) or ("aliases: [forecast]" in body)
-        assert "## Hourly — next 72 h" in body
 
 
 class TestEntityMapCoverage:

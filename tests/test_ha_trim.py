@@ -432,41 +432,6 @@ def test_every_makefile_feedback_invocation_parses(monkeypatch):
     assert all(set(kwargs) <= {"status_only", "discover_esphome", "include_db_history"} for kwargs in seen)
 
 
-def test_completion_audit_calls_build_report_with_arguments_it_takes(monkeypatch):
-    audit_src = (REPO_ROOT / "scripts" / "irrigation-completion-audit.py").read_text()
-    (call,) = [
-        node
-        for node in ast.walk(ast.parse(audit_src))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "build_report"
-    ]
-    validator = runpy.run_path(str(REPO_ROOT / "scripts" / "validate-irrigation-feedback.py"), run_name="_vd48")
-    signature = inspect.signature(validator["build_report"])
-    signature.bind(*call.args, **{keyword.arg: None for keyword in call.keywords})
-    assert {keyword.arg for keyword in call.keywords} == {"status_only", "discover_esphome", "include_db_history"}
-
-    audit = runpy.run_path(str(REPO_ROOT / "scripts" / "irrigation-completion-audit.py"), run_name="_vd48_audit")
-    main = audit["main"]
-
-    def fake_load_script(_name, path):
-        if path.name == "validate-irrigation-feedback.py":
-
-            def build_report(*args, **kwargs):
-                signature.bind(*args, **kwargs)
-                return {}, False
-
-            return SimpleNamespace(build_report=build_report)
-        return SimpleNamespace(run_checks=lambda **kwargs: [])
-
-    monkeypatch.setitem(main.__globals__, "_load_script", fake_load_script)
-    monkeypatch.setitem(main.__globals__, "evaluate_objectives", lambda checks, report: [])
-    monkeypatch.setitem(main.__globals__, "print_text", lambda results: None)
-    invocations = _makefile_invocations("scripts/irrigation-completion-audit.py")
-    assert len(invocations) >= 2
-    for args in invocations:
-        monkeypatch.setattr(sys, "argv", ["irrigation-completion-audit.py", *args])
-        assert main() == 0, args
-
-
 DELETED_SCRIPTS = ("ha-sensor-sync.py", "tempest-sync.py", "clear-irrigation-stale-retained.py")
 
 

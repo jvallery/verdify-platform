@@ -60,7 +60,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/daily.py",
     "verdify_schemas/external.py",
     "verdify_schemas/fixed_panel_native_route.py",
-    "verdify_schemas/forecast.py",
     "verdify_schemas/irrigation.py",
     "verdify_schemas/mcp_responses.py",
     "verdify_schemas/media.py",
@@ -82,7 +81,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/topology.py",
     "verdify_schemas/tunable_registry.py",
     "verdify_schemas/tunables.py",
-    "verdify_schemas/vault.py",
     "verdify_schemas/views.py",
 )
 # Check flags beside the profile flags. They select the PR

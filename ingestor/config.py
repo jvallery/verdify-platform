@@ -86,8 +86,6 @@ TIMEZONE = os.environ.get("TZ", "America/Denver")
 
 # ── Paths ─────────────────────────────────────────────────────────
 STATE_DIR = Path(os.environ.get("STATE_DIR", "/srv/verdify/state"))
-VAULT_DIR = Path(os.environ.get("VAULT_DIR", "/mnt/iris/verdify-vault"))
-BACKUP_DIR = Path(os.environ.get("BACKUP_DIR", "/mnt/iris/backups"))
 
 # ── Equipment constants ───────────────────────────────────────────
 WATTAGES = {

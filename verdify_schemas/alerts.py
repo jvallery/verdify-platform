@@ -353,10 +353,10 @@ class ClimateActionProofStaleDetails(_DetailsBase):
 
 class SiteContentStaleDetails(_DetailsBase):
     # site_content RAG snapshot watermark did not advance back inside the
-    # cadence window after a refresh pass (#43/#400): the corpus roots were
+    # cadence window after a refresh pass (#43/#400): the corpus root was
     # unavailable in the runtime environment (docs tree missing from the
-    # image, website snapshot unmounted), so Iris keeps serving a stale
-    # corpus. age_s/max_updated_at None == empty table (nothing to serve).
+    # image), so Iris keeps serving a stale corpus.
+    # age_s/max_updated_at None == empty table (nothing to serve).
     age_s: int | None = Field(default=None, ge=0)
     max_updated_at: AwareDatetime | None = None
     rows_refreshed: int = Field(..., ge=0)

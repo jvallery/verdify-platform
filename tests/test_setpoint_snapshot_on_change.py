@@ -296,61 +296,6 @@ def test_alert_windows_hold_sparse_readbacks():
     assert 'if staging_row["temp_low"] is not None' in source
 
 
-# The irrigation and lighting acceptance scripts on keyframe-only history (#1662 review MAJOR-2, MAJOR-3).
-
-
-def _load_script(name: str):
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def _window_s(sql: str) -> float:
-    import re
-
-    number, unit = re.search(r"interval '(\d+) (minutes|hours)'", sql).groups()
-    return int(number) * (60 if unit == "minutes" else 3600)
-
-
-def test_lighting_audit_sees_a_readback_whose_keyframe_is_fifty_minutes_old(monkeypatch):
-    audit = _load_script("audit-lighting-automation")
-    ages = dict.fromkeys(audit.CFG_READBACK_PARAMS, 50 * 60)  # every row is a keyframe 50 min old
-    ages[audit.CFG_READBACK_PARAMS[0]] = 3 * 3600  # one parameter has no row in the last keyframe gap
-
-    def psql_json(sql, timeout=30):
-        window = _window_s(sql)
-        return [{"parameter": name} for name, age in ages.items() if age < window]
-
-    monkeypatch.setattr(audit, "psql_json", psql_json)
-    assert audit.live_cfg_readback_params() == set(audit.CFG_READBACK_PARAMS[1:])
-
-
-def test_irrigation_stack_schedule_passes_on_null_counts_and_reads_no_retired_readbacks(monkeypatch):
-    # #1734 C-6, release 5 review R5-ROLL-1: after 317 the schedule view's readback counts are NULL and the irrig_*
-    # readbacks are gone; the schedule check passes on the topology and the cfg readback check no longer runs.
-    stack = _load_script("validate-irrigation-stack")
-    seen = []
-
-    def psql(sql, *, direct_db=False):
-        seen.append(sql)
-        return [
-            ["center", "center", "true", "06:00:00", "4", "0", "0", "engine", "center"],
-            ["wall_shared", "wall_shared", "true", "07:00:00", "6", "2", "1", "engine", "south,west"],
-        ]
-
-    monkeypatch.setattr(stack, "_psql", psql)
-    check = stack._check_schedule_current(True)
-    assert check.status == "pass" and "wall_serves=south,west" in check.detail
-    assert "readback_count" not in seen[0] and "readback_drift" not in seen[0]
-    assert not hasattr(stack, "_check_schedule_cfg_readbacks")
-    source = (Path(__file__).resolve().parents[1] / "scripts" / "validate-irrigation-stack.py").read_text()
-    assert "stale_readback_count" not in source and "readback_drift_count" not in source
-
-
 # #1666: while the controller is silent the cache is memory, not a readback.
 REAL_DEVICE_VALUE_SINCE = ingestor.device_value_since
 

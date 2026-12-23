@@ -2,7 +2,7 @@
 
 The database is the source of truth; every other layer (MCP tools, the operator
 API, ingestor
-tasks, ESP32 readback, vault writers, website renderer) validates through
+tasks, ESP32 readback) validates through
 these schemas so malformed data fails at the boundary instead of
 partial-writing.
 
@@ -33,7 +33,6 @@ from .catalog import (
     CropGrowthStage,
     CropProfileHour,
     CropSeason,
-    CropStageTarget,
 )
 from .climate_intent import (
     CLIMATE_ACTIONS,
@@ -79,7 +78,6 @@ from .external import (
     OpenMeteoHourly,
     TuyaDeviceStatus,
 )
-from .forecast import ForecastHour
 from .irrigation import (
     BOUNDS_BY_KIND,
     DEVICE_IDX,
@@ -175,7 +173,6 @@ from .plan import (
     PlanClimateIntentSegment,
     PlanDeliveryEventType,
     PlanDeliveryLogRow,
-    PlanEvaluation,
     PlanHypothesisStructured,
     PlanId,
     PlanJournalRow,
@@ -259,14 +256,6 @@ from .topology import (
     ZoneUpdate,
 )
 from .tunables import ALL_TUNABLES, NUMERIC_TUNABLES, SWITCH_TUNABLES, TunableParameter
-from .vault import (
-    CropVaultFrontmatter,
-    DailyPlanVaultFrontmatter,
-    DailyVaultFrontmatter,
-    ForecastVaultFrontmatter,
-    LessonsVaultFrontmatter,
-    VaultFrontmatter,
-)
 from .views import (
     BandTraceRow,
     ClampActivity24h,
@@ -331,14 +320,10 @@ __all__ = [
     "CropProfileHour",
     "CropSeason",
     "CropStage",
-    "CropStageTarget",
     "CropUpdate",
-    "CropVaultFrontmatter",
     "DailyOscillation",
     "DailyOscillationSummary",
-    "DailyPlanVaultFrontmatter",
     "DailySummaryRow",
-    "DailyVaultFrontmatter",
     "DataGap",
     "DataGapStatus",
     "DesiredStateRow",
@@ -362,9 +347,7 @@ __all__ = [
     "ResourceKind",
     "ResourceUnit",
     "EventCreate",
-    "ForecastHour",
     "ForecastSummaryRow",
-    "ForecastVaultFrontmatter",
     "FogBlockReason",
     "Greenhouse",
     "GreenhouseId",
@@ -434,7 +417,6 @@ __all__ = [
     "validate_run",
     "validate_schedule",
     "LabResult",
-    "LessonsVaultFrontmatter",
     "MaintenanceLog",
     "MountType",
     "MoistureAssistState",
@@ -465,7 +447,6 @@ __all__ = [
     "PlanAccuracy",
     "PlanDeliveryEventType",
     "PlanDeliveryLogRow",
-    "PlanEvaluation",
     "PlanHypothesisStructured",
     "PlanId",
     "PlanJournalRow",
@@ -515,7 +496,6 @@ __all__ = [
     "TuyaDeviceStatus",
     "UtilityCategory",
     "UtilityCost",
-    "VaultFrontmatter",
     "WaterBudgetRow",
     "WaterSystem",
     "WaterSystemCreate",

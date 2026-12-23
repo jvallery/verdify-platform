@@ -1,9 +1,8 @@
 """Read-only view projection schemas.
 
 Each model mirrors exactly what the underlying VIEW emits. Consumers
-(website renderers, MCP scorecard tool, backfill script) validate through
-these so a view refactor that drops a column fails loud at the caller
-instead of appearing as None or KeyError in the website HTML.
+validate through these so a view refactor that drops a column fails loud at
+the caller instead of appearing as None or KeyError.
 
 Views covered:
 - v_planner_performance       → PlannerPerformance   (daily KPI scorecard)

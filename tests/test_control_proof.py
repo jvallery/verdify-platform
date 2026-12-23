@@ -1,7 +1,7 @@
 """#1633 package 4.1: host readers move to the climate law's state record and keep today's sources as the fallback.
 
 The law build's state record heartbeat (stored on every receipt) is the controller-decision proof for /health, the OTA
-gate, the smoke and liveness checks and the stale-proof alert; a build before the law has none, and the action log
+gate, the smoke check and the stale-proof alert; a build before the law has none, and the action log
 stays its proof. The Now read and the 15-minute brief carry the law's drying state while the record is fresh. The OTA
 gate's own cases are in tests/test_firmware_preflight_deny_checks.py. No database.
 """
@@ -55,12 +55,10 @@ def test_the_law_heartbeat_proves_first_and_the_action_log_is_the_fallback(law_a
     assert law_fresh(law_age) is (proof == "law")
 
 
-@pytest.mark.parametrize(
-    "script", ["scripts/firmware-deploy-preflight.sh", "scripts/liveness-check.sh", "scripts/health-check.sh"]
-)
-def test_the_shell_readers_ask_the_same_question(script):
-    assert LAW_STATE_AGE_SQL in (ROOT / script).read_text()
-    assert f"-le {LAW_HEARTBEAT_MAX_AGE_S}" in (ROOT / script).read_text()
+def test_the_ota_gate_asks_the_same_question():
+    preflight = (ROOT / "scripts/firmware-deploy-preflight.sh").read_text()
+    assert LAW_STATE_AGE_SQL in preflight
+    assert f"-le {LAW_HEARTBEAT_MAX_AGE_S}" in preflight
 
 
 def test_the_api_alert_and_http_checks_use_the_shared_definition():
@@ -68,12 +66,7 @@ def test_the_api_alert_and_http_checks_use_the_shared_definition():
     assert 'checks["control_proof"] = control_proof(law_age, action_age, action_proof_missing)' in api
     assert 'checks["service_controller"]' in api
     assert "law_age_s = await conn.fetchval(LAW_STATE_AGE_SQL)" in (ROOT / "ingestor/tasks/alerts.py").read_text()
-    for script in (
-        "scripts/k3s-smoke.sh",
-        "scripts/validate-climate-authority-post-deploy.sh",
-        "scripts/health-check.sh",
-    ):
-        assert 'checks.get("control_proof") == "law"' in (ROOT / script).read_text()
+    assert 'checks.get("control_proof") == "law"' in (ROOT / "scripts/k3s-smoke.sh").read_text()
 
 
 # ── the Now read and the brief ──────────────────────────────────────────────
