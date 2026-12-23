@@ -232,16 +232,16 @@
       "kind": "service",
       "notes": "Product Grafana pins its own version.",
       "installed": {
-        "version": "12.4.17",
-        "digest": "sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397",
+        "version": "12.4.18",
+        "digest": "sha256:588746b31f2d8dad0cc6675474f3be2b856101cd6077fda239ceee601088b811",
         "image": "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana",
         "source": "deploy/k8s/components/grafana/grafana.yaml (Deployment verdify-grafana)",
-        "read_at": "2026-12-21"
+        "read_at": "2026-12-22"
       },
       "upstream": {
         "project": "https://github.com/grafana/grafana/releases",
-        "latest": "12.4.17 on 12.4",
-        "checked": "2026-12-21"
+        "latest": "12.4.18 on 12.4",
+        "checked": "2026-12-22"
       },
       "support": {
         "until": "2027-05-24",

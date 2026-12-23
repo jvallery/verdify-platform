@@ -10,11 +10,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "deploy/k8s/components/grafana/grafana.yaml"
 SECRET_CONTRACT = ROOT / "deploy/k8s/SECRETS.md"
-# Grafana 12.4.17 (newest 12.4 patch), linux/amd64 custody copy.
-# Rollback: 12.4.15-e8e2751f6d83@sha256:e8e2751f6d838529b13c5f876791404d0e2c35171f9638ee3ae56835e34226a9.
+# Grafana 12.4.18 (newest 12.4 patch), linux/amd64 custody copy.
+# Rollback: 12.4.17-bf42a28d4626@sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397.
 GRAFANA_IMAGE = (
-    "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.17-bf42a28d4626"
-    "@sha256:bf42a28d4626b40339bb39b3a25c9fb9e2e19e4e432a151304f6737f544eb397"
+    "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana:12.4.18-588746b31f2d"
+    "@sha256:588746b31f2d8dad0cc6675474f3be2b856101cd6077fda239ceee601088b811"
 )
 # Official upstream renderer v5.12.15 (linux/amd64 child of index e5198904).
 # Rollback tag and digest v5.12.14-5d544f6a690e@sha256:5d544f6a690ea0ad432c52e56856dcec4fe3cb2d17edc8e3c951956fd8e755e7
