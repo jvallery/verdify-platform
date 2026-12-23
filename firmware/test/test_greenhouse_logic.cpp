@@ -4806,11 +4806,11 @@ TEST(lighting_qualified_minutes_count_natural_or_switch_once) {
     PASS();
 }
 
-TEST(lighting_dli_increment_uses_corrected_indoor_or_tempest_fallback) {
+TEST(lighting_dli_increment_uses_indoor_or_tempest_fallback) {
     float indoor = lighting_dli_increment(10000.0f, 1000.0f, false, false, 3600.0f);
     float tempest = lighting_dli_increment(0.0f, 100000.0f, false, false, 3600.0f);
 
-    ASSERT_TRUE(std::fabs(indoor - 2.331f) < 0.01f);
+    ASSERT_TRUE(std::fabs(indoor - 0.666f) < 0.01f);
     ASSERT_TRUE(std::fabs(tempest - 1.066f) < 0.01f);
     PASS();
 }
@@ -4842,9 +4842,9 @@ TEST(lighting_dli_increment_out_of_service_suppresses_supplemental) {
     ASSERT_TRUE(std::fabs(grow_only - 0.4515f) < 0.001f);
 
     // Natural light is fixture-independent and still credits when a circuit is
-    // out of service (indoor 10000 lux * 3.5 corr path, no supplemental).
+    // out of service (indoor 10000 lux, no supplemental).
     float natural = lighting_dli_increment(10000.0f, 1000.0f, true, true, 3600.0f, true, true);
-    ASSERT_TRUE(std::fabs(natural - 2.331f) < 0.01f);
+    ASSERT_TRUE(std::fabs(natural - 0.666f) < 0.01f);
     PASS();
 }
 
@@ -4903,7 +4903,7 @@ TEST(interior_dli_evidence_is_unavailable_without_valid_sensor) {
     auto evidence = interior_dli_evidence(79.0f);
     ASSERT_TRUE(std::isnan(evidence.value_mol_m2_day));
     ASSERT_FALSE(evidence.available);
-    ASSERT_EQ(std::string(evidence.unavailable_reason), "interior_light_sensor_broken");
+    ASSERT_EQ(std::string(evidence.unavailable_reason), "summed_in_database_from_par_meter");
     ASSERT_EQ(
         std::string(evidence.provenance),
         "legacy_invalid_exterior_proxy_plus_fixture_estimate");
