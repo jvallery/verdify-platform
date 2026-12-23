@@ -222,8 +222,6 @@ const bandPosition = z.object({ low: num.nullable(), high: num.nullable(), verdi
 const controller = z.object({
   firmware_version: maybe(text), uptime_s: maybe(int), reset_reason: maybe(text), heap_free_kb: maybe(num), heap_largest_block_kb: maybe(num),
   rssi_dbm: maybe(num), observed_at: maybe(text),
-  // The shell banner's three health facts (dashboard v2); a server before them sends none, read as null.
-  heap_minute_low_kb: maybe(num), restart_count: maybe(int), gap_log: maybe(code),
 });
 const bandEdges = z.object({ temp_low_f: num, temp_high_f: num, vpd_low_kpa: num, vpd_high_kpa: num });
 /** The host's band (LawBand.host): an edge it cannot compute is null. */

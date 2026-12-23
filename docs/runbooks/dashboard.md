@@ -42,8 +42,8 @@ The controller decides climate alone; the dashboard shows its state and is where
 the drying cost limit (`/band`). No agent can write either. Iris, the daily reviewer, writes one review a day to
 `planner_review` (`docs/planner/planner-io-schema.md`):
 
-- The Iris tile on `/now` reads `ok`, `failed` or `missed` from the open `daily_review_missed` alert (raised after
-  10:00 America/Denver when yesterday's review is not written).
+- Now (`/`) shows the newest review under Daily review. Needs you says when a review failed, and that it is late while
+  the `daily_review_missed` alert is open (raised after 10:00 America/Denver when yesterday's review is not written).
 - The review's summary and any band proposal are shown on the dashboard, with a warning row while a proposal waits.
   A proposal names band rows, their values and the price it quotes; the owner enters it in the band editor, or does
   not. Nothing applies it automatically.

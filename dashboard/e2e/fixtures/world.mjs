@@ -218,8 +218,6 @@ function inBand(now) {
     controller: {
       firmware_version: "2026.10.30.1412.3240714", uptime_s: 271_840, reset_reason: "Software reset", heap_free_kb: 38.2, heap_largest_block_kb: 22.4,
       rssi_dbm: -61, observed_at: iso(now - 45_000),
-      // Dashboard v2: the lowest free heap in the last minute, restarts counted and the gap log's state.
-      heap_minute_low_kb: 36.9, restart_count: 2, gap_log: "armed",
     },
     occupancy: { occupied: false, seen_at: iso(at("05:10")), hold_enabled: true },
     // #1346: the greenhouse snapshot, written 6 min ago and confirmed 1 min ago (the same conditions since).

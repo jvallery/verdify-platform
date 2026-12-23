@@ -1,5 +1,9 @@
 # Dashboard screens
 
+> **Superseded in part.** Slack is no longer a channel (2026-11-05): [alerts](../../observability/alerts.md) says how
+> an alert travels now. The planner and its Plan page (§4) are gone (2026-11-17): a daily review replaced them, and
+> [dashboard v2](v2/screens.md) is the design of record for every screen.
+
 dashboard.verdify.ai has five sections, the same at every width: Now, Water, Graphs, Activity and Control. They hold the
 nine screens this doc specifies: Now; Water (Today, Schedules, History); Graphs (Climate, Zones, Statistics); Activity
 (Alerts, Log); Control (Settings, Plan, Equipment); Plants (Later); and Sign-in and errors. Desktop uses

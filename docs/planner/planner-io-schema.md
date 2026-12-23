@@ -116,9 +116,8 @@ it.
 
 `daily_review_missed` (warning, `sensor_id = 'system.daily_review'`) opens when, at or after 10:00 America/Denver,
 no daily row for yesterday has `status = 'written'`. Its details carry the row's `review_date`, `status`,
-`attempts` and `failure`. It resolves when the review is written, a manual review of the same day included. The
-dashboard's Iris tile on `/now` reads it: `ok` with no open alert, `failed` for a failed review, `missed`
-otherwise.
+`attempts` and `failure`. It resolves when the review is written, a manual review of the same day included. While
+it is open, Needs you on the dashboard's Now (`/`) shows the review as failed or late.
 
 Read the newest reviews from any kubectl host:
 

@@ -1065,7 +1065,7 @@ def test_a_snapshot_read_opens_its_own_repeatable_read_transaction_on_an_idle_co
 # ── API-02, API-04 and API-09: Now, the series keys and each setting's effect ─
 
 
-def test_now_carries_the_law_the_review_the_outdoor_source_and_the_controller_budget(built):
+def test_now_carries_the_law_the_review_and_the_outdoor_source(built):
     w, _, now = scene(lambda conn, w, ids: reads.now(conn))
 
     assert now.law.model_dump() == {
@@ -1087,11 +1087,6 @@ def test_now_carries_the_law_the_review_the_outdoor_source_and_the_controller_bu
         "proposal_waiting": True,
     }
     assert now.outdoor.source == "station"
-    assert (now.controller.heap_minute_low_kb, now.controller.restart_count, now.controller.gap_log) == (
-        31.5,
-        7,
-        "nvs_full",
-    )
 
 
 def test_the_new_diagnostics_and_energy_keys_read_their_columns_and_ch1_as_a_magnitude(built):

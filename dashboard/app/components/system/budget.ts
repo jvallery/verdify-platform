@@ -125,7 +125,8 @@ export type Verdict = { readonly level: BudgetLevel; readonly title: string; rea
 
 /**
  * The controller's health in words (screens section 10.2, row 1): not reporting; the first limit crossed, critical
- * before warning, and what it means; or healthy. Too little memory for an update over the air is a warning too.
+ * before warning, and what it means; or healthy. Too little memory for an update over the air is a warning too. The
+ * lowest free memory since the restart cannot rise before the next one: "healthy" names it, and it is no warning.
  */
 export function verdict(health: ControllerHealth): Verdict {
   if (!health.observed_at) return { level: "unknown", title: "Not reporting", text: "The controller has not reported its health in the last 15 minutes.", more: 0 };
@@ -139,7 +140,16 @@ export function verdict(health: ControllerHealth): Verdict {
     const [first] = crossed;
     return { level: first.level, title: first.level === "critical" ? "Critical" : "Warning", text: first.text, more: crossed.length - 1 };
   }
+  const { crossed: lowest } = item({
+    key: "memory", label: "Free memory", value: health.heap.min_free_kb, unit: "kB", worse: "lower", warning: health.limits.heap_warning_kb, critical: health.limits.heap_critical_kb,
+    // One decimal: whole kB would turn 24.9 into "25 kB, under the warning line of 25 kB" until the next restart.
+    text: `${formatNumber(health.heap.min_free_kb, 1)}\u00a0kB`,
+    what: (text, line) => `Since the last restart free memory fell to ${text}, under the ${line}`,
+    meaning: { warn: "memory ran short", critical: "the controller was close to running out of memory" },
+  });
   const unknown = items.filter((row) => row.level === "unknown").length;
-  if (unknown > 0) return { level: "ok", title: "Healthy", text: `Every reported part of the hardware budget is inside its limits; ${unknown} ${unknown === 1 ? "value is" : "values are"} not reported.`, more: 0 };
-  return { level: "ok", title: "Healthy", text: "Every part of the hardware budget is inside its limits.", more: 0 };
+  const inside = unknown > 0
+    ? `Every reported part of the hardware budget is inside its limits; ${unknown} ${unknown === 1 ? "value is" : "values are"} not reported.`
+    : "Every part of the hardware budget is inside its limits.";
+  return { level: "ok", title: "Healthy", text: lowest ? `${inside} ${lowest}` : inside, more: 0 };
 }

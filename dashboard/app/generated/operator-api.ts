@@ -860,7 +860,7 @@ export interface paths {
         };
         /**
          * Now hero
-         * @description Indoor and outdoor climate with ages, the band in force (the dispatcher's DERIVED band rows) with a verdict per metric, equipment running, bursts from the controller's readback, the leak flag, the open-alert count, source freshness with the ingestor heartbeat, the device writer and the greenhouse snapshot. The climate law's state carries the band the controller is using; review is the daily review's state today (as API-34's today); outdoor.source says where the outdoor reading comes from; controller carries the three health facts the shell's banner reads. Polled every 15 s; the shell banners read `freshness`, `writer`, `leak` and `alerts`. Water and occupancy come from API-IRR-01.
+         * @description Indoor and outdoor climate with ages, the band in force (the dispatcher's DERIVED band rows) with a verdict per metric, equipment running, bursts from the controller's readback, the leak flag, the open-alert count, source freshness with the ingestor heartbeat, the device writer and the greenhouse snapshot. The climate law's state carries the band the controller is using; review is the daily review's state today (as API-34's today); outdoor.source says where the outdoor reading comes from. Polled every 15 s; the shell banners read `freshness`, `writer`, `leak` and `alerts`. Water and occupancy come from API-IRR-01.
          */
         readonly get: operations["API-02"];
         readonly put?: never;
@@ -1658,22 +1658,12 @@ export interface components {
         /** @description ESP32 diagnostics; a reset of uptime_s confirms a restart */
         readonly Controller: {
             readonly firmware_version?: string | null;
-            /**
-             * @description The gap log's state (diagnostics.gap_log_state), as LawAlone.gap_log words it: armed, not_armed_yet, nvs_small, nvs_full, nvs_slow or nvs_error; a newer state is sent as stored. Null until reported
-             * @example armed
-             * @example nvs_full
-             */
-            readonly gap_log?: string | null;
             /** @description kB, as stored in diagnostics.heap_bytes */
             readonly heap_free_kb?: number | null;
             readonly heap_largest_block_kb?: number | null;
-            /** @description The lowest free heap in the last minute, kB (diagnostics.heap_min_free_minute_kb, newest non-null over 15 min) */
-            readonly heap_minute_low_kb?: number | null;
             /** Format: date-time */
             readonly observed_at?: string | null;
             readonly reset_reason?: string | null;
-            /** @description Restarts the controller has counted (diagnostics.restart_count); null until it reports one */
-            readonly restart_count?: number | null;
             readonly rssi_dbm?: number | null;
             readonly uptime_s?: number | null;
         };

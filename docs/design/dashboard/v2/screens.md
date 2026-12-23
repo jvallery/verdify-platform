@@ -277,7 +277,7 @@ The daily run-time chart moves to Record → Equipment; the controller card move
 
 | # | Block | Shows | Reads |
 |---|---|---|---|
-| 1 | Verdict | Healthy, or the first limit crossed, in words | API-35 |
+| 1 | Verdict | Healthy, or the first limit crossed, in words; healthy also names the lowest free memory since the restart when it fell under the warning or critical line | API-35 |
 | 2 | Hardware budget | Stats, each against its limit with a meter: free memory (minute low) against the warning and critical lines; largest free block; loop time (worst); storage write time (worst); stack free; storage entries used and free | API-35 (`heap`, `loop`, `nvs`, `limits`) |
 | 3 | Identity and uptime | Firmware version against the pinned release; uptime; restarts and the last reset reason; when it last booted | API-35 |
 | 4 | Links | Wi-Fi signal, disconnects, API clients; clock set, age of the last sync; probes answering | API-35 |

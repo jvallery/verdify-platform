@@ -388,7 +388,6 @@ and trend are in its `detail`, which the public event route does not show. API-C
 | API-02 `Now` | `law.band` `{temp_low_f, temp_high_f, vpd_low_kpa, vpd_high_kpa}` or null | The band the controller is using (record field `b`) |
 | API-02 `Now` | `review` `{review_date, status, missed, written_at, proposal_waiting}` or null | Same meaning as `ReviewPage.today`, plus `written_at` of the newest written review and whether a proposal waits |
 | API-02 `Now` | `outdoor.source` `station`, `intake`, `none` or null | `system_state` `outdoor_source` |
-| API-02 `Now` | `controller.heap_minute_low_kb`, `controller.restart_count`, `controller.gap_log` | The three health facts the shell needs for its banner |
 | API-IRR-01 `Circuit` | `no_water_days` int or null | The local days since either variant last gave water, once they are more than twice the longest gap its enabled schedules plan (#2194) |
 | API-09 `Setting` | `effect` `controller`, `host` or `none` | `controller`: the connected controller's control loop reads it. `host`: a host task reads it (lighting schedule, dispatcher, alerts). `none`: stored and echoed, but nothing reads it on this build. The service derives it from the registry and one reviewed list, guarded by a test |
 

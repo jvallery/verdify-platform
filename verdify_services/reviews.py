@@ -176,9 +176,8 @@ SELECT kind, status, requested_at, id
  WHERE review_date = $1
 """
 
-# The open daily_review_missed alert (v_open_alerts' own predicate, as Now's Iris tile reads it) and the newest
-# written review, with whether a band write followed it. activity_log is read from the review's time on, on its
-# (greenhouse_id, ts) index.
+# The open daily_review_missed alert (v_open_alerts' own predicate) and the newest written review, with whether a
+# band write followed it. activity_log is read from the review's time on, on its (greenhouse_id, ts) index.
 _DAY_FACTS_SQL = f"""
 SELECT EXISTS (SELECT 1 FROM alert_log WHERE ({alerts.OPEN_PREDICATE}) AND alert_type = $3) AS missed_open,
        w.id AS written_id, w.review_date AS written_date, w.written_at, w.has_proposal, w.answered

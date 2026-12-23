@@ -186,7 +186,7 @@ export function utilitiesAnswer(d7: RecordMeans | null, d30: RecordMeans | null)
     parts.push(`${formatValue(d7.kwh, "kWh")} of electricity a day${against}`);
   }
   if (d7.therms_est !== null) parts.push(`an estimated ${formatValue(d7.therms_est, "therms")} of gas`);
-  for (const { key, label } of waterMeans(d7)) if (d7[key] !== null) parts.push(`${formatValue(d7[key], "gal")} of ${label.toLowerCase()}`);
+  for (const { key, label } of SPLIT_MEANS) if (d7[key] !== null) parts.push(`${formatValue(d7[key], "gal")} of ${label.toLowerCase()}`);
   if (!parts.length) return null;
   const listed = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   return `Over the last ${formatNumber(d7.days)} complete ${d7.days === 1 ? "day" : "days"} the house used ${listed}.`;
@@ -198,14 +198,11 @@ export function irrigationGal(water: RecordDay["water"]): number | null {
   return Math.max(0, water.crop_gal - water.wetting_gal);
 }
 
+/** The water means a view names: watering, and mist and fog (#2194). */
 export const SPLIT_MEANS = [
   { key: "irrigation_gal", label: "Watering", day: (day: RecordDay) => irrigationGal(day.water), token: "water" },
   { key: "wetting_gal", label: "Mist and fog", day: (day: RecordDay) => day.water.wetting_gal, token: "mister" },
 ] as const;
-const SUM_MEAN = [{ key: "crop_gal", label: "Crop water", day: (day: RecordDay) => day.water.crop_gal, token: "water" }] as const;
-/** The water means a view names: watering, and mist and fog (#2194); their sum from an API that serves nothing else. */
-export const waterMeans = (d7: RecordMeans | null) =>
-  d7 && d7.crop_gal !== null && d7.irrigation_gal === null && d7.wetting_gal === null ? SUM_MEAN : SPLIT_MEANS;
 
 /**
  * The price paid for drying, in kWh/kg: the heat spent over the water removed (Wh per g is kWh per kg). Unknown when

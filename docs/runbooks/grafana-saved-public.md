@@ -1,11 +1,11 @@
 # Saved public Grafana panels (#1002)
 
 Jason approved native public sharing for the 20 existing `site-*` dashboards and subsequently the
-existing Greenhouse: Weather dashboard on 2026-10-20 (21 total). Public link identifiers and allowed panel IDs live in
+existing Greenhouse: Weather dashboard on 2026-10-20 (21 then, 20 since 2026-11-15). Public link identifiers and allowed panel IDs live in
 `verdify_public/grafana_catalog.json`; Quartz has a checked identical catalog.
 No other dashboards or datasource access are shared.
 
-Grafana 12.4.5's public page ignores `viewPanel`. For existing panel embeds,
+Grafana 12.4.18's public page ignores `viewPanel`. For existing panel embeds,
 Quartz uses `public-dashboards/<token>?panelId=<saved-id>`. Only GET of the exact
 public metadata path is routed to the API adapter; it filters that saved public
 model to one panel, using the same-origin Referer solely as a presentation hint.
@@ -39,7 +39,7 @@ migration while the existing public paths remain available. Verify saved-panel
 interactive rendering and repeated PNG cache HIT behavior through the real
 public hostname. Then set `GF_AUTH_ANONYMOUS_ENABLED=false`, restart Grafana via
 GitOps, verify native shares still work, and prove unauthenticated `/api/ds/query`
-and datasource-resource requests return 401. Verify all 21 metadata links and
+and datasource-resource requests return 401. Verify every metadata link and
 at least the Home/Climate panels in the lab, including time selection and PNGs.
 Keep the issue open until those live proofs and the private-field/query probes
 are recorded. If compatibility fails before the access cutover, restore the prior API and

@@ -65,6 +65,8 @@ Phase 2 is 840 B smaller in static RAM than the running build.
 - 317 sensors (most of them `cfg_*` readbacks), 105 numbers, 50 text sensors, 42 switches, 22 binary sensors: **536 entities**;
 - 301 globals, 69 of them `restore_value`.
 
+23 December 2026: 382 in the running build (below). The ingestor lists 372, those with a name. This page still calculates with 536.
+
 At about 98 KB of .bss for 536 entities and 301 globals, an entity costs about 150-200 B of static RAM [E]. It also costs heap for its callbacks and scheduler entries, and bytes in every reconnect burst.
 
 **Measured heap** (running build, `heap_profile` since 2026-11-07, 928 samples) [F]:

@@ -43,6 +43,16 @@ test("the verdict names the first limit crossed, critical first, and counts the 
   expect(plain(verdict(critical).text)).toBe("Free memory fell to 12 kB in the last minute, under the critical line of 15 kB: the controller is close to running out of memory and may restart.");
 });
 
+test("the healthy verdict names the lowest free memory since the restart when it fell under a line", () => {
+  const base = health();
+  const said = (min_free_kb: number | null) => { const { level, text } = verdict({ ...base, heap: { ...base.heap, min_free_kb } }); return [level, plain(text)]; };
+  const inside = "Every part of the hardware budget is inside its limits.";
+  expect(said(3.9)).toEqual(["ok", `${inside} Since the last restart free memory fell to 3.9 kB, under the critical line of 15 kB: the controller was close to running out of memory.`]);
+  expect(said(15)).toEqual(["ok", `${inside} Since the last restart free memory fell to 15.0 kB, under the warning line of 25 kB: memory ran short.`]);
+  expect(said(24.867)).toEqual(["ok", `${inside} Since the last restart free memory fell to 24.9 kB, under the warning line of 25 kB: memory ran short.`]);
+  expect([said(25), said(null)]).toEqual([["ok", inside], ["ok", inside]]);
+});
+
 test("storage nearly full stops the gap log; a slow write says so; not reporting is said", () => {
   const full = health("gap-log-off");
   const entries = budgetItems(full).find((row) => row.key === "entries")!;
