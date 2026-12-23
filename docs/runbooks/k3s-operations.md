@@ -98,7 +98,8 @@ exact revision, and an independent flasher Job verifies and uploads it (`scripts
 procedure, its post-flash checks, the close-out pin and the rollback triggers are in
 [`firmware-signed-artifacts.md`](firmware-signed-artifacts.md); follow it. No toolchain or secret is needed on the
 operator host. `make firmware-deploy` is the alternative from a host that has the toolchain, the device network
-and a `secrets.yaml` reconstructed outside the repo (mode 0600, from the `verdify-firmware-ota` and
+and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_*` keys from ConfigMap
+`verdify-controller-network`, the rest from the `verdify-firmware-ota` and
 `verdify-app-secrets` Secrets and the IoT WLAN passphrase); never print any of them.
 
 - **VERIFY the running firmware from telemetry, `diagnostics.firmware_version`, never from

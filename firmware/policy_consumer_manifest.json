@@ -488,7 +488,7 @@
         },
         {
           "file": "firmware/greenhouse.yaml",
-          "line": 518,
+          "line": 520,
           "category": "boot_or_diag",
           "access": "read",
           "migrated_to_snapshot": true

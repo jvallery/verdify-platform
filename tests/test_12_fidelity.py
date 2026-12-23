@@ -515,7 +515,7 @@ def test_firmware_lighting_telemetry_fails_closed_when_time_invalid():
     assert "platform: sntp" in time_block
     assert "id: sntp_time" in time_block
     assert "platform: homeassistant" not in time_block
-    assert "192.168.10.1" in time_block
+    assert "!secret controller_ntp_1" in time_block
     assert 'name: "Controller Time Status"' in greenhouse
     assert 'name: "SNTP Status"' not in greenhouse
     assert 'ESP_LOGW("grow_light","main OFF: time_invalid")' in controls
