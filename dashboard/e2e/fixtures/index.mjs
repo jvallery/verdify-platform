@@ -51,7 +51,8 @@ const SETTLED = { readsAfter: () => Number.POSITIVE_INFINITY };
  * time, default the current time; every time in the set is relative to it), `confirm` (false: the write under
  * `requested-to-confirmed` settles not_confirmed) and `fail` ({operationId: status}, as `/__control` takes it). A
  * fixture's `AFTER` writes answer as they did when sent, and every other operation answers after them. An answer is made
- * when it is first read, since most tests read one or two.
+ * when it is first read, since most tests read one or two. Answers share objects of the fixture's world, so a change
+ * inside one can show in another, also in one that is first read later.
  * @param {string | string[]} [names]
  * @param {{ now?: number | string, confirm?: boolean, fail?: Record<string, number> }} [options]
  * @returns {Record<string, any>}
