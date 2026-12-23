@@ -562,6 +562,7 @@ def main():
     monkeypatch.setenv("CAMPAIGN_PROCESSES", "2")
     monkeypatch.delenv("CAMPAIGN_SHARD", raising=False)
     module = _campaign_shard_module()
+    monkeypatch.setattr(module, "NODE_TESTS", "true")
     readings = []
 
     def disk_usage(path):
@@ -578,9 +579,20 @@ def main():
     assert ("::error::campaign: there was no space left" in output) is bool(code)
 
 
-@pytest.mark.parametrize(("ending", "code"), [("return 0", 0), ("return 3", 1), ("os.kill(os.getpid(), 9)", 1)])
-def test_a_campaign_runner_runs_its_shards_side_by_side_on_one_toolchain(tmp_path, ending, code):
-    """Two runners of three shards run every file once, and one shard that fails or is killed fails its runner."""
+@pytest.mark.parametrize(
+    ("ending", "node", "code"),
+    [("return 0", 0, 0), ("return 3", 0, 1), ("os.kill(os.getpid(), 9)", 0, 1), ("return 0", 127, 1)],
+)
+def test_a_campaign_runner_runs_its_shards_side_by_side_on_one_toolchain(tmp_path, ending, node, code):
+    """Two runners of three shards run every file once, and one shard that fails or is killed fails its runner.
+
+    The first runner also runs the tests that need node, and fails when it has none.
+    """
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    for program, line in {"node": f"exit {node}", "uv": 'echo "uv $*"'}.items():
+        (programs / program).write_text(f"#!/bin/sh\n{line}\n")
+        (programs / program).chmod(0o755)
     files = [f"tests/test_dashboard_db_{letter}.py" for letter in "abcdefghij"]
     (tmp_path / "tests").mkdir()
     for name in files:
@@ -615,10 +627,13 @@ def main():
             cwd=tmp_path,
             capture_output=True,
             text=True,
-            env=os.environ | {"CAMPAIGN_SHARD": f"{index}/2", "CAMPAIGN_PROCESSES": "3"},
+            env=os.environ
+            | {"CAMPAIGN_SHARD": f"{index}/2", "CAMPAIGN_PROCESSES": "3", "PATH": f"{programs}:{os.environ['PATH']}"},
         )
         for index in (1, 2)
     ]
+    node_tests = [re.findall(r"^\[node\] (.*)$", result.stdout, re.MULTILINE) for result in results]
+    assert node_tests == [[] if node else ["uv run pytest -q -m skipif tests/test_k3s_smoke_g10.py"], []]
     output = "".join(result.stdout for result in results)
     ran = re.findall(r"^\[(\d)/6\] ran (\S+)$", output, re.MULTILINE)
     assert sorted(name for _, name in ran) == files, output
