@@ -255,7 +255,6 @@ if in_part pure-logic; then
     tests/test_component_grid_qualification.py
     tests/test_qualify_component_containment.py
     tests/test_esp32_policy_transaction.py
-    tests/test_experiment_qualification_regimes.py
     tests/test_experiment_schema_migration.py
     tests/test_experiment_v2_counter_source.py
     tests/test_experiment_v2_data_contract.py
@@ -467,7 +466,6 @@ if in_part rest; then
     tests/test_physical_crop_band_evidence.py \
     tests/test_physical_crop_band_sql_reader.py \
     tests/test_post253_ordinary_attestation.py \
-    tests/test_public_band_lineage.py \
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_runtime_write_facades.py \
     tests/test_selector_context_bounded_migration.py \

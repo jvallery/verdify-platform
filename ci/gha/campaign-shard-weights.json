@@ -47,7 +47,6 @@
     "tests/test_dashboard_db_water_reset_321.py": 12,
     "tests/test_dashboard_db_writes.py": 105,
     "tests/test_forecast_verification_contract.py": 41,
-    "tests/test_public_band_lineage.py": 54,
     "tests/test_scorecard_semantics.py": 10
   }
 }

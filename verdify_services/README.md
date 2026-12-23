@@ -182,21 +182,18 @@ API-12 through `reads` (below).
 The composition VD-55 adds over the services, called by the REST routes and by the MCP `settings` and `activity`
 tools (#1171), so both return the same rows. Each runs in one read-only snapshot.
 
-- `settings_rows(conn) -> SettingRows` (`{items, server_time}`, API-09): `settings.catalog`, then each row's
-  `plan` while a `v_active_plan` value is in force: the value as stored (Iris's 48.75 stays 48.75, unsnapped),
-  `plan_id`, `source` (`setpoint_plan.source`: `iris`, or `preemptive` for the forecast engine), `written_at` and
-  `next`, the first `plan_waypoints()` waypoint after now with its `effective`. Then the 30 Band in force rows:
-  the newest `setpoint_snapshot` band row of each zone (house, center, south, west, east) and role in the last
-  hour, `group` `band_in_force`, read-only ("derived by the dispatcher from the crop band anchors"), labelled
+- `settings_rows(conn) -> SettingRows` (`{items, server_time}`, API-09): `settings.catalog`, then the 30 Band in
+  force rows: the newest `setpoint_snapshot` band row of each zone (house, center, south, west, east) and role in the
+  last hour, `group` `band_in_force`, read-only ("derived by the dispatcher from the crop band anchors"), labelled
   "House temp low" in °F or "West VPD high" in kPa, `readback_via` `none`, state `no_readback`, and a null value
   with its reason when the dispatcher wrote none.
 - `setting_history(conn, param, from_, to) -> SettingHistory` (API-12): `settings.history` (desired rows from the
-  one in force at `from_`, readback change points; 404 `not_found` for an unknown setting) plus
-  `plan_history()`: every `iris` and `preemptive` `setpoint_plan` row of the setting in the window, past,
-  superseded and future, one per `ts` (the newest `created_at`). `effective` is false under the desired row in
-  force at that time (`resolve_effective()`), and for a full Iris plan's row once another, newer full plan was
-  written at or before it (`plan_journal`), so Graphs marks SUPERSEDED. Every list is bounded by the window, and
-  readbacks by their 90-day retention: the window is not clamped, because Graphs asks for up to 400 days.
+  one in force at `from_`, readback change points; 404 `not_found` for an unknown setting). Every list is bounded by
+  the window, and readbacks by their 90-day retention: the window is not clamped, because Graphs asks for up to 400
+  days. The MCP `settings` history (`setting_history_with_plan()`) adds `plan_history()`: every `iris` and
+  `preemptive` `setpoint_plan` row of the setting in the window, one per `ts` (the newest `created_at`). `effective`
+  is false under the desired row in force at that time (`resolve_effective()`), and for a full Iris plan's row once
+  another, newer full plan was written at or before it (`plan_journal`).
 - `activity_page(conn, *, source, actor, action, target, from_, to, limit=50, cursor) -> ActivityPage`
   (API-17): `activity.list` with each `setting.write` and `setting.release` row's `state` and `confirmed_at`
   from `settings.desired_states` for its `detail.desired_id`.
@@ -207,7 +204,7 @@ tools (#1171), so both return the same rows. Each runs in one read-only snapshot
 
 ## Alerts: `alerts`
 
-Open rows are `alert_log` under `v_open_alerts`' own predicate (the MCP login cannot read the view). Repeats
+Open rows are the `alert_log` rows that are not resolved or suppressed. Repeats
 merge by (`alert_type`, `sensor_id`), NULL with NULL, the key the ingestor's alert monitor keeps one row per
 probe on; resolved rows merge apart. A merged row keeps the oldest unresolved repeat's `id`, sums
 `details.count` and is `open` while any repeat is. `open_count` merges the same rows, so it always equals the
@@ -215,7 +212,7 @@ open rows `list` returns. `ack` and `resolve` act on every repeat in one `record
 `acknowledged_by` or `resolved_by` as the username for a person and `actor.source` otherwise, and never refuse
 a resolve for its alert type; only an unknown id or text holding a NUL is refused.
 
-The login needs SELECT on `alert_log`, `setpoint_snapshot`, `equipment_state`, `setpoint_changes`, `setpoint_clamps`, `system_state`, `climate`, `crop_band_anchors`, `v_active_plan`,
+The login needs SELECT on `alert_log`, `setpoint_snapshot`, `equipment_state`, `setpoint_changes`, `setpoint_clamps`, `system_state`, `climate`, `crop_band_anchors`,
 `desired_state` and `v_desired_state_current`, UPDATE on the `alert_log` ack and resolve columns and the three
 `crop_band_anchors` columns, and EXECUTE on `fn_current_season()` and `fn_mcp_armed_assignment_context()`
 (the experiment check every read and write makes): migrations 259, 261 and 280 grant the MCP login all of
@@ -242,7 +239,7 @@ them, and M2 (#1179) and its successor the dashboard login. The `irrigation_site
   `since`, `applied_from`, the catalog against `TunableDef` and the OpenAPI, the merge, the count and the
   cursor, all against in-memory connections.
 - `tests/test_dashboard_db_settings_alerts.py` (the campaign step): the same as the MCP login, the crop band
-  rows through `fn_zone_vpd_targets` and `band_anchors`, and the open set against `v_open_alerts`.
+  rows through `fn_zone_vpd_targets` and `band_anchors`, and the open set.
 - `tests/test_operator_routes_reads.py` (in `scripts/ci-local.sh`): the API-09, API-12, API-14 and API-17
   adapters against fake services: operation ids, query parameters, the cursor and the Problem mapping.
   `tests/test_verdify_services_reads.py` adds the compositions against in-memory connections.

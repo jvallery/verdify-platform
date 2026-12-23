@@ -199,9 +199,9 @@ def resolve_effective(desired: object | None, plan: object | None) -> Resolved |
     """Architecture §5.2: the one control rule (decisions, Direction).
 
     ``desired`` is the parameter's ``v_desired_state_current`` row (``value``,
-    ``manual``, ``created_at``) or ``None``; ``plan`` is its ``v_active_plan``
-    row (``value``, ``created_at``) or ``None``. A row may be a mapping (a dict
-    or an asyncpg.Record) or an object with those attributes.
+    ``manual``, ``created_at``) or ``None``; ``plan`` is a row of a stored plan
+    (``value``, ``created_at``) or ``None``. A row may be a mapping (a dict or
+    an asyncpg.Record) or an object with those attributes.
 
     * No desired row, or a released one (``value`` NULL): ``None``, so today's
       plan, band or default applies.

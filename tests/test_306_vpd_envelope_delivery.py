@@ -3,10 +3,9 @@
 #1433 (Jason, 2026-11-07): build the SQL mirror of verdify_schemas.vpd_envelope now. 306 adds nine pure
 fn_vpd_envelope_* functions (round, the Tetens pair, the outdoor dewpoint, is_night, the fit, the ribbon, the
 achievable band and the grade). They are verdify's with PUBLIC's EXECUTE revoked and touch no table, view or existing
-function, so every seal keeps 305's value. tests/test_dashboard_db_vpd_envelope_306.py proves the functions equal the
-Python bit for bit on a private database. test_native_qualification_is_recorded is the merge gate for the rolled-back
-production run, which fits production's own training rows; test_production_fit_equals_python then requires
-production's database to return the Python's bits on those rows.
+function, so every seal keeps 305's value. 341 drops them: nothing read them. test_native_qualification_is_recorded is
+the merge gate for the rolled-back production run, which fits production's own training rows;
+test_production_fit_equals_python then requires production's database to return the Python's bits on those rows.
 """
 
 import hashlib

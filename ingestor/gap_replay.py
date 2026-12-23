@@ -30,7 +30,6 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from verdify_schemas.experiment_regimes import saturation_vapor_pressure_kpa
 from verdify_schemas.gap_replay import (
     FLAG_CLOCK_TRUSTED,
     FLAG_LIVE,
@@ -45,6 +44,7 @@ from verdify_schemas.gap_replay import (
     TransitionLine,
     parse_gap_line,
 )
+from verdify_schemas.vpd_envelope import es_kpa
 
 log = logging.getLogger("ingestor.gap_replay")
 
@@ -92,8 +92,8 @@ def _derived(record: ClimateRecord) -> tuple[float | None, float | None]:
     tin, tdp = record.indoor_temp_f, record.indoor_dewpoint_f
     if tin is None or tdp is None:
         return None, None
-    es_in = saturation_vapor_pressure_kpa(tin)
-    ea = saturation_vapor_pressure_kpa(tdp)
+    es_in = es_kpa(tin)
+    ea = es_kpa(tdp)
     rh = max(0.0, min(100.0, 100.0 * ea / es_in))
     return round(rh, 2), round(max(0.0, es_in - ea), 3)
 

@@ -16,9 +16,6 @@ control reaches the night VPD floor. The envelope says what the house can be exp
 The API's band read (API-06 with ``achievable``) and the band editor's preview (API-23) both use these functions;
 grading against the served band and against the achievable band is the same ``grade`` on the two edges.
 
-Migration 306 mirrors these functions in SQL bit for bit (``fn_vpd_envelope_*``;
-tests/test_dashboard_db_vpd_envelope_306.py): change one and the other together.
-
 Pure: no database, clock or file reads.
 """
 
@@ -32,8 +29,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from verdify_schemas.experiment_regimes import saturation_vapor_pressure_kpa
-
 ENVELOPE_DAYS = 14
 ENVELOPE_MIN_HOURS = 24
 DEEP_NIGHT_ALTITUDE_DEG = -6.0
@@ -44,11 +39,13 @@ NIGHT_PHASE = 2.0  # fn_solar_phase: 0 sunrise, 1 solar noon, 2 sunset, 3 solar 
 
 
 def es_kpa(temp_f: float) -> float:
-    return saturation_vapor_pressure_kpa(temp_f)
+    """Tetens saturation vapour pressure over water, in kPa."""
+    temp_c = (float(temp_f) - 32.0) * 5.0 / 9.0
+    return 0.6108 * math.exp((17.27 * temp_c) / (temp_c + 237.3))
 
 
 def dewpoint_f(vapour_kpa: float) -> float:
-    """Inverse Tetens (the constants of ``saturation_vapor_pressure_kpa``)."""
+    """Inverse Tetens (the constants of ``es_kpa``)."""
     g = math.log(max(vapour_kpa, 1e-6) / 0.6108)
     return (237.3 * g / (17.27 - g)) * 9.0 / 5.0 + 32.0
 

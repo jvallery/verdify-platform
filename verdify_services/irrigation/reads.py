@@ -16,8 +16,8 @@ Read-only: no writes, no NOTIFY, no device path and no Home Assistant call. Unkn
 gallons are whole. Everything here reads what both the dashboard and the MCP logins can read: M1 (``activity_log``,
 ``v_desired_state_current``), M3 (the irrigation tables, ``v_irrigation_line_state``, ``v_water_event_attribution``),
 M4 and migration 259's ``alert_log``, ``climate``, ``equipment_state``, ``setpoint_snapshot`` and ``system_state``.
-Never ``water_meter_events`` or ``v_open_alerts``, which the MCP login cannot read. Every hypertable query is bounded
-by ``ts`` or walks an index to one row.
+Never ``water_meter_events``, which the MCP login cannot read. Every hypertable query is bounded by ``ts`` or walks an
+index to one row.
 """
 
 from __future__ import annotations
@@ -739,7 +739,7 @@ SELECT (SELECT mister_water_today FROM climate
          ORDER BY ts DESC LIMIT 1) AS soft_budget_max
 """
 
-# API-14's merged id and the newest repeat, read from alert_log under v_open_alerts' predicate (alerts.list).
+# API-14's merged id and the newest repeat of the open rows (alerts.list).
 _LEAK_ALERT_SQL = f"""
 SELECT (SELECT id FROM alert_log WHERE alert_type = $1 AND {alerts.OPEN_PREDICATE} ORDER BY ts, id LIMIT 1)
            AS leak_alert_id,

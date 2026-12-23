@@ -3,38 +3,59 @@
 <!-- BEGIN AUTO-ERD -->
 
 *Auto-generated from `information_schema.referential_constraints` by 
-`scripts/generate-erd.py`. Do not hand-edit. 61 FK(s) found.*
+`scripts/generate-erd.py`. Do not hand-edit. 98 FK(s) found.*
 
 ```mermaid
 erDiagram
+    control_assignments ||--o{ effective_policy_vectors : "assignment_id"
+    control_assignments ||--o{ policy_device_snapshots : "assignment_id"
+    control_assignments ||--o{ policy_exposures : "assignment_id"
+    control_experiments ||--o{ control_assignments : "experiment_id"
+    control_experiments ||--o{ effective_policy_vectors : "experiment_id"
+    control_experiments ||--o{ policy_exposures : "experiment_id"
     crop_catalog ||--o{ crop_target_profiles : "crop_catalog_id"
     crop_catalog ||--o{ crops : "crop_catalog_id"
     crops ||--o{ crop_events : "crop_id"
+    crops ||--o{ crop_occupancy : "crop_id"
     crops ||--o{ harvests : "crop_id"
-    crops ||--o{ lab_results : "crop_id"
     crops ||--o{ nutrient_recipes : "crop_id"
     crops ||--o{ observations : "crop_id"
     crops ||--o{ treatments : "crop_id"
-    daily_checklist_template ||--o{ daily_checklist_log : "template_id"
+    effective_policy_vectors ||--o{ policy_delivery_outbox : "vector_id"
+    effective_policy_vectors ||--o{ policy_exposures : "vector_id"
+    equipment ||--o{ equipment_aliases : "equipment_id"
+    equipment ||--o{ resource_coefficients : "equipment_id"
     equipment ||--o{ switches : "equipment_id"
     equipment ||--o{ water_systems : "equipment_id"
     equipment_assets ||--o{ maintenance_log : "equipment"
-    forecast_action_rules ||--o{ forecast_action_log : "rule_id"
     greenhouses ||--o{ alert_log : "greenhouse_id"
     greenhouses ||--o{ camera_zone_map : "greenhouse_id"
+    greenhouses ||--o{ climate_action_log : "greenhouse_id"
+    greenhouses ||--o{ control_assignments : "greenhouse_id"
+    greenhouses ||--o{ control_experiments : "greenhouse_id"
+    greenhouses ||--o{ crop_band_anchors : "greenhouse_id"
     greenhouses ||--o{ crop_events : "greenhouse_id"
+    greenhouses ||--o{ crop_occupancy : "greenhouse_id"
     greenhouses ||--o{ crops : "greenhouse_id"
+    greenhouses ||--o{ daily_band_compliance : "greenhouse_id"
+    greenhouses ||--o{ daily_band_compliance_probe : "greenhouse_id"
+    greenhouses ||--o{ daily_record : "greenhouse_id"
+    greenhouses ||--o{ daily_relay_record : "greenhouse_id"
     greenhouses ||--o{ daily_summary : "greenhouse_id"
+    greenhouses ||--o{ effective_policy_vectors : "greenhouse_id"
     greenhouses ||--o{ equipment : "greenhouse_id"
+    greenhouses ||--o{ equipment_aliases : "greenhouse_id"
     greenhouses ||--o{ equipment_state : "greenhouse_id"
-    greenhouses ||--o{ forecast_action_log : "greenhouse_id"
-    greenhouses ||--o{ forecast_deviation_log : "greenhouse_id"
     greenhouses ||--o{ greenhouse_sensor_config : "greenhouse_id"
+    greenhouses ||--o{ harvests : "greenhouse_id"
     greenhouses ||--o{ image_observations : "greenhouse_id"
-    greenhouses ||--o{ model_predictions : "greenhouse_id"
+    greenhouses ||--o{ irrigation_log : "greenhouse_id"
+    greenhouses ||--o{ irrigation_schedule : "greenhouse_id"
+    greenhouses ||--o{ maintenance_log : "greenhouse_id"
     greenhouses ||--o{ observations : "greenhouse_id"
     greenhouses ||--o{ plan_journal : "greenhouse_id"
-    greenhouses ||--o{ planner_lessons : "greenhouse_id"
+    greenhouses ||--o{ planner_trigger_ledger : "greenhouse_id"
+    greenhouses ||--o{ policy_device_snapshots : "greenhouse_id"
     greenhouses ||--o{ positions : "greenhouse_id"
     greenhouses ||--o{ pressure_groups : "greenhouse_id"
     greenhouses ||--o{ sensors : "greenhouse_id"
@@ -45,22 +66,35 @@ erDiagram
     greenhouses ||--o{ soil_moisture_targets : "greenhouse_id"
     greenhouses ||--o{ switches : "greenhouse_id"
     greenhouses ||--o{ system_state : "greenhouse_id"
+    greenhouses ||--o{ treatments : "greenhouse_id"
+    greenhouses ||--o{ water_meter_events : "greenhouse_id"
+    greenhouses ||--o{ water_meter_materializer_state : "greenhouse_id"
     greenhouses ||--o{ water_systems : "greenhouse_id"
     greenhouses ||--o{ weather_forecast : "greenhouse_id"
     greenhouses ||--o{ zones : "greenhouse_id"
     image_observations ||--o{ observations : "image_observation_id"
-    irrigation_schedule ||--o{ irrigation_log : "schedule_id (retired compatibility)"
+    irrigation_command ||--o{ irrigation_ledger : "command_id"
+    irrigation_line ||--o{ irrigation_command : "line_id"
+    irrigation_line ||--o{ irrigation_ledger : "line_id"
+    irrigation_line }o--|| irrigation_line : "clean_partner (self-ref)"
+    irrigation_line ||--o{ irrigation_slot : "line_id"
+    irrigation_line ||--o{ shelf_water_lines : "line_id"
+    irrigation_schedule ||--o{ irrigation_log : "schedule_id"
     observations ||--o{ treatments : "observation_id"
-    planner_lessons }o--|| planner_lessons : "superseded_by (self-ref)"
+    policy_device_snapshots ||--o{ policy_exposures : "close_snapshot_id"
     positions ||--o{ crop_events : "position_id"
+    positions ||--o{ crop_occupancy : "position_id"
     positions ||--o{ crops : "position_id"
     positions ||--o{ harvests : "position_id"
     positions ||--o{ observations : "position_id"
     positions ||--o{ sensors : "position_id"
     positions ||--o{ treatments : "position_id"
     pressure_groups ||--o{ water_systems : "pressure_group_id"
+    shelves ||--o{ crop_occupancy : "shelf_id"
     shelves ||--o{ positions : "shelf_id"
+    shelves ||--o{ shelf_water_lines : "shelf_id"
     zones ||--o{ alert_log : "zone_id"
+    zones ||--o{ crop_occupancy : "zone_id"
     zones ||--o{ crops : "zone_id"
     zones ||--o{ equipment : "zone_id"
     zones ||--o{ image_observations : "zone_id"
@@ -74,34 +108,55 @@ erDiagram
 
 | Parent | Parent col | Child | Child col |
 |---|---|---|---|
+| `control_assignments` | `assignment_id` | `effective_policy_vectors` | `assignment_id` |
+| `control_assignments` | `assignment_id` | `policy_device_snapshots` | `assignment_id` |
+| `control_assignments` | `assignment_id` | `policy_exposures` | `assignment_id` |
+| `control_experiments` | `experiment_id` | `control_assignments` | `experiment_id` |
+| `control_experiments` | `experiment_id` | `effective_policy_vectors` | `experiment_id` |
+| `control_experiments` | `experiment_id` | `policy_exposures` | `experiment_id` |
 | `crop_catalog` | `id` | `crop_target_profiles` | `crop_catalog_id` |
 | `crop_catalog` | `id` | `crops` | `crop_catalog_id` |
 | `crops` | `id` | `crop_events` | `crop_id` |
+| `crops` | `id` | `crop_occupancy` | `crop_id` |
 | `crops` | `id` | `harvests` | `crop_id` |
-| `crops` | `id` | `lab_results` | `crop_id` |
 | `crops` | `id` | `nutrient_recipes` | `crop_id` |
 | `crops` | `id` | `observations` | `crop_id` |
 | `crops` | `id` | `treatments` | `crop_id` |
-| `daily_checklist_template` | `id` | `daily_checklist_log` | `template_id` |
+| `effective_policy_vectors` | `vector_id` | `policy_delivery_outbox` | `vector_id` |
+| `effective_policy_vectors` | `vector_id` | `policy_exposures` | `vector_id` |
+| `equipment` | `id` | `equipment_aliases` | `equipment_id` |
+| `equipment` | `id` | `resource_coefficients` | `equipment_id` |
 | `equipment` | `id` | `switches` | `equipment_id` |
 | `equipment` | `id` | `water_systems` | `equipment_id` |
 | `equipment_assets` | `equipment` | `maintenance_log` | `equipment` |
-| `forecast_action_rules` | `id` | `forecast_action_log` | `rule_id` |
 | `greenhouses` | `id` | `alert_log` | `greenhouse_id` |
 | `greenhouses` | `id` | `camera_zone_map` | `greenhouse_id` |
+| `greenhouses` | `id` | `climate_action_log` | `greenhouse_id` |
+| `greenhouses` | `id` | `control_assignments` | `greenhouse_id` |
+| `greenhouses` | `id` | `control_experiments` | `greenhouse_id` |
+| `greenhouses` | `id` | `crop_band_anchors` | `greenhouse_id` |
 | `greenhouses` | `id` | `crop_events` | `greenhouse_id` |
+| `greenhouses` | `id` | `crop_occupancy` | `greenhouse_id` |
 | `greenhouses` | `id` | `crops` | `greenhouse_id` |
+| `greenhouses` | `id` | `daily_band_compliance` | `greenhouse_id` |
+| `greenhouses` | `id` | `daily_band_compliance_probe` | `greenhouse_id` |
+| `greenhouses` | `id` | `daily_record` | `greenhouse_id` |
+| `greenhouses` | `id` | `daily_relay_record` | `greenhouse_id` |
 | `greenhouses` | `id` | `daily_summary` | `greenhouse_id` |
+| `greenhouses` | `id` | `effective_policy_vectors` | `greenhouse_id` |
 | `greenhouses` | `id` | `equipment` | `greenhouse_id` |
+| `greenhouses` | `id` | `equipment_aliases` | `greenhouse_id` |
 | `greenhouses` | `id` | `equipment_state` | `greenhouse_id` |
-| `greenhouses` | `id` | `forecast_action_log` | `greenhouse_id` |
-| `greenhouses` | `id` | `forecast_deviation_log` | `greenhouse_id` |
 | `greenhouses` | `id` | `greenhouse_sensor_config` | `greenhouse_id` |
+| `greenhouses` | `id` | `harvests` | `greenhouse_id` |
 | `greenhouses` | `id` | `image_observations` | `greenhouse_id` |
-| `greenhouses` | `id` | `model_predictions` | `greenhouse_id` |
+| `greenhouses` | `id` | `irrigation_log` | `greenhouse_id` |
+| `greenhouses` | `id` | `irrigation_schedule` | `greenhouse_id` |
+| `greenhouses` | `id` | `maintenance_log` | `greenhouse_id` |
 | `greenhouses` | `id` | `observations` | `greenhouse_id` |
 | `greenhouses` | `id` | `plan_journal` | `greenhouse_id` |
-| `greenhouses` | `id` | `planner_lessons` | `greenhouse_id` |
+| `greenhouses` | `id` | `planner_trigger_ledger` | `greenhouse_id` |
+| `greenhouses` | `id` | `policy_device_snapshots` | `greenhouse_id` |
 | `greenhouses` | `id` | `positions` | `greenhouse_id` |
 | `greenhouses` | `id` | `pressure_groups` | `greenhouse_id` |
 | `greenhouses` | `id` | `sensors` | `greenhouse_id` |
@@ -112,22 +167,38 @@ erDiagram
 | `greenhouses` | `id` | `soil_moisture_targets` | `greenhouse_id` |
 | `greenhouses` | `id` | `switches` | `greenhouse_id` |
 | `greenhouses` | `id` | `system_state` | `greenhouse_id` |
+| `greenhouses` | `id` | `treatments` | `greenhouse_id` |
+| `greenhouses` | `id` | `water_meter_events` | `greenhouse_id` |
+| `greenhouses` | `id` | `water_meter_materializer_state` | `greenhouse_id` |
 | `greenhouses` | `id` | `water_systems` | `greenhouse_id` |
 | `greenhouses` | `id` | `weather_forecast` | `greenhouse_id` |
 | `greenhouses` | `id` | `zones` | `greenhouse_id` |
 | `image_observations` | `id` | `observations` | `image_observation_id` |
-| `irrigation_schedule` | `id` | `irrigation_log` | `schedule_id` (retired compatibility; canonical schedule is `v_irrigation_schedule_current`, events are `v_irrigation_fertigation_runs`) |
+| `irrigation_command` | `command_id` | `irrigation_ledger` | `command_id` |
+| `irrigation_line` | `line_id` | `irrigation_command` | `line_id` |
+| `irrigation_line` | `line_id` | `irrigation_ledger` | `line_id` |
+| `irrigation_line` | `line_id` | `irrigation_line` | `clean_partner` |
+| `irrigation_line` | `line_id` | `irrigation_slot` | `line_id` |
+| `irrigation_line` | `line_id` | `shelf_water_lines` | `line_id` |
+| `irrigation_schedule` | `id` | `irrigation_log` | `schedule_id` |
 | `observations` | `id` | `treatments` | `observation_id` |
-| `planner_lessons` | `id` | `planner_lessons` | `superseded_by` |
+| `policy_device_snapshots` | `snapshot_id` | `policy_exposures` | `close_snapshot_id` |
+| `policy_device_snapshots` | `snapshot_id` | `policy_exposures` | `open_snapshot_id` |
 | `positions` | `id` | `crop_events` | `position_id` |
+| `positions` | `id` | `crop_occupancy` | `position_id` |
 | `positions` | `id` | `crops` | `position_id` |
 | `positions` | `id` | `harvests` | `position_id` |
 | `positions` | `id` | `observations` | `position_id` |
 | `positions` | `id` | `sensors` | `position_id` |
 | `positions` | `id` | `treatments` | `position_id` |
+| `positions` | `shelf_id` | `crop_occupancy` | `shelf_id` |
 | `pressure_groups` | `id` | `water_systems` | `pressure_group_id` |
+| `shelves` | `id` | `crop_occupancy` | `shelf_id` |
 | `shelves` | `id` | `positions` | `shelf_id` |
+| `shelves` | `id` | `shelf_water_lines` | `shelf_id` |
+| `shelves` | `zone_id` | `crop_occupancy` | `zone_id` |
 | `zones` | `id` | `alert_log` | `zone_id` |
+| `zones` | `id` | `crop_occupancy` | `zone_id` |
 | `zones` | `id` | `crops` | `zone_id` |
 | `zones` | `id` | `equipment` | `zone_id` |
 | `zones` | `id` | `image_observations` | `zone_id` |
@@ -158,7 +229,6 @@ erDiagram
     crops ||--o{ observations : "crop_id"
     crops ||--o{ harvests : "crop_id"
     crops ||--o{ treatments : "crop_id"
-    crops ||--o{ lab_results : "crop_id"
     crops ||--o{ crop_target_profiles : "crop_type (soft)"
 
     plan_journal ||--|{ setpoint_plan : "plan_id"
@@ -168,18 +238,11 @@ erDiagram
     setpoint_changes ||--o| setpoint_snapshot : "value match (1% dead-band)"
     setpoint_changes ||--o{ setpoint_clamps : "parameter"
 
-    planner_lessons }o--|| planner_lessons : "superseded_by (self-ref)"
     alert_log ||--o| alert_log : "acknowledged_by / resolved_by (string refs)"
-
-    weather_forecast ||--o{ forecast_deviation_log : "ts + parameter"
-    forecast_deviation_log }o--|| forecast_action_rules : "metric match"
-    forecast_action_rules ||--o{ forecast_action_log : "rule_id"
 
     climate ||--o{ daily_summary : "date rollup"
     equipment_state ||--o{ daily_summary : "runtime rollup"
     energy ||--o{ daily_summary : "cost rollup"
-    setpoint_plan ||--o{ v_plan_compliance : "waypoint match"
-    v_plan_compliance ||--o{ v_plan_accuracy : "plan_id aggregate"
     v_planner_performance }o--|| daily_summary : "date"
 ```
 
@@ -193,12 +256,9 @@ Hard constraints (DB-enforced `REFERENCES` clauses):
 | `crops.id` | `observations.crop_id` | `crop_id` | no |
 | `crops.id` | `harvests.crop_id` | `crop_id` | no |
 | `crops.id` | `treatments.crop_id` | `crop_id` | no |
-| `crops.id` | `lab_results.crop_id` | `crop_id` | no |
 | `observations.id` | `treatments.observation_id` | `observation_id` | no |
 | `image_observations.id` | `observations.image_observation_id` | `image_observation_id` | no |
 | `greenhouses.id` | everywhere | `greenhouse_id` | no |
-| `planner_lessons.id` | `planner_lessons.superseded_by` | self-ref | no |
-| `forecast_action_rules.id` | `forecast_action_log.rule_id` | `rule_id` | no |
 | `irrigation_schedule.id` | `irrigation_log.schedule_id` | `schedule_id` | no; retired compatibility only |
 
 Soft relationships (no FK; joins happen by well-known column matching):
@@ -210,31 +270,12 @@ Soft relationships (no FK; joins happen by well-known column matching):
 | `setpoint_changes.parameter,ts` | `setpoint_snapshot.parameter,ts` | value match w/ 1% dead-band | FW-4 confirmation loop |
 | `setpoint_changes.parameter` | `setpoint_clamps.parameter` | `parameter` | audit trail when planner values got clamped |
 | `climate.ts`, `equipment_state.ts`, `energy.ts` | `daily_summary.date` | date bucket | nightly snapshot script rolls these up |
-| `weather_forecast.ts,parameter` | `forecast_deviation_log.ts,parameter` | time+parameter match | hourly comparison |
-| `override_events.override_type` | `v_override_activity_24h.override_type` | group by | view-only rollup |
-| `setpoint_clamps.parameter` | `v_clamp_activity_24h.parameter` | group by | view-only rollup |
 | `crop_events.event_type` | `CropEventType` literal | string | 12 valid types per `verdify_schemas/crops.py`, and `weekly_check`, which only `verdify_services/crops.py` writes |
 | `alert_log.alert_type` | (no enum) | string | ~15 types in use; see alerts.py for severity enum |
 
-## Self-referential chains
+## String references
 
-- **`planner_lessons.superseded_by`** → another `planner_lessons.id`. When a newer lesson replaces an older one, the old row sets `is_active=false` and `superseded_by` points to the new id. Follow the chain forward to find the currently-canonical form.
 - **`alert_log.acknowledged_by` / `resolved_by`** → string operator name (not an FK to a users table; there isn't one). Values seen: `iris`, `jason`, `system`, `api`.
-
-## View projections (many-to-one rollups)
-
-Each view in `verdify_schemas/views.py` is a projection of one or more tables:
-
-| View | Source tables | Projection key |
-|---|---|---|
-| `v_planner_performance` | `daily_summary`, `v_plan_compliance` | `date` |
-| `v_plan_compliance` | `setpoint_plan`, `climate` | `planned_ts`, `parameter` |
-| `v_plan_accuracy` | `v_plan_compliance` | `plan_id` |
-| `v_dew_point_risk` | `climate` | `date` (24h aggregate of margin) |
-| `v_water_budget` | `v_irrigation_fertigation_runs`, `daily_summary`, `equipment_state` fallback runtime | `date` |
-| `v_daily_oscillation` | `equipment_state` | `date`, `equipment` |
-| `v_override_activity_24h` | `override_events` | 24h window |
-| `v_clamp_activity_24h` | `setpoint_clamps` | 24h window |
 
 ## Embedding the model inventory
 
