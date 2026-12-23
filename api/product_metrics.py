@@ -697,12 +697,12 @@ def health_samples(row: Mapping[str, Any] | None) -> list[Sample]:
     return out
 
 
-def _json(value: str | None, version: int = 1) -> dict | None:
+def _json(value: str | None, versions: tuple[int, ...] = (1,)) -> dict | None:
     try:
         payload = json.loads(value) if value else None
     except ValueError:
         return None
-    return payload if isinstance(payload, dict) and payload.get("v") == version else None
+    return payload if isinstance(payload, dict) and payload.get("v") in versions else None
 
 
 def state_samples(rows: Sequence[Mapping[str, Any]], counters: Accumulator) -> list[Sample]:
@@ -716,7 +716,7 @@ def state_samples(rows: Sequence[Mapping[str, Any]], counters: Accumulator) -> l
         out.append(sample("verdify_outdoor_source", 1, source=bounded(row["value"], OUTDOOR_SOURCES)))
     if (row := latest.get("climate_law_state")) is not None and (law := _json(row["value"])) is not None:
         out += _law_samples(law)
-    if (row := latest.get("relay_counters")) is not None and (relays := _json(row["value"])) is not None:
+    if (row := latest.get("relay_counters")) is not None and (relays := _json(row["value"], (1, 2))) is not None:
         for key, relay in RELAY_START_KEYS.items():
             if (raw := _num(relays.get(key))) is not None:
                 total = counters.advance("starts", relay, raw)

@@ -359,6 +359,17 @@ def test_lifetime_counters_never_count_a_restart_step_back():
     assert acc.advance("starts", "heat1", 1006) == 12
 
 
+@pytest.mark.parametrize("version", (1, 2))
+def test_both_versions_of_the_relay_counters_are_exported(version):
+    counters = {"v": version, "h1": 100, "h2": 50, "f1": 10, "f2": 5, "fg": 7, "vt": 9, "f1s": 3600, "f2s": 60}
+    if version == 2:
+        counters |= {"h1s": 7200, "h2s": 900, "fgs": 120, "vts": 240}
+    row = {"entity": "relay_counters", "age_s": 5.0, "value": json.dumps(counters)}
+    got = lines(pm.render(pm.state_samples([row], pm.Accumulator())))
+    assert sum(name.startswith("verdify_relay_starts_total") for name in got) == 6
+    assert sum(name.startswith("verdify_relay_on_seconds_total") for name in got) == (6 if version == 2 else 2)
+
+
 def test_a_clean_counter_map_exports_zero_rejected_rows_for_every_table():
     for rj in ({}, None):
         counters = {"v": 1, "rc": 0, "pr": 0, "rj": rj, "gr": 0}
