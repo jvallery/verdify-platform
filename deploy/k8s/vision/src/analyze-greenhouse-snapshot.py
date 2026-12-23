@@ -81,9 +81,11 @@ def cortex_vision_response(image_bytes: bytes, prompt: str) -> tuple[str, int | 
     if not response.choices or response.choices[0].finish_reason != "stop":
         raise ValueError("Cortex vision completion did not finish within its bounded budget")
     text = response.choices[0].message.content
-    if not isinstance(text, str) or not text.strip():
+    # The model sometimes puts its sentence in quotation marks, or only one at the end.
+    caption = text.strip(' \n"\u201c\u201d') if isinstance(text, str) else ""
+    if not caption:
         raise ValueError("Cortex vision returned no caption")
-    return text.strip(), getattr(response.usage, "total_tokens", None)
+    return caption, getattr(response.usage, "total_tokens", None)
 
 
 async def analyze_image(image_path: Path, conn, dry_run: bool = False) -> str | None:
