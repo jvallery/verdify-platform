@@ -1750,7 +1750,7 @@ def sealed_sql_335():
 RETIRED_PARTS_MIGRATION = (
     336,
     "336-retired-parts.sql",
-    "f6f89a69dcaa7ea4975cd41c61c1f60082cb006a679005c0c7d3c5b104f3947d",
+    "68b12dd39b92ee228e95b56acb664dc41a4f72bbf92d3c98432a55c04d63f45b",
 )
 # #2118, #2203, #2187, #2279: retired parts leave. The digest function names three relations fewer and the MCP role loses
 # its grant on the alert runbook table, so all three seals move.
@@ -1762,9 +1762,9 @@ SUCCESSOR_336 = {
 
 
 def sealed_sql_336():
-    # Keep every 334 predicate and bind the exact 336 runner stamp with its seals.
-    predecessor = sealed_sql_334()
-    current = seal_profile_sql(334, SUCCESSOR_334)
+    # Keep every 335 predicate and bind the exact 336 runner stamp with its seals.
+    predecessor = sealed_sql_335()
+    current = seal_profile_sql(335, SUCCESSOR_335)
     assert predecessor.count(current) == 1
     return (
         "("
@@ -1778,7 +1778,7 @@ def sealed_sql_336():
 DATABASE_LOGINS_MIGRATION = (
     337,
     "337-database-logins.sql",
-    "4e20ef19bf82e3cb9f22014a0b8819fcec77bcd7f5d3e93014753500e802ef6f",
+    "da9bd5a6f86dc5b033f336dab0b1bc04ee041c36cdd267fcd1e4d252133f9f4c",
 )
 # Three logins that no seal reads: the metrics exporter gets one, the planner's and agent are off. The seals stay 336's.
 SUCCESSOR_337 = SUCCESSOR_336

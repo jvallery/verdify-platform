@@ -646,9 +646,9 @@ SUCCESSOR_335_DIGESTS = {
 }
 SUCCESSOR_335_MCP_DIGEST = SUCCESSOR_334_MCP_DIGEST
 # Exact336 (#2118, #2203, #2187, #2279): retired parts leave. fn_runtime_ordinary_boundary_digest names three relations
-# fewer and the MCP role loses its grant on the alert runbook table, so all three seals move. It follows 334.
+# fewer and the MCP role loses its grant on the alert runbook table, so all three seals move. It follows 335.
 SUCCESSOR_336 = "336-retired-parts.sql"
-SUCCESSOR_336_SHA256 = "f6f89a69dcaa7ea4975cd41c61c1f60082cb006a679005c0c7d3c5b104f3947d"
+SUCCESSOR_336_SHA256 = "68b12dd39b92ee228e95b56acb664dc41a4f72bbf92d3c98432a55c04d63f45b"
 SUCCESSOR_336_DIGESTS = {
     "verdify_api_runtime_login": "a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336a336",
     "verdify_ingestor_runtime_login": "b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336b336",
@@ -657,7 +657,7 @@ SUCCESSOR_336_MCP_DIGEST = "c336c336c336c336c336c336c336c336c336c336c336c336c336
 # Exact337: three database logins that no seal reads. The metrics exporter gets one of its own, and two are switched off.
 # No seal moves. It follows 336.
 SUCCESSOR_337 = "337-database-logins.sql"
-SUCCESSOR_337_SHA256 = "4e20ef19bf82e3cb9f22014a0b8819fcec77bcd7f5d3e93014753500e802ef6f"
+SUCCESSOR_337_SHA256 = "da9bd5a6f86dc5b033f336dab0b1bc04ee041c36cdd267fcd1e4d252133f9f4c"
 SUCCESSOR_337_DIGESTS = SUCCESSOR_336_DIGESTS
 SUCCESSOR_337_MCP_DIGEST = SUCCESSOR_336_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"

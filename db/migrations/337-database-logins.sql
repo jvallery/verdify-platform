@@ -15,7 +15,7 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=336 AND filename='db/migrations/336-retired-parts.sql'
-            AND sha256='f6f89a69dcaa7ea4975cd41c61c1f60082cb006a679005c0c7d3c5b104f3947d'
+            AND sha256='68b12dd39b92ee228e95b56acb664dc41a4f72bbf92d3c98432a55c04d63f45b'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>336)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2

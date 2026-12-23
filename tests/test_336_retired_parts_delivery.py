@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PREDECESSOR = 334
+PREDECESSOR = 335
 API, INGESTOR = "verdify_api_runtime_login", "verdify_ingestor_runtime_login"
 
 
@@ -37,7 +37,7 @@ SOURCE = MIGRATION.read_text()
 NATIVE = ROOT / "db/qualification/336-retired-parts-fixture.sql"
 FIXTURE = ROOT / "tests/fixtures/336-retired-parts-native-qualification.json"
 BASELINE = (ROOT / "db/schema.sql").read_text()
-NUMBERS = [*range(255, 292), 293, 294, 296, *range(301, 330), 330, 331, 334, 336]
+NUMBERS = [*range(255, 292), 293, 294, 296, *range(301, 330), 330, 331, 334, 335, 336]
 PRED_BLOCK = SOURCE[SOURCE.index("DO $predecessor$") : SOURCE.index("END $predecessor$;")]
 BODY = SOURCE.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
 SUCCESSOR_BLOCK = SOURCE[SOURCE.index("DO $successor$") :]
