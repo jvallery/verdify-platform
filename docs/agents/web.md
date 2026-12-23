@@ -20,5 +20,5 @@ The generators and checks of the old site (most of `scripts/generate-*.py`, `sit
 - The publisher, its workload or the redirects: `.venv/bin/python -m pytest -q tests/test_lab_publish_k3s_guard.py` and `kustomize build deploy/k8s/overlays/prod`.
 - The theme, the menu or a plugin: build the site and look at it, at 1280 and at 390 pixels. The image build runs the node tests named in `scripts/Dockerfile.lab-publisher`.
 - A chart: it is on the list of public shares (`site/quartz/plugins/transformers/grafana-public-shares.json`) and draws with data.
-- The API: declare a `response_model`.
+- The API: every answer has its model in `verdify_schemas/api.py`: `.venv/bin/python -m pytest -q tests/test_public_api.py`. Its database login has the rights that migration 338 lists and no other, so a route that reads another table needs a migration first.
 - Leave the output guard where it is: before the build, before the tree is put in place, and again on the origin and the web servers.

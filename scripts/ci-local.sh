@@ -166,6 +166,7 @@ if in_part pure-logic; then
     tests/test_335_water_and_power_counted_right_delivery.py
     tests/test_336_retired_parts_delivery.py
     tests/test_337_database_logins_delivery.py
+    tests/test_338_api_login_loses_unused_rights_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_sen0604_wall_probes.py
