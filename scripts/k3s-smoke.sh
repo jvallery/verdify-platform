@@ -14,6 +14,8 @@
 #                          verdify-prod). Asserts:
 #                            1. api source SHA and desired/running digest match
 #                               the explicit, reviewed release receipt.
+#                               Then every public data route once: 200 within
+#                               6 s, one line per route.
 #                            2. every MCP replica authenticates and returns the
 #                               exact Iris tool inventory without exporting a token.
 #                            3. database, climate/action data, and setpoint
@@ -219,6 +221,65 @@ start_port_forward() {
   return 1
 }
 
+# Every public data route once. The list is the API's own, so a new route is read without a change here. Pictures are
+# left out, and the retired setpoint reads. A path parameter takes the first entry of the list that names it. A slow
+# answer is asked for again for up to a minute, because the first call after a release fills an empty cache; an error
+# counts at once. Prints "PASS <line>" or "FAIL <line>" per route.
+read_data_routes() {
+  "${PY}" - "http://127.0.0.1:${API_PORT}" <<'PY' 2>/dev/null
+import functools, http.client, json, sys, time, urllib.error, urllib.request
+
+LIMIT_S, FILL_S = 6.0, 60.0
+LEFT_OUT = ("/render/", "/api/public/dashboards/", "/api/v1/public/cameras/")
+FIRST_OF = {
+    "greenhouse_id": ("/api/v1/greenhouses", "id"),
+    "crop_id": ("/api/v1/crops", "id"),
+    "zone": ("/api/v1/zones", "zone"),
+    "zone_slug": ("/api/v1/positions", "zone_slug"),
+    "position_id": ("/api/v1/positions", "position_id"),
+    "slug": ("/api/v1/crop-catalog", "slug"),
+}
+
+def read(path):
+    began = time.monotonic()
+    while True:
+        asked = time.monotonic()
+        try:
+            with urllib.request.urlopen(sys.argv[1] + path, timeout=LIMIT_S) as response:
+                status, body = response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, time.monotonic() - asked, b""
+        except (OSError, http.client.HTTPException):
+            status, body = "no answer", b""
+        took = time.monotonic() - asked
+        if (status == 200 and took <= LIMIT_S) or time.monotonic() - began > FILL_S:
+            return status, took, body
+        time.sleep(1)
+
+@functools.cache
+def example(name):
+    path, field = FIRST_OF[name]
+    return str(json.loads(read(path)[2])[0][field])
+
+paths = json.loads(read("/openapi.json")[2] or b"{}").get("paths", {})
+if not paths:
+    print("FAIL api: no route list at /openapi.json")
+for path, methods in sorted(paths.items()):
+    if "get" not in methods or path.startswith(LEFT_OUT) or path.endswith("/setpoints"):
+        continue
+    target = path
+    try:
+        for needed in (p["name"] for p in methods["get"].get("parameters", []) if p.get("required")):
+            assert "{" + needed + "}" in path
+            target = target.replace("{" + needed + "}", example(needed))
+    except (ValueError, KeyError, IndexError, AssertionError):
+        print(f"FAIL api: GET {path}: no example for {needed}")
+        continue
+    status, took, _ = read(target)
+    print(f"{'PASS' if status == 200 and took <= LIMIT_S else 'FAIL'} api: GET {target} ({status}) {took:.2f} s")
+PY
+}
+
 # ── Mode: smoke ──────────────────────────────────────────────────────────────
 run_smoke() {
   echo "=== k3s smoke ($(date '+%Y-%m-%d %H:%M:%S')) — namespace=${NAMESPACE} ==="
@@ -306,6 +367,11 @@ except (ValueError, KeyError, AssertionError, TypeError) as exc:
     sys.exit(1)
 ' 2>/dev/null)"
         if [ "$?" -eq 0 ]; then pass "api: ${health_verdict}"; else fail "api: ${health_verdict}"; fi
+        local routes verdict line
+        routes="$(read_data_routes)" || routes+=$'\nFAIL api: the reading of the data routes broke off'
+        while read -r verdict line; do
+          if [ "${verdict}" = "PASS" ]; then pass "${line}"; elif [ -n "${verdict}" ]; then fail "${line}"; fi
+        done <<< "${routes}"
       fi
     else
       fail "api: port-forward to svc/verdify-api:8080 did not come up within ${TIMEOUT}s"
