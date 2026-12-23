@@ -138,7 +138,7 @@ Write to us about corrections, technical questions, press or an idea for working
 
 ## Who we are
 
-<figure class="media-figure"><a href="/static/photos/jason-and-james.jpeg"><img src="/static/photos/jason-and-james.jpeg" alt="Jason and James Vallery side by side in the greenhouse, in front of the open controller box and the water valves." loading="lazy"></a><figcaption>Jason and James Vallery in the greenhouse. Undated.</figcaption></figure>
+<figure class="media-figure"><a href="/static/photos/jason-and-james-2.jpeg"><img src="/static/photos/jason-and-james-2.jpeg" alt="Jason and James Vallery side by side in the greenhouse, in front of the open controller box and the water valves." loading="lazy"></a><figcaption>Jason and James Vallery in the greenhouse. Undated.</figcaption></figure>
 
 Verdify began as a greenhouse that Jason Vallery and his son James built together, and the two of them run it. In the photo they stand in front of the open box of the controller, the small computer that switches the fans, the heaters and the valves.
 
