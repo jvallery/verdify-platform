@@ -12,7 +12,8 @@ duty's pre-293 privileges on crops, crop_events, harvests, crop_catalog and zone
 What these tests hold: a held cell is refused with ``position_occupied`` and nothing is written; ``replace`` trims or
 ends the occupant; a repeat with the same request id replays and writes nothing; a move closes the old ranges and
 opens the new ones, both kept in history; a partial harvest clears only the cells named and keeps the planting; a weekly
-check keeps its three facts and the person, and the daily review's input holds the newest two of each planting.
+check keeps its three facts and the person, and the daily review's input holds the newest two of each planting; the
+crop tools neither store nor return a health score.
 """
 
 from __future__ import annotations
@@ -86,6 +87,20 @@ GRANT SELECT, INSERT, UPDATE ON public.crops TO verdify_mcp_runtime;
 GRANT SELECT, INSERT ON public.crop_events, public.harvests TO verdify_mcp_runtime;
 GRANT SELECT ON public.crop_catalog, public.zones TO verdify_mcp_runtime;
 GRANT USAGE ON SEQUENCE public.crops_id_seq, public.crop_events_id_seq, public.harvests_id_seq TO verdify_mcp_runtime;
+"""
+# What the crop, observation and lifecycle tools read beyond the crop tables, with the MCP duty's privileges.
+OBSERVATION_OBJECTS = (
+    ("observations", "TABLE"),
+    ("observations_id_seq", "SEQUENCE"),
+    ("observations_id_seq", "SEQUENCE OWNED BY"),
+    ("observations id", "DEFAULT"),
+    ("nutrient_recipes", "TABLE"),
+    ("v_crop_lifecycle", "VIEW"),
+)
+OBSERVATION_STAND_INS = """
+GRANT SELECT, INSERT ON public.observations TO verdify_mcp_runtime;
+GRANT USAGE ON SEQUENCE public.observations_id_seq TO verdify_mcp_runtime;
+GRANT SELECT ON public.nutrient_recipes, public.v_crop_lifecycle TO verdify_mcp_runtime;
 """
 STEWARD = ("agent:steward", "steward")
 DAY = dt.timedelta(days=1)
@@ -602,6 +617,56 @@ def test_tool_annotate_planting_takes_a_note_or_the_whole_weekly_check(tools):
         refused_event = refusal(as_caller(tools, tools.annotate_planting(planting_id=planting["id"], **wrong)))
         assert refused_event["code"] == "invalid_request"
     assert totals() == before
+
+
+def test_the_crop_tools_neither_store_nor_return_a_health_score(tools):
+    """#2196. The score that a person once gave stays in the table."""
+    sections = support.schema_sections()
+    sql("".join(sections[(name, kind, "public")] for name, kind in OBSERVATION_OBJECTS) + OBSERVATION_STAND_INS)
+    planting = answer(as_caller(tools, tools.record_planting(crop="W6 test greens", positions=["EAST-HYDRO-1"])))["id"]
+    sql("INSERT INTO public.observations (crop_id, obs_type, health_score) VALUES ($1, 'note', 0.9)", planting)
+
+    def record(**data) -> dict:
+        return json.loads(run(tools.observations("record_observation", planting, json.dumps(data))))
+
+    assert [error["loc"] for error in record(obs_type="note", health_score=0.8)["details"]] == [["health_score"]]
+    measured = {
+        "obs_type": "measurement",
+        "notes": "W6 test",
+        "severity": 2,
+        "observer": "jason",
+        "zone": "center",
+        "position": "CENTER-HANG-1",
+        "species": "aphid",
+        "count": 3,
+        "affected_pct": 4.5,
+        "photo_path": "w6.jpg",
+        "plant_height_cm": 5.5,
+        "leaf_count": 6,
+        "canopy_cover_pct": 7.5,
+        "flowering_count": 8,
+        "fruit_count": 9,
+        "root_condition": "white",
+        "mortality_count": 10,
+        "stress_tags": ["dry"],
+    }
+    stored = record(**measured)
+    assert {key: stored[key] for key in measured} == measured
+
+    listed, one, observed, lifecycle = (
+        json.loads(run(read))
+        for read in (
+            tools.crops("list"),
+            tools.crops("get", planting),
+            tools.observations("list_observations", planting),
+            tools.crop_lifecycle(planting),
+        )
+    )
+    assert [row["id"] for row in listed] == [planting]
+    assert len(one["recent_observations"]) == len(observed) == lifecycle["observation_count"] == 2
+    assert "health" not in json.dumps([stored, listed, one, observed, lifecycle])
+    kept = sql("SELECT health_score FROM public.observations ORDER BY id")
+    assert [row["health_score"] for row in kept] == [0.9, None]
 
 
 def test_a_tool_write_needs_a_resolved_caller(tools):
