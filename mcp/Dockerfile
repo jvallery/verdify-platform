@@ -35,7 +35,7 @@
 #                            DB_HOST/DB_PASS — see the k3s ConfigMap reconcile.)
 # ============================================================================
 
-FROM python:3.13-slim@sha256:b3575dcf816cdacc5292df77a6e3e59b8941631078373a045efa2ac1e9c5c3b2 AS base
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS base
 
 # apt-get upgrade picks up Debian security fixes the pinned base predates
 # (perl-base and libbrotli1 +deb13u1: CVE-2026-13221, -42496, -8376, -111497).

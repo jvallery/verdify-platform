@@ -26,7 +26,7 @@
 # and the unauth-write escape hatch is closed in the k3s ConfigMap, NOT here.
 # ============================================================================
 
-FROM python:3.13-slim@sha256:b3575dcf816cdacc5292df77a6e3e59b8941631078373a045efa2ac1e9c5c3b2 AS base
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS base
 
 # Runtime-only system deps. curl for the healthcheck; ca-certificates for the
 # outbound contact-form SMTP / go2rtc-Frigate proxy calls. No build toolchain.

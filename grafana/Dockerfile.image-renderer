@@ -8,7 +8,7 @@
 # registry.vallery.net/verdifyconsultancy/verdify-grafana-image-renderer. The renderer
 # pin in deploy/k8s/components/grafana/grafana.yaml is a hand-edited digest, delivered
 # by an exact sync of Deployment/verdify-grafana.
-FROM grafana/grafana-image-renderer:v5.12.10@sha256:a7970b826f6e477461e02bf5463d92634e9ad27d525e4e50296978a2e592d2d7
+FROM grafana/grafana-image-renderer:v5.12.15@sha256:e519890474fa5d3f2cf636444b29766d5cae3d3cbad93cba74c0321403d1ec76
 
 USER root
 # Upgrade only the four chromium packages the upstream image installs, then fail the
