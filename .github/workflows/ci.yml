@@ -42,8 +42,9 @@
 #   verdify-platform-ci-dashboard  job image weather-ci (node, pnpm, Playwright)
 #   verdify-platform-buildcheck    Kaniko, no push credential (PR image build-check)
 #   verdify-platform-ci-gate       runner container only (estate-ci#229 C3): trusted-precheck,
-#                                  path-impact, buildcheck-impact and every aggregate, so a
-#                                  docs-only or pin-only run never queues behind work shards
+#                                  path-impact, buildcheck-impact, secret-scan, lint and every
+#                                  aggregate, so a docs-only or pin-only run never queues behind
+#                                  work shards
 #
 # Portability (Forgejo/Gitea Actions): each job is checkout plus one `run:` of a
 # ci/gha/ script and /opt/estate-ci helpers; vendor checks.yml if the forge
@@ -86,6 +87,7 @@ jobs:
     with:
       name: secret-scan
       run: ci/gha/gitleaks.sh
+      runner: verdify-platform-ci-gate
       timeout-minutes: 10
 
   # A direct job (not the reusable checks workflow) so the other jobs can read its
@@ -350,4 +352,4 @@ jobs:
     uses: ./.github/workflows/estate-lint.yml
     with:
       strict: true
-      runner: verdify-platform-ci
+      runner: verdify-platform-ci-gate
