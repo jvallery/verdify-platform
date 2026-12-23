@@ -47,6 +47,8 @@ scripts/verdify-db.sh prod -c "SELECT ts, value FROM system_state WHERE entity =
 scripts/verdify-db.sh prod -c "SELECT * FROM fn_band_setpoints(now());"
 # The newest daily reviews
 scripts/verdify-db.sh prod -c "SELECT kind, review_date, status, failure, written_at FROM planner_review ORDER BY requested_at DESC LIMIT 7;"
+# The greenhouse in two periods, compared on days with about the same weather: a Markdown report (#2120)
+scripts/climate-law-report.py --before 2026-10-17 2026-11-13 --after 2026-11-18 2026-12-23
 ```
 
 ## 2. CI/CD: merge builds, promotion pins, the gated sync deploys
