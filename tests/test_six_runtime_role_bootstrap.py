@@ -25,14 +25,14 @@ _qualified_spec.loader.exec_module(qualified)
 def configured(monkeypatch):
     monkeypatch.setenv("DB_ADMIN_USER", "verdify")
     monkeypatch.setenv("DB_ADMIN_PASSWORD", "owner-private-fixture")
-    for index, duty in enumerate(module.ACTIVE_DUTIES):
+    for index, duty in enumerate(module.DUTIES):
         monkeypatch.setenv(duty.upper() + "_DB_PASSWORD", ("A_" + str(index) + "-").ljust(64, "z"))
     return monkeypatch
 
 
 def executor(monkeypatch, *, absent=True, denied=None):
     calls = []
-    state = {"verdify_" + d + "_runtime_login": absent for d in module.ACTIVE_DUTIES}
+    state = {"verdify_" + d + "_runtime_login": absent for d in module.DUTIES}
 
     def run(user, password, commands, **kwargs):
         calls.append((user, commands, kwargs))
@@ -55,12 +55,12 @@ def test_initial_only_transaction_and_exact_six_targets(configured):
     assert "LOCK TABLE pg_catalog.pg_authid" in commands[0]
     assert "IS DISTINCT FROM TRUE" in commands[0]
     assert "admin_option" in commands[0]
-    assert commands[1:] == ["\\password verdify_" + d + "_runtime_login" for d in module.ACTIVE_DUTIES]
+    assert commands[1:] == ["\\password verdify_" + d + "_runtime_login" for d in module.DUTIES]
     assert all(
         "api_runtime_login" not in c and "ingestor_runtime_login" not in c and "mcp_runtime_login" not in c
         for c in commands[1:]
     )
-    for duty in module.ACTIVE_DUTIES:
+    for duty in module.DUTIES:
         secret = module.os.environ[duty.upper() + "_DB_PASSWORD"]
         assert secret not in str(commands)
         assert kwargs["password_input"].count(secret) == 2
@@ -70,9 +70,7 @@ def test_existing_verifiers_authenticate_without_reinstallation(configured):
     calls = executor(configured, absent=False)
     module.bootstrap()
     assert not any(c[2].get("transactional") for c in calls)
-    assert {c[0] for c in calls if c[0] != "verdify"} == {
-        "verdify_" + d + "_runtime_login" for d in module.ACTIVE_DUTIES
-    }
+    assert {c[0] for c in calls if c[0] != "verdify"} == {"verdify_" + d + "_runtime_login" for d in module.DUTIES}
 
 
 def test_mismatched_existing_secret_cannot_rotate(configured):
@@ -111,7 +109,7 @@ def test_real_psql_boundary_keeps_values_out_of_argv_and_errors(configured):
 
     configured.setattr(module.subprocess, "run", run)
     with pytest.raises(module.BootstrapError, match="database bootstrap operation refused") as error:
-        module.psql("verdify", secret, ["\\password verdify_planner_runtime_login"], password_input=secret)
+        module.psql("verdify", secret, ["\\password verdify_vision_runtime_login"], password_input=secret)
     assert secret not in str(observed["args"])
     assert observed["kwargs"]["env"]["PGPASSWORD"] == secret
     assert observed["kwargs"]["stderr"] == module.subprocess.DEVNULL
@@ -135,7 +133,7 @@ def test_long_sql_stays_out_of_argv_and_keeps_command_order(configured):
         return type("Result", (), {"returncode": 0, "stdout": "t\n"})()
 
     configured.setattr(module.subprocess, "run", run)
-    password_command = "\\password verdify_planner_runtime_login"
+    password_command = "\\password verdify_vision_runtime_login"
     assert module.psql("verdify", "fixture", ["SET a=1", sealed, password_command], transactional=True) == "t"
     args = observed["args"]
     assert max(len(arg.encode()) for arg in args) < max_arg_strlen
@@ -153,7 +151,7 @@ def test_mixed_existing_and_missing_never_reinstalls_existing(configured):
 
     def partial(user, password, commands, **kwargs):
         if "json_object_agg" in commands[0]:
-            return json.dumps({"verdify_" + d + "_runtime_login": d != "grafana" for d in module.ACTIVE_DUTIES})
+            return json.dumps({"verdify_" + d + "_runtime_login": d != "grafana" for d in module.DUTIES})
         return original(user, password, commands, **kwargs)
 
     configured.setattr(module, "psql", partial)
@@ -182,12 +180,12 @@ def test_native_hook_order_and_exact_secret_custody_contract():
         for e in container["env"]
         if e.get("valueFrom", {}).get("secretKeyRef")
     }
-    for duty in module.ACTIVE_DUTIES:
+    for duty in module.DUTIES:
         assert refs[duty.upper() + "_DB_PASSWORD"] == {
             "name": "verdify-" + duty.replace("_", "-") + "-runtime-db",
             "key": "password",
         }
-    assert set(refs) == {"DB_ADMIN_PASSWORD", *(d.upper() + "_DB_PASSWORD" for d in module.ACTIVE_DUTIES)}
+    assert set(refs) == {"DB_ADMIN_PASSWORD", *(d.upper() + "_DB_PASSWORD" for d in module.DUTIES)}
 
 
 @pytest.mark.parametrize("answer", ["f", "", "NULL"])
@@ -483,63 +481,20 @@ def test_maintenance_successor_whole_helper_matches_genuine_projected_native_rec
 
 def test_the_hook_names_no_dropped_duty_so_it_passes_before_and_after_its_roles_go(configured):
     configured.setenv("HA_BACKFILL_DB_PASSWORD", "dropped_fixture_".ljust(64, "h"))
+    configured.setenv("PLANNER_DB_PASSWORD", "dropped_fixture_".ljust(64, "p"))
     calls = executor(configured)
     module.bootstrap()
-    assert "admin_option" in str(calls) and "ha_backfill" not in str(calls)
+    assert "admin_option" in str(calls)
+    assert "ha_backfill" not in str(calls) and "verdify_planner_runtime" not in str(calls)
 
 
-def test_the_retired_planner_duty_stays_in_the_contract_without_custody(configured):
-    assert module.RETIRED_DUTIES == ("planner",) and "planner" in module.DUTIES
-    # Checked only for no verifier and no session, or absence (#2073).
-    assert module.retired_login_sql("planner") in module.admin_role_contract_sql()
-    configured.setenv("PLANNER_DB_PASSWORD", "retired_fixture_".ljust(64, "p"))
-    calls = executor(configured)
-    module.bootstrap()
-    assert not any(c[0] == "verdify_planner_runtime_login" for c in calls)
-    assert "\\password verdify_planner_runtime_login" not in str(calls)
-
-
-# ── #2073: a retired duty's roles can be dropped without failing this hook ──────────────────────────────────────────
+# ── A dropped duty is the only change to the qualified helpers ───────────────────────────────────────────────────────
 
 QUALIFIED_HELPERS = {
     "bootstrap-six-runtime-roles.py": "00f526626252729daa7eca4e0438aabbede6a8aa4f95eafa92f0908791fd6815",
     "bootstrap-maintenance-runtime-roles.py": "3fc68dfb93fddbcb838d7f071015834d05cc28a1d819a5674ad6df8ca02f814a",
 }
-RETIRED_LOGINS = tuple("verdify_" + d + "_runtime_login" for d in module.RETIRED_DUTIES)
-DROPPED_LOGINS = ("verdify_ha_backfill_runtime_login",)  # its roles went with 336 (#2118)
-
-
-def guarded(login, expression):
-    return "(CASE WHEN to_regrole('" + login + "') IS NULL THEN TRUE ELSE (" + expression + ") END)"
-
-
-def guard_retired_conjuncts(helper_sql):
-    """The qualified helper without the conjuncts that name a dropped login, and with each conjunct that names a retired
-    login guarded. Such a conjunct holds no AND, so splitting the whole on " AND " and joining it again leaves every
-    other conjunct byte for byte."""
-    parts = [p for p in helper_sql.split(" AND ") if not any("'" + login + "'" in p for login in DROPPED_LOGINS)]
-    for index, part in enumerate(parts):
-        logins = [login for login in RETIRED_LOGINS if "'" + login + "'" in part]
-        if logins:
-            (login,) = logins
-            head = "(" if part.startswith("(") else ""
-            tail = ")" if part.endswith(")") and part.count(")") > part.count("(") else ""
-            parts[index] = head + guarded(login, part[len(head) : len(part) - len(tail)]) + tail
-    return " AND ".join(parts)
-
-
-def without_retired_paths(sql):
-    """The SQL with every guarded predicate and every retired-login check removed: what a catalog without the retired
-    roles still evaluates by name."""
-    for duty in module.RETIRED_DUTIES:
-        sql = sql.replace(module.retired_login_sql(duty), "TRUE")
-    for login in RETIRED_LOGINS:
-        prefix = "(CASE WHEN to_regrole('" + login + "') IS NULL THEN TRUE ELSE ("
-        while prefix in sql:
-            start = sql.index(prefix)
-            end = sql.index(") END)", start) + len(") END)")
-            sql = sql[:start] + "TRUE" + sql[end:]
-    return sql
+DROPPED_LOGINS = ("verdify_ha_backfill_runtime_login", "verdify_planner_runtime_login")  # by 336 and 341
 
 
 def test_the_qualified_helpers_are_kept_byte_for_byte():
@@ -550,53 +505,23 @@ def test_the_qualified_helpers_are_kept_byte_for_byte():
         assert hashlib.sha256((historical / name).read_bytes()).hexdigest() == sha, name
 
 
-def test_dropped_and_retired_duties_are_the_only_change_to_the_qualified_seals():
+def test_dropped_duties_are_the_only_change_to_the_qualified_seals():
     expected = qualified.sealed_sql_329()
     for helper in ("native_reader_scope_sql", "physical_reader_scope_sql"):
         before, after = getattr(qualified, helper)(), getattr(module, helper)()
-        assert after != before and after == guard_retired_conjuncts(before), helper
+        kept = [p for p in before.split(" AND ") if not any("'" + login + "'" in p for login in DROPPED_LOGINS)]
+        assert after != before and after == " AND ".join(kept), helper
         assert expected.count(before) > 0, helper
         expected = expected.replace(before, after)
     assert module.sealed_sql_329() == expected
-    # Every active login keeps every predicate.
-    for login in ("api", "mcp", "ingestor", *module.ACTIVE_DUTIES):
-        name = "verdify_" + login + "_runtime_login"
-        assert "to_regrole('" + name + "')" not in module.sealed_sql(), name
 
 
-def test_the_role_contract_keeps_every_active_duty_and_checks_the_retired_one_for_no_credential():
-    before = qualified.admin_role_contract_sql()
-    after = module.admin_role_contract_sql()
-    expected = before
-    for login in (*DROPPED_LOGINS, *RETIRED_LOGINS):
+def test_the_role_contract_keeps_every_other_duty():
+    expected = qualified.admin_role_contract_sql()
+    for login in DROPPED_LOGINS:
         start = expected.index("(r.rolname='" + login + "'")
         end = expected.index(" OR (r.rolname='", start) + len(" OR ")
         expected = expected[:start] + expected[end:]
         expected = expected.replace("'" + login + "',", "", 1)
-    expected = expected.replace("count(*)=6", "count(*)=" + str(len(module.ACTIVE_DUTIES)), 1)
-    expected = "(" + expected + "".join(" AND " + module.retired_login_sql(d) for d in module.RETIRED_DUTIES) + ")"
-    assert after == expected
-    for login in RETIRED_LOGINS:
-        clause = module.retired_login_sql(login.removeprefix("verdify_").removesuffix("_runtime_login"))
-        assert "a.rolpassword IS NOT NULL" in clause and "pg_stat_activity" in clause and login in clause
-
-
-def test_a_catalog_without_the_retired_roles_reaches_no_privilege_function_on_them():
-    """Acceptance (#2073): with a retired duty's two roles dropped, nothing the hook evaluates names them outside a
-    guard that reads true for a missing role, or a pg_authid / pg_stat_activity comparison that reads true."""
-    for sql in (module.sealed_sql(), module.admin_role_contract_sql()):
-        rest = without_retired_paths(sql)
-        for duty in module.RETIRED_DUTIES:
-            assert "verdify_" + duty + "_runtime" not in rest, duty
-    for duty in module.RETIRED_DUTIES:
-        clause = module.retired_login_sql(duty)
-        # Only catalog comparisons by name: a missing role is no row, so both NOT EXISTS read true.
-        assert "has_" not in clause and "::regrole" not in clause and "to_regrole" not in clause
-
-
-def test_the_hook_runs_with_the_retired_roles_absent(configured):
-    # The role state the hook reads names only the active logins, so a catalog with no retired login answers it.
-    calls = executor(configured)
-    module.bootstrap()
-    state_reads = [c for c in calls if "json_object_agg" in c[1][0]]
-    assert state_reads and all(login not in state_reads[0][1][0] for login in RETIRED_LOGINS)
+    expected = expected.replace("count(*)=6", "count(*)=" + str(len(module.DUTIES)), 1)
+    assert module.admin_role_contract_sql() == expected

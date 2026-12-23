@@ -245,7 +245,6 @@ require the owner's established URL-safe password generation.
 | `verdify-setpoint-server-runtime-db` | `password` | `verdify_setpoint_server_runtime_login` | setpoint-server; six-runtime-role bootstrap |
 | `verdify-lab-publisher-runtime-db` | `password` | `verdify_lab_publisher_runtime_login` | lab-publisher; six-runtime-role bootstrap |
 | `verdify-vision-runtime-db` | `password` | `verdify_vision_runtime_login` | vision CronJob; six-runtime-role bootstrap |
-| `verdify-planner-runtime-db` | `password` | `verdify_planner_runtime_login` | none (337 switched the login off); leaves with the planner roles' drop (#1695) |
 | `verdify-matview-refresh-runtime-db` | `password` | `verdify_matview_refresh_runtime_login` | `verdify-band-curve-refresh`; maintenance role bootstrap |
 | `verdify-db-exporter-runtime-db` | `password` | `verdify_db_exporter_runtime_login` (`pg_monitor` only) | `verdify-db-exporter`; maintenance role bootstrap |
 

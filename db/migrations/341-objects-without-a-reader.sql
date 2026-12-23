@@ -1,0 +1,399 @@
+-- 341 (#2230): what nothing reads any more leaves the database: 166 views, 120 functions, 37 tables, the schema of the
+-- former planner and four roles that nobody can log in with since 337. They served the former lab pages, the forecast
+-- rules, the reviewer's lesson memory, the experiment engine of September, the chat commands and charts that are gone.
+-- - No DROP says CASCADE, so an object that stays and depends on one that goes stops the migration. PostgreSQL does not
+--   see a name in the text of a function or in a job; the block after the drops looks there.
+-- - v_irrigation_fertigation_runs no longer asks the old schedule, which gave 6 and 2 minutes for every run. Its
+--   columns, grants and rows stay.
+-- - Six tables of the experiment stay for now: the start-up checks of three logins name five of them, and the ingestor
+--   names the sixth.
+-- docs/runbooks/drop-archives.md records the archive of everything dropped here. All three login seals move: the lists
+-- in fn_runtime_ordinary_boundary_digest() lose what is gone, and the ingestor and MCP lose their grants on it.
+-- Fourteen tables that stay are locked from the second LOCK until the commit: pause the API, MCP and the operator API
+-- for this file (docs/runbooks/laptop-operator.md, "Exclusive-lock windows").
+-- Rollback: a later migration creates the objects again from that archive.
+SET LOCAL search_path = pg_catalog, public, pg_temp;
+LOCK TABLE public.schema_migrations, public.runtime_ordinary_login_attestation_receipts,
+    public.mcp_runtime_boundary_receipt IN SHARE ROW EXCLUSIVE MODE;
+DO $predecessor$
+BEGIN
+    IF current_user <> 'verdify'
+        OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
+            AND seq=340 AND filename='db/migrations/340-true-charts.sql'
+            AND sha256='600e1ced1eab7c49ad4c3d963eca81f2aa43f27f189e385581e6b29549c5863d'
+            AND stamp_method='runner')
+        OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>340)
+        OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
+        OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b'
+        OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
+            WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
+        OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
+            AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
+    THEN RAISE EXCEPTION '341 refuses an unqualified predecessor'; END IF;
+END $predecessor$;
+
+-- A table goes only with the rows that its archive holds.
+DO $rows$
+DECLARE
+    v_table text;
+    v_archived bigint;
+    v_rows bigint;
+BEGIN
+    FOR v_table, v_archived IN SELECT t, n FROM (VALUES
+        ('consumables_log', 0), ('control_arm_resolutions', 0), ('control_experiment_arms', 0),
+        ('control_transition_ledger', 0), ('crop_tasks', 7), ('daily_checklist_log', 712),
+        ('daily_checklist_template', 10), ('daily_plan_archive_audit', 267), ('effective_policy_vector_components', 0),
+        ('experiment_context_snapshots', 0), ('experiment_events', 213), ('forecast_action_log', 143193),
+        ('forecast_action_rules', 9), ('forecast_deviation_log', 12277), ('knowledge_embeddings', 8731),
+        ('lab_results', 0), ('model_predictions', 0), ('plan_delivery_log', 3731), ('planner_inference_runs', 165),
+        ('planner_lessons', 325), ('policy_delivery_attempts', 0), ('policy_proposal_components', 0),
+        ('policy_proposals', 0), ('policy_template_components', 0), ('policy_template_edges', 0),
+        ('policy_templates', 0), ('policy_wire_schema', 2), ('qualification_transition_slots', 0),
+        ('setpoint_schedule', 144), ('slack_ai_work_items', 50), ('slack_alert_actions', 0),
+        ('slack_command_audit', 2974), ('slack_confirmation_requests', 0), ('slack_notification_events', 89),
+        ('slack_user_roles', 0), ('succession_plan', 0), ('verdify_embeddings', 5307)) AS archive(t, n)
+    LOOP
+        EXECUTE format('SELECT count(*) FROM public.%I', v_table) INTO v_rows;
+        IF v_rows <> v_archived THEN
+            RAISE EXCEPTION '341 refuses: % holds % rows, its archive %', v_table, v_rows, v_archived;
+        END IF;
+    END LOOP;
+END $rows$;
+
+CREATE TEMP TABLE names_before ON COMMIT DROP AS SELECT relname AS name FROM pg_class UNION SELECT proname FROM pg_proc;
+
+DO $view$
+BEGIN
+    EXECUTE $ddl$CREATE OR REPLACE VIEW public.v_irrigation_fertigation_runs AS $ddl$ || replace(replace(replace(
+        pg_get_viewdef('public.v_irrigation_fertigation_runs'::regclass),
+        'COALESCE(s.fert_duration_min, f.expected_fert_min) AS expected_fert_min', 'f.expected_fert_min'),
+        'COALESCE(s.flush_min, f.expected_flush_min) AS expected_flush_min', 'f.expected_flush_min'),
+        'LEFT JOIN v_irrigation_schedule_current s ON ((s.schedule_id = f.schedule_id))', '');
+    EXECUTE replace(pg_get_functiondef('public.prevent_retired_irrigation_compat_write()'::regprocedure),
+        'use v_irrigation_schedule_current and ', 'use ');
+END $view$;
+
+-- The seal function loses only the text that names what goes; owner, grants and every other byte stay.
+DO $edit$
+DECLARE
+    edit record;
+    definition text := pg_get_functiondef('public.fn_runtime_ordinary_boundary_digest(text)'::regprocedure);
+BEGIN
+    FOR edit IN SELECT * FROM (VALUES
+        ($old$        'control_experiments', 'experiment_events',
+        'control_assignments', 'qualification_transition_slots',
+        'control_transition_ledger', 'policy_proposals',
+        'policy_proposal_components', 'effective_policy_vectors',
+        'effective_policy_vector_components',
+        'policy_delivery_outbox', 'policy_delivery_attempts',
+        'policy_device_snapshots', 'policy_exposures',
+        'policy_templates', 'experiment_context_snapshots',
+$old$, $new$        'control_experiments', 'control_assignments',
+        'effective_policy_vectors', 'policy_delivery_outbox',
+        'policy_device_snapshots', 'policy_exposures',
+$new$),
+        ($old$        'v_runtime_forecast_deviation_log_write',
+$old$, ''),
+        ($old$        'forecast_action_rules', 'forecast_action_log',
+$old$, ''),
+        ($old$        'v_slack_crop_tasks_due',
+$old$, ''),
+        ($old$        'control_transition_ledger_ledger_id_seq',
+        'experiment_events_event_id_seq',
+        'forecast_action_log_id_seq',
+        'policy_delivery_attempts_attempt_id_seq',
+        'policy_device_snapshots_snapshot_id_seq',
+        'water_meter_events_id_seq'
+    ];
+    v_protected_sequences text[] := ARRAY[
+        'control_transition_ledger_ledger_id_seq',
+        'experiment_events_event_id_seq',
+        'forecast_action_log_id_seq',
+        'policy_delivery_attempts_attempt_id_seq',
+$old$, $new$        'policy_device_snapshots_snapshot_id_seq',
+        'water_meter_events_id_seq'
+    ];
+    v_protected_sequences text[] := ARRAY[
+$new$),
+        ($old$        'public.fn_runtime_assert_protocol_v1(uuid)'::regprocedure,
+        'public.fn_runtime_v1_append_event(uuid,uuid,text,text,text,jsonb)'::regprocedure,
+        'public.fn_runtime_v1_close_assignment(uuid,uuid,timestamptz,integer,text)'::regprocedure,
+        'public.fn_runtime_v1_delivery_fence(uuid,text,integer,text[])'::regprocedure,
+        'public.fn_runtime_v1_finalize_delivery_impl(uuid,text,integer,bigint,text,boolean)'::regprocedure,
+        'public.fn_experiment_transition(uuid,text,text,text)'::regprocedure,
+        'public.fn_create_assignment(uuid,text,text,text,tstzrange,uuid,integer,integer,text,text,text,text,jsonb,text)'::regprocedure,
+        'public.fn_claim_qualification_slot(uuid,jsonb,tstzrange,text,jsonb,text)'::regprocedure,
+        'public.fn_resolve_qualification_slot(uuid,text,jsonb,text)'::regprocedure,
+        'public.fn_record_qualification_event(uuid,text,jsonb,uuid,uuid,text)'::regprocedure,
+        'public.fn_submit_policy_proposal(text,text,uuid,jsonb,text,jsonb,text,text,uuid,uuid,tstzrange,text,text)'::regprocedure,
+        'public.fn_admit_policy_vector(uuid,text,tstzrange,text,bytea,text,text,bigint)'::regprocedure,
+        'public.fn_record_device_snapshot(text,text,text,bigint,uuid,text,text,text,text,tstzrange,timestamptz)'::regprocedure,
+        'public.fn_open_exposure(uuid,text,bigint,text)'::regprocedure,
+        'public.fn_close_exposure(uuid,text,bigint,timestamptz,text)'::regprocedure,
+        'public.fn_freeze_experiment_context(uuid,text,uuid,text,text,text,text,text,text,jsonb,uuid)'::regprocedure,
+        'public.fn_bind_experiment_result(uuid,text,text,text)'::regprocedure,
+        'public.fn_policy_template_is_complete(uuid)'::regprocedure,
+        'public.fn_policy_wire_field_count()'::regprocedure,
+$old$, ''),
+        ($old$        'public.fn_band_trace(timestamptz,timestamptz,text)'::regprocedure,
+        'public.fn_band_setpoint_provenance(timestamptz,text)'::regprocedure,
+        'public.fn_center_band_setpoints(timestamptz)'::regprocedure,
+$old$, ''),
+        ($old$        'public.fn_diurnal_interp(timestamptz,double precision,double precision)'::regprocedure,
+$old$, ''),
+        ($old$        'public.fn_dli_proxy_lesson_invalid(text,text)'::regprocedure,
+$old$, ''),
+        ($old$        'public.fn_plan_transition_audit(text,interval,interval)'::regprocedure,
+$old$, ''),
+        ($old$        'public.fn_setpoint_at(text,timestamptz)'::regprocedure,
+        'public.fn_setpoint_at(text,text,timestamptz)'::regprocedure,
+$old$, ''),
+        ($old$cardinality(v_internal_callees) <> 20
+       OR pg_catalog.cardinality(v_invoker_helper_closure) <> 30
+       OR pg_catalog.cardinality(v_protected_relations) <> 45
+       OR pg_catalog.cardinality(v_protected_sequences) <> 6$old$, $new$cardinality(v_internal_callees) <> 1
+       OR pg_catalog.cardinality(v_invoker_helper_closure) <> 22
+       OR pg_catalog.cardinality(v_protected_relations) <> 28
+       OR pg_catalog.cardinality(v_protected_sequences) <> 2$new$)
+        ) AS e(old_text, new_text)
+    LOOP
+        IF length(definition) - length(replace(definition, edit.old_text, '')) <> length(edit.old_text) THEN
+            RAISE EXCEPTION '341 does not find once: %', edit.old_text;
+        END IF;
+        definition := replace(definition, edit.old_text, edit.new_text);
+    END LOOP;
+    EXECUTE definition;
+END $edit$;
+
+-- The logins' own views and functions, then the public ones.
+DROP VIEW verdify_grafana_runtime.blinded_activation_identity, verdify_grafana_runtime.blinded_activation_lineage,
+    verdify_grafana_runtime.blinded_experiment_events, verdify_grafana_runtime.blinded_experiment_lifecycle,
+    verdify_grafana_runtime.blinded_exposure_coverage, verdify_grafana_runtime.plan_delivery_log,
+    verdify_grafana_runtime.setpoint_plan, verdify_grafana_runtime.v_forecast_plan_outcome_mart,
+    verdify_grafana_runtime.v_irrigation_program_daily, verdify_grafana_runtime.v_irrigation_schedule_current,
+    verdify_grafana_runtime.v_plan_compliance, verdify_grafana_runtime.v_reboot_log;
+DROP VIEW verdify_lab_publisher_runtime.alert_log, verdify_lab_publisher_runtime.crop_catalog,
+    verdify_lab_publisher_runtime.crop_events, verdify_lab_publisher_runtime.equipment,
+    verdify_lab_publisher_runtime.forecast_deviation_log, verdify_lab_publisher_runtime.image_observations,
+    verdify_lab_publisher_runtime.observations, verdify_lab_publisher_runtime.override_events,
+    verdify_lab_publisher_runtime.plan_delivery_log, verdify_lab_publisher_runtime.plan_journal,
+    verdify_lab_publisher_runtime.planner_lessons, verdify_lab_publisher_runtime.planner_trigger_ledger,
+    verdify_lab_publisher_runtime.positions, verdify_lab_publisher_runtime.setpoint_changes,
+    verdify_lab_publisher_runtime.setpoint_clamps, verdify_lab_publisher_runtime.setpoint_plan,
+    verdify_lab_publisher_runtime.setpoint_snapshot, verdify_lab_publisher_runtime.shelves,
+    verdify_lab_publisher_runtime.system_state, verdify_lab_publisher_runtime.v_active_plan,
+    verdify_lab_publisher_runtime.v_crop_catalog_with_profiles, verdify_lab_publisher_runtime.v_crop_history,
+    verdify_lab_publisher_runtime.v_equipment_relay_map, verdify_lab_publisher_runtime.v_equipment_resource_catalog,
+    verdify_lab_publisher_runtime.v_forecast_plan_outcome_mart,
+    verdify_lab_publisher_runtime.v_forecast_verification_contract,
+    verdify_lab_publisher_runtime.v_mister_effectiveness, verdify_lab_publisher_runtime.v_position_current,
+    verdify_lab_publisher_runtime.v_zone_full, verdify_lab_publisher_runtime.verdify_embeddings,
+    verdify_lab_publisher_runtime.weather_forecast, verdify_lab_publisher_runtime.zones;
+DROP VIEW verdify_planner_runtime.alert_log, verdify_planner_runtime.climate, verdify_planner_runtime.crops,
+    verdify_planner_runtime.equipment_state, verdify_planner_runtime.plan_delivery_log,
+    verdify_planner_runtime.plan_journal, verdify_planner_runtime.setpoint_clamps,
+    verdify_planner_runtime.setpoint_plan, verdify_planner_runtime.setpoint_snapshot,
+    verdify_planner_runtime.weather_forecast;
+DROP VIEW verdify_setpoint_server_runtime.climate, verdify_setpoint_server_runtime.equipment_state,
+    verdify_setpoint_server_runtime.setpoint_changes, verdify_setpoint_server_runtime.system_state,
+    verdify_setpoint_server_runtime.v_active_plan;
+DROP VIEW verdify_vision_runtime.climate, verdify_vision_runtime.crops, verdify_vision_runtime.observations;
+DROP VIEW public.v_active_plan, public.v_alert_lifecycle_quality, public.v_band_trace_latest,
+    public.v_band_trace_recent, public.v_clamp_activity_24h, public.v_climate_action_daily_scorecard,
+    public.v_climate_action_effectiveness_15m, public.v_climate_action_effectiveness_5m, public.v_climate_latest,
+    public.v_crop_catalog_with_profiles, public.v_crop_health_trend, public.v_crop_lifecycle_completeness,
+    public.v_crop_planting_current, public.v_cycle_count_audit, public.v_daily_checklist, public.v_daily_oscillation,
+    public.v_daily_oscillation_summary, public.v_daily_plan_archive_self_check, public.v_data_pipeline_health,
+    public.v_data_trust_ledger, public.v_dli_forensic_history, public.v_energy_meter_health,
+    public.v_equipment_alias_resolution, public.v_equipment_assets_compat, public.v_equipment_relay_map,
+    public.v_equipment_runtime_today, public.v_estimated_dli, public.v_estimated_indoor_light,
+    public.v_estimated_plant_dli, public.v_exterior_vpd, public.v_fan_balance_7d, public.v_forecast_accuracy_daily,
+    public.v_forecast_accuracy_lead_buckets, public.v_forecast_action_outcomes, public.v_forecast_actions_recent,
+    public.v_forecast_latest, public.v_forecast_plan_outcome_mart, public.v_forecast_planning_priors,
+    public.v_forecast_verification_contract, public.v_forecast_vs_actual, public.v_gdd,
+    public.v_greenhouse_id_default_audit, public.v_grower_economics_story, public.v_growth_observation_quality,
+    public.v_harvest_story, public.v_heat_in_band_7d, public.v_heating_staging, public.v_heating_staging_summary,
+    public.v_indoor_outdoor_correlation, public.v_instrumentation_readiness, public.v_irrigation_accountability,
+    public.v_irrigation_log, public.v_irrigation_minutes_daily, public.v_irrigation_program_daily,
+    public.v_irrigation_schedule_current, public.v_latest_observations, public.v_lighting_circuit_status_now,
+    public.v_lighting_qualified_minutes_daily, public.v_lighting_status_now, public.v_mister_fairness_7d,
+    public.v_mister_zone_effectiveness, public.v_monthly_summary, public.v_nutrient_lab_status, public.v_open_alerts,
+    public.v_override_activity_24h, public.v_plan_accuracy, public.v_plan_accuracy_72h, public.v_plan_accuracy_by_day,
+    public.v_plan_compliance, public.v_plan_execution_intervals, public.v_plan_guardrail_scorecard,
+    public.v_plan_tactical_outcome_daily, public.v_plan_transition_audit_36h, public.v_plan_window_scorecard,
+    public.v_planner_inference_runs, public.v_planner_trigger_health, public.v_pressure_group_status,
+    public.v_realized_solar_night_dryout, public.v_reboot_log, public.v_replay_outdoor_freshness,
+    public.v_required_sensor_coverage, public.v_runtime_forecast_deviation_log_write, public.v_setpoint_change_delivery,
+    public.v_setpoint_delivery_latency, public.v_setpoint_effective_drift_7d, public.v_slack_crop_tasks_due,
+    public.v_slack_forecast_triage, public.v_slack_guardrail_summary, public.v_slack_open_alert_threads,
+    public.v_slack_public_ops_log, public.v_soil_status, public.v_state_durations, public.v_stress_hours_today,
+    public.v_succession_gaps, public.v_succession_plan_readiness, public.v_succession_timeline,
+    public.v_vent_mist_assist_7d, public.v_water_accountability, public.v_water_budget, public.v_water_efficiency,
+    public.v_weekly_summary, public.v_zone_disease_risk, public.v_zone_full, public.v_zone_temp_delta;
+DROP FUNCTION verdify_grafana_runtime.fn_read_v_forecast_plan_outcome_mart(),
+    verdify_grafana_runtime.fn_read_v_irrigation_program_daily(),
+    verdify_grafana_runtime.fn_read_v_irrigation_schedule_current(),
+    verdify_grafana_runtime.fn_read_v_plan_compliance(), verdify_grafana_runtime.fn_read_v_reboot_log(),
+    verdify_grafana_runtime.fn_read_v_water_attribution_daily();
+DROP FUNCTION verdify_lab_publisher_runtime.fn_forecast_correction(text, numeric),
+    verdify_lab_publisher_runtime.fn_read_v_active_plan(),
+    verdify_lab_publisher_runtime.fn_read_v_crop_catalog_with_profiles(),
+    verdify_lab_publisher_runtime.fn_read_v_crop_history(),
+    verdify_lab_publisher_runtime.fn_read_v_equipment_relay_map(),
+    verdify_lab_publisher_runtime.fn_read_v_equipment_resource_catalog(),
+    verdify_lab_publisher_runtime.fn_read_v_forecast_plan_outcome_mart(),
+    verdify_lab_publisher_runtime.fn_read_v_forecast_verification_contract(),
+    verdify_lab_publisher_runtime.fn_read_v_mister_effectiveness(),
+    verdify_lab_publisher_runtime.fn_read_v_position_current(), verdify_lab_publisher_runtime.fn_read_v_zone_full(),
+    verdify_lab_publisher_runtime.fn_setpoint_at(text, text, timestamptz),
+    verdify_lab_publisher_runtime.fn_setpoint_at(text, timestamptz);
+DROP FUNCTION verdify_planner_runtime.band_series(timestamptz, timestamptz),
+    verdify_planner_runtime.fn_planner_scorecard(date), verdify_planner_runtime.raise_planner_failed(uuid, text, jsonb),
+    verdify_planner_runtime.resolve_planner_failed(text);
+DROP FUNCTION verdify_setpoint_server_runtime.fn_band_setpoints(timestamptz),
+    verdify_setpoint_server_runtime.fn_house_vpd_control_band(timestamptz),
+    verdify_setpoint_server_runtime.fn_lighting_minutes_policy(timestamptz, text),
+    verdify_setpoint_server_runtime.fn_read_v_active_plan(),
+    verdify_setpoint_server_runtime.fn_zone_vpd_targets(timestamptz);
+DROP FUNCTION verdify_vision_runtime.fn_insert_observations();
+DROP FUNCTION public.compute_enthalpy(double precision, double precision, double precision),
+    public.fn_admit_policy_vector(uuid, text, tstzrange, text, bytea, text, text, bigint),
+    public.fn_band_deviation(timestamptz, timestamptz, text), public.fn_band_setpoint_provenance(timestamptz, text),
+    public.fn_band_trace(timestamptz, timestamptz, text), public.fn_bind_experiment_result(uuid, text, text, text),
+    public.fn_center_band_setpoints(timestamptz),
+    public.fn_claim_qualification_slot(uuid, jsonb, tstzrange, text, jsonb, text),
+    public.fn_climate_action_effectiveness(interval), public.fn_close_exposure(uuid, text, bigint, timestamptz, text),
+    public.fn_create_assignment(uuid, text, text, text, tstzrange, uuid, integer, integer, text, text, text, text, jsonb, text),
+    public.fn_deactivate_future_plans(), public.fn_diurnal_interp(timestamptz, double precision, double precision),
+    public.fn_experiment_transition(uuid, text, text, text),
+    public.fn_fixed_panel_native_day_projection(date, bigint, bigint[]), public.fn_forecast_dli(date),
+    public.fn_freeze_experiment_context(uuid, text, uuid, text, text, text, text, text, text, jsonb, uuid),
+    public.fn_freeze_fixed_panel_native_day(date, bigint, bigint[]), public.fn_freeze_fixed_panel_native_previous_day(),
+    public.fn_get_experiment_context_snapshot(uuid, bigint), public.fn_glazing_transmission(double precision),
+    public.fn_open_exposure(uuid, text, bigint, text), public.fn_period_summary(date, date),
+    public.fn_plan_anchor_score(text), public.fn_plan_transition_audit(text, interval, interval),
+    public.fn_policy_template_is_complete(uuid), public.fn_policy_wire_field_count(),
+    public.fn_public_band_trace_v2(timestamptz, timestamptz, text),
+    public.fn_record_device_snapshot(text, text, text, bigint, uuid, text, text, text, text, tstzrange, timestamptz),
+    public.fn_record_experiment_result(uuid, text, text),
+    public.fn_record_qualification_event(uuid, text, jsonb, uuid, uuid, text),
+    public.fn_resolve_qualification_slot(uuid, text, jsonb, text), public.fn_runtime_assert_protocol_v1(uuid),
+    public.fn_runtime_refresh_materialized_views(), public.fn_runtime_v1_abandon_delivery(uuid, text, integer, text),
+    public.fn_runtime_v1_abandon_recovered_mismatch(uuid, text, integer, text, text, bigint, uuid, text, text, text, text),
+    public.fn_runtime_v1_admit_policy_vector(uuid, text, tstzrange, text, bytea, text, text, bigint),
+    public.fn_runtime_v1_append_event(uuid, uuid, text, text, text, jsonb), public.fn_runtime_v1_arm_resolutions(uuid),
+    public.fn_runtime_v1_claim_qualification_slot(uuid, jsonb, tstzrange, text, jsonb, text),
+    public.fn_runtime_v1_close_assignment(uuid, uuid, timestamptz, integer, text),
+    public.fn_runtime_v1_close_assignment_exposure(uuid, uuid, uuid, timestamptz, text),
+    public.fn_runtime_v1_close_delivery_exposure(uuid, text, integer, uuid, text, bigint, text),
+    public.fn_runtime_v1_create_assignment(uuid, text, text, text, tstzrange, uuid, integer, integer, text, text, text, text, jsonb, text),
+    public.fn_runtime_v1_create_experiment(uuid, text, text, text, text, text, text, text, text, text, text, text[], text[]),
+    public.fn_runtime_v1_delivery_fence(uuid, text, integer, text[]),
+    public.fn_runtime_v1_experiment_transition(uuid, text, text, text, text),
+    public.fn_runtime_v1_fail_delivery(uuid, text, integer, text),
+    public.fn_runtime_v1_finalize_assignment_boundary(uuid, uuid, text),
+    public.fn_runtime_v1_finalize_delivery(uuid, text, integer, bigint, text),
+    public.fn_runtime_v1_finalize_delivery_impl(uuid, text, integer, bigint, text, boolean),
+    public.fn_runtime_v1_finalize_recovered_delivery(uuid, text, integer, bigint, text),
+    public.fn_runtime_v1_freeze_experiment_context(uuid, text, uuid, text, text, text, text, text, text, jsonb, uuid),
+    public.fn_runtime_v1_lease_delivery(uuid, text),
+    public.fn_runtime_v1_put_proposal_component(uuid, text, integer, numeric, bytea, text, boolean, text),
+    public.fn_runtime_v1_record_assignment_event(uuid, uuid, text, jsonb),
+    public.fn_runtime_v1_record_delivery_attempt(uuid, text, integer, text, boolean, text),
+    public.fn_runtime_v1_record_device_snapshot(uuid, text, integer, text, bigint, uuid, text, text, text, text),
+    public.fn_runtime_v1_record_qualification_event(uuid, text, jsonb, uuid, uuid, text),
+    public.fn_runtime_v1_record_unblind(uuid, text, text, text),
+    public.fn_runtime_v1_renew_delivery_lease(uuid, text, integer),
+    public.fn_runtime_v1_resolve_qualification_slot(uuid, text, jsonb, text),
+    public.fn_runtime_v1_set_outbox_state(uuid, text, integer, text, text, text),
+    public.fn_runtime_v1_set_proposal_state(uuid, text, text),
+    public.fn_runtime_v1_set_vector_state(uuid, text, integer, uuid, text, text),
+    public.fn_runtime_v1_submit_policy_proposal(text, text, uuid, jsonb, text, jsonb, text, text, uuid, uuid, tstzrange, text, text),
+    public.fn_search_embeddings(vector, integer, text[]),
+    public.fn_search_knowledge_embeddings(halfvec, integer, text[]), public.fn_setpoint_at(text, text, timestamptz),
+    public.fn_setpoint_at(text, timestamptz), public.fn_similar_observations(integer, integer),
+    public.fn_stress_summary(date),
+    public.fn_submit_policy_proposal(text, text, uuid, jsonb, text, jsonb, text, text, uuid, uuid, tstzrange, text, text),
+    public.fn_succession_gaps_by_zone(text),
+    public.fn_timeline_setpoint_value(text, text, timestamptz, double precision),
+    public.fn_vpd_envelope_achievable_band(double precision, double precision, double precision, double precision),
+    public.fn_vpd_envelope_dewpoint_f(double precision), public.fn_vpd_envelope_es_kpa(double precision),
+    public.fn_vpd_envelope_expected(double precision, double precision, double precision, double precision, double precision, double precision, double precision, double precision),
+    public.fn_vpd_envelope_fit(double precision[], double precision[], double precision[], double precision[]),
+    public.fn_vpd_envelope_grade(double precision, double precision, double precision),
+    public.fn_vpd_envelope_is_night(double precision),
+    public.fn_vpd_envelope_outdoor_dewpoint_f(double precision, double precision),
+    public.fn_vpd_envelope_round(double precision, integer), public.refresh_greenhouse_state(integer, jsonb);
+
+DROP OWNED BY verdify_planner_runtime;
+DROP SCHEMA verdify_planner_runtime;
+DROP ROLE verdify_planner_runtime_login, verdify_planner_runtime, agent, agent_ro;
+REVOKE SELECT ON public.v_planner_performance FROM verdify_api_runtime;
+
+COMMENT ON TABLE public.irrigation_schedule IS
+    'Retired compatibility table. The view lab_watering shows the programs that the controller runs.';
+COMMENT ON TABLE public.equipment_aliases IS 'Other names of a machine. An alias never makes a second machine.';
+COMMENT ON FUNCTION public.fn_irrigation_minutes_daily(date, date) IS
+    'Watering minutes by cause and slot for the local days p_from to p_to (API-IRR-10).';
+COMMENT ON FUNCTION public.fn_climate_action_daily_scorecard(date) IS
+    'Climate-action scorecard of one local day, with time bounds that let the scan skip chunks (#498).';
+
+-- A dropped foreign key locks the table that it refers to. This locks a table before its parents, as an insert does.
+LOCK TABLE public.treatments, public.observations, public.harvests, public.nutrient_recipes, public.crops,
+    public.positions, public.alert_log, public.zones, public.planner_trigger_ledger, public.policy_delivery_outbox,
+    public.effective_policy_vectors, public.control_assignments, public.control_experiments, public.greenhouses
+    IN ACCESS EXCLUSIVE MODE;
+ALTER TABLE public.planner_trigger_ledger DROP CONSTRAINT planner_trigger_ledger_plan_delivery_log_id_fkey;
+ALTER TABLE public.control_assignments DROP CONSTRAINT control_assignments_slot_id_fkey;
+ALTER TABLE public.effective_policy_vectors DROP CONSTRAINT effective_policy_vectors_source_proposal_id_fkey,
+    DROP CONSTRAINT effective_policy_vectors_template_id_fkey;
+DROP TABLE public.consumables_log, public.control_arm_resolutions, public.control_experiment_arms,
+    public.control_transition_ledger, public.crop_tasks, public.daily_checklist_log, public.daily_checklist_template,
+    public.daily_plan_archive_audit, public.effective_policy_vector_components, public.experiment_context_snapshots,
+    public.experiment_events, public.forecast_action_log, public.forecast_action_rules, public.knowledge_embeddings,
+    public.lab_results, public.plan_delivery_log, public.planner_inference_runs, public.planner_lessons,
+    public.policy_delivery_attempts, public.policy_proposal_components, public.policy_proposals,
+    public.policy_template_components, public.policy_template_edges, public.policy_templates, public.policy_wire_schema,
+    public.qualification_transition_slots, public.setpoint_schedule, public.slack_ai_work_items,
+    public.slack_alert_actions, public.slack_command_audit, public.slack_confirmation_requests,
+    public.slack_notification_events, public.slack_user_roles, public.succession_plan, public.verdify_embeddings;
+-- TimescaleDB drops a hypertable only in a statement of its own.
+DROP TABLE public.forecast_deviation_log;
+DROP TABLE public.model_predictions;
+DROP FUNCTION public.fn_dli_proxy_lesson_invalid(text, text), public.fn_policy_proposal_guard(),
+    public.fn_policy_template_child_immutable(), public.fn_policy_template_edge_guard(),
+    public.fn_policy_template_immutable(), public.normalize_plan_delivery_terminal_state();
+
+DO $names$
+DECLARE
+    v_gone text;
+    v_left text;
+BEGIN
+    SELECT string_agg(name, '|') INTO v_gone
+      FROM (TABLE names_before EXCEPT (SELECT relname FROM pg_class UNION SELECT proname FROM pg_proc)) AS gone;
+    SELECT string_agg(reader, ', ') INTO v_left
+      FROM (SELECT oid::regprocedure::text, prosrc FROM pg_proc
+            UNION ALL
+            SELECT 'job ' || job_id, proc_name FROM timescaledb_information.jobs) AS t(reader, body)
+     WHERE body ~ ('\m(' || v_gone || ')\M');
+    IF v_left IS NOT NULL THEN
+        RAISE EXCEPTION '341 refuses: % still names what it drops', v_left;
+    END IF;
+END $names$;
+
+DO $successor$
+BEGIN
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM 'a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM 'c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341'
+    THEN RAISE EXCEPTION '341 refuses an unqualified successor'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '341 missing api receipt'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '341 missing ingestor receipt'; END IF;
+    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341','hex') WHERE singleton;
+    IF NOT FOUND THEN RAISE EXCEPTION '341 missing MCP receipt'; END IF;
+END $successor$;

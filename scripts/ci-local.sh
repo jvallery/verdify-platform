@@ -170,6 +170,7 @@ if in_part pure-logic; then
     tests/test_338_api_login_loses_unused_rights_delivery.py
     tests/test_339_fast_reads_delivery.py
     tests/test_340_true_charts_delivery.py
+    tests/test_341_objects_without_a_reader_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_climate_law_report.py
