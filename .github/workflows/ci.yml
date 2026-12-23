@@ -263,11 +263,13 @@ jobs:
       timeout-minutes: 5
 
   # Native `dashboard`: the checks run in the set's job image (ci/gha/dashboard.sh),
-  # as three parallel parts so each job stays inside the 15-minute budget (#1984):
-  # "checks" (lint, types, unit tests, contract) and two parts of the browser
-  # suite (DASHBOARD_PART, ci/gha/dashboard-checks.sh). "ci / dashboard" is the
-  # aggregate. The parts start only when the dashboard is affected (path impact
-  # dashboard-check): their runners are large, and most changes gave them no work.
+  # as five parallel parts so each job stays inside the 15-minute budget (#1984):
+  # "checks" (lint, types, unit tests, contract) and four parts of the browser
+  # suite (DASHBOARD_PART, ci/gha/dashboard-checks.sh). Setup is about half a minute
+  # of a part. With two parts they were the longest jobs of a run; four end about
+  # when the other jobs do. "ci / dashboard" is the aggregate. The parts start only
+  # when the dashboard is affected (path impact dashboard-check): their runners are
+  # large, and most changes gave them no work.
   dashboard-part:
     name: ci
     needs: [trusted-precheck, path-impact]
@@ -275,7 +277,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [checks, browser-1of2, browser-2of2]
+        part: [checks, browser-1of4, browser-2of4, browser-3of4, browser-4of4]
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: dashboard-${{ matrix.part }}
