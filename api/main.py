@@ -1003,8 +1003,8 @@ class SlowRead:
         answer.next_read_at = answer.read_at + self.ttl_s
 
 
-# One day's water takes 2 to 4 s and its energy 5 to 6 s on production. The public routes used to give each 3 s, so they
-# answered without the energy of any day.
+# One day's water takes 2 to 4 s on production, and its energy took 5 to 6 s until migration 335. The public routes used
+# to give each 3 s, so they answered without the energy of any day.
 RESOURCE_ROW_TIMEOUT_MS = 30_000
 RESOURCE_ROW_SQL = {
     "water": (

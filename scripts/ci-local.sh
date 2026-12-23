@@ -163,6 +163,7 @@ if in_part pure-logic; then
     tests/test_330_keep_climate_and_energy_readings_delivery.py
     tests/test_331_lab_site_views_delivery.py
     tests/test_334_review_reads_weekly_checks_delivery.py
+    tests/test_335_water_and_power_counted_right_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_sen0604_wall_probes.py

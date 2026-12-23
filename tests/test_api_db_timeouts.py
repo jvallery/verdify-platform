@@ -218,7 +218,7 @@ def resource_rows(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_water_and_energy_are_read_once_with_their_own_timeout(monkeypatch, resource_rows):
-    """The energy of a day takes 5 to 6 s: the 3 s every route used to give it left the field empty on every day."""
+    """The energy of a day took 5 to 6 s: the 3 s every route used to give it left the field empty on every day."""
     conn = _Connection()
     pool = _Pool(conn)
     monkeypatch.setattr(main, "pool", pool)

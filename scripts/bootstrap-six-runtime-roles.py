@@ -1721,6 +1721,33 @@ def sealed_sql_334():
     )
 
 
+WATER_POWER_MIGRATION = (
+    335,
+    "335-water-and-power-counted-right.sql",
+    "21511f4fcbeb332ab624e0fd9285c65136adb484108e8f7fa02f0381c58c3961",
+)
+# #2118, #2200, #2201: the water materializer and both energy views change. The api and ingestor seals move.
+SUCCESSOR_335 = {
+    **SUCCESSOR_334,
+    "api": "60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e",
+    "ingestor": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c",
+}
+
+
+def sealed_sql_335():
+    # Keep every 334 predicate and bind the exact 335 runner stamp with its seals.
+    predecessor = sealed_sql_334()
+    current = seal_profile_sql(334, SUCCESSOR_334)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(335, SUCCESSOR_335), 1)
+        + " AND "
+        + ledger_row_sql(*WATER_POWER_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""
