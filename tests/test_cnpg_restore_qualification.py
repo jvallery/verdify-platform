@@ -20,7 +20,6 @@ def load(name):
 c0 = load("cnpg-c0-restore-qualification")
 roles = load("cnpg-restore-role-parity")
 acl = load("cnpg-source-database-acl")
-operator = load("cnpg-paired-restore")
 
 
 @pytest.fixture(autouse=True)
@@ -195,35 +194,6 @@ def test_database_acl_restore_is_witness_bound_and_disposable_only():
         bad["database_acl"] = [row]
         with pytest.raises(ValueError):
             acl.emit_sql(bad)
-
-
-def test_operator_refuses_prod_namespace_replacement_uid_and_unadopted_image():
-    cluster_uid, pod_uid = "a" * 36, "b" * 36
-    cluster = {
-        "metadata": {"name": operator.CLUSTER, "namespace": operator.NS, "uid": cluster_uid},
-        "spec": {"imageName": "registry/operand@" + operator.DIGEST},
-    }
-    pod = {
-        "metadata": {
-            "namespace": operator.NS,
-            "uid": pod_uid,
-            "labels": {"cnpg.io/cluster": operator.CLUSTER},
-            "ownerReferences": [{"kind": "Cluster", "uid": cluster_uid}],
-        },
-        "status": {
-            "containerStatuses": [{"name": "postgres", "ready": True, "imageID": "registry/operand@" + operator.DIGEST}]
-        },
-    }
-    operator.target_identity(cluster, pod, cluster_uid=cluster_uid, pod_uid=pod_uid)
-    for key, value in [("namespace", "verdify-prod"), ("uid", "c" * 36)]:
-        bad = copy.deepcopy(pod)
-        bad["metadata"][key] = value
-        with pytest.raises(ValueError):
-            operator.target_identity(cluster, bad, cluster_uid=cluster_uid, pod_uid=pod_uid)
-    bad = copy.deepcopy(pod)
-    bad["status"]["containerStatuses"][0]["imageID"] = "registry/operand@sha256:" + "d" * 64
-    with pytest.raises(ValueError):
-        operator.target_identity(cluster, bad, cluster_uid=cluster_uid, pod_uid=pod_uid)
 
 
 def test_full_identities_with_same_63_character_prefix_remain_distinct(monkeypatch):

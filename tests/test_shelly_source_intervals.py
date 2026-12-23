@@ -11,8 +11,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from c0_release_support import attestation_probe, install_actual_attestation_probe
 from test_c0_migration_delivery import owning as owning
-from test_c0_release_rehearsal import attestation_probe, install_actual_attestation_probe
 from test_scorecard_semantics import isolated_pg as plain_pg
 
 from ingestor import partial_energy
@@ -382,7 +382,7 @@ def test_actual_attestation_refuses_changed_boundary_without_refresh(predecessor
 
 
 def test_seven_file_owning_runner_refuses_pending_248_without_mutation(owning):
-    from test_c0_release_rehearsal import snapshot
+    from c0_release_support import snapshot
 
     query, directory, _, _, run = owning
     shutil.copyfile(MIGRATION, directory / MIGRATION.name)

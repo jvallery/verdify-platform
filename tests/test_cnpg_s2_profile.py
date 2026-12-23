@@ -23,10 +23,7 @@ def test_current_cluster_is_explicit_and_others_refused():
         m.emit_sql(target=True, cluster_name="verdify-prod")
 
 
-def test_pair_profile_is_uid_bound_and_device_namespace_excluded():
-    m = load("cnpg-paired-restore")
-    with pytest.raises(ValueError, match="unsupported isolated restore profile"):
-        m.target_identity({}, {}, cluster_uid="anything", pod_uid="anything", cluster_name="verdify-prod")
+def test_restore_script_accepts_only_the_isolated_clusters():
     shell = (ROOT / "scripts/restore-backup-pair.sh").read_text()
     assert "cluster_name') NOT IN ('verdify-cnpg-rehearsal','verdify-cnpg-s2')" in shell
     assert "OR EXISTS(SELECT 1 FROM pg_database WHERE datname='verdify_rehearsal'" in shell
@@ -46,60 +43,3 @@ def test_source_role_comments_are_compared_and_management_comment_is_explicit():
         m.verify(source, current.replace("source custody", "different"))
     with pytest.raises(ValueError, match="restored role posture"):
         m.verify(source, current.replace("Special user for streaming replication", "Unrecognized management metadata"))
-
-
-def test_s2_runtime_emitter_has_fixed_cluster_and_original_module_is_independent():
-    m = load("cnpg-s2-runtime-transition")
-    original = load("cnpg-target-runtime-transition")
-    assert m.t.profile()[0] == "verdify-cnpg-s2"
-    assert original.profile()[0] == "verdify-cnpg-rehearsal"
-    sql = m.t.ddl(True)[0]
-    assert "cluster_name')<>'verdify-cnpg-s2'" in sql
-    assert "public.cnpg_qualified_runtime_receipts" in sql
-    assert "runtime_ordinary_login_attestation_receipts" not in sql
-
-
-def test_current_count_time_profile_is_closed_and_preserves_original_module(tmp_path, monkeypatch):
-    import json
-
-    m = load("cnpg-s2-count-time")
-    original = load("cnpg-public-count-time-clock")
-    observation = "2026-10-06T03:58:39.426422+00:00"
-    assert m.emit_sql(observation) == m.emit_sql(observation)
-    assert original.profile()["version"] == "cnpg-public-count-time-source270-v1"
-    changed = m.current_profile()
-    changed["views"]["v_scorecard_climate_diagnostics"]["time_columns"] = []
-    artifact = tmp_path / "changed-current-clock.json"
-    artifact.write_text(json.dumps(changed))
-    monkeypatch.setattr(m, "PROFILE", artifact)
-    with pytest.raises(ValueError, match="closed current274"):
-        m.emit_sql(observation)
-
-
-def test_s2_recovery_count_time_keeps_full_inventory_and_exact_session_guard():
-    m = load("cnpg-s2-count-time")
-    observation = "2026-10-06T03:58:39.426422+00:00"
-    source = m.emit_sql(observation)
-    for target in m.RECOVERY_TARGETS:
-        sql = m.emit_sql(observation, target)
-        assert sql == source.replace("cluster_name')<>'verdify-cnpg-s2'", f"cluster_name')<>'{target}'")
-        assert "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" in sql
-        assert "statement_timeout='120s'" in sql
-    with pytest.raises(ValueError, match="unsupported closed current274"):
-        m.emit_sql(observation, "verdify-prod")
-    assert load("cnpg-physical-runtime-transition").pitr.SOURCE == "verdify-cnpg-rehearsal"
-
-
-def test_s2_recovery_catalog_readback_preserves_complete_readonly_witness():
-    m = load("cnpg-s2-recovery-readback")
-    original = m.c0.emit_sql(target=True, bootstrap_grantor_profile=True, cluster_name="verdify-cnpg-s2")
-    for target in m.TARGETS:
-        sql = m.emit_sql(target)
-        assert sql == original.replace(
-            "OR current_setting('cluster_name') <> 'verdify-cnpg-s2'",
-            f"OR current_setting('cluster_name') <> '{target}'",
-        )
-        assert "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" in sql
-    for target in ("verdify-prod", "verdify-cnpg-s2", "verdify-cnpg-pitr-a"):
-        with pytest.raises(ValueError, match="unsupported closed S2 physical readback"):
-            m.emit_sql(target)

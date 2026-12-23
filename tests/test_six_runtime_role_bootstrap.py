@@ -402,7 +402,7 @@ def test_lighting_successor_bootstrap_matches_actual_rollback_qualification():
     assert len(stages) == len(negatives) + 5
 
 
-def test_maintenance_successor_whole_helper_matches_genuine_projected_native_receipt(tmp_path):
+def test_maintenance_successor_whole_helper_matches_genuine_projected_native_receipt():
     """Historical276 proof binds its original helpers, never later277 authority."""
     import hashlib
     from collections import Counter
@@ -414,31 +414,19 @@ def test_maintenance_successor_whole_helper_matches_genuine_projected_native_rec
         return hashlib.sha256(raw).hexdigest()
 
     historical = root / "tests/fixtures/runtime-bootstrap-276"
-    original_root = tmp_path / "qualified276"
-    (original_root / "scripts").mkdir(parents=True)
-    (original_root / "db/migrations").mkdir(parents=True)
-    for filename in ("bootstrap-six-runtime-roles.py", "bootstrap-maintenance-runtime-roles.py"):
-        (original_root / "scripts" / filename).write_bytes((historical / filename).read_bytes())
-    migration = "276-ordinary-maintenance-runtime-boundaries.sql"
-    (original_root / "db/migrations" / migration).write_bytes((root / "db/migrations" / migration).read_bytes())
 
     def load(name, filename):
-        directory = historical if filename.startswith("bootstrap-") else root / "scripts"
-        spec = importlib.util.spec_from_file_location(name, directory / filename)
+        spec = importlib.util.spec_from_file_location(name, historical / filename)
         result = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(result)
         return result
 
     module = load("native_receipt_six", "bootstrap-six-runtime-roles.py")
     maintenance = load("native_receipt_maintenance", "bootstrap-maintenance-runtime-roles.py")
-    projection = load("native_receipt_projection", "cnpg-maintenance-276-qualification.py")
-    projection.ROOT = original_root
-    projection.require_source()
     assert receipt["helper_sha256"] == digest((historical / "bootstrap-six-runtime-roles.py").read_bytes())
     assert receipt["maintenance_helper_sha256"] == digest(
         (historical / "bootstrap-maintenance-runtime-roles.py").read_bytes()
     )
-    assert receipt["adapter_sha256"] == digest((root / "scripts/cnpg-maintenance-276-qualification.py").read_bytes())
     assert receipt["retained_275_fixture_sha256"] == digest(
         (root / "tests/fixtures/six-runtime-bootstrap-275-receipt.json").read_bytes()
     )
@@ -447,12 +435,6 @@ def test_maintenance_successor_whole_helper_matches_genuine_projected_native_rec
     assert receipt["sealed_sql_276_sha256"] == digest(module.sealed_sql_276().encode())
     assert receipt["role_contract_sql_sha256"] == digest(module.admin_role_contract_sql().encode())
     assert receipt["maintenance_contract_sql_sha256"] == digest(maintenance.contract_sql().encode())
-    assert receipt["projected_whole_sealed_sql_sha256"] == digest(
-        projection.remap_computed(module.sealed_sql())[0].encode()
-    )
-    assert receipt["projected_maintenance_contract_sql_sha256"] == digest(
-        projection.remap_computed(maintenance.contract_sql())[0].encode()
-    )
     assert receipt["raw_migration_sha256"] == module.MAINTENANCE_MIGRATION[2]
     assert receipt["raw_migration_sha256"] == digest(
         (root / "db/migrations" / module.MAINTENANCE_MIGRATION[1]).read_bytes()

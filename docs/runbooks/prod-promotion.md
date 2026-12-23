@@ -17,8 +17,8 @@ other way.
 The production images are the four promoted ones (verdify-api, verdify-mcp, verdify-ingestor, verdify-migrate),
 the two hand-pinned ones (verdify-setpoint-server, verdify-lab-publisher-k3s) and the dashboard web
 (verdify-dashboard-web, pinned in `deploy/k8s/dashboard/kustomization.yaml`). The operator API runs the verdify-api
-digest. `build.yml` also builds verdify-grafana-image-renderer, verdify-hermes-agent (the Iris reviewer) and
-verdify-timescaledb, whose digests are edited by hand in their own manifests, and the CI image verdify-esphome-ci,
+digest. `build.yml` also builds verdify-grafana-image-renderer and verdify-timescaledb,
+whose digests are edited by hand in their own manifests, and the CI image verdify-esphome-ci,
 whose `ci-esphome` job-image digest lives in jvallery/estate-ci `runners.yaml`. An image outside `build.yml` has no
 build path; add a `build.yml` profile before you promote it.
 

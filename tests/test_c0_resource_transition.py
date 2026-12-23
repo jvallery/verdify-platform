@@ -10,9 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from test_c0_boundary_transition import DIGESTS, fixture_contract
-from test_c0_migration_delivery import delivery
-from test_c0_release_rehearsal import (
+from c0_release_support import (
     assert_applied,
     attestation_probe,
     combined_baseline,
@@ -20,6 +18,8 @@ from test_c0_release_rehearsal import (
     replace_once,
     snapshot,
 )
+from test_c0_boundary_transition import DIGESTS, fixture_contract
+from test_c0_migration_delivery import delivery
 from test_shelly_source_intervals import NOW, insert_many, sample
 from test_shelly_source_intervals import isolated_pg as isolated_pg
 from test_shelly_source_intervals import predecessor as predecessor

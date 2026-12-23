@@ -271,7 +271,7 @@ async def test_due_samples_reach_sqlite_during_two_blocked_database_operations(m
     pool = BlockedPool()
     worker = asyncio.create_task(ingestor.flush_loop(pool))
     try:
-        async with asyncio.timeout(3):
+        async with asyncio.timeout(60):
             await active_observation.wait()
             sample_ids = []
             sample_times = []

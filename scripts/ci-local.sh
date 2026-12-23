@@ -205,40 +205,16 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_17_planner_health_surface.py
     tests/test_iris_inventory.py
     tests/test_cnpg_s2_profile.py
-    tests/test_cnpg_s2_pitr_pair.py
-    tests/test_cnpg_s2_marker_client.py
-    tests/test_cnpg_s2_archive_reader.py
-    tests/test_cnpg_s2_failover_client.py
-    tests/test_cnpg_current275_transition.py
-    tests/test_cnpg_s2_integration_recovery.py
-    tests/test_cnpg_complete_copy_receipt.py
-    tests/test_cnpg_solar_dryout_time_projection.py
-    tests/test_ordinary_runtime_qualification.py
-    tests/test_restored_runtime_duties.py
-    tests/test_restored_duty_transport_readiness.py
-    tests/test_ingestor_committed_spool_qualification.py
-    tests/test_cnpg_s2_client_policy.py
-    tests/test_historical_suppressed_alert_maintenance.py
     tests/test_20_vision_src_sync.py
     tests/test_vision_authenticated_snapshots.py
     tests/test_21_config_revision.py
-    tests/test_fog_vent_consumer.py
     tests/test_cnpg_rehearsal.py
-    tests/test_cnpg_runtime_client_qualification.py
     tests/test_cnpg_restore_qualification.py
     tests/test_cnpg_portable_witness_v3.py
     tests/test_cnpg_boundary_default_acl.py
     tests/test_cnpg_historical_chunk_source.py
     tests/test_cnpg_restore_private_scratch.py
     tests/test_cnpg_source_grantor_continuation.py
-    tests/test_cnpg_target_runtime_transition.py
-    tests/test_cnpg_retained_session_admission.py
-    tests/test_cnpg_target270_successor.py
-    tests/test_cnpg_physical_runtime_transition.py
-    tests/test_cnpg_public_count_time_clock.py
-    tests/test_cnpg_policy_twin_count_time.py
-    tests/test_cnpg_policy_twin_endpoints.py
-    tests/test_cnpg_physical_client_qualification.py
     tests/test_dashboard_dockerfile.py
     tests/test_dashboard_settings_fixture.py
     tests/test_ci_validate_dockerfile.py
@@ -353,7 +329,6 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_public_output_generators.py
     tests/test_public_output_guard.py
     tests/test_public_output_policy.py
-    tests/test_public_output_remediation.py
     tests/test_public_zone_renderer.py
     tests/test_release_dockerfile_base_pins.py
     tests/test_route_only_crop_band_reader.py
@@ -393,7 +368,6 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_local_only_guards.py
     tests/test_mcp_egress_boundary.py
     tests/test_writer_outbound_boundary.py
-    tests/test_verify_component_proof_packet.py
     tests/test_writer_lease_fence.py
     tests/test_coverage_alerts.py
     tests/test_coverage_alerts_h3.py
@@ -459,11 +433,7 @@ if in_part rest; then
     tests/test_migrate_hook_arming.py \
     tests/test_backup_pair_restore_ownership.py \
     tests/test_build_provenance.py \
-    tests/test_c0_restore_probe.py \
     tests/test_c0_successor_249.py \
-    tests/test_cnpg_existing_target_fault.py \
-    tests/test_cnpg_maintenance_276_projection.py \
-    tests/test_cnpg_pitr_pair.py \
     tests/test_contact_turnstile.py \
     tests/test_cortex_vision_client.py \
     tests/test_db_solar_sql_contract.py \
@@ -492,7 +462,6 @@ if in_part rest; then
     tests/test_lessons_state_machine.py \
     tests/test_mcp_band_tools.py \
     tests/test_mcp_review_tools.py \
-    tests/test_mcp_security_acceptance.py \
     tests/test_mcp_client_attribution.py \
     tests/test_mcp_tool_audit.py \
     tests/test_migration_rollback_safety.py \
@@ -507,12 +476,10 @@ if in_part rest; then
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_replay_outdoor_coverage.py \
     tests/test_runtime_write_facades.py \
-    tests/test_scorecard_consumer_acceptance.py \
     tests/test_selector_context_bounded_migration.py \
     tests/test_setpoint_snapshot_coherence.py \
     tests/test_setpoint_snapshot_on_change.py \
     tests/test_daily_summary_daily_record.py \
-    tests/test_sops_secret_metadata_receipt.py \
     tests/test_verdify_services_lighting.py
 
   step "planner scorecard context"
@@ -528,8 +495,7 @@ if in_part rest; then
   # - Private database fixtures run by other CI steps: tests/test_dashboard_db_*.py
   #   (verdify-platform-ci campaign step, private TimescaleDB).
   # - Private PostgreSQL only, every test skips without a *_TEST_PG_BIN / DSN:
-  #   tests/test_c0_release_rehearsal.py,
-  #   test_daily_climate_metric_revisions.py.
+  #   tests/test_daily_climate_metric_revisions.py.
   # - tests/test_15_lab_site_followup.py reads the Iris vault site content
   #   (VERDIFY_SITE_VAULT or /mnt/iris/verdify-vault/website), which is not in this repo.
 

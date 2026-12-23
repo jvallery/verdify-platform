@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import yaml
+
 from verdify_public.build_provenance import image_git_sha
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -41,3 +43,15 @@ def test_dockerfiles_do_not_override_managed_reserved_oci_labels():
         assert "org.opencontainers.image.revision=$GIT_SHA" not in dockerfile
         assert "org.opencontainers.image.created=$BUILD_TIME" not in dockerfile
         assert "org.opencontainers.image.source=" in dockerfile
+
+
+def test_runtime_images_carry_their_revision_and_run_as_the_deployed_user():
+    for relative in SELECTED_DOCKERFILES:
+        dockerfile = (REPO_ROOT / relative).read_text()
+        assert "ENV VERDIFY_GIT_SHA=$GIT_SHA" in dockerfile
+        manifest = REPO_ROOT / "deploy/k8s/base" / f"{relative.split('/')[0]}-deployment.yaml"
+        deployment = next(d for d in yaml.safe_load_all(manifest.read_text()) if d and d["kind"] == "Deployment")
+        user = deployment["spec"]["template"]["spec"]["securityContext"]["runAsUser"]
+        # A different numeric user cannot open appuser's private home, where asyncpg looks for its SSL files.
+        assert f"useradd -m -u {user} -s /usr/sbin/nologin appuser" in dockerfile
+        assert "USER appuser" in dockerfile

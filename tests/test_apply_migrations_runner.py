@@ -3,6 +3,8 @@
 No live database: a stub `psql` on PATH answers the runner's control queries
 and logs every invocation, so we can verify plan mode, the baseline guard,
 sha computation, duplicate-number tolerance, and the edited-in-place fatal.
+One test runs the runner on a private PostgreSQL. The campaign step sets
+SCORECARD_TEST_PG_BIN for it; without that variable it skips.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from test_scorecard_semantics import isolated_pg as isolated_pg
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNNER = REPO_ROOT / "db" / "apply-migrations.sh"
@@ -253,6 +256,38 @@ def test_fresh_db_plan_treats_everything_pending_without_baseline_gate(runner_en
     assert "would bootstrap schema_migrations ledger" in res.stdout
     assert "plan: 3 pending" in res.stdout
     assert "ALLOW_BASELINE" not in res.stdout
+
+
+def test_on_a_real_server_each_run_applies_the_ledger_sql_again_and_a_file_is_stamped_once(runner_env, isolated_pg):
+    """The stub accepts any SQL: only a server finds a fault in db/ledger/schema_migrations.sql."""
+    database = {
+        "PATH": f"{os.environ['SCORECARD_TEST_PG_BIN']}:{os.environ['PATH']}",
+        "DB_HOST": isolated_pg("SHOW unix_socket_directories"),
+        "DB_PORT": "55472",
+        "DB_NAME": "postgres",
+        "DB_USER": "scorecard_fixture",
+    }
+    first = _run(runner_env, **database)
+    assert first.returncode == 0, first.stderr
+    assert "done: applied 3 migration(s)" in first.stdout
+    rows = "SELECT filename, seq, sha256, stamp_method, applied_by FROM schema_migrations ORDER BY filename"
+    stamped = isolated_pg(rows)
+    assert stamped.splitlines() == [
+        f"db/migrations/{path.name}|{int(path.name[:3])}|{_sha(path)}|runner|scorecard_fixture"
+        for path in sorted(runner_env["migrations"].iterdir())
+    ]
+
+    second = _run(runner_env, **database)
+    assert second.returncode == 0, second.stderr
+    assert "plan: 0 pending, 3 already ledgered" in second.stdout
+    assert isolated_pg(rows) == stamped
+
+    # Another stamp of the same file replaces its row, and the runner then refuses the file.
+    isolated_pg(f"SELECT stamp_migration('db/migrations/095a-suffixed.sql', p_sha256 => '{'0' * 64}')")
+    assert isolated_pg("SELECT count(*) FROM schema_migrations") == "3"
+    edited = _run(runner_env, **database)
+    assert edited.returncode != 0
+    assert "095a-suffixed.sql: ledger sha 0000" in edited.stderr
 
 
 # --- first-command files (#1830): the statement opens its session, and only when every guard passes ---
