@@ -2,9 +2,9 @@
 
 ## Physical
 
-- 367 sq ft, elongated hexagon, 3,614 cu ft volume, peak 143" ceiling
+- 367 sq ft, elongated hexagon, about 28 ft long and 14 ft wide, 3,614 cu ft volume, peak 143" ceiling
 - Elevation: 5,090 ft (Longmont, CO, 40.17N). 17% less air density than sea level.
-- Glazing: 6mm opal polycarbonate, SHGC 0.66, diffuses all direct light
+- Glazing: 6mm opal polycarbonate, SHGC 0.66, diffuses all direct light. This shell has been in place since December 2023
 - Glazed surface area: ~785-810 sq ft (walls + roof, surface-to-floor ratio ~2.1)
 - Solar gain: ~87,000 BTU/hr peak (validated - conservative, roof alone ~81K)
 - Fan cooling (actual): ~34,000-39,000 BTU/hr (altitude-derated + intake-restricted)
@@ -40,6 +40,9 @@ Owner report, **December 22, 2026**, recorded for the irrigation work in
   does not reach them. Treat this as their existing feeding regimen, rather than proposing an additional weekly
   feed on top of it. Preserve their daily scheduled clean-water mist minutes.
 
+The center orchids came in the spring of 2026 from Fantasy Orchids in Louisville, Colorado. That stands on the lab
+site and is not part of the report above; the crop register has them since April 2, 2026.
+
 Still unconfirmed: canna count, pot sizes, media, emitter distribution, current growth versus dormancy, the amount
 of concentrate versus water in the injector tank, its actual dilution/setting at operating flow, source/outlet
 EC and pH, and the Orchid Love formulation and mixing rate. Do not infer that a relatively full tank contains
@@ -61,7 +64,7 @@ greenhouse's own power and water meters, December 2 to 23, 2026.
 | Fan 2 (SE) | 2,450 CFM, 107 W measured | Joins above `high + 1.5`; both fans at 100 F |
 | Heater 1 (electric) - PRIMARY | 1,500W | On below `low + 3.5`, off above `low + 4.5`: it holds a line inside the band. The primary heater (Jason, 2026-11-05): solar/Powerwall-backed and independent of gas supply; long electric run time is intended |
 | Heater 2 (gas/Lennox) - BACKUP | 75,000 BTU/hr nameplate, ~48,000-54,000 actual (altitude derated 20%) | On below `low + 0.5`, off at `low + 3.0`; never with the vent open. The backup heater (Jason, 2026-11-05). Overshoot: ~1-2 F typical |
-| AquaFog XE 2000 | 395 W and 0.9 gallons a minute measured, centrifugal atomizer (4-25 um droplets, ~90% evap efficiency) | On above `vpd_high`, off below `vpd_high - 0.15`; runs with the vent open or closed |
+| AquaFog XE 2000 | 775 W measured on its two circuits together (386 W and 389 W, October 21 to December 23, 2026) and 0.9 gallons a minute measured, centrifugal atomizer (4-25 um droplets, ~90% evap efficiency) | On above `vpd_high`, off below `vpd_high - 0.15`; runs with the vent open or closed |
 | Intake vent (north) | 24"x24" (4 sq ft) - critically undersized, needs 2-3x more area | Opens with the lead fan for cooling, and for drying with outdoor air when it is drier and the heat cost per kg of water is within the drying cost limit |
 | Grow lights (main) | 630W, 15x4FT LED | DLI-based automation |
 | Grow lights (shelf) | 816W, 15x2FT LED | DLI-based automation |
@@ -96,7 +99,7 @@ greenhouse's own power and water meters, December 2 to 23, 2026.
 - Warm water (86 F from Rinnai tankless) aids evaporation
 
 **Climate humidification order:** the fogger comes first, at `vpd_high` (AquaFog: 0.9 gallons a minute, about
-half of what a mister pulse uses, and 395 W); the opted-in zone misters pulse only above `vpd_high + 0.30`, one zone at a
+half of what a mister pulse uses, and 775 W); the opted-in zone misters pulse only above `vpd_high + 0.30`, one zone at a
 time through the irrigation engine, and the fog keeps running while they pulse.
 - At 15% outdoor RH, evaporation is near-instant (gap can be very short)
 

@@ -70,7 +70,7 @@ It does not show why a machine waited, for example for drier air outdoors.
 
 ## What holds the machines back
 
-Quick switching wears machines out. Heaters, fans and vent stay on or off for at least 5 minutes, and the fogger for at least 2. Only at 40 F and 100 F do heaters, fans and vent act at once. The two fans take turns as first fan.
+Quick switching wears machines out. Heaters, fans and vent stay on or off for at least 5 minutes, and the fogger for at least 2. Only at 40 F and 100 F do heaters, fans and vent act at once. When no indoor reading is left, those that are no longer wanted stop at once too. The two fans take turns as first fan.
 
 The furnace never runs with the vent open. From November 16 to December 22, 2026 that did not happen for a single minute.
 
@@ -80,7 +80,7 @@ A person can start the fogger or the fans by hand for a limited time. Rules 8 an
 
 The controller makes no plan, uses no forecast, does not learn and does not change its own numbers. We tried a perfect forecast in a simulation: heating, cooling or drying in advance would have saved at most 0.02 therm of gas a day, less than two cents. The best use we found, a little less electric heat before and during sunshine, would have saved less than ten cents a day, and most of that needs no forecast. Until November 16, 2026 an AI wrote plans for the controller. We measured [what the AI did](/ai) and took it out.
 
-The rules are young. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so we do not know yet how well they hold it in summer.
+The rules are young. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
 
 ## When something breaks
 

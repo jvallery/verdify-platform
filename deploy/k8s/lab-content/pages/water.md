@@ -31,7 +31,7 @@ It was no secret. The dashboard showed every missed run, and 28 of 34 daily revi
 
 On December 22, 2026 the wall run got a new time, 40 minutes before the mist. The program editor checks each change against a whole year and warns when two programs can meet. Two missed runs in a row raise an urgent alert, and it ends only after a later run with water at the meter. The first run at the new time is due on December 23, 2026.
 
-Pots can also stay dry while every run counts as done, because a valve that opens is not water that arrives. On February 17, 2026 the valve for the wall pots stayed open for more than 13 hours instead of 10 minutes, and about 985 gallons ran through before the flow stopped in the afternoon. In the next 19 days the valve opened every morning, but less than 50 gallons in all passed the meter for the whole greenhouse. One normal run took about 25. No alert from that time is on record, and nothing says why it happened. On December 22, 2026 there was still no alert for a valve that opens without water.
+Pots can also stay dry while every run counts as done, because a valve that opens is not water that arrives. On February 17, 2026 the valve for the wall pots stayed open for more than 13 hours instead of 10 minutes, and about 985 gallons ran through before the flow stopped in the afternoon. In the next 19 days the valve opened every morning, but less than 50 gallons in all passed the meter for the whole greenhouse. One normal run took about 25. No record says why the valve stayed open or why the water then stayed away, and the list of alerts begins only on March 23, 2026. On December 22, 2026 there was still no alert for a valve that opens without water. Since the next day a run of the wall pots that brings hardly any water counts as missed.
 
 ## The soil
 
@@ -39,11 +39,11 @@ One pot at the south wall and one at the west wall have a probe for soil moistur
 
 <iframe class="home-panel-card__iframe" title="Soil moisture at the south and west walls, last 30 days" src="https://graphs.verdify.ai/d-solo/site-irrigation/?orgId=1&panelId=10&theme=light&from=now-30d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
-The west line stands at exactly 100%, which cannot be right, so the chart says nothing about the west pots.
+From November 25, 2026 the probe at the west wall stood at exactly 100%, which cannot be right. As long as it does, nobody knows how wet the west pots are.
 
 The south pot fell from 61% on November 26 to 40% on December 22, 2026. An alarm for dry soil rings at 20%. It would have stayed silent, though: it rang only for a wall with plants in the register, and the canna lilies were entered there only on December 22.
 
-The probe also hints that four runs a week are too many. The pot loses about 6 points a week without water, and by our estimate one run of 10 minutes gives back 7 to 9, though it could be anything from 3 to 14. The owner has decided that measurements will set the days, not habit. Until then one pot speaks for all the others, and we do not know how they compare.
+On December 22, 2026 the plan had four runs a week, and the probe at the south wall hints that this is too many. The pot loses about 6 points a week without water, and by our estimate one run of 10 minutes gives back 7 to 9, though it could be anything from 3 to 14. In the same month the owner decided that measurements will set the days, not habit. But at that time one pot spoke for all the others, and nobody knew how they compare.
 
 ## The tank
 
@@ -51,19 +51,25 @@ The [hydroponic rack](/plants) has a tank of its own. The salt level tells how m
 
 <!-- block: tank-soil -->
 
-Sour water is a pattern here, not an accident. After every refill in 2026 the pH fell from about 6 to between 4.3 and 4.9 within one to three weeks. By December 22, 2026 the tank had been out of range for almost four weeks, and nobody had been told, because there was no alert for it. The record failed here, too. From April 18 to November 1, 2026 the values of the tank sensor were stored in the wrong columns of the database, so the salt level read 2,478 the whole time, and nobody noticed. The pattern above comes from the same values, put back in order.
+Sour water is a pattern here, not an accident. Five times in 2026 the pH fell from about 6 to between 4.0 and 4.8 within three weeks, mostly after a refill. By December 22, 2026 the tank had been out of range for almost four weeks, and nobody had been told, because there was no alert for it. The record had failed here, too. From April 18 to November 1, 2026 the values of the tank sensor were stored in the wrong columns of the database, so the salt level read 2,478 almost the whole time, and nobody noticed. Most of the pattern above comes from those values, put back in order.
+
+Since December 23, 2026 an alert watches the tank. When the pH or the salt level has been out of range for 24 hours, the dashboard shows a warning, and at values that harm the plants the owner's phone rings too. It rang on the first morning.
 
 ## Fertilizer
 
-The orchids get theirs by hand. For the wall pots there is an injector that mixes liquid fertilizer into the water, but it has never been seen to work. In May 2026 it ran 45 times, for the walls and the center, and after the first two minutes of a run the water meter never counted a gallon. The rinse with plain water that followed did pass, so the meter was fine. The controller judges a run by its valve and not by the meter, so nothing looked wrong. On December 22, 2026 its program was switched off until a person has stood beside it and seen it work.
+The orchids get theirs by hand. For the wall pots there is an injector that mixes liquid fertilizer into the water, but up to December 22, 2026 nobody had seen it work. In May 2026 it ran 45 times, for the walls and the center, and after the first two minutes of a run the water meter never counted a gallon. The rinse with plain water that followed did pass, so the meter was fine. The controller judges a run by its valve and not by the meter, so nothing looked wrong. On December 22, 2026 its program was switched off until a person has stood beside it and seen it work.
 
 ## How much
 
 <!-- block: months-water -->
 
+On December 23, 2026 the gallons from January to April 2026 were not exact. Until March two counters had written into one column, and the program that adds up the gallons had mixed them. Counted again from the single readings, January had about 920 gallons, February about 1,525 and March about 2,400. In April the counter fell back to zero 133 times, and the first gallons after each time were not counted, about 165 in all.
+
+On four days in May 2026 the counter also jumped by 27 to 162 gallons within a minute, 415 in all. The table leaves these jumps out, because the line can hardly carry that much.
+
 In summer the water is mostly for cooling: from May to September 2026 fog and mist took more than nine tenths of it. From December 1 to 21, 2026 half went through the fogger, and almost all the rest was mist for the orchids.
 
-The fogger takes too much. When it ran alone, from November 18 to December 21, 2026, the meter counted 0.87 gallons a minute. The machine is rated for 0.26 at most. Where the rest goes we have not seen yet. It probably ends on the floor, about 12,000 gallons a year by our estimate.
+The fogger takes too much. When it ran alone, from November 18 to December 21, 2026, the meter counted 0.87 gallons a minute. The machine is rated for 0.26 at most. By December 22, 2026 nobody had seen where the rest goes. It probably ends on the floor, by our estimate about 12,000 gallons in the year up to then.
 
 We found no hidden leak: in the same weeks a machine explains every gallon that passed the meter between 10 PM and 6 AM.
 

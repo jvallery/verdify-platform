@@ -63,7 +63,7 @@ The north wall is missing in this chart. One number for the whole greenhouse hid
 | Lamps | Two circuits: the main lamps, and the lamps over the shelves | 630 and 816 watts by their labels |
 | Hydroponic rack | Grows plants without soil at the east wall, in two rows of channels with one tank | 60 places |
 
-Two more mist lines, on the south and west walls, have been off since July 10, 2026.
+Two more mist lines, on the south and west walls, were switched off on July 10, 2026.
 
 <figure class="media-figure"><a href="/static/photos/north-wall-service-core.jpg"><img src="/static/photos/north-wall-service-core.jpg" alt="The north wall, with a corner of the furnace, a square vent with slats, a row of black water valves on copper pipes and a steel sink." loading="lazy"></a><figcaption>The north wall: furnace, the only air inlet, and the row of water valves. Undated.</figcaption></figure>
 
@@ -71,4 +71,4 @@ Two more mist lines, on the south and west walls, have been off since July 10, 2
 
 Once a minute the database stores the temperature and humidity at each wall, the carbon dioxide in the air, the weather outside, the moisture in two pots and the light at one place. The pH, salt level and temperature in the tank of the rack come every five minutes. A water meter counts whole gallons, an electricity meter covers the heater, the fans, the vent and the fogger, but not the lamps, and two cameras take pictures.
 
-Two of these sensors cannot be trusted: the one for carbon dioxide and the probe in the pot at the west wall. [The data page](/data) says why, and lists every gap and wrong value that we know of.
+On December 22, 2026 two of these sensors could not be trusted: the one for carbon dioxide and the probe in the pot at the west wall. [The data page](/data) says why, and lists every gap and wrong value that we know of.

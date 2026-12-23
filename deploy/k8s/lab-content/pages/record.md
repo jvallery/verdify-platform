@@ -36,17 +36,17 @@ In the 33 days the greenhouse was too humid 15.1% of the time and too cold 9.9%,
 ## What works
 
 - **Cold.** From November 18 to December 22, 2026 the greenhouse stayed between 58.2 and 83.4 F. In the 16 hours below 20 F outdoors it was never more than about 1.2 F under its low line. In the night of January 25 to 26, 2026 it was down to −5.9 F outdoors, and the electric heater gave no heat. The furnace ran for 13 hours without a break and alone kept the greenhouse above 57 F.
-- **Damp nights.** The rules open the vent and swap humid air for drier air from outside, never while the furnace burns. On 27 of the 33 nights the air stayed above the low drying line for at least four of the six hours after midnight. From October 1 to November 15 it had done so on none of 46 nights. But at the north, east and west walls alone it was only about one night in six.
+- **Damp nights.** The rules open the vent and swap humid air for drier air from outside, never while the furnace burns. On 27 of the 33 nights the air stayed above the low drying line for at least four of the six hours after midnight. From October 1 to November 15 it had done so on none of 46 nights. But by the average of the north, east and west walls alone it was only about one night in five.
 - **On its own.** On November 28, 2026 the network was gone for 196 minutes, and for about 15 of them the power too. The greenhouse stayed between 61.2 and 69.4 F.
 
 ## What does not
 
 The worst comes first. Numbers without a date are from the same 33 days.
 
-1. **Five weeks without water.** After November 17, 2026 the pots on the south and west walls got no automatic water for five weeks, because a new daily mist for the orchids held the only watering line at the time of their run. On December 22 the run was moved before the mist, and since then missed runs raise an alert. [Water](/water) tells the whole story.
-2. **The tank.** The water of the hydroponic rack has been too salty and too acidic since the end of November 2026, and no alert watched it. On December 22 the owner decided that it gets one.
+1. **Five weeks without water.** After November 17, 2026 the pots on the south and west walls got no automatic water for five weeks, because a new daily mist for the orchids held the only watering line at the time of their run. On December 22 the run was moved before the mist, and since then two missed runs in a row raise an urgent alert. [Water](/water) tells the whole story.
+2. **The tank.** At the end of November 2026 the water of the hydroponic rack became too salty and too acidic, and for almost four weeks nobody was told. Since December 23, 2026 an alert watches the tank. When the pH or the salt level has been out of range for 24 hours, the dashboard shows a warning, and at values that harm the plants the owner's phone rings too. It rang on the first morning.
 3. **Two cold, damp walls.** The north and west walls were outside the band for four fifths of the time, too cold, too humid or both. The rules go by the average of four probes, and the south probe hangs in the warm air of the furnace, so the furnace stops while the other walls are still cold. The next program for the controller will go by the middle value instead.
-4. **Drying, fogging and heating chase each other.** The vent opens to let humid air out, most often at the end of a furnace burn. Dry winter air comes in, and within four minutes the average reads too dry, driven most by the warm south probe. So the fogger starts while the vent is still open: 65% of all fog bursts began this way. Then the cold air has to be heated, and after 93% of the openings the furnace ran again within 15 minutes of the vent closing. In the next program the fogger will wait until ten minutes after the drying.
+4. **Drying, fogging and heating chase each other.** The vent opens to let humid air out, most often at the end of a furnace burn. Dry winter air comes in, and after about half of the openings the average reads too dry within six minutes, driven most by the warm south probe. So the fogger starts while the vent is still open: 65% of all fog bursts began this way. Then the cold air has to be heated, and after 93% of the openings the furnace ran again within 15 minutes of the vent closing. In the next program the fogger will wait until ten minutes after the drying.
 5. **Too many starts.** Heaters, fans, vent and fogger started 127 times a day, and every start wears a machine. For an average day from October to April the simulation behind the rules had expected 29 to 44 starts and 87 to 94% of the time inside the band. It let the vent open one to seven times a day. The real one opened 24 times.
 6. **Evenings.** From 4 to 8 PM the greenhouse was inside its band 56% of the time, in the other hours 82%. The orchid mist ran until about 7 PM, long after sunset, into air that cools and can hold less water. On the only two evenings with the new rules and without that mist it was about 95%. The owner has decided that the mist will end in the afternoon.
 7. **Nobody was told.** The electric heater gave no heat for 209 days, until May 23, 2026, while its relay was on. The controller's clock was wrong on 87 days of the summer that followed. No message reported either: the programs checked that a relay was on, not that heat arrived.
@@ -75,9 +75,9 @@ Under the old program the greenhouse was inside its band 46.9% of the time from 
 
 ## What we do not know yet
 
-**Summer.** By December 22, 2026 the rules had never had to cool. In 2026 the greenhouse first needed that in the middle of March. The mark to beat is the summer of 2026 under the old program: 4.4 hours above 90 F from June to August, with up to 103 F outdoors.
+**Summer.** By December 22, 2026 the rules had never had to cool. In 2026 the old program cooled for five hours as early as February 9, with up to 71 F outdoors. The mark to beat is the summer of 2026 under the old program: 4.4 hours above 90 F from June to August, with up to 103 F outdoors.
 
-**Growth.** All these numbers describe the air. [The plants](/plants) have never been measured, so we cannot say whether they gain from it.
+**Growth.** All these numbers describe the air. By December 22, 2026 [the plants](/plants) had never been measured, so we cannot say whether they gain from it.
 
 ## How the share is counted
 
