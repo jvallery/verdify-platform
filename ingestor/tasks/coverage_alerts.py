@@ -1002,8 +1002,13 @@ def intake_only_alert(row: Mapping | None) -> dict | None:
 # reporting (3 or more climate rows in 10 minutes), so a dark controller's last "on" does not count as running.
 # Backtest (2026-11-16, 5-minute ticks): 2026-01-23 to 01-26, 199 of 1,153 ticks in 9 episodes; the 30 days to
 # 2026-11-16, none of 8,641.
+# vp#2368: the second way to open it finds a furnace that gives no heat on a mild day, while the electric heater still
+# holds the house: heat2 on for the whole hour, above 25 F outdoors on average. With a flame that does not happen: of
+# 1,505 runs above 20 F outdoors from 2026-11-17 to 12-23 the longest took 46 minutes.
 FURNACE_ON_FRACTION = 0.9
 FURNACE_BELOW_BAND_F = 1.0
+FURNACE_WHOLE_HOUR = 0.999
+FURNACE_MILD_OUTDOOR_F = 25.0
 FURNACE_SQL = """
 WITH prior AS (
     SELECT state FROM equipment_state
@@ -1019,7 +1024,8 @@ h AS (SELECT avg(temp_avg) AS house, count(*)::int AS house_rows
 SELECT EXISTS (SELECT 1 FROM prior) AS known,
        (COALESCE((SELECT sum(EXTRACT(EPOCH FROM nxt - ts)) FROM iv WHERE state), 0) / 3600.0)::double precision
            AS on_fraction,
-       fn_crop_band_value('house', 'temp_low', now()) AS lo, h.house, h.house_rows
+       fn_crop_band_value('house', 'temp_low', now()) AS lo, h.house, h.house_rows,
+       (SELECT avg(outdoor_temp_f) FROM climate WHERE ts > now() - interval '1 hour') AS outdoor
   FROM h
 """
 
@@ -1028,18 +1034,25 @@ def furnace_alert(row: Mapping | None) -> dict | None:
     if not row or not row["known"] or row["lo"] is None or row["house"] is None or row["house_rows"] < 3:
         return None
     frac, house, lo = float(row["on_fraction"]), float(row["house"]), float(row["lo"])
-    if frac < FURNACE_ON_FRACTION or house >= lo - FURNACE_BELOW_BAND_F:
+    outdoor = None if row["outdoor"] is None else float(row["outdoor"])
+    details = {"on_fraction": round(min(frac, 1.0), 3), "house_f": round(house, 2), "band_low_f": round(lo, 2)}
+    if outdoor is not None:
+        details["outdoor_f"] = round(outdoor, 2)
+    if frac >= FURNACE_ON_FRACTION and house < lo - FURNACE_BELOW_BAND_F:
+        text = (
+            f"Gas furnace on {frac:.0%} of the last hour and the house still {lo - house:.1f} F below the band's low "
+            f"edge ({house:.1f} F, band low {lo:.1f} F)"
+        )
+        metric, threshold = round(lo - house, 2), FURNACE_BELOW_BAND_F
+    elif frac >= FURNACE_WHOLE_HOUR and outdoor is not None and outdoor > FURNACE_MILD_OUTDOOR_F:
+        text = (
+            f"Gas furnace on for the whole last hour although it was {outdoor:.0f} F outdoors: it gives little or no "
+            f"heat ({house:.1f} F in the house)"
+        )
+        metric, threshold = round(outdoor, 2), FURNACE_MILD_OUTDOOR_F
+    else:
         return None
-    return _warning(
-        "furnace_saturated",
-        "equipment.heat2",
-        "equipment",
-        f"Gas furnace on {frac:.0%} of the last hour and the house still {lo - house:.1f} F below the band's low "
-        f"edge ({house:.1f} F, band low {lo:.1f} F)",
-        {"on_fraction": round(min(frac, 1.0), 3), "house_f": round(house, 2), "band_low_f": round(lo, 2)},
-        round(lo - house, 2),
-        FURNACE_BELOW_BAND_F,
-    )
+    return _warning("furnace_saturated", "equipment.heat2", "equipment", text, details, metric, threshold)
 
 
 # ── Controller restarts (RULINGS AF8, verification finding OBS-F3; host release 3) ──────────────────────────────────

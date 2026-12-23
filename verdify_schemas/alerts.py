@@ -995,6 +995,8 @@ class FurnaceSaturatedDetails(_DetailsBase):
     on_fraction: float = Field(..., ge=0, le=1)
     house_f: float
     band_low_f: float
+    # vp#2368: the last hour's mean outdoors (F). None: no outdoor reading, or a row from before this field.
+    outdoor_f: float | None = None
 
 
 class ReviewerWroteClimateAlert(_AlertBase):
