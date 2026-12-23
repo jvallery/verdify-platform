@@ -46,7 +46,7 @@ Lettuce and strawberries left in June 2026, peppers and a lime tree by November 
 
 We do not know whether the plants do better here than they would with a simple thermostat. By December 22, 2026 the database held about 2,560 observations of plants, and not one of them gives a height, a number of leaves or flowers, or the state of the roots. No harvest was weighed or counted either. Everything we measure is air, water, light and money.
 
-An AI model describes the camera pictures several times a day, but it sees what it is told. From July 3 to November 5, 2026 the register listed a lime tree, and the model found it in all 485 of its descriptions, even in those of pictures taken at midnight. Then the entry was removed, and in the next 241 descriptions there was no lime tree at all.
+An AI model describes the camera pictures, but until December 2026 it saw what it was told. From July 3 to November 5, 2026 the register listed a lime tree, and the model found it in all 485 of its descriptions, even in those of pictures taken at midnight. Then the entry was removed, and in the next 241 descriptions there was no lime tree at all. Now it gets the picture alone, without the register.
 
 ## Light
 

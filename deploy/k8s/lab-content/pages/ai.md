@@ -61,7 +61,7 @@ Its search for causes was weak. The pots on two walls got no automatic water for
 
 Part of that was our doing. We had not told the AI what the watering line delivered, and it saw only the alerts of the last 24 hours, so a lasting fault dropped out of its sight on the second day. Three times it proposed a change of the band. The owner made none of them.
 
-**Pictures.** Several times a day a second AI model describes the pictures of the two cameras and gives the plants marks. That is not a measurement. From November 9 to December 22, 2026 the weekly average of its marks for the plants at these two walls lay between 6.7 and 7.5 of 10. The missing water does not show in it, but from November 19 to December 5 no pictures were described at all.
+**Pictures.** Once a day a second AI model writes a caption for a picture from each of the two cameras. Until December 2026 it also gave the plants marks. That was not a measurement. From November 9 to December 22, 2026 the weekly average of its marks for the plants at these two walls lay between 6.7 and 7.5 of 10. The missing water does not show in it, but from November 19 to December 5 no pictures were described at all.
 
 **Program code.** Most of the code here is written together with AI agents, and so are the texts of this site. Of the last 200 changes up to December 22, 2026, about 150 name Claude as co-author. The audit was AI work too: eleven agents wrote 110 findings, and a second group tried to refute each one. None fell as a whole, but 75 had to be corrected in a figure, a cause or the scope. Every change to the code passes automatic tests, and [a new program for the controller](/built#how-a-change-reaches-the-greenhouse) has to pass more than that.
 
