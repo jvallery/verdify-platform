@@ -142,6 +142,12 @@ def history_row(**overrides):
     return row
 
 
+def assert_bound(conn):
+    """Every query binds exactly the placeholders it names."""
+    for _kind, sql, args in conn.calls:
+        assert {int(number) for number in re.findall(r"\$(\d+)", sql)} == set(range(1, len(args) + 1)), sql
+
+
 def test_greenhouse_list_and_detail_enforce_minimal_public_projection(monkeypatch):
     api = load_api()
     database_row = {
@@ -180,6 +186,7 @@ def test_greenhouse_list_and_detail_enforce_minimal_public_projection(monkeypatc
     }
     assert "SELECT *" not in detail_conn.calls[0][1]
     assert "c.name IS NOT NULL" in detail_conn.calls[1][1]
+    assert_bound(detail_conn)
 
 
 def test_greenhouse_detail_uses_generic_404(monkeypatch):
@@ -254,42 +261,26 @@ def test_write_guard_error_does_not_reflect_request_path(monkeypatch):
 
 def test_crop_list_uses_catalog_filter_and_fails_closed_for_returned_rows(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     conn = Connection(
         rows=[
-            {"id": 1, "name": "Canna lily", "crop_catalog_slug": "canna", "notes": f"near {excluded}"},
+            {"id": 1, "name": "Canna lily", "crop_catalog_slug": "canna"},
             {"id": 2, "name": "missing", "crop_catalog_slug": None},
-            {"id": 3, "name": excluded.title(), "crop_catalog_slug": excluded},
+            {"id": 3, "name": " ", "crop_catalog_slug": "basil"},
         ]
     )
     monkeypatch.setattr(api, "pool", Pool(conn))
 
-    rows = asyncio.run(api.list_crops(active=True, greenhouse_id="vallery", limit=100, offset=0))
+    rows = asyncio.run(api.list_crops(zone="south", stage="vegetative", limit=100, offset=0))
 
     assert [row["id"] for row in rows] == [1]
-    assert excluded not in str(rows).casefold()
     _kind, sql, args = conn.calls[0]
     assert "JOIN crop_catalog" in sql
-    assert "lower(btrim(cc.slug)) <> ALL($3::text[])" in sql
+    assert "cc.slug IS NOT NULL" in sql
     assert "c.name IS NOT NULL" in sql
     assert "btrim(c.name) <> ''" in sql
     assert sql.index("c.name IS NOT NULL") < sql.index("LIMIT")
-    assert args[2] == sorted(policy.PUBLIC_CROP_EXCLUDE_SLUGS)
-    assert args[3] == policy.PUBLIC_CROP_SQL_NAME_PATTERN
-
-
-def test_direct_catalog_identifier_is_404_before_database_access(monkeypatch):
-    api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-
-    class BombPool:
-        def acquire(self):
-            raise AssertionError("database must not be queried")
-
-    monkeypatch.setattr(api, "pool", BombPool())
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(api.get_crop_catalog_entry(excluded.upper()))
-    assert exc.value.status_code == 404
+    assert args == (True, api.DEFAULT_GREENHOUSE, "south", "vegetative", 100, 0)
+    assert_bound(conn)
 
 
 @pytest.mark.parametrize(
@@ -301,7 +292,7 @@ def test_direct_catalog_identifier_is_404_before_database_access(monkeypatch):
         lambda api: api.get_crop_lifecycle(42, "vallery"),
     ],
 )
-def test_child_crop_surfaces_return_404_for_missing_or_nonpublic_identity(monkeypatch, call):
+def test_child_crop_surfaces_return_404_for_missing_or_incomplete_identity(monkeypatch, call):
     api = load_api()
     conn = Connection(row=None)
     monkeypatch.setattr(api, "pool", Pool(conn))
@@ -314,10 +305,9 @@ def test_child_crop_surfaces_return_404_for_missing_or_nonpublic_identity(monkey
     assert "JOIN crop_catalog" in conn.calls[0][1]
 
 
-def test_child_crop_surfaces_reapply_display_name_policy(monkeypatch):
+def test_child_crop_surfaces_reapply_the_identity_check(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    conn = Connection(row={"crop_catalog_slug": "canna", "name": excluded.title()})
+    conn = Connection(row={"crop_catalog_slug": "canna", "name": " "})
     monkeypatch.setattr(api, "pool", Pool(conn))
 
     with pytest.raises(HTTPException) as exc:
@@ -335,27 +325,26 @@ def test_child_crop_surfaces_reapply_display_name_policy(monkeypatch):
         lambda api: api.crop_health(42),
     ],
 )
-def test_child_crop_surfaces_redact_successful_free_text(monkeypatch, call):
+def test_child_crop_surfaces_check_identity_before_reading_rows(monkeypatch, call):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     conn = ScriptedConnection(
         fetchrow_results=[public_identity()],
-        fetch_results=[[{"id": 1, "notes": f"inspect {excluded}", "source": "fixture"}]],
+        fetch_results=[[{"id": 1, "notes": "inspect leaves", "source": "fixture"}]],
     )
     monkeypatch.setattr(api, "pool", Pool(conn))
 
     result = asyncio.run(call(api))
 
-    assert excluded not in str(result).casefold()
+    assert [row["notes"] for row in result] == ["inspect leaves"]
     identity_sql = conn.calls[0][1]
     assert "cc.slug IS NOT NULL" in identity_sql
     assert "c.name IS NOT NULL" in identity_sql
     assert "btrim(c.name) <> ''" in identity_sql
+    assert_bound(conn)
 
 
-def test_lifecycle_success_reapplies_policy_and_redacts_nested_events(monkeypatch):
+def test_lifecycle_success_reapplies_the_identity_check(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     now = datetime(2026, 7, 11, tzinfo=UTC)
     lifecycle = {
         "crop_id": 42,
@@ -372,7 +361,7 @@ def test_lifecycle_success_reapplies_policy_and_redacts_nested_events(monkeypatc
         "crop_catalog_slug": "canna",
         "catalog_name": "Canna lily",
         "catalog_category": "ornamental",
-        "events": [{"ts": now, "event_type": "note", "notes": f"inspect {excluded}"}],
+        "events": [{"ts": now, "event_type": "note", "notes": "inspect leaves"}],
         "total_weight_kg": 0,
         "total_units": 0,
         "total_revenue_usd": 0,
@@ -385,14 +374,14 @@ def test_lifecycle_success_reapplies_policy_and_redacts_nested_events(monkeypatc
 
     result = asyncio.run(api.get_crop_lifecycle(42, "vallery"))
 
-    assert excluded not in str(result.model_dump()).casefold()
-    assert policy.PUBLIC_CROP_REDACTION in result.events[0].notes
+    assert result.events[0].notes == "inspect leaves"
+    assert len(conn.calls) == 2
+    assert_bound(conn)
 
 
-def test_direct_crop_id_is_defensively_rejected_even_if_query_fixture_returns_excluded_row(monkeypatch):
+def test_direct_crop_id_is_defensively_rejected_even_if_query_fixture_returns_an_unidentified_row(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    conn = Connection(row={"id": 42, "name": excluded.title(), "crop_catalog_slug": excluded})
+    conn = Connection(row={"id": 42, "name": "unknown", "crop_catalog_slug": None})
     monkeypatch.setattr(api, "pool", Pool(conn))
 
     with pytest.raises(HTTPException) as exc:
@@ -400,6 +389,7 @@ def test_direct_crop_id_is_defensively_rejected_even_if_query_fixture_returns_ex
 
     assert exc.value.status_code == 404
     assert len(conn.calls) == 1
+    assert_bound(conn)
 
 
 def test_crop_pagination_filters_null_identity_before_limit(monkeypatch):
@@ -432,11 +422,10 @@ def test_crop_pagination_filters_null_identity_before_limit(monkeypatch):
 
 def test_recent_observations_preserve_crop_less_rows_without_pagination_holes(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     rows = [
         {"id": 1, "crop_id": None, "crop_name": None, "crop_catalog_slug": None, "notes": "house note"},
         {"id": 2, "crop_id": 7, "crop_name": "Canna lily", "crop_catalog_slug": "canna"},
-        {"id": 3, "crop_id": 8, "crop_name": excluded.title(), "crop_catalog_slug": excluded},
+        {"id": 3, "crop_id": 8, "crop_name": "unknown", "crop_catalog_slug": None},
         {"id": 4, "crop_id": 9, "crop_name": None, "crop_catalog_slug": "canna"},
     ]
     conn = Connection(rows=rows)
@@ -449,6 +438,7 @@ def test_recent_observations_preserve_crop_less_rows_without_pagination_holes(mo
     assert "LEFT JOIN crops" in sql
     assert "o.crop_id IS NULL" in sql
     assert sql.index("c.name IS NOT NULL") < sql.index("LIMIT")
+    assert_bound(conn)
 
 
 def test_status_counts_use_public_predicate_and_preserve_crop_less_observations(monkeypatch):
@@ -467,6 +457,7 @@ def test_status_counts_use_public_predicate_and_preserve_crop_less_observations(
     assert "btrim(crop_name) <> ''" in active_sql
     assert "o.crop_id IS NULL" in observation_sql
     assert "c.name IS NOT NULL" in observation_sql
+    assert_bound(conn)
 
 
 def test_position_policy_preserves_empty_rows_and_hides_unknown_occupancy():
@@ -508,12 +499,8 @@ def test_zone_list_keeps_empty_zones_while_counting_only_public_identity(monkeyp
     assert "FROM zones z" in sql
     assert "JOIN crop_catalog" in sql
     assert "COUNT(c.id) AS active_crops" in sql
-    assert "~* $2" in sql
-    assert args == (
-        sorted(policy.PUBLIC_CROP_EXCLUDE_SLUGS),
-        policy.PUBLIC_CROP_SQL_NAME_PATTERN,
-        api.DEFAULT_GREENHOUSE,
-    )
+    assert args == (api.DEFAULT_GREENHOUSE,)
+    assert_bound(conn)
 
 
 def test_zone_count_excludes_null_name_before_counting_public_rows(monkeypatch):
@@ -555,7 +542,6 @@ def test_zone_counts_preserve_nullable_zone_fk_with_position_and_legacy_fallback
 
 def test_zone_detail_filters_nested_crops_and_observations(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
 
     class ZoneConnection(Connection):
         def __init__(self):
@@ -563,12 +549,10 @@ def test_zone_detail_filters_nested_crops_and_observations(monkeypatch):
             self.fetch_results = [
                 [
                     {"id": 1, "name": "Canna lily", "crop_catalog_slug": "canna"},
-                    {"id": 2, "name": excluded.title(), "crop_catalog_slug": excluded},
                     {"id": 3, "name": "unknown", "crop_catalog_slug": None},
                 ],
                 [
                     {"id": 4, "crop_id": 1, "crop_name": "Canna lily", "crop_catalog_slug": "canna"},
-                    {"id": 5, "crop_id": 2, "crop_name": excluded.title(), "crop_catalog_slug": excluded},
                     {"id": 6, "crop_id": 3, "crop_name": "unknown", "crop_catalog_slug": None},
                 ],
             ]
@@ -584,7 +568,6 @@ def test_zone_detail_filters_nested_crops_and_observations(monkeypatch):
 
     assert [row["id"] for row in result["crops"]] == [1]
     assert [row["id"] for row in result["recent_observations"]] == [4]
-    assert excluded not in str(result).casefold()
     crop_sql = conn.calls[1][1]
     observation_sql = conn.calls[2][1]
     for sql in (crop_sql, observation_sql):
@@ -593,13 +576,8 @@ def test_zone_detail_filters_nested_crops_and_observations(monkeypatch):
         assert "sh.zone_id IS NULL" in sql
         assert "cc.slug IS NOT NULL" in sql
         assert "c.name IS NOT NULL" in sql
-    assert conn.calls[1][2] == (
-        "south",
-        sorted(policy.PUBLIC_CROP_EXCLUDE_SLUGS),
-        policy.PUBLIC_CROP_SQL_NAME_PATTERN,
-        api.DEFAULT_GREENHOUSE,
-    )
-    assert conn.calls[2][2] == conn.calls[1][2]
+    assert conn.calls[1][2] == conn.calls[2][2] == ("south", api.DEFAULT_GREENHOUSE)
+    assert_bound(conn)
 
 
 def test_zone_full_count_uses_same_nullable_linked_legacy_identity_and_public_filter(monkeypatch):
@@ -626,20 +604,15 @@ def test_zone_full_count_uses_same_nullable_linked_legacy_identity_and_public_fi
     assert "sh.zone_id IS NULL" in count_sql
     assert "cc.slug IS NOT NULL" in count_sql
     assert "c.name IS NOT NULL" in count_sql
-    assert conn.calls[1][2] == (
-        9,
-        api.DEFAULT_GREENHOUSE,
-        sorted(policy.PUBLIC_CROP_EXCLUDE_SLUGS),
-        policy.PUBLIC_CROP_SQL_NAME_PATTERN,
-    )
+    assert conn.calls[1][2] == (9, api.DEFAULT_GREENHOUSE)
+    assert_bound(conn)
 
 
 def test_position_history_filters_in_sql_and_python_and_clears_stale_empty_fields(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     current = position_row(crop_id=99, crop_name="stale", crop_catalog_slug="canna", crop_variety="stale")
     public = history_row()
-    hidden = history_row(crop_id=8, crop_name=excluded.title(), crop_catalog_slug=excluded)
+    hidden = history_row(crop_id=8, crop_name="unknown", crop_catalog_slug=None)
     missing = history_row(crop_id=9, crop_name=None, crop_catalog_slug="canna")
     conn = ScriptedConnection(fetchrow_results=[current], fetch_results=[[public, hidden, missing]])
     monkeypatch.setattr(api, "pool", Pool(conn))
@@ -654,20 +627,35 @@ def test_position_history_filters_in_sql_and_python_and_clears_stale_empty_field
     assert "crop_catalog_slug IS NOT NULL" in history_sql
     assert "crop_name IS NOT NULL" in history_sql
     assert history_sql.index("crop_name IS NOT NULL") < history_sql.index("ORDER BY")
+    assert_bound(conn)
 
 
-def test_catalog_list_and_detail_apply_sql_and_recursive_success_redaction(monkeypatch):
+@pytest.mark.parametrize("zone_slug", [None, "south"])
+def test_occupied_positions_and_health_summary_apply_the_identity_check_in_sql(monkeypatch, zone_slug):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
+    occupied = position_row(
+        is_occupied=True, crop_id=7, crop_name="Canna lily", crop_catalog_slug="canna", crop_days_in_place=10
+    )
+    unidentified = position_row(position_id=2, is_occupied=True, crop_id=8, crop_name="unknown")
+    conn = Connection(rows=[occupied, unidentified])
+    monkeypatch.setattr(api, "pool", Pool(conn))
+
+    positions = asyncio.run(api.list_positions(zone_slug=zone_slug, occupied_only=True))
+
+    assert [row.crop_id for row in positions] == [7]
+    conn.rows = []
+    assert asyncio.run(api.health_summary()) == []
+    assert "crop_name IS NOT NULL" in conn.calls[0][1]
+    assert "c.name IS NOT NULL" in conn.calls[1][1]
+    assert_bound(conn)
+
+
+def test_catalog_list_and_detail_apply_the_identity_check(monkeypatch):
+    api = load_api()
     list_conn = Connection(
         rows=[
-            {
-                "slug": "canna",
-                "common_name": "Canna lily",
-                "description": f"near {excluded}",
-                "stage_season_profiles": "[]",
-            },
-            {"slug": excluded, "common_name": excluded.title(), "stage_season_profiles": "[]"},
+            {"slug": "canna", "common_name": "Canna lily", "stage_season_profiles": "[]"},
+            {"slug": " ", "common_name": "No slug", "stage_season_profiles": "[]"},
             {"slug": "basil", "common_name": None, "stage_season_profiles": "[]"},
         ]
     )
@@ -676,27 +664,26 @@ def test_catalog_list_and_detail_apply_sql_and_recursive_success_redaction(monke
     listed = asyncio.run(api.list_crop_catalog())
 
     assert [row["slug"] for row in listed] == ["canna"]
-    assert excluded not in str(listed).casefold()
     list_sql = list_conn.calls[0][1]
     assert "common_name IS NOT NULL" in list_sql
     assert "btrim(common_name) <> ''" in list_sql
 
-    entry = {
-        "slug": "canna",
-        "common_name": "Canna lily",
-        "description": f"inspect {excluded}",
-        "stage_season_profiles": "[]",
-    }
-    detail_conn = ScriptedConnection(
-        fetchrow_results=[entry],
-        fetch_results=[[{"growth_stage": "seed", "notes": f"inspect {excluded}"}]],
-    )
+    entry = {"slug": "canna", "common_name": "Canna lily", "stage_season_profiles": "[]"}
+    detail_conn = ScriptedConnection(fetchrow_results=[entry], fetch_results=[[{"growth_stage": "seed"}]])
     monkeypatch.setattr(api, "pool", Pool(detail_conn))
 
     detailed = asyncio.run(api.get_crop_catalog_entry("canna"))
 
-    assert excluded not in str(detailed).casefold()
+    assert detailed["entry"]["slug"] == "canna"
+    assert detailed["hourly_profiles"] == [{"growth_stage": "seed"}]
     assert "common_name IS NOT NULL" in detail_conn.calls[0][1]
+    assert_bound(list_conn)
+    assert_bound(detail_conn)
+
+    monkeypatch.setattr(api, "pool", Pool(Connection(row=None)))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(api.get_crop_catalog_entry("not-in-the-catalog"))
+    assert exc.value.status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -739,29 +726,24 @@ def test_catalog_list_and_detail_apply_sql_and_recursive_success_redaction(monke
 )
 def test_public_inventory_surfaces_use_nested_allowlists(monkeypatch, call, row, expected_safe_value):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    row["future_private"] = f"inspect {excluded}"
     conn = Connection(rows=[row])
     monkeypatch.setattr(api, "pool", Pool(conn))
 
     result = asyncio.run(call(api))
 
-    assert excluded not in str(result).casefold()
     assert expected_safe_value in str(result)
     assert "future_private" not in str(result)
+    assert "hidden" not in str(result)
 
 
-def test_topology_success_recursively_redacts_nested_free_text(monkeypatch):
+def test_topology_projects_only_allowlisted_nested_fields(monkeypatch):
     api = load_api()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     row = {
         "greenhouse_id": "vallery",
         "greenhouse_name": "Verdify Lab",
         "future_private": "hidden",
         "zones": (
-            '[{"name":"Canna lily","notes":"inspect '
-            + excluded
-            + '","future_private":"hidden","shelves":[{"slug":"floor",'
+            '[{"name":"South","future_private":"hidden","shelves":[{"slug":"floor",'
             '"future_private":"hidden","positions":[{"label":"P1",'
             '"future_private":"hidden"}]}]}]'
         ),
@@ -771,10 +753,10 @@ def test_topology_success_recursively_redacts_nested_free_text(monkeypatch):
 
     result = asyncio.run(api.get_topology())
 
-    assert excluded not in str(result).casefold()
-    assert result["zones"][0]["name"] == "Canna lily"
+    assert result["zones"][0]["name"] == "South"
     assert result["zones"][0]["shelves"][0]["positions"][0]["label"] == "P1"
     assert "future_private" not in str(result)
+    assert "hidden" not in str(result)
 
 
 def test_public_get_queries_do_not_use_wildcard_projection():

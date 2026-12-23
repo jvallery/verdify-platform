@@ -28,13 +28,7 @@ from verdify_public.atomic_directory import (  # noqa: E402
     promote_open_directory,
     tree_inventory,
 )
-from verdify_public.output_policy import (  # noqa: E402
-    PUBLIC_CROP_EXCLUDE_SLUGS,
-    PUBLIC_CROP_REFERENCE_RE,
-    decode_public_text,
-    public_text_requires_decoding,
-    redact_non_public_crop_references,
-)
+from verdify_public.output_policy import decode_public_text, public_text_requires_decoding  # noqa: E402
 
 TEXT_SUFFIXES = frozenset(
     {
@@ -419,28 +413,21 @@ def _value_reasons(value: object) -> set[str]:
     reasons: set[str] = set()
     if not public_text_requires_decoding(text):
         lowered = text.casefold()
-        if any(identifier in lowered for identifier in PUBLIC_CROP_EXCLUDE_SLUGS) and PUBLIC_CROP_REFERENCE_RE.search(
-            text
-        ):
-            reasons.add("content")
         if any(token in lowered for token in INVALID_LITERAL_TOKENS) and _has_invalid_value(text):
             reasons.add("invalid-rendered-value")
         return reasons
     decoded = decode_public_text(text)
     if decoded.limit_hit:
         reasons.add("decode-limit")
-    for variant in decoded.variants:
-        if PUBLIC_CROP_REFERENCE_RE.search(variant):
-            reasons.add("content")
-        if _has_invalid_value(variant):
-            reasons.add("invalid-rendered-value")
+    if any(_has_invalid_value(variant) for variant in decoded.variants):
+        reasons.add("invalid-rendered-value")
     return reasons
 
 
 def _safe_report_text(value: object) -> str:
     """Decode then sanitize paths so reports and stderr cannot echo violations."""
     decoded = decode_public_text(value)
-    safe = redact_non_public_crop_references(decoded.variants[-1] if decoded.variants else "")
+    safe = decoded.variants[-1] if decoded.variants else ""
     has_invalid_value = any(_has_invalid_value(variant) for variant in decoded.variants)
     safe = INVALID_VALUE_RE.sub("invalid-rendered-value", safe)
     if has_invalid_value or decoded.limit_hit:
@@ -2913,15 +2900,7 @@ def _scan_directory(
         safe_path = _safe_report_text(relative_path.as_posix())
         route = _safe_report_text(public_route(relative_path))
         for reason in _value_reasons(relative_path.as_posix()):
-            findings.add(
-                Finding(
-                    root_label,
-                    root_identity,
-                    safe_path,
-                    route,
-                    "filename" if reason == "content" else reason,
-                )
-            )
+            findings.add(Finding(root_label, root_identity, safe_path, route, reason))
         try:
             metadata = entry.stat(follow_symlinks=False)
         except OSError:

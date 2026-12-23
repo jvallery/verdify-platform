@@ -32,7 +32,7 @@ _SPEC.loader.exec_module(main)
 TABLES = ("crop_catalog", "crops", "observations")
 ROWS = """
 INSERT INTO public.crop_catalog (id, slug, common_name, category, season)
-VALUES (1, 'basil', 'Basil', 'herb', 'warm'), (2, $1, 'Private', 'flower', 'warm');
+VALUES (1, 'basil', 'Basil', 'herb', 'warm');
 """
 CROPS = """
 INSERT INTO public.crops (id, name, zone, position, planted_date, stage, is_active, greenhouse_id, crop_catalog_id)
@@ -40,7 +40,7 @@ VALUES (1, 'Basil', 'east', 'E-1', current_date, 'vegetative', true, 'vallery', 
        (2, 'Basil', 'east', 'E-2', current_date, 'seed', true, 'vallery', 1),
        (3, 'Basil', 'east', 'E-3', current_date, 'seed', false, 'vallery', 1),
        (4, 'Basil', 'east', 'E-4', current_date, 'seed', true, 'elsewhere', 1),
-       (5, 'Private', 'east', 'E-5', current_date, 'seed', true, 'vallery', 2);
+       (5, 'Unlinked', 'east', 'E-5', current_date, 'seed', true, 'vallery', NULL);
 INSERT INTO public.observations (ts, obs_type, crop_id, health_score)
 VALUES (now() - interval '1 day', 'health', 1, 0.8), (now() - interval '2 days', 'health', 1, 0.61),
        (now() - interval '8 days', 'health', 1, 0.1), (now() - interval '1 day', 'note', 1, NULL),
@@ -61,7 +61,7 @@ async def _answers() -> list[httpx.Response]:
     conn = await asyncpg.connect(DSN)
     try:
         await conn.execute(tables_sql())
-        await conn.execute(ROWS.replace("$1", f"'{main.PUBLIC_CROP_EXCLUDE_SLUGS_DB[0]}'"))
+        await conn.execute(ROWS)
         await conn.execute(CROPS)
     finally:
         await conn.close()
@@ -78,6 +78,6 @@ def test_both_routes_answer_with_the_active_public_crops_of_the_greenhouse():
     assert (summary.status_code, by_greenhouse.status_code) == (200, 200)
     assert summary.json() == by_greenhouse.json()
     watched, unwatched = summary.json()
-    # The mean of the last seven days only; an inactive crop, another greenhouse and a non-public crop are left out.
+    # The mean of the last seven days only; an inactive crop, another greenhouse and a crop without a catalog link are left out.
     assert (watched["position"], watched["avg_health"], watched["obs_count"]) == ("E-1", 0.71, 2)
     assert (unwatched["position"], unwatched["avg_health"], unwatched["obs_count"]) == ("E-2", None, 0)

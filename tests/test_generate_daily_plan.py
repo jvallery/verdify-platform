@@ -8,8 +8,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from verdify_public import output_policy
-
 
 def load_generate_daily_plan():
     script_path = Path(__file__).resolve().parents[1] / "scripts" / "generate-daily-plan.py"
@@ -46,21 +44,6 @@ def test_db_query_uses_structured_psql_command(monkeypatch):
     assert kwargs["capture_output"] is True
     assert kwargs["text"] is True
     assert kwargs["check"] is False
-
-
-def test_public_text_redacts_non_public_crop_references():
-    module = load_generate_daily_plan()
-    policy = output_policy
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-
-    rendered = module.public_text(
-        f"Inspect {excluded.title()} observations and {excluded}-test notes before the next cycle."
-    )
-
-    assert not policy.is_public_crop(excluded.upper())
-    assert not policy.is_public_crop(None)
-    assert excluded not in rendered.casefold()
-    assert policy.PUBLIC_CROP_REDACTION in rendered
 
 
 @pytest.mark.parametrize("measurement", ["None%", "NaN%", "-Infinity °F", "inf kPa", "'.nan' ppm"])
@@ -101,26 +84,15 @@ def test_daily_summary_missing_measurements_remain_explicit_and_pass_guard(monke
     assert any(finding.reason == "invalid-rendered-value" for finding in guard.scan_root(tmp_path))
 
 
-def test_daily_summary_omits_non_public_crop_health(monkeypatch):
+def test_daily_summary_omits_crop_health_without_a_catalog_identity(monkeypatch):
     module = load_generate_daily_plan()
-    policy = output_policy
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     visible_crop = "public-test-crop"
-    excluded_note = "private-observation-marker"
 
     queries = []
 
     def fake_query(sql):
         queries.append(sql)
         return [
-            {
-                "name": excluded.title(),
-                "zone": "south",
-                "avg_health": 0.95,
-                "obs_count": 2,
-                "notes": [excluded_note, "second|note\nwith newline"],
-                "crop_catalog_slug": excluded,
-            },
             {
                 "name": visible_crop,
                 "zone": "east",
@@ -147,8 +119,6 @@ def test_daily_summary_omits_non_public_crop_health(monkeypatch):
         date(2026, 7, 11),
     )
 
-    assert excluded not in rendered.casefold()
-    assert excluded_note not in rendered
     assert visible_crop in rendered
     assert "healthy|first || healthy\nsecond" in rendered
     assert "identity-missing" not in rendered

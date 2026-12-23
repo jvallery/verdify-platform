@@ -28,8 +28,6 @@ import asyncpg
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.lab_publisher_db import publisher_server_settings  # noqa: E402
 from verdify_public.output_policy import (  # noqa: E402
-    PUBLIC_CROP_EXCLUDE_SLUGS,
-    PUBLIC_CROP_SQL_NAME_PATTERN,
     is_public_crop_record,
     public_crop_zone_joins,
     public_crop_zone_predicate,
@@ -352,14 +350,12 @@ async def render_zone(conn: asyncpg.Connection, zone_slug: str) -> tuple[str, st
         FROM crops c
         LEFT JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
         {public_crop_zone_joins()}
-        WHERE {public_crop_zone_predicate("$1", "cc.slug", "c.name", 2, 3)}
+        WHERE {public_crop_zone_predicate("$1", "cc.slug", "c.name")}
           AND c.greenhouse_id = 'vallery'
           AND c.is_active
         ORDER BY c.position, c.name
         """,
         d["zone_id"],
-        sorted(PUBLIC_CROP_EXCLUDE_SLUGS),
-        PUBLIC_CROP_SQL_NAME_PATTERN,
     )
     plantings_list = [dict(r) for r in plantings]
     plantings_list = [

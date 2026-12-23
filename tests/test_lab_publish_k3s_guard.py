@@ -16,11 +16,11 @@ import pytest
 import yaml
 from yaml.constructor import ConstructorError
 
-from verdify_public import output_policy as public_policy
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "lab-publish-k3s.sh"
 PREPARE_CACHE = REPO_ROOT / "scripts" / "prepare-lab-cache.sh"
+# A missing value that reached rendered text: the scanner refuses it, and its output must not repeat it.
+UNSAFE_TEXT = "USD None"
 
 
 def _prepare_environment(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -715,7 +715,6 @@ def test_cache_initializer_preserves_legacy_last_good_and_private_layout(tmp_pat
 def test_cache_initializer_never_promotes_unsafe_old_recovery_residue(tmp_path: Path, hazard: str):
     private_root = tmp_path / "work" / "publisher"
     old = private_root / ".layout-v1-old"
-    excluded = next(iter(public_policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     if hazard == "root-symlink":
         outside = tmp_path / "outside-old"
         outside.mkdir()
@@ -725,7 +724,7 @@ def test_cache_initializer_never_promotes_unsafe_old_recovery_residue(tmp_path: 
     else:
         old.mkdir(parents=True)
     if hazard == "content":
-        (old / "index.html").write_text(f"hidden {excluded}", encoding="utf-8")
+        (old / "index.html").write_text(f"hidden {UNSAFE_TEXT}", encoding="utf-8")
     elif hazard == "entry-symlink":
         outside = tmp_path / "outside.html"
         outside.write_text("outside", encoding="utf-8")
@@ -742,7 +741,7 @@ def test_cache_initializer_never_promotes_unsafe_old_recovery_residue(tmp_path: 
     output = proc.stdout + proc.stderr
     assert proc.returncode != 0
     assert output.strip() == "Lab cache recovery residue validation failed"
-    assert excluded not in output.casefold()
+    assert UNSAFE_TEXT.casefold() not in output.casefold()
     assert old.is_dir()
     assert old.is_symlink() is (hazard == "root-symlink")
     assert not (private_root / "public").exists()
@@ -1032,8 +1031,7 @@ def test_cache_initializer_existing_marker_never_skips_changed_live_validation(t
     assert second_marker["tree_digest"] != first_marker["tree_digest"]
     assert second_raw != first_raw
 
-    excluded = next(iter(public_policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    (live / "index.html").write_text(f"unsafe {excluded}", encoding="utf-8")
+    (live / "index.html").write_text(f"unsafe {UNSAFE_TEXT}", encoding="utf-8")
     third = subprocess.run(
         command,
         env=_prepare_environment(),
@@ -1044,7 +1042,7 @@ def test_cache_initializer_existing_marker_never_skips_changed_live_validation(t
     output = third.stdout + third.stderr
     assert third.returncode != 0
     assert output.strip() == "Lab cache public tree validation failed"
-    assert excluded not in output.casefold()
+    assert UNSAFE_TEXT.casefold() not in output.casefold()
     assert marker_path.read_text(encoding="utf-8") == second_raw
 
 
@@ -1077,8 +1075,7 @@ def test_cache_initializer_does_not_scan_unserved_legacy_on_warm_tree(tmp_path: 
     live.mkdir(parents=True)
     legacy.mkdir()
     (live / "index.html").write_text("existing last-good", encoding="utf-8")
-    excluded = next(iter(public_policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    (legacy / "unsafe.html").write_text(f"hidden {excluded}", encoding="utf-8")
+    (legacy / "unsafe.html").write_text(f"hidden {UNSAFE_TEXT}", encoding="utf-8")
     (legacy / "unsafe-link").symlink_to(legacy / "unsafe.html")
 
     proc = subprocess.run(
@@ -1099,7 +1096,7 @@ def test_cache_initializer_does_not_scan_unserved_legacy_on_warm_tree(tmp_path: 
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
     assert "scans=1" in output
-    assert excluded not in output.casefold()
+    assert UNSAFE_TEXT.casefold() not in output.casefold()
     assert (live / "index.html").read_text(encoding="utf-8") == "existing last-good"
     _read_layout_attestation(work / "publisher" / ".layout-v2-scanned-ready")
     assert (legacy / "unsafe-link").is_symlink()
@@ -1113,9 +1110,8 @@ def test_cache_initializer_rejects_unsafe_bootstrap_and_preserves_live(tmp_path:
     live.mkdir(parents=True)
     bootstrap.mkdir()
     (live / "old-only.html").write_text("existing last-good", encoding="utf-8")
-    excluded = next(iter(public_policy.PUBLIC_CROP_EXCLUDE_SLUGS))
     if hazard == "content":
-        (bootstrap / "index.html").write_text(f"hidden {excluded}", encoding="utf-8")
+        (bootstrap / "index.html").write_text(f"hidden {UNSAFE_TEXT}", encoding="utf-8")
     elif hazard == "symlink":
         target = tmp_path / "outside.html"
         target.write_text("outside", encoding="utf-8")
@@ -1145,7 +1141,7 @@ def test_cache_initializer_rejects_unsafe_bootstrap_and_preserves_live(tmp_path:
     output = proc.stdout + proc.stderr
     assert proc.returncode != 0
     assert output.strip() == "Lab cache public tree validation failed"
-    assert excluded not in output.casefold()
+    assert UNSAFE_TEXT.casefold() not in output.casefold()
     assert (live / "old-only.html").read_text(encoding="utf-8") == "existing last-good"
     assert not (live / "index.html").exists()
     assert not (work / "publisher" / ".layout-v2-scanned-ready").exists()

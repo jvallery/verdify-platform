@@ -2,26 +2,14 @@
 
 from __future__ import annotations
 
-import argparse
 import base64
 import binascii
 import html
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from urllib.parse import unquote, unquote_plus
 
-# These catalog rows remain available to greenhouse control but must not be
-# identified in unauthenticated API responses, public pages, search indexes,
-# metadata, structured data, or downloadable public datasets.
-PUBLIC_CROP_EXCLUDE_SLUGS = frozenset({"cannabis"})
-PUBLIC_CROP_REDACTION = "non-public crop"
-PUBLIC_CROP_SQL_NAME_PATTERN = (
-    r"(^|[^A-Za-z0-9])("
-    + "|".join(re.escape(value) for value in sorted(PUBLIC_CROP_EXCLUDE_SLUGS))
-    + r")([^A-Za-z0-9]|$)"
-)
 PUBLIC_DECODE_WINDOW_CHARS = 64 * 1024
 PUBLIC_DECODE_OVERLAP_CHARS = 1024
 PUBLIC_DECODE_MAX_ROUNDS = 6
@@ -45,16 +33,6 @@ UNPADDED_BASE64_TOKEN_RE = re.compile(
 DATA_IMAGE_BASE64_RE = re.compile(
     r"(data:image/(?:png|jpe?g);base64,)[A-Za-z0-9+/]+={0,2}",
     flags=re.IGNORECASE,
-)
-PUBLIC_CROP_REFERENCE_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?:"
-    + "|".join(re.escape(identifier) for identifier in sorted(PUBLIC_CROP_EXCLUDE_SLUGS, key=len, reverse=True))
-    + r")(?![A-Za-z0-9])",
-    flags=re.IGNORECASE,
-)
-PUBLIC_UNPADDED_BASE64_REFERENCES = tuple(
-    base64.urlsafe_b64encode(identifier.encode()).decode().rstrip("=")
-    for identifier in sorted(PUBLIC_CROP_EXCLUDE_SLUGS)
 )
 SQL_ALIAS_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -107,20 +85,13 @@ def public_crop_zone_identity_sql(
     return f"COALESCE({crop}.zone_id, {shelf}.zone_id, {legacy}.id)"
 
 
-def public_crop_sql_predicate(
-    slug_expression: str,
-    name_expression: str,
-    slug_parameter: int,
-    name_parameter: int,
-) -> str:
-    """Shared SQL half of the fail-closed protected-record policy."""
+def public_crop_sql_predicate(slug_expression: str, name_expression: str) -> str:
+    """SQL half of the identity check: a crop is public only with a catalog slug and a name."""
     return (
         f"{slug_expression} IS NOT NULL "
         f"AND btrim({slug_expression}) <> '' "
-        f"AND lower(btrim({slug_expression})) <> ALL(${slug_parameter}::text[]) "
         f"AND {name_expression} IS NOT NULL "
-        f"AND btrim({name_expression}) <> '' "
-        f"AND NOT ({name_expression} ~* ${name_parameter})"
+        f"AND btrim({name_expression}) <> ''"
     )
 
 
@@ -128,20 +99,18 @@ def public_crop_zone_predicate(
     zone_expression: str,
     slug_expression: str,
     name_expression: str,
-    slug_parameter: int,
-    name_parameter: int,
     *,
     crop_alias: str = "c",
 ) -> str:
-    """Single shared zone-membership plus protected-record predicate."""
+    """Single shared zone-membership plus crop-identity predicate."""
     return (
         f"{public_crop_zone_identity_sql(crop_alias)} = {zone_expression} "
-        f"AND {public_crop_sql_predicate(slug_expression, name_expression, slug_parameter, name_parameter)}"
+        f"AND {public_crop_sql_predicate(slug_expression, name_expression)}"
     )
 
 
-def _normalized_identifier(identifier: object) -> str:
-    return str(identifier or "").strip().casefold()
+def _present(value: object) -> bool:
+    return bool(str(value or "").strip())
 
 
 def _text_windows(text: str) -> Iterator[str]:
@@ -214,8 +183,6 @@ def _transforms(value: str) -> tuple[list[str], bool]:
 
 
 def _has_base64_decode_candidate(value: str) -> bool:
-    if any(encoded in value for encoded in PUBLIC_UNPADDED_BASE64_REFERENCES):
-        return True
     if "=" not in value and value.islower():
         return False
     if len(value) > PUBLIC_DECODE_MAX_BASE64_TOKEN_CHARS and OVERSIZED_BASE64_TOKEN_RE.search(value):
@@ -267,88 +234,13 @@ def decode_public_text(value: object) -> PublicDecodeResult:
     return PublicDecodeResult(tuple(variants), limit_hit)
 
 
-def iter_decoded_public_text_variants(value: object) -> Iterator[str]:
-    """Yield bounded decoding variants used by API redaction and artifact scans."""
-    yield from decode_public_text(value).variants
-
-
-def is_public_crop(identifier: object) -> bool:
-    """Return whether a non-empty canonical catalog identifier is publishable."""
-    normalized = _normalized_identifier(identifier)
-    return bool(normalized) and not contains_non_public_crop_reference(identifier)
-
-
-def contains_non_public_crop_reference(value: object) -> bool:
-    """Return whether prose or a path identifies an excluded crop."""
-    decoded = decode_public_text(value)
-    return decoded.limit_hit or any(PUBLIC_CROP_REFERENCE_RE.search(variant) for variant in decoded.variants)
-
-
 def is_public_crop_record(
     catalog_slug: object,
     display_name: object = None,
     *,
     occupied: bool = True,
 ) -> bool:
-    """Classify a crop-bearing row, permitting truly empty position rows only."""
+    """Classify a crop-bearing row: an occupied one needs a catalog slug and a name, an empty position needs neither."""
     if not occupied:
         return True
-    if not is_public_crop(catalog_slug):
-        return False
-    normalized_name = _normalized_identifier(display_name)
-    return bool(normalized_name) and not contains_non_public_crop_reference(display_name)
-
-
-def redact_non_public_crop_references(value: object) -> str:
-    """Remove excluded crop identifiers from otherwise-public prose."""
-    text = str(value or "")
-    original = text
-    text = PUBLIC_CROP_REFERENCE_RE.sub(PUBLIC_CROP_REDACTION, text)
-    decoded = decode_public_text(text)
-    if decoded.limit_hit or any(PUBLIC_CROP_REFERENCE_RE.search(variant) for variant in decoded.variants):
-        return PUBLIC_CROP_REDACTION
-    if text != original:
-        return text
-    return text
-
-
-def redact_public_data(value: object) -> object:
-    """Recursively redact strings while preserving public response value types."""
-    if isinstance(value, str):
-        return redact_non_public_crop_references(value)
-    if isinstance(value, dict):
-        return {
-            redact_non_public_crop_references(key) if isinstance(key, str) else key: redact_public_data(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [redact_public_data(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(redact_public_data(item) for item in value)
-    return value
-
-
-def redact_file(path: Path) -> bool:
-    """Redact a UTF-8 text file in place; return whether it changed."""
-    original = path.read_text(encoding="utf-8")
-    redacted = redact_non_public_crop_references(original)
-    if redacted == original:
-        return False
-    path.write_text(redacted, encoding="utf-8")
-    return True
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Apply Verdify's public prose redaction policy to text files.")
-    parser.add_argument("--in-place", action="store_true", help="Rewrite each file in place.")
-    parser.add_argument("files", nargs="+", type=Path)
-    args = parser.parse_args()
-    if not args.in_place:
-        parser.error("--in-place is required")
-    for path in args.files:
-        redact_file(path)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    return _present(catalog_slug) and _present(display_name)

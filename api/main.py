@@ -71,15 +71,10 @@ from verdify_public import grafana_public  # noqa: E402
 from verdify_public.build_provenance import image_git_sha  # noqa: E402
 from verdify_public.camera_cache import PublicCameraCache  # noqa: E402
 from verdify_public.output_policy import (  # noqa: E402
-    PUBLIC_CROP_EXCLUDE_SLUGS,
-    PUBLIC_CROP_SQL_NAME_PATTERN,
-    is_public_crop,
     is_public_crop_record,
     public_crop_sql_predicate,
     public_crop_zone_joins,
     public_crop_zone_predicate,
-    redact_non_public_crop_references,
-    redact_public_data,
 )
 from verdify_schemas import (  # noqa: E402
     AlertEnvelope,
@@ -123,7 +118,6 @@ FIRMWARE_SETPOINT_PARAMS = frozenset(SETPOINT_MAP_REG.values())
 HOUSE_BAND_COMPUTED_PARAMS = frozenset(
     name for name in CROP_BAND_REG if name.startswith("temp_") or name in {"vpd_high", "vpd_low"}
 )
-PUBLIC_CROP_EXCLUDE_SLUGS_DB = sorted(PUBLIC_CROP_EXCLUDE_SLUGS)
 PUBLIC_CROP_FIELDS = (
     "id",
     "name",
@@ -577,7 +571,7 @@ def _sql_columns(alias: str, fields: tuple[str, ...]) -> str:
 
 def _project_public_record(row: object, fields: tuple[str, ...] | frozenset[str]) -> dict:
     record = dict(row)
-    return redact_public_data({field: record[field] for field in sorted(fields) if field in record})
+    return {field: record[field] for field in sorted(fields) if field in record}
 
 
 def _json_list(value: object) -> list:
@@ -709,40 +703,6 @@ def _project_resource_health_detail(value: object) -> dict:
     return result
 
 
-def _public_crop_sql_predicate(
-    slug_expression: str,
-    name_expression: str,
-    slug_parameter: int,
-    name_parameter: int,
-) -> str:
-    """SQL half of the shared fail-closed record policy, before pagination."""
-    return public_crop_sql_predicate(slug_expression, name_expression, slug_parameter, name_parameter)
-
-
-def _public_crop_sql_parameters() -> tuple[list[str], str]:
-    return PUBLIC_CROP_EXCLUDE_SLUGS_DB, PUBLIC_CROP_SQL_NAME_PATTERN
-
-
-def _public_crop_zone_sql_predicate(
-    zone_expression: str,
-    slug_expression: str,
-    name_expression: str,
-    slug_parameter: int,
-    name_parameter: int,
-    *,
-    crop_alias: str = "c",
-) -> str:
-    """Use one zone identity and protected-record predicate at every zone surface."""
-    return public_crop_zone_predicate(
-        zone_expression,
-        slug_expression,
-        name_expression,
-        slug_parameter,
-        name_parameter,
-        crop_alias=crop_alias,
-    )
-
-
 EQUIPMENT_SWITCH_SETPOINTS = {
     "sw_irrigation_enabled": "irrigation_enabled",
     "sw_irrigation_wall_enabled": "irrigation_wall_enabled",
@@ -771,7 +731,7 @@ _POSITION_CROP_FIELDS = (
 
 
 def _sanitize_public_position(row: object) -> dict:
-    """Preserve empty/public positions while hiding fail-closed crop occupancy."""
+    """Show a position as empty when its crop has no catalog slug or no name."""
     result = _project_public_record(row, PUBLIC_POSITION_FIELDS)
     occupied = bool(result.get("is_occupied"))
     public_occupancy = occupied and is_public_crop_record(
@@ -780,11 +740,11 @@ def _sanitize_public_position(row: object) -> dict:
         occupied=occupied,
     )
     if public_occupancy:
-        return redact_public_data(result)
+        return result
     for key in _POSITION_CROP_FIELDS:
         result[key] = None
     result["is_occupied"] = False
-    return redact_public_data(result)
+    return result
 
 
 def _public_crop_rows(
@@ -807,7 +767,7 @@ def _public_crop_history_rows(rows: object) -> list[dict]:
 
 
 def _public_observation_rows(rows: object) -> list[dict]:
-    """Keep truly crop-less observations; fail closed for crop-linked rows."""
+    """Keep crop-less observations, and crop-linked ones whose crop has a catalog slug and a name."""
     public_rows: list[dict] = []
     for row in rows:
         record = dict(row)
@@ -821,17 +781,17 @@ def _public_observation_rows(rows: object) -> list[dict]:
 
 
 async def _require_public_crop(conn, crop_id: int, greenhouse_id: str | None = None) -> None:
-    """Return 404 for missing, excluded, or identity-less crop records."""
+    """Return 404 for missing or identity-less crop records."""
     sql = f"""
         SELECT cc.slug AS crop_catalog_slug, c.name
         FROM crops c
         JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
         WHERE c.id = $1
-          AND {_public_crop_sql_predicate("cc.slug", "c.name", 2, 3)}
+          AND {public_crop_sql_predicate("cc.slug", "c.name")}
     """
-    args: list[object] = [crop_id, *_public_crop_sql_parameters()]
+    args: list[object] = [crop_id]
     if greenhouse_id is not None:
-        sql += " AND c.greenhouse_id = $4"
+        sql += " AND c.greenhouse_id = $2"
         args.append(greenhouse_id)
     row = await conn.fetchrow(sql, *args)
     if row is None or not is_public_crop_record(row["crop_catalog_slug"], row["name"], occupied=True):
@@ -2027,7 +1987,7 @@ async def health():
     # MCP server health is monitored by the ingestor (the daily_review task), not the API.
     # The API can't reach localhost:8000 from inside Docker (MCP binds to 127.0.0.1 on host).
 
-    return redact_public_data({"status": overall, "checks": checks})
+    return {"status": overall, "checks": checks}
 
 
 @app.get("/health/detailed")
@@ -2068,7 +2028,7 @@ async def health_detailed():
     }
     if db_error is not None:
         result["checks"]["db_error"] = db_error
-    return redact_public_data(result)
+    return result
 
 
 # ── Greenhouse ──
@@ -2079,7 +2039,7 @@ PUBLIC_GREENHOUSE_COLUMNS = ", ".join(PUBLIC_GREENHOUSE_FIELDS)
 
 def _public_greenhouse(row: object) -> dict:
     record = dict(row)
-    return redact_public_data({field: record.get(field) for field in PUBLIC_GREENHOUSE_FIELDS})
+    return {field: record.get(field) for field in PUBLIC_GREENHOUSE_FIELDS}
 
 
 @app.get("/api/v1/greenhouses")
@@ -2105,14 +2065,13 @@ async def get_greenhouse(greenhouse_id: str):
             JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
             WHERE c.greenhouse_id = $1
               AND c.is_active
-              AND {_public_crop_sql_predicate("cc.slug", "c.name", 2, 3)}
+              AND {public_crop_sql_predicate("cc.slug", "c.name")}
             """,
             greenhouse_id,
-            *_public_crop_sql_parameters(),
         )
         result = _public_greenhouse(row)
         result["active_crops"] = crops
-    return redact_public_data(result)
+    return result
 
 
 # ── Crops (greenhouse-scoped + legacy aliases) ──
@@ -2140,10 +2099,10 @@ async def list_crops(
         JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
         WHERE c.is_active = $1
           AND c.greenhouse_id = $2
-          AND {_public_crop_sql_predicate("cc.slug", "c.name", 3, 4)}
+          AND {public_crop_sql_predicate("cc.slug", "c.name")}
     """
-    params = [active, greenhouse_id, *_public_crop_sql_parameters()]
-    idx = 5
+    params: list[object] = [active, greenhouse_id]
+    idx = 3
     if zone:
         query += f" AND c.zone = ${idx}"
         params.append(zone)
@@ -2169,10 +2128,9 @@ async def get_crop(crop_id: int):
             FROM crops c
             JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
             WHERE c.id = $1
-              AND {_public_crop_sql_predicate("cc.slug", "c.name", 2, 3)}
+              AND {public_crop_sql_predicate("cc.slug", "c.name")}
             """,
             crop_id,
-            *_public_crop_sql_parameters(),
         )
         public_rows = _public_crop_rows([row], fields=PUBLIC_CROP_RESPONSE_FIELDS) if row else []
         if not public_rows:
@@ -2190,8 +2148,8 @@ async def get_crop(crop_id: int):
 
         result = public_rows[0]
         result["latest_health"] = float(health) if health else None
-        result["recent_observations"] = redact_public_data([dict(o) for o in recent_obs])
-    return redact_public_data(result)
+        result["recent_observations"] = [dict(o) for o in recent_obs]
+    return result
 
 
 @app.post("/api/v1/greenhouses/{greenhouse_id}/crops", status_code=201)
@@ -2390,11 +2348,10 @@ async def recent_observations(limit: Annotated[int, Query(ge=1, le=500)] = 20):
             LEFT JOIN crops c ON o.crop_id = c.id
             LEFT JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
             WHERE o.crop_id IS NULL
-               OR ({_public_crop_sql_predicate("cc.slug", "c.name", 2, 3)})
+               OR ({public_crop_sql_predicate("cc.slug", "c.name")})
             ORDER BY o.ts DESC LIMIT $1
         """,
             limit,
-            *_public_crop_sql_parameters(),
         )
     return _public_observation_rows(rows)
 
@@ -2463,7 +2420,7 @@ async def crop_health(crop_id: int, days: Annotated[int, Query(ge=1, le=365)] = 
             crop_id,
             str(days),
         )
-    return redact_public_data([dict(r) for r in rows])
+    return [dict(r) for r in rows]
 
 
 @app.get("/api/v1/greenhouses/{greenhouse_id}/health", response_model=list[CropHealthSummaryItem])
@@ -2482,12 +2439,11 @@ async def health_summary(greenhouse_id: str = DEFAULT_GREENHOUSE):
             LEFT JOIN observations o ON c.id = o.crop_id AND o.health_score IS NOT NULL AND o.ts > now() - interval '7 days'
             WHERE c.is_active = true
               AND c.greenhouse_id = $1
-              AND {_public_crop_sql_predicate("cc.slug", "c.name", 2, 3)}
+              AND {public_crop_sql_predicate("cc.slug", "c.name")}
             GROUP BY c.id, c.name, c.zone, c.position, c.stage, cc.slug
             ORDER BY c.zone, c.position
         """,
             greenhouse_id,
-            *_public_crop_sql_parameters(),
         )
     return _public_crop_rows(
         rows,
@@ -2515,17 +2471,15 @@ async def list_zones():
                 {public_crop_zone_joins()}
                 WHERE c.is_active
                   AND c.greenhouse_id = z.greenhouse_id
-                  AND {_public_crop_zone_sql_predicate("z.id", "cc.slug", "c.name", 1, 2)}
+                  AND {public_crop_zone_predicate("z.id", "cc.slug", "c.name")}
             ) c ON TRUE
-            WHERE z.greenhouse_id = $3
+            WHERE z.greenhouse_id = $1
             GROUP BY z.id, z.slug
             ORDER BY z.slug
             """,
-            PUBLIC_CROP_EXCLUDE_SLUGS_DB,
-            PUBLIC_CROP_SQL_NAME_PATTERN,
             DEFAULT_GREENHOUSE,
         )
-    return redact_public_data([dict(z) for z in zones])
+    return [dict(z) for z in zones]
 
 
 @app.get("/api/v1/zones/{zone}", response_model=ZoneDetail)
@@ -2545,11 +2499,10 @@ async def get_zone(zone: str):
             JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
             {public_crop_zone_joins()}
             WHERE c.is_active
-              AND {_public_crop_zone_sql_predicate("(SELECT id FROM zones WHERE slug = $1 AND greenhouse_id = $4)", "cc.slug", "c.name", 2, 3)}
+              AND {public_crop_zone_predicate("(SELECT id FROM zones WHERE slug = $1 AND greenhouse_id = $2)", "cc.slug", "c.name")}
             ORDER BY c.position
             """,
             zone,
-            *_public_crop_sql_parameters(),
             DEFAULT_GREENHOUSE,
         )
         public_crops = _public_crop_rows(crops)
@@ -2561,22 +2514,19 @@ async def get_zone(zone: str):
             JOIN crops c ON o.crop_id = c.id
             JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
             {public_crop_zone_joins()}
-            WHERE {_public_crop_zone_sql_predicate("(SELECT id FROM zones WHERE slug = $1 AND greenhouse_id = $4)", "cc.slug", "c.name", 2, 3)}
+            WHERE {public_crop_zone_predicate("(SELECT id FROM zones WHERE slug = $1 AND greenhouse_id = $2)", "cc.slug", "c.name")}
               AND o.ts > now() - interval '7 days'
             ORDER BY o.ts DESC LIMIT 10
         """,
             zone,
-            *_public_crop_sql_parameters(),
             DEFAULT_GREENHOUSE,
         )
 
-    return redact_public_data(
-        {
-            "zone": zone,
-            "crops": public_crops,
-            "recent_observations": _public_observation_rows(observations),
-        }
-    )
+    return {
+        "zone": zone,
+        "crops": public_crops,
+        "recent_observations": _public_observation_rows(observations),
+    }
 
 
 # ── System ──
@@ -2592,10 +2542,9 @@ async def status():
             WHERE greenhouse_id = $1
               AND is_occupied
               AND crop_catalog_slug IS NOT NULL
-              AND {_public_crop_sql_predicate("crop_catalog_slug", "crop_name", 2, 3)}
+              AND {public_crop_sql_predicate("crop_catalog_slug", "crop_name")}
             """,
             DEFAULT_GREENHOUSE,
-            *_public_crop_sql_parameters(),
         )
         obs_count = await conn.fetchval(
             f"""
@@ -2604,9 +2553,8 @@ async def status():
             LEFT JOIN crops c ON c.id = o.crop_id
             LEFT JOIN crop_catalog cc ON cc.id = c.crop_catalog_id
             WHERE o.crop_id IS NULL
-               OR ({_public_crop_sql_predicate("cc.slug", "c.name", 1, 2)})
-            """,
-            *_public_crop_sql_parameters(),
+               OR ({public_crop_sql_predicate("cc.slug", "c.name")})
+            """
         )
         latest = await conn.fetchval("SELECT MAX(ts) FROM climate")
     return {
@@ -2713,7 +2661,7 @@ async def get_dli_evidence(greenhouse_id: str = DEFAULT_GREENHOUSE):
                 """,
                 greenhouse_id,
             )
-    return DliEvidence.model_validate(redact_public_data(dict(row)))
+    return DliEvidence.model_validate(dict(row))
 
 
 @app.get("/api/v1/resources/daily")
@@ -2740,19 +2688,17 @@ async def daily_resource_accounting(
     (water, energy), health = await asyncio.gather(_resource_evidence(target_date, greenhouse_id), accounting_health())
     energy_payload = _project_energy_resource(energy) if energy else None
     health_payload = [_project_resource_health(row) for row in health]
-    return redact_public_data(
-        {
-            "date": target_date,
-            "greenhouse_id": greenhouse_id,
-            "water": _project_public_record(water, PUBLIC_WATER_RESOURCE_FIELDS) if water else None,
-            "energy": energy_payload,
-            "health": health_payload,
-            "contract": {
-                "water": "quality-filtered meter deltas; command-only runs never become gallons",
-                "energy": "whole controlled-runtime model and partial two-channel measurement are separate scopes",
-            },
-        }
-    )
+    return {
+        "date": target_date,
+        "greenhouse_id": greenhouse_id,
+        "water": _project_public_record(water, PUBLIC_WATER_RESOURCE_FIELDS) if water else None,
+        "energy": energy_payload,
+        "health": health_payload,
+        "contract": {
+            "water": "quality-filtered meter deltas; command-only runs never become gallons",
+            "energy": "whole controlled-runtime model and partial two-channel measurement are separate scopes",
+        },
+    }
 
 
 async def _fetch_public_band_trace_generated_at() -> object:
@@ -2843,7 +2789,7 @@ async def _read_public_band_trace(hours: int, greenhouse_id: str) -> PublicBandT
             desired_both_compliance_pct=_to_float(summary["desired_both_compliance_pct"]) if summary else None,
         ),
     )
-    return PublicBandTraceResponse.model_validate(redact_public_data(response.model_dump()))
+    return response
 
 
 _band_traces = SlowRead("band trace", _read_public_band_trace, ttl_s=300, max_age_s=3_600, wait_s=45)
@@ -2970,7 +2916,7 @@ async def public_data_health():
         checks=checks,
         pipeline_sources=pipeline_sources,
     )
-    return PublicDataHealthResponse.model_validate(redact_public_data(response.model_dump()))
+    return response
 
 
 def _public_planner_trigger(row) -> PublicPlannerTrigger | None:
@@ -3163,7 +3109,7 @@ async def public_planner_health():
         ],
         recent_triggers=[trigger for r in trigger_rows if (trigger := _public_planner_trigger(r)) is not None],
     )
-    return PublicPlannerHealthResponse.model_validate(redact_public_data(response.model_dump()))
+    return response
 
 
 @app.get("/api/v1/public/cameras/{camera_id}/latest.jpg")
@@ -3345,10 +3291,9 @@ async def public_home_metrics(greenhouse_id: str = DEFAULT_GREENHOUSE):
             FROM v_position_current
             WHERE greenhouse_id = $1
               AND is_occupied
-              AND {_public_crop_sql_predicate("crop_catalog_slug", "crop_name", 2, 3)}
+              AND {public_crop_sql_predicate("crop_catalog_slug", "crop_name")}
             """,
             greenhouse_id,
-            *_public_crop_sql_parameters(),
         )
         plan_count = await conn.fetchval(
             """
@@ -3593,7 +3538,6 @@ async def public_home_metrics(greenhouse_id: str = DEFAULT_GREENHOUSE):
         data_health_status=_overall_data_health(data_checks),
         data_health_warnings=warning_checks[:8],
     )
-    metrics = PublicHomeMetrics.model_validate(redact_public_data(metrics.model_dump()))
     _PUBLIC_HOME_METRICS_CACHE[cache_key] = (time.monotonic(), metrics)
     return metrics
 
@@ -3684,10 +3628,9 @@ async def public_evidence_snapshot(greenhouse_id: str = DEFAULT_GREENHOUSE):
             FROM v_position_current
             WHERE greenhouse_id = $1
               AND is_occupied
-              AND {_public_crop_sql_predicate("crop_catalog_slug", "crop_name", 2, 3)}
+              AND {public_crop_sql_predicate("crop_catalog_slug", "crop_name")}
             """,
             greenhouse_id,
-            *_public_crop_sql_parameters(),
         )
         plan_count = await conn.fetchval(
             """
@@ -3809,15 +3752,7 @@ async def public_evidence_snapshot(greenhouse_id: str = DEFAULT_GREENHOUSE):
             **climate_evidence,
             "last_validated_plan": dict(last_validated_plan) if last_validated_plan else None,
             "last_plan": dict(last_plan) if last_plan else None,
-            "latest_lesson": (
-                {
-                    **dict(latest_lesson),
-                    "category": redact_non_public_crop_references(latest_lesson["category"]),
-                    "lesson": redact_non_public_crop_references(latest_lesson["lesson"]),
-                }
-                if latest_lesson
-                else None
-            ),
+            "latest_lesson": dict(latest_lesson) if latest_lesson else None,
         },
         "operations": {
             "data_health_status": data_health_status,
@@ -3853,7 +3788,7 @@ async def public_evidence_snapshot(greenhouse_id: str = DEFAULT_GREENHOUSE):
             ),
         },
     }
-    return redact_public_data(response)
+    return response
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -3880,13 +3815,11 @@ async def get_topology(greenhouse_id: str = DEFAULT_GREENHOUSE):
         if row is None:
             raise HTTPException(404, "Greenhouse not found")
     record = dict(row)
-    return redact_public_data(
-        {
-            "greenhouse_id": record.get("greenhouse_id"),
-            "greenhouse_name": record.get("greenhouse_name"),
-            "zones": _project_topology_zones(record.get("zones")),
-        }
-    )
+    return {
+        "greenhouse_id": record.get("greenhouse_id"),
+        "greenhouse_name": record.get("greenhouse_name"),
+        "zones": _project_topology_zones(record.get("zones")),
+    }
 
 
 # ── Zone full detail ──────────────────────────────────────────────────
@@ -3915,15 +3848,14 @@ async def get_zone_full(zone_slug: str, greenhouse_id: str = DEFAULT_GREENHOUSE)
             {public_crop_zone_joins()}
             WHERE c.greenhouse_id = $2
               AND c.is_active
-              AND {_public_crop_zone_sql_predicate("$1", "cc.slug", "c.name", 3, 4)}
+              AND {public_crop_zone_predicate("$1", "cc.slug", "c.name")}
             """,
             row["zone_id"],
             greenhouse_id,
-            *_public_crop_sql_parameters(),
         )
     result = _project_zone_full(row)
     result["active_crops_fk_count"] = public_active_crops or 0
-    return redact_public_data(result)
+    return result
 
 
 # ── Positions (current state + history) ───────────────────────────────
@@ -3942,22 +3874,14 @@ async def list_positions(
         sql += " AND zone_slug = $2"
         params.append(zone_slug)
     if occupied_only:
-        slug_parameter = len(params) + 1
-        name_parameter = slug_parameter + 1
-        sql += " AND is_occupied AND " + _public_crop_sql_predicate(
-            "crop_catalog_slug",
-            "crop_name",
-            slug_parameter,
-            name_parameter,
-        )
-        params.extend(_public_crop_sql_parameters())
+        sql += " AND is_occupied AND " + public_crop_sql_predicate("crop_catalog_slug", "crop_name")
     sql += " ORDER BY zone_slug, shelf_slug, position_label"
     async with pool.acquire() as conn:
         rows = await conn.fetch(sql, *params)
     public_rows = [_sanitize_public_position(row) for row in rows]
     if occupied_only:
         public_rows = [row for row in public_rows if row["is_occupied"]]
-    return [PositionCurrentEntry.model_validate(redact_public_data(row)) for row in public_rows]
+    return [PositionCurrentEntry.model_validate(row) for row in public_rows]
 
 
 @app.get("/api/v1/positions/{position_id}")
@@ -3978,21 +3902,18 @@ async def get_position(position_id: int, greenhouse_id: str = DEFAULT_GREENHOUSE
             FROM v_crop_history h
             WHERE h.position_id = $1
               AND h.greenhouse_id = $2
-              AND {_public_crop_sql_predicate("crop_catalog_slug", "crop_name", 3, 4)}
+              AND {public_crop_sql_predicate("crop_catalog_slug", "crop_name")}
             ORDER BY planted_date DESC
             """,
             position_id,
             greenhouse_id,
-            *_public_crop_sql_parameters(),
         )
     public_current = _sanitize_public_position(current)
     public_history = _public_crop_history_rows(history_rows)
-    return redact_public_data(
-        {
-            "current": public_current,
-            "history": [CropHistoryEntry.model_validate(row).model_dump() for row in public_history],
-        }
-    )
+    return {
+        "current": public_current,
+        "history": [CropHistoryEntry.model_validate(row).model_dump() for row in public_history],
+    }
 
 
 @app.post("/api/v1/positions/{position_id}/plant", status_code=201)
@@ -4240,10 +4161,9 @@ async def list_crop_catalog():
             f"""
             SELECT {_sql_columns("c", PUBLIC_CATALOG_FIELDS)}
             FROM v_crop_catalog_with_profiles c
-            WHERE {_public_crop_sql_predicate("slug", "common_name", 1, 2)}
+            WHERE {public_crop_sql_predicate("slug", "common_name")}
             ORDER BY slug
-            """,
-            *_public_crop_sql_parameters(),
+            """
         )
     public_rows = _public_crop_rows(
         rows,
@@ -4257,18 +4177,15 @@ async def list_crop_catalog():
 @app.get("/api/v1/crop-catalog/{slug}")
 async def get_crop_catalog_entry(slug: str):
     """Single catalog entry + hourly profile detail."""
-    if not is_public_crop(slug):
-        raise HTTPException(404, "Crop catalog entry not found")
     async with pool.acquire() as conn:
         entry = await conn.fetchrow(
             f"""
             SELECT {_sql_columns("c", PUBLIC_CATALOG_FIELDS)}
             FROM v_crop_catalog_with_profiles c
             WHERE slug = $1
-              AND {_public_crop_sql_predicate("slug", "common_name", 2, 3)}
+              AND {public_crop_sql_predicate("slug", "common_name")}
             """,
             slug,
-            *_public_crop_sql_parameters(),
         )
         public_entries = (
             _public_crop_rows(
@@ -4291,12 +4208,10 @@ async def get_crop_catalog_entry(slug: str):
             """,
             slug,
         )
-    return redact_public_data(
-        {
-            "entry": _project_catalog_record(public_entries[0]),
-            "hourly_profiles": [_project_public_record(h, PUBLIC_CATALOG_HOURLY_FIELDS) for h in hours],
-        }
-    )
+    return {
+        "entry": _project_catalog_record(public_entries[0]),
+        "hourly_profiles": [_project_public_record(h, PUBLIC_CATALOG_HOURLY_FIELDS) for h in hours],
+    }
 
 
 # ── Equipment, switches, sensors (read-only for now) ──────────────────

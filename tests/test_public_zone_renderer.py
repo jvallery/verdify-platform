@@ -7,8 +7,6 @@ import types
 from datetime import date
 from pathlib import Path
 
-from verdify_public import output_policy as policy
-
 
 def load_renderer():
     if "asyncpg" not in sys.modules and importlib.util.find_spec("asyncpg") is None:
@@ -26,8 +24,7 @@ def load_renderer():
 
 
 class Connection:
-    def __init__(self, excluded: str):
-        self.excluded = excluded
+    def __init__(self):
         self.fetch_sql = ""
 
     async def fetchrow(self, _sql, _zone_slug):
@@ -46,9 +43,9 @@ class Connection:
             "active_crops_fk_count": 3,
         }
 
-    async def fetch(self, sql, _zone_id, excluded_slugs, excluded_name_pattern):
+    async def fetch(self, sql, *args):
         self.fetch_sql = sql
-        self.fetch_args = (_zone_id, excluded_slugs, excluded_name_pattern)
+        self.fetch_args = args
         base = {
             "position_label": "SOUTH-FLOOR",
             "crop_variety": None,
@@ -59,19 +56,18 @@ class Connection:
         }
         return [
             {**base, "crop_name": "Canna lily", "crop_catalog_slug": "canna"},
-            {**base, "crop_name": self.excluded.title(), "crop_catalog_slug": self.excluded},
-            {**base, "crop_name": "unknown", "crop_catalog_slug": None},
+            {**base, "crop_name": "identity-missing", "crop_catalog_slug": None},
+            {**base, "crop_name": " ", "crop_catalog_slug": "lettuce"},
         ]
 
 
 def test_zone_count_and_planting_table_use_same_fail_closed_records():
     renderer = load_renderer()
-    excluded = next(iter(policy.PUBLIC_CROP_EXCLUDE_SLUGS))
-    conn = Connection(excluded)
+    conn = Connection()
 
     _filename, content, blocks = asyncio.run(renderer.render_zone(conn, "south"))
 
-    assert excluded not in content.casefold()
+    assert "identity-missing" not in content
     assert "Canna lily" in blocks["current-plantings"]
     assert "<strong>1</strong><p>Public active crop records." in blocks["zone-profile"]
     assert "FROM crops c" in conn.fetch_sql
@@ -81,4 +77,4 @@ def test_zone_count_and_planting_table_use_same_fail_closed_records():
     assert "v_position_current" not in conn.fetch_sql
     assert "America/Denver" in conn.fetch_sql
     assert "CURRENT_DATE" not in conn.fetch_sql
-    assert conn.fetch_args == (1, sorted(policy.PUBLIC_CROP_EXCLUDE_SLUGS), policy.PUBLIC_CROP_SQL_NAME_PATTERN)
+    assert conn.fetch_args == (1,)

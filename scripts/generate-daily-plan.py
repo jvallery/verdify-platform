@@ -33,10 +33,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
-from verdify_public.output_policy import (  # noqa: E402
-    is_public_crop_record,
-    redact_non_public_crop_references,
-)
+from verdify_public.output_policy import is_public_crop_record  # noqa: E402
 from verdify_schemas import DailyPlanVaultFrontmatter  # noqa: E402
 
 CONTENT_DIR = Path("/srv/verdify/verdify-site/content/plans")
@@ -109,7 +106,7 @@ def _sql_literal(value: object) -> str:
 
 def public_text(value: object) -> str:
     """Scrub implementation names and avoid Quartz dollar-sign math parsing."""
-    text = redact_non_public_crop_references(value)
+    text = str(value or "")
     # Stored vision/planner prose can contain a missing measurement such as
     # "None%". Keep that uncertainty explicit without presenting it as a value.
     text = re.sub(
