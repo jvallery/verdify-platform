@@ -280,6 +280,17 @@ describe("link strategies", () => {
       )
     })
 
+    test("a link with a leading slash starts at the root, beside a page of the same name", () => {
+      const cur = "start/contact" as FullSlug
+      const optsWithAliasCollision: TransformOptions = {
+        strategy: "shortest",
+        allSlugs: ["climate", "start/climate", "start/contact"] as FullSlug[],
+      }
+
+      assert.strictEqual(path.transformLink(cur, "/climate", optsWithAliasCollision), "../climate")
+      assert.strictEqual(path.transformLink(cur, "/climate#sun", optsWithAliasCollision), "../climate#sun")
+    })
+
     test("from index", () => {
       const cur = "index" as FullSlug
       assert.strictEqual(path.transformLink(cur, "d", opts), "./a/b/d")

@@ -236,7 +236,8 @@ export function transformLink(src: FullSlug, target: string, opts: TransformOpti
     const canonicalSlug = stripSlashes(targetSlug.slice(".".length))
     let [targetCanonical, targetAnchor] = splitAnchor(canonicalSlug)
 
-    if (opts.strategy === "shortest") {
+    // A link that begins with a slash starts at the root of the site, whatever lies next to the page.
+    if (opts.strategy === "shortest" && !target.startsWith("/")) {
       // A bare Markdown link is still relative to the source page. Prefer an
       // exact sibling before searching aliases by filename; otherwise an alias
       // such as `growing/herbs` makes `[Herbs](herbs)` look ambiguous and the

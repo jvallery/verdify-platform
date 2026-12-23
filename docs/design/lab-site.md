@@ -6,7 +6,7 @@ The site shows one real greenhouse as it is, to people who have never heard of i
 
 ## Change a sentence
 
-1. Change the file in `deploy/k8s/lab-content/pages/` on a branch. `/start/contact` is `start__contact.md`. On that page the link to `/climate` needs its full address: the site build takes a bare `/climate` for the page next door, and `/start/climate` is an old address.
+1. Change the file in `deploy/k8s/lab-content/pages/` on a branch. `/start/contact` is `start__contact.md`.
 2. Run `.venv/bin/python scripts/check-lab-pages.py`. It names every mistake. CI runs it too.
 3. Merge when the checks are green. The sentence is on the site within 70 minutes. To take it back, revert the pull request.
 
