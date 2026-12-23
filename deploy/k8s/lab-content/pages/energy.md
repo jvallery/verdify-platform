@@ -20,7 +20,7 @@ The gallons are the same as on [Water](/water), which also says which months are
 
 ## What is measured and what is calculated
 
-Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. Over 55 days between October 21 and December 22, 2026 the meter and the calculation differed by 3%.
+Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. On the 61 days with a full reading from October 21 to December 22, 2026 the calculation gave 3% more than the meter.
 
 The lamps are on no meter. The table takes the watts on their labels and the hours they were on. Even their number was uncertain in December 2026: one list of the equipment counted 34 lamps over the shelves, another 15. The table goes by 34. With 15, the lamps would use about two fifths of the electricity instead of half.
 
@@ -60,7 +60,7 @@ This meter hardly sees the lamps. After dark in December 2026, with all lamps on
 
 ## What would save money
 
-On December 22, 2026 three things were open. We name no amount, because nobody had checked it.
+On December 22, 2026 three ways to save were still open. We name no amounts, because nobody had checked them.
 
 - End the orchid mist in the afternoon. Water that evaporates after sunset costs heat twice: once to evaporate it, and once to warm the outside air that replaces the damp air.
 - Do not run the fogger while the vent is open to dry the greenhouse.
