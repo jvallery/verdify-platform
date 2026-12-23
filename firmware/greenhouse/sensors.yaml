@@ -232,11 +232,11 @@ sensor:
     state_class: measurement
     accuracy_decimals: 0
     lambda: |-
-      // ADC baseline offset: 0.142V at 12dB attenuation = 2820 lux phantom reading.
-      // Subtract offset voltage before scaling.  Confirmed by 72h of nighttime data
-      // reading a constant 2820 lux while Tempest reads 0.
-      float v = id(lux_raw_v).state - 0.142f;
-      if (v < 0.0f) v = 0.0f;
+      // 0.1425 V: ESP-IDF reports raw count 0 at 12 dB as 142 mV. It means "2,820 lx or less", not an offset, and is sent as 0.
+      // 5/3.3: the board divides the meter's 5 V down to 3.3 V at the pin.
+      // 65535/5: the meter's range, 0 to 65,535 lx as 0 to 5 V (assumed). No factor: on grey days it agrees with the PAR meter.
+      const float v = id(lux_raw_v).state;
+      if (v < 0.1425f) return 0.0f;
       return v * (5.0f/3.3f) * (65535.0f/5.0f);
     filters:
       - clamp:
@@ -1406,9 +1406,9 @@ sensor:
 
   # --------------------------------------------------------------------------
   # 8. DLI — availability-bearing interior crop evidence (B5 / ADR-008)
-  # The physical interior sensor is broken.  Keep the legacy proxy accumulator
-  # internal for forensics, but publish NAN until an operator validates a
-  # replacement sensor.  Companion text sensors below carry reason/provenance.
+  # The database makes the light sum from the canopy PAR meter (v_dli_daily).
+  # Keep the legacy proxy accumulator internal for forensics, but publish NAN.
+  # Companion text sensors below carry reason/provenance.
   # --------------------------------------------------------------------------
   - platform: template
     id: dli_sensor
