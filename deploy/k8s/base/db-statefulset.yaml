@@ -125,6 +125,10 @@ spec:
           volumeMounts:
             - name: db-data
               mountPath: /var/lib/postgresql/data
+            # Parallel queries share their work through /dev/shm. The container default of 64 MB is too small for the
+            # sessions of all clients together: a query then fails with "could not resize shared memory segment".
+            - name: shared-memory
+              mountPath: /dev/shm
           # verdify-platform#1547: crash recovery of the sole
           # production writer must not be killed by liveness. The startupProbe
           # holds liveness off for up to 30 min (10 s x 180) while WAL replays;
@@ -148,6 +152,9 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 30
             timeoutSeconds: 5
+      volumes:
+        - name: shared-memory
+          emptyDir: {medium: Memory, sizeLimit: 1Gi}  # only what is used counts against the pod's memory limit
   volumeClaimTemplates:
     - apiVersion: v1
       kind: PersistentVolumeClaim
