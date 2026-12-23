@@ -122,6 +122,8 @@ esphome:
 
 esp32:
   board: esp32dev
+  # The controller's own table. ESPHome 2026.11.1 would write one with a larger nvs partition (0x70000).
+  partitions: partitions.csv
   # ESPHome 2026.11.1 builds ESP32 natively by default, which ignores platform_version. PlatformIO goes in
   # ESPHome 2027.2.0 (#2223). The compile check and the firmware builder also pass --toolchain platformio.
   toolchain: platformio
