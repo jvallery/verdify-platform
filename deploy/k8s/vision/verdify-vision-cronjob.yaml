@@ -61,10 +61,9 @@ spec:
           containers:
             - name: vision
               # Canonical image-name KEY only (never pulled as-is): the
-              # overlays/prod image transformers rewrite it to the ingestor
-              # release pin, registry.vallery.net/verdifyconsultancy/verdify-ingestor@sha256
-              # (release-pins.yaml), so vision advances in lock-step with the
-              # ingestor on each promotion + gated sync.
+              # overlays/prod images: entry rewrites it to the ingestor's digest,
+              # registry.vallery.net/verdifyconsultancy/verdify-ingestor@sha256,
+              # so vision advances in lock-step with the ingestor on each release.
               image: ghcr.io/verdifyconsultancy/verdify-ingestor
               imagePullPolicy: IfNotPresent
               command: ["sh", "-c"]

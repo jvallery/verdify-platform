@@ -9,7 +9,7 @@ Three checks:
    `registry.vallery.net/<repo>[:<tag>]@sha256:<64 hex>`. Third-party images are custody copies
    (`registry.vallery.net/jvallery/mirror-*`, jvallery/storage-infra deploy/registry-origin/custody).
 2. Source: every `image:`/`imageName:` value in deploy/k8s YAML is a registry.vallery.net ref, a
-   name a kustomize `images:` entry or ImageTagTransformer rewrites, or the activation placeholder.
+   name a kustomize `images:` entry rewrites, or the activation placeholder.
 3. Builds: every external `FROM` in a tracked Dockerfile (an earlier stage name excepted, `ARG`
    defaults resolved) is pinned by `@sha256:<64 hex>`. Routing base pulls through the estate cache
    is the CI build's job (Kaniko `--registry-mirror`), not a source rewrite here.
@@ -88,12 +88,9 @@ def rewrite_names(root: Path = DEPLOY) -> set[str]:
         for doc in docs:
             if not isinstance(doc, dict):
                 continue
-            if doc.get("kind") == "ImageTagTransformer":
-                names.add((doc.get("imageTag") or {}).get("name", ""))
             for entry in doc.get("images") or []:
                 if isinstance(entry, dict) and entry.get("name"):
                     names.add(entry["name"])
-    names.discard("")
     return names
 
 

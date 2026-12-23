@@ -42,7 +42,7 @@ still reports; a check that the class does not need passes as "not impacted":
 
 | Class | When | What runs |
 |---|---|---|
-| `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml`, `deploy/k8s/overlays/prod/release-pins.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | `validate-pins` in place of the validate parts (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape and release-pin tests), secret-scan, lint, buildcheck |
+| `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | `validate-pins` in place of the validate parts (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape tests), secret-scan, lint, buildcheck |
 | `docs` | every changed path is Markdown whose file name no file under `tests/`, `verdify_schemas/tests/`, `scripts/`, `ci/`, `.github/` or the `Makefile` mentions | secret-scan, lint, buildcheck, dashboard when its own flag selects it |
 | full | anything else, every classifier fallback, the nightly `schedule` run (09:17 UTC) and a run started by hand (`gh workflow run ci.yml`), both without a base | everything, as before |
 

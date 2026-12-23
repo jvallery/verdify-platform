@@ -50,7 +50,7 @@ the ESP32, which keeps holding the band with no host, clock or network.
 | `mcp/` | FastMCP server: typed read tools, irrigation tools and the operator switches for agents |
 | `dashboard/` | The operator web app for `dashboard.verdify.ai` |
 | `deploy/k8s/` | Kustomize sources for production, the dashboard and the descheduler |
-| `scripts/` | Operational scripts: release promotion, smoke checks, generators, site publishing |
+| `scripts/` | Operational scripts: smoke checks, generators, site publishing |
 | `grafana/` | Grafana dashboard JSON + provisioning config (dashboards render into ConfigMaps under `deploy/k8s/components/grafana/`) |
 | `db/` | Schema, analytical views, functions, and migrations |
 | `templates/` | The prompt for the caption of the daily camera pictures |

@@ -52,10 +52,9 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
   pull request with ci green -> merge to main
     -> GitHub Actions build (.github/workflows/build.yml, ARC set verdify-platform-build,
        Kaniko into the zot origin, tag gha-<sha12>, recorded by digest)
-    -> two standing pin PRs: estate-ci/pin-host-images (overlays/prod kustomization images:, where
-       api/mcp/ingestor/migrate are build candidates and do not render) and estate-ci/pin-dashboard-web
-    -> promotion: merge estate-ci/pin-host-images, then a digest-only release-pin commit
-       (overlays/prod/release-pins.yaml)
+    -> two standing pin PRs: estate-ci/pin-host-images (overlays/prod kustomization images:) and
+       estate-ci/pin-dashboard-web
+    -> release: merge estate-ci/pin-host-images
     -> prod: explicit full sync of verdify-prod-dark after render/diff validation
   ```
   The build, pin and promotion flow is in [`prod-promotion.md`](prod-promotion.md); the sync mechanics are in
@@ -79,7 +78,7 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
 | Surface | Source of truth in Git | Drift watch |
 |---|---|---|
 | k8s manifests | `deploy/k8s/overlays/prod` and its components | `kustomize build ... \| kubectl diff -f -` |
-| Image digests | `overlays/prod/release-pins.yaml` for api, mcp, ingestor and migrate; `images:` in `overlays/prod/kustomization.yaml` for setpoint-server and lab-publisher (the build candidates there do not render); `deploy/k8s/dashboard/kustomization.yaml` for the dashboard web | live pod `@sha256` equals the rendered digests |
+| Image digests | `images:` in `overlays/prod/kustomization.yaml`; `deploy/k8s/dashboard/kustomization.yaml` for the dashboard web | live pod `@sha256` equals the rendered digests |
 | Grafana dashboards | `grafana/dashboards/*.json`, rendered into generated ConfigMaps | **UI edits do not sync back: always edit the JSON** |
 | DB migrations | `db/migrations/` (sequential, ledgered) | applied by the `verdify-migrate` PreSync hook; CI `migration-rollback-safety` check |
 | Firmware (source) | `firmware/**`; law constants in `verdify_schemas/climate_law.yaml` | `diagnostics.firmware_version` equals the intended build (section 4); `climate_law_constants` equals the released hash |
