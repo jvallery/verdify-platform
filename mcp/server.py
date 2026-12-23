@@ -1176,7 +1176,10 @@ async def mcp_ready(_request):
 
 @mcp.tool()
 async def climate() -> str:
-    """Get current greenhouse climate readings (temp, VPD, RH, dew point, zone sensors, outdoor)."""
+    """Get current greenhouse climate readings (temp, VPD, RH, dew point, zone sensors, outdoor).
+
+    lux is the older light meter in the house; 0 means 2,820 lx or less.
+    """
     conn = await _db()
     try:
         row = await conn.fetchrow("""

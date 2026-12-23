@@ -129,7 +129,7 @@ test("the law's retired keys are never drawn: a target, a plan count, the reserv
 });
 
 test("the PAR meter's daily light sum is picked in Graphs: one point per day in a panel of its own, outside the Light preset", () => {
-  const sum = { ...METRICS[0], key: "daily.dli_mol_m2_day", label: "DLI", group: "light", unit: "mol/m²/d", cadence_s: 86_400 };
+  const sum = { ...METRICS[0], key: "daily.dli_mol_m2_day", label: "Daily light sum (DLI)", group: "light", unit: "mol/m²/d", cadence_s: 86_400 };
   const catalog = [...METRICS, sum];
   const resolved = resolveView(view("m=daily.dli_mol_m2_day"), catalog, SETTINGS);
   expect(resolved.picked).toEqual([sum]);
