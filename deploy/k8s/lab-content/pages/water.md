@@ -43,7 +43,7 @@ From November 25, 2026 the probe at the west wall stood at exactly 100%, which c
 
 The south pot fell from 61% on November 26 to 40% on December 22, 2026. An alarm for dry soil rings at 20%. It would have stayed silent, though: it rang only for a wall with plants in the register, and the canna lilies were entered there only on December 22.
 
-On December 22, 2026 the plan had four runs a week, and the probe at the south wall hinted that this was too many. Without water the pot loses about 6 percentage points of soil moisture a week, and by our estimate one run of 10 minutes gives back 7 to 9, though it could be anything from 3 to 14. In the same month the owner decided that measurements will set the days, not habit. But at that time one pot spoke for all the others, and nobody knew how they compared.
+On December 22, 2026 the plan had four runs a week, and the probe at the south wall hinted that this was too many. Without water the pot loses about 6 percentage points of soil moisture a week, and by our estimate one run of 10 minutes should give back 7 to 9. The run of December 23 gave back nothing: the probe read 39.0% before it and at most 39.3% in the next four hours. Either that pot gets no water from the drip, or the water runs past the probe. In the same month the owner decided that measurements will set the days, not habit. For that, a probe has to feel the water, and on December 23, 2026 none did.
 
 ## The tank
 
