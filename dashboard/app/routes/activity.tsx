@@ -59,7 +59,7 @@ const RECENT_ACTIVITY = { limit: 5 } as const;
  * Activity → Alerts (`/activity`, screens.md section 9, A-01 to A-03): what needs someone now. One API-14 read
  * (`status=recent`, every 15 s) gives three groups: "Needs action" (nobody has acknowledged it, by severity then age),
  * "Acknowledged, still open" and "Resolved in the last 24 h", the last two collapsed. Each alert expands in place at
- * `?alert=<id>` to its one sentence, the page that explains it, its window in Graphs and its runbook, and the status
+ * `?alert=<id>` to its one sentence, the page that explains it, its runbook and its window in Graphs, and the status
  * line states the one count. Then "Recent activity": the five newest log entries and "Open the log ›". Operators
  * acknowledge with an optional note and resolve, stop all water from a fence breach and clear a mister latch; viewers
  * read the same page with none of those controls. No greenhouse data renders in SSR: it loads in the browser.
@@ -169,8 +169,8 @@ function AlertGroup({ summary, holdsExpanded, start = false, children }: { summa
  * One alert as `AlertRow` draws it, plus what its type needs: the flow alert's words and spigot guidance (it has no
  * Stop: no Verdify valve is open), the valve a fence breach opened with Stop all water, and Clear fault on a latched
  * mister while the irrigation firmware runs. Collapsed, it offers Acknowledge with an optional note; expanded (its
- * "Details ›", `?alert=<id>`), what the alert means in one sentence, "Explained on <page> ›", every field, the runbook
- * as plain text, its window in Graphs and the note that Acknowledge and Resolve send.
+ * "Details ›", `?alert=<id>`), what the alert means in one sentence, "Explained on <page> ›", its runbook when it has
+ * one, every field, its window in Graphs and the note that Acknowledge and Resolve send.
  */
 function AlertItem({ alert, context }: { alert: Alert; context: ItemContext }) {
   const { me, now, irrigation, params, expandedId, onAcknowledged } = context;
@@ -217,9 +217,8 @@ function AlertItem({ alert, context }: { alert: Alert; context: ItemContext }) {
     {closed && <ClosedLine alert={alert} me={me} />}
     {expanded && <div className="alert-detail" id={detailId}>
       <AlertAbout alert={alert} />
+      {alert.runbook && <Runbook markdown={alert.runbook} />}
       <Kv items={alertFields(alert, me)} />
-      <h4>Runbook</h4>
-      {alert.runbook ? <p className="runbook">{alert.runbook}</p> : <p>No runbook for this alert type.</p>}
       <GraphLink alert={alert} />
       {!closed && <OperatorOnly><div className="alert-respond">
         <NoteField value={note} onChange={setNote} sentWith={unacknowledged ? "Acknowledge or Resolve" : "Resolve"} />
@@ -275,6 +274,20 @@ function AlertAbout({ alert }: { alert: Alert }) {
     {about}
     {page && <>{about && " "}<Link to={page.to}>Explained on {page.label}<Chevron /></Link></>}
   </p>;
+}
+
+/**
+ * API-14's runbook is Markdown: a bold title, the text, then the link to its page. The alert shows a title already, so
+ * the runbook's is left out; the text is shown as text, never as HTML.
+ */
+const RUNBOOK = /^(?:\*\*.+\*\*\n\n)?([\s\S]*?)(?:\n\n\[.+\]\((https:\S+)\))?$/;
+function Runbook({ markdown }: { markdown: string }) {
+  const [, body, href] = RUNBOOK.exec(markdown)!;
+  return <>
+    <h4>What to do</h4>
+    <p className="runbook">{body}</p>
+    {href && <p className="runbook-page"><a href={href} target="_blank" rel="noreferrer">Read more<Chevron /></a></p>}
+  </>;
 }
 
 /** "Open in Graphs ›": the alert's window, from 2 h before it was first seen to 2 h after it ended (or was last seen). */

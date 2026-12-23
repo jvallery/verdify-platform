@@ -1,5 +1,10 @@
 # Runbooks
 
+In an emergency:
+
+- [The house is cold](house-is-cold.md)
+- [The controller is dead](controller-is-dead.md)
+
 The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](../../AGENTS.md).
 
 | Runbook | Use it when |

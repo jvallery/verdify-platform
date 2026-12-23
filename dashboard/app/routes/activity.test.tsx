@@ -274,6 +274,19 @@ test("a runbook renders as text with its line breaks, never as HTML", async () =
   expect(text(alertRow(501))).not.toContain("irrigation_fence_breach");
 });
 
+test("a runbook from the table comes before the fields, without its title, and its page is a link; an alert without one has no such block", async () => {
+  await open("/activity?alert=601", { fixture: "alerts-v2" });
+  const detail = alertRow(601).querySelector<HTMLElement>(".alert-detail")!;
+  expect([...detail.children].map((node) => node.className || node.tagName).slice(0, 5)).toEqual(["alert-about", "H4", "runbook", "runbook-page", "kv"]);
+  expect(detail.querySelector(".runbook")?.textContent)
+    .toBe("The house is humid, not in danger.\n\n1. Open Drying and read the price against the limit.\n2. Raise the limit only if the house must dry tonight.");
+  const page = within(detail).getByRole("link", { name: "Read more" });
+  expect([page.getAttribute("href"), page.getAttribute("target"), page.getAttribute("rel")]).toEqual(["https://example.org/drying.md", "_blank", "noreferrer"]);
+  stopped();
+  await open("/activity?alert=602", { fixture: "alerts-v2" });
+  expect(text(alertRow(602).querySelector(".alert-detail"))).not.toContain("What to do");
+});
+
 test("a copied /activity?alert=<id> link still opens the alert after a new repeat merges; an id in no group says so", async () => {
   await open("/activity?alert=201", { fixture: ["flow-valves-closed", "alert-repeat"] });
   expect(alertRow(201).querySelector(".alert-detail")).not.toBeNull();
