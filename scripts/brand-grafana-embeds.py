@@ -370,13 +370,6 @@ WHERE $__timeFilter(ts)
 ORDER BY ts"""
 
 PUBLIC_TABLE_SQL = {
-    "Active Plan": """SELECT
-  plan_id AS "Plan",
-  to_char(created_at AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI') AS "Created"
-FROM setpoint_plan
-WHERE is_active = true
-ORDER BY created_at DESC
-LIMIT 1""",
     "Health Components": """SELECT
   initcap(replace(component, '_', ' ')) AS "Component",
   round(score_pct::numeric, 1) AS "Score %",
@@ -453,7 +446,6 @@ ORDER BY light_key""",
 }
 
 PUBLIC_TABLE_WIDTHS = {
-    "Active Plan": {"Plan": 170, "Created": 100},
     "Health Components": {"Component": 150, "Score %": 80, "Details": 520},
     "Latest Planner Scorecard": {"Metric": 220, "Value": 120},
     "Recent Planning Cycles and Outcomes": {"Plan": 160, "Created": 100, "Score": 70, "Hypothesis": 430},
@@ -478,7 +470,6 @@ RUNTIME_HOUR_STAT_TITLES = {
     "Fog",
     "Vent",
     "Grow Light",
-    "Circuit Hours",
     "Plan Age",
     "Stress Hours Today",
     "VPD Stress Hours",

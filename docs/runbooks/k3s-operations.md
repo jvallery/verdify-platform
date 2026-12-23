@@ -218,7 +218,7 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   the reviewer, section 7; the daily record, section 10) and the generated constants table
   [`docs/climate-law-constants.md`](../climate-law-constants.md).
 - The reviewer: [`docs/planner/planner-io-schema.md`](../planner/planner-io-schema.md).
-- Graphs: `docs/grafana-graph-authoring.md` (with `grafana-brand-system.md` and `grafana-panel-catalog.md`).
+- Graphs: `docs/grafana-graph-authoring.md` (with `grafana-brand-system.md`).
 - Ops runbooks in `docs/runbooks/`: `laptop-operator.md` (the database, sync and firmware-version command
   reference, runnable from any kubectl host), `prod-promotion.md`, `firmware-signed-artifacts.md`, `dashboard.md`.
 - Tracker: GitHub issues on `jvallery/verdify-platform`.

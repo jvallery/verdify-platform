@@ -40,7 +40,6 @@ SITE_DOC_EXCLUDE_PATTERNS = (
     "site-image-audit",
     "site-content-map",
     "grafana-website-visual-audit",
-    "grafana-panel-catalog",
     "site-publishing-pipeline",
     "site-simplification-proposal",
     "cleanup-",

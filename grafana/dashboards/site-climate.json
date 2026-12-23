@@ -3276,7 +3276,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Signed dispatcher target delta from v_greenhouse_state. Positive means actual temperature is above the dispatcher-owned target; band error is zero when inside the low/high band.",
+      "description": "How far the temperature is from the controller's target. Above zero is warmer than the target. The band error is zero while the temperature is inside the band.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3451,7 +3451,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Signed dispatcher target delta from v_greenhouse_state. Positive means actual VPD is drier than the dispatcher-owned target; band error is zero when inside the low/high band.",
+      "description": "How far the VPD is from the controller's target. Above zero is drier than the target. The band error is zero while the VPD is inside the band.",
       "fieldConfig": {
         "defaults": {
           "color": {

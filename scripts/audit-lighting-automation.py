@@ -446,8 +446,7 @@ def static_checks(audit: Audit) -> None:
     )
     titles = {panel.get("title") for panel in greenhouse_lighting.get("panels", [])}
     audit.check(
-        {"Main Light Circuit", "Lutron Circuit State", "Lighting Decision Context", "Daily Lutron Circuit Runtime"}
-        <= titles,
+        {"Main Light Circuit", "Lutron Circuit State", "Lighting Decision Context"} <= titles,
         "legacy lighting dashboard labels",
         "greenhouse-lighting dashboard labels are circuit-aware",
         "greenhouse-lighting still has stale single-light labels",
