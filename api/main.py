@@ -2054,8 +2054,9 @@ async def health_detailed():
     try:
         async with pool.acquire() as conn:
             db_ok = (await conn.fetchval("SELECT 1")) == 1
-    except Exception as e:  # readiness must not raise — report the failure
-        db_error = str(e)
+    except Exception as e:  # readiness must not raise — answer with a general message, log the details
+        db_error = "database unavailable"
+        log.warning("detailed health: the database could not be read: %r", e)
 
     ready = db_ok
     result = {
