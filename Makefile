@@ -8,7 +8,6 @@ PYTEST := $(PYTHON) -m pytest
 RUFF := $(VENV)/bin/ruff
 ESPHOME := $(VENV)/bin/esphome
 BOOTSTRAP_PYTHON ?=
-BOOTSTRAP_EXTRAS ?= dev,api,planner
 # The controller's address: export ESP32_HOST, which scripts/firmware-rollback.sh reads too.
 ESP32_DEVICE ?= $(ESP32_HOST)
 QUIET_MINUTES ?= 30
@@ -51,7 +50,7 @@ ci: ## Run the FULL pre-merge validation gate (lint+format+schema+logic tests, m
 	bash scripts/ci-local.sh
 
 setup: ## Create/update the repo-local Python tooling venv
-	BOOTSTRAP_PYTHON="$(BOOTSTRAP_PYTHON)" BOOTSTRAP_EXTRAS="$(BOOTSTRAP_EXTRAS)" VENV="$(VENV)" bash scripts/bootstrap-venv.sh
+	BOOTSTRAP_PYTHON="$(BOOTSTRAP_PYTHON)" VENV="$(VENV)" bash scripts/bootstrap-venv.sh
 
 venv-check:
 	@if [ ! -x "$(PYTHON)" ]; then \

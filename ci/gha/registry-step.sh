@@ -31,7 +31,7 @@ case "$step" in
     # from i, so the n shards together run every file exactly once.
     # CAMPAIGN_PROCESSES runs several shards at once on this one environment.
     unset VERDIFY_CAMPAIGN_SELECT
-    export PYTHONPATH="$PWD" && uv sync --python 3.12 --extra dev --extra api --extra planner && uv pip install --python .venv/bin/python -r ingestor/requirements-image.txt && python3 ci/gha/campaign_shard.py /usr/local/bin/verdify-campaign-ci
+    export PYTHONPATH="$PWD" && uv sync --locked --python 3.13 && python3 ci/gha/campaign_shard.py /usr/local/bin/verdify-campaign-ci
     ;;
   firmware-secretless-compile)
     # The registry's inline program in its own file (ruff-formatted only) (R2: no logic in YAML).

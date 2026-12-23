@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    # Must stay within one minor of the ruff CI installs (unpinned `pip install ruff`).
+    # Must stay within one minor of the ruff in uv.lock, which CI installs.
     # v0.11 and v0.15 disagree on how `mcp.server.fastmcp` is classified in isort —
     # leaving them apart causes a commit/CI ping-pong on mcp/server.py import order.
     rev: v0.15.10

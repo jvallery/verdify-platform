@@ -13,12 +13,11 @@ same math; this module re-exports it unchanged, so `from solar import ...`
 keeps working. The band-curve engine (`BandAnchors`, `solar_phase`,
 `band_value_at_phase`) stays here.
 
-Pure stdlib + verdify_schemas on purpose: `astral` is NOT in
-ingestor/requirements.txt (it only exists in the container image closure for
-the planner path), and the firmware implements the NOAA approximation directly,
-so a dependency-free port keeps one replay-testable implementation on both
-sides of the wire. Like `entity_map.py`, it puts the repo root on `sys.path`
-itself, so a caller that adds only `ingestor/` can still import it.
+Pure stdlib + verdify_schemas on purpose: the firmware implements the NOAA
+approximation directly, so a dependency-free port keeps one replay-testable
+implementation on both sides of the wire. Like `entity_map.py`, it puts the repo
+root on `sys.path` itself, so a caller that adds only `ingestor/` can still
+import it.
 """
 
 from __future__ import annotations

@@ -54,8 +54,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential gcc \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY mcp/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+# Only the group `mcp` of pyproject.toml, at the versions and with the hashes of uv.lock. --ignore-installed: a
+# package that this stage has for itself (uv, setuptools) must still land in /install.
+COPY ci/gha/uv-requirements.txt pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir --no-deps --require-hashes -r uv-requirements.txt \
+    && uv export -q --frozen --only-group mcp -o requirements.txt \
+    && pip install --no-cache-dir --ignore-installed --require-hashes --prefix=/install -r requirements.txt
 
 # ----------------------------------------------------------------------------
 # Final stage

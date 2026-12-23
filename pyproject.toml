@@ -5,55 +5,75 @@ description = "Greenhouse management platform — ESP32 control, AI planning, cl
 requires-python = ">=3.12"
 license = {text = "MIT"}
 
-dependencies = [
-    "asyncpg>=0.29",
-    "aioesphomeapi==44.24.2",
-    "python-dotenv>=1.0",
-    "pyyaml>=6.0",
-    "jinja2>=3.1",
-    "httpx>=0.27",
-    "pydantic>=2.8",
-    # astral (solar position) is imported by core ingestor code
-    # (ingestor/tasks/_common.py, forecast.py) and shipped in
-    # ingestor/requirements-image.txt, but was missing from this list (L1 audit
-    # — pyproject is meant to be the single dep source of truth).
-    "astral>=3.2,<4",
-    # Direct YINMIK hydro meter reader (ingestor/hydro_probe.py, VD-70); pinned
-    # exactly, as in ingestor/requirements-image.txt.
-    "tinytuya==1.20.0",
-]
-
-[project.optional-dependencies]
-planner = [
-    "anthropic>=0.90",
-    "google-genai>=0.5",
-    # Phase 3 (Iris loop overhaul): OpenAI text-embedding-3-large for the
-    # unified verdify_embeddings corpus, and the GPT-5.5 client that the
-    # Hermes adapter calls in Phase 5. Pinned to >=1.50 for the responses
-    # API and reasoning_effort parameter support.
-    "openai>=1.50",
-]
+# The one list of Python packages. uv.lock holds the tested version and the hashes of each: an image installs its own
+# group from it (its Dockerfile), CI and `make setup` install `dev`, which includes them all. After a change here run
+# `uv lock` (uv 0.12 or newer) and commit both files. The update bot refreshes uv.lock once a week (renovate.json).
+[dependency-groups]
+# No agent SDK and no device library: the image that serves the public API stays small.
 api = [
-    "fastapi>=0.115",
+    "fastapi>=0.115,<1",
     # fastapi 0.165's built-in telemetry calls opentelemetry._logs.get_logger with the
     # pre-1.46 signature; opentelemetry-api 1.46.0 changed it and every request fails
     # with a TypeError. Drop the cap when a fastapi release supports 1.46.
     "opentelemetry-api<1.46",
-    "uvicorn>=0.34",
+    "uvicorn[standard]>=0.34,<1",
+    "asyncpg>=0.29,<1",
+    "pydantic>=2.8,<3",
+    "httpx>=0.27,<1",
+    # GHSA-6q48-6c7w-9gw2: certifi before 2026.10.18 (transitive via httpx).
+    "certifi>=2026.10.18",
+]
+mcp = [
+    "mcp>=1.27,<2",
+    "asyncpg>=0.29,<1",
+    "pydantic>=2.8,<3",
+    "pyyaml>=6.0,<7",
+    "python-dotenv>=1.0,<2",
+    # GHSA-6q48-6c7w-9gw2: certifi before 2026.10.18 (transitive via httpx).
+    "certifi>=2026.10.18",
+    # Semantic retrieval calls local Cortex embed.main over HTTP (verdify_schemas/embeddings.py, #1351).
+    "httpx>=0.27,<1",
+]
+ingestor = [
+    "aioesphomeapi==44.24.2",
+    "asyncpg>=0.29,<1",
+    "python-dotenv>=1.0,<2",
+    "pyyaml>=6.0,<7",
+    "jinja2>=3.1,<4",
+    "httpx>=0.27,<1",
+    "pydantic>=2.8,<3",
+    "paho-mqtt>=1.6,<2",
+    # Direct YINMIK hydro meter reader (ingestor/hydro_probe.py, VD-70), Tuya local protocol 3.1-3.5.
+    "tinytuya==1.20.0",
+    # The clients of ingestor/ai_config.py; the vision CronJob runs on this image.
+    "anthropic>=0.90,<1",
+    "openai>=1.50,<3",
+]
+# All that ci/gha/pins-check.sh needs.
+pins-check = [
+    "pytest>=9.0",
+    "pyyaml>=6.0,<7",
 ]
 dev = [
+    {include-group = "api"},
+    {include-group = "mcp"},
+    {include-group = "ingestor"},
+    {include-group = "pins-check"},
     # Protocol-v2's pre-draw joint-power and frozen analyzer tests are part of
     # the release gate, not an optional notebook-only environment.
     "numpy>=2.2,<3",
     "scipy>=1.15,<2",
-    "pytest>=9.0",
     "pytest-asyncio>=0.24",
-    # Protocol-level auth/inventory tests exercise the production FastMCP
-    # choke points instead of relying only on import stubs.
-    "mcp>=1.27,<2",
     "ruff>=0.11",
     "pre-commit>=4.0",
 ]
+
+[tool.uv]
+# `uv lock` takes a release once it has been public for a week.
+exclude-newer = "7 days"
+# paho-mqtt 1.6 is published only as source, and this builds it. The ingestor image takes the same version, with its
+# hash, from ci/gha/uv-requirements.txt.
+extra-build-dependencies = {paho-mqtt = ["setuptools==84.2.1"]}
 
 # ── Ruff (linter + formatter) ──────────────────────────────────────
 [tool.ruff]

@@ -1,4 +1,12 @@
-# uv for the validate parts (ci/gha/validate.sh). PyPI wheel for glibc x86-64, the only platform of the runners.
+# uv, which reads uv.lock for the validate parts (ci/gha/validate.sh), for the api, mcp and ingestor images and for
+# `make setup`. PyPI wheels for glibc x86-64 and arm64, plus macOS arm64.
 # https://pypi.org/project/uv/0.13.9/#files (MIT OR Apache-2.0)
 uv==0.13.9 \
-    --hash=sha256:d7f459fe4fd247d830351c75686d3996ace3c6f3f728eb0e85a30b7ada0cef19
+    --hash=sha256:d7f459fe4fd247d830351c75686d3996ace3c6f3f728eb0e85a30b7ada0cef19 \
+    --hash=sha256:ecb6028d79dc96fbeafffe5c8af62a7099487ebc05a701e76714eebcffd06375 \
+    --hash=sha256:66c512266d633bef48384a1f53003f41f2a8e7b36fe6e7fbfd3e0fd52d96fa63
+# Builds the one package without a wheel, paho-mqtt, in the ingestor image; [tool.uv] in pyproject.toml names the same
+# version for `uv sync`.
+# https://pypi.org/project/setuptools/84.2.1/#files (MIT)
+setuptools==84.2.1 \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

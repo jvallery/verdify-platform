@@ -3,8 +3,8 @@
 # Verdify api — production image (k3s). Build-check proof (verdify-platform#1534).
 #
 # Minimal public FastAPI runtime (crop catalog + setpoints, api/main.py).
-# Deliberately EXCLUDES every agent/planner toolchain (anthropic/openai/
-# google-genai), aioesphomeapi/paho, and dev/test tooling — those are the
+# Deliberately EXCLUDES every agent/planner toolchain (anthropic/openai),
+# aioesphomeapi/paho, and dev/test tooling — those are the
 # ingestor image's concern. Mirrors gravity's api/Dockerfile.prod image-split
 # to keep the public web blast radius small.
 #
@@ -48,8 +48,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential gcc \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY api/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+# Only the group `api` of pyproject.toml, at the versions and with the hashes of uv.lock. --ignore-installed: a
+# package that this stage has for itself (uv, setuptools) must still land in /install.
+COPY ci/gha/uv-requirements.txt pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir --no-deps --require-hashes -r uv-requirements.txt \
+    && uv export -q --frozen --only-group api -o requirements.txt \
+    && pip install --no-cache-dir --ignore-installed --require-hashes --prefix=/install -r requirements.txt
 
 # Runtime provenance fallback for the managed Kaniko path. The fleet clone
 # checks out the requested 40-hex revision detached, so .git/HEAD is the exact

@@ -29,7 +29,7 @@ SECRET_LINK="firmware/secrets.yaml"
 
 if [[ ! -x "$ESPHOME_BIN" ]]; then
     echo "ESPHome binary not found or not executable: ${ESPHOME_BIN:-<unset>}" >&2
-    echo "Install tooling with: make setup BOOTSTRAP_EXTRAS=dev" >&2
+    echo "Install tooling with: make setup" >&2
     exit 2
 fi
 if [[ ! -f "$SECRETS_SRC" ]]; then

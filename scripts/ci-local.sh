@@ -20,7 +20,7 @@
 # earlier one failed, each failure is printed under its step's name, and the
 # script exits nonzero at the end with the list (one run shows every failure).
 # Keep this script dependency-light:
-# python3.12+ with the repo's [dev] extras, g++, kubectl/kustomize.
+# python3.12+ with the repo's `dev` group (make setup), g++, kubectl/kustomize.
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

@@ -57,3 +57,13 @@ def test_runtime_stages_drop_build_only_pip():
         if "-m pip uninstall -y pip" not in _final_stage(REPO_ROOT / relative)
     ]
     assert missing == []
+
+
+def test_each_image_installs_only_its_group_of_the_lock_and_checks_hashes():
+    # #2217: what CI tested is what an image runs, and the public API image never carries another image's packages.
+    for image in ("api", "mcp", "ingestor"):
+        text = (REPO_ROOT / image / "Dockerfile").read_text(encoding="utf-8")
+        assert f" uv export -q --frozen --only-group {image} -o requirements.txt " in text, image
+        installs = [line for line in text.splitlines() if "pip install" in line]
+        assert len(installs) == 2, installs  # uv itself, then the exported group
+        assert all("--require-hashes" in line for line in installs), installs
