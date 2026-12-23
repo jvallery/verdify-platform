@@ -116,9 +116,8 @@ const template = (path: string) => new RegExp(`^${path.replace(/\{[a-z_]+\}/g, "
  * The status, body, parse and contract faults of one operation's example under a fixture, through the fixture API.
  * `settled` first sends the fixtures' `AFTER` writes and the three API-09 reads that settle a requested setting.
  */
-function call(names: string | string[], operationId: string, settled = false) {
+function call(names: string | string[], operationId: string, settled = false, world = buildWorld(names, { now: NOW })) {
   const api = createFixtureHandler({ fixture: names, clock: () => NOW });
-  const world = buildWorld(names, { now: NOW });
   const script = settled ? [names].flat().flatMap((name) => scripts[name] ?? []) : [];
   for (const id of script.length ? [...script, "API-09", "API-09", "API-09"] : []) api.respond(examples[id](world));
   const request = examples[operationId](world);
@@ -182,36 +181,46 @@ test("the fixture API answers every operationId of the file at its path, and the
   }
 });
 
-// The two sweeps below run every operation under every fixture, each call rebuilding the fixture's world several times:
-// one test per fixture, so each stays well inside the default timeout however many fixtures the screens register.
-// As one test each they grew with the fixture list to 11-15 s on a laptop and 77-168 s in loaded in-cluster CI, and
-// kept outgrowing raised per-test limits (60 s timed out on #1410, #1425 and #1437; #1410 and #1425 raised them).
-test.each(FIXTURE_NAMES)("named fixture %s answers every operation with a body that conforms to the file and that the parsers read in full", (name) => {
-  for (const settled of [false, true]) {
-    if (settled && !scripts[name]) continue;
-    for (const { operationId } of SCANNED) {
-      const { response, body, parsed, parse, faults: found } = call(name, operationId, settled);
-      const label = `${name}${settled ? " (settled)" : ""} ${operationId} ${response.status}`;
-      expect(found, label).toEqual([]);
-      if (TEXT_OPERATIONS.has(operationId)) { expect(typeof body, label).toBe("string"); continue; }
-      if (!parse) { expect(response.status >= 300 || body === null, label).toBe(true); continue; }
-      expect(parsed, `${label} ${JSON.stringify(body).slice(0, 300)}`).not.toBeNull();
-      expect(parsed, label).toMatchObject(body as object);
+// The two sweeps below run every operation under every fixture: one test per fixture, so each stays well inside the
+// default timeout however many fixtures the screens register. As one test each they grew with the fixture list to
+// 11-15 s on a laptop and 77-168 s in loaded in-cluster CI, and kept outgrowing raised per-test limits (60 s timed out
+// on #1410, #1425 and #1437; #1410 and #1425 raised them). A fixture's two tests follow each other and share its answers.
+let kept = { name: "in-band", world: buildWorld("in-band", { now: NOW }), answers: new Map<string, ReturnType<typeof call>>() };
+function answerOf(name: string, operationId: string, settled: boolean) {
+  if (kept.name !== name) kept = { name, world: buildWorld(name, { now: NOW }), answers: new Map() };
+  const key = `${operationId} ${settled && name in scripts}`;
+  const answer = kept.answers.get(key) ?? call(name, operationId, settled, kept.world);
+  kept.answers.set(key, answer);
+  return answer;
+}
+for (const name of FIXTURE_NAMES) {
+  test(`named fixture ${name} answers every operation with a body that conforms to the file and that the parsers read in full`, () => {
+    for (const settled of [false, true]) {
+      if (settled && !scripts[name]) continue;
+      for (const { operationId } of SCANNED) {
+        const { response, body, parsed, parse, faults: found } = answerOf(name, operationId, settled);
+        const label = `${name}${settled ? " (settled)" : ""} ${operationId} ${response.status}`;
+        expect(found, label).toEqual([]);
+        if (TEXT_OPERATIONS.has(operationId)) { expect(typeof body, label).toBe("string"); continue; }
+        if (!parse) { expect(response.status >= 300 || body === null, label).toBe(true); continue; }
+        expect(parsed, `${label} ${JSON.stringify(body).slice(0, 300)}`).not.toBeNull();
+        expect(parsed, label).toMatchObject(body as object);
+      }
     }
-  }
-});
+  });
 
-test.each(FIXTURE_NAMES)("fixture(%s) is what the fixture API answers for the same request, after the fixture's AFTER writes", (name) => {
-  const set = fixture(name, { now: NOW });
-  const script = scripts[name] ?? [];
-  expect(Object.keys(set)).toEqual(SCANNED.map((row) => row.operationId));
-  for (const { operationId, method } of SCANNED) {
-    // A write's example may target what the AFTER writes changed, so with a script only its reads and the scripted
-    // writes themselves are compared.
-    if (script.length && method !== "GET" && !script.includes(operationId)) continue;
-    expect(wire(set[operationId]), `${name} ${operationId}`).toEqual(call(name, operationId, !script.includes(operationId)).body);
-  }
-});
+  test(`fixture(${name}) is what the fixture API answers for the same request, after the fixture's AFTER writes`, () => {
+    const set = fixture(name, { now: NOW });
+    const script = scripts[name] ?? [];
+    expect(Object.keys(set)).toEqual(SCANNED.map((row) => row.operationId));
+    for (const { operationId, method } of SCANNED) {
+      // A write's example may target what the AFTER writes changed, so with a script only its reads and the scripted
+      // writes themselves are compared.
+      if (script.length && method !== "GET" && !script.includes(operationId)) continue;
+      expect(wire(set[operationId]), `${name} ${operationId}`).toEqual(answerOf(name, operationId, !script.includes(operationId)).body);
+    }
+  });
+}
 
 test("each named fixture is selectable by name or as a list, from /__control and from fixture()", () => {
   const api = createFixtureHandler({ clock: () => NOW });
