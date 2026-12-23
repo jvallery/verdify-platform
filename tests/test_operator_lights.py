@@ -1155,7 +1155,11 @@ def test_a_press_while_the_resync_sends_reaches_the_server_after_it_and_wins(qui
     assert asyncio.run(scenario()) == ("sent", 200)
     assert [call["path"] for call in fake.calls] == ["/lights/main/off", "/lights/main/on"]
     assert fake.lutron == {"main": "on"}  # the person's press won
-    assert logged(db) == [SERVER_OFF, ("light.on", None, None, None, "confirmed")]
+    rows = logged(db)  # each writer adds its row after its own call has returned: only the lock puts the two in order
+    assert (rows if wait_s == 60 else sorted(rows, key=lambda row: row[0])) == [
+        SERVER_OFF,
+        ("light.on", None, None, None, "confirmed"),
+    ]
     assert db.held == {}
 
 

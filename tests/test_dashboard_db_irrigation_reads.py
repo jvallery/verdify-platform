@@ -16,7 +16,6 @@ import datetime as dt
 import json
 import re
 import time
-from statistics import median
 
 import irrigation_db_support as support
 import jsonschema
@@ -1640,16 +1639,42 @@ def test_site_values_no_match_since_the_first_push_compiled_after_the_write(data
     scenario(database, body)
 
 
-# ── Timing, on M4's production-sized generator ──────────────────────────────
+# ── The work of a read, on M4's production-sized generator ──────────────────
+
+# What the open transaction has read so far, and the processor time of its server process: fields 14 and 15 of its stat
+# are hundredths of a second (0 where there is no /proc). Planning reads rows of TimescaleDB's catalog for each chunk
+# that a statement can touch, so they say how much was planned.
+WORK_SQL = """
+SELECT coalesce(sum(rows) FILTER (WHERE schemaname <> '_timescaledb_catalog'), 0)::int AS visited,
+       coalesce(sum(rows) FILTER (WHERE schemaname = '_timescaledb_catalog'), 0)::int AS planned,
+       (SELECT coalesce(max(f[14]::int + f[15]::int), 0) / 100.0
+          FROM string_to_array(pg_read_file('/proc/self/stat', true), ' ') AS f)::float AS server_s
+  FROM (SELECT schemaname, seq_tup_read + coalesce(idx_tup_fetch, 0) AS rows FROM pg_stat_xact_user_tables) AS t
+"""
 
 
-def test_production_sized_status_and_31_day_runs_answer_in_time(database):
-    """The middle one of twenty calls counts: the slowest ones measure how busy the CI machine is. The limits leave
-    room for that too: beside five other test processes the status took 2.7 s and the runs 0.4 s.
+async def work_of(conn, read):
+    """What a read found, and its work: the statements that it ran (WORK_SQL is one more), the rows that it visited, the
+    catalog rows that its planning read, and the processor seconds of both sides."""
 
-    Two years of wet-relay edges and meter deltas at the April-July 2026 density, with the ledger and bridge
+    async def so_far():
+        visited, planned, server_s = await conn.fetchrow(WORK_SQL)
+        # The count that asyncpg's pool goes by. Its public query logger leaves out what conn.prepare() has prepared.
+        return conn._protocol.queries_count, visited, planned, server_s + time.process_time()
+
+    before = await so_far()
+    found = await read
+    return found, [after - start for start, after in zip(before, await so_far(), strict=True)]
+
+
+def test_production_sized_status_and_31_day_runs_stay_cheap(database):
+    """Two years of wet-relay edges and meter deltas at the April-July 2026 density, with the ledger and bridge
     commands at program density. In one rolled-back transaction as the owner, since both reads run the same
-    statements as either login."""
+    statements as either login.
+
+    The limits are on the work and not on the clock, which says how busy the machine is. The status visits up to 145,000
+    rows and the runs 46,500, by the day of the week. Reading the edges' whole history they visit 624,000 and 276,000.
+    Without the index on the relay the runs visit 134,000, and as many on a PostgreSQL without TimescaleDB."""
 
     async def go():
         conn = await connect()
@@ -1668,25 +1693,32 @@ def test_production_sized_status_and_31_day_runs_answer_in_time(database):
                 await fixture.state("ingestor_heartbeat", "alive", now - 30 * S)
                 await fixture.climate(now - 30 * S, water_total_gal=10.0)
                 await conn.execute("ANALYZE public.system_state; ANALYZE public.climate")
-                status_times, runs_times = [], []
-                status_found = runs_found = None
-                for _ in range(20):
-                    started = time.perf_counter()
-                    status_found = await water.status(conn, PERSON)
-                    status_times.append(time.perf_counter() - started)
-                    started = time.perf_counter()
-                    runs_found = await water.runs(conn, PERSON, now - 31 * D, now, limit=200)
-                    runs_times.append(time.perf_counter() - started)
-                return len(edges), status_found, runs_found, status_times, runs_times
+                # The counts leave out what a parallel worker visits.
+                await conn.execute("SET LOCAL max_parallel_workers_per_gather = 0")
+                # No run crosses midnight, so this window costs the same at every hour.
+                month = fixture.midnight - 31 * D, fixture.midnight
+                status_work, runs_work = [], []
+                # Six calls: from its sixth use on, a kept statement can have one plan for all its arguments.
+                for _ in range(6):
+                    status, work = await work_of(conn, water.status(conn, PERSON))
+                    status_work.append(work)
+                    page, work = await work_of(conn, water.runs(conn, PERSON, *month, limit=200))
+                    runs_work.append(work)
+                return len(edges), status, page, status_work, runs_work
             finally:
                 await tr.rollback()
         finally:
             await conn.close()
 
-    count, status, page, status_times, runs_times = run(go())
+    count, status, page, status_work, runs_work = run(go())
     assert count > 200_000
     assert len(status.lines) == 11 and page.items
     assert line_of(status, "L04").last_water is not None
-    print(f"status {median(status_times):.3f}s; 31-day runs {median(runs_times):.3f}s over {count} edges")
-    assert median(status_times) < 6.0
-    assert median(runs_times) < 2.0
+    for name, calls, limits in (
+        # No drip run here has meter readings, so the status asks about each of the 250 or so on the ledger.
+        ("status", status_work, (400, 250_000, 20_000, 6.0)),
+        ("31-day runs", runs_work, (20, 100_000, 20_000, 2.0)),
+    ):
+        most = [max(values) for values in zip(*calls, strict=True)]
+        print(f"{name}: {most[0]} statements, {most[1]} rows, {most[2]} catalog rows, {most[3]:.2f} processor seconds")
+        assert all(value < limit for value, limit in zip(most, limits, strict=True)), (name, most, limits)
