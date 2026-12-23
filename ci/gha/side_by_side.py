@@ -35,18 +35,17 @@ PARTS = {"rest": {"VALIDATE_PART": "rest"}} | {
 # shards: a new file counts as OTHER, the entry of a deleted one does nothing, and the log ends with the time of
 # every process.
 SLOWEST = {
-    "tests/test_k3s_smoke_g10.py": 135,
-    "tests/test_prod_sync_paused.py": 125,
+    "tests/test_k3s_smoke_g10.py": 155,
     "tests/test_lab_publish_k3s_guard.py": 85,
-    "tests/test_db_backup_retry_classifier.py": 55,
-    "tests/test_sensor_health_sweep.py": 50,
-    "tests/test_runtime_role_cutover_manifests.py": 45,
-    "tests/test_operator_writes.py": 35,
-    "tests/test_ha_trim.py": 25,
-    "tests/test_k3s_smoke_device_monitor.py": 25,
-    "tests/test_operator_lights.py": 25,
-    "tests/test_gha_ci_light_paths.py": 23,
-    "tests/test_climate_law_year.py": 20,
+    "tests/test_prod_sync_paused.py": 75,
+    "tests/test_climate_law_report.py": 35,
+    "tests/test_apply_migrations_runner.py": 30,
+    "tests/test_gha_ci_light_paths.py": 30,
+    "tests/test_k3s_smoke_device_monitor.py": 30,
+    "tests/test_climate_law_year.py": 25,
+    "tests/test_image_imports.py": 25,
+    "tests/test_operator_lights.py": 20,
+    "tests/test_api_deferred_batch_patch.py": 15,
 }
 OTHER = 2
 # A test that runs for ten minutes hangs: pytest prints where, and ends. LIMIT_S stops a process that hangs anywhere

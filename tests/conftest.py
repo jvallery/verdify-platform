@@ -8,11 +8,18 @@ import os
 import shutil
 import subprocess
 import threading
+from functools import cache
 from pathlib import Path
 from time import monotonic
 from urllib.parse import urlsplit
 
 import pytest
+import yaml
+
+# Two changes that only save time. libyaml reads the same documents as PyYAML's own parser in a tenth of the time. And
+# pytest lists a folder again for every file in it that the command names: a shard names fifty of the 400 in tests/.
+yaml.SafeLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+pytest.Dir.collect = cache(lambda folder, collect=pytest.Dir.collect: list(collect(folder)))
 
 DB_DSN = os.environ.get("DB_DSN", "postgresql://verdify:verdify@localhost:5432/verdify")
 DB_QUERY_TIMEOUT_S = int(os.environ.get("VERDIFY_DB_QUERY_TIMEOUT_S", "90"))
@@ -44,6 +51,21 @@ def tasks_module_path(repo_root: Path | str | None = None) -> Path:
     root = Path(repo_root) if repo_root is not None else _REPO_ROOT
     pkg = root / "ingestor" / "tasks"
     return pkg if pkg.is_dir() else (root / "ingestor" / "tasks.py")
+
+
+PROD_OVERLAY = "deploy/k8s/overlays/prod"
+
+
+@cache
+def kustomize(folder: str) -> str:
+    """The render of a folder of this checkout, made once in each test process: production's takes seconds."""
+    command = ["kustomize", "build"] if shutil.which("kustomize") else ["kubectl", "kustomize"]
+    return subprocess.run([*command, folder], cwd=_REPO_ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def rendered_objects(folder: str = PROD_OVERLAY) -> list[dict]:
+    """The objects of that render, new ones for every caller, so that a test may change them."""
+    return [document for document in yaml.safe_load_all(kustomize(folder)) if document]
 
 
 # Explicit live DB transport; CI tests must mock this or use private fixtures.

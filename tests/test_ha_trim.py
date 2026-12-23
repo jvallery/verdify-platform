@@ -412,7 +412,11 @@ def test_nothing_reads_the_deleted_legacy_scripts():
         if path != Path(__file__).resolve()
     ]
     for path in python_files:
-        tree = ast.parse(path.read_text())
+        text = path.read_text()
+        # Reading a whole tree is slow. A literal split over two lines still holds every word of the name.
+        if not any(all(word in text for word in name.split("-")) for name in DELETED_SCRIPTS):
+            continue
+        tree = ast.parse(text)
         docstrings = {
             id(node.body[0].value)
             for node in ast.walk(tree)

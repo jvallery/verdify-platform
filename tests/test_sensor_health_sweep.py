@@ -4,11 +4,10 @@ The fixture answers the sweep's psql calls from a small world description. It ne
 is the one the engine firmware lives in: three zone probes, the south triplet absent since 2026-08.
 """
 
-import json
 import os
+import shlex
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -17,10 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SWEEP = ROOT / "scripts/sensor-health-sweep.sh"
 LIVE = "2026.11.3.0435.5e24d07c"
 
-FIXTURE_DB = r"""
-import json, os, re, sys
-query = sys.argv[-1]
-world = json.loads(os.environ["WORLD"])
 MARKERS = {
     "provenance": "climate_source_events",
     "modbus": "FROM esp32_logs",
@@ -33,17 +28,32 @@ MARKERS = {
     "baseline": "count(*), count(",
     "flow": "max(flow_gpm)",
 }
-name = next(key for key, marker in MARKERS.items() if marker in query)
-if name in world["fail"]:
-    print("psql: error: connection to server failed", file=sys.stderr)
-    sys.exit(2)
-if name == "provenance":
-    for column in re.findall(r"'([a-z0-9_]+)'", query.split("ARRAY[")[1].split("]")[0]):
-        age = world["ages"].get(column, 10)
-        print(f"{column}|{'' if age is None else 1}|{'' if age is None else age}")
-else:
-    for row in world[name]:
-        print(row)
+
+
+def psql_library(world: dict) -> str:
+    """lib/psql-verdify.sh with a shell function as psql, which answers from the world: a program would start ten times
+    in every sweep. The first marker that the query holds names the answer, as written above. A column counts only in
+    quotes: PostgreSQL would refuse the query without them."""
+    answers = {name: f"printf '%s\\n' {shlex.join(rows)}" if rows else ":" for name, rows in world["rows"].items()}
+    ages = "".join(
+        f"      {column}) echo '{column}{'||' if age is None else f'|1|{age}'}' ;;\n"
+        for column, age in world["ages"].items()
+    )
+    answers["provenance"] = f"""columns="${{query#*ARRAY[}}"
+    for column in $(grep -o "'[a-z0-9_]*'" <<< "${{columns%%]*}}" | tr -d "'"); do
+      case "$column" in
+{ages}      *) echo "$column|1|10" ;;
+      esac
+    done"""
+    answers |= dict.fromkeys(world["fail"], "echo 'psql: error: connection to server failed' >&2; return 2")
+    cases = "".join(f"  *{shlex.quote(marker)}*)\n    {answers[name]} ;;\n" for name, marker in MARKERS.items())
+    return f"""verdify_psql_cmd() {{ echo fixture_psql; }}
+fixture_psql() {{
+  local query="${{!#}}" columns column
+  case "$query" in
+{cases}  *) echo "the fixture does not know this query" >&2; return 2 ;;
+  esac
+}}
 """
 
 
@@ -51,29 +61,28 @@ def run(tmp_path, *args, ages=None, fail=(), **rows):
     script = tmp_path / "sensor-health-sweep.sh"
     shutil.copy(SWEEP, script)
     (tmp_path / "lib").mkdir(exist_ok=True)
-    db = tmp_path / "fixture_db.py"
-    db.write_text("#!" + sys.executable + "\n" + FIXTURE_DB)
-    db.chmod(0o700)
-    (tmp_path / "lib/psql-verdify.sh").write_text('verdify_psql_cmd() { printf "%s\\n" "$FIXTURE_DB"; }\n')
     world = {
         "ages": {"temp_south": None, "rh_south": None, "vpd_south": None, **(ages or {})},
-        "fail": list(fail),
-        "modbus": [],
-        "probes": ["3|9000"],
-        "continuity": [],
-        "diagnostics": [f"60|Software reset|{LIVE}|-58|9000"],
-        "alerts": [],
-        "edges": [],
-        "overrides": [],
-        "baseline": ["1000|0"],
-        "flow": [],
-        **rows,
+        "fail": fail,
+        "rows": {
+            "modbus": [],
+            "probes": ["3|9000"],
+            "continuity": [],
+            "diagnostics": [f"60|Software reset|{LIVE}|-58|9000"],
+            "alerts": [],
+            "edges": [],
+            "overrides": [],
+            "baseline": ["1000|0"],
+            "flow": [],
+            **rows,
+        },
     }
+    (tmp_path / "lib/psql-verdify.sh").write_text(psql_library(world))
     return subprocess.run(
         ["bash", str(script), *args],
         capture_output=True,
         text=True,
-        env={**os.environ, "FIXTURE_DB": str(db), "WORLD": json.dumps(world), "EXPECTED_FW_VERSION": "", "SINCE": ""},
+        env={**os.environ, "EXPECTED_FW_VERSION": "", "SINCE": ""},
     )
 
 

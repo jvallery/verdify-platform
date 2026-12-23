@@ -142,8 +142,8 @@ def stubs(monkeypatch):
     return Stubs(monkeypatch)
 
 
-@pytest.fixture
-def client(stubs):
+@pytest.fixture(scope="module")
+def app():
     """The router as operator_api includes it, with the operator API's own problem+json handlers."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -157,6 +157,11 @@ def client(stubs):
     app.dependency_overrides[routes.connection] = connection
     app.add_exception_handler(ServiceError, operator_api.on_service_error)
     app.add_exception_handler(RequestValidationError, operator_api.on_invalid_request)
+    return app
+
+
+@pytest.fixture
+def client(app, stubs):
     return TestClient(app)
 
 

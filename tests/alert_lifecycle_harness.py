@@ -20,7 +20,9 @@ import re
 import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
+from types import CodeType
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -96,6 +98,17 @@ def _top_level(path: Path, names) -> list[ast.stmt]:
     return body
 
 
+@cache
+def _owning_functions() -> CodeType:
+    """Compiled once for all tests: most of them run for less time than this takes."""
+    body = [
+        *_top_level(ROOT / "ingestor/tasks/_common.py", COMMON_NAMES),
+        *_top_level(ROOT / "ingestor/tasks/daily.py", DAILY_NAMES),
+        *_top_level(ROOT / "ingestor/tasks/alerts.py", ALERT_NAMES),
+    ]
+    return compile(ast.Module(body=body, type_ignores=[]), "vd72-owning-functions", "exec")
+
+
 def load_alert_lifecycle(*, resolve_days: int = 7) -> dict:
     """Owning alert lifecycle functions in a namespace; alert_log is the only delivery (#1352)."""
     ns = {
@@ -112,12 +125,7 @@ def load_alert_lifecycle(*, resolve_days: int = 7) -> dict:
         "build_validation_failed_envelope": build_validation_failed_envelope,
         "flow_stopped_at": flow_stopped_at,
     }
-    body = [
-        *_top_level(ROOT / "ingestor/tasks/_common.py", COMMON_NAMES),
-        *_top_level(ROOT / "ingestor/tasks/daily.py", DAILY_NAMES),
-        *_top_level(ROOT / "ingestor/tasks/alerts.py", ALERT_NAMES),
-    ]
-    exec(compile(ast.Module(body=body, type_ignores=[]), "vd72-owning-functions", "exec"), ns)  # noqa: S102
+    exec(_owning_functions(), ns)  # noqa: S102
     ns["PROBE_OFFLINE_RESOLVE_DAYS"] = resolve_days
     return ns
 

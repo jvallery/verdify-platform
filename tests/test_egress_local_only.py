@@ -3,14 +3,11 @@ verdify-prod component without its own allowlist to the cluster, and only the de
 keep public egress."""
 
 import ipaddress
-import subprocess
-from pathlib import Path
 
 import pytest
-import yaml
+from conftest import rendered_objects
 from test_egress_boundary import pod_labels, policies, selected
 
-ROOT = Path(__file__).resolve().parents[1]
 LOCAL = "egress-local-only"
 # Workloads whose own policy may reach the public internet, with the decision that allows it.
 PUBLIC_BY_DECISION = {
@@ -24,13 +21,7 @@ PUBLIC_BY_DECISION = {
 
 @pytest.fixture(scope="module")
 def rendered():
-    return [
-        x
-        for x in yaml.safe_load_all(
-            subprocess.check_output(["kustomize", "build", "deploy/k8s/overlays/prod"], cwd=ROOT, text=True)
-        )
-        if x
-    ]
+    return rendered_objects()
 
 
 def reaches_public(policy):

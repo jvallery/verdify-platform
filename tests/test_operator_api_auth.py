@@ -189,10 +189,20 @@ def db() -> FakeDb:
     return FakeDb()
 
 
-@pytest.fixture
-def app(db):
-    app = operator_api.create_app(settings=SETTINGS, pool=FakePool(db))
+@pytest.fixture(scope="module")
+def shared_app():
+    """One app for all tests of the file: FastAPI takes longer to build its routes than a test takes to run. Its
+    lifespan makes the state of the app anew at every start."""
+    pool = FakePool(FakeDb())
+    app = operator_api.create_app(settings=SETTINGS, pool=pool)
     operator_api.include_v1(app, PROBE)
+    return app, pool
+
+
+@pytest.fixture
+def app(shared_app, db):
+    app, pool = shared_app
+    pool.db = db
     return app
 
 

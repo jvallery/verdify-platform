@@ -1,23 +1,15 @@
 """Rendered MCP identity and security-negative destination matrix (#1011)."""
 
 import ipaddress
-import subprocess
-from pathlib import Path
 
 import pytest
-import yaml
+from conftest import rendered_objects
 from test_egress_boundary import SITE_HOST
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
 def rendered():
-    return list(
-        yaml.safe_load_all(
-            subprocess.check_output(["kustomize", "build", "deploy/k8s/overlays/prod"], cwd=ROOT, text=True)
-        )
-    )
+    return rendered_objects()
 
 
 def selected(selector, labels):

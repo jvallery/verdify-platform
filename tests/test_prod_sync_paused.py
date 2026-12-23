@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "prod-sync-paused.py"
@@ -33,10 +34,13 @@ pytestmark = pytest.mark.skipif(
 )
 
 STUB = r"""
-import json, sys, time
+import fcntl, json, sys, time
 from pathlib import Path
 
 state_path = Path(__file__).with_name("state.json")
+# An interrupt can leave a call behind that still runs beside the next one: only one at a time reads and saves the file.
+lock = state_path.with_suffix(".lock").open("w")
+fcntl.flock(lock, fcntl.LOCK_EX)
 state = json.loads(state_path.read_text())
 args = [arg for arg in sys.argv[1:] if not arg.startswith("--request-timeout=")]
 assert len(args) == len(sys.argv) - 2, "every kubectl call carries --request-timeout"
@@ -47,6 +51,7 @@ def save():
     fresh = state_path.with_suffix(".new")
     fresh.write_text(json.dumps(state))
     fresh.replace(state_path)
+    fcntl.flock(lock, fcntl.LOCK_UN)
 
 if args[:2] == ["get", "application"]:
     save()
@@ -141,20 +146,28 @@ def checkout(tmp_path_factory) -> tuple[Path, str]:
 
 
 @pytest.fixture(scope="module")
-def git_counts(checkout) -> dict[str, int]:
-    overlay = checkout[0] / "deploy/k8s/overlays/prod"
-    render = subprocess.run(["kustomize", "build", str(overlay)], check=True, capture_output=True, text=True).stdout
-    counts = {
-        doc["metadata"]["name"]: doc["spec"].get("replicas", 1)
-        for doc in yaml.safe_load_all(render)
-        if doc and doc["kind"] == "Deployment" and doc["metadata"]["name"] in PAUSED
-    }
-    assert sorted(counts) == sorted(PAUSED)
-    return counts
+def deployments() -> list[dict]:
+    found = [doc for doc in rendered_objects() if doc["kind"] == "Deployment" and doc["metadata"]["name"] in PAUSED]
+    assert sorted(doc["metadata"]["name"] for doc in found) == sorted(PAUSED)
+    return found
+
+
+@pytest.fixture(scope="module")
+def git_counts(deployments) -> dict[str, int]:
+    return {doc["metadata"]["name"]: doc["spec"].get("replicas", 1) for doc in deployments}
+
+
+@pytest.fixture(scope="module")
+def short_render(deployments, tmp_path_factory) -> Path:
+    """Stands for Kustomize and prints only the three Deployments: the whole render costs seconds in every run."""
+    program = tmp_path_factory.mktemp("render") / "kustomize"
+    program.write_text(f"#!/bin/sh\ncat <<'END'\n{yaml.safe_dump_all(deployments)}END\n", encoding="utf-8")
+    program.chmod(0o755)
+    return program
 
 
 @pytest.fixture
-def stub(tmp_path, checkout, git_counts):
+def stub(tmp_path, checkout, git_counts, short_render):
     root, revision = checkout
 
     def make(after_submit: dict, **faults) -> tuple[Path, list[str]]:
@@ -185,6 +198,7 @@ def stub(tmp_path, checkout, git_counts):
             "test",
             "--overlay",
             str(root / "deploy/k8s/overlays/prod"),
+            *([] if faults.get("real_render") else ["--kustomize", str(short_render)]),
             "--kubectl",
             f"{sys.executable} {tmp_path / 'kubectl.py'}",
             "--poll",
@@ -209,7 +223,7 @@ def assert_paused_then_restored(state: dict, git_counts: dict[str, int]) -> None
 
 
 def test_a_sync_that_fails_at_its_first_wave_leaves_the_git_counts(stub, git_counts, checkout):
-    path, command = stub(FAILED)
+    path, command = stub(FAILED, real_render=True)  # as an operator starts it, without --kustomize
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert "operation ended Failed" in proc.stderr

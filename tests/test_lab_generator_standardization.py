@@ -1,19 +1,9 @@
-import subprocess
 from pathlib import Path
 
 import yaml
+from conftest import PROD_OVERLAY, kustomize, rendered_objects
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
-
-def _render_prod() -> str:
-    return subprocess.run(
-        ["kustomize", "build", "deploy/k8s/overlays/prod"],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
 
 
 def test_quartz_is_the_only_lab_generator_source_and_deployment_path():
@@ -42,12 +32,11 @@ def test_image_builds_have_no_retired_lab_image():
 
 
 def test_prod_lab_serves_only_the_validated_quartz_cache():
-    rendered = _render_prod()
+    rendered = kustomize(PROD_OVERLAY)
     assert "verdify-lab-astro" not in rendered
     assert "lab-stage.verdify.ai" not in rendered
-    docs = list(yaml.safe_load_all(rendered))
     deployment = next(
-        doc for doc in docs if doc and doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "verdify-lab"
+        doc for doc in rendered_objects() if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "verdify-lab"
     )
     pod = deployment["spec"]["template"]["spec"]
     container = pod["containers"][0]

@@ -145,11 +145,20 @@ def db() -> FakeDb:
     return FakeDb()
 
 
+@pytest.fixture(scope="module")
+def shared_app():
+    """One app for all tests of the file, as in test_operator_api_auth."""
+    pool = FakePool(FakeDb())
+    return operator_api.create_app(settings=dataclasses.replace(SETTINGS, owner_sign_in=JASON.name), pool=pool), pool
+
+
 @pytest.fixture
-def client(db):
-    settings = dataclasses.replace(SETTINGS, owner_sign_in=JASON.name)
-    with TestClient(operator_api.create_app(settings=settings, pool=FakePool(db))) as client:
+def client(shared_app, db):
+    app, pool = shared_app
+    pool.db = db
+    with TestClient(app) as client:
         yield client
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture

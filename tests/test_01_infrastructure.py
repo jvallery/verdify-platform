@@ -6,22 +6,12 @@ not live health. The destroyed VM's Docker/systemd suite is retired in Git histo
 """
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def production_documents():
-    command = ["kustomize", "build"] if shutil.which("kustomize") else ["kubectl", "kustomize"]
-    result = subprocess.run(
-        [*command, str(ROOT / "deploy/k8s/overlays/prod")], capture_output=True, text=True, check=True, timeout=60
-    )
-    return [x for x in yaml.safe_load_all(result.stdout) if x]
 
 
 def validate_delivery(documents):
@@ -51,7 +41,7 @@ def validate_delivery(documents):
 
 @pytest.fixture(scope="module")
 def production_render():
-    return production_documents()
+    return rendered_objects()
 
 
 def test_current_k3s_delivery_source(production_render):

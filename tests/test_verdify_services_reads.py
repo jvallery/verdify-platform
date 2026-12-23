@@ -1235,10 +1235,17 @@ def test_one_model_per_openapi_schema():
     assert reads.ActorRef is ActorRef
 
 
-@pytest.mark.parametrize("first", ["settings", "reads", "alerts", "activity"])
-def test_the_services_import_in_any_order(first):
+def test_the_services_import_in_any_order():
     """reads imports settings and settings calls reads.reporting(): neither import order may break (VD-58's MCP)."""
-    code = f"import verdify_services.{first}; import verdify_services.reads, verdify_services.settings"
+    code = """
+import importlib, sys
+for first in ("settings", "reads", "alerts", "activity"):
+    print("first:", first, flush=True)
+    for name in [name for name in sys.modules if name.startswith("verdify_services")]:
+        del sys.modules[name]
+    for module in (first, "reads", "settings"):
+        importlib.import_module(f"verdify_services.{module}")
+"""
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
 

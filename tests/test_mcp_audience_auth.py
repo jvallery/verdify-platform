@@ -27,7 +27,6 @@ import inspect
 import json
 import logging
 import re
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -35,12 +34,12 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HERMES_CONFIG_PATH = REPO_ROOT / "deploy" / "k8s" / "components" / "hermes-iris" / "hermes-config.yaml"
 MCP_DEPLOYMENT_PATH = REPO_ROOT / "deploy" / "k8s" / "base" / "mcp-deployment.yaml"
 BASE_CONFIG_PATH = REPO_ROOT / "deploy" / "k8s" / "base" / "configmap.yaml"
-PROD_OVERLAY_PATH = REPO_ROOT / "deploy" / "k8s" / "overlays" / "prod"
 
 # Architecture §5.6, the whole `agent` column (VD-59): the reads, alerts, settings,
 # activity and set_setting (#1171), the eight irrigation tools (#1173, #1174, #1177) and the nine
@@ -723,8 +722,10 @@ class TestTransportAuthentication:
         reasons = [json.loads(record.message)["reason"] for record in caplog.records]
         assert reasons == ["missing_token", "unknown_token", "unknown_token", "missing_token"]
 
-    def test_the_web_server_writes_no_line_of_its_own_for_a_refused_call(self, mcp_server, caplog):
+    def test_the_web_server_writes_no_line_of_its_own_for_a_refused_call(self, mcp_server, monkeypatch, caplog):
         access = logging.getLogger("uvicorn.access")
+        # The operator API switches this logger off for the whole process, and its tests may run in this one.
+        monkeypatch.setattr(access, "disabled", False)
         with caplog.at_level(logging.INFO, logger=access.name):
             for status in (200, 401):
                 access.info('%s - "%s %s HTTP/%s" %d', "peer", "POST", "/mcp", "1.1", status)
@@ -916,14 +917,7 @@ def test_production_mcp_enforces_iris_audience_with_the_existing_hermes_credenti
 
 
 def test_rendered_prod_is_stateless_without_client_ip_affinity() -> None:
-    rendered = subprocess.run(
-        ["kustomize", "build", str(PROD_OVERLAY_PATH)],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    resources = [resource for resource in yaml.safe_load_all(rendered) if isinstance(resource, dict)]
+    resources = rendered_objects()
     deployment = next(
         resource
         for resource in resources
@@ -1007,19 +1001,10 @@ def test_ordinary_mcp_connection_attestation_fails_closed(mcp_server, monkeypatc
 
 
 def test_rendered_prod_mcp_uses_only_dedicated_ordinary_db_secret() -> None:
-    rendered = subprocess.run(
-        ["kustomize", "build", str(PROD_OVERLAY_PATH)],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
     deployment = next(
         resource
-        for resource in yaml.safe_load_all(rendered)
-        if isinstance(resource, dict)
-        and resource.get("kind") == "Deployment"
-        and resource.get("metadata", {}).get("name") == "verdify-mcp"
+        for resource in rendered_objects()
+        if resource["kind"] == "Deployment" and resource["metadata"]["name"] == "verdify-mcp"
     )
     env = {entry["name"]: entry for entry in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["DB_USER"]["value"] == "verdify_mcp_runtime_login"

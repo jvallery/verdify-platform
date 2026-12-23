@@ -8,10 +8,10 @@ keep its shape, and keep every workload on the digest that stands there.
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 PROD = ROOT / "deploy/k8s/overlays/prod"
@@ -66,10 +66,9 @@ def test_the_overlay_carries_no_all_zero_digest() -> None:
 
 
 def test_prod_render_runs_only_the_digests_of_the_list() -> None:
-    render = subprocess.run(["kustomize", "build", str(PROD)], cwd=ROOT, check=True, text=True, capture_output=True)
     pins = _pins()
     released = set()
-    for document in filter(None, yaml.safe_load_all(render.stdout)):
+    for document in rendered_objects():
         for ref in _container_images(document):
             image = re.split("[@:]", ref.split("/")[-1])[0]
             if image in pins:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 DRILL = ROOT / "deploy/k8s/components/db-pitr-drill"
@@ -15,8 +16,7 @@ DRILL = ROOT / "deploy/k8s/components/db-pitr-drill"
 
 @pytest.fixture(scope="module")
 def rendered():
-    out = subprocess.check_output(["kustomize", "build", "deploy/k8s/overlays/prod"], cwd=ROOT, text=True)
-    return [x for x in yaml.safe_load_all(out) if x]
+    return rendered_objects()
 
 
 def _get(rendered, kind, name):
