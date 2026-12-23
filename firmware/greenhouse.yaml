@@ -124,16 +124,11 @@ esp32:
   board: esp32dev
   # The controller's own table. ESPHome 2026.11.1 would write one with a larger nvs partition (0x70000).
   partitions: partitions.csv
-  # ESPHome 2026.11.1 builds ESP32 natively by default, which ignores platform_version. PlatformIO goes in
-  # ESPHome 2027.2.0 (#2223). The compile check and the firmware builder also pass --toolchain platformio.
-  toolchain: platformio
   framework:
     type: esp-idf
-    # The pinned pair, unchanged from the ESPHome 2026.6.5 builder (#1009); ESPHome 2026.11.1 still
-    # maps ESP-IDF 5.5.4 to platform 55.3.39. Do not resolve a moving recommended alias during an
-    # attended build.
+    # Pinned, and the one the job image holds (ci/esphome-ci.Dockerfile). Do not resolve a moving
+    # recommended alias during an attended build.
     version: 5.5.4
-    platform_version: 55.3.39
     sdkconfig_options:
       # lwIP otherwise defaults to one slot and silently ignores the second server.
       CONFIG_LWIP_SNTP_MAX_SERVERS: "2"

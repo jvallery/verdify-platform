@@ -37,9 +37,9 @@ Sources:
 
 | Item | Value | Source |
 |---|---|---|
-| Chip, board | ESP32 (original, dual core, 240 MHz), `board: esp32dev`, ESP-IDF 5.5.4, platform 55.3.39 | [F] firmware/greenhouse.yaml; compile log "HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash" |
+| Chip, board | ESP32 (original, dual core, 240 MHz), `board: esp32dev`, ESP-IDF 5.5.4 | [F] firmware/greenhouse.yaml; compile log "HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash" |
 | Module | not named by the firmware (`esp32dev` is generic); a WROOM-32 class module with 4 MB SPI NOR | [F] 4 MB from the log; the module part is [E] |
-| Internal SRAM | 520 KB on the die; 320 KB counted by PlatformIO as RAM ("used 114128 bytes from 327680") | [F] log |
+| Internal SRAM | 520 KB on the die; 320 KB counted by PlatformIO as RAM ("used 114128 bytes from 327680"). Since #2223 the build counts the DRAM segment of the next row instead ("from 180736"); the used bytes mean the same. | [F] log |
 | DRAM segment | 180,736 B total; phase 2 uses 114,128 (63.15%): .bss 97,576, .data 16,400; 66,608 B remain | [F] the compile's memory table |
 | IRAM | 131,072 B total; 79,035 used (60.3%) | [F] same |
 | Heap | ESP-IDF builds the heap from the DRAM left after static data, plus further DRAM regions after start-up reservations. It is split into several non-contiguous regions; WiFi, lwIP and the API allocate from it at run time. `heap_free` counts 8-bit capable memory. | [D] ESP-IDF heap model |

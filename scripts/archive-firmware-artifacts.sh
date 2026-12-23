@@ -33,8 +33,8 @@ done
 REPO_ROOT="${REPO_ROOT:-$(git rev-parse --show-toplevel)}"
 REPO_ROOT="$(cd "$REPO_ROOT" && pwd)"
 cd "$REPO_ROOT"
-BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/firmware/.esphome/build/greenhouse/.pioenvs/greenhouse}"
-GENERATED_BUILD_DIR="$(dirname "$(dirname "$BUILD_DIR")")"
+BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/firmware/.esphome/build/greenhouse/build}"
+GENERATED_BUILD_DIR="$(dirname "$BUILD_DIR")"
 ESPHOME_DATA_ROOT="$(dirname "$(dirname "$GENERATED_BUILD_DIR")")"
 ARTIFACT_ROOT="${ARTIFACT_ROOT:-$REPO_ROOT/firmware/artifacts}"
 ARCHIVE_NAME="${ARTIFACT_DIRECTORY_NAME:-$FW_VERSION}"
@@ -59,6 +59,10 @@ required=(
     firmware.factory.bin
 )
 
+# ESPHome names these two after the device and the other three firmware.*.
+for f in bin map; do
+    cp "$BUILD_DIR/greenhouse.$f" "$BUILD_DIR/firmware.$f"
+done
 for f in "${required[@]}"; do
     if [[ ! -f "$BUILD_DIR/$f" ]]; then
         echo "Missing build artifact: $BUILD_DIR/$f" >&2
@@ -102,7 +106,7 @@ fi
     echo "source_provenance_dir=$PROVENANCE_DIR"
     echo "source_snapshot_dir=$SOURCE_SNAPSHOT_DIR"
     echo "generated_source_dir=$GENERATED_SOURCE_DIR"
-    echo "addr2line=/home/jason/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf <PC> <BT...>"
+    echo "addr2line=xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf <PC> <BT...>"
 } > "$DEST/metadata.env"
 
 mkdir -p "$PROVENANCE_DIR" "$SOURCE_SNAPSHOT_DIR" "$GENERATED_SOURCE_DIR"

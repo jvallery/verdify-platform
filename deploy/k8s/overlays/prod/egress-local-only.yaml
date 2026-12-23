@@ -11,8 +11,8 @@
 # policy kept outside this repository (deploy/k8s/SECRETS.md, "Device endpoints").
 #
 # Accepted public egress stays only in the components' own policies: verdify-outbound
-# (Open-Meteo, verdify-outbound-boundary) and the firmware builder (GitHub, PlatformIO, PyPI;
-# build-time only, allow-firmware-builder-egress). experiment-v2-selector lost its 443 rule
+# (Open-Meteo, verdify-outbound-boundary) and the firmware builder (GitHub, for the revision it
+# builds; allow-firmware-builder-egress). experiment-v2-selector lost its 443 rule
 # (#1351, Jason 2026-11-06: local-only except the planner); its own policy allows DNS + DB only.
 # Two components keep public egress through egress-api-hermes-allowlist.yaml (#1496): hermes-iris
 # (api.openai.com, direct) and api, whose contact form calls Cloudflare Turnstile siteverify

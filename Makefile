@@ -12,7 +12,6 @@ BOOTSTRAP_PYTHON ?=
 ESP32_DEVICE ?= $(ESP32_HOST)
 QUIET_MINUTES ?= 30
 FIRMWARE_ESPHOME := scripts/firmware-esphome-worktree.sh
-FIRMWARE_OTA_BIN := firmware/.esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin
 # #254: the firmware-deploy preflight DB handle is re-homed off the dead .150 VM
 # (which ran `docker exec verdify-timescaledb`) to the k3s prod DB. The default
 # backend is `kube` — lib/psql-verdify.sh runs `kubectl exec -n verdify-prod
