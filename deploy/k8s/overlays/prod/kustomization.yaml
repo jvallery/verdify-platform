@@ -300,16 +300,16 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:ba6a2127360758112c58fb6675ee753ed739ce3a8dbf1d450330ebdf75a19807
+    digest: sha256:2796dc45c6cc69cf874cdc22a8af23479393a8916ff65de71b2e7fd08c0aa570
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:c9e3e74ccd536f8e6443467a82a2a62b1e2e932bb1fbda789052149a516db9d6
+    digest: sha256:958ec19002d2fce465d8b4ffca7f21cedb00aa2c9f207f35383bf19cfa017c03
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:2ea6437769fc0202cd56405f38ac0e4036f6140f00948419571204e7ef9bce67
+    digest: sha256:d435261602dc2dff4f55a3d44d1b807cfe9f59e635746f1c7e9755c41a170251
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:c4d625dc6ffb06c0078a2b30502b9cf29325d431886b5699defcbf9b00064c02
+    digest: sha256:edb5ad06af89b205484027c4f4ec8b3723b10598c482da4794e113e28bc59267
   # Hand-pinned grow-light writer: source ffc7cb7edc30, GHA build run 50965111206 (current security
   # packages, #2152). Rollback: b31e5ca92c44 (source 6a5dd53c24ca, #2007). The #399 HA call allowlist confines
   # this prod-only writer to the declared main/grow light switches.
