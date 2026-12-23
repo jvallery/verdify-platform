@@ -83,17 +83,6 @@ CACHED_BAND_PROVENANCE = (
     "Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. "
 )
 CACHED_BAND_LABELS = {
-    "tracking": {
-        "Target Band Base": "Band Low",
-        "Target Band": "Band High",
-        "House Band Base": "Band Low",
-        "House Band": "Band High",
-        # the band tracking fraction is retired with the third flash: the edges are the full band
-        "Reconstructed Track Low": "Band Low",
-        "Reconstructed Track High": "Band High",
-        "Target": "Reconstructed Target",
-        "House Target": "Reconstructed Target",
-    },
     "zones": {f"{zone} Target": f"{zone} Reconstructed Target" for zone in ("South", "West", "East", "Center")},
     "delta": {
         "Norm Temp Δ": "Reconstructed Temp Δ",
@@ -104,18 +93,10 @@ CACHED_BAND_LABELS = {
     },
 }
 CACHED_BAND_TITLES = {
-    "Temperature Compliance Band": "Temperature Reconstructed Tracking Band",
-    "VPD Compliance Band": "VPD Reconstructed Tracking Band",
-    "Zone Temperature vs House Band": "Zone Temperature vs Reconstructed Tracking Band",
     "Zone VPD vs Per-Zone Targets": "Zone VPD vs Reconstructed Zone Targets",
     "Climate Delta & State Machine (normalized)": "Reconstructed Climate Delta & Recorded State",
 }
 CACHED_BAND_DETAILS = {
-    "tracking": (
-        "The edges are the full low..high band the controller enforces (the band tracking fraction is retired "
-        "with the third flash); device acceptance is not shown here. "
-        "Temperature uses °F and VPD uses kPa; measured climate and recorded relay series are separate."
-    ),
     "zones": (
         "Dashed zone targets are cached fn_zone_vpd_targets output in kPa, not time-frozen crop-profile "
         "history or measured device targets. Measured zone VPD is a separate series."
@@ -157,12 +138,6 @@ HOMEPAGE_LIGHTING_STATE_THRESHOLD_SERIES = {
     "Grow Light Threshold Hold",
 }
 RELAY_STATE_LINE_WIDTH = 0
-# Faint, semi-transparent canopy green — a subtle reference line, not a bold one
-# (Jason 2026-06-19: the full-opacity #2E7D32 lw2 read too dark/bold on the
-# dark-green canvas). Keep the green hue; just soften it.
-HOMEPAGE_TARGET_LINE_COLOR = "rgba(46, 125, 50, 0.4)"
-HOMEPAGE_TARGET_LINE_WIDTH = 1
-HOMEPAGE_TARGET_LINE_STYLE = {"fill": "dash", "dash": [6, 4]}
 LIGHTING_THRESHOLD_BANDS = (
     ("Overhead Threshold Base", "Overhead Threshold", BRAND["leaf"]),
     ("Grow Threshold Base", "Grow Threshold", BRAND["water"]),
@@ -238,13 +213,8 @@ EXPECTED_SERIES_COLORS = {
     "South 1": BRAND["leaf"],
     "South 2": BRAND["gold"],
     "south 1": BRAND["leaf"],
-    "south 2": BRAND["gold"],
-    "west": BRAND["rose"],
     "center": BRAND["violet"],
     "EC (µS/cm)": BRAND["teal"],
-    "fertigation gallons": BRAND["water"],
-    "events": BRAND["gold"],
-    "flagged": BRAND["fault"],
     "clean h": BRAND["sky"],
     "fert h": BRAND["violet"],
     "master h": BRAND["teal"],
@@ -1558,32 +1528,6 @@ def ensure_relay_state_lane_overrides(
         upsert_override_property(base_override, "color", {"fixedColor": color, "mode": "fixed"})
 
 
-def strengthen_homepage_target_lines(panel: dict[str, Any]) -> None:
-    if panel.get("type") != "timeseries":
-        return
-    if str(panel.get("title") or "") not in {
-        "Temperature Compliance Band",
-        "VPD Compliance Band",
-        "Temperature Reconstructed House Band",
-        "VPD Reconstructed House Band",
-        "Temperature Reconstructed Tracking Band",
-        "VPD Reconstructed Tracking Band",
-    }:
-        return
-    label = "Reconstructed Target" if cached_band_kind(panel) == "tracking" else "Target"
-    if label not in target_aliases(panel) and not override_props(panel, label):
-        return
-
-    target_override = override_for_label(panel, label)
-    upsert_override_property(target_override, "color", {"fixedColor": HOMEPAGE_TARGET_LINE_COLOR, "mode": "fixed"})
-    upsert_override_property(target_override, "custom.drawStyle", "line")
-    upsert_override_property(target_override, "custom.lineWidth", HOMEPAGE_TARGET_LINE_WIDTH)
-    upsert_override_property(target_override, "custom.lineInterpolation", "smooth")
-    upsert_override_property(target_override, "custom.lineStyle", HOMEPAGE_TARGET_LINE_STYLE)
-    upsert_override_property(target_override, "custom.fillOpacity", 0)
-    upsert_override_property(target_override, "custom.showPoints", "never")
-
-
 def strengthen_homepage_lighting_lanes(panel: dict[str, Any]) -> None:
     if panel.get("type") != "timeseries":
         return
@@ -1729,27 +1673,17 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
     normalize_runtime_electric_sources(panel)
 
     if (
-        title
-        in {
-            "Temperature Compliance Band",
-            "Temperature Reconstructed House Band",
-            "Temperature Reconstructed Tracking Band",
-        }
+        title in {"Temperature Reconstructed House Band", "Temperature Against the Band"}
         and panel.get("type") == "timeseries"
     ):
         if panel_has_relay_state_lanes(panel, TEMPERATURE_RELAY_STATE_LANES):
             replace_equipment_state_targets_with_lanes(panel, TEMPERATURE_RELAY_STATE_LANES)
             ensure_relay_state_lane_overrides(panel, TEMPERATURE_RELAY_STATE_LANES)
-        strengthen_homepage_target_lines(panel)
 
-    if (
-        title in {"VPD Compliance Band", "VPD Reconstructed House Band", "VPD Reconstructed Tracking Band"}
-        and panel.get("type") == "timeseries"
-    ):
+    if title in {"VPD Reconstructed House Band", "VPD Against the Band"} and panel.get("type") == "timeseries":
         if panel_has_relay_state_lanes(panel, VPD_RELAY_STATE_LANES):
             replace_equipment_state_targets_with_lanes(panel, VPD_RELAY_STATE_LANES)
             ensure_relay_state_lane_overrides(panel, VPD_RELAY_STATE_LANES)
-        strengthen_homepage_target_lines(panel)
 
     if title in HOMEPAGE_LIGHTING_PANEL_TITLES:
         strengthen_homepage_lighting_lanes(panel)
@@ -1862,10 +1796,7 @@ def normalize_public_panel_schema(panel: dict[str, Any]) -> None:
         upsert_override_property(sun_override, "color", {"fixedColor": BRAND["gold"], "mode": "fixed"})
         upsert_override_property(sun_override, "mappings", lighting_sun_mapping())
 
-    if (
-        title in {"VPD Compliance Band", "VPD Reconstructed House Band", "VPD Reconstructed Tracking Band"}
-        and panel.get("type") == "timeseries"
-    ):
+    if title in {"VPD Reconstructed House Band", "VPD Against the Band"} and panel.get("type") == "timeseries":
         for target in panel.get("targets", []) or []:
             raw_sql = target.get("rawSql")
             if isinstance(raw_sql, str):
@@ -2236,8 +2167,8 @@ def cached_band_kind(panel: dict[str, Any]) -> str | None:
         return "zones"
     if "c.temp_avg - b.temp_target" in sql:
         return "delta"
-    if re.search(r"\b(temp|vpd)_(low|high)\b", sql):
-        return "tracking"
+    if re.search(r"\b(temp|vpd)_(low|high)\b", sql) and not re.search(r"\b(temp|vpd)_target\b", sql):
+        return None  # the edges of the band alone need no caveat
     return "unknown"
 
 
@@ -2289,10 +2220,8 @@ def check_cached_band_lineage(label: str, panel: dict[str, Any]) -> list[str]:
             findings.append(f"{prefix}: missing explicit series {name}")
         if override_props(panel, name).get("custom.hideFrom") != {"legend": False, "tooltip": False, "viz": False}:
             findings.append(f"{prefix}: {name} must remain visible in legend/tooltip")
-    if kind in {"tracking", "delta"}:
-        low, high = ("Band Low", "Band High") if kind == "tracking" else ("Reference -1", "Reference +1")
-        if override_props(panel, high).get("custom.fillBelowTo") != low:
-            findings.append(f"{prefix}: broken reference fill")
+    if kind == "delta" and override_props(panel, "Reference +1").get("custom.fillBelowTo") != "Reference -1":
+        findings.append(f"{prefix}: broken reference fill")
     if panel.get("options", {}).get("legend", {}).get("showLegend") is not True:
         findings.append(f"{prefix}: hidden legend")
     if panel.get("options", {}).get("tooltip", {}).get("mode") != "multi":
@@ -2502,7 +2431,6 @@ def brand_field_config(panel: dict[str, Any], dashboard_uid: str = "") -> None:
     strengthen_lighting_threshold_bands(panel)
     strengthen_relay_state_lanes(panel, dashboard_uid)
     strengthen_homepage_lighting_lanes(panel)
-    strengthen_homepage_target_lines(panel)
     if panel.get("type") == "state-timeline" and title in {
         "Lighting Circuit State",
         "Lighting Decision Context",

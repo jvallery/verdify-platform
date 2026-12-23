@@ -394,15 +394,6 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         daily=_summary("vpd_avg", "vpd_min", "vpd_max"),
     ),
     _climate(
-        "co2_ppm",
-        "CO₂",
-        _HOUSE,
-        "ppm",
-        zone="house",
-        daily=_summary("co2_avg"),
-        note="Unreliable: the CO₂ sensor's readings have not been checked and are not trusted",
-    ),
-    _climate(
         "temp_control",
         "Control temperature",
         _HOUSE,
@@ -694,6 +685,7 @@ _NO_SOURCE = "No source in 90 days and no probe planned (TEL-F6, RULINGS AF11)"
 # Release C (docs/design/dashboard/v2/api.md §7): the plan-era targets group retired; the law has one band (API-06).
 _NO_TARGETS = "Release C: the on-chip targets group retired; the law has one band, read through API-06"
 EXCLUDED_COLUMNS: dict[str, str] = {
+    "co2_ppm": "Stuck near 3,100 ppm since June 2026; no longer stored (#2118)",
     "lux": _NO_DLI,
     "dli_today": _NO_DLI,
     "ppfd": _NO_DLI,
@@ -1422,18 +1414,11 @@ BAND_SEED_SQL: dict[str, str] = {
     zone: f"SELECT DISTINCT ON (band_role) band_role, value, ts {_band_rows_clause(zone)} ORDER BY band_role, ts DESC"
     for zone in BAND_ZONES
 }
-# fn_band_timeline's crop columns: fn_band_setpoints evaluates the same house curves of
-# fn_crop_band_value, without the timeline's per-step telemetry joins.
-CROP_SQL = (
-    "SELECT step.ts, crop.temp_low, crop.temp_high, crop.vpd_low, crop.vpd_high "
-    "FROM unnest($1::timestamptz[]) AS step(ts) CROSS JOIN LATERAL public.fn_band_setpoints(step.ts) AS crop"
-)
-# The same with each step's temperature target and solar phase, for the achievable band (#1433).
-CROP_ACHIEVABLE_SQL = (
-    "SELECT step.ts, crop.temp_low, crop.temp_high, crop.vpd_low, crop.vpd_high, crop.temp_target, "
-    "public.fn_solar_phase(step.ts) AS phase "
-    "FROM unnest($1::timestamptz[]) AS step(ts) CROSS JOIN LATERAL public.fn_band_setpoints(step.ts) AS crop"
-)
+# The crop band's steps. fn_band_setpoints(ts) reads the anchors and the solar phase again for each series and step: 3 to
+# 4 s for 30 days under this module's custom plans. crop_rows() draws the same curves from one read of each.
+PHASES_SQL = "SELECT step.ts, public.fn_solar_phase(step.ts) AS phase FROM unnest($1::timestamptz[]) AS step(ts)"
+# The house curves a crop row carries: the band, and the temperature target for the achievable band (#1433).
+CROP_SERIES = (*BAND_ROLES, "temp_target")
 # The rows fn_crop_band_value reads for one crop: growth stage default, the current season or all.
 ANCHOR_ROWS_SQL = (
     "SELECT series, anchor, season, value, width_below, width_above, public.fn_current_season() AS current_season "
@@ -1492,6 +1477,16 @@ def band_columns(
     return BandColumns(**out)
 
 
+def crop_rows(phase_rows: Sequence[Any], anchors: dict[tuple[str, str], float]) -> list[dict[str, Any]]:
+    """What ``fn_band_setpoints`` gives at each step, with the step's solar phase (pure)."""
+    phases = [row["phase"] for row in phase_rows]
+    curves = [_series_curve(anchors, name, phases) for name in CROP_SERIES]
+    return [
+        {"ts": row["ts"], "phase": row["phase"], **dict(zip(CROP_SERIES, values, strict=True))}
+        for row, *values in zip(phase_rows, *curves, strict=True)
+    ]
+
+
 def crop_columns(axis: Sequence[datetime], rows: Iterable[Any]) -> BandColumns:
     index = {_epoch(start): position for position, start in enumerate(axis)}
     out: dict[str, list[float | None]] = {role: [None] * len(axis) for role in BAND_ROLES}
@@ -1534,21 +1529,21 @@ async def band(
                 row["band_role"]: (row["value"], row["ts"])
                 for row in await conn.fetch(BAND_SEED_SQL[zone], low - BAND_CARRY, low)
             }
-        envelope = achievable
-        crop_rows = await conn.fetch(CROP_ACHIEVABLE_SQL if envelope else CROP_SQL, list(axis))
+        anchors = resolve_anchors(await conn.fetch(ANCHOR_ROWS_SQL, GREENHOUSE_ID, HOUSE_CROP, list(CROP_SERIES)))
+        crop = crop_rows(await conn.fetch(PHASES_SQL, list(axis)), anchors)
         in_force = band_columns(axis, band_rows, seeds, retained_from)
         achievable_columns = None
-        if envelope:
+        if achievable:
             from verdify_services import vpd_envelope  # imports this module
 
-            achievable_columns = await vpd_envelope.read(conn, axis, step_s, in_force, crop_rows, now)
+            achievable_columns = await vpd_envelope.read(conn, axis, step_s, in_force, crop, now)
     return BandTimeline(
         from_=from_,
         to=to,
         step_s=step_s,
         t=[_epoch(start) for start in axis],
         band=in_force,
-        crop=crop_columns(axis, crop_rows),
+        crop=crop_columns(axis, crop),
         achievable=achievable_columns,
     )
 

@@ -258,6 +258,7 @@ def _field_work_items() -> list[dict[str, str | None]]:
                 FROM maintenance_log
                WHERE maintenance_log.equipment = wanted.equipment
                  AND maintenance_log.greenhouse_id = 'vallery'
+                 AND maintenance_log.next_due IS NOT NULL
                ORDER BY ts DESC, id DESC
                LIMIT 1
           ) ml ON true

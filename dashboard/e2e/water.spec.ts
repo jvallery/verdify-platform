@@ -305,7 +305,7 @@ for (const viewport of [PHONE, { width: 820, height: 1180 }, DESKTOP]) {
   }
 }
 
-test("Soil trends compare all six readings, explain the upper limit, and keep the selected history on reload", async ({ page, request }) => {
+test("Soil trends compare all six readings, a probe stuck all week is not trusted, and a reload keeps the selected history", async ({ page, request }) => {
   await page.setViewportSize(PHONE);
   await useScreensClock(page, request, "soil-wall-trends");
   await load(page, "/water/soil");
@@ -317,7 +317,8 @@ test("Soil trends compare all six readings, explain the upper limit, and keep th
     await expect(card.getByRole("button", { name: "West Wall", exact: true })).toBeVisible();
     await expect(card.getByRole("link", { name: "CSV of this window" })).toBeVisible();
   }
-  await expect(page.getByRole("region", { name: "West Wall", exact: true })).toContainText("At the probe’s upper limit");
+  await expect(page.getByRole("region", { name: "West Wall", exact: true })).toContainText("Stuck at 100.0% for 7 days: not trusted.");
+  await expect(page.locator("[data-answer]")).not.toContainText("West Wall");
   await trends.getByRole("link", { name: "7 days" }).click();
   await expect(page).toHaveURL(/range=7d/);
   await expect(trends.getByRole("link", { name: "Compare moisture with watering runs" }))

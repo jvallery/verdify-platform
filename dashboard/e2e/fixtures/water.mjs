@@ -36,6 +36,11 @@ export const FIXTURES = {
     }
     world.outages.push({ keys: ["climate.soil_ph_west"], from: world.now - 6 * DAY / 24, to: world.now - 5 * DAY / 24 });
   },
+  // Soil (#2197): the west moisture stands at 100% all week, and the registry marks the south pH as wrong.
+  "soil-not-trusted": (world) => {
+    FIXTURES["soil-wall-trends"](world);
+    world.untrusted = ["climate.soil_ph_south_1"];
+  },
   // Soil (design review B10): the south 1 probe silent for three days, as the production probes have been since Nov 14.
   // Its panel shows a dash and "no reading since …" for each measure, never its last number as if it were current.
   "soil-silent": (world) => {

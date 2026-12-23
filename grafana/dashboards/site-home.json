@@ -382,7 +382,7 @@
     {
       "id": 113,
       "type": "stat",
-      "title": "Today Cost (est)",
+      "title": "Cost Yesterday (est)",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
@@ -399,7 +399,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date",
+          "rawSql": "SELECT now() AS time, ROUND(cost_total_est::numeric, 2) AS v FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
           "format": "table",
           "refId": "A"
         }
@@ -423,7 +423,7 @@
         "colorMode": "value",
         "graphMode": "none"
       },
-      "description": "Current local-day utility cost only when all resource terms are scoring-eligible; otherwise no scalar is shown.",
+      "description": "What electricity, gas and water cost yesterday, estimated from run times and the water meter. A day has a total only when it is over.",
       "transparent": true
     },
     {
@@ -879,7 +879,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(watts_total)::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
+          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
           "refId": "A"
         },
         {
@@ -1250,7 +1250,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Database reconstruction from v_band_curve (materialized cache); refresh age is not established here. Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. The edges are the full low..high band the controller enforces (the band tracking fraction is retired with the third flash); device acceptance is not shown here. Temperature uses °F and VPD uses kPa; measured climate and recorded relay series are separate.",
+      "description": "Temperature in the greenhouse and outdoors. The green area is the band the controller holds; it acts only at the edges. The lanes show when each machine ran.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1543,59 +1543,6 @@
               {
                 "id": "custom.gradientMode",
                 "value": "none"
-              },
-              {
-                "id": "custom.hideFrom",
-                "value": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Reconstructed Target"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "rgba(46, 125, 50, 0.4)",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.drawStyle",
-                "value": "line"
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 1
-              },
-              {
-                "id": "custom.lineInterpolation",
-                "value": "smooth"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.showPoints",
-                "value": "never"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    6,
-                    4
-                  ]
-                }
               },
               {
                 "id": "custom.hideFrom",
@@ -2445,7 +2392,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\",\n    temp_target AS \"Reconstructed Target\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
           "refId": "C",
           "sql": {
             "columns": [
@@ -2802,7 +2749,7 @@
           "rawSql": "SELECT $__time(ts), CASE WHEN state THEN 50.8::float8 ELSE 48.4::float8 END AS \"Heat 2 (Gas)\", 48.4::float8 AS \"Heat 2 (Gas) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts) ORDER BY ts"
         }
       ],
-      "title": "Temperature Reconstructed Tracking Band",
+      "title": "Temperature Against the Band",
       "type": "timeseries",
       "transparent": true
     },
@@ -2811,7 +2758,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Database reconstruction from v_band_curve (materialized cache); refresh age is not established here. Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. The edges are the full low..high band the controller enforces (the band tracking fraction is retired with the third flash); device acceptance is not shown here. Temperature uses °F and VPD uses kPa; measured climate and recorded relay series are separate.",
+      "description": "Vapor pressure deficit, the drying power of the air, in the greenhouse and outdoors. The green area is the band the controller holds; it acts only at the edges. The lanes show when each machine ran.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3104,59 +3051,6 @@
               {
                 "id": "custom.gradientMode",
                 "value": "none"
-              },
-              {
-                "id": "custom.hideFrom",
-                "value": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Reconstructed Target"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "rgba(46, 125, 50, 0.4)",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.drawStyle",
-                "value": "line"
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 1
-              },
-              {
-                "id": "custom.lineInterpolation",
-                "value": "smooth"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.showPoints",
-                "value": "never"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    6,
-                    4
-                  ]
-                }
               },
               {
                 "id": "custom.hideFrom",
@@ -4002,7 +3896,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n    vpd_low AS \"Band Low\",\n    vpd_high AS \"Band High\",\n    vpd_target AS \"Reconstructed Target\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n    vpd_low AS \"Band Low\",\n    vpd_high AS \"Band High\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
           "refId": "C",
           "sql": {
             "columns": [
@@ -4359,7 +4253,7 @@
           "rawSql": "SELECT $__time(ts), CASE WHEN state THEN -0.8::float8 ELSE -0.96::float8 END AS \"Heat 2 (Gas)\", -0.96::float8 AS \"Heat 2 (Gas) Base\" FROM equipment_state WHERE greenhouse_id='vallery' AND equipment='heat2' AND $__timeFilter(ts) ORDER BY ts"
         }
       ],
-      "title": "VPD Reconstructed Tracking Band",
+      "title": "VPD Against the Band",
       "type": "timeseries",
       "transparent": true
     },
@@ -4971,7 +4865,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Rolling 30-day eligible electric cost; unavailable days remain absent, never zero-filled.",
+      "description": "Rolling 30-day eligible gas cost; unavailable days remain absent, never zero-filled.",
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
@@ -5633,7 +5527,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "WITH raw_bounds AS (\n  SELECT $__timeFrom()::timestamptz AS from_ts, $__timeTo()::timestamptz AS to_ts\n),\nbounds AS MATERIALIZED (\n  SELECT GREATEST(from_ts, to_ts - interval '7 days') AS from_ts, to_ts AS to_ts,\n    LEAST(to_ts, now()) AS state_to_ts, interval '10 minutes' AS step\n  FROM raw_bounds\n),\nsolar_actual AS MATERIALIZED (\n  SELECT time_bucket((SELECT step FROM bounds), c.ts) AS time, 'Solar'::text AS metric,\n    avg(COALESCE(c.outdoor_lux, c.lux))::double precision AS value\n  FROM climate c\n  WHERE c.ts >= (SELECT from_ts FROM bounds) AND c.ts <= (SELECT state_to_ts FROM bounds)\n    AND COALESCE(c.outdoor_lux, c.lux) IS NOT NULL\n  GROUP BY 1\n),\nsolar_forecast_seed AS MATERIALIZED (\n  SELECT time, 'Solar Forecast'::text AS metric, value FROM solar_actual\n  WHERE (SELECT to_ts FROM bounds) > (SELECT state_to_ts FROM bounds)\n  ORDER BY time DESC LIMIT 1\n),\nsolar_forecast AS MATERIALIZED (\n  SELECT DISTINCT ON (time_bucket((SELECT step FROM bounds), wf.ts))\n    time_bucket((SELECT step FROM bounds), wf.ts) AS time, 'Solar Forecast'::text AS metric,\n    (wf.solar_w_m2 * 120.0)::double precision AS value\n  FROM weather_forecast wf\n  WHERE wf.ts > (SELECT state_to_ts FROM bounds) AND wf.ts >= (SELECT from_ts FROM bounds)\n    AND wf.ts <= (SELECT to_ts FROM bounds) AND wf.solar_w_m2 IS NOT NULL\n  ORDER BY time_bucket((SELECT step FROM bounds), wf.ts), wf.fetched_at DESC\n)\nSELECT time, metric, value\nFROM (\n  SELECT time, metric, value FROM solar_actual\n  UNION ALL SELECT time, metric, value FROM solar_forecast_seed\n  UNION ALL SELECT time, metric, value FROM solar_forecast\n) series\nORDER BY time,\n  CASE metric WHEN 'Solar' THEN 0 WHEN 'Solar Forecast' THEN 1 ELSE 2 END, metric",
+          "rawSql": "WITH raw_bounds AS (\n  SELECT $__timeFrom()::timestamptz AS from_ts, $__timeTo()::timestamptz AS to_ts\n),\nbounds AS MATERIALIZED (\n  SELECT GREATEST(from_ts, to_ts - interval '7 days') AS from_ts, to_ts AS to_ts,\n    LEAST(to_ts, now()) AS state_to_ts, interval '10 minutes' AS step\n  FROM raw_bounds\n),\nsolar_actual AS MATERIALIZED (\n  SELECT time_bucket((SELECT step FROM bounds), c.ts) AS time, 'Solar'::text AS metric,\n    avg(c.outdoor_lux)::double precision AS value\n  FROM climate c\n  WHERE c.ts >= (SELECT from_ts FROM bounds) AND c.ts <= (SELECT state_to_ts FROM bounds)\n    AND c.outdoor_lux IS NOT NULL\n  GROUP BY 1\n),\nsolar_forecast_seed AS MATERIALIZED (\n  SELECT time, 'Solar Forecast'::text AS metric, value FROM solar_actual\n  WHERE (SELECT to_ts FROM bounds) > (SELECT state_to_ts FROM bounds)\n  ORDER BY time DESC LIMIT 1\n),\nsolar_forecast AS MATERIALIZED (\n  SELECT DISTINCT ON (time_bucket((SELECT step FROM bounds), wf.ts))\n    time_bucket((SELECT step FROM bounds), wf.ts) AS time, 'Solar Forecast'::text AS metric,\n    (wf.solar_w_m2 * 120.0)::double precision AS value\n  FROM weather_forecast wf\n  WHERE wf.ts > (SELECT state_to_ts FROM bounds) AND wf.ts >= (SELECT from_ts FROM bounds)\n    AND wf.ts <= (SELECT to_ts FROM bounds) AND wf.solar_w_m2 IS NOT NULL\n  ORDER BY time_bucket((SELECT step FROM bounds), wf.ts), wf.fetched_at DESC\n)\nSELECT time, metric, value\nFROM (\n  SELECT time, metric, value FROM solar_actual\n  UNION ALL SELECT time, metric, value FROM solar_forecast_seed\n  UNION ALL SELECT time, metric, value FROM solar_forecast\n) series\nORDER BY time,\n  CASE metric WHEN 'Solar' THEN 0 WHEN 'Solar Forecast' THEN 1 ELSE 2 END, metric",
           "refId": "A"
         },
         {
@@ -5657,7 +5551,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Database reconstruction from v_band_curve (materialized cache); refresh age is not established here. Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption. The edges are the full low..high band the controller enforces (the band tracking fraction is retired with the third flash); device acceptance is not shown here. Temperature uses °F and VPD uses kPa; measured climate and recorded relay series are separate.",
+      "description": "Temperature at each wall and in the center. The green area is the band the controller holds; it acts only at the edges.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -5791,49 +5685,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Reconstructed Target"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FF9830",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.drawStyle",
-                "value": "line"
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 2
-              },
-              {
-                "id": "custom.lineInterpolation",
-                "value": "smooth"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.showPoints",
-                "value": "never"
-              },
-              {
-                "id": "custom.hideFrom",
-                "value": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "North"
             },
             "properties": [
@@ -5904,7 +5755,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "West (Lime)"
+              "options": "West"
             },
             "properties": [
               {
@@ -5939,7 +5790,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "East (Pepper)"
+              "options": "East"
             },
             "properties": [
               {
@@ -5974,7 +5825,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Center (Vanda)"
+              "options": "Center"
             },
             "properties": [
               {
@@ -6036,7 +5887,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\",\n    temp_target AS \"Reconstructed Target\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n    temp_low AS \"Band Low\",\n    temp_high AS \"Band High\"\nFROM v_band_curve\nWHERE $__timeFilter(ts) ORDER BY ts",
           "refId": "A"
         },
         {
@@ -6069,7 +5920,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n  avg(temp_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West (Lime)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_west IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n  avg(temp_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_west IS NOT NULL ORDER BY ts",
           "refId": "D"
         },
         {
@@ -6080,7 +5931,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n  avg(temp_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East (Pepper)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_east IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n  avg(temp_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_east IS NOT NULL ORDER BY ts",
           "refId": "E"
         },
         {
@@ -6091,11 +5942,11 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"Center (Vanda)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"Center\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
           "refId": "F"
         }
       ],
-      "title": "Zone Temperature vs Reconstructed Tracking Band",
+      "title": "Zone Temperature Against the Band",
       "type": "timeseries",
       "transparent": true
     },
@@ -6226,7 +6077,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "West (Lime)"
+              "options": "West"
             },
             "properties": [
               {
@@ -6261,7 +6112,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "East (Pepper)"
+              "options": "East"
             },
             "properties": [
               {
@@ -6568,7 +6419,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n  avg(vpd_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West (Lime)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_west IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n  avg(vpd_west) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"West\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_west IS NOT NULL ORDER BY ts",
           "refId": "D"
         },
         {
@@ -6579,7 +6430,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n  avg(vpd_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East (Pepper)\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_east IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n  avg(vpd_east) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"East\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND vpd_east IS NOT NULL ORDER BY ts",
           "refId": "E"
         }
       ],

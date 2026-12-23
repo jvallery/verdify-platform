@@ -271,7 +271,7 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Cost Today",
+      "title": "Cost Yesterday (est)",
       "description": "Informational nominal-model estimate; never part of the planner score.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -292,7 +292,7 @@
           },
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT now() AS time, value AS cost FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date) WHERE metric='cost_total'",
+          "rawSql": "SELECT now() AS time, cost_total_est AS cost FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
           "editorMode": "code"
         }
       ],
@@ -335,7 +335,7 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Water Today",
+      "title": "Water Yesterday (est)",
       "description": "Planning water: climate wetting + wall irrigation + wall fertigation. House and hose water (manual or unattributed meter gallons) is excluded and reported separately on the Water dashboard.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -356,7 +356,7 @@
           },
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT now() AS time, value AS gal FROM fn_planner_scorecard((now() AT TIME ZONE 'America/Denver')::date) WHERE metric='water_gal'",
+          "rawSql": "SELECT now() AS time, water_gal_est AS gal FROM mv_daily_kpi WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1",
           "editorMode": "code"
         }
       ],

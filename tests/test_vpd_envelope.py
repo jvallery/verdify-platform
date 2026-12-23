@@ -176,16 +176,15 @@ class Conn:
 
     async def fetch(self, sql, *args):
         self.fetches.append((sql, args))
-        if sql == s.CROP_ACHIEVABLE_SQL:
-            out = []
-            for ts in args[0]:
-                local = ts.astimezone(s.DENVER)
-                phase = 1.0 if 7 <= local.hour < 17 else 3.0
-                out.append(
-                    {"ts": ts, "temp_low": 60.0, "temp_high": 70.0, "vpd_low": 0.74, "vpd_high": 1.2}
-                    | {"temp_target": 65.0, "phase": phase}
-                )
-            return out
+        if sql == s.ANCHOR_ROWS_SQL:
+            flat = {"temp_low": 60.0, "temp_high": 70.0, "vpd_low": 0.74, "vpd_high": 1.2, "temp_target": 65.0}
+            return [
+                {"series": name, "anchor": anchor, "season": "all", "current_season": "fall", "value": value}
+                for name, value in flat.items()
+                for anchor in ("sr", "sm", "ss", "mid")
+            ]
+        if sql == s.PHASES_SQL:
+            return [{"ts": ts, "phase": 1.0 if 7 <= ts.astimezone(s.DENVER).hour < 17 else 3.0} for ts in args[0]]
         if sql == service.STEP_CLIMATE_SQL:
             start, end, step = args[0], args[1], args[2]
             rows, at = [], start

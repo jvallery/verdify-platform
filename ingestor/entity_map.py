@@ -63,8 +63,7 @@ CLIMATE_MAP: dict[str, str] = {
     "dew_point___f_": "dew_point",
     "abs_humidity__g_m__": "abs_humidity",
     "enthalpy____kj_kg_": "enthalpy_delta",
-    # Air quality
-    "co___ppm_": "co2_ppm",
+    # Air quality: the CO2 sensor (co___ppm_) has been stuck near 3,100 ppm since June 2026 and is not stored.
     # Light
     "light__lx_": "lux",
     "dli__mol_m___day___": "dli_today",
@@ -101,9 +100,9 @@ CLIMATE_MAP: dict[str, str] = {
     "tempest_solar_irradiance": "solar_irradiance_w_m2",
     "tempest_uv_index": "uv_index",
     "tempest_illuminance": "outdoor_lux",
-    "tempest_precipitation_rate": "precip_in",  # NOTE: arrives as mm/min, DB expects in
+    "tempest_precipitation_rate": "precip_in",  # inches per hour, despite the column's name
     "tempest_lightning_count": "lightning_count",
-    "tempest_lightning_distance": "lightning_avg_dist_mi",  # NOTE: arrives as km, DB expects mi
+    "tempest_lightning_distance": "lightning_avg_dist_mi",
     # Firmware-v2 (#327) on-chip telemetry evidence surface (numeric). The chip
     # publishes these as template sensors (hardware.yaml ids gh_solar_*,
     # gh_house_*, gh_zone_vpd_*); keys here are the ESPHome object_ids derived

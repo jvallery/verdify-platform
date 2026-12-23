@@ -816,13 +816,15 @@ SWEEP_IDS = [
     "API-04",
     "API-05",
     "API-06",
-    "API-06 zone=house",
+    "API-06 over 30 days",
+    "API-06 over 90 days",
     "API-09",
     "API-12",
     "API-13 with its two reasons",
     "API-14",
     "API-17",
-    "API-21",
+    "API-21 over 30 days",
+    "API-21 over 90 days",
     "API-30",
     "API-31",
     "API-32",
@@ -863,7 +865,7 @@ def test_sweep_gets_every_read_as_the_viewer_and_writes_nothing(tmp_path):
     targets = [call["target"] for call in world.calls]
     assert "/api/v1/irrigation/schedules?days=7&past_days=7" in targets
     assert "/api/v1/irrigation/minutes?from=2025-08-05&to=2025-09-03&group_by=zone" in targets
-    assert "/api/v1/water/daily?days=90" in targets
+    assert {"/api/v1/water/daily?days=30", "/api/v1/water/daily?days=90"} <= set(targets)
     assert "/api/v1/activity?limit=50" in targets
     assert "/api/v1/record/days" in targets
     assert "/api/v1/record/relay-check?days=7" in targets

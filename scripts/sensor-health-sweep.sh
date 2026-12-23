@@ -99,7 +99,7 @@ CLIMATE_COLS=(
     temp_east  rh_east  vpd_east
     temp_west  rh_west  vpd_west
     outdoor_temp_f outdoor_rh_pct
-    co2_ppm lux
+    lux
 )
 
 if query CLIMATE_ROWS "Climate provenance" "$(provenance_sql "${CLIMATE_COLS[@]}")"; then

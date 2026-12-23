@@ -126,7 +126,7 @@ class Conn:
         if sql == pm.HOUSE_SQL:
             return {"age_s": 30.0, "temp_avg": 70.5, "vpd_avg": 0.9, "rh_avg": 65.0}
         if sql == pm.PROBES_SQL:
-            return {probe: (None if probe == "co2_ppm" else 45.0) for probe in pm.PROBES}
+            return {probe: (None if probe == "rh_case" else 45.0) for probe in pm.PROBES}
         if sql == pm.FRESHNESS_SQL:
             return {table: 20.0 for table in pm.FLOW_TABLES}
         if sql == pm.FLOW_SQL:
@@ -241,7 +241,7 @@ def test_every_group_serves_and_reports_its_age():
     assert got['verdify_greenhouse_state{state="DEHUM_VENT"}'] == 1
     assert got['verdify_outdoor_source{source="station"}'] == 1
     assert got['verdify_relay_on{relay="heat1"}'] == 1 and got['verdify_relay_on{relay="vent"}'] == 0
-    assert got['verdify_sensor_age_seconds{sensor="co2_ppm"}'] == pm.PROBE_WINDOW_S
+    assert got['verdify_sensor_age_seconds{sensor="rh_case"}'] == pm.PROBE_WINDOW_S
     assert got['verdify_sensor_age_seconds{sensor="temp_case"}'] == 45
     assert got['verdify_setpoint_rows_24h{source="other",status="other"}'] == 2
     assert got["verdify_setpoint_oldest_unconfirmed_seconds"] == 125

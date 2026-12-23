@@ -974,7 +974,7 @@ def test_api36_reads_the_unreplayed_outage_the_replayed_quarter_and_the_flow(bui
     assert tables["equipment_state"] == (120.0, 1)
     assert tables["setpoint_changes"] == (600.0, 0)
     probes = {item.sensor: item.age_s for item in result.probes}
-    assert (probes["climate.temp_north"], probes["climate.lux"]) == (20.0, float(system_health.PROBE_WINDOW_S))
+    assert (probes["climate.temp_north"], probes["climate.temp_case"]) == (20.0, float(system_health.PROBE_WINDOW_S))
     assert result.ingestor.model_dump() == {
         "heartbeat_age_s": 10.0,
         "reconnects": 3,
@@ -987,11 +987,11 @@ def test_api36_reads_the_unreplayed_outage_the_replayed_quarter_and_the_flow(bui
 
 def test_api36_says_when_a_silent_probe_last_answered(built):
     async def work(conn, w, ids):
-        # As the owner: co2 last read three days back, lux only 31 days back (outside the 30-day search).
+        # As the owner: one probe last read three days back, one only 31 days back (outside the 30-day search).
         await conn.execute("RESET ROLE")
         await conn.executemany(
-            "INSERT INTO public.climate (ts, greenhouse_id, co2_ppm, lux) VALUES ($1, 'vallery', $2, $3)",
-            [(w.ago(days=3), 650.0, None), (w.ago(days=31), None, 1200.0)],
+            "INSERT INTO public.climate (ts, greenhouse_id, rh_case, temp_case) VALUES ($1, 'vallery', $2, $3)",
+            [(w.ago(days=3), 65.0, None), (w.ago(days=31), None, 70.0)],
         )
         await conn.execute(f"SET LOCAL ROLE {LOGIN}")
         return await system_health.data(conn, 1)
@@ -1001,8 +1001,8 @@ def test_api36_says_when_a_silent_probe_last_answered(built):
     # Inside the 2 h window: its age says it.
     assert (probes["climate.temp_north"].age_s, probes["climate.temp_north"].last_seen_at) == (20.0, None)
     window = float(system_health.PROBE_WINDOW_S)
-    assert (probes["climate.co2_ppm"].age_s, probes["climate.co2_ppm"].last_seen_at) == (window, w.ago(days=3))
-    assert (probes["climate.lux"].age_s, probes["climate.lux"].last_seen_at) == (window, None)
+    assert (probes["climate.rh_case"].age_s, probes["climate.rh_case"].last_seen_at) == (window, w.ago(days=3))
+    assert (probes["climate.temp_case"].age_s, probes["climate.temp_case"].last_seen_at) == (window, None)
     assert probes["climate.soil_ec_south_1"].last_seen_at is None
 
 

@@ -168,6 +168,8 @@ if in_part pure-logic; then
     tests/test_336_retired_parts_delivery.py
     tests/test_337_database_logins_delivery.py
     tests/test_338_api_login_loses_unused_rights_delivery.py
+    tests/test_339_fast_reads_delivery.py
+    tests/test_340_true_charts_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_sen0604_wall_probes.py

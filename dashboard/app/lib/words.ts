@@ -889,7 +889,6 @@ const PROBE = {
   "climate.intake_rh": "Intake relative humidity",
   "climate.outdoor_temp_f": "Outdoor temperature",
   "climate.outdoor_rh_pct": "Outdoor relative humidity",
-  "climate.co2_ppm": "CO₂",
   "climate.lux": "Indoor light",
   "climate.soil_moisture_south_1": "South Wall soil moisture",
   "climate.soil_temp_south_1": "South Wall soil temperature",

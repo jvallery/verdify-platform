@@ -457,7 +457,8 @@ paths:
         One row per probe zone (south_1, south_2, west) from soil_moisture_targets (migration 303): wilt_pct, min_pct,
         max_pct and saturation_pct in percent, always 0 <= wilt < min < max < saturation <= 100; the note; the probe
         (climate column) and sensor it applies to and the crops.zone whose plantings let soil_dryout page; who last
-        changed it, when and why. No crop name: targets are plant-agnostic.
+        changed it, when and why. No crop name: targets are plant-agnostic. Beside the rows, the sensors that
+        sensor_registry marks as not trusted (migration 340).
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/SoilTargets'}}}}
         default: {$ref: '#/components/responses/Problem'}
@@ -2049,6 +2050,10 @@ components:
       required: [targets]
       properties:
         targets: {type: array, items: {$ref: '#/components/schemas/SoilTarget'}}
+        untrusted:
+          type: array
+          items: {type: string, examples: [climate.soil_moisture_west]}
+          description: The metric keys (API-03) whose sensor reports values that are known to be wrong
     SoilTargetWrite:
       type: object
       additionalProperties: false
