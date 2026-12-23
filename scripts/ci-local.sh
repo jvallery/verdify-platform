@@ -205,40 +205,19 @@ if in_part pure-logic-1 pure-logic-2; then
     tests/test_17_planner_health_surface.py
     tests/test_iris_inventory.py
     tests/test_cnpg_s2_profile.py
-    tests/test_cnpg_s2_pitr_pair.py
-    tests/test_cnpg_s2_marker_client.py
-    tests/test_cnpg_s2_archive_reader.py
-    tests/test_cnpg_s2_failover_client.py
-    tests/test_cnpg_current275_transition.py
-    tests/test_cnpg_s2_integration_recovery.py
-    tests/test_cnpg_complete_copy_receipt.py
-    tests/test_cnpg_solar_dryout_time_projection.py
     tests/test_ordinary_runtime_qualification.py
-    tests/test_restored_runtime_duties.py
-    tests/test_restored_duty_transport_readiness.py
-    tests/test_ingestor_committed_spool_qualification.py
-    tests/test_cnpg_s2_client_policy.py
     tests/test_historical_suppressed_alert_maintenance.py
     tests/test_20_vision_src_sync.py
     tests/test_vision_authenticated_snapshots.py
     tests/test_21_config_revision.py
     tests/test_fog_vent_consumer.py
     tests/test_cnpg_rehearsal.py
-    tests/test_cnpg_runtime_client_qualification.py
     tests/test_cnpg_restore_qualification.py
     tests/test_cnpg_portable_witness_v3.py
     tests/test_cnpg_boundary_default_acl.py
     tests/test_cnpg_historical_chunk_source.py
     tests/test_cnpg_restore_private_scratch.py
     tests/test_cnpg_source_grantor_continuation.py
-    tests/test_cnpg_target_runtime_transition.py
-    tests/test_cnpg_retained_session_admission.py
-    tests/test_cnpg_target270_successor.py
-    tests/test_cnpg_physical_runtime_transition.py
-    tests/test_cnpg_public_count_time_clock.py
-    tests/test_cnpg_policy_twin_count_time.py
-    tests/test_cnpg_policy_twin_endpoints.py
-    tests/test_cnpg_physical_client_qualification.py
     tests/test_dashboard_dockerfile.py
     tests/test_dashboard_settings_fixture.py
     tests/test_ci_validate_dockerfile.py
@@ -461,9 +440,6 @@ if in_part rest; then
     tests/test_build_provenance.py \
     tests/test_c0_restore_probe.py \
     tests/test_c0_successor_249.py \
-    tests/test_cnpg_existing_target_fault.py \
-    tests/test_cnpg_maintenance_276_projection.py \
-    tests/test_cnpg_pitr_pair.py \
     tests/test_contact_turnstile.py \
     tests/test_cortex_vision_client.py \
     tests/test_db_solar_sql_contract.py \

@@ -19,7 +19,6 @@ def load(name):
 
 
 roles = load("cnpg-restore-role-parity")
-operator = load("cnpg-paired-restore")
 SOURCE = (
     "CREATE ROLE verdify;\nALTER ROLE verdify WITH SUPERUSER INHERIT CREATEROLE CREATEDB LOGIN REPLICATION BYPASSRLS;\n"
 )
@@ -65,33 +64,6 @@ def test_source_cannot_mutate_metrics_management_role_or_membership():
     for extra in roles.METRICS_PROFILE:
         with pytest.raises(ValueError):
             roles.prepare(SOURCE + extra + "\n", MANAGEMENT)
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "../restore-custody-12345678",
-        "restore-custody",
-        "restore-custody-x",
-        "/tmp/restore-custody-12345678",  # noqa: S108 - rejected path fixture
-        "restore-custody-12345678;echo",
-    ],
-)
-def test_new_attempt_refuses_unsafe_or_original_path(name):
-    with pytest.raises(ValueError):
-        operator.stage_path(name, "a" * 64, Path("baseline"), "b" * 64)
-
-
-def test_new_attempt_requires_original_manifest_and_management_custody():
-    assert operator.stage_path("restore-custody-12345678", "a" * 64, Path("baseline"), "b" * 64).endswith(
-        "/restore-custody-12345678"
-    )
-    for args in [
-        ("restore-custody-12345678", None, Path("baseline"), "b" * 64),
-        ("restore-custody-12345678", "a" * 64, None, "b" * 64),
-    ]:
-        with pytest.raises(ValueError):
-            operator.stage_path(*args)
 
 
 @pytest.fixture

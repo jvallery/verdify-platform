@@ -68,7 +68,6 @@ jobs:
       lab-publisher: ${{ steps.impact.outputs.lab-publisher }}
       dashboard-web: ${{ steps.impact.outputs.dashboard-web }}
       grafana-image-renderer: ${{ steps.impact.outputs.grafana-image-renderer }}
-      hermes-agent: ${{ steps.impact.outputs.hermes-agent }}
       timescaledb: ${{ steps.impact.outputs.timescaledb }}
       esphome-ci: ${{ steps.impact.outputs.esphome-ci }}
       ci-validate: ${{ steps.impact.outputs.ci-validate }}
@@ -164,16 +163,6 @@ jobs:
     with:
       image: verdifyconsultancy/verdify-grafana-image-renderer
       dockerfile: grafana/Dockerfile.image-renderer
-      push: true
-
-  # #1458: not in the pin job; the hermes-agent digest in hermes-iris.yaml is hand-pinned.
-  hermes-agent:
-    needs: [impact]
-    if: ${{ needs.impact.outputs.hermes-agent == 'true' }}
-    uses: ./.github/workflows/estate-image-build.yml
-    with:
-      image: verdifyconsultancy/verdify-hermes-agent
-      dockerfile: hermes/Dockerfile.hermes-agent
       push: true
 
   # #1458: not in the pin job. verdify-db (and the other verdify-timescaledb consumers) are

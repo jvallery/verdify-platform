@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 
 import pytest
+from private_pg_support import private_pg as _private_pg
 from test_cnpg_portable_witness_v3 import projection, target_from_projection
 from test_cnpg_restore_qualification import c0
-from test_cnpg_target_runtime_transition import private_pg as _private_pg
 
 private_pg = _private_pg
 

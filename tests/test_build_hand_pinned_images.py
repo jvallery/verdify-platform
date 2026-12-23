@@ -12,7 +12,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 HAND_PINNED = {
     "grafana-image-renderer": "verdify-grafana-image-renderer",
-    "hermes-agent": "verdify-hermes-agent",
     "timescaledb": "verdify-timescaledb",
     "ci-validate": "verdify-ci-validate",
 }
@@ -39,7 +38,7 @@ def test_timescaledb_builds_on_path_impact_from_its_dockerfile():
         "dockerfile": "db/Dockerfile.timescaledb",
         "push": True,
     }
-    assert job["uses"] == jobs["hermes-agent"]["uses"]
+    assert job["uses"] == jobs["grafana-image-renderer"]["uses"]
     assert jobs["impact"]["outputs"]["timescaledb"] == "${{ steps.impact.outputs.timescaledb }}"
     assert _profiles()["timescaledb"] == "db/Dockerfile.timescaledb"
 

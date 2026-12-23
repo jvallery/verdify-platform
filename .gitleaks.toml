@@ -124,7 +124,6 @@ regexes = [
   '''^sequences952/77/42/catalog$''',
   '''^soil\.south_1\.soil_moisture_south_1$''',
   '''^south_soil_probe_1$''',
-  '''^verdify\-cnpg\-rehearsal\-s3\-region$''',
   '''^verdify\-t2\-api\-tunnel$''',
   '''^verdify\-t2\-lab$''',
   '''^w_1\.equipment$''',

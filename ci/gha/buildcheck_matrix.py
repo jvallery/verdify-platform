@@ -26,7 +26,6 @@ IMAGES = {
     "lab-publisher": ("verdifyconsultancy/verdify-lab-publisher-k3s", False),
     "dashboard-web": ("verdifyconsultancy/verdify-dashboard-web", True),
     "grafana-image-renderer": ("verdifyconsultancy/verdify-grafana-image-renderer", False),
-    "hermes-agent": ("verdifyconsultancy/verdify-hermes-agent", False),
     "timescaledb": ("verdifyconsultancy/verdify-timescaledb", False),
     "esphome-ci": ("verdifyconsultancy/verdify-esphome-ci", False),
     "ci-validate": ("verdifyconsultancy/verdify-ci-validate", True),

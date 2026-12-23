@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 import pytest
-from test_cnpg_target_runtime_transition import private_pg  # noqa: F401
+from private_pg_support import private_pg  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / "db/migrations/191-realized-solar-night-dryout-episodes.sql"

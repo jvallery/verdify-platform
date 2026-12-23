@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-pytest_plugins = ["test_cnpg_target_runtime_transition"]
+pytest_plugins = ["private_pg_support"]
 
 ROOT = Path(__file__).resolve().parents[1]
 
