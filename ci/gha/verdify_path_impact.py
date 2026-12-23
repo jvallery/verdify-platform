@@ -141,9 +141,10 @@ OUTSIDE_SIMULATION = (
     "verdify_services/**",
     "version-register.json",
 )
-# The reference simulator with its published figures, and the gate that starts the simulation.
+# The reference simulator with its published figures, the gate that starts the simulation, and
+# git's attributes, which can change how the files of every folder below are checked out.
 GATE_PATH = "scripts/ci-local.sh"
-OUTSIDE_SIMULATION_EXCEPT = ("docs/reviews/control-review-2026-11-15/**", GATE_PATH)
+OUTSIDE_SIMULATION_EXCEPT = ("docs/reviews/control-review-2026-11-15/**", GATE_PATH, "**/.gitattributes")
 # The gate also names every test file, one on a line, so each new test changes it. Such a
 # line does not touch the simulation; any other changed line of the gate runs the year.
 TEST_FILE_LINE = re.compile(r"\s+tests/test_\w+\.py(?: \\)?")

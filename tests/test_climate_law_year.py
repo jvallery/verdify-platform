@@ -83,7 +83,8 @@ def test_a_change_of_any_file_the_simulation_uses_runs_the_full_year(tmp_path):
     for name, text in {"recorder": RECORDER, "compiler": COMPILER, "simulator": SIMULATOR}.items():
         (tmp_path / name).write_text(text)
         (tmp_path / name).chmod(0o755)
-    stand_ins = {"CXX": "compiler", "SIMULATOR": "simulator", "USED": "used"}
+    # No byte code lies in that last folder, so Python opens every source itself, in a used checkout as in a new one.
+    stand_ins = {"CXX": "compiler", "SIMULATOR": "simulator", "USED": "used", "PYTHONPYCACHEPREFIX": "bytecode"}
     result = subprocess.run(
         [sys.executable, str(tmp_path / "recorder"), str(ROOT / HARNESS), str(tmp_path / "used")],
         cwd=ROOT,
@@ -96,7 +97,7 @@ def test_a_change_of_any_file_the_simulation_uses_runs_the_full_year(tmp_path):
     python = Path(sys.prefix).resolve()  # in CI a folder of the checkout
     used = set()
     for name in (tmp_path / "used").read_text().splitlines():
-        path = (ROOT / (importlib.util.source_from_cache(name) if "__pycache__" in name else name)).resolve()
+        path = (ROOT / name).resolve()
         if path.is_file() and path.is_relative_to(ROOT) and not path.is_relative_to(python):
             used.add(str(path.relative_to(ROOT)))
     # One file of each kind: a kind that is no longer recorded fails here.
@@ -198,6 +199,7 @@ def asked_and_accepted(repo: Path, event: str) -> tuple[str, list[str]]:
         ("pull_request", "dashboard/app/routes/now.tsx", "quick"),
         ("pull_request", "firmware/lib/climate_law.h", "full"),
         ("pull_request", "new-directory/file.py", "full"),
+        ("pull_request", "docs/.gitattributes", "full"),  # can change how the reference simulator is checked out
         ("schedule", "dashboard/app/routes/now.tsx", "full"),
         ("workflow_dispatch", "dashboard/app/routes/now.tsx", "full"),
         ("push", "dashboard/app/routes/now.tsx", "full"),
