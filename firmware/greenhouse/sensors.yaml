@@ -1300,16 +1300,8 @@ sensor:
 ################################################################################
 # 7. CONFIGURATION / SET‑POINT OUTPUTS  – entity_category fixed to “diagnostic”
 #
-# Readback truth decision (tranche 2, #586, audit §8.9): cfg_* readbacks of
-# policy wire fields are DEVICE-CONFIRMED TRUTH — while an experiment manifest
-# is armed they report the ACTIVE policy value (verdify_policy::policy_read /
-# _read_b), i.e. exactly what the control tick consumes; while inactive they
-# report the legacy global, unchanged from pre-Lane-E behavior. The
-# cfg_first_pull_ok NAN guard applies only to the legacy path: it exists to
-# avoid echoing unconfirmed NVS defaults as registry truth, whereas an armed
-# policy value is engine truth independent of any registry push, so it is
-# never blanked (guards on migrated readbacks are `!cfg_first_pull_ok &&
-# !policy_experiment_active()`).
+# The cfg_first_pull_ok NAN guard exists to avoid echoing unconfirmed NVS
+# defaults as registry truth.
 ################################################################################
 
   # ─── Temperature band & hysteresis (°F) ────────────────────────────────
@@ -1508,8 +1500,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return (float)verdify_policy::policy_read(verdify_policy::kPF_mister_engage_delay_s, id(mister_engage_delay_s));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return (float)id(mister_engage_delay_s);
 
   # ─── Sprint-15: summer thermal-driven vent gate readbacks ─────────
   # 5 tunable readbacks + 2 live outdoor readings firmware compares
@@ -1526,8 +1518,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return (float)verdify_policy::policy_read(verdify_policy::kPF_outdoor_staleness_max_s, id(outdoor_staleness_max_s));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return (float)id(outdoor_staleness_max_s);
 
   # Periodic consumed-config samples: switch callbacks deduplicate unchanged values.
   - platform: template
@@ -1538,8 +1530,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return verdify_policy::policy_read_b(verdify_policy::kPF_sw_direct_wet_gate_enabled, id(direct_wet_gate_enabled)) ? 1.0f : 0.0f;
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return id(direct_wet_gate_enabled) ? 1.0f : 0.0f;
 
   # Live outdoor readings (firmware exposes the values it's actually
   # comparing). Useful for Iris to see whether the gate is data-poor
@@ -1593,8 +1585,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return (float)verdify_policy::policy_read(verdify_policy::kPF_mister_min_off_s, id(mister_min_off_s));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return (float)id(mister_min_off_s);
 
   - platform: template
     id: cfg_mister_water_budget_gal
@@ -1605,8 +1597,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return verdify_policy::policy_read(verdify_policy::kPF_mister_water_budget_gal, id(mister_water_budget_gal));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return id(mister_water_budget_gal);
 
   - platform: template
     id: cfg_gl_main_target_light_minutes

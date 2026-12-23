@@ -501,9 +501,6 @@ if in_part rest; then
 
   step "config-revision annotations match verdify-config sources (#587)"
   bash scripts/gen-config-revision.sh --check
-
-  step "policy consumer manifest drift (Lane E, #586)"
-  $PY scripts/gen-policy-consumer-manifest.py --check
 fi
 
 if in_part containment-firmware; then

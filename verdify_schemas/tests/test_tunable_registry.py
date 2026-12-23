@@ -162,10 +162,9 @@ class _TunableEntity(NamedTuple):
 def _tunable_entities(text: str) -> list[_TunableEntity]:
     """Each ``number:`` and ``switch:`` entity of a tunables.yaml text.
 
-    ``global_id`` is the global the entity's getter ``lambda:`` returns, in
-    any of its forms (``return id(g);``, ``return (float)id(g);`` and the
-    ``verdify_policy::policy_read*(kPF_<field>, id(g))`` read), or None when
-    the getter names no global or more than one.
+    ``global_id`` is the global the entity's getter ``lambda:`` returns
+    (``return id(g);`` or ``return (float)id(g);``), or None when the getter
+    names no global or more than one.
     """
     data = yaml.safe_load(text) or {}
     entities: list[_TunableEntity] = []
@@ -271,7 +270,7 @@ class TestDriftGuard:
               - platform: template
                 id: num_renamed_engage
                 name: "Renamed Engage Threshold"
-                lambda: "return verdify_policy::policy_read(verdify_policy::kPF_mister_engage_delay_s, id(mister_engage_delay_s));"
+                lambda: "return id(mister_engage_delay_s);"
               - platform: template
                 id: num_brand_new_knob
                 name: "Brand New Knob (s)"
