@@ -8,10 +8,15 @@ DECLARE
     wrong text;
 BEGIN
     SELECT string_agg(name, '; ') INTO wrong FROM (VALUES
-        ('the gallons of the six days', (
-            SELECT array_agg(water_used_gal ORDER BY date) = ARRAY[988, 185, 242, 219, 203, 706]::float8[]
-              FROM public.daily_summary WHERE date IN (DATE '2026-02-17', '2026-03-18', '2026-03-19', '2026-03-20',
-                                                       '2026-03-21', '2026-08-10'))),
+        ('the gallons of the twelve days', (
+            SELECT array_agg(water_used_gal ORDER BY date)
+                   = ARRAY[177, 575, 141, 263, 81, 38, 988, 185, 242, 219, 203, 706]::float8[]
+              FROM public.daily_summary WHERE date IN (DATE '2025-08-07', '2025-08-19', '2025-09-09', '2025-09-10',
+                                                       '2025-09-13', '2025-11-17', '2026-02-17', '2026-03-18',
+                                                       '2026-03-19', '2026-03-20', '2026-03-21', '2026-08-10'))),
+        ('a gap that was filled in later still spoils its day', (
+            SELECT count(*) = 2 FROM public.v_water_attribution_daily
+             WHERE date IN (DATE '2026-07-24', '2026-07-26') AND NOT available_for_scoring)),
         ('no blank price before 17 October', NOT EXISTS (
             SELECT 1 FROM public.daily_summary WHERE date < DATE '2026-10-17' AND kwh_estimated > 0 AND cost_electric IS NULL)),
         ('14 November is whole', (

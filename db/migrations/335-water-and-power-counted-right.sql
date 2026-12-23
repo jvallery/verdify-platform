@@ -1,20 +1,23 @@
 -- 335 (#2118 item B, #2200, #2201, #2202, #2235): water and power are counted right, and the stored days with them.
--- (1) materialize_water_meter_events is 321's text with two rules changed. A step after a gap in the readings counts
---     when it is at most 25 gallons for every five minutes of the gap; until now no such step counted. A step during
---     which no relay was on goes to the relay that closed last, if that was at most 75 seconds before the step's
---     interval began: the meter counts whole gallons, and the last one often completes after its valve has closed.
---     Such a step's prior_ts is the moment before that close, so the readers that match steps with runs find the run.
--- (2) v_water_meter_daily is 304's text: a gap spoils a day only when the counter moved across it.
+-- (1) materialize_water_meter_events is 321's text with the relays named once and two rules changed. A step after a
+--     gap in the readings counts when it is at most 25 gallons for every five minutes of the gap; until now no such
+--     step counted. A step during which no relay was on goes to the relay that closed last, if that was at most 75
+--     seconds before the step's interval began: the meter counts whole gallons, and the last one often completes after
+--     its valve has closed. Such a step's prior_ts is the moment before that close, so the readers that match steps
+--     with runs find the run.
+-- (2) v_water_meter_daily is 304's text: a gap spoils a day only when the counter moved across it. A step of more than
+--     25 gallons counts as a gap too, because missing minutes were sometimes filled in later with the last value, as on
+--     24 and 26 July 2026.
 -- (3) v_energy_daily is 291's text, and v_resource_accounting_health is 248's with 279's second revision name. In both
 --     a source clock may lead by up to two seconds, also on the stored rows that are labelled future. Both add the two
 --     channels themselves, because the stored sum of those rows is empty. Both skip a row without a
 --     measurement_revision, so a day that has no other reading has no row.
 -- (4) utility_cost files the furnace's natural gas as gas. propane stays allowed, because the ingestor that runs until
 --     the release is complete still writes it.
--- (5) Stored rows. The function books the steps after a gap again, and the steps without a relay since the daily record
---     begins. Five days on which two counters took turns get the gallons that were missing. daily_record and
---     daily_summary then follow from the views. Before 17 October daily_summary gets the metered water, all of it
---     priced as on the days around, and the price of the stored electricity that had none.
+-- (5) Stored rows. The function books the steps after a gap again, those of 2025 too, and the steps without a relay
+--     since the daily record begins. Five days on which two counters took turns get the gallons that were missing.
+--     daily_record and daily_summary then follow from the views. Before 17 October daily_summary gets the metered
+--     water, all of it priced as on the days around, and the price of the stored electricity that had none.
 -- The two login receipts are renewed: both seals hash the function, the api's the health view, the ingestor's the
 -- energy view. The MCP seal stays 334's.
 -- Rollback: a later migration restores the three texts. The stored rows come back from the export taken before.
@@ -76,6 +79,10 @@ DECLARE
     v_zero_ts timestamptz;
     v_from timestamptz;
     v_closed record;
+    v_relays constant text[] := ARRAY[
+        'fog', 'mister_center', 'mister_south', 'mister_west', 'drip_wall', 'drip_center', 'drip_wall_fert',
+        'drip_center_fert', 'mister_south_fert', 'mister_west_fert'
+    ];
 BEGIN
     INSERT INTO public.water_meter_materializer_state (
         greenhouse_id, source, meter_id
@@ -259,11 +266,7 @@ BEGIN
                 END;
 
                 WITH relay_list(relay_slug) AS (
-                    SELECT unnest(ARRAY[
-                        'fog', 'mister_center', 'mister_south', 'mister_west',
-                        'drip_wall', 'drip_center', 'drip_wall_fert', 'drip_center_fert',
-                        'mister_south_fert', 'mister_west_fert'
-                    ]::text[])
+                    SELECT unnest(v_relays)
                 ), seed AS (
                     SELECT
                         l.relay_slug,
@@ -323,11 +326,7 @@ BEGIN
                       INTO v_closed
                       FROM public.equipment_state es
                      WHERE COALESCE(es.greenhouse_id, 'vallery') = p_greenhouse_id
-                       AND es.equipment = ANY(ARRAY[
-                           'fog', 'mister_center', 'mister_south', 'mister_west',
-                           'drip_wall', 'drip_center', 'drip_wall_fert', 'drip_center_fert',
-                           'mister_south_fert', 'mister_west_fert'
-                       ]::text[])
+                       AND es.equipment = ANY(v_relays)
                        AND es.ts BETWEEN v_last_total_ts - interval '75 seconds' AND v_last_total_ts
                        AND NOT es.state
                        AND (SELECT before.state
@@ -442,12 +441,7 @@ BEGIN
                         SELECT 1
                         FROM public.equipment_state es
                         WHERE COALESCE(es.greenhouse_id, 'vallery') = p_greenhouse_id
-                          AND es.equipment = ANY(ARRAY[
-                              'fog', 'mister_center', 'mister_south', 'mister_west',
-                              'drip_wall', 'drip_center', 'drip_wall_fert',
-                              'drip_center_fert', 'mister_south_fert',
-                              'mister_west_fert'
-                          ]::text[])
+                          AND es.equipment = ANY(v_relays)
                           AND es.ts >= v_from
                           AND es.ts <= r.ts
                         GROUP BY es.equipment, es.ts
@@ -551,6 +545,12 @@ DECLARE
     step record;
 BEGIN
     SELECT * INTO kept FROM public.water_meter_materializer_state WHERE greenhouse_id = 'vallery' FOR UPDATE;
+    -- The refused steps of 2025 do not say when their interval began: at the reading before them. Those of January to
+    -- March 2026 stay refused, because a change from one counter to the other would pass as water of the gap before it.
+    UPDATE public.water_meter_events e
+       SET prior_ts = (SELECT max(c.ts) FROM public.climate c WHERE c.water_total_gal IS NOT NULL AND c.ts < e.ts)
+     WHERE e.event_type = 'delta' AND e.quality_flag <> 'ok' AND e.prior_ts IS NULL
+       AND e.ts < timestamptz '2026-01-01 07:00+00';
     FOR step IN
         SELECT e.ts, e.prior_ts, e.prior_total_gal
           FROM public.water_meter_events e
@@ -607,7 +607,7 @@ WITH raw_ordered AS (
         count(*)::bigint AS raw_sample_count,
         min(ts) AS first_raw_ts,
         max(ts) AS last_raw_ts,
-        (max(extract(epoch FROM (ts - prior_ts)))
+        (max(GREATEST(extract(epoch FROM (ts - prior_ts)), (water_total_gal - prior_total_gal) * 12))
             FILTER (WHERE water_total_gal <> prior_total_gal))::double precision AS max_raw_gap_seconds
     FROM raw_ordered
     GROUP BY 1, greenhouse_id
@@ -704,7 +704,7 @@ ORDER BY c.day DESC;
 COMMENT ON VIEW public.v_water_meter_daily IS
 'Quality-filtered ledger gallons with raw-source coverage, reset/gap counts, interval completeness, and an explicit materializer watermark. A complete raw day is scoring-ineligible until the ledger watermark covers its final raw sample; no raw max-minus-min fallback is permitted. '
 'A day runs from its America/Denver midnight to the next one (23, 24 or 25 hours; 304, #1283), whatever the session time zone. '
-'max_raw_gap_seconds is the longest gap across which the counter moved, on the day the gap ends; a gap without movement leaves the day complete (335).';
+'max_raw_gap_seconds is the longest gap across which the counter moved, on the day the gap ends. A step counts as at least 12 seconds a gallon, so more than 25 gallons in one step spoil the day: a gap may have been filled in later with the last value. A gap without movement leaves the day complete, unless it covers the first or last ten minutes of the day (335).';
 
 -- The health view goes first: a reader locks it before v_energy_daily, so the other order could deadlock with one.
 CREATE OR REPLACE VIEW public.v_resource_accounting_health AS

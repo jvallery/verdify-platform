@@ -639,7 +639,7 @@ SUCCESSOR_334_MCP_DIGEST = SUCCESSOR_331_MCP_DIGEST
 # clock leads by up to two seconds count, and the stored days follow. The api and ingestor seals hash the water
 # materializer, the api's also the health view and the ingestor's the energy view, so both move. It follows 334.
 SUCCESSOR_335 = "335-water-and-power-counted-right.sql"
-SUCCESSOR_335_SHA256 = "21511f4fcbeb332ab624e0fd9285c65136adb484108e8f7fa02f0381c58c3961"
+SUCCESSOR_335_SHA256 = "b0e7b58de8696c8cbe6e1e9dae1308ee949e03d85918035ac82c7caf858817c5"
 SUCCESSOR_335_DIGESTS = {
     "verdify_api_runtime_login": "60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e",
     "verdify_ingestor_runtime_login": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c",
