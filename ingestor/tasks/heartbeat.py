@@ -288,7 +288,8 @@ def _fetch_hermes_run_status(run_id: str) -> dict[str, object] | None:
 # ── The review's context: the record, read in the ingestor (gather-plan-context.sh is retired) ──
 
 
-# The daily record with each day's outdoor mean, reservoir and controller.
+# The daily record with each day's outdoor mean, reservoir and controller. The day's restarts are the steps of the
+# controller's count since the last one before the day, so a silence over midnight hides none.
 _REVIEW_RECORD_SQL = """
 SELECT r.*, c.*, d.*
   FROM v_daily_record r
@@ -302,7 +303,9 @@ SELECT r.*, c.*, d.*
         WHERE ts >= day.starts AND ts < day.ends) c
  CROSS JOIN LATERAL (
        SELECT round(min(heap_min_free_kb)::numeric, 1) AS controller_memory_low_since_start_kb,
-              max(restart_count) - min(restart_count) AS controller_restarts
+              max(restart_count) - least(min(restart_count), (
+                  SELECT restart_count FROM diagnostics WHERE restart_count IS NOT NULL AND ts < day.starts
+                   ORDER BY ts DESC LIMIT 1)) AS controller_restarts
          FROM diagnostics
         WHERE ts >= day.starts AND ts < day.ends) d
  WHERE r.date BETWEEN $1 AND $2
