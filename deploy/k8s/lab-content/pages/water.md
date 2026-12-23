@@ -61,13 +61,11 @@ The orchids get theirs by hand. For the wall pots there is an injector that mixe
 
 <!-- block: months-water -->
 
-This table is about 500 gallons too low in February and in March 2026 and about 250 in August, because on six days a part of the meter's count was lost.
-
 In summer the water is mostly for cooling: from May to September 2026 fog and mist took more than nine tenths of it. From December 1 to 21, 2026 half went through the fogger, and almost all the rest was mist for the orchids.
 
 The fogger takes too much. When it ran alone, from November 18 to December 21, 2026, the meter counted 0.87 gallons a minute. The machine is rated for 0.26 at most. Where the rest goes we have not seen yet. It probably ends on the floor, about 12,000 gallons a year by our estimate.
 
-We found no hidden leak: in the same weeks only one gallon passed the meter between 10 PM and 6 AM that no machine explains.
+We found no hidden leak: in the same weeks a machine explains every gallon that passed the meter between 10 PM and 6 AM.
 
 The chart shows the flow of the last seven days against the sun. When the wall pots get water, a tall peak stands in the morning. The low waves are fog and orchid mist.
 

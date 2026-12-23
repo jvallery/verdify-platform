@@ -18,7 +18,7 @@ A day in December 2026 cost about 11 dollars, almost four times as much as a day
 
 ## What is measured and what is calculated
 
-Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. Over 55 days the meter and the calculation differed by 4%.
+Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. Over 55 days the meter and the calculation differed by 3%.
 
 The lamps are on no meter. The table takes the watts on their labels and the hours they were on. Even their number is uncertain: one list of the equipment counts 34 lamps over the shelves, another counts 15. The table goes by 34. With 15, the lamps would use about two fifths of the electricity instead of half.
 
