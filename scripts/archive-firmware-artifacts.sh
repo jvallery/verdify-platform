@@ -56,6 +56,7 @@ required=(
     firmware.bin
     firmware.elf
     firmware.map
+    firmware.factory.bin
 )
 
 for f in "${required[@]}"; do

@@ -7,7 +7,9 @@ import base64
 import hashlib
 import importlib.util
 import json
+import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,15 +27,49 @@ JOB_SPEC = importlib.util.spec_from_file_location("firmware_job", ROOT / "script
 jobs = importlib.util.module_from_spec(JOB_SPEC)
 JOB_SPEC.loader.exec_module(jobs)
 SHA = "a" * 40
+TOOLCHAIN = "example.test/compiler@sha256:" + "b" * 64
+# The two lists a manifest may name, written out here so that a change in the tool fails: the list of every release
+# before the archive kept the full image, and the list with it.
+FOUR = {"firmware.ota.bin", "firmware.bin", "firmware.elf", "firmware.map"}
+FIVE = FOUR | {"firmware.factory.bin"}
 
 
-@pytest.fixture
-def signed(tmp_path):
+def fixture(name):
+    return b"nondeployable test fixture " + name.encode()
+
+
+FULL_IMAGE = (
+    (b"\xff" * 0x1000 + b"\xe9").ljust(0x8000, b"\xff")  # the boot loader starts at 0x1000
+    + b"\xaa\x50".ljust(0x8000, b"\xff")  # the partition table at 0x8000
+    + fixture("firmware.ota.bin")  # the application at 0x10000, the same as in the update image
+)
+
+
+def write_files(directory, names):
+    directory.mkdir(parents=True)
+    for name in names:
+        (directory / name).write_bytes(FULL_IMAGE if name == "firmware.factory.bin" else fixture(name))
+
+
+def relist(directory, names):
+    """Let the manifest name exactly these files, each with its true hash and size. Returns the manifest's digest."""
+    path = directory / "release.json"
+    data = json.loads(path.read_text())
+    data["files"] = {
+        name: {"sha256": release.sha256(directory / name), "bytes": (directory / name).stat().st_size} for name in names
+    }
+    path.write_text(json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n")
+    return release.sha256(path)
+
+
+@pytest.fixture(params=[FIVE, FOUR], ids=["with-full-image", "before-full-image"])
+def signed(request, tmp_path):
     directory = tmp_path / SHA
-    directory.mkdir()
-    for name in release.FILES:
-        (directory / name).write_bytes(b"nondeployable test fixture " + name.encode())
-    release.write_manifest(tmp_path, SHA, "test-only", "example.test/compiler@sha256:" + "b" * 64)
+    write_files(directory, FIVE)
+    release.write_manifest(tmp_path, SHA, "test-only", TOOLCHAIN)
+    if request.param == FOUR:
+        (directory / "firmware.factory.bin").unlink()
+        relist(directory, FOUR)
     payload = (directory / "release.json").read_bytes()
     key = ec.generate_private_key(ec.SECP256R1())
     public = tmp_path / "test.pub"
@@ -65,7 +101,7 @@ def test_signed_private_copy_verifies_without_loading_device_transport(signed, t
     assert json.loads(capsys.readouterr().out)["device_contact"] is False
 
 
-@pytest.mark.parametrize("change", ["binary", "manifest", "signature", "key", "source", "symlink"])
+@pytest.mark.parametrize("change", ["binary", "manifest", "digest", "signature", "key", "source", "symlink"])
 def test_tampering_and_wrong_identity_refuse_before_ota(signed, tmp_path, change):
     directory, expected, public = signed
     revision = SHA
@@ -73,6 +109,8 @@ def test_tampering_and_wrong_identity_refuse_before_ota(signed, tmp_path, change
         (directory / "firmware.ota.bin").write_bytes(b"tamper")
     elif change == "manifest":
         (directory / "release.json").write_text("{}")
+    elif change == "digest":  # a signed release, but not the one that was reviewed
+        expected = "0" * 64
     elif change == "signature":
         bundle = json.loads((directory / "release.sigstore.json").read_text())
         bundle["messageSignature"]["signature"] = base64.b64encode(b"not a signature").decode()
@@ -116,10 +154,123 @@ def test_manifest_accepts_the_old_and_new_source_repository_only(signed, reposit
             release.read_manifest(directory, SHA, digest)
 
 
+@pytest.mark.parametrize("signed", [FIVE], indirect=True)  # over an old release the missing full image refuses first
 def test_release_is_immutable(signed):
     directory, _, _ = signed
     with pytest.raises(FileExistsError):
-        release.write_manifest(directory.parent, SHA, "test-only", "example.test/compiler@sha256:" + "b" * 64)
+        release.write_manifest(directory.parent, SHA, "test-only", TOOLCHAIN)
+
+
+def archive(tmp_path, built):
+    """Run the archive script as the builder Job does, over a build directory that holds these files."""
+    repo, build = tmp_path / "repo", tmp_path / "build/greenhouse/.pioenvs/greenhouse"
+    write_files(build, built)
+    repo.mkdir()
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "REPO_ROOT": str(repo),
+        "BUILD_DIR": str(build),
+        "ARTIFACT_ROOT": str(tmp_path / "artifacts"),
+        "ARTIFACT_DIRECTORY_NAME": SHA,
+    }
+    commit = ["-c", "user.name=test", "-c", "user.email=test@example.test", "commit", "-q", "--allow-empty", "-m", "x"]
+    for args in (["init", "-q"], commit):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+    script = ["bash", str(ROOT / "scripts/archive-firmware-artifacts.sh"), "test-only"]
+    return subprocess.run(script, cwd=repo, env=env, capture_output=True, text=True)
+
+
+def test_a_new_release_keeps_the_full_image_and_names_its_hash(tmp_path):
+    result = archive(tmp_path, FIVE)
+    assert result.returncode == 0, result.stderr
+    root, directory = tmp_path / "artifacts", tmp_path / "artifacts" / SHA
+    assert {line.split()[-1] for line in (directory / "SHA256SUMS").read_text().splitlines()} == FIVE
+    files = release.write_manifest(root, SHA, "test-only", TOOLCHAIN)["files"]
+    assert set(files) == FIVE
+    built = (tmp_path / "build/greenhouse/.pioenvs/greenhouse/firmware.factory.bin").read_bytes()
+    assert files["firmware.factory.bin"] == {"sha256": hashlib.sha256(built).hexdigest(), "bytes": len(built)}
+
+
+def test_a_build_without_the_full_image_is_not_archived(tmp_path):
+    result = archive(tmp_path, FOUR)
+    assert result.returncode == 1 and "firmware.factory.bin" in result.stderr
+    assert not (tmp_path / "artifacts").exists()
+
+
+@pytest.mark.parametrize(
+    ("full_image", "error"),
+    [
+        (None, "No such file"),
+        (b"", "empty build output"),
+        (FULL_IMAGE[:-1], "does not hold"),
+        (FULL_IMAGE.replace(b"\xe9", b"\xff"), "does not hold"),
+        (FULL_IMAGE.replace(b"\xaa\x50", b"\xff\xff"), "does not hold"),
+    ],
+    ids=["missing", "empty", "cut", "no-boot-loader", "no-partition-table"],
+)
+def test_a_missing_or_broken_full_image_is_not_signed(tmp_path, full_image, error):
+    write_files(tmp_path / SHA, FOUR)
+    if full_image is not None:
+        (tmp_path / SHA / "firmware.factory.bin").write_bytes(full_image)
+    with pytest.raises((OSError, ValueError), match=error):
+        release.write_manifest(tmp_path, SHA, "test-only", TOOLCHAIN)
+    assert not (tmp_path / SHA / "release.json").exists()
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        FIVE - {"firmware.ota.bin"},
+        FOUR - {"firmware.ota.bin"},
+        FIVE | {"../outside.bin"},
+        FOUR | {"bootloader.bin"},
+        set(),
+    ],
+    ids=lambda names: "+".join(sorted(names)) or "none",
+)
+def test_any_third_list_is_refused_before_a_copy(tmp_path, names):
+    # Every named file is there and its hash and size are right: only the list is wrong.
+    root, private = tmp_path / "artifacts", tmp_path / "pod/private"
+    write_files(root / SHA, FIVE | names)
+    release.write_manifest(root, SHA, "test-only", TOOLCHAIN)
+    expected = relist(root / SHA, names)
+    private.mkdir(parents=True)
+    with pytest.raises(ValueError, match="incomplete or unexpected artifact set"):
+        release.stage(root, SHA, expected, private)
+    assert list((tmp_path / "pod").rglob("*")) == [private]
+
+
+def test_every_named_file_must_be_there_with_its_hash_and_its_size(signed):
+    directory, _, _ = signed
+    manifest = directory / "release.json"
+    data = json.loads(manifest.read_text())
+
+    def read(name, entry):
+        manifest.write_text(json.dumps({**data, "files": {**data["files"], name: entry}}))
+        return release.read_manifest(directory, SHA, release.sha256(manifest))
+
+    for name, entry in data["files"].items():
+        assert read(name, entry)["files"] == data["files"]
+        for wrong in ({**entry, "sha256": "0" * 64}, {**entry, "bytes": entry["bytes"] + 1}):
+            with pytest.raises(ValueError, match=f"artifact bytes differ: {name}"):
+                read(name, wrong)
+        (directory / name).rename(directory / "elsewhere")
+        with pytest.raises(FileNotFoundError, match=name):
+            read(name, entry)
+        (directory / "elsewhere").rename(directory / name)
+
+
+def test_the_private_copy_holds_the_signed_files_and_nothing_else(signed, tmp_path):
+    directory, expected, _ = signed
+    names = set(release.read_manifest(directory, SHA, expected)["files"])
+    # An archive also holds files its manifest does not name. A full image beside an old release is one: not signed.
+    (directory / "SHA256SUMS").write_text("")
+    (directory / "firmware.factory.bin").touch()
+    target = tmp_path / "private"
+    target.mkdir()
+    release.stage(tmp_path, SHA, expected, target)
+    assert {path.name for path in target.iterdir()} == names | {"release.json", "release.sigstore.json"}
 
 
 @pytest.mark.parametrize("revision", ["main", "../escape", "A" * 40, "a" * 39])
@@ -208,6 +359,7 @@ def test_flash_refuses_without_the_controllers_address(signed, monkeypatch):
     release.finish(directory, SHA, expected, public, True)
     ((upload),) = called
     assert (upload["remote_host"], upload["remote_port"]) == (NETWORK["CONTROLLER_IP"], 3232)
+    assert upload["filename"] == directory / "firmware.ota.bin"
 
 
 def test_verify_job_has_no_ota_credential_and_is_selected_by_deny_egress():

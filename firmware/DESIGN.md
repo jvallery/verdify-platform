@@ -162,6 +162,7 @@ Firmware changes require:
 - Post-OTA `sensor-health` before promoting rollback artifacts.
 
 Accepted OTAs archive `firmware.elf`, `firmware.bin`, `firmware.ota.bin`,
-`firmware.map`, hashes, source SHA, and the `addr2line` command under
+`firmware.map`, `firmware.factory.bin` (the full image for an empty board),
+hashes, source SHA, and the `addr2line` command under
 `firmware/artifacts/<fw_version>/`. `last-good.ota.bin` is only updated after
 the ESP32 reports the expected version and sensor-health passes.
