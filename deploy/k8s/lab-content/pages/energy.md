@@ -16,7 +16,7 @@ From December 1 to 22, 2026 a day cost about 11 dollars, almost four times as mu
 
 <!-- block: months-use -->
 
-The gallons are the same as on [Water](/water), which also says which months are not exact. False runs are in the machine hours: about 13 of the kilowatt hours for fogger, fans and vent in September 2026 belong to 17 hours of fog that never happened, and about 2 of those in April to 12 hours in which both fans stood still. [The data page](/data) lists the days with such errors.
+The gallons are the same as on [Water](/water), which also says which months are not exact. False runs are in the machine hours: about 13 of the kilowatt hours for fogger, fans and vent in September 2026 belong to 17 hours of fog that never happened. [The data page](/data) lists the days with such errors.
 
 ## What is measured and what is calculated
 
