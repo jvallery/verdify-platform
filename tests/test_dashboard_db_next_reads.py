@@ -20,6 +20,7 @@ import irrigation_db_support as support
 import pytest
 from test_dashboard_db_284 import DSN, LOGIN, connect, install, run
 
+from verdify_schemas.band_rows import ZONE_CROP
 from verdify_services import activity, lights, reads
 from verdify_services import series as s
 from verdify_services.actor import Actor
@@ -37,10 +38,10 @@ HOUSE = {
     "vpd_high": (1.0, 1.5, 1.3, 0.9),
 }
 ZONE_CROPS = {
-    "cannabis": ((0.9, 1.3, 1.1, 0.8), 0.18, 0.22),
-    "orchid": ((0.6, 0.9, 0.8, 0.5), 0.2, 0.35),
-    "citrus": ((0.8, 1.2, 1.0, 0.7), 0.16, 0.22),
-    "pepper": ((0.7, 1.1, 0.9, 0.6), 0.15, 0.23),
+    ZONE_CROP["south"]: ((0.9, 1.3, 1.1, 0.8), 0.18, 0.22),
+    ZONE_CROP["center"]: ((0.6, 0.9, 0.8, 0.5), 0.2, 0.35),
+    ZONE_CROP["west"]: ((0.8, 1.2, 1.0, 0.7), 0.16, 0.22),
+    ZONE_CROP["east"]: ((0.7, 1.1, 0.9, 0.6), 0.15, 0.23),
 }
 ANCHORS = ("sr", "sm", "ss", "mid")
 INSERT_ANCHOR = """
@@ -100,7 +101,7 @@ async def _fill_anchors(conn) -> None:
         ("house", "temp_low", "sm", 74.0, None, None, current, "default"),
         ("house", "temp_low", "sr", 11.0, None, None, other, "default"),
         ("house", "temp_low", "ss", 22.0, None, None, "all", "flowering"),
-        ("cannabis", "vpd_target", "sm", 1.4, 0.18, 0.22, current, "default"),
+        (ZONE_CROP["south"], "vpd_target", "sm", 1.4, 0.18, 0.22, current, "default"),
     ]
     await conn.executemany(INSERT_ANCHOR, rows)
 

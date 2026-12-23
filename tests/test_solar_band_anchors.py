@@ -184,12 +184,8 @@ class TestAnchorContract:
             assert spec.push_owner == "band"
 
     def test_zone_crop_mapping(self):
-        assert band_anchors.ZONE_CROP == {
-            "center": "orchid",
-            "south": "cannabis",
-            "west": "citrus",
-            "east": "pepper",
-        }
+        # The crop_type each zone's rows are stored under: the dispatcher must read the rows the seed writes.
+        assert band_anchors.ZONE_CROP == {zone: spec["crop"] for zone, spec in BAND_DEFAULTS["zones"].items()}
 
     def test_contract_b2_defaults(self):
         # Canonical band (verdify_schemas/band_defaults.yaml == live prod). The
