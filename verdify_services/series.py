@@ -1417,6 +1417,10 @@ BAND_SEED_SQL: dict[str, str] = {
 # The crop band's steps. fn_band_setpoints(ts) reads the anchors and the solar phase again for each series and step: 3 to
 # 4 s for 30 days under this module's custom plans. crop_rows() draws the same curves from one read of each.
 PHASES_SQL = "SELECT step.ts, public.fn_solar_phase(step.ts) AS phase FROM unnest($1::timestamptz[]) AS step(ts)"
+# The phase of an instant never changes, and 1,700 to 2,000 of them take the database 0.2 to 0.4 s. The steps are
+# aligned, so the next read asks for the same ones: solar_phases() keeps them.
+_PHASES: dict[datetime, float] = {}
+_PHASES_KEPT = 20_000
 # The house curves a crop row carries: the band, and the temperature target for the achievable band (#1433).
 CROP_SERIES = (*BAND_ROLES, "temp_target")
 # The rows fn_crop_band_value reads for one crop: growth stage default, the current season or all.
@@ -1477,6 +1481,17 @@ def band_columns(
     return BandColumns(**out)
 
 
+async def solar_phases(conn: asyncpg.Connection, axis: Sequence[datetime]) -> list[dict[str, Any]]:
+    """``fn_solar_phase`` at each step, read from the database only for the steps no earlier read has asked for."""
+    known = {ts: _PHASES[ts] for ts in axis if ts in _PHASES}
+    if missing := [ts for ts in axis if ts not in known]:
+        known.update((row["ts"], row["phase"]) for row in await conn.fetch(PHASES_SQL, missing))
+        if len(_PHASES) > _PHASES_KEPT:
+            _PHASES.clear()
+        _PHASES.update(known)
+    return [{"ts": ts, "phase": known[ts]} for ts in axis if ts in known]
+
+
 def crop_rows(phase_rows: Sequence[Any], anchors: dict[tuple[str, str], float]) -> list[dict[str, Any]]:
     """What ``fn_band_setpoints`` gives at each step, with the step's solar phase (pure)."""
     phases = [row["phase"] for row in phase_rows]
@@ -1530,7 +1545,7 @@ async def band(
                 for row in await conn.fetch(BAND_SEED_SQL[zone], low - BAND_CARRY, low)
             }
         anchors = resolve_anchors(await conn.fetch(ANCHOR_ROWS_SQL, GREENHOUSE_ID, HOUSE_CROP, list(CROP_SERIES)))
-        crop = crop_rows(await conn.fetch(PHASES_SQL, list(axis)), anchors)
+        crop = crop_rows(await solar_phases(conn, axis), anchors)
         in_force = band_columns(axis, band_rows, seeds, retained_from)
         achievable_columns = None
         if achievable:

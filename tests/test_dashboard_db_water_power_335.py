@@ -437,7 +437,8 @@ def test_the_dashboard_reads_the_same_days_from_their_own_rows(world):
     async def read(first):
         conn = await asyncpg.connect(world.dsn)
         try:
-            return await conn.fetch(reads._WATER_DAYS_SQL, "vallery", first, max(READINGS))
+            midnights = reads._midnights(first, (max(READINGS) - first).days + 1)
+            return await conn.fetch(reads._WATER_DAYS_SQL, "vallery", first, max(READINGS), midnights)
         finally:
             await conn.close()
 
