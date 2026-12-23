@@ -63,10 +63,6 @@ a controller that publishes that readback.
 soft water budget (`mister_water_budget_gal`, irrigation's). The on-chip band switch `sw_onchip_band_enabled` is
 read-only on the host. Every other value the climate path reads is compiled.
 
-**The policy wire.** The 48-slot policy vector layout stays frozen in `verdify_schemas/policy_vector.py` so that the
-generated firmware files do not change: 5 slots are live settings and 43 are reserved, never written, read or
-shown. Nothing sends a policy vector.
-
 ## 4. Who may write
 
 - **Owner only** (`OWNER_ONLY_PARAMS` in `verdify_schemas/tunable_registry.py`): the band rows (house and zone), the
