@@ -28,7 +28,7 @@ Orchids live here all year. In December 2026 canna lilies stood here for the win
 
 The canna lilies and the hydroponic plants were entered in the register in December 2026, some time after they came in.
 
-**Vanda orchids** hang in the center. Wild Vandas grow on trees, with their roots in the open air. Ours hang free or in open baskets, without soil, so they drink only when their roots get wet. Since November 18, 2026 the controller has given them mist every day, and once a week they get orchid food by hand. They came in the spring of 2026 from Fantasy Orchids in Louisville, Colorado.
+**Vanda orchids** hang in the center. Wild Vandas grow on trees, with their roots in the open air. Ours hang free or in open baskets, without soil, so they drink only when their roots get wet. Since November 18, 2026 the controller has given them mist every day, and once a week they get orchid food by hand. Those in the register came in the spring of 2026 from Fantasy Orchids in Louisville, Colorado. The photo is probably older.
 
 <figure class="media-figure"><a href="/static/photos/vanda-orchids-hanging.jpg"><img src="/static/photos/vanda-orchids-hanging.jpg" alt="Vanda orchids hanging from a pipe, with long bare roots in the air and mist nozzles beside them." loading="lazy"></a><figcaption>The Vanda orchids hang with bare roots. They drink from mist, not from soil. Undated.</figcaption></figure>
 
