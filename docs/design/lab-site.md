@@ -1,6 +1,6 @@
 # The lab site
 
-How lab.verdify.ai is made, decided on December 22, 2026 (#2224). Until the switch (#2228) the old site stays up ([runbook](../runbooks/lab-content-pipeline.md)).
+How lab.verdify.ai is made, decided on December 22, 2026 (#2224). How it is published, and what to do when that fails: [runbook](../runbooks/lab-content-pipeline.md).
 
 The site shows one real greenhouse as it is, to people who have never heard of it: its rules, its readings, its costs and its faults. It gives away the data, so that anybody can check it. A page holds three kinds of numbers only: a fixed fact, a finding with its date, or a block that fills itself from the readings. So no sentence turns wrong by standing still. What stays private is in `AGENTS.md` ("Keep private details out").
 
@@ -12,7 +12,7 @@ The site shows one real greenhouse as it is, to people who have never heard of i
 
 The merge changes the ConfigMap `verdify-lab-pages`. A small Argo CD Application, maintained outside this repository, applies it without a production release. Once an hour the publisher fills the blocks, writes the data files, runs the output guard and builds the site. If a step fails, the last good site stays up.
 
-`climate.md` is the pattern for a block, a photo and a chart. Photos stay in the object store, because they can be withdrawn from there but never from a public history; `photos.yaml` lists the approved ones.
+`climate.md` is the pattern for a block, a photo and a chart. Photos stay in the object store, because they can be withdrawn from there but never from a public history; `photos.yaml` lists the approved ones, with the picture that other sites show next to a link to this one. How to add or withdraw a photo is in the runbook.
 
 ## The eleven pages
 

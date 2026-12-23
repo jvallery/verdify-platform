@@ -21,7 +21,7 @@ the older orchids-only inventory and camera guesses about the wall crops.
 Where things are:
 
 - `firmware/` is the controller (`firmware/lib/climate_law.h` is the climate law). `ingestor/`, `api/`, `mcp/`, `dashboard/`, `grafana/` and `site/` are the services. Iris's profile is in `deploy/k8s/components/hermes-iris/`, its prompt in `ingestor/review_prompt.py`. `db/migrations/` and `verdify_schemas/` are the data contract.
-- `deploy/k8s/base`, `components/*` and `overlays/prod` render production; `deploy/k8s/dashboard/` and `deploy/k8s/descheduler/` render the other two namespaces.
+- `deploy/k8s/base`, `components/*` and `overlays/prod` render production; `deploy/k8s/dashboard/` and `deploy/k8s/descheduler/` render the other two namespaces. `deploy/k8s/lab-content/` renders the page texts of the lab site into `verdify-prod`, through a small Application of its own.
 - [docs/agents/contracts.md](docs/agents/contracts.md) has the control model, the cross-layer contracts, the generated files and the focused commands: read it before changing firmware, schemas, migrations or settings. A code comment or check message that cites "AGENTS.md rule 6" or "rule 7" means the readback rule and the restart rule in that file. `docs/CONTROL-ARCHITECTURE.md` and `docs/firmware-control-contract.md` explain the design. The current runbooks are indexed in [docs/runbooks/README.md](docs/runbooks/README.md). The dated reviews, designs and research files that remain are cited by code, a migration or a current document: they are history, not instructions. The other finished records are at [0c957370](https://github.com/jvallery/verdify-platform/tree/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs).
 
 ## Build, test, deploy, verify
@@ -67,7 +67,7 @@ These workloads run a single replica by design; do not scale them up:
 
 **Firmware.** Firmware reaches the controller only through the signed release Jobs (`scripts/firmware-release-job.py`, runbook [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md)) or `make firmware-deploy`. Both run `scripts/firmware-deploy-preflight.sh`, which refuses to flash on an unresolved critical alert other than `reservoir_out_of_range`, stale telemetry or a missing rollback artifact. Verify the running version with the `diagnostics.firmware_version` query in `docs/runbooks/laptop-operator.md` section 3.
 
-**Lab content.** The CronJob `verdify-lab-publisher` runs every 15 minutes. A publication expires 30 minutes after source capture. See [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md).
+**Lab content.** The pages of `lab.verdify.ai` are in `deploy/k8s/lab-content/pages/`: a merge puts a changed sentence on the site within 70 minutes, without a production sync. Read [docs/design/lab-site.md](docs/design/lab-site.md) before you change one. The CronJob `verdify-lab-publisher` builds and publishes the site once an hour at minute 10, and a publication is valid for three hours. Start it by hand only from :10 to :31 or from :40 to :01, otherwise it ends quietly and publishes nothing. See [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md).
 
 **Secrets.** Secret values are delivered from outside this repository; `deploy/k8s/SECRETS.md` is the name and key contract the manifests rely on. Add no SOPS file here.
 

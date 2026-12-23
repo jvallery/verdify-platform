@@ -17,7 +17,7 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [dashboard-access.md](dashboard-access.md) | Who can sign in to the dashboard, and with which role |
 | [firmware-signed-artifacts.md](firmware-signed-artifacts.md) | Building, verifying, flashing and rolling back firmware; OTA password rotation |
 | [k3s-operations.md](k3s-operations.md) | The operating model, the sources of truth and the manual firmware path (section 4) |
-| [lab-content-pipeline.md](lab-content-pipeline.md) | The lab site publisher |
+| [lab-content-pipeline.md](lab-content-pipeline.md) | How lab.verdify.ai is published, failure classes, photos |
 | [lab-serving-cache-redundancy.md](lab-serving-cache-redundancy.md) | The lab site's two serving caches |
 | [../../deploy/k8s/descheduler/descheduler-arm.md](../../deploy/k8s/descheduler/descheduler-arm.md) | Changing or pausing the descheduler |
 | [db-backup-pair-restore.md](db-backup-pair-restore.md) | The database's nightly and monthly backups, reading rows from a copy, the restore drills, putting a copy into service |

@@ -26,9 +26,8 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: lab-publisher
 data:
+  # Of the store the job reads the photos in lab/photos and nothing else.
   LAB_S3_PREFIX: lab
-  LAB_PUBLISH_REASON: k3s-cron
-  LAB_LOCAL_TIMEZONE: America/Denver
   TZ: America/Denver
 ---
 apiVersion: batch/v1
@@ -44,17 +43,12 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: lab-publisher
 spec:
-  # Freshness starts at source capture. Leave the next run 15 minutes for
-  # generation, upload and both cache stages before that capture expires.
-  # Start after the :02/:32 refresh window. The wrapper cuts off database
-  # work at :01/:31 even if scheduling or the source transfer ran late.
-  schedule: "10,25,40,55 * * * *"
-  # Do not replay a tick missed because the previous run was still active:
-  # doing so creates a permanent catch-up chain when runtime nears the period.
-  startingDeadlineSeconds: 30
-  # Re-enabled after the repaired image passed its production recovery canary
-  # on 2026-07-11: one bounded attempt per step, 323 pages emitted, all S3
-  # deltas completed, and the database restart count remained unchanged.
+  # The job may read the database from :10 to :31 and from :40 to :01, between two refreshes of its tables. Outside
+  # of that it ends quietly and publishes nothing, so a manual run has to start inside, too. A publication is valid
+  # for three hours, so one lost run does no harm.
+  schedule: "10 * * * *"
+  # A start that comes up to ten minutes late still finds the database open.
+  startingDeadlineSeconds: 600
   suspend: false
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
@@ -63,19 +57,15 @@ spec:
     spec:
       # Keep finished Jobs (and their pods/logs) for an hour, then reap them.
       ttlSecondsAfterFinished: 3600
-      # Include scheduling, initialization, build and uploads. Leave room
-      # for 30s of controller delay and 30s of termination before the next
-      # tick, with Forbid still protecting a delayed termination.
-      activeDeadlineSeconds: 835
-      # A failed publisher can leave its canceled/disconnected PostgreSQL query
-      # running until the backend reaches a send boundary. Retrying the pod in
-      # the same Job then overlaps another full export despite Forbid at the
-      # CronJob level, which exhausted the production DB memory limit.
+      # From the wait for room on a node to the upload. It is longer than all time limits of the script together, so
+      # that a slow step ends with its own name in the log. A normal run takes less than three minutes.
+      activeDeadlineSeconds: 1800
+      # No second try: a query of a failed run can still be running on the server, and two exports at once have
+      # exhausted the database's memory before. The next run comes within the hour.
       backoffLimit: 0
       # A node drain or a more important pod may push this pod off. That is no failure of the Job:
-      # it starts a new pod and waits for room until the deadline above. The two exports cannot
-      # overlap: the new pod is created only after the old one has ended, scans the cache for more
-      # than a minute before its first query, and the server ends a leftover statement after 45 s.
+      # it starts a new pod and waits for room until the deadline above. The new pod is created only
+      # after the old one has ended, and the server ends a leftover statement after 45 s.
       podFailurePolicy:
         rules:
           - action: Ignore
@@ -120,12 +110,8 @@ spec:
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
-              # The public tree scan is single-threaded and uses one full core
-              # for about two minutes on a quiet node (max RSS about 74Mi).
-              # Without its own request it took the namespace default of 25m, so on
-              # 2026-11-30 (#1947), when CI jobs saturated the node, the scan
-              # got about half a core and took 288 s of its 300 s guard. One
-              # requested core keeps that core under contention.
+              # It scans the site of the last run with one core. Without a request of its own it got half a core
+              # on a busy node and nearly ran into its 300 s limit (#1947).
               resources:
                 requests:
                   cpu: "1"
@@ -151,11 +137,11 @@ spec:
               env:
                 - name: LAB_WORK_ROOT
                   value: /work/publisher
-                # #1959: after each successful publication, upload the validated public
-                # tree, its manifest and the redacted receipt as one publication.tar to
-                # the separate public-generation bucket, under the writer's lock and with
-                # its existing key (write-only there). The store settings are the storage
-                # owner's ConfigMap (deploy/k8s/SECRETS.md).
+                - name: LAB_PAGES_DIR
+                  value: /pages
+                # #1959: the last step uploads the checked site, its manifest and the
+                # redacted receipt as one publication.tar to the separate public bucket.
+                # The store settings are the storage owner's ConfigMap (deploy/k8s/SECRETS.md).
                 - name: LAB_PUBLIC_BUCKET
                   valueFrom:
                     configMapKeyRef: {name: verdify-lab-public-store, key: LAB_PUBLIC_BUCKET}
@@ -164,35 +150,8 @@ spec:
                     configMapKeyRef: {name: verdify-lab-public-store, key: LAB_PUBLIC_S3_ENDPOINT_URL}
                 - name: LAB_PUBLIC_SCRATCH
                   value: /transfer
-                # #1351 (Jason 2026-11-05): the npm CLI's update notifier asks
-                # registry.npmjs.org for the latest npm on every run. Nothing
-                # needs it, and egress-local-only blocks it.
-                - name: NPM_CONFIG_UPDATE_NOTIFIER
-                  value: "false"
-                # Production CronJobs fail soft after one bounded attempt per
-                # generator. Host/manual publishers retain the script's retry
-                # default, but repeating a 45s analytical/API failure inside a
-                # scheduled Job previously created the DB-pressure storm in
-                # #454.
-                - name: VERDIFY_PUBLISH_STEP_RETRIES
-                  value: "1"
-                # 60 -> 180 (2026-07-11 21:00Z): the Quartz rebuild step
-                # exceeds 60s on a cold site cache (the cache PVC was
-                # recreated in the storage migration), so every run since
-                # ~17:45Z failed that step. One attempt per step and the
-                # 45s DB statement_timeout keep the #454 pressure profile.
-                - name: VERDIFY_PUBLISH_STEP_TIMEOUT
-                  value: "180"
-                # Quartz crossed the generic 180-second generator ceiling as
-                # the public tree grew. Keep generators tightly bounded while
-                # allowing only the final local rebuild a longer bound.
-                # Keep the per-step limits inside the single Job deadline.
-                # A slow start or transfer reduces the time left to build.
-                - name: VERDIFY_PUBLISH_REBUILD_TIMEOUT
-                  value: "540"
-                # Bound report-generation queries so a public-site refresh can
-                # never starve the control database. PGOPTIONS is consumed by
-                # the psql shim/libpq clients used by the publisher scripts.
+                # Bounds every query, so that publishing the site can never starve
+                # the control database. psql reads it.
                 - name: PGOPTIONS
                   value: "-c application_name=verdify-lab-publisher -c statement_timeout=45000 -c work_mem=4MB -c max_parallel_workers_per_gather=1"
                 - name: DB_USER
@@ -211,28 +170,12 @@ spec:
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop: ["ALL"]
-              # Memory limit 2Gi -> 3Gi (2026-11-01): the only memory peak is the
-              # Quartz build inside rebuild-site.sh (main thread plus the parse
-              # worker pool, about 30s). Its sampled container RSS reached
-              # 1894Mi against 2048Mi at a 30s scrape, the daily max rose from
-              # 1787Mi to 1894Mi over 10-12..11-01 as the site grew, and six
-              # runs were OOMKilled in that step between 10-29 21:05Z and
-              # 11-01 04:05Z (node memory 61% available; not a leak: every run
-              # is a fresh process back at about 50Mi after the build). The
-              # request is its peak class target, 2496Mi (14-day peak x 1.15, #2059).
-              # A Pending run blocks publishing (Forbid): before releasing a raise,
-              # check that the workers have the request free (#2012 reverted the
-              # first try while the origin's affinity pinned every run to one node).
-              # CPU request 250m -> 1 (2026-11-30, #1947): a healthy run uses
-              # 0.5-1.5 cores for about 10 minutes. When CI jobs saturated the
-              # node, a 250m share gave the 17:05Z run about 0.5 core, Quartz
-              # parsed its 290 files in 3 minutes and rebuild-site.sh hit
-              # its 540 s bound. The work had not grown, so the timeouts stay.
+              # These are the measured numbers of the old site, which had 323 pages (#1947, #2059). The eleven
+              # pages need far less: measure a week of runs, then lower them (#2229).
               resources:
                 requests:
                   cpu: "1"
                   memory: "2496Mi"
-                  # The packed public generation (about 0.5 GiB) in /transfer.
                   ephemeral-storage: 2Gi
                 limits:
                   cpu: "2"
@@ -242,7 +185,15 @@ spec:
                   mountPath: /work
                 - name: public-transfer
                   mountPath: /transfer
+                - name: pages
+                  mountPath: /pages
+                  readOnly: true
           volumes:
+            # The page texts, from deploy/k8s/lab-content. Another small Application delivers them; without them the
+            # pod waits until its deadline and the site published last stays up.
+            - name: pages
+              configMap:
+                name: verdify-lab-pages
             - name: lab-cache
               persistentVolumeClaim:
                 claimName: verdify-lab-site-cache

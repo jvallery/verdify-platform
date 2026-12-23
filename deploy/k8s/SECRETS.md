@@ -122,8 +122,8 @@ writes with its existing key, which holds a write-only grant on that bucket; the
 reads with `verdify-lab-public-reader`. Neither public serving pod receives either.
 
 `verdify-lab-publisher-s3` is non-device but required before enabling the
-`verdify-lab-publisher` CronJob. The durable prod prefixes are
-`s3://verdify-platform/lab/content`, `.../public`, and `.../state`. For the
+`verdify-lab-publisher` CronJob. The job reads the photos of the site in
+`s3://verdify-platform/lab/photos` and nothing else there. For the
 current S3-compatible endpoint, set
 `LAB_S3_BUCKET=verdify-platform`, `AWS_DEFAULT_REGION=garage`, and
 `LAB_S3_ENDPOINT_URL=https://s3.vallery.net` (the canonical Garage name under

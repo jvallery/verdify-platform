@@ -37,7 +37,7 @@ Database objects of the retired experiment platform, digital twin and plan cycle
 - Setup and gates: `make setup` creates the repository `.venv`. `make ci` (`scripts/ci-local.sh`) is the full offline gate, and `CI_BASE_REF=origin/main make ci` adds the diff gates (rules 6 and 7, and the firmware replay diff at `THRESHOLD_PCT=0`). `make lint` and `make format`. `kustomize build deploy/k8s/overlays/prod` renders production.
 - Firmware logic (`firmware/lib/**`, `firmware/greenhouse/**`): `make test-firmware` (includes `make test-climate-law`, the law against the reference implementation's vectors), `make climate-law-replay` (the law over the recorded corpus), the closed-loop `make climate-law-sim` (CI only), `make firmware-invariants`, the replay diff (`make firmware-replay-worktree OLD=<ref>` before committing, `make firmware-replay OLD=<base> NEW=HEAD` after), plus `make firmware-replay-band OLD=<base>` for band-curve changes, which the corpus-fed replay reports as zero divergence; then `make firmware-check`.
 - Reviewer prompt or model: `make planner-dry` renders the daily review's prompt from a fixture, with no database and no API call, and checks its invariants. After shipping, compare the token use recorded in `planner_review` and investigate a rise above 20%.
-- Lab and site: `make site-doctor` plus the checks in [web.md](web.md).
+- Lab and site: the checks in [web.md](web.md).
 
 ## Firmware delivery detail
 
