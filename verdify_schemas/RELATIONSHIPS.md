@@ -3,7 +3,7 @@
 <!-- BEGIN AUTO-ERD -->
 
 *Auto-generated from `information_schema.referential_constraints` by 
-`scripts/generate-erd.py`. Do not hand-edit. 98 FK(s) found.*
+`scripts/generate-erd.py`. Do not hand-edit. 96 FK(s) found.*
 
 ```mermaid
 erDiagram
@@ -23,7 +23,6 @@ erDiagram
     crops ||--o{ treatments : "crop_id"
     effective_policy_vectors ||--o{ policy_delivery_outbox : "vector_id"
     effective_policy_vectors ||--o{ policy_exposures : "vector_id"
-    equipment ||--o{ equipment_aliases : "equipment_id"
     equipment ||--o{ resource_coefficients : "equipment_id"
     equipment ||--o{ switches : "equipment_id"
     equipment ||--o{ water_systems : "equipment_id"
@@ -44,7 +43,6 @@ erDiagram
     greenhouses ||--o{ daily_summary : "greenhouse_id"
     greenhouses ||--o{ effective_policy_vectors : "greenhouse_id"
     greenhouses ||--o{ equipment : "greenhouse_id"
-    greenhouses ||--o{ equipment_aliases : "greenhouse_id"
     greenhouses ||--o{ equipment_state : "greenhouse_id"
     greenhouses ||--o{ greenhouse_sensor_config : "greenhouse_id"
     greenhouses ||--o{ harvests : "greenhouse_id"
@@ -124,7 +122,6 @@ erDiagram
 | `crops` | `id` | `treatments` | `crop_id` |
 | `effective_policy_vectors` | `vector_id` | `policy_delivery_outbox` | `vector_id` |
 | `effective_policy_vectors` | `vector_id` | `policy_exposures` | `vector_id` |
-| `equipment` | `id` | `equipment_aliases` | `equipment_id` |
 | `equipment` | `id` | `resource_coefficients` | `equipment_id` |
 | `equipment` | `id` | `switches` | `equipment_id` |
 | `equipment` | `id` | `water_systems` | `equipment_id` |
@@ -145,7 +142,6 @@ erDiagram
 | `greenhouses` | `id` | `daily_summary` | `greenhouse_id` |
 | `greenhouses` | `id` | `effective_policy_vectors` | `greenhouse_id` |
 | `greenhouses` | `id` | `equipment` | `greenhouse_id` |
-| `greenhouses` | `id` | `equipment_aliases` | `greenhouse_id` |
 | `greenhouses` | `id` | `equipment_state` | `greenhouse_id` |
 | `greenhouses` | `id` | `greenhouse_sensor_config` | `greenhouse_id` |
 | `greenhouses` | `id` | `harvests` | `greenhouse_id` |

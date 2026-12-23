@@ -28,7 +28,6 @@ class TestSchemaIntegrity:
         "diagnostics",
         "water_meter_events",
         "water_meter_materializer_state",
-        "equipment_aliases",
         "resource_coefficients",
         "instrumentation_requirements",
         "climate_action_log",
@@ -43,15 +42,12 @@ class TestSchemaIntegrity:
         "v_irrigation_fertigation_runs",
         "v_irrigation_sensor_feedback_status",
         "v_lighting_minutes_status_now",
-        "v_lighting_daily",
         "v_equipment_runtime_daily",
         "v_equipment_resource_catalog",
-        "v_water_ledger_health",
         "v_water_event_attribution",
         "v_water_run_accounting",
         "v_water_attribution_daily",
         "v_runtime_energy_daily",
-        "v_resource_accounting_health",
     ]
 
     REQUIRED_FUNCTIONS = [

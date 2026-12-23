@@ -163,7 +163,7 @@ def test_the_seal_function_loses_only_the_text_that_names_what_goes():
 
 def test_no_service_dashboard_or_manifest_names_what_the_migration_drops():
     kinds = [sum(kind == wanted for kind, _ in DROPPED) for wanted in ("view", "function", "table", "role")]
-    assert kinds == [166, 120, 37, 4]
+    assert kinds == [172, 122, 38, 4]
     names = {name for kind, name in DROPPED if kind != "role"} | {"verdify_planner_runtime"}
     named = re.compile(r"(?<![\w.])(?:public\.)?(?:" + "|".join(map(re.escape, names)) + r")\b")
     tops = "api verdify_services verdify_schemas mcp ingestor hermes dashboard/app grafana site deploy"
@@ -172,6 +172,26 @@ def test_no_service_dashboard_or_manifest_names_what_the_migration_drops():
             if path.suffix in {".py", ".ts", ".tsx", ".json", ".yaml", ".sh", ".sql", ".md"}:
                 found = named.search(path.read_text())
                 assert not found, f"{path}: {found[0]}"
+
+
+@pytest.mark.parametrize(
+    ("schema", "files"),
+    [
+        ("verdify_grafana_runtime", "grafana/**/*.json"),
+        ("verdify_lab_publisher_runtime", "scripts/lab*"),
+        ("verdify_setpoint_server_runtime", "scripts/setpoint-server.py"),
+        ("verdify_vision_runtime", "deploy/k8s/vision/src/*.py"),
+    ],
+)
+def test_no_login_reads_what_leaves_its_own_schema(schema, files):
+    """Its SQL names these objects without the schema, and a public object of the same name is closed to the login."""
+    names = "|".join({name.split(".")[1] for _, name in DROPPED if name.startswith(f"{schema}.")})
+    paths = list(ROOT.glob(files))
+    assert names and paths
+    read = re.compile(rf"\b(?:FROM|JOIN|INTO)\s+(?:{names})\b|\b(?=fn_)(?:{names})\(", re.IGNORECASE)
+    for path in paths:
+        found = read.search(path.read_text().replace("\\n", " "))
+        assert not found, f"{path}: {found[0]}"
 
 
 def test_file_is_wrap_safe_and_every_session_ends_in_rollback():
@@ -183,9 +203,9 @@ def test_file_is_wrap_safe_and_every_session_ends_in_rollback():
         assert sql.count("ROLLBACK;") == 1, name
     # Beyond what goes: the receipts, one rebuilt view, and the tables that a dropped foreign key locks.
     stays = """schema_migrations runtime_ordinary_login_attestation_receipts mcp_runtime_boundary_receipt
-        v_irrigation_fertigation_runs treatments observations harvests nutrient_recipes crops positions alert_log zones
-        planner_trigger_ledger policy_delivery_outbox effective_policy_vectors control_assignments control_experiments
-        greenhouses"""
+        v_irrigation_fertigation_runs treatments observations harvests nutrient_recipes crops positions alert_log
+        equipment zones planner_trigger_ledger policy_delivery_outbox effective_policy_vectors control_assignments
+        control_experiments greenhouses"""
     assert set(qualifier.locked_relations(SOURCE)) - dropped("view", "table") == {
         f"public.{name}" for name in stays.split()
     }

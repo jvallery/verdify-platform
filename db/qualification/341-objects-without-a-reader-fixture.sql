@@ -1,9 +1,11 @@
 -- Run only inside an explicit rollback-only transaction after exact341, as the superuser owner:
 -- scripts/qualify-migration-successor.py --native-fixture runs it at the end of its final session. The five logins that
 -- check themselves when they start still pass. The schemas of the lab publisher, the setpoint server and the vision job
--- hold exactly what their jobs use, and the publisher reads each of its views. Grafana reads the fertigation runs of the
--- irrigation page, every run with its 6 and 2 planned minutes. MCP reads the parts of its scorecard. The planner's
--- schema and the four roles are gone. Nothing is written. The last line reports the result to the qualifier.
+-- hold exactly what their jobs use, and the publisher reads each of its views. Grafana's schema holds nothing that
+-- goes, and Grafana reads the fertigation runs of the irrigation page, every run with its 6 and 2 planned minutes. The
+-- API no longer reads v_planner_performance. No machine's note names the alias table. MCP reads the parts of its
+-- scorecard. The planner's schema and the four roles are gone. Nothing is written. The last line reports the result to
+-- the qualifier.
 DO $logins$
 DECLARE
     v_login text;
@@ -49,6 +51,25 @@ BEGIN
         'verdify_setpoint_server_runtime.v_runtime_equipment_state_write', 'verdify_vision_runtime.camera_zone_map',
         'verdify_vision_runtime.fn_insert_image_observations()', 'verdify_vision_runtime.image_observations'] THEN
         RAISE EXCEPTION '341: the three schemas hold %', v_found;
+    END IF;
+    SELECT array_agg(name) INTO v_found
+      FROM unnest(ARRAY[
+        'blinded_activation_identity', 'blinded_activation_lineage', 'blinded_experiment_events',
+        'blinded_experiment_lifecycle', 'blinded_exposure_coverage', 'plan_delivery_log', 'setpoint_plan',
+        'v_forecast_plan_outcome_mart', 'v_irrigation_program_daily', 'v_irrigation_schedule_current',
+        'v_plan_compliance', 'v_reboot_log', 'fn_read_v_forecast_plan_outcome_mart',
+        'fn_read_v_irrigation_program_daily', 'fn_read_v_irrigation_schedule_current', 'fn_read_v_plan_compliance',
+        'fn_read_v_reboot_log', 'fn_read_v_water_attribution_daily']) AS gone(name)
+     WHERE to_regclass('verdify_grafana_runtime.' || name) IS NOT NULL
+        OR to_regproc('verdify_grafana_runtime.' || name) IS NOT NULL;
+    IF v_found IS NOT NULL THEN
+        RAISE EXCEPTION '341: the schema of Grafana still holds %', v_found;
+    END IF;
+    IF has_table_privilege('verdify_api_runtime_login', 'public.v_planner_performance', 'SELECT') THEN
+        RAISE EXCEPTION '341: the API login still reads v_planner_performance';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.equipment WHERE notes LIKE '%equipment_aliases%') THEN
+        RAISE EXCEPTION '341: the note of a machine still names equipment_aliases';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname ~ '^(agent|verdify_planner_)')
         OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'verdify_planner_runtime') THEN
@@ -101,6 +122,8 @@ END $readers$;
 
 SELECT 'QUALIFY native_fixture ' || json_build_object(
     'checks', json_build_array('start_up_checks_of_five_logins', 'three_schemas_hold_what_is_used',
-                               'planner_and_agent_roles_gone', 'publisher_reads_its_views',
-                               'grafana_reads_the_fertigation_runs', 'mcp_reads_its_scorecard'),
+                               'grafana_schema_holds_nothing_that_goes', 'api_lost_v_planner_performance',
+                               'machine_notes_name_no_alias_table', 'planner_and_agent_roles_gone',
+                               'publisher_reads_its_views', 'grafana_reads_the_fertigation_runs',
+                               'mcp_reads_its_scorecard'),
     'all_passed', true)::text;

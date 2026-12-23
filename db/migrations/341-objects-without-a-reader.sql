@@ -1,15 +1,15 @@
--- 341 (#2230): what nothing reads any more leaves the database: 166 views, 120 functions, 37 tables, the schema of the
+-- 341 (#2230): what nothing reads any more leaves the database: 172 views, 122 functions, 38 tables, the schema of the
 -- former planner and four roles that nobody can log in with since 337. They served the former lab pages, the forecast
--- rules, the reviewer's lesson memory, the experiment engine of September, the chat commands and charts that are gone.
+-- rules, the reviewer's lesson memory, the retired experiment engine, the chat commands and charts that are gone.
 -- - No DROP says CASCADE, so an object that stays and depends on one that goes stops the migration. PostgreSQL does not
 --   see a name in the text of a function or in a job; the block after the drops looks there.
 -- - v_irrigation_fertigation_runs no longer asks the old schedule, which gave 6 and 2 minutes for every run. Its
 --   columns, grants and rows stay.
--- - Six tables of the experiment stay for now: the start-up checks of three logins name five of them, and the ingestor
---   names the sixth.
+-- - Six tables of the experiment engine stay for now: the start-up checks of the logins name them, every recorded
+--   write reads two of them (fn_mcp_armed_assignment_context), and a dead branch of the ingestor reads three.
 -- docs/runbooks/drop-archives.md records the archive of everything dropped here. All three login seals move: the lists
 -- in fn_runtime_ordinary_boundary_digest() lose what is gone, and the ingestor and MCP lose their grants on it.
--- Fourteen tables that stay are locked from the second LOCK until the commit: pause the API, MCP and the operator API
+-- Fifteen tables that stay are locked from the second LOCK until the commit: pause the API, MCP and the operator API
 -- for this file (docs/runbooks/laptop-operator.md, "Exclusive-lock windows").
 -- Rollback: a later migration creates the objects again from that archive.
 SET LOCAL search_path = pg_catalog, public, pg_temp;
@@ -46,15 +46,16 @@ BEGIN
         ('consumables_log', 0), ('control_arm_resolutions', 0), ('control_experiment_arms', 0),
         ('control_transition_ledger', 0), ('crop_tasks', 7), ('daily_checklist_log', 712),
         ('daily_checklist_template', 10), ('daily_plan_archive_audit', 267), ('effective_policy_vector_components', 0),
-        ('experiment_context_snapshots', 0), ('experiment_events', 213), ('forecast_action_log', 143193),
-        ('forecast_action_rules', 9), ('forecast_deviation_log', 12277), ('knowledge_embeddings', 8731),
-        ('lab_results', 0), ('model_predictions', 0), ('plan_delivery_log', 3731), ('planner_inference_runs', 165),
-        ('planner_lessons', 325), ('policy_delivery_attempts', 0), ('policy_proposal_components', 0),
-        ('policy_proposals', 0), ('policy_template_components', 0), ('policy_template_edges', 0),
-        ('policy_templates', 0), ('policy_wire_schema', 2), ('qualification_transition_slots', 0),
-        ('setpoint_schedule', 144), ('slack_ai_work_items', 50), ('slack_alert_actions', 0),
-        ('slack_command_audit', 2974), ('slack_confirmation_requests', 0), ('slack_notification_events', 89),
-        ('slack_user_roles', 0), ('succession_plan', 0), ('verdify_embeddings', 5307)) AS archive(t, n)
+        ('equipment_aliases', 3), ('experiment_context_snapshots', 0), ('experiment_events', 213),
+        ('forecast_action_log', 143193), ('forecast_action_rules', 9), ('forecast_deviation_log', 12277),
+        ('knowledge_embeddings', 8731), ('lab_results', 0), ('model_predictions', 0), ('plan_delivery_log', 3731),
+        ('planner_inference_runs', 165), ('planner_lessons', 325), ('policy_delivery_attempts', 0),
+        ('policy_proposal_components', 0), ('policy_proposals', 0), ('policy_template_components', 0),
+        ('policy_template_edges', 0), ('policy_templates', 0), ('policy_wire_schema', 2),
+        ('qualification_transition_slots', 0), ('setpoint_schedule', 144), ('slack_ai_work_items', 50),
+        ('slack_alert_actions', 0), ('slack_command_audit', 2974), ('slack_confirmation_requests', 0),
+        ('slack_notification_events', 89), ('slack_user_roles', 0), ('succession_plan', 0),
+        ('verdify_embeddings', 5307)) AS archive(t, n)
     LOOP
         EXECUTE format('SELECT count(*) FROM public.%I', v_table) INTO v_rows;
         IF v_rows <> v_archived THEN
@@ -208,17 +209,18 @@ DROP VIEW public.v_active_plan, public.v_alert_lifecycle_quality, public.v_band_
     public.v_crop_planting_current, public.v_cycle_count_audit, public.v_daily_checklist, public.v_daily_oscillation,
     public.v_daily_oscillation_summary, public.v_daily_plan_archive_self_check, public.v_data_pipeline_health,
     public.v_data_trust_ledger, public.v_dli_forensic_history, public.v_energy_meter_health,
-    public.v_equipment_alias_resolution, public.v_equipment_assets_compat, public.v_equipment_relay_map,
-    public.v_equipment_runtime_today, public.v_estimated_dli, public.v_estimated_indoor_light,
-    public.v_estimated_plant_dli, public.v_exterior_vpd, public.v_fan_balance_7d, public.v_forecast_accuracy_daily,
-    public.v_forecast_accuracy_lead_buckets, public.v_forecast_action_outcomes, public.v_forecast_actions_recent,
-    public.v_forecast_latest, public.v_forecast_plan_outcome_mart, public.v_forecast_planning_priors,
-    public.v_forecast_verification_contract, public.v_forecast_vs_actual, public.v_gdd,
-    public.v_greenhouse_id_default_audit, public.v_grower_economics_story, public.v_growth_observation_quality,
-    public.v_harvest_story, public.v_heat_in_band_7d, public.v_heating_staging, public.v_heating_staging_summary,
-    public.v_indoor_outdoor_correlation, public.v_instrumentation_readiness, public.v_irrigation_accountability,
-    public.v_irrigation_log, public.v_irrigation_minutes_daily, public.v_irrigation_program_daily,
-    public.v_irrigation_schedule_current, public.v_latest_observations, public.v_lighting_circuit_status_now,
+    public.v_equipment_alias_resolution, public.v_equipment_assets_compat, public.v_equipment_now,
+    public.v_equipment_relay_map, public.v_equipment_runtime_today, public.v_estimated_dli,
+    public.v_estimated_indoor_light, public.v_estimated_plant_dli, public.v_exterior_vpd, public.v_fan_balance_7d,
+    public.v_forecast_accuracy_daily, public.v_forecast_accuracy_lead_buckets, public.v_forecast_action_outcomes,
+    public.v_forecast_actions_recent, public.v_forecast_latest, public.v_forecast_plan_outcome_mart,
+    public.v_forecast_planning_priors, public.v_forecast_verification_contract, public.v_forecast_vs_actual,
+    public.v_gdd, public.v_greenhouse_id_default_audit, public.v_greenhouse_state, public.v_grower_economics_story,
+    public.v_growth_observation_quality, public.v_harvest_story, public.v_heat_in_band_7d, public.v_heating_staging,
+    public.v_heating_staging_summary, public.v_indoor_outdoor_correlation, public.v_instrumentation_readiness,
+    public.v_irrigation_accountability, public.v_irrigation_log, public.v_irrigation_minutes_daily,
+    public.v_irrigation_program_daily, public.v_irrigation_schedule_current, public.v_latest_observations,
+    public.v_light_transmission, public.v_lighting_circuit_status_now, public.v_lighting_daily,
     public.v_lighting_qualified_minutes_daily, public.v_lighting_status_now, public.v_mister_fairness_7d,
     public.v_mister_zone_effectiveness, public.v_monthly_summary, public.v_nutrient_lab_status, public.v_open_alerts,
     public.v_override_activity_24h, public.v_plan_accuracy, public.v_plan_accuracy_72h, public.v_plan_accuracy_by_day,
@@ -226,13 +228,15 @@ DROP VIEW public.v_active_plan, public.v_alert_lifecycle_quality, public.v_band_
     public.v_plan_tactical_outcome_daily, public.v_plan_transition_audit_36h, public.v_plan_window_scorecard,
     public.v_planner_inference_runs, public.v_planner_trigger_health, public.v_pressure_group_status,
     public.v_realized_solar_night_dryout, public.v_reboot_log, public.v_replay_outdoor_freshness,
-    public.v_required_sensor_coverage, public.v_runtime_forecast_deviation_log_write, public.v_setpoint_change_delivery,
+    public.v_required_sensor_coverage, public.v_resource_accounting_health,
+    public.v_runtime_forecast_deviation_log_write, public.v_setpoint_change_delivery,
     public.v_setpoint_delivery_latency, public.v_setpoint_effective_drift_7d, public.v_slack_crop_tasks_due,
     public.v_slack_forecast_triage, public.v_slack_guardrail_summary, public.v_slack_open_alert_threads,
     public.v_slack_public_ops_log, public.v_soil_status, public.v_state_durations, public.v_stress_hours_today,
     public.v_succession_gaps, public.v_succession_plan_readiness, public.v_succession_timeline,
     public.v_vent_mist_assist_7d, public.v_water_accountability, public.v_water_budget, public.v_water_efficiency,
-    public.v_weekly_summary, public.v_zone_disease_risk, public.v_zone_full, public.v_zone_temp_delta;
+    public.v_water_ledger_health, public.v_weekly_summary, public.v_zone_disease_risk, public.v_zone_full,
+    public.v_zone_temp_delta;
 DROP FUNCTION verdify_grafana_runtime.fn_read_v_forecast_plan_outcome_mart(),
     verdify_grafana_runtime.fn_read_v_irrigation_program_daily(),
     verdify_grafana_runtime.fn_read_v_irrigation_schedule_current(),
@@ -335,28 +339,58 @@ REVOKE SELECT ON public.v_planner_performance FROM verdify_api_runtime;
 
 COMMENT ON TABLE public.irrigation_schedule IS
     'Retired compatibility table. The view lab_watering shows the programs that the controller runs.';
-COMMENT ON TABLE public.equipment_aliases IS 'Other names of a machine. An alias never makes a second machine.';
 COMMENT ON FUNCTION public.fn_irrigation_minutes_daily(date, date) IS
     'Watering minutes by cause and slot for the local days p_from to p_to (API-IRR-10).';
 COMMENT ON FUNCTION public.fn_climate_action_daily_scorecard(date) IS
     'Climate-action scorecard of one local day, with time bounds that let the scan skip chunks (#498).';
+COMMENT ON COLUMN public.setpoint_plan.trigger_id IS 'The trigger of the planner run that wrote the row.';
+COMMENT ON COLUMN public.setpoint_plan.planner_instance IS
+    'The planner or the operator that wrote the row, such as local or opus.';
+COMMENT ON COLUMN public.setpoint_plan.expires_at IS 'The row no longer counted after this time.';
+COMMENT ON COLUMN public.setpoint_clamps.plan_id IS 'The plan that asked for the value.';
+COMMENT ON COLUMN public.setpoint_clamps.plan_ts IS 'The time of the plan row that asked for the value.';
+COMMENT ON COLUMN public.plan_journal.trigger_id IS 'The trigger that produced the plan.';
+COMMENT ON COLUMN public.plan_journal.anchor_score IS 'Grade of the plan by a fixed rule, 1 to 10.';
+COMMENT ON COLUMN public.plan_journal.guardrail_penalty IS
+    'Penalty for broken guardrails, null where none was recorded.';
+COMMENT ON TABLE public.playbook_content IS
+    'Pieces of the documents in docs/planner, written by scripts/populate-site-content.py.';
+COMMENT ON TABLE public.control_experiments IS
+    'Experiments of the retired experiment engine. Every recorded write looks here for one that is armed.';
+COMMENT ON COLUMN public.control_experiments.result_sha256 IS 'SHA-256 of the result file of this experiment.';
+COMMENT ON COLUMN public.control_experiments.qualification_result_sha256 IS
+    'result_sha256 of the qualification that this experiment builds on.';
+COMMENT ON COLUMN public.control_experiments.aa_result_sha256 IS
+    'result_sha256 of the A/A experiment that this experiment builds on.';
+COMMENT ON TABLE public.control_assignments IS
+    'Treatment of each interval of an experiment. Every recorded write looks here for the active one.';
+COMMENT ON TABLE public.effective_policy_vectors IS 'Policies of the retired experiment engine.';
+COMMENT ON TABLE public.policy_delivery_outbox IS 'Deliveries of the retired experiment engine.';
+COMMENT ON TABLE public.policy_device_snapshots IS
+    'Policies that the controller reported to the retired experiment engine.';
+COMMENT ON TABLE public.policy_exposures IS 'Times in which a policy of the retired experiment engine was active.';
 
 -- A dropped foreign key locks the table that it refers to. This locks a table before its parents, as an insert does.
 LOCK TABLE public.treatments, public.observations, public.harvests, public.nutrient_recipes, public.crops,
-    public.positions, public.alert_log, public.zones, public.planner_trigger_ledger, public.policy_delivery_outbox,
-    public.effective_policy_vectors, public.control_assignments, public.control_experiments, public.greenhouses
-    IN ACCESS EXCLUSIVE MODE;
+    public.positions, public.alert_log, public.equipment, public.zones, public.planner_trigger_ledger,
+    public.policy_delivery_outbox, public.effective_policy_vectors, public.control_assignments,
+    public.control_experiments, public.greenhouses IN ACCESS EXCLUSIVE MODE;
 ALTER TABLE public.planner_trigger_ledger DROP CONSTRAINT planner_trigger_ledger_plan_delivery_log_id_fkey;
 ALTER TABLE public.control_assignments DROP CONSTRAINT control_assignments_slot_id_fkey;
 ALTER TABLE public.effective_policy_vectors DROP CONSTRAINT effective_policy_vectors_source_proposal_id_fkey,
     DROP CONSTRAINT effective_policy_vectors_template_id_fkey;
+UPDATE public.equipment e SET notes = replace(e.notes, 'resolve through equipment_aliases', 'the machine is ' || c.slug)
+  FROM public.equipment_aliases a JOIN public.equipment c ON c.id = a.equipment_id
+ WHERE e.greenhouse_id = a.greenhouse_id AND e.slug = a.alias_slug;
+DROP TRIGGER reject_equipment_slug_alias_collision ON public.equipment;
 DROP TABLE public.consumables_log, public.control_arm_resolutions, public.control_experiment_arms,
     public.control_transition_ledger, public.crop_tasks, public.daily_checklist_log, public.daily_checklist_template,
-    public.daily_plan_archive_audit, public.effective_policy_vector_components, public.experiment_context_snapshots,
-    public.experiment_events, public.forecast_action_log, public.forecast_action_rules, public.knowledge_embeddings,
-    public.lab_results, public.plan_delivery_log, public.planner_inference_runs, public.planner_lessons,
-    public.policy_delivery_attempts, public.policy_proposal_components, public.policy_proposals,
-    public.policy_template_components, public.policy_template_edges, public.policy_templates, public.policy_wire_schema,
+    public.daily_plan_archive_audit, public.effective_policy_vector_components, public.equipment_aliases,
+    public.experiment_context_snapshots, public.experiment_events, public.forecast_action_log,
+    public.forecast_action_rules, public.knowledge_embeddings, public.lab_results, public.plan_delivery_log,
+    public.planner_inference_runs, public.planner_lessons, public.policy_delivery_attempts,
+    public.policy_proposal_components, public.policy_proposals, public.policy_template_components,
+    public.policy_template_edges, public.policy_templates, public.policy_wire_schema,
     public.qualification_transition_slots, public.setpoint_schedule, public.slack_ai_work_items,
     public.slack_alert_actions, public.slack_command_audit, public.slack_confirmation_requests,
     public.slack_notification_events, public.slack_user_roles, public.succession_plan, public.verdify_embeddings;
@@ -365,7 +399,8 @@ DROP TABLE public.forecast_deviation_log;
 DROP TABLE public.model_predictions;
 DROP FUNCTION public.fn_dli_proxy_lesson_invalid(text, text), public.fn_policy_proposal_guard(),
     public.fn_policy_template_child_immutable(), public.fn_policy_template_edge_guard(),
-    public.fn_policy_template_immutable(), public.normalize_plan_delivery_terminal_state();
+    public.fn_policy_template_immutable(), public.normalize_plan_delivery_terminal_state(),
+    public.reject_active_equipment_alias_collision(), public.reject_equipment_slug_alias_collision();
 
 DO $names$
 DECLARE

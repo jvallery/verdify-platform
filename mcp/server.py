@@ -2435,7 +2435,6 @@ async def outcome_kpi(target_date: str = "") -> str:
                     "fn_climate_action_daily_scorecard",
                     "v_water_attribution_daily",
                     "v_energy_estimate_reconciliation",
-                    "v_resource_accounting_health",
                     "v_dli_daily",
                     "dli_validity_intervals",
                     "climate",
