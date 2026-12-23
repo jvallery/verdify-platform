@@ -662,7 +662,7 @@
           "rawSql": "SELECT (date + time '12:00')::timestamptz AS time,\n       temp_compliance_pct AS \"Temp Compliance %\",\n       vpd_compliance_pct AS \"VPD Compliance %\",\n       compliance_pct AS \"Total Compliance %\"\nFROM v_planner_performance\nWHERE $__timeFilter((date + time '12:00')::timestamptz)\nORDER BY date"
         }
       ],
-      "title": "Desired-Band Binary Reading Fractions \u2014 Temp, VPD, Both",
+      "title": "Share of Each Day Inside the Band",
       "type": "timeseries",
       "transparent": true
     },

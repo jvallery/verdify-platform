@@ -687,7 +687,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Root-Zone Response",
+      "title": "Soil Moisture",
       "gridPos": {
         "h": 8,
         "w": 12,
