@@ -20,7 +20,7 @@
 #   full=true   anything else: every check, as before
 #   firmware-check  the ESPHome compile runs only when the firmware tree or the
 #               CI plumbing changes
-#   dashboard-check  the three dashboard parts run only when the dashboard, its
+#   dashboard-check  the five dashboard parts run only when the dashboard, its
 #               contract or a source of its words table changes
 #   climate-law-year  validate-containment-firmware simulates the full weather year,
 #               or two weeks of each season when every changed file lies outside the
