@@ -1828,6 +1828,33 @@ def sealed_sql_338():
     return "(" + state + " AND " + ledger_row_sql(*API_RIGHTS_MIGRATION) + ")"
 
 
+FAST_READS_MIGRATION = (
+    339,
+    "339-fast-reads.sql",
+    "f884ace470daa1653c47eb4a4d2416d2120fd3e98c5fbc326a8801ed931b7561",
+)
+# #2118, #2235: the lighting reads, the health score and one right of the dashboard. The api and ingestor seals move.
+SUCCESSOR_339 = {
+    **SUCCESSOR_338,
+    "api": "a339a339a339a339a339a339a339a339a339a339a339a339a339a339a339a339",
+    "ingestor": "b339b339b339b339b339b339b339b339b339b339b339b339b339b339b339b339",
+}
+
+
+def sealed_sql_339():
+    # Keep every 338 predicate and bind the exact 339 runner stamp with its seals.
+    predecessor = sealed_sql_338()
+    current = seal_profile_sql(338, SUCCESSOR_338)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(339, SUCCESSOR_339), 1)
+        + " AND "
+        + ledger_row_sql(*FAST_READS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""
