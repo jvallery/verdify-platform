@@ -3203,125 +3203,28 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Interior crop DLI in mol/m\u00b2/d from the canopy PAR quantum sensor; it reads Unavailable \u2014 <reason> until PPFD covers the local day. Reason, provenance, and validity come from v_dli_current; qualified-light-minute control remains independent.",
+          "description": "The light that plants can use, added up over each day, from the PAR meter in the house (since November 24, 2026). A day without a bar is unavailable: it is not over yet, or the meter had gaps.",
           "fieldConfig": {
             "defaults": {
               "color": {
-                "mode": "palette-classic"
+                "mode": "fixed",
+                "fixedColor": "#FDD835"
               },
               "custom": {
-                "axisBorderShow": false,
-                "axisCenteredZero": false,
-                "axisColorMode": "text",
-                "axisLabel": "mol/m\u00b2/day",
-                "axisPlacement": "auto",
-                "drawStyle": "line",
-                "fillOpacity": 10,
-                "gradientMode": "none",
-                "hideFrom": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                },
-                "lineInterpolation": "smooth",
-                "lineWidth": 3,
-                "pointSize": 3,
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "lineWidth": 1,
+                "barWidthFactor": 0.7,
+                "barMaxWidth": 40,
                 "showPoints": "never",
-                "spanNulls": true,
-                "stacking": {
-                  "group": "A",
-                  "mode": "none"
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
+                "axisSoftMin": 0,
+                "axisPlacement": "auto",
+                "axisColorMode": "text"
               },
               "decimals": 1,
-              "mappings": [],
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 80
-                  }
-                ]
-              },
               "unit": "mol/m\u00b2/d"
             },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Sensor DLI"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FDD835",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 2
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Estimated Actual DLI"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#73BF69",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 3
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Target DLI"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#8C8C8C",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "dash": [
-                        4,
-                        4
-                      ],
-                      "fill": "dash"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 2
-                  }
-                ]
-              }
-            ]
+            "overrides": []
           },
           "gridPos": {
             "h": 8,
@@ -3351,176 +3254,11 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, COALESCE(round(crop_dli_mol_m2_day::numeric, 1)::text || ' mol/m\u00b2/d', initcap(availability) || ' \u2014 ' || unavailable_reason) AS \"Interior DLI\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "A",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "time_series",
-              "rawQuery": true,
-              "rawSql": "SELECT now() AS time, provenance || ' \u00b7 ' || validity_revision AS \"DLI Provenance\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "B",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "time_series",
-              "rawQuery": true,
-              "rawSql": "SELECT now() AS time, valid_from::text || ' \u2192 ' || COALESCE(valid_to::text, 'open') AS \"DLI Validity\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "C",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
-            }
-          ],
-          "title": "Interior DLI",
-          "type": "timeseries",
-          "transparent": true
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "description": "Interior DLI from the canopy PAR quantum sensor prints in mol/m\u00b2/d; without full PPFD coverage it is unavailable with its reason. Grow-light runtime and qualified minutes remain available separately.",
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "fixedColor": "#9CCC65",
-                "mode": "fixed"
-              },
-              "custom": {
-                "barMaxWidth": 20,
-                "drawStyle": "bars",
-                "fillOpacity": 15,
-                "lineInterpolation": "smooth",
-                "lineWidth": 2,
-                "showPoints": "never",
-                "spanNulls": true,
-                "axisSoftMin": 0
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#EF5350",
-                    "value": null
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 0
-                  },
-                  {
-                    "color": "#FF9800",
-                    "value": 5
-                  },
-                  {
-                    "color": "#FDD835",
-                    "value": 10
-                  },
-                  {
-                    "color": "#73BF69",
-                    "value": 15
-                  }
-                ]
-              },
-              "unit": "mol/m\u00b2/d"
-            }
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 0,
-            "y": 13
-          },
-          "id": 10,
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "targets": [
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT now() AS time, COALESCE(round(crop_dli_mol_m2_day::numeric, 1)::text || ' mol/m\u00b2/d', initcap(availability) || ' \u2014 ' || unavailable_reason) AS \"Interior DLI\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
+              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time, dli AS \"Light sum\"\nFROM mv_daily_kpi WHERE $__timeFilter((date + time '12:00')::timestamptz) AND dli IS NOT NULL ORDER BY date",
               "refId": "A"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT now() AS time, provenance || ' \u00b7 ' || validity_revision AS \"DLI Provenance\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "B"
             }
           ],
-          "title": "Interior DLI",
+          "title": "Daily Light Sum in the House (DLI)",
           "type": "timeseries",
           "transparent": true
         },
@@ -3630,8 +3368,8 @@ data:
           },
           "gridPos": {
             "h": 8,
-            "w": 12,
-            "x": 12,
+            "w": 24,
+            "x": 0,
             "y": 13
           },
           "id": 11,
