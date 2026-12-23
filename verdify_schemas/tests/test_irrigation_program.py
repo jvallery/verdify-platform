@@ -521,7 +521,7 @@ def test_reason_words() -> None:
         "rh": "RH limit",
         "dew": "dew limit",
         "clk": "no clock",
-        "man": "waiting for the manifold",
+        "man": "another run or valve held the water",
         "sf": "sensor fault",
         "bud": "soft budget",
         "saf": "SAF-4 ceiling",

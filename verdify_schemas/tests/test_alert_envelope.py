@@ -40,6 +40,7 @@ from verdify_schemas.alerts import (
     HeatNoPowerAlert,
     HeatStagingInversionAlert,
     HouseBandDriftAlert,
+    HouseColdAlert,
     HouseTempBandDriftAlert,
     IrrigationFeedbackGapAlert,
     IrrigationFenceBreachAlert,
@@ -593,6 +594,7 @@ CASES = {
         SoilSensorOfflineAlert,
         {"column": "soil_moisture_south_1", "sensor": "soil.south_1"},
     ),
+    "house_cold": (HouseColdAlert, {"temp_f": 54.2}),
     "temp_safety": (
         TempSafetyAlert,
         {"temp_f": 101.5},

@@ -950,6 +950,12 @@ SELECT revision, sha256, bytes, confirmed_at
  LIMIT 1
 """
 _IRR_LINE_ZONES_SQL = "SELECT line_id, zone FROM irrigation_line"
+# The lines with an enabled slot and the zones they water; the wall drips water all three walls.
+_IRR_SCHEDULED_SQL = """
+SELECT l.line_id, unnest(CASE l.zone WHEN 'wall' THEN '{east,south,west}'::text[] ELSE ARRAY[l.zone] END) AS zone
+  FROM irrigation_line l JOIN irrigation_slot s USING (line_id)
+ WHERE l.enabled AND s.enabled
+"""
 # Each relay's newest ON row in the window, and whether it was already on when the window opened.
 _IRR_FENCE_RELAYS_SQL = """
 SELECT equipment,
@@ -959,7 +965,26 @@ SELECT equipment,
  WHERE ts >= now() - interval '1 day' AND equipment = ANY($2::text[])
  GROUP BY equipment
 """
-_IRR_MISSED_ROWS_SQL = """
+# A run that ends a miss. Mist: any metered flow. Drip: half of its planned seconds and a gallon for each of its planned
+# minutes, a feed's gallons counted after its first two minutes. A manual run is held to the missed slot's plan ({slot}).
+# The gallons are the meter's rises, because it returns to 0 when the controller restarts.
+_IRR_DELIVERED = """delivered.open_s > 0 AND delivered.ended_at IS NOT NULL AND (
+    SELECT CASE WHEN line.kind IN ('drip', 'fert_drip')
+                THEN delivered.open_s * 2 >= plan.open_s AND meter.gallons * 60 >= plan.open_s
+                ELSE meter.flowed END
+      FROM irrigation_line line
+     CROSS JOIN LATERAL (
+           SELECT coalesce((SELECT on_s * count FROM irrigation_slot
+                             WHERE slot_id = coalesce(delivered.slot_id, {slot})), delivered.open_s) AS open_s) plan
+     CROSS JOIN LATERAL (
+           SELECT bool_or(flow_gpm > 0) AS flowed, sum(rise) FILTER (WHERE rise > 0) AS gallons
+             FROM (SELECT flow_gpm, water_total_gal - lag(water_total_gal) OVER (ORDER BY ts) AS rise
+                     FROM climate
+                    WHERE greenhouse_id = delivered.greenhouse_id AND water_total_gal IS NOT NULL
+                      AND ts BETWEEN delivered.started_at AND delivered.ended_at
+                      AND (line.kind <> 'fert_drip' OR ts >= delivered.started_at + interval '2 minutes')) reading) meter
+     WHERE line.line_id = delivered.line_id)"""
+_IRR_MISSED_ROWS_SQL = f"""
 SELECT l.line_id, l.slot_id, l.local_day, l.reason, l.recorded_at
   FROM irrigation_ledger l
  WHERE l.outcome = 'missed' AND l.slot_id IS NOT NULL
@@ -969,16 +994,14 @@ SELECT l.line_id, l.slot_id, l.local_day, l.reason, l.recorded_at
         WHERE delivered.greenhouse_id = l.greenhouse_id AND delivered.line_id = l.line_id
           AND (delivered.local_day > l.local_day OR
                (delivered.local_day = l.local_day AND delivered.started_at > l.recorded_at))
-          AND delivered.open_s > 0
-          AND delivered.ended_at IS NOT NULL
-          AND EXISTS (
-              SELECT 1 FROM climate meter
-               WHERE meter.greenhouse_id = delivered.greenhouse_id
-                 AND meter.ts >= delivered.started_at
-                 AND meter.ts <= delivered.ended_at
-                 AND meter.flow_gpm > 0 AND meter.water_total_gal IS NOT NULL
-               ORDER BY meter.ts DESC LIMIT 1))
+          AND {_IRR_DELIVERED.format(slot="l.slot_id")})
  ORDER BY l.local_day, l.id
+"""
+# The run of that day that held the water when a miss was reported; a report that comes days late finds none.
+_IRR_HOLDER_SQL = """
+SELECT line_id, ended_at FROM irrigation_ledger
+ WHERE local_day = $1 AND started_at < $2 AND (ended_at IS NULL OR ended_at > $2)
+ ORDER BY started_at LIMIT 1
 """
 # Each occurrence's rows: whether one holds its outcome, and whether one is still open.
 _IRR_OCCURRENCE_ROWS_SQL = """
@@ -1002,18 +1025,12 @@ SELECT DISTINCT ON (sensor_id) details FROM alert_log
  WHERE source = 'system' AND alert_type = 'irrigation_run_missed'
  ORDER BY sensor_id, ts DESC, id DESC
 """
-_IRR_DELIVERED_SINCE_SQL = """
+_IRR_DELIVERED_SINCE_SQL = f"""
 SELECT EXISTS (
     SELECT 1 FROM irrigation_ledger delivered
      WHERE delivered.line_id = $1 AND delivered.local_day >= $2
-       AND delivered.started_at >= $3 AND delivered.open_s > 0
-       AND delivered.ended_at IS NOT NULL
-       AND EXISTS (
-           SELECT 1 FROM climate meter
-            WHERE meter.greenhouse_id = delivered.greenhouse_id
-              AND meter.ts >= delivered.started_at AND meter.ts <= delivered.ended_at
-              AND meter.flow_gpm > 0 AND meter.water_total_gal IS NOT NULL
-            ORDER BY meter.ts DESC LIMIT 1))
+       AND delivered.started_at >= $3
+       AND {_IRR_DELIVERED.format(slot="$4")})
 """
 
 
@@ -1255,11 +1272,24 @@ async def _irrigation_no_outcome(conn, applied: Mapping, now: datetime) -> list[
     return found
 
 
+async def _irrigation_holder(conn, state: IrrState | None, missed: _MissedOccurrence) -> str:
+    """The run that held the water when ``missed`` was reported and its end, the planned one while it still runs:
+    ", L04 until 19:10". Empty when the ledger has none."""
+    held = await conn.fetchrow(_IRR_HOLDER_SQL, missed.local_day, missed.watch_until)
+    if held is None:
+        return ""
+    planned = {run.line_id: datetime.fromtimestamp(run.end_epoch, UTC) for run in (state.runs if state else ())}
+    ends_at = held["ended_at"] or planned.get(held["line_id"])
+    until = f"until {ends_at.astimezone(local_tz()):%H:%M}" if ends_at else "still running"
+    return f", {held['line_id']} {until}"
+
+
 async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: datetime) -> list[dict]:
     """Confirmed misses survive observer gaps; inferred missing outcomes need coverage.
 
     One miss warns; two distinct missed occurrences since delivered water page
-    through the existing critical-alert metric/Alertmanager path (#2162).
+    through the existing critical-alert metric/Alertmanager path (#2162) while
+    the line has an enabled slot. On a line that should not run they only warn.
     """
     candidates = await _irrigation_reported_missed(conn, now)
     # An inferred miss was established under continuous observation once. Keep
@@ -1299,7 +1329,7 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
     pending: dict[str, dict[tuple[int, date], dict]] = {}
     for item in candidates:
         if item.rule == "no_outcome" and await conn.fetchval(
-            _IRR_DELIVERED_SINCE_SQL, item.line_id, item.local_day, item.planned_start
+            _IRR_DELIVERED_SINCE_SQL, item.line_id, item.local_day, item.planned_start, item.slot_id
         ):
             continue
         if (
@@ -1316,10 +1346,13 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
                 }
             if item.line_id not in newest or item.planned_start > newest[item.line_id].planned_start:
                 newest[item.line_id] = item
+    scheduled = {row["line_id"] for row in await conn.fetch(_IRR_SCHEDULED_SQL)}
     alerts = []
     for line_id, item in sorted(newest.items()):
         consecutive = len(failures[line_id])
         words = REASON_WORDS.get(item.reason or "")
+        if item.reason == "man":
+            words += await _irrigation_holder(conn, view.state, item)
         # A saved slot may have changed since this controller occurrence. Do not
         # label an old missed run with today's edited schedule time.
         when = (
@@ -1335,7 +1368,7 @@ async def _irrigation_run_missed_alerts(conn, view: _IrrigationView, now: dateti
         alerts.append(
             {
                 "alert_type": "irrigation_run_missed",
-                "severity": "critical" if consecutive >= 2 else "warning",
+                "severity": "critical" if consecutive >= 2 and line_id in scheduled else "warning",
                 "category": "water",
                 "sensor_id": f"irrigation.{line_id}",
                 "zone": (view.zones or {}).get(line_id),
@@ -1400,6 +1433,24 @@ async def _irrigation_engine_alerts(conn, view: _IrrigationView, now: datetime) 
     if view.applied is not None:
         alerts += await _irrigation_fence_alerts(conn, view.applied, now)
     return alerts
+
+
+# At least 3 °F under the lowest edge of the band: it has to move if the owner lowers the night band below about 58 °F.
+HOUSE_COLD_F = 55.0
+
+
+def _house_cold(readings: Sequence[Mapping], now: datetime) -> bool | None:
+    """From the house averages, newest first: True once they were under ``HOUSE_COLD_F`` for 15 unbroken minutes, False
+    once at or above it for as long. None in between and across a gap over 300 s: an open alert then stays as it is."""
+    newer = now
+    for row in readings:
+        cold = row["temp_avg"] < HOUSE_COLD_F
+        if newer - row["ts"] > _IRR_CLIMATE_GAP or cold != (readings[0]["temp_avg"] < HOUSE_COLD_F):
+            return None
+        newer = row["ts"]
+        if now - newer >= _td(minutes=15):
+            return cold
+    return None
 
 
 async def alert_monitor(pool: asyncpg.Pool) -> None:
@@ -1828,6 +1879,30 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                     }
                 )
 
+        # 4'. House cold: its own type, so an acknowledged row does not silence temp_safety at 40 °F
+        house = await conn.fetch(
+            "SELECT ts, temp_avg FROM climate"
+            " WHERE temp_avg IS NOT NULL AND ts >= now() - interval '20 minutes' ORDER BY ts DESC"
+        )
+        cold = _house_cold(house, datetime.now(UTC))
+        if cold is None:
+            read_preserved |= frozenset({"house_cold"})
+        elif cold:
+            t = house[0]["temp_avg"]
+            alerts.append(
+                {
+                    "alert_type": "house_cold",
+                    "severity": "critical",
+                    "category": "climate",
+                    "sensor_id": "climate.temp_avg",
+                    "zone": None,
+                    "message": f"The house is at {t:.1f}°F, under {HOUSE_COLD_F:.0f}°F for 15 minutes or more",
+                    "details": {"temp_f": t},
+                    "metric_value": t,
+                    "threshold_value": HOUSE_COLD_F,
+                }
+            )
+
         # 4a. No valid indoor reading: the controller has been in SENSOR_FAULT for SENSOR_FAULT_ALERT_AFTER_S
         fault = await _sensor_fault_alert(conn)
         if fault is not None:
@@ -2105,6 +2180,8 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
             # key drops out of active_keys and the alert closes 'resolved'.
             # The probe map and each zone's wilt are soil_moisture_targets rows (303, #1345), editable by operators.
             probes = soil_dryout_probes(await conn.fetch(SOIL_DRYOUT_TARGETS_SQL))
+            # An enabled schedule that waters a zone says it is planted, whatever the crop register holds.
+            planted_zones = soil_active_zones | {str(r["zone"]) for r in await conn.fetch(_IRR_SCHEDULED_SQL)}
             try:
                 soil_open = await conn.fetch(SOIL_OPEN_ROWS_SQL)
             except Exception as e:  # noqa: BLE001 - judge as before; nothing held, nothing skipped
@@ -2137,7 +2214,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                     if stats["oldest_sample_age_h"] is not None
                     else None,
                 )
-                zone_occupied = zone in soil_active_zones
+                zone_occupied = zone in planted_zones
                 if soil_probe_offline(soil_open, sensor_id, col):
                     continue  # an offline probe is not judged dry (its offline row speaks for it)
                 if not evaluate_soil_dryout(window, wilt_pct, zone_occupied):
@@ -3100,6 +3177,9 @@ async def _sync_monitor_alerts(
                 log.error("alert refresh failed validation; degrading to fallback: %s: %r", e, a)
                 env = build_validation_failed_envelope(a, e, producer="alert_monitor")
             is_escalation = env.severity == "critical" and existing["severity"] != "critical"
+            missed_again = env.details.get("consecutive_misses", 0) > _alert_details(existing["details"]).get(
+                "consecutive_misses", 0
+            )
             await conn.execute(
                 """
                 UPDATE alert_log
@@ -3121,10 +3201,11 @@ async def _sync_monitor_alerts(
             # reaches the dashboard and the verdify_alert_open gauge directly.
             if is_escalation:
                 escalated_count += 1
-                if existing["disposition"] == "acknowledged":
-                    # The gauge pages only rows with disposition open: an acknowledged warning that turns
-                    # critical opens again, so it pages (#1636). acknowledged_at stays as the record.
-                    await conn.execute("UPDATE alert_log SET disposition = $2 WHERE id = $1", existing["id"], "open")
+            if existing["disposition"] == "acknowledged" and (is_escalation or missed_again):
+                # The gauge pages only rows with disposition open: an acknowledged warning that turns critical
+                # (#1636) or a line that missed one more run opens again, so it pages. acknowledged_at stays as
+                # the record.
+                await conn.execute("UPDATE alert_log SET disposition = $2 WHERE id = $1", existing["id"], "open")
             continue
         if key in refresh_only_keys:
             # Raised only to refresh its open row, which closed after the

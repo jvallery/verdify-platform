@@ -86,6 +86,7 @@ AlertType = Literal[
     "relay_counter_mismatch",
     "heat_staging_inversion",
     "house_band_drift",
+    "house_cold",
     "irrigation_feedback_gap",
     "law_constants_mismatch",
     "leak_detected",
@@ -169,6 +170,7 @@ ALERT_TYPES: tuple[str, ...] = (
     "relay_counter_mismatch",
     "heat_staging_inversion",
     "house_band_drift",
+    "house_cold",
     "irrigation_feedback_gap",
     "law_constants_mismatch",
     "leak_detected",
@@ -763,6 +765,11 @@ class VentMoistureCapacityLimitAlert(_AlertBase):
 
 class TempSafetyAlert(_AlertBase):
     alert_type: Literal["temp_safety"]
+    details: TempSafetyDetails
+
+
+class HouseColdAlert(_AlertBase):
+    alert_type: Literal["house_cold"]
     details: TempSafetyDetails
 
 
@@ -1427,6 +1434,7 @@ AlertEnvelopeUnion = Annotated[
     | HeatNoPowerAlert
     | HeatStagingInversionAlert
     | HouseBandDriftAlert
+    | HouseColdAlert
     | IrrigationFeedbackGapAlert
     | LawConstantsMismatchAlert
     | PayloadRejectedAlert

@@ -176,7 +176,7 @@ def test_paused_while_paused_until_is_in_the_future():
 @pytest.mark.parametrize(
     ("token", "code", "words"),
     [
-        ("w=0,man", "waiting", "waiting for the manifold"),
+        ("w=0,man", "waiting", "another run or valve held the water"),
         ("w=0,l03", "waiting", "L03 open"),
         ("w=0,occ", "waiting", "someone inside (Frigate)"),
         ("w=0,vok", "waiting", "VPD sensing is healthy"),
@@ -204,7 +204,7 @@ def test_every_reason_code_has_words_and_reads_waiting_or_blocked():
 
 def test_a_waiting_token_carries_until_when_and_the_first_due_wins():
     fields = with_engine(f"w=0,man,{EPOCH + 90} w=0,occ")
-    assert (fields.state.code, fields.state.reason) == ("waiting", "waiting for the manifold")
+    assert (fields.state.code, fields.state.reason) == ("waiting", "another run or valve held the water")
     assert fields.state.ends_at == datetime.fromtimestamp(EPOCH + 90, UTC)
 
 

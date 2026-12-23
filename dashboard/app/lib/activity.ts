@@ -126,7 +126,7 @@ export function groupAlerts(rows: readonly Alert[]): AlertGroups {
 const ALERT_VIEW: Readonly<Record<string, ViewId>> = {
   drying_meter_fault: "climate-drying", drying_refused_all_day: "climate-drying",
   law_state_stale: "climate-law", band_device_db_divergence: "climate-law", band_anchor_db_read_failed: "climate-law", band_fn_null: "climate-law",
-  house_temp_band_drift: "climate-law", house_band_drift: "climate-law", temp_safety: "climate-law", vpd_extreme: "climate-law",
+  house_temp_band_drift: "climate-law", house_band_drift: "climate-law", temp_safety: "climate-law", house_cold: "climate-law", vpd_extreme: "climate-law",
   wetting_below_vpd_band: "climate-law", furnace_saturated: "climate-law", heat_staging_inversion: "climate-law", sensor_fault: "climate-law",
   outdoor_source_none: "climate-law", outdoor_intake_only: "climate-law", outdoor_none_indoor_degraded: "climate-law", climate_action_proof_stale: "climate-law",
   relay_stuck: "system-equipment", relay_pair_forbidden: "system-equipment", relay_starts_high: "system-equipment", heat_no_power: "system-equipment",

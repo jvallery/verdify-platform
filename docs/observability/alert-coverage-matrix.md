@@ -68,8 +68,8 @@ Also in H3: `esp32_reboot` is a warning, critical at three restarts in 60 minute
 a warning; `vpd_stress`, `vent_vpd_moisture_gap` and `vent_moisture_capacity_limit` are retired
 (test_live_path_alerts.py checks that none is raised). Paging overall is now: `sensor_fault`, `case_sensor_only`,
 `outdoor_none_indoor_degraded`, `clock_unconfirmed`, `setpoint_delivery_stuck` at 45 min, `reviewer_wrote_climate`,
-three restarts in an hour, and the hard-safety pages listed below. The first-proposal tables that follow are kept as
-the record; their Status column is updated to the built state.
+three restarts in an hour, `house_cold`, a second `irrigation_run_missed` in a row, and the hard-safety pages listed
+below. The first-proposal tables that follow are kept as the record; their Status column is updated to the built state.
 
 **Built for H2 (FROZEN-H2 997b1bfa, RULINGS Q4):** gaps 1, 2 (held 5 min, see the state file), 3, 5 (liveness at
 30 min), 6, 7, 8, 10, 16 and the `soil_dryout` fix. New types: `relay_pair_forbidden`, `outdoor_source_none`,
@@ -168,6 +168,7 @@ controller dark, and DB down or backup stale.
 | Law state record stale | ingestor `law_state_stale` (no row for 3 min, controller connected, law installed) | warning | no | 3 min | test_dashboard_db_coverage_alerts_h3.py | none (gap #4 built) | H3 |
 | Law state record malformed | ingestor `payload_rejected` (rejected on every receipt for 10 min) | warning | no | 10 min | host-law tests/test_law_host_entities.py | none | H1 |
 | Protection limit engaged (≤ 40 F, ≥ 100 F) | ingestor `temp_safety` on `climate.temp_avg` (newest row within 10 min) | critical | **yes** | monitor pass + 2 min | test_live_path_alerts.py | none (gap #17 built); reads `temp_avg`, so with no valid temperature `sensor_fault` covers it | today |
+| House cold (< 55 F, at least 3 F under the band's lowest edge) | ingestor `house_cold` on `climate.temp_avg` (15 unbroken min; closes after 15 min at or above; a gap over 5 min neither opens nor closes it) | critical | **yes** | 15 min + monitor pass + 2 min | test_live_path_alerts.py | none; its own type, so an acknowledged row does not silence `temp_safety` | December 2026 |
 | House outside the band too long | ingestor `house_band_drift` (VPD), `house_temp_band_drift` (temperature, gap #7), `vpd_extreme` | warning | no | sustained window; most of an hour 3 F out | test_verdify_services_alerts.py, test_coverage_alerts.py | none (gap #7 built) | today / H2 |
 | Band served differs from the database band | ingestor `band_device_db_divergence` (edge or target branch) | warning | no | monitor pass | test_climate_alerts_1_3.py | none | H1 |
 | Forbidden relay pair (furnace with vent, fan with vent closed) | ingestor `relay_pair_forbidden` (held 5 min); `heat_staging_inversion` for heat2 without heat1 | warning | no | 5 min | test_coverage_alerts.py, test_dashboard_db_coverage_alerts.py, test_live_path_alerts.py | none (gap #2 built) | H2 |
@@ -234,10 +235,10 @@ controller dark, and DB down or backup stale.
 |---|---|---|---|---|---|---|---|
 | Water flowing with every valve closed | `leak_detected` | critical | yes | monitor pass | test_alert_leak_lifecycle.py, test_alert_leak_attended.py | none | today |
 | A valve open outside its fence | `irrigation_fence_breach` | critical | yes | monitor pass | test_dashboard_db_irrigation_ledger.py | none | today |
-| A scheduled run missed | `irrigation_run_missed` | warning | no | after the window | test_dashboard_db_irrigation_ledger.py | none | today |
+| A scheduled run missed | `irrigation_run_missed` (closes only on enough metered water) | warning; critical from the second in a row while the line has an enabled slot | yes, when critical; each further miss opens an acknowledged row again | after the window | test_dashboard_db_irrigation_ledger.py, test_climate_alerts_1_3.py | none | today |
 | A line faulted | `irrigation_line_faulted` | warning | no | event | test_dashboard_db_irrigation_ledger.py | none | today |
 | Feedback probe stuck or zero | `irrigation_feedback_gap` | warning | no | window | test_soil_dryout_alert.py | none | today |
-| Soil below wilt | `soil_dryout` (about 1 point of hysteresis; a probe with an open offline row is not read) | critical | yes | 2.5 h | test_soil_dryout_alert.py, test_coverage_alerts.py | none (fix built); the 7-day false-row read is #1713's last criterion | H2 |
+| Soil below wilt | `soil_dryout` (about 1 point of hysteresis; a probe with an open offline row is not read; a zone counts as planted by the crop register or by an enabled schedule that waters it) | critical | yes | 2.5 h | test_soil_dryout_alert.py, test_coverage_alerts.py | none (fix built); the 7-day false-row read is #1713's last criterion | H2 |
 | Lighting lux threshold drifted from policy | `lighting_cfg_threshold_drift` | critical | yes | monitor pass | test_live_path_alerts.py | none (gap #17 built); stays critical while lighting thresholds are host-pushed | today |
 | A grow light commanded on but dark (no power or lux) | NONE | | | | NONE | accepted: indoor lux is unreliable and the lights have no meter, so any rule would page falsely | MISSING (accepted) |
 | Site content stale (lab) | `site_content_stale` | warning | no | | test_site_content_refresh.py | none | today |

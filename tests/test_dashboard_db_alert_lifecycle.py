@@ -1,12 +1,13 @@
 """VD-72 on a private PostgreSQL: the campaign step.
 
 Replays the 30-day soil-probe flap fixture, a long-offline probe and its
-return, the per-column rows from before the change and the leak lifecycle
-through the owning alert code (alert_lifecycle_harness) into a real alert_log,
-then reads v_open_alerts. alert_log, its sequence, trg_alert_log_updated_at,
-v_open_alerts, climate and equipment_state come from db/schema.sql's own DDL
-in a private schema. The monitor runs as a role holding exactly the ingestor
-login's migration-217 alert_log grants, so a write outside them fails here.
+return, the per-column rows from before the change, the leak lifecycle and a
+missed watering whose line is switched off and on through the owning alert code
+(alert_lifecycle_harness) into a real alert_log, then reads v_open_alerts.
+alert_log, its sequence, trg_alert_log_updated_at, v_open_alerts, climate and
+equipment_state come from db/schema.sql's own DDL in a private schema. The
+monitor runs as a role holding exactly the ingestor login's migration-217
+alert_log grants, so a write outside them fails here.
 Runs only against VERDIFY_ISOLATED_TEST_DSN (a fresh server per file in the
 campaign step); skipped elsewhere.
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -270,6 +272,36 @@ async def leak_lifecycle(ns, conn) -> None:
     assert await conn.fetchval("SELECT count(*) FROM v_open_alerts WHERE alert_type = 'leak_detected'") == 0
 
 
+async def missed_run_on_a_line_switched_off_and_on(ns, conn) -> None:
+    """The row follows the line: a warning frees the firmware preflight, a critical blocks it and pages again."""
+    preflight = (ROOT / "scripts/firmware-deploy-preflight.sh").read_text()
+    [blocking] = re.findall(r'"(SELECT count\(\*\) FROM alert_log WHERE [^"]+)"', preflight)
+
+    async def sync(severity):
+        details = {"line_id": "L02", "slot_id": 5, "local_day": "2026-12-22", "planned_start": local(0, 11).isoformat()}
+        envelope = {
+            "alert_type": "irrigation_run_missed",
+            "severity": severity,
+            "category": "water",
+            "sensor_id": "irrigation.L02",
+            "zone": "wall",
+            "message": "missed",
+            "details": {**details, "rule": "reported_missed", "reason": "man", "consecutive_misses": 15},
+        }
+        await as_ingestor(conn, ns["_sync_monitor_alerts"](conn, [envelope]))
+        [row] = await rows(conn, "irrigation.L02")
+        assert row["resolved_at"] is None
+        return row["severity"], row["disposition"], await conn.fetchval(blocking)
+
+    assert await sync("critical") == ("critical", "open", 1)
+    assert await sync("warning") == ("warning", "open", 0)
+    assert await sync("critical") == ("critical", "open", 1)
+    await conn.execute("UPDATE alert_log SET acknowledged_at = now(), disposition = 'acknowledged'")
+    assert await sync("critical") == ("critical", "acknowledged", 1)
+    assert await sync("warning") == ("warning", "acknowledged", 0)
+    assert await sync("critical") == ("critical", "open", 1)
+
+
 def test_alert_lifecycle_on_postgres():
     from conftest import isolated_mutation_test_dsn
 
@@ -280,7 +312,14 @@ def test_alert_lifecycle_on_postgres():
         conn = await asyncpg.connect(dsn)
         try:
             await install(conn)
-            for step in (flap_replay, long_offline_and_return, deploy_cycle, soil_read, leak_lifecycle):
+            for step in (
+                flap_replay,
+                long_offline_and_return,
+                deploy_cycle,
+                soil_read,
+                leak_lifecycle,
+                missed_run_on_a_line_switched_off_and_on,
+            ):
                 await conn.execute("TRUNCATE alert_log, climate, equipment_state RESTART IDENTITY")
                 await step(ns, conn)
         finally:

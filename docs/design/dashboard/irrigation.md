@@ -751,10 +751,10 @@ wake and every 60 s:
   certain relays turn on at all. In v2 it fires when a relay turns on while its line is disabled in the
   applied program (the decoded `irrigation_push` row whose hash `irr_program_id` reports), or when L03
   opens with no fertilizer run. Without this change, enabling L06, L08 or L10 would raise false alerts.
-- **New `irrigation_run_missed` (warning).** It fires when an enabled schedule's occurrence ends
-  `missed`, or has no outcome 2 h after its planned start under a confirmed program, and only when the
-  ingestor watched the whole window: no reconnect (`irr_engine` row, §6.1) and no `climate` gap over
-  300 s in it. A `degraded_only` slot that does not fire raises nothing.
+- **New `irrigation_run_missed` (warning; critical from the second miss in a row).** It fires when an
+  enabled schedule's occurrence ends `missed`, or has no outcome 2 h after its planned start under a
+  confirmed program, and only when the ingestor watched the whole window: no reconnect (`irr_engine` row,
+  §6.1) and no `climate` gap over 300 s in it. A `degraded_only` slot that does not fire raises nothing.
 - **New `irrigation_line_faulted` (warning).** It fires when a mister zone latches (F10) and resolves
   when the latch clears. A back-off alone raises nothing.
 - Both new types go in `verdify_schemas/alerts.py`. Nothing else is new: the leak and heap alerts
@@ -767,9 +767,12 @@ wake and every 60 s:
   an occurrence with an open ledger row is still running, and one that opened and closed with no outcome
   counts only 2 h past its planned start plus its planned span (prewet, pulses and gaps), with the window
   watched to there: a long mist window can be blocked with its token gone and still have pulses to deliver.
-  One with no row counts at the 2 h mark. A slot the compiler left off the controller raises nothing, and a
-  reported miss whose schedule is gone has no window to check, so it raises nothing either. A failed read
-  keeps every open water alert open, as unknown is not recovery.
+  One with no row counts at the 2 h mark. A slot the compiler left off the controller raises nothing. A miss
+  the controller reported needs no watched window. Every miss stays open, whatever becomes of its schedule,
+  until a later run on the line delivers: on a mist line any metered flow, on a drip line at least half of
+  its planned seconds and 10 metered gallons per 10 planned minutes, a feed's counted after its first two
+  minutes. The alert is critical only while the line has an enabled slot. A failed read keeps every open
+  water alert open, as unknown is not recovery.
 - **The leak alert outlives the flag (VD-72).** While `leak_detected` is on it reads "Water flowing
   with every Verdify valve closed since HH:MM". Once the flag clears the row stays open: after two
   meter readings under 0.1 gal/min it reads "Flow stopped at HH:MM" (America/Denver;

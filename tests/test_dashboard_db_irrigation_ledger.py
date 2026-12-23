@@ -934,7 +934,26 @@ def test_an_occurrence_the_controller_reports_missed_raises_with_the_window_watc
     assert alert["sensor_id"] == "irrigation.L01" and alert["zone"] == "wall"
     assert alert["details"]["rule"] == "reported_missed" and alert["details"]["reason"] == "man"
     assert alert["details"]["slot_id"] == slot and alert["details"]["local_day"] == day.isoformat()
-    assert "waiting for the manifold" in alert["message"]
+    assert "another run or valve held the water)" in alert["message"]  # the ledger names no run
+
+    # With the mist window in the ledger it is named, with its planned end while it runs and its real one after.
+    def clock(moment: datetime) -> str:
+        return moment.astimezone(irr.local_tz()).strftime("%H:%M")
+
+    opened, ends, closed = planned - timedelta(hours=1), now() + timedelta(hours=5), now() + timedelta(minutes=1)
+    ran("L04", opened, None, day=day)
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert "held the water, L04 still running)" in alert["message"]
+    system_state("irr_state", token("m", 3, "schedule", 6, opened, ends) + " v=hhh")
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert f"held the water, L04 until {clock(ends)})" in alert["message"]
+    execute("UPDATE public.irrigation_ledger SET ended_at = $1 WHERE line_id = 'L04'", closed)
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert f"held the water, L04 until {clock(closed)})" in alert["message"]
+    # A report that comes a day late does not name the run open when it arrives.
+    execute("UPDATE public.irrigation_ledger SET local_day = local_day + 1 WHERE line_id = 'L04'")
+    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+    assert "L04" not in alert["message"]
 
 
 def test_confirmed_miss_survives_reconnect_age_disable_and_delete(replay, task, alerts):
@@ -945,13 +964,117 @@ def test_confirmed_miss_survives_reconnect_age_disable_and_delete(replay, task, 
     for seq, day in enumerate((local_day(planned), local_day(planned + timedelta(days=1))), 80):
         replay.events(f"{seq},0,{slot},{day_number(day)},mi,man")
         replay.tick()
+
+    def severity() -> str:
+        [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
+        assert alert["details"]["consecutive_misses"] == 2
+        return alert["severity"]
+
+    # Critical only while the line has an enabled slot; the misses stay either way.
+    assert severity() == "critical"
     execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
-    [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
-    assert alert["severity"] == "critical"
-    assert alert["details"]["consecutive_misses"] == 2
+    assert severity() == "warning"
+    execute("UPDATE public.irrigation_slot SET enabled = true WHERE slot_id = $1", slot)
+    assert severity() == "critical"
+    execute("UPDATE public.irrigation_line SET enabled = false WHERE line_id = 'L01'")
+    assert severity() == "warning"
+    execute("UPDATE public.irrigation_line SET enabled = true WHERE line_id = 'L01'")
     execute("DELETE FROM public.irrigation_slot WHERE slot_id = $1", slot)
+    assert severity() == "warning"
+
+
+def test_an_enabled_wall_schedule_waters_all_three_walls(alerts):
+    slot = schedule("L01", now())
+
+    def zones() -> set[str]:
+        async def body():
+            conn = await connect(INGESTOR)
+            try:
+                return {
+                    row["zone"] for row in await conn.fetch(alerts["_IRR_SCHEDULED_SQL"]) if row["line_id"] == "L01"
+                }
+            finally:
+                await conn.close()
+
+        return run(body())
+
+    assert zones() == {"east", "south", "west"}
+    execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
+    assert zones() == set()
+
+
+def ran(line_id: str, start: datetime, end: datetime | None, *, day: dt.date | None = None, slot: int | None = None):
+    """A run in the ledger; without a slot it was started by hand."""
+    execute(
+        "INSERT INTO public.irrigation_ledger (line_id, slot_id, local_day, cause, started_at, ended_at, open_s) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        line_id,
+        slot,
+        day or local_day(start),
+        "run_now" if slot is None else "schedule",
+        start,
+        end,
+        0 if end is None else int((end - start).total_seconds()),
+    )
+
+
+def metered(start: datetime, *gallons: float) -> None:
+    """The water meter's count, a reading a minute from ``start``, with the flow it shows."""
+    for minute, total in enumerate(gallons):
+        execute(
+            "INSERT INTO public.climate (ts, greenhouse_id, flow_gpm, water_total_gal) VALUES ($1, 'vallery', $2, $3)",
+            start + timedelta(minutes=minute),
+            max(total - gallons[max(minute - 1, 0)], 0),
+            total,
+        )
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize(
+    ("line_id", "minutes", "gallons", "delivers"),
+    [
+        # The wall's 10-minute run: 10 gallons and half of its time, over a controller restart too.
+        ("L01", 10, (0, 2, 4, 7, 9, 11, 14, 16, 18, 21), True),
+        ("L01", 10, (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), False),
+        ("L01", 4.9, (0, 3, 6, 9, 12), False),
+        ("L01", 5, (0, 2, 5, 7, 10), True),
+        ("L01", 10, (412, 414, 416, 419, 421, 0, 3, 5, 7, 10), True),
+        # The feed: what the meter counts in its first two minutes is not feed.
+        ("L02", 10, (0, 2, 3, 3, 3, 3, 3, 3, 3, 3), False),
+        ("L02", 10, (0, 9, 18, 18, 19, 20, 21, 22, 23, 24), False),
+        ("L02", 10, (0, 2, 4, 5, 6, 8, 9, 11, 12, 14), True),
+        # Mist: any metered flow, under a gallon too.
+        ("L04", 1, (0, 0.4), True),
+        ("L04", 1, (5, 5), False),
+    ],
+)
+def test_a_miss_ends_only_with_enough_metered_water(replay, task, alerts, line_id, minutes, gallons, delivers, by_hand):
+    planned = whole(now() - timedelta(days=2))
+    slot = schedule(line_id, planned)
+    execute("UPDATE public.irrigation_slot SET on_s = 600 WHERE slot_id = $1 AND count = 1", slot)
+    replay.events(f"90,{irr.DEVICE_IDX[line_id]},{slot},{day_number(local_day(planned))},mi,man")
+    replay.tick()
     [alert] = of_type(engine_alerts(alerts), "irrigation_run_missed")
-    assert alert["severity"] == "critical"
+    assert alert["details"]["line_id"] == line_id
+    start = now() - timedelta(minutes=20)
+    ran(line_id, start, start + timedelta(minutes=minutes), slot=None if by_hand else slot)
+    metered(start, *gallons)
+    assert (of_type(engine_alerts(alerts), "irrigation_run_missed") == []) is delivers
+
+
+def test_a_shorter_schedule_that_replaced_the_missed_one_is_held_to_its_own_plan(replay, task, alerts):
+    planned = whole(now() - timedelta(days=2))
+    replaced = schedule("L01", planned, enabled=False)
+    execute("UPDATE public.irrigation_slot SET on_s = 600 WHERE slot_id = $1", replaced)
+    replay.events(f"91,0,{replaced},{day_number(local_day(planned))},mi,man")
+    replay.tick()
+    start = now() - timedelta(minutes=20)
+    ran("L01", start, start + timedelta(minutes=4))
+    metered(start, 0, 2, 4, 6)
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")  # by hand: under half of the missed 10 minutes
+    execute("DELETE FROM public.irrigation_ledger WHERE started_at IS NOT NULL")
+    ran("L01", start, start + timedelta(minutes=4), slot=schedule("L01", start))
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
 
 
 def test_confirmed_miss_clears_only_after_later_open_time_with_meter_flow(replay, task, alerts):
@@ -964,22 +1087,12 @@ def test_confirmed_miss_clears_only_after_later_open_time_with_meter_flow(replay
     execute("UPDATE public.irrigation_slot SET enabled = false WHERE slot_id = $1", slot)
     # The old outcome was replayed now, after today's recovery. Compare controller
     # occurrence days, not receipt order; a delayed ring must not undo recovery.
-    start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
-    execute(
-        """INSERT INTO public.irrigation_ledger
-        (line_id,local_day,cause,started_at,ended_at,open_s,outcome)
-        VALUES ('L01',$1,'run_now',$2,$3,600,'ok')""",
-        local_day(start),
-        start,
-        end,
-    )
+    start = now() - timedelta(minutes=20)
+    ran("L01", start, start + timedelta(minutes=10))
     assert of_type(engine_alerts(alerts), "irrigation_run_missed")  # valve evidence alone is insufficient
-    execute("INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',0,100)", start)
-    assert of_type(engine_alerts(alerts), "irrigation_run_missed")
-    execute(
-        "INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',3,103)",
-        start + timedelta(minutes=1),
-    )
+    metered(start, 100, 103)
+    assert of_type(engine_alerts(alerts), "irrigation_run_missed")  # 3 gallons are not the 5 its 5 minutes ask for
+    metered(start + timedelta(minutes=2), 105)
     assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
 
 
@@ -1015,21 +1128,12 @@ def test_inferred_misses_persist_and_escalate_without_recounting(task, alerts):
     execute("DELETE FROM public.irrigation_slot WHERE slot_id=$1", slot)
     execute("UPDATE public.alert_log SET resolved_at = now()")
     [aged] = of_type(engine_alerts(alerts), "irrigation_run_missed")
-    assert aged["severity"] == "critical"
-    start, end = now() - timedelta(minutes=20), now() - timedelta(minutes=10)
-    execute(
-        """INSERT INTO public.irrigation_ledger
-        (line_id,local_day,cause,started_at,ended_at,open_s,outcome)
-        VALUES ('L01',$1,'run_now',$2,$3,600,'ok')""",
-        local_day(start),
-        start,
-        end,
-    )
+    assert aged["severity"] == "warning" and aged["details"]["consecutive_misses"] == 2
+    start = now() - timedelta(minutes=20)
+    ran("L01", start, start + timedelta(minutes=10))
+    metered(start, 100, 103, 106, 109)
     assert of_type(engine_alerts(alerts), "irrigation_run_missed")
-    execute(
-        "INSERT INTO public.climate (ts,greenhouse_id,flow_gpm,water_total_gal) VALUES ($1,'vallery',3,103)",
-        start + timedelta(minutes=1),
-    )
+    metered(start + timedelta(minutes=4), 110)  # its slot is gone, so the run's own 10 minutes ask for 10 gallons
     assert of_type(engine_alerts(alerts), "irrigation_run_missed") == []
 
 

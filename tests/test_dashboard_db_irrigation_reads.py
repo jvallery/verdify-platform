@@ -1177,7 +1177,7 @@ def test_ledger_rows_that_opened_no_valve_list_with_open_s_0(database):
             found = {run.line_id: run for run in page.items}
             assert (found["L04"].open_s, found["L04"].gal, found["L04"].outcome) == (0, 0, irr.RunOutcome.SKIPPED)
             assert found["L04"].reason == "VPD sensing is healthy"
-            assert (found["L01"].open_s, found["L01"].reason) == (0, "waiting for the manifold")
+            assert (found["L01"].open_s, found["L01"].reason) == (0, "another run or valve held the water")
 
     scenario(database, body)
 
