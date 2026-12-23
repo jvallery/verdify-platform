@@ -5,6 +5,8 @@
 --   see a name in the text of a function or in a job; the block after the drops looks there.
 -- - v_irrigation_fertigation_runs no longer asks the old schedule, which gave 6 and 2 minutes for every run. Its
 --   columns, grants and rows stay.
+-- - The figures and notes about the machines and sensors that were wrong say what the power meter shows and the owner
+--   confirmed on 23 December 2026 (#2205).
 -- - Six tables of the experiment engine stay for now: the start-up checks of the logins name them, every recorded
 --   write reads two of them (fn_mcp_armed_assignment_context), and a dead branch of the ingestor reads three.
 -- docs/runbooks/drop-archives.md records the archive of everything dropped here. All three login seals move: the lists
@@ -402,6 +404,55 @@ DROP FUNCTION public.fn_dli_proxy_lesson_invalid(text, text), public.fn_policy_p
     public.fn_policy_template_immutable(), public.normalize_plan_delivery_terminal_state(),
     public.reject_active_equipment_alias_collision(), public.reject_equipment_slug_alias_collision();
 
+-- #2205: the watts that the power meter shows, from 17,715 readings between October 21 and December 23, 2026, each taken
+-- while no machine had switched for eight seconds. The old rows end with the day before, so past days keep their price.
+WITH measured(slug, watts, low, high) AS (
+    VALUES ('heat1', 1434, 1385, 1470), ('fan1', 94, 90, 98), ('fan2', 94, 90, 98), ('vent', 24, 20, 28),
+        ('fog', 771, 740, 810)
+), machine AS (
+    UPDATE public.equipment e SET watts = m.watts, cost_per_hour_usd = round(m.watts * 0.000111, 3)
+      FROM measured m WHERE e.greenhouse_id = 'vallery' AND e.slug = m.slug
+    RETURNING e.id, m.watts, m.low, m.high, date_trunc('day', now(), 'America/Denver') AS today
+), ended AS (
+    UPDATE public.resource_coefficients c SET valid_to = machine.today, is_model_default = false
+      FROM machine WHERE c.equipment_id = machine.id AND c.resource_kind = 'electric_watts' AND c.valid_to IS NULL
+    RETURNING c.equipment_id
+)
+INSERT INTO public.resource_coefficients (equipment_id, resource_kind, unit, nominal_value, lower_bound, upper_bound,
+    coefficient_source, revision, evidence_ref, valid_from, is_model_default, notes)
+SELECT id, 'electric_watts', 'W', watts, low, high, 'measured', 'power_meter_2026_12_23',
+    'issue:#2205, power meter 2026-10-21 to 2026-12-23', today, true,
+    'Median of the readings in which every machine had been steady for 8 seconds.'
+  FROM machine JOIN ended ON ended.equipment_id = machine.id;
+UPDATE public.resource_coefficients c SET evidence_ref = 'issue:#2205, the owner''s list of lamps, confirmed 2026-12-23'
+  FROM public.equipment e
+ WHERE e.id = c.equipment_id AND e.greenhouse_id = 'vallery' AND e.slug IN ('grow_light_main', 'grow_light_grow')
+   AND c.valid_to IS NULL;
+
+-- The register of sensors says what is there.
+UPDATE public.sensor_registry
+   SET notes = nullif(regexp_replace(notes, '(; )?migration_102 required coverage repair', '', 'g'), '')
+ WHERE notes LIKE '%migration_102 required coverage repair%';
+UPDATE public.sensor_registry r SET notes = t.notes
+  FROM (VALUES
+    ('equipment.heat1', 'Electric heater, 1,434 W measured'),
+    ('equipment.heat2', 'Lennox LF24-75A-5 gas unit heater, 75,000 BTU an hour on its label'),
+    ('equipment.fan1', 'Wall fan, 94 W measured'),
+    ('equipment.fan2', 'Wall fan, 94 W measured'),
+    ('equipment.fog', 'AquaFog Turbo XE 2000 fogger, 771 W measured'),
+    ('climate.temp_intake', NULL),
+    ('climate.co2_ppm', 'Analog probe on ADC GPIO36. No value can be used: see the comment of climate.co2_ppm.'),
+    ('climate.lux', 'Older analog meter on ADC GPIO35. 0 means 2,820 lx or less: see the comment of climate.lux.')
+  ) AS t(sensor_id, notes)
+ WHERE r.sensor_id = t.sensor_id;
+UPDATE public.sensor_registry SET installed_date = '2026-11-24' WHERE sensor_id = 'climate.ppfd_umol_m2_s';
+COMMENT ON COLUMN public.climate.lux IS
+    'Indoor light in lx from the older analog meter. 0 means 2,820 lx or less, because its input cannot show less. Values above 0 are 2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware built after 2026-12-24. Before 2026-03-16 the lowest value is 2,820.';
+COMMENT ON COLUMN public.climate.co2_ppm IS
+    'Carbon dioxide in ppm from an analog probe. No value can be used (#2365): until 2026-05-30 it rose and fell with the warmth of the house, and from then on a wrong formula gave about 3,100 all day. Nothing is stored since 2026-12-23.';
+COMMENT ON COLUMN public.daily_summary.co2_avg IS
+    'Average of climate.co2_ppm on this day. No value can be used: see there.';
+
 DO $names$
 DECLARE
     v_gone text;
@@ -421,14 +472,14 @@ END $names$;
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM 'a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM 'c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6'
     THEN RAISE EXCEPTION '341 refuses an unqualified successor'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '341 missing api receipt'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '341 missing ingestor receipt'; END IF;
-    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341','hex') WHERE singleton;
+    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6','hex') WHERE singleton;
     IF NOT FOUND THEN RAISE EXCEPTION '341 missing MCP receipt'; END IF;
 END $successor$;

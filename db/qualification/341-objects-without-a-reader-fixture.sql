@@ -3,9 +3,10 @@
 -- check themselves when they start still pass. The schemas of the lab publisher, the setpoint server and the vision job
 -- hold exactly what their jobs use, and the publisher reads each of its views. Grafana's schema holds nothing that
 -- goes, and Grafana reads the fertigation runs of the irrigation page, every run with its 6 and 2 planned minutes. The
--- API no longer reads v_planner_performance. No machine's note names the alias table. MCP reads the parts of its
--- scorecard. The planner's schema and the four roles are gone. Nothing is written. The last line reports the result to
--- the qualifier.
+-- API no longer reads v_planner_performance. No machine's note names the alias table. Every machine on the power meter
+-- has its measured watts from the start of this day on and keeps the old ones for the days before. MCP reads the parts
+-- of its scorecard. The planner's schema and the four roles are gone. Nothing is written. The last line reports the
+-- result to the qualifier.
 DO $logins$
 DECLARE
     v_login text;
@@ -77,6 +78,32 @@ BEGIN
     END IF;
 END $left$;
 
+DO $watts$
+DECLARE
+    v_today timestamptz := date_trunc('day', now(), 'America/Denver');
+    v_found text;
+BEGIN
+    SELECT string_agg(e.slug || ' ' || before.nominal_value || ' to ' || after.nominal_value || ' ' || e.watts, ', '
+                      ORDER BY e.slug COLLATE "C")
+      INTO v_found
+      FROM public.equipment e
+      JOIN public.resource_coefficients after ON after.equipment_id = e.id AND after.resource_kind = 'electric_watts'
+       AND after.valid_from = v_today AND after.valid_to IS NULL AND after.is_model_default
+      JOIN public.resource_coefficients before ON before.equipment_id = e.id AND before.resource_kind = 'electric_watts'
+       AND before.valid_from < v_today AND before.valid_to = v_today AND NOT before.is_model_default;
+    IF v_found IS DISTINCT FROM 'fan1 113 to 94 94, fan2 113 to 94 94, fog 468 to 771 771, heat1 1436 to 1434 1434, vent 10 to 24 24' THEN
+        RAISE EXCEPTION '341: the watts go %', v_found;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.resource_coefficients WHERE valid_to IS NULL
+                GROUP BY equipment_id, resource_kind HAVING count(*) > 1) THEN
+        RAISE EXCEPTION '341: a machine has two figures at the same time';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.sensor_registry
+                WHERE notes LIKE '%migration_102%' OR notes LIKE '%OFFLINE%' OR notes LIKE '%200W%') THEN
+        RAISE EXCEPTION '341: a wrong note is left in the register of sensors';
+    END IF;
+END $watts$;
+
 DO $publisher$
 DECLARE
     v_view text;
@@ -123,7 +150,8 @@ END $readers$;
 SELECT 'QUALIFY native_fixture ' || json_build_object(
     'checks', json_build_array('start_up_checks_of_five_logins', 'three_schemas_hold_what_is_used',
                                'grafana_schema_holds_nothing_that_goes', 'api_lost_v_planner_performance',
-                               'machine_notes_name_no_alias_table', 'planner_and_agent_roles_gone',
+                               'machine_notes_name_no_alias_table', 'measured_watts_from_today_on',
+                               'planner_and_agent_roles_gone',
                                'publisher_reads_its_views', 'grafana_reads_the_fertigation_runs',
                                'mcp_reads_its_scorecard'),
     'all_passed', true)::text;

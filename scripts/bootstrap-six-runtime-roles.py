@@ -1848,13 +1848,13 @@ def sealed_sql_340():
 NO_READER_MIGRATION = (
     341,
     "341-objects-without-a-reader.sql",
-    "f476254202dbe7b512d65679b1859d6431d1f6c89a57d67bec0eb634ae31c833",
+    "22b5283a6ad5c44642bd40c0fd1f09ac258cc80ae45191652bdfc0b214090cf0",
 )
 # #2230: views, functions and tables that nothing reads leave, and the digest function names less. All three seals move.
 SUCCESSOR_341 = {
-    "api": "a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341a341",
-    "ingestor": "b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341b341",
-    "mcp": "c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341c341",
+    "api": "2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea",
+    "ingestor": "8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832",
+    "mcp": "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6",
 }
 
 
