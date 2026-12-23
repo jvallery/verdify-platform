@@ -2175,6 +2175,19 @@ def test_the_holds_of_the_laws_fog_are_named_in_the_telemetry():
         assert retired not in controls, retired
 
 
+def test_the_drying_meter_and_the_label_count_the_whole_run():
+    """#2189: the meter, its publish condition and the published label (the daily record's drying_h) read the relay
+    layer's drying air, not the law's request, so the vent's minimum on time after the request counts in all three.
+    Native test: drying_meter_counts_the_tail."""
+    controls = Path("firmware/greenhouse/controls.yaml").read_text()
+    for line in (
+        "legacy_in.drying = law_relays.drying_air;",
+        "climate_law::drying_meter_step(drying_meter, law_state, law_relays.drying_air, id(vent_rly)->state,",
+        "const bool meter_running_now = law_relays.drying_air && id(vent_rly)->state;",
+    ):
+        assert line in controls, line
+
+
 def test_heap_guard_is_all_or_nothing_for_dispatcher_snapshot():
     import tasks
 

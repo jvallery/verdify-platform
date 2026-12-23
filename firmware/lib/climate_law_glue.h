@@ -97,9 +97,9 @@ inline RelayPass relay_pass(RelayState& r, const Output& request, const RelayInp
     p.run_once = fog_run_once && mode != SAFETY_COOL && mode != SAFETY_HEAT;
     if (p.run_once) p.out.fog = true;
     const bool air = p.out.vent || p.out.fan1 || p.out.fan2;
-    // AG3a: the drying run's own air tail (its vent and fan finishing their minimum on after the run stops) keeps the
-    // electric heater as the run did: no cut and no minimum-off stamp. The mark is set while the run asks for the
-    // air and cleared when the air is off or something else asks for it (cooling, the no-indoor table, a press).
+    // AG3a: the drying run's own air tail (its vent and fan finishing their minimum on after the request ends) keeps
+    // the electric heater too: no cut and no minimum-off stamp. The mark is set while the law asks for the drying air
+    // and cleared when the air is off or something else asks for it (cooling, the no-indoor table, a press).
     if (request.drying && air) r.drying_air = true;
     else if (!air || p.force.fans || (!request.drying && (request.vent || request.fans > 0))) r.drying_air = false;
     if (p.force.fans) p.out.heat1 = p.out.heat2 = false;
@@ -195,8 +195,9 @@ inline const char* climate_fog_block_word(const char* ladder) noexcept {
 // machine state): the action and axis of the label (so vent + fog is VENT_COOL_FOG_ASSIST and vent + mister
 // VENT_COOL_MIST_ASSIST, IDLE with heat keyed on the physical relays), the band errors against the band the law used,
 // the summary and cost of that action, the fog margin against the law's fog threshold, the moisture exchange from the
-// law's drying run (a = vent_dehum while it runs, r = its refusal, of = the law's outdoor validity). The assist state,
-// zone and next mist are the caller's, from moisture_assist(); the old projections publish their neutral values.
+// law's drying request (a = vent_dehum while it stands, so not in the run's tail, r = its refusal, of = the law's
+// outdoor validity). The assist state, zone and next mist are the caller's, from moisture_assist(); the old
+// projections publish their neutral values.
 inline ClimateActionDecision describe_law_decision(const LegacyState& label, const SensorInputs& in, const Output& law,
                                                    const Band& band, bool out_ok,
                                                    const char* fog_ladder_word) noexcept {
@@ -262,9 +263,9 @@ inline bool law_record_due(bool boot_wait, bool sent, bool changed, uint32_t now
 }
 
 // RLY-70: the climate_drying_meter publish decision. The meter lives in RAM, so a restart loses what it counted
-// since its last publish; drying runs here last one to two minutes. The first publish once the controller has been
+// since its last publish; a metered run here lasts about five minutes. The first publish once the controller has been
 // up DRYING_METER_BOOT_MS; then on the pass a metered run ends, every DRYING_METER_RUN_MS while one runs, and every
-// DRYING_METER_IDLE_MS otherwise. `running` is the meter's own condition (law.drying with the vent on).
+// DRYING_METER_IDLE_MS otherwise. `running` is the meter's own condition (the drying air with the vent on).
 constexpr uint32_t DRYING_METER_BOOT_MS = 10000;
 constexpr uint32_t DRYING_METER_RUN_MS = 60000;
 constexpr uint32_t DRYING_METER_IDLE_MS = 300000;

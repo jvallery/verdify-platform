@@ -1124,7 +1124,7 @@ interval:
           legacy_in.mister_on = id(south_wall_mister).state || id(west_wall_mister).state || id(center_mister).state;
           legacy_in.heat1_on = id(heat1_rly)->state;
           legacy_in.heat2_on = id(heat2_rly)->state;
-          legacy_in.drying = law.drying;
+          legacy_in.drying = law_relays.drying_air;  // the run's tail too (#2189), as the meter below
           const climate_law::LegacyState legacy =
               climate_law::published_label(climate_law::legacy_state(legacy_in), boot_wait);
           if (!boot_wait) mode = legacy.mode;
@@ -1157,7 +1157,7 @@ interval:
           // buffers; the text sensor's own string is the only allocation per publish.
           {
             static climate_law::DryingMeter drying_meter;
-            climate_law::drying_meter_step(drying_meter, law_state, law, id(vent_rly)->state,
+            climate_law::drying_meter_step(drying_meter, law_state, law_relays.drying_air, id(vent_rly)->state,
                                            id(fan1_rly)->state || id(fan2_rly)->state, law_in, raw_dt_ms);  // F5
             static char law_record[256];
             static char law_record_key[256] = "";
@@ -1182,7 +1182,7 @@ interval:
             static uint32_t meter_ms = 0, constants_ms = 0;
             static bool meter_sent = false, constants_sent = false, meter_running = false;
             const bool boot_publish_due = millis() >= 10000UL;  // "within 15 s of boot"
-            const bool meter_running_now = law.drying && id(vent_rly)->state;  // drying_meter_step's run condition
+            const bool meter_running_now = law_relays.drying_air && id(vent_rly)->state;  // as drying_meter_step()
             const bool meter_due = climate_law::drying_meter_due(meter_sent, millis(), now_ms, meter_ms,
                                                                  meter_running_now, meter_running);
             meter_running = meter_running_now;

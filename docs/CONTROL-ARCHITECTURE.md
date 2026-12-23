@@ -257,8 +257,8 @@ free, after three quarter writes in a row over 200 ms, or on an NVS error.
 - **Law state record** (`climate_law_state`): latch and request bit masks, the drying refusal, the drying cost, the
   limit, whether the band check repaired the band, and the band the law used. Published on change (at most every
   5 s) and on a 60 s heartbeat.
-- **Drying meter** (`climate_drying_meter`): seconds of drying, water and heat carried out, seconds wanted and
-  refused. Counts from 0 at every boot.
+- **Drying meter** (`climate_drying_meter`): seconds of drying, water and heat carried out, all for as long as the
+  vent is open for it, and seconds wanted and refused. Counts from 0 at every boot.
 - **Relay counters** (`relay_counters`): lifetime starts per relay and fan run seconds, persisted. The daily record
   is built from relay events; the counters are the independent check. The host also accepts version 2, which adds the
   run seconds of both heaters, the fogger and the vent; the running firmware sends version 1.

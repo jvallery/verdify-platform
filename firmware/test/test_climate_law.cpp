@@ -1638,10 +1638,11 @@ static void stage_b_payloads() {
   L::DryingMeter m;
   L::Inputs u = drying_inputs(70, kBand.vpd_low);  // out_T 65, w_in 9, w_out 6
   L::Output q;
+  RelayOutputs phys{false, false, false, false, false, false};
   for (int i = 0; i < 1800; ++i) {
     q = L::step_checked(s, u);
-    L::relay_step(rs, q, L::RelayInputs{0, 0, false, 1000});
-    L::drying_meter_step(m, s, q, rs.vent.on, rs.fan1.on || rs.fan2.on, u, 1000);
+    phys = L::relay_pass(rs, q, L::RelayInputs{0, 0, false, 1000}, phys, ManualOverrides{}, false, IDLE).out;
+    L::drying_meter_step(m, s, rs.drying_air, phys.vent, phys.fan1 || phys.fan2, u, 1000);
   }
   CHECK(q.drying && m.s == 1800, "meter: 1800 s of drying with the vent open");
   const double mv = DRY_METER_VENT_KG_PER_S + DRY_METER_FAN_KG_PER_S;
@@ -1660,7 +1661,7 @@ static void stage_b_payloads() {
   cold.w_out = 8.5;
   for (int i = 0; i < 600; ++i) {
     q = L::step_checked(s2, cold);
-    L::drying_meter_step(m, s2, q, false, false, cold, 1000);
+    L::drying_meter_step(m, s2, false, false, false, cold, 1000);
   }
   CHECK(q.dry_refusal == L::DRY_COST && m.rw == 600, "meter: refused seconds");
   n = L::format_state_record(rec, sizeof rec, s2, q, cold.dry_cost_limit, false, cold.band);
@@ -2348,6 +2349,80 @@ static void drying_meter_cadence() {
   CHECK(!L::drying_meter_due(true, 70000, 70000, 50000, false, false), "RLY-70: idle waits 300 s");
 }
 
+// #2189: the meter and the published label count a drying run for as long as its air, the vent finishing its minimum on
+// time after the request included. A pass is the controller's: the law, the relay pass, then both on its result.
+struct MeteredRun {
+  L::State s;
+  L::RelayState r = after_boot_wait();
+  RelayOutputs phys{false, false, false, false, false, false};
+  L::Output law{};
+  L::DryingMeter meter;
+  int vent_s = 0, labelled_s = 0;  // seconds the vent is open, and those labelled DEHUM_VENT
+  void pass(const L::Inputs& u, const ManualOverrides& ov = ManualOverrides{}) {
+    law = L::step_checked(s, u);
+    phys = L::relay_pass(r, law, L::RelayInputs{0, 0, false, 1000}, phys, ov, false, IDLE).out;
+    L::relay_sync(r, phys);
+    L::drying_meter_step(meter, s, r.drying_air, phys.vent, phys.fan1 || phys.fan2, u, 1000);
+    L::LegacyInputs in{};
+    in.T = u.T; in.vpd = u.vpd; in.band = u.band;
+    in.vent_on = phys.vent; in.fog_on = phys.fog; in.heat1_on = phys.heat1; in.drying = r.drying_air;
+    vent_s += phys.vent;
+    labelled_s += L::legacy_state(in).mode == DEHUM_VENT;
+  }
+};
+
+static void drying_meter_counts_the_tail() {
+  const double T = kBand.low + DRY_START_ABOVE_LOW_F + 2;
+  const L::Inputs wet = drying_inputs(T, kBand.vpd_low);  // asks for drying; `dry` is above its off line, in the band
+  const L::Inputs dry = drying_inputs(T, kBand.vpd_low + DRY_OFF_ABOVE_VPD_LOW_KPA + 0.1);
+  const ManualOverrides fans{true, false, false, false, false, false};
+  const ManualOverrides fans_closed{true, true, false, false, false, false};
+  MeteredRun after_demand;
+  for (int i = 0; i < 96; ++i) after_demand.pass(wet);
+  CHECK(after_demand.law.drying && after_demand.meter.s == 96, "#2189 setup: 1.6 minutes of demand");
+  // 1.6 minutes of demand and 5 minutes of open vent: 5 minutes in the meter and in the label, with the water and the
+  // heat of all of them.
+  {
+    MeteredRun g = after_demand;
+    for (int i = 0; i < 900; ++i) g.pass(dry);
+    CHECK(!g.phys.vent && g.vent_s >= int(VENT_MIN_ON_S) && g.vent_s <= int(VENT_MIN_ON_S) + 2,
+          "#2189 setup: 5 minutes of open vent");
+    CHECK(int(g.meter.s) == g.vent_s && g.labelled_s == g.vent_s, "#2189: the meter and the label count all of it");
+    MeteredRun held;  // the same open time with the demand held throughout
+    for (int i = 0; i < g.vent_s; ++i) held.pass(wet);
+    CHECK(held.meter.s == g.meter.s && std::abs(int(held.meter.g) - int(g.meter.g)) <= 1 &&
+              std::abs(int(held.meter.wh) - int(g.meter.wh)) <= 1 && g.meter.g > 0 && g.meter.wh > 0,
+          "#2189: the tail's water and heat count as the demand's");
+  }
+  // The tail counts as drying, not as drying refused, when the run stopped with the air still wet.
+  {
+    MeteredRun g = after_demand;
+    const L::Inputs cooler = drying_inputs(kBand.low + DRY_STOP_ABOVE_LOW_F - 0.01, kBand.vpd_low);
+    for (int i = 0; i < 900; ++i) g.pass(cooler);
+    CHECK(!g.law.drying && g.s.dry && int(g.meter.s) == g.vent_s && int(g.meter.rw) == 996 - g.vent_s,
+          "#2189: seconds refused begin when the vent has closed");
+  }
+  // Air that something else takes over in the tail is no longer the drying run's: cooling, or a person's fans.
+  {
+    MeteredRun g = after_demand;
+    for (int i = 0; i < 30; ++i) g.pass(base_inputs(kBand.high + 3, 1.0));
+    CHECK(g.law.cooling && g.phys.vent && g.meter.s == 96 && g.labelled_s == 96, "#2189: cooling is not drying");
+  }
+  {
+    MeteredRun g = after_demand;
+    for (int i = 0; i < 30; ++i) g.pass(dry, fans);
+    CHECK(g.phys.vent && g.phys.fan1 && g.phys.fan2 && g.meter.s == 96 && g.labelled_s == 96,
+          "#2189: a manual fan run in the tail is not drying");
+  }
+  // Nor is a person's fan run with the vent closed while the law asks to dry: the mark is set, the vent is not open.
+  {
+    MeteredRun g;
+    for (int i = 0; i < 30; ++i) g.pass(wet, fans_closed);
+    CHECK(g.law.drying && g.r.drying_air && !g.phys.vent && g.meter.s == 0 && g.meter.rw == 30 && g.labelled_s == 0,
+          "#2189: fans behind a closed vent carry nothing out");
+  }
+}
+
 int main() {
   port_equals_reference_law();
   port_equals_simulator_relay_layer();
@@ -2365,6 +2440,7 @@ int main() {
   drying_holds_the_laws_wetting();
   f5_boot_grace_all_walls();
   drying_meter_cadence();
+  drying_meter_counts_the_tail();
   f5_boot_grace_skewed_readings();
   glue_review_t1_t2_t3();
   manual_runs();

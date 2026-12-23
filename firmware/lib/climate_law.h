@@ -536,7 +536,7 @@ struct LegacyInputs {
     double T, vpd;
     Band band;
     bool vent_on, fog_on, mister_on, heat1_on, heat2_on;  // relays as they are
-    bool drying;                                          // the law's drying request
+    bool drying;                                          // RelayState::drying_air: the drying run's air, tail included
 };
 
 struct LegacyState {
@@ -608,8 +608,9 @@ inline Output output_from_relays(const RelayOutputs& t) noexcept {
 
 // -- Section 4.5: the drying meter ------------------------------------------
 // Lifetime counters (contract phase3-entities, `climate_drying_meter`): seconds of a drying run with the vent open,
-// water and heat carried out with the compiled air exchange, and seconds the dry latch was set with no run. The
-// fractions are kept so 1 s steps add up exactly; the published values are whole units.
+// water and heat carried out with the compiled air exchange, and seconds the dry latch was set with no run. A run
+// lasts as long as its air: the vent finishing its minimum on time after the request counts (#2189). The fractions
+// are kept so 1 s steps add up exactly; the published values are whole units.
 struct DryingMeter {
     uint32_t s = 0, g = 0, wh = 0, rw = 0;
     double s_frac = 0, g_frac = 0, wh_frac = 0, rw_frac = 0;
@@ -626,12 +627,12 @@ inline void meter_add(uint32_t& whole, double& frac, double add) noexcept {
 }
 }  // namespace detail
 
-// One pass. `law` and `state` are this pass's law output and latches, the relays as they are after the relay layer,
-// the readings the law used. Non-finite readings add no water or heat (the seconds still count).
-inline void drying_meter_step(DryingMeter& m, const State& state, const Output& law, bool vent_on, bool fan_on,
+// One pass. `state` is this pass's latches, `drying_air` and the relays are as they are after the relay layer, `u` the
+// readings the law used. Non-finite readings add no water or heat (the seconds still count).
+inline void drying_meter_step(DryingMeter& m, const State& state, bool drying_air, bool vent_on, bool fan_on,
                               const Inputs& u, uint32_t dt_ms) noexcept {
     const double dt = double(dt_ms) / double(MS_PER_S);
-    if (law.drying && vent_on) {
+    if (drying_air && vent_on) {
         const double mv = DRY_METER_VENT_KG_PER_S + (fan_on ? DRY_METER_FAN_KG_PER_S : 0.0);
         detail::meter_add(m.s, m.s_frac, dt);
         const double dw = u.w_in - u.w_out;  // g/kg

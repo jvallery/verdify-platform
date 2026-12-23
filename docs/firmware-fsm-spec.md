@@ -366,7 +366,8 @@ during the boot grace:
 
 ### 11.2 Other records
 
-- `climate_drying_meter`: `s` seconds of a drying run with the vent open, `g` grams of water and `wh` watt-hours of
+- `climate_drying_meter`: `s` seconds of a drying run with the vent open, the tail of its minimum on time included
+  (#2189: a run lasts as long as its air, `drying_air` of section 5.3), `g` grams of water and `wh` watt-hours of
   heat carried out (with the compiled air exchange), `rw` seconds drying was wanted and not running. Not persisted.
 - `relay_counters`: lifetime starts of heat1, heat2, fan1, fan2, fog and vent, and fan run seconds; persisted. A
   start is an OFF-to-ON edge after the relay layer has run.
@@ -388,7 +389,7 @@ The mode, action and priority axis are derived from the relays, the first row th
 | At or below 40 F | `SAFETY_HEAT` | `SAFETY_HEAT` | safety |
 | Vent open, fogger on | `VENTILATE` | `VENT_COOL_FOG_ASSIST` | temp |
 | Vent open, a mister on | `VENTILATE` | `VENT_COOL_MIST_ASSIST` | temp |
-| Vent open for drying | `DEHUM_VENT` | `DEHUM_VENT` | vpd |
+| Vent open for drying, the run's tail included (`drying_air`, section 5.3) | `DEHUM_VENT` | `DEHUM_VENT` | vpd |
 | Vent open otherwise | `VENTILATE` | `VENT_COOL` | temp |
 | Vent closed, fogger on | `SEALED_MIST` (stage `FOG`) | `SEALED_FOG` | vpd |
 | Vent closed, a mister on | `SEALED_MIST` (stage `S1`) | `SEALED_HUMIDIFY` | vpd |
