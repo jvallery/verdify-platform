@@ -42,7 +42,7 @@ resources:
   - allow-ingestor-device-egress.yaml
   # #1351/#1363: cluster-only egress for every component without its own allowlist.
   - egress-local-only.yaml
-  # #1496: the explicit allowlist for api and hermes-iris (in-cluster and public 443 only).
+  # #1496: the explicit allowlist for api and hermes-iris (in-cluster and public 443; the api also mails on 587).
   - egress-api-hermes-allowlist.yaml
   - verdify-outbound.yaml
   # #382 durable source spool: claim and sole consumer land together.

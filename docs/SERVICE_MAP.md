@@ -161,6 +161,7 @@ Grafana/MQTT use `emptyDir` (no PVC). When adding a PVC, follow this tiering.
 | OpenAI API | Planner, Hermes | Optional for planner manifest render, required for LLM-backed production planning. |
 | Open-Meteo | Ingestor forecast sync | Hourly weather forecast source. |
 | S3-compatible object storage | Lab publisher | Durable `lab/content`, `lab/public`, and `lab/state` prefixes; credentials come from `verdify-lab-publisher-s3`. |
+| Mail host, port `587` | API (contact form of the lab site) | `VERDIFY_CONTACT_SMTP_HOST` and `VERDIFY_CONTACT_NOTIFY_FROM` in `deploy/k8s/base/api-deployment.yaml`; the recipient is `greenhouses.owner_email`. A message stays in `public_contact_submissions` in any case. One that could not be mailed is tried again every ten minutes and writes the log line `contact notification not delivered`; a row with `status = 'spam'` is left alone. |
 | Slack | Ingestor alerts, Hermes | Optional Slack config/secret references; alert emission only. |
 | GHCR | All app images | `ghcr-jvallery-readonly` pull secret; image digests are pinned by overlays/CI. |
 | NAS / storage platform | DB dumps, PVs/PVCs, backups | StorageClass/PV provision belongs to `storage-infra`/Jason, not this repo. |

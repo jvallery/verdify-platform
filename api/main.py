@@ -29,13 +29,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid, parseaddr
+from email.utils import formataddr, localtime, make_msgid, parseaddr
 from pathlib import Path
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 import asyncpg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field, ValidationError
@@ -1361,7 +1361,9 @@ def _trim(value: str | None, max_len: int) -> str | None:
 
 
 def _clean_email_header(value: str | None, max_len: int = 160) -> str:
-    return (_trim((value or "").replace("\r", " ").replace("\n", " "), max_len) or "").strip()
+    """One line that Python's mail library accepts: no line break of any kind, no text that reads as a coded word."""
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", value or "").replace("=?", "= ?")
+    return (_trim(text, max_len) or "").strip()
 
 
 def _client_ip(request: Request) -> str:
@@ -1542,8 +1544,11 @@ def _contact_notification_message(
     msg = EmailMessage()
     msg["To"] = notify_to
     msg["From"] = formataddr((from_name, from_addr))
-    if email.isascii():  # a mail header cannot carry another address; the text below always has it
+    try:
         msg["Reply-To"] = formataddr((safe_name, email))
+    except ValueError:  # an address that no mail header can carry; the text below always has it
+        pass
+    msg["Date"] = localtime()
     msg["Subject"] = f"[{subject_prefix}] {safe_topic}: {safe_name}"
     msg["Message-ID"] = make_msgid(domain="verdify.ai")
     msg.set_content(
@@ -1551,7 +1556,7 @@ def _contact_notification_message(
             [
                 f"New Verdify contact submission #{submission_id}",
                 "",
-                f"Submitted: {created_at}",
+                f"Submitted: {created_at.astimezone(ZoneInfo('America/Denver')):%d %B %Y, %H:%M %Z}",
                 f"Name: {name}",
                 f"Reply email: {email}",
                 f"Topic: {topic}",
@@ -1612,6 +1617,7 @@ async def _notify_contact_submission(
         error = (
             "VERDIFY_CONTACT_SMTP_HOST is not configured" if notify_to else "contact notify recipient is not configured"
         )
+        log.warning("contact notification not delivered: id=%s reason=%s", submission_id, error)
         async with pool.acquire() as conn:
             await conn.execute(
                 """
@@ -1622,9 +1628,9 @@ async def _notify_contact_submission(
                 submission_id,
                 error,
             )
-        log.warning("contact notification not delivered: id=%s reason=%s", submission_id, error)
         return
 
+    failure = None
     try:
         msg = _contact_notification_message(
             submission_id=submission_id,
@@ -1638,66 +1644,77 @@ async def _notify_contact_submission(
             user_agent=user_agent,
             referrer=referrer,
         )
-        await asyncio.to_thread(_send_contact_notification_sync, msg, smtp_config)
-    except Exception as exc:
-        async with pool.acquire() as conn:
-            await conn.execute(
-                """
-                UPDATE public_contact_submissions
-                SET notification_status = 'failed',
-                    notification_attempted_at = now(),
-                    notification_error = $2
-                WHERE id = $1
-                """,
-                submission_id,
-                str(exc)[:500],
+        try:
+            await asyncio.to_thread(_send_contact_notification_sync, msg, smtp_config)
+        except smtplib.SMTPDataError as exc:
+            if exc.smtp_code < 500:
+                raise
+            # The mail host refuses this text for good, as it does with spam. Say that the message is there, instead of
+            # offering the same text again every ten minutes.
+            del msg["Reply-To"], msg["Subject"]
+            msg["Subject"] = f"[{CONTACT_NOTIFY_SUBJECT_PREFIX}] message {submission_id} could not be mailed"
+            msg.set_content(
+                f"The mail host refused the text of contact message {submission_id} ({exc.smtp_code}).\n"
+                "The message is stored in the table public_contact_submissions.\n"
             )
+            await asyncio.to_thread(_send_contact_notification_sync, msg, smtp_config)
+    except Exception as exc:
         # The exception's text can hold an address, so the log gets its type and SMTP code only.
-        reason = f"{type(exc).__name__} {getattr(exc, 'smtp_code', '')}".strip()
-        log.warning("contact notification not delivered: id=%s reason=%s", submission_id, reason)
-        return
+        refused = next(iter(getattr(exc, "recipients", {}).values()), (None,))
+        code = getattr(exc, "smtp_code", None) or refused[0] or ""
+        log.warning(
+            "contact notification not delivered: id=%s reason=%s", submission_id, f"{type(exc).__name__} {code}".strip()
+        )
+        failure = str(exc)[:500]
 
+    # After the except block: an error of the database must not carry the mail host's words into the log.
     async with pool.acquire() as conn:
         await conn.execute(
             """
             UPDATE public_contact_submissions
-            SET notification_status = 'sent',
+            SET notification_status = $2,
                 notification_attempted_at = now(),
-                notification_error = NULL
+                notification_error = $3
             WHERE id = $1
             """,
             submission_id,
+            "sent" if failure is None else "failed",
+            failure,
         )
 
 
-async def _mail_undelivered_contacts(limit: int = 20) -> list[int]:
-    """Mail the stored messages whose last try, or arrival, is one interval old. The claim commits before anything
-    is sent, so two replicas never mail one message twice and no row stays locked while the mail host answers."""
+async def _mail_undelivered_contacts() -> int:
+    """Mail the stored messages whose last try, or arrival, is one interval old; returns how many were tried. Each is
+    claimed on its own, and the claim commits before the mail goes out: two replicas do not take the same message, and
+    no row stays locked while the mail host answers. A second copy is possible only when the database is away right
+    after the mail host said yes."""
     async with pool.acquire() as conn:
         notify_to = await conn.fetchval("SELECT owner_email FROM greenhouses WHERE id = $1", DEFAULT_GREENHOUSE)
-        rows = await conn.fetch(
-            """
-            UPDATE public_contact_submissions
-            SET notification_attempted_at = now()
-            WHERE id IN (
-                SELECT id
-                FROM public_contact_submissions
-                WHERE notification_status IN ('pending', 'failed')
-                  AND status <> 'spam'
-                  AND greatest(created_at, notification_attempted_at) < now() - make_interval(secs => $2)
-                ORDER BY created_at
-                LIMIT $1
-                FOR UPDATE SKIP LOCKED
+    tried = 0
+    while True:
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE public_contact_submissions
+                SET notification_attempted_at = now()
+                WHERE id = (
+                    SELECT id
+                    FROM public_contact_submissions
+                    WHERE notification_status IN ('pending', 'failed')
+                      AND status <> 'spam'
+                      AND greatest(created_at, notification_attempted_at) < now() - make_interval(secs => $1)
+                    ORDER BY created_at
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id AS submission_id, created_at, name, email, topic, affiliation, message, user_agent, referrer
+                """,
+                CONTACT_RETRY_INTERVAL_S,
             )
-            RETURNING id, created_at, name, email, topic, affiliation, message, user_agent, referrer
-            """,
-            limit,
-            CONTACT_RETRY_INTERVAL_S,
-        )
-    for row in rows:
-        fields = dict(row)
-        await _notify_contact_submission(submission_id=fields.pop("id"), notify_to=notify_to, **fields)
-    return [row["id"] for row in rows]
+        if row is None:
+            return tried
+        await _notify_contact_submission(notify_to=notify_to, **row)
+        tried += 1
 
 
 async def _contact_mail_loop() -> None:
@@ -3170,8 +3187,9 @@ async def public_camera_snapshot(camera_id: str, h: Annotated[int, Query(ge=120,
 
 
 @app.post("/api/v1/public/contact", status_code=202)
-async def public_contact_submission(request: Request):
-    """Accept public project contact without publishing a personal email address."""
+async def public_contact_submission(request: Request, background: BackgroundTasks):
+    """Accept public project contact without publishing a personal email address. The answer does not wait for the mail
+    host: once the message is stored, the mail goes out after it, and _contact_mail_loop repeats it if need be."""
     payload, is_form_submission = await _parse_contact_submission(request)
 
     if _trim(payload.website, 200):
@@ -3262,7 +3280,8 @@ async def public_contact_submission(request: Request):
             DEFAULT_GREENHOUSE,
         )
 
-    await _notify_contact_submission(
+    background.add_task(
+        _notify_contact_submission,
         submission_id=submission["id"],
         created_at=submission["created_at"],
         notify_to=notify_to,
@@ -3278,27 +3297,6 @@ async def public_contact_submission(request: Request):
     if is_form_submission:
         return RedirectResponse("https://lab.verdify.ai/start/contact?sent=1", status_code=303)
     return {"ok": True, "status": "received"}
-
-
-@app.post("/api/v1/admin/contact-notifications/retry")
-async def retry_contact_notifications(
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    _write_access: None = Depends(require_write_access),
-):
-    """Retry email notifications for queued contact submissions."""
-    ids = await _mail_undelivered_contacts(limit)
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT id, notification_status, notification_error
-            FROM public_contact_submissions
-            WHERE id = ANY($1::bigint[])
-            ORDER BY created_at
-            """,
-            ids,
-        )
-    results = [dict(row) for row in rows]
-    return {"ok": True, "attempted": len(results), "results": results}
 
 
 @app.get("/api/v1/public/home-metrics", response_model=PublicHomeMetrics)
