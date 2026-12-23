@@ -301,8 +301,6 @@ def plain(monkeypatch, tmp_path):
     }.items():
         monkeypatch.setattr(shared, name, value)
     for name, value in {
-        "_EXPERIMENT_HOLD_ACTIVE": False,
-        "_EXPERIMENT_HOLD_PARAMS": frozenset(),
         "_COMPONENT_BUNDLE_HOLD_ACTIVE": False,
         "_COMPONENT_AUTHORITY_HOLD_ACTIVE": False,
     }.items():
@@ -477,16 +475,12 @@ async def test_refused_values_wake_only_until_each_was_sent_once(plain, caplog, 
 
 
 @pytest.mark.asyncio
-async def test_clamped_and_experiment_held_settings_alone_raise_nothing(plain, monkeypatch):
+async def test_a_clamped_setting_alone_raises_nothing(plain):
     clamped = next(p for p, _d, _n in PARAMS if (_common._PHYSICS_INVARIANTS.get(p) or (None, None))[1] is not None)
-    held = next(p for p, _d, _n in PARAMS if p != clamped)
-    params = [entry for entry in PARAMS if entry[0] in {clamped, held}]
-    _load(plain, params)
+    _load(plain, [entry for entry in PARAMS if entry[0] == clamped])
     high = _common._PHYSICS_INVARIANTS[clamped][1]
     plain.db.plan[clamped] = high + 10.0  # the dispatcher clamps it on every pass
-    plain.controller.refuses = {clamped, held}
-    monkeypatch.setattr(esp32_push, "_EXPERIMENT_HOLD_ACTIVE", True)
-    monkeypatch.setattr(esp32_push, "_EXPERIMENT_HOLD_PARAMS", frozenset({held}))
+    plain.controller.refuses = {clamped}
 
     await plain.run_pass()
     assert clamped in plain.db.clamp_rows and clamped in plain.controller.sent_params()

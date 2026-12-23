@@ -1043,38 +1043,46 @@ def furnace_alert(row: Mapping | None) -> dict | None:
 
 
 # ── Controller restarts (RULINGS AF8, verification finding OBS-F3; host release 3) ──────────────────────────────────
-# A restart is a diagnostics row whose uptime is below the previous row's, or below the time since it (the controller
-# booted after the previous report). Its boot time is the row's ts minus its uptime. The firmware version is the
-# newest non-NULL one before the boot (24 h) and the first after it (30 min): the same version before and after is an
+# The controller counts its own restarts (restart_count). Each step of the count is one restart, however long the
+# controller was silent before the row that reports it. The count starts again when its storage is erased and stays 0
+# while it cannot be stored. Such a restart counts as one, and where the count stays the same, a running time shorter
+# than before or than the silence shows it. The firmware version is the newest non-NULL one before the boot (from 24 h
+# before the silence) and the first after it (to 30 min after the row): the same version before and after is an
 # unplanned restart, whatever the reset reason (the heap guard, the bus watchdog and the restart button all report
-# "Software reset"); a changed version is a flash and stays quiet. A restart whose version after the boot is not
-# stored yet, or with none stored in the 24 h before it, is not judged (the next pass judges it once the version
-# arrives). One restart in the last 60 minutes warns; three or more page.
+# "Software reset"); a changed version is a flash and stays quiet. A restart whose version after the boot is not stored
+# yet, or with none stored before it, is not judged (the next pass judges it once the version arrives).
 REBOOT_WINDOW_MIN = 60
 REBOOT_CRITICAL_COUNT = 3
 REBOOT_SQL = """
 WITH d AS (
-    SELECT ts, uptime_s, lag(ts) OVER w AS prev_ts, lag(uptime_s) OVER w AS prev_up
+    (SELECT ts, uptime_s, restart_count
+       FROM diagnostics
+      WHERE uptime_s IS NOT NULL AND restart_count IS NOT NULL AND ts <= now() - make_interval(mins => $1)
+      ORDER BY ts DESC LIMIT 1)
+    UNION ALL
+    SELECT ts, uptime_s, restart_count
       FROM diagnostics
-     WHERE ts > now() - interval '3 hours' AND uptime_s IS NOT NULL
-    WINDOW w AS (ORDER BY ts)
+     WHERE uptime_s IS NOT NULL AND restart_count IS NOT NULL AND ts > now() - make_interval(mins => $1)
 ), r AS (
-    SELECT ts, ts - make_interval(secs => uptime_s) AS boot_ts, uptime_s
+    SELECT ts, ts - make_interval(secs => uptime_s) AS boot_ts, uptime_s, restart_count,
+           lag(ts) OVER w AS prev_ts, lag(uptime_s) OVER w AS prev_up, lag(restart_count) OVER w AS prev_count
       FROM d
-     WHERE prev_ts IS NOT NULL AND ts > now() - make_interval(mins => $1)
-       AND (uptime_s < prev_up OR uptime_s + 30 < EXTRACT(EPOCH FROM ts - prev_ts))
+    WINDOW w AS (ORDER BY ts)
 )
 SELECT r.ts, r.boot_ts, r.uptime_s,
+       CASE WHEN r.prev_count > 0 AND r.restart_count > r.prev_count
+            THEN r.restart_count - r.prev_count ELSE 1 END AS restarts,
        (SELECT firmware_version FROM diagnostics
-         WHERE firmware_version IS NOT NULL AND ts < r.boot_ts AND ts > r.boot_ts - interval '24 hours'
+         WHERE firmware_version IS NOT NULL AND ts < r.boot_ts AND ts > r.prev_ts - interval '24 hours'
          ORDER BY ts DESC LIMIT 1) AS fw_before,
        (SELECT firmware_version FROM diagnostics
-         WHERE firmware_version IS NOT NULL AND ts >= r.boot_ts AND ts <= r.boot_ts + interval '30 minutes'
+         WHERE firmware_version IS NOT NULL AND ts >= r.boot_ts AND ts <= r.ts + interval '30 minutes'
          ORDER BY ts LIMIT 1) AS fw_after,
        (SELECT reset_reason FROM diagnostics
-         WHERE reset_reason IS NOT NULL AND ts >= r.boot_ts AND ts <= r.boot_ts + interval '30 minutes'
+         WHERE reset_reason IS NOT NULL AND ts >= r.boot_ts AND ts <= r.ts + interval '30 minutes'
          ORDER BY ts LIMIT 1) AS reset_reason
   FROM r
+ WHERE r.restart_count <> r.prev_count OR r.uptime_s < r.prev_up OR r.boot_ts > r.prev_ts + interval '30 seconds'
  ORDER BY r.ts
 """
 
@@ -1084,7 +1092,7 @@ def reboot_alert(rows: Sequence[Mapping]) -> dict | None:
     if not unplanned:
         return None
     newest = unplanned[-1]
-    count = len(unplanned)
+    count = sum(r["restarts"] for r in unplanned)
     reason = newest["reset_reason"] or "unknown"
     severity = "critical" if count >= REBOOT_CRITICAL_COUNT else "warning"
     return _alert(
@@ -1092,7 +1100,7 @@ def reboot_alert(rows: Sequence[Mapping]) -> dict | None:
         "esp32_reboot",
         "diag.uptime_s",
         "system",
-        f"Controller restarted without a flash ({reason}); {count} in the last {REBOOT_WINDOW_MIN} minutes on "
+        f"Controller restarted without a flash ({reason}); {count} reported in the last {REBOOT_WINDOW_MIN} minutes on "
         f"{newest['fw_after']}",
         {
             "uptime_s": max(float(newest["uptime_s"]), 0.0),

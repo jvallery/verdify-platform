@@ -388,8 +388,8 @@ test("every enum value of the climate law, daily record, review and system schem
   expectWorded("probe", PROBE_SENSORS);
   expectWorded("flow_table", FLOW_TABLES);
   expectWorded("sending", SENDING_CODES.filter((code) => code !== "paced"));
-  expectWorded("data_gap_reason", ["ingestor_restart", "ingestor_process_restart"]);
-  expectWorded("data_gap_status", ["snapshot_taken", "snapshot_incomplete", "pending", "backfilled", "unrecoverable", "ignored"]);
+  expectWorded("data_gap_reason", ["controller_connection_lost", "ingestor_restart", "ingestor_process_restart"]);
+  expectWorded("data_gap_status", ["snapshot_taken", "snapshot_incomplete", "pending", "partial", "backfilled", "unrecoverable", "ignored"]);
 });
 
 test("the drying checks are worded in the order the law refuses, as the contract lists them", () => {

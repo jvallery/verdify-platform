@@ -3120,11 +3120,11 @@ def _record_diagnostic(
             previous_date = state.counter_source_device_local_date
             device_at = datetime.fromtimestamp(parsed, UTC)
             device_local_date = device_at.astimezone(COUNTER_SOURCE_TIMEZONE).date()
+            went_back = previous_epoch is not None and parsed + 5 < previous_epoch
             if state.counter_source_device_time_generation == generation and (
-                (previous_epoch is not None and parsed + 5 < previous_epoch)
-                or (previous_date is not None and device_local_date != previous_date)
+                went_back or (previous_date is not None and device_local_date != previous_date)
             ):
-                _mark_equipment_source_gap("device_clock_regression")
+                _mark_equipment_source_gap("device_clock_regression" if went_back else "device_date_change")
                 _invalidate_counter_epoch(observed_at)
             state.counter_source_device_time_generation = generation
             state.counter_source_device_time_observed_at = observed_at
@@ -4323,7 +4323,7 @@ async def esp32_loop(pool: asyncpg.Pool = None) -> None:
                 gap = (connected_at - last_disconnected_at).total_seconds()
                 log.info(f"Connected to ESP32 (gap: {gap:.0f}s since disconnect)")
                 if gap > 120:  # >2 min gap — record and backfill
-                    pending_gap = (last_disconnected_at, connected_at, "ingestor_restart")
+                    pending_gap = (last_disconnected_at, connected_at, "controller_connection_lost")
             elif first_connect:
                 # M6 / B11: first connect of this process. last_disconnected_at is
                 # None not because there was no gap, but because the prior
@@ -4632,8 +4632,8 @@ def _launch_due_tasks(
 
     started: list[str] = []
     for name, interval, coro_fn in tasks:
-        forced_due = name in forced and (last_run[name] == 0.0 or now - last_run[name] >= _FORCED_TASK_RETRY_MIN_S)
-        due = forced_due or now - last_run[name] >= interval
+        since = now - last_run.get(name, -math.inf)
+        due = since >= interval or (name in forced and since >= _FORCED_TASK_RETRY_MIN_S)
         if not due or name in running:
             continue
         if name == "setpoint_dispatch" and shared.setpoint_dispatch_lock.locked():
@@ -4699,7 +4699,7 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         # Climate refactor 5.1: the daily review (and the manual one MCP review_run requests) and the MCP probe.
         ("daily_review", 60, daily_review),
     ]
-    last_run: dict[str, float] = {name: 0.0 for name, _, _ in TASKS}
+    last_run: dict[str, float] = {}
     running: dict[str, asyncio.Task[None]] = {}
 
     # Stagger startup: wait 30s for ESP32 connection to establish first

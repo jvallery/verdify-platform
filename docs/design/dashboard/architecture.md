@@ -301,10 +301,7 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
 - **Experiments (Round 2 #2).** Nothing is refused. While `fn_mcp_armed_assignment_context()` returns an
   experiment (`control_experiments` status `armed` or `running`), each write's own `activity_log` row records its
   `experiment_id`; the ingestor writes no deviation rows. In `_experiment_hold_failure` (`ingestor/esp32_push.py:302`)
-  desired values pass `component_authority_hold` and wait out `component_bundle_hold`. Under
-  `experiment_policy_hold` they are not sent, because the firmware serves the armed vector to the control path and
-  the readback (`policy_read`, `firmware/lib/policy_vector.h:1351`): the setting reads `held` and goes out on the
-  first pass after disarm.
+  desired values pass `component_authority_hold` and wait out `component_bundle_hold`.
 - **Reboots:** after a reconnect `_last_pushed` is reseeded from that connection's `cfg_*` and native
   Number/Switch readbacks (`dispatcher.py:815-850`), so a value the reboot reset is re-sent within one pass.
   `RECONNECT_UNOBSERVED_RESTORE_PARAMS` is empty today.
@@ -339,7 +336,7 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
   per-circuit lighting), the direct-wet window, the safety limits and the mister defaults. No block resolves the
   per-circuit offsets, solar phasing and out-of-service switches, so their release, like a legacy shared value's on
   per-circuit firmware, goes to the registry default, which is also the controller's boot value. A release to the
-  registry default goes out with source `band`; it waits out `experiment_policy_hold` and a component bundle as a
+  registry default goes out with source `band`; it waits out a component bundle as a
   desired value does, but only a desired value passes `component_authority_hold`. A held value is fenced only once
   its hold ends, so no clamp row claims a guardrail held it. A command counts as a desired value (source `manual`,
   past `component_authority_hold`, no plan trigger) or a release only when it carries the value the desired-state

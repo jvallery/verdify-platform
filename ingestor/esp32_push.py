@@ -224,7 +224,6 @@ _NON_RETRYABLE_DELIVERY_REASONS = frozenset(
         "command_version_count_mismatch",
         "device_writes_disabled",
         "entity_key_unavailable",
-        "experiment_policy_hold",
         "lifecycle_persistence_unavailable",
         "shadow_mode",
         "transport_client_changed",
@@ -235,20 +234,8 @@ _NON_RETRYABLE_DELIVERY_REASONS = frozenset(
 )
 
 
-# ── Experiment policy hold (#584 Lane C) ─────────────────────────────────────
-# While an experiment assignment is armed, the atomic policy transaction path
-# owns the 49 experiment-owned parameters; individual legacy setter pushes for
-# them are rejected at this physical chokepoint. The hold is CACHED here and
-# refreshed once per scheduling cycle by the experiment_assignments worker (and
-# once per dispatch by the dispatcher), so this module never queries the DB.
-# Default state is inactive => byte-identical legacy behavior (fail open when
-# VERDIFY_POLICY_VECTOR_MODE=off, which never arms the hold).
-_EXPERIMENT_HOLD_ACTIVE = False
-_EXPERIMENT_HOLD_PARAMS: frozenset[str] = frozenset()
-
-# The component executor uses the deployed number/switch setters, so it cannot
-# use the generalized-vector hold above (that hold rejects the executor too).
-# This source-aware hold rejects only ordinary queued writes while the executor
+# The component executor uses the deployed number/switch setters.  This
+# source-aware hold rejects only ordinary queued writes while the executor
 # owns the same physical lock.  It is deliberately scoped to a bounded bundle;
 # post-bundle drift is handled by full-state observation/exposure fencing.
 _COMPONENT_BUNDLE_HOLD_ACTIVE = False
@@ -261,25 +248,6 @@ _COMPONENT_BUNDLE_HOLD_PARAMS: frozenset[str] = frozenset()
 # every ordinary request is rejected at the source-aware chokepoint.
 _COMPONENT_AUTHORITY_HOLD_ACTIVE = False
 _COMPONENT_AUTHORITY_HOLD_PARAMS: frozenset[str] = frozenset()
-
-
-def set_experiment_policy_hold(active: bool, params: Sequence[str] | frozenset[str] = ()) -> None:
-    """Arm/disarm the experiment hold over legacy per-parameter pushes."""
-    global _EXPERIMENT_HOLD_ACTIVE, _EXPERIMENT_HOLD_PARAMS
-    was_active = _EXPERIMENT_HOLD_ACTIVE
-    _EXPERIMENT_HOLD_ACTIVE = bool(active) and bool(params)
-    _EXPERIMENT_HOLD_PARAMS = frozenset(params) if _EXPERIMENT_HOLD_ACTIVE else frozenset()
-    if _EXPERIMENT_HOLD_ACTIVE != was_active:
-        log.info(
-            "writer_policy_hold %s param_count=%d",
-            "armed" if _EXPERIMENT_HOLD_ACTIVE else "released",
-            len(_EXPERIMENT_HOLD_PARAMS),
-        )
-
-
-def experiment_policy_hold() -> tuple[bool, frozenset[str]]:
-    """The cached hold state (active flag + held parameter names)."""
-    return _EXPERIMENT_HOLD_ACTIVE, _EXPERIMENT_HOLD_PARAMS
 
 
 def _set_component_bundle_hold(active: bool, params: Sequence[str] = ()) -> None:
@@ -316,11 +284,8 @@ def _experiment_hold_failure(parameter: str, desired: bool = False) -> str | Non
 
     A desired-state value (``desired``, VD-33) passes only
     ``component_authority_hold``: nothing is refused because an experiment is
-    armed (decisions Round 2 #2). It still waits out ``experiment_policy_hold``,
-    whose armed vector the firmware serves, and a bounded component bundle.
+    armed (decisions Round 2 #2). It still waits out a bounded component bundle.
     """
-    if _EXPERIMENT_HOLD_ACTIVE and parameter in _EXPERIMENT_HOLD_PARAMS:
-        return "experiment_policy_hold"
     if _COMPONENT_BUNDLE_HOLD_ACTIVE and parameter in _COMPONENT_BUNDLE_HOLD_PARAMS:
         return "component_bundle_hold"
     if not desired and _COMPONENT_AUTHORITY_HOLD_ACTIVE and parameter in _COMPONENT_AUTHORITY_HOLD_PARAMS:
@@ -527,9 +492,6 @@ async def _execute_one(request: _WriteRequest, index: int) -> DeviceCommandOutco
     obj_id, value, entity_type = request.changes[index]
     parameter = _parameter_for(obj_id, entity_type)
     desired = parameter in request.desired_params
-    # Lane C (#584): experiment-owned parameters are delivered ONLY through the
-    # atomic policy transaction while an assignment is armed. Terminal,
-    # non-retryable — the dispatcher records it like any other rejection.
     if hold_failure := _experiment_hold_failure(parameter, desired):
         return _outcome(request, index, "failed", hold_failure)
     client = shared.esp32["client"]

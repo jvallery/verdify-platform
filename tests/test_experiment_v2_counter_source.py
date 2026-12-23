@@ -345,6 +345,23 @@ def test_sntp_uncertainty_rotates_epoch_and_blocks_source_evidence():
     assert ingestor.state.pending_counter_samples == []
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "reason"),
+    [("06:59:30", "07:00:30", "device_date_change"), ("07:00:30", "06:59:30", "device_clock_regression")],
+)
+def test_local_midnight_is_a_change_of_date_and_only_a_clock_set_back_a_regression(monkeypatch, before, after, reason):
+    before, after = (datetime.fromisoformat(f"2026-12-23T{at}+00:00") for at in (before, after))
+    _prime_source(before)
+    prior_epoch = ingestor.state.counter_reset_epoch_id
+    reasons = []
+    monkeypatch.setattr(ingestor, "_mark_equipment_source_gap", reasons.append)
+
+    assert ingestor._record_diagnostic("controller_time_epoch", str(int(after.timestamp())), after)
+
+    assert reasons == [reason]
+    assert ingestor.state.counter_reset_epoch_id != prior_epoch
+
+
 def test_initial_generation_burst_discards_stale_pre_diagnostic_counter(monkeypatch):
     observed_at = [datetime(2026, 9, 1, 12, 0, tzinfo=UTC)]
     monkeypatch.setattr(ingestor.shared, "transport_generation", 8)

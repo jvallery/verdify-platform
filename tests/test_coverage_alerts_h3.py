@@ -212,9 +212,10 @@ def test_furnace_saturation_links_its_issue():
     assert "issues/1670" in inspect.getsource(cov)
 
 
-def boot(minutes_ago, before, after, reason="Software reset", uptime=90.0):
+def boot(minutes_ago, before, after, reason="Software reset", uptime=90.0, restarts=1):
     ts = T0 - minutes_ago * MIN
-    return {"ts": ts, "boot_ts": ts, "uptime_s": uptime, "fw_before": before, "fw_after": after, "reset_reason": reason}
+    row = {"ts": ts, "boot_ts": ts, "uptime_s": uptime, "restarts": restarts}
+    return row | {"fw_before": before, "fw_after": after, "reset_reason": reason}
 
 
 def test_a_restart_on_the_same_firmware_warns_with_its_reason():
@@ -230,6 +231,9 @@ def test_three_restarts_in_an_hour_page():
     AlertEnvelope.model_validate(env)
     assert env["severity"] == "critical" and env["details"]["restarts_60m"] == 3
     assert env["details"]["reset_reason"] == "Guru/Panic"
+    # the same three behind one silence
+    env = cov.reboot_alert([boot(5, "v1", "v1", restarts=3)])
+    assert env["severity"] == "critical" and env["details"]["restarts_60m"] == 3
 
 
 def test_a_flash_stays_quiet_and_an_unknown_version_waits():

@@ -27,7 +27,7 @@ No service here sends a message to a person by itself. The one exception is the 
 | The hydroponic reservoir harms the plants | pH under 5.0 or over 7.5, or EC over 3,000 µS/cm, while a hydroponic planting is registered | `reservoir_out_of_range` |
 | A setting does not reach the controller | 45 minutes, or 15 minutes for a setting that is sent and not confirmed | `setpoint_delivery_stuck`, `setpoint_unconfirmed` |
 | The controller's clock is wrong | 2 minutes off, or not confirmed for 30 minutes | `clock_unconfirmed` |
-| The controller restarts by itself | third time in an hour | `esp32_reboot` |
+| The controller restarts by itself | third restart reported within an hour | `esp32_reboot` |
 | The controller is short of memory | its own critical flag | `heap_pressure_critical` |
 | The lamps' light limits differ from the policy | next check | `lighting_cfg_threshold_drift` |
 | The daily reviewer wrote a climate value | next check | `reviewer_wrote_climate` |

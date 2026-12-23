@@ -202,8 +202,6 @@ spec:
               value: "false"
             - name: GF_UNIFIED_ALERTING_ENABLED
               value: "false"
-            - name: GF_HIDE_VERSION
-              value: "true"
             - name: GF_ANALYTICS_REPORTING_ENABLED
               value: "false"
             - name: GF_ANALYTICS_CHECK_FOR_UPDATES

@@ -11,7 +11,7 @@ import asyncio
 import json
 import os
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -22,6 +22,7 @@ if INGESTOR_PATH not in sys.path:
     sys.path.insert(0, INGESTOR_PATH)
 
 from tasks import coverage_alerts as cov  # noqa: E402
+from tasks import heartbeat  # noqa: E402
 
 asyncpg = pytest.importorskip("asyncpg")
 
@@ -45,6 +46,7 @@ def extract(text: str, start: str, end: str) -> str:
 def ddl() -> list[str]:
     schema = (ROOT / "db/schema.sql").read_text()
     out = [extract(schema, f"CREATE TABLE public.{t} (", ");\n") for t in TABLES]
+    out.append(f"ALTER TABLE {SCHEMA}.diagnostics ADD COLUMN restart_count integer")  # migration 314
     out.append(f"CREATE TABLE {SCHEMA}.greenhouses (id text PRIMARY KEY)")
     out.append(f"INSERT INTO {SCHEMA}.greenhouses VALUES ('vallery')")
     out.append(
@@ -330,24 +332,94 @@ def test_furnace_saturation_integrates_heat2_from_the_row_before_the_hour(dsn):
     scenario(dsn, body)
 
 
+DIAGNOSTICS = """INSERT INTO diagnostics (ts, uptime_s, firmware_version, reset_reason, restart_count)
+VALUES ($1, $2, $3, $4, $5)"""
+
+
 def test_reboot_sql_finds_restarts_and_the_versions_around_them(dsn):
     async def body(conn, t0):
-        diag = "INSERT INTO diagnostics (ts, uptime_s, firmware_version, reset_reason) VALUES ($1, $2, $3, $4)"
         # running on v1 for hours, a flash to v2 70 minutes ago (outside the window)
-        await conn.execute(diag, t0 - 100 * MIN, 50000.0, "v1", "Power-on")
-        await conn.execute(diag, t0 - 69 * MIN, 30.0, "v2", "Software reset")
-        await conn.execute(diag, t0 - 41 * MIN, 1700.0, "v2", None)
+        await conn.execute(DIAGNOSTICS, t0 - 100 * MIN, 50000.0, "v1", "Power-on", 4)
+        await conn.execute(DIAGNOSTICS, t0 - 69 * MIN, 30.0, "v2", "Software reset", 5)
+        await conn.execute(DIAGNOSTICS, t0 - 41 * MIN, 1700.0, "v2", None, 5)
         # a same-version restart 40 minutes ago (uptime 20 s), reported with its reason
-        await conn.execute(diag, t0 - 40 * MIN, 20.0, None, None)
-        await conn.execute(diag, t0 - 39 * MIN, 80.0, "v2", "Task WDT")
-        await conn.execute(diag, t0 - 2 * MIN, 2300.0, None, None)
+        await conn.execute(DIAGNOSTICS, t0 - 40 * MIN, 20.0, None, None, 6)
+        await conn.execute(DIAGNOSTICS, t0 - 39 * MIN, 80.0, "v2", "Task WDT", 6)
+        # a new connection reports a running time before the count
+        await conn.execute(DIAGNOSTICS, t0 - 3 * MIN, 2240.0, None, None, None)
+        await conn.execute(DIAGNOSTICS, t0 - 2 * MIN, 2300.0, None, None, 6)
         rows = await conn.fetch(cov.REBOOT_SQL, cov.REBOOT_WINDOW_MIN)
         assert len(rows) == 1 and rows[0]["fw_before"] == "v2" and rows[0]["fw_after"] == "v2"
         env = cov.reboot_alert(rows)
         assert env["severity"] == "warning" and env["details"]["reset_reason"] == "Task WDT"
-        # a long silence without a restart is not a restart: uptime grew with the gap
-        await conn.execute(diag, t0 - 1 * MIN, 2360.0, None, None)
-        assert len(await conn.fetch(cov.REBOOT_SQL, cov.REBOOT_WINDOW_MIN)) == 1
+
+    scenario(dsn, body)
+
+
+def test_reboot_sql_counts_every_step_of_the_count_however_long_the_silence(dsn):
+    async def body(conn, t0):
+        async def alert(count, uptime=963.0, version="v2"):
+            await conn.execute("DELETE FROM diagnostics WHERE ts > $1", t0 - 60 * MIN)
+            await conn.execute(DIAGNOSTICS, t0 - 2 * MIN, uptime, version, "Power-on", count)
+            return cov.reboot_alert(await conn.fetch(cov.REBOOT_SQL, cov.REBOOT_WINDOW_MIN))
+
+        # as on 28 November 2026: silent for 11,924 s, and running for 963 s when it came back
+        await conn.execute(DIAGNOSTICS, t0 - 2 * MIN - timedelta(seconds=11924), 50000.0, "v2", None, 5)
+        assert (await alert(6))["details"] == {
+            "uptime_s": 963.0,
+            "reset_reason": "Power-on",
+            "restarts_60m": 1,
+            "firmware_version": "v2",
+        }
+        assert (await alert(8))["severity"] == "critical"  # three restarts behind one silence
+        assert await alert(5, uptime=61924.0) is None  # silent, not restarted
+        assert await alert(6, version="v3") is None  # a flash
+        # the count starts again when its storage is erased and is 0 when it cannot be stored: one restart each
+        assert (await alert(1))["details"]["restarts_60m"] == 1
+        assert (await alert(0))["details"]["restarts_60m"] == 1
+        await conn.execute("UPDATE diagnostics SET restart_count = 0 WHERE ts < $1", t0 - 60 * MIN)
+        assert (await alert(6))["details"]["restarts_60m"] == 1
+
+    scenario(dsn, body)
+
+
+def test_reboot_sql_sees_the_restarts_that_the_count_does_not_show(dsn):
+    async def body(conn, t0):
+        for minutes_ago, uptime in (
+            (70, 50000.0),
+            (50, 40.0),  # the running time fell
+            (49, 35.0),  # and fell again, within a minute
+            (30, 600.0),  # it rose, but the silence was longer
+            (29, 660.0),  # running on
+        ):
+            await conn.execute(DIAGNOSTICS, t0 - minutes_ago * MIN, uptime, "v2", "Software reset", 0)
+        for count in (0, 1):  # it cannot be stored, or its storage is erased at every start
+            await conn.execute("UPDATE diagnostics SET restart_count = $1", count)
+            env = cov.reboot_alert(await conn.fetch(cov.REBOOT_SQL, cov.REBOOT_WINDOW_MIN))
+            assert env["severity"] == "critical" and env["details"]["restarts_60m"] == 3
+
+    scenario(dsn, body)
+
+
+def test_the_daily_review_counts_a_restart_in_a_silence_over_midnight_on_the_day_it_is_reported(dsn):
+    async def body(conn, t0):
+        await conn.execute("CREATE TABLE v_daily_record (date date)")  # a stand-in: the test reads no other column
+        await conn.execute("INSERT INTO v_daily_record SELECT date '2026-12-07' + i FROM generate_series(0, 4) AS i")
+        for at, count in (
+            ("2026-12-07 12:00", 5),  # the first count there is
+            ("2026-12-08 12:00", 5),
+            ("2026-12-08 13:00", 6),
+            ("2026-12-08 23:30", 6),
+            ("2026-12-09 00:30", 8),  # silent over midnight, two restarts
+            ("2026-12-10 12:00", 1),  # the storage was erased: a restart, but the count gives 0; no report on the 11th
+        ):
+            await conn.execute(
+                "INSERT INTO diagnostics (ts, restart_count) VALUES ($1::text::timestamp AT TIME ZONE 'America/Denver', $2)",
+                at,
+                count,
+            )
+        rows = await conn.fetch(heartbeat._REVIEW_RECORD_SQL, date(2026, 12, 7), date(2026, 12, 11))
+        assert [row["controller_restarts"] for row in reversed(rows)] == [0, 1, 2, 0, None]
 
     scenario(dsn, body)
 

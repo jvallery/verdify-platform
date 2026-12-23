@@ -8,8 +8,9 @@ import { clockTime, daySpanText, epochOf, localDay, spanText } from "./time-axis
  * series that stopped reporting stops at its last sample and says STALE.
  */
 
-/** The `data_gaps` reasons the ingestor stores (ingestor/ingestor.py), in words. */
+/** The `data_gaps` reasons the ingestor stores (ingestor/ingestor.py), in words. Older rows call a lost connection `ingestor_restart`. */
 export const GAP_REASON_WORDS: Readonly<Record<string, string>> = {
+  controller_connection_lost: "controller connection lost",
   ingestor_restart: "controller connection lost",
   ingestor_process_restart: "ingestor restarted",
 };

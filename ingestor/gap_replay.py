@@ -17,8 +17,8 @@ line per publish (``verdify_schemas.gap_replay``). This module:
 
 Live rows are never changed. Rows that already exist count as written by someone else, not by the replay.
 
-After a pass that ledgered a quarter, each recent gap the gap log has fully replayed (overlapped by a ledgered
-quarter, no piece left in ``v_data_gaps_unreplayed``) is marked ``backfill_status = 'replayed'`` (migration 321).
+After a pass that ledgered a quarter, each recent gap the gap log has replayed is marked in ``backfill_status``
+(migration 321): ``replayed`` when no piece of it is left in ``v_data_gaps_unreplayed``, ``partial`` when some is.
 That mark is bookkeeping: a failure is logged and never holds the pass back, since its quarters are already ledgered.
 """
 
@@ -313,32 +313,30 @@ async def write_quarter(conn, quarter: Quarter, offsets: dict[int, int]) -> Quar
     return QuarterResult(header.boot, header.qseq, False, ledgered, climate_rows, transition_rows, unplaced)
 
 
-# Gaps the replay has fully covered (migration 321): overlapped by a ledgered quarter (the view's own overlap bound)
-# and with no piece left in v_data_gaps_unreplayed. Gaps that ended in the last REPLAYED_GAP_LOOKBACK only.
+# A gap the view still shows whole had nothing replayed and keeps its status. Gaps that ended in the last
+# REPLAYED_GAP_LOOKBACK only.
 MARK_REPLAYED_GAPS_SQL = """
 UPDATE data_gaps g
-   SET backfill_status = 'replayed'
+   SET backfill_status = CASE WHEN EXISTS (SELECT 1 FROM v_data_gaps_unreplayed u WHERE u.id = g.id)
+                              THEN 'partial' ELSE 'replayed' END
  WHERE g.end_ts > now() - $1::interval
    AND g.end_ts > g.start_ts
    AND g.backfill_status IS DISTINCT FROM 'replayed'
-   AND EXISTS (SELECT 1 FROM gap_replay_quarters q
-                WHERE q.first_ts < g.end_ts AND q.last_ts + interval '5 minutes' > g.start_ts)
-   AND NOT EXISTS (SELECT 1 FROM v_data_gaps_unreplayed u WHERE u.id = g.id)
+   AND NOT EXISTS (SELECT 1 FROM v_data_gaps_unreplayed u
+                    WHERE u.id = g.id AND u.start_ts = g.start_ts AND u.end_ts = g.end_ts)
+RETURNING g.backfill_status
 """
 REPLAYED_GAP_LOOKBACK = timedelta(days=2)
 
 
 async def mark_replayed_gaps(conn) -> int:
-    """Mark the recent gaps the gap log fully replayed; return how many. Never raises: the mark is bookkeeping."""
+    """Mark the recent gaps the gap log replayed; return how many it replayed whole. Never raises: it is bookkeeping."""
     try:
-        status = await conn.execute(MARK_REPLAYED_GAPS_SQL, REPLAYED_GAP_LOOKBACK)
+        rows = await conn.fetch(MARK_REPLAYED_GAPS_SQL, REPLAYED_GAP_LOOKBACK)
     except Exception as error:  # noqa: BLE001 - the quarters are ledgered; a missing grant must not requeue the pass
         log.warning("gap replay: could not mark replayed gaps: %s", error)
         return 0
-    try:
-        return int(str(status).rsplit(" ", 1)[-1])
-    except ValueError:
-        return 0
+    return sum(row["backfill_status"] == "replayed" for row in rows)
 
 
 async def write_pass(pool, replay: ReplayPass) -> list[QuarterResult]:

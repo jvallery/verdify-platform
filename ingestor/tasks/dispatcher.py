@@ -20,12 +20,10 @@ from entity_map import CFG_READBACK_MAP, SETPOINT_MAP
 from esp32_push import (
     DeviceCommandOutcome,
     LifecyclePersistenceError,
-    _experiment_hold_failure,
     component_bundle_hold,
     controller_omits_setting,
     delivery_failure_retryable,
     delivery_transition_prior_statuses,
-    experiment_policy_hold,
     preserved_terminal_status,
     push_to_esp32_detailed,
 )
@@ -213,14 +211,14 @@ def _note_delivery_differences(
     value first differs from ``_last_pushed`` or its readback (it is a
     candidate) and leaves when its readback matches or it is no longer a
     candidate. What the platform holds on purpose stays out: the parameters
-    clamped in this pass and those under ``experiment_policy_hold``. A
-    desired-state value leaves only when ``readback_matches()`` holds.
+    clamped in this pass. A desired-state value leaves only when
+    ``readback_matches()`` holds.
     """
     readbacks = shared.current_cfg_readbacks(generation)
     previous = dict(shared.delivery_differing_since)
     current: dict[str, datetime] = {}
     for param, value in candidates:
-        if param in held_on_purpose or _experiment_hold_failure(param) == "experiment_policy_hold":
+        if param in held_on_purpose:
             continue
         observed = readbacks.get(param)
         if observed is not None and _same_value(param, observed, value, grid_params):
@@ -991,7 +989,6 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
         # force, NULL releases (climate refactor 4.2: no plan competes).
         desired_rows = await _fetch_desired_state(conn)
         desired_readbacks = shared.current_cfg_readbacks(reconnect_generation)
-        policy_hold_active, policy_hold_params = experiment_policy_hold()
         bundle_hold_active, bundle_hold_params = component_bundle_hold()
         # param -> the value this block put in changes: a desired value, or a
         # release's registry default.
@@ -1023,12 +1020,10 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
                 released = False
                 requested = resolved.value
             changes = [(name, change) for name, change in changes if name != param]
-            if (policy_hold_active and param in policy_hold_params) or (
-                bundle_hold_active and param in bundle_hold_params
-            ):
-                # The armed vector or a component bundle owns it: it reads held
-                # and goes out on the first pass after the hold ends. Nothing is
-                # fenced, so no clamp row claims a guardrail held it.
+            if bundle_hold_active and param in bundle_hold_params:
+                # A component bundle owns it: it reads held and goes out on the
+                # first pass after the hold ends. Nothing is fenced, so no clamp
+                # row claims a guardrail held it.
                 desired_held.append(param)
                 continue
             value = _fenced_desired_value(param, requested, add_clamp_audit)

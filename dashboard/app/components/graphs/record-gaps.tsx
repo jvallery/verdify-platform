@@ -12,7 +12,7 @@ import { words } from "../../lib/words";
  */
 export type GapItem = { readonly key: string; readonly text: string };
 
-/** "No record 03:10–03:42 (32 min) · the host reconnected to the controller"; an open gap reads "No record since 03:10". */
+/** "No record 03:10–03:42 (32 min) · the connection to the controller was lost"; an open gap reads "No record since 03:10". */
 export function gapText(gap: RecordGap, open: boolean): string {
   const withDate = localDay(gap.from) !== localDay(gap.to);
   const span = open ? `No record since ${clockTime(gap.from, withDate)}` : `No record ${clockTime(gap.from, withDate)}–${clockTime(gap.to, withDate)}`;

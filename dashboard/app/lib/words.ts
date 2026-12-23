@@ -386,7 +386,7 @@ const ALERT_ABOUT = {
   band_device_db_divergence: "The edges the controller reports differ from the band the owner saved, by more than 1 °F or 0.10 kPa, on its newest records.",
   band_fn_null: "The database gave no edges for the band at this time of day.",
   esp32_push_failed: "The host tried to send a value to the controller and the send failed.",
-  esp32_reboot: "The controller restarted without new firmware; three restarts in an hour make it critical.",
+  esp32_reboot: "The controller restarted without new firmware; three restarts reported within an hour make it critical.",
   firmware_relief_ceiling: "The controller reported two or more heat relief vents in a row.",
   firmware_vent_latched: "The controller reported the vent held open for 10 minutes or more.",
   firmware_version_mismatch: "The firmware the controller reports is not the release pinned for it.",
@@ -858,9 +858,10 @@ const DELIVERY_SOURCE = {
   ingestor: "the host",
   none: "not recorded",
 } as const;
-/** `DataContinuity.outages[].reason`: why the host lost telemetry (data_gaps.reason). */
+/** `DataContinuity.outages[].reason`: why the host lost telemetry (data_gaps.reason). Older rows call a lost connection `ingestor_restart`. */
 const DATA_GAP_REASON = {
-  ingestor_restart: "the host reconnected to the controller",
+  controller_connection_lost: "the connection to the controller was lost",
+  ingestor_restart: "the connection to the controller was lost",
   ingestor_process_restart: "the host's telemetry reader restarted",
 } as const;
 /** `DataContinuity.outages[].status`: what the host saved when it came back (data_gaps.backfill_status). */
@@ -868,6 +869,7 @@ const DATA_GAP_STATUS = {
   snapshot_taken: "state saved on return",
   snapshot_incomplete: "state partly saved on return",
   pending: "not restored yet",
+  partial: "partly restored",
   backfilled: "restored",
   unrecoverable: "lost",
   ignored: "set aside",

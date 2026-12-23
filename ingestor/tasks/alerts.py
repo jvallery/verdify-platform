@@ -1951,8 +1951,8 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         if leak is not None:
             alerts.append(leak)
 
-        # 6. ESP32 reboot (RULINGS AF8): an uptime reset on an unchanged firmware version warns with its reset
-        # reason, three in 60 minutes page; a flash (version changed) stays quiet. coverage_alerts.reboot_check.
+        # 6. ESP32 reboot (RULINGS AF8): a restart on an unchanged firmware version warns with its reset reason, three
+        # reported in 60 minutes page; a flash (version changed) stays quiet. coverage_alerts.reboot_check.
         reboot, failed = await reboot_check(conn)
         if reboot is not None:
             alerts.append(reboot)

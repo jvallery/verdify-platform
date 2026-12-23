@@ -17,6 +17,7 @@ function gapsOf(series: Series, key = "climate.temp_avg") {
 }
 
 test("the ingestor's reasons read in words, an unknown reason raw, and a missing one as none", () => {
+  expect(gapReasonText("controller_connection_lost")).toBe("controller connection lost");
   expect(gapReasonText("ingestor_restart")).toBe("controller connection lost");
   expect(gapReasonText("ingestor_process_restart")).toBe("ingestor restarted");
   expect(gapReasonText("watchdog_reset")).toBe("watchdog_reset");

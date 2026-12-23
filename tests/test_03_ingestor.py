@@ -353,6 +353,20 @@ async def test_failed_forced_dispatch_is_throttled_not_relaunched_each_tick():
     assert runs == 1
 
 
+@pytest.mark.asyncio
+async def test_a_daily_task_starts_at_once_on_a_machine_that_has_just_started():
+    # The loop's clock counts from the start of the machine, so 60 s here is one minute after it.
+    async def daily(_pool):
+        pass
+
+    running: dict[str, asyncio.Task[None]] = {}
+    last_run: dict[str, float] = {}
+    tasks = [("daily", 86400.0, daily)]
+    assert ingestor._launch_due_tasks(MagicMock(), tasks, last_run, running, 60.0, {}) == ["daily"]
+    await asyncio.gather(*running.values())
+    assert ingestor._launch_due_tasks(MagicMock(), tasks, last_run, running, 86459.0, {}) == []
+
+
 def test_task_loop_polls_no_approval_file():
     # VD-62: ordinary dispatch reads no approval file; the drift probe and the
     # C1 overlay, the last readers of one, are retired (#1649).

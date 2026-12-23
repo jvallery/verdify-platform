@@ -272,6 +272,13 @@ class Harness:
     def status(self) -> dict:
         return json.loads((self.work / "state" / "publish-status.json").read_bytes())
 
+    def last_published(self, minutes_ago: int) -> None:
+        at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+        (self.work / "state").mkdir(parents=True)
+        (self.work / "state" / "publish-status.json").write_text(
+            json.dumps({"schema_version": 1, "last_success": {"at_utc": at.strftime("%Y-%m-%dT%H:%M:%SZ")}})
+        )
+
     def published(self) -> dict[str, bytes]:
         """The files of the object in the public bucket."""
         with tarfile.open(self.dir / "publication.tar") as bundle:
@@ -362,6 +369,7 @@ def test_the_output_guard_reads_the_filled_pages_before_the_build(harness):
 
 @pytest.mark.parametrize("minute", [2, 9, 31, 32, 39, 61])
 def test_a_closed_database_window_ends_the_run_quietly(harness, minute):
+    harness.last_published(minutes_ago=5 * 60 + 50)
     run = harness(FIXTURE_NOW=str(HOUR + minute * 60))
     assert run.returncode == 0, run.stdout + run.stderr
     assert "class=database_window_closed;" in run.stderr
@@ -371,11 +379,22 @@ def test_a_closed_database_window_ends_the_run_quietly(harness, minute):
 
 
 def test_a_script_that_the_window_cuts_off_ends_the_run_quietly(harness):
+    harness.last_published(minutes_ago=60)
     # The first script must be through before the window closes, also on a busy worker: ten seconds are left.
     run = harness(FIXTURE_NOW=str(HOUR + 31 * 60 - 10), FIXTURE_HANG="lab-numbers.py")
     assert run.returncode == 0, run.stdout + run.stderr
     assert "class=database_window_closed;" in run.stderr
     assert harness.log("steps.log") == ["lab-export-csv.py", "lab-numbers.py"] and not harness.log("aws.log")
+
+
+@pytest.mark.parametrize("minutes_ago", [6 * 60 + 1, None])
+def test_a_closed_database_window_fails_the_run_once_the_last_publication_is_old(harness, minutes_ago):
+    if minutes_ago:
+        harness.last_published(minutes_ago=minutes_ago)
+    run = harness(FIXTURE_NOW=str(HOUR + 35 * 60))
+    assert run.returncode == 3 and "class=database_window_closed;" in run.stderr
+    assert "The lab site has not been published for more than six hours" in run.stderr
+    assert harness.status()["last_attempt"]["failure_class"] == "database_window_closed"
 
 
 @pytest.mark.parametrize("minute", [10, 27, 40, 57])
