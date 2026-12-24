@@ -66,7 +66,7 @@
     {
       "component": "verdify-migrate",
       "kind": "service",
-      "notes": "First-party PreSync migration image on postgres:16-alpine (sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685).",
+      "notes": "First-party PreSync migration image on postgres:16-alpine (sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93).",
       "installed": {
         "digest": "sha256:eb7a859337dc04f66a49131d8a2df49a0edd17f7411b5bd1ba477b072f4ea8a5",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-migrate",
@@ -274,16 +274,16 @@
       "kind": "service",
       "notes": "Traefik 3.7 is the current supported line (no end date published).",
       "installed": {
-        "version": "v3.7.23",
-        "digest": "sha256:ba775bcc536876fbb0e2ee9953fe5e2d6bc8e8b2c71f35ca5b6fb253e6317745",
+        "version": "v3.8.3",
+        "digest": "sha256:dcd30d229a11fabc2294845349b5a5b12b9d7a7a7fba5fde72c799394e1de56d",
         "image": "registry.vallery.net/jvallery/mirror-docker-io-library-traefik",
         "source": "deploy/k8s/overlays/prod/traefik/verdify-traefik-deployment.yaml",
-        "read_at": "2026-12-21"
+        "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://github.com/traefik/traefik/releases",
-        "latest": "v3.7.23 on 3.7; v3.8.3 newest",
-        "checked": "2026-12-21"
+        "latest": "v3.8.3",
+        "checked": "2026-12-24"
       },
       "support": {
         "policy": "rolling",
