@@ -1,11 +1,7 @@
 """Original-event causal age, with no cached subscription or future freshness credit."""
 
-import csv
-import gzip
 import importlib.util
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -140,82 +136,81 @@ def test_fractional_elapsed_age_is_never_truncated_younger():
     assert tracker.project(row)["outdoor_data_age_s"] == 45
 
 
-def export(directory, rows, events):
-    """The merge at the end of the export script: the rows of its file and what it prints."""
+def test_export_merge_uses_only_asof_original_events_and_preserves_sentinel(tmp_path):
+    import csv
+    import subprocess
+    import sys
 
     def write(name, rows, fields):
-        with (directory / name).open("w", newline="") as handle:
+        with (tmp_path / name).open("w", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t")
             writer.writeheader()
             writer.writerows(rows)
 
-    write("climate.tsv", rows, list(climate()))
+    rows = [climate(second) for second in (0, 10, 20, 30)]
+    write("climate.tsv", rows, list(rows[0]))
     write("setpoints.tsv", [], ["ts", "config_payload"])
     write("system.tsv", [], ["ts", "entity", "value"])
     write("equipment.tsv", [], ["ts", "equipment", "state"])
-    write("outdoor-device.tsv", events, list(event()))
-    script = (ROOT / "scripts/export-replay-overrides.sh").read_text().split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
-    command = [sys.executable, "-", str(directory), str(directory / "out.tsv"), str(ROOT / "scripts")]
-    printed = subprocess.run(command, input=script, text=True, check=True, capture_output=True).stdout
-    with (directory / "out.tsv").open() as handle:
-        return list(csv.DictReader(handle, delimiter="\t")), printed
-
-
-def test_export_merge_uses_only_asof_original_events_and_preserves_sentinel(tmp_path):
-    rows = [climate(second) for second in (0, 10, 20, 30)]
     events = [event(0), event(10), event(20, value='{"outdoor_data_age_s":99999,"outdoor_fresh":false}'), event(40)]
-    actual, printed = export(tmp_path, rows, events)
-    assert printed == ""
+    write("outdoor-device.tsv", events, list(events[0]))
+    script = (ROOT / "scripts/export-replay-overrides.sh").read_text().split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    output = tmp_path / "out.tsv"
+    subprocess.run(
+        [sys.executable, "-", str(tmp_path), str(output), str(ROOT / "scripts"), ""],
+        input=script,
+        text=True,
+        check=True,
+    )
+    with output.open() as handle:
+        actual = list(csv.DictReader(handle, delimiter="\t"))
     assert [row["outdoor_data_age_s"] for row in actual] == ["", "44", "99999", "99999"]
     assert actual[-1]["outdoor_device_event_id"] == "event-1-20"  # 40s event never leaks backwards
     assert actual[-1]["outdoor_observation_ts"] == event(20)["ts"]
 
 
-@pytest.mark.parametrize("packed", [True, False])
-def test_export_keeps_what_an_earlier_export_has_and_the_ledger_no_longer(tmp_path, packed):
-    seconds = (0, 10, 20, 30, 40, 50)
-    ledger = [event(second) for second in (0, 10, 20, 30, 40, 50)]
-    before, _ = export(tmp_path, [climate(second) for second in seconds], ledger)
-    if packed:  # as the repository keeps it
-        with gzip.open(tmp_path / "out.tsv.gz", "wt") as handle:
-            handle.write((tmp_path / "out.tsv").read_text())
-        (tmp_path / "out.tsv").unlink()
-    # The ledger has lost its first three events. Its first one left counts as a new subscription and gives no age.
-    after, printed = export(tmp_path, [climate(second) for second in seconds], ledger[3:])
-    assert after == before
-    assert [row["outdoor_data_age_s"] for row in after] == ["", "44", "44", "44", "44", "44"]
-    assert printed == (
-        f"  4 rows from {climate(0)['ts']} to {climate(30)['ts']} are older than the events in the database and keep the "
-        "outdoor age of the earlier export\n"
+def test_a_refresh_continues_the_stored_export(tmp_path):
+    """The stored rows stay: the database no longer has the settings and ages that they were made from (#2204)."""
+    import csv
+    import gzip
+    import os
+    import subprocess
+
+    stored = "ts\ttemp_avg\tsp_temp_high\toutdoor_data_age_s\n" + "".join(
+        f"2026-10-02 05:00:{second:02d}.5+00\t70\t81\t44\n" for second in (0, 10)
     )
-
-
-def test_an_event_of_the_ledger_wins_over_an_earlier_export(tmp_path):
-    export(tmp_path, [climate(second) for second in (10, 20)], [event(0), event(10)])
-    fresher = json.dumps({"outdoor_data_age_s": 7, "outdoor_fresh": True})
-    after, printed = export(tmp_path, [climate(second) for second in (10, 20)], [event(0), event(10, value=fresher)])
-    assert [row["outdoor_data_age_s"] for row in after] == ["7", "17"] and printed == ""
-
-
-def test_export_says_which_rows_have_lost_their_device_age(tmp_path):
-    older = {**climate(), "ts": "2026-09-30T05:00:00+00:00"}  # from before the ledger: nothing is lost
-    rows = [older, *(climate(second) for second in (0, 10, 20, 30, 40))]
-    after, printed = export(tmp_path, rows, [event(20), event(30), event(40)])
-    assert [row["outdoor_freshness_basis"] for row in after] == [
-        *["conservative_change_observation"] * 3,
-        "native_unavailable_stale",
-        *["device_reported_original_callback"] * 2,
+    with gzip.open(tmp_path / "replay_overrides.csv.gz", "wt") as handle:
+        handle.write(stored)
+    answers = {
+        "ranked_climate": "ts\ttemp_avg\n2026-12-23 05:00:20+00\t71\n",
+        "setpoint_snapshot": 'ts\tconfig_payload\n2026-12-23 05:00:00+00\t"{""temp_high"": 79}"\n',
+        "system_state": "ts\tentity\tvalue\n",
+        "equipment_state": "ts\tequipment\tstate\n",
+        "fixed_panel_native_events": "ts\tevent_kind\n",
+    }
+    for name, answer in answers.items():
+        (tmp_path / f"{name}.answer").write_text(answer)
+    psql = tmp_path / "psql"  # in place of the database: it keeps each query and gives the answer that belongs to it
+    psql.write_text(
+        "#!/bin/bash\nquery=${!#}\nfor name in " + " ".join(answers) + "; do\n"
+        f'  case "$query" in *$name*) echo "$query" > {tmp_path}/$name.sql; cat {tmp_path}/$name.answer; exit;; esac\ndone\n'
+        "exit 1\n"
+    )
+    psql.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "VERDIFY_DB_BACKEND": "dsn",
+        "OUTDIR": str(tmp_path),
+    }
+    subprocess.run(["bash", str(ROOT / "scripts/export-replay-overrides.sh")], env=env, check=True, capture_output=True)
+    with (tmp_path / "replay_overrides.csv").open() as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert [(row["temp_avg"], row["sp_temp_high"], row["outdoor_data_age_s"]) for row in rows] == [
+        ("70", "81", "44"),
+        ("70", "81", "44"),
+        ("71", "79", ""),
     ]
-    assert after[1]["outdoor_data_age_s"] == "12"
-    assert printed == (
-        f"  LOST: the outdoor age that the device reported for 2 rows from {climate(0)['ts']} to {climate(10)['ts']}. "
-        "Neither the database nor an earlier export has it; these rows hold the estimate\n"
-    )
-
-
-def test_the_time_of_a_row_may_be_written_differently_in_the_earlier_export(tmp_path):
-    export(tmp_path, [climate(second) for second in (10, 20)], [event(0), event(10)])
-    text = (tmp_path / "out.tsv").read_text()
-    (tmp_path / "out.tsv").write_text(text.replace("2026-10-02T05:00:20+00:00", "2026-10-01 23:00:20-06"))
-    after, printed = export(tmp_path, [climate(second) for second in (10, 20)], [])
-    assert [row["outdoor_data_age_s"] for row in after] == ["44", "54"] and printed.startswith("  2 rows from ")
+    assert "c.ts > TIMESTAMPTZ '2026-10-02 05:00:10.5+00' AND" in (tmp_path / "ranked_climate.sql").read_text()
+    # Only the readbacks of the new rows, with the newest value of each setting before them.
+    assert "TIMESTAMPTZ '2026-12-23T05:00:20+00:00'" in (tmp_path / "setpoint_snapshot.sql").read_text()
