@@ -215,10 +215,11 @@ class Run:
 
     @cached_property
     def water(self) -> list[dict]:
-        """The gallons of 12 months, from the days with a measurement."""
+        """The gallons of 12 months. On a day without water and without a measurement nothing was recorded."""
         return self.rows(f"""
             SELECT date_trunc('month', date)::date AS month, count(*) AS days, sum(gallons) AS gallons
-              FROM lab_water_day WHERE {self.months()} AND date IN (SELECT date FROM daily_summary WHERE {MEASURED})
+              FROM lab_water_day
+             WHERE {self.months()} AND (gallons > 0 OR date IN (SELECT date FROM daily_summary WHERE {MEASURED}))
              GROUP BY 1 ORDER BY 1""")
 
     def days(self, count: int) -> str:
