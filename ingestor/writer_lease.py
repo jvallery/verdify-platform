@@ -8,8 +8,9 @@ split-brain). The exactly-one mechanism is therefore an application-level
 
   * the ingestor acquires Lease ``verdify-ingestor-writer`` (ns-scoped) BEFORE
     opening the ESP32 connection;
-  * renews every ``RENEW_PERIOD`` s (default 4) with ``LEASE_DURATION`` 15s, so two
-    calls in a row may hang until ``API_TIMEOUT`` (3 s) and a third try still fits;
+  * renews every ``RENEW_PERIOD`` s (default 4) with ``LEASE_DURATION`` 15s, from
+    start to start; two calls in a row may hang until ``API_TIMEOUT`` (3 s) and a
+    third try still fits if it is answered within 3 s;
   * **gates every device push on holding a fresh, non-expired lease**;
   * if it cannot renew within ``LEASE_DURATION`` *for any reason — including an
     API-server partition* — it declares itself FENCED (``is_held()`` → False),
@@ -231,7 +232,10 @@ class WriterLease:
                     if not self._held:
                         log.info("writer_lease: ACQUIRED %s as %s", LEASE_NAME, self.identity)
                     self._held = True
-                    await asyncio.sleep(RENEW_PERIOD_S)
+                    # From start to start: a read and a write of API_TIMEOUT each still leave
+                    # room for a second renewal that is just as slow.
+                    spent = time.monotonic() - started
+                    await asyncio.sleep(max(RETRY_PERIOD_S, RENEW_PERIOD_S - spent))
                 else:
                     # Could not renew/acquire (held by another, or contention).
                     # renew-or-die: if our last good renew is now stale, drop held

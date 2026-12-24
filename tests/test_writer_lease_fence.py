@@ -24,6 +24,7 @@ A1 (never-two) is the hard life-safety gate.
 
 from __future__ import annotations
 
+import copy
 import sys
 import time
 import urllib.error
@@ -271,6 +272,35 @@ async def test_C_two_hung_calls_in_a_row_do_not_cost_the_controller(monkeypatch)
     await lease._renew_loop()
     assert clock.held[0] is False  # before the first answer
     assert all(clock.held[1:]), "a slow API server cost the connection to the controller"
+
+
+@pytest.mark.asyncio
+async def test_C_slow_but_successful_renewals_keep_the_lease(monkeypatch):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    slow = (2 * wl.API_TIMEOUT_S, True)  # the read and the write each take the longest a call may
+    clock = Clock(monkeypatch, lease, [slow, slow, slow])
+    await lease._renew_loop()
+    assert all(clock.held[1:]), "two slow successes in a row cost the connection to the controller"
+
+
+def test_C_a_write_that_arrives_late_never_makes_two_writers():
+    api = FakeLeaseAPI()
+    a, b = make_lease(api, "pod-a"), make_lease(api, "pod-b")
+    assert a._try_acquire_or_renew() is True
+    late = api.get()  # A has read; its write is on the way
+    late["spec"]["renewTime"] = wl._now_iso()
+
+    # It arrives before B looks: B waits for the whole new window.
+    api.put(copy.deepcopy(late))
+    assert b._try_acquire_or_renew() is False
+
+    # It arrives after B has taken the expired Lease over: refused.
+    late = api.get()
+    api.obj["spec"]["renewTime"] = "2026-01-01T00:00:00.000000Z"
+    assert b._try_acquire_or_renew() is True
+    assert a._put(late) is False
+    assert api.obj["spec"]["holderIdentity"] == "pod-b"
+    assert a._try_acquire_or_renew() is False
 
 
 @pytest.mark.asyncio
