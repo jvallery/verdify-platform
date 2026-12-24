@@ -973,7 +973,10 @@ async def _db() -> asyncpg.Connection:
     )
     try:
         await _attest_mcp_runtime_connection(conn)
-    except BaseException:  # a cancelled login check too: the readiness probe gives up after its own limit
+    except Exception:
+        await conn.close()
+        raise
+    except BaseException:  # cancelled: the readiness probe gives up after its own limit
         conn.terminate()
         raise
     return conn
