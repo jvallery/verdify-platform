@@ -25,7 +25,17 @@ import shared  # noqa: E402
 from esp32_push import PolicyServiceCall, push_policy_transaction  # noqa: E402
 
 POLICY_SERVICES = {
-    name: f"svc-{name}" for name in ("policy_begin", "policy_chunk", "policy_validate", "policy_commit", "policy_abort")
+    name: f"svc-{name}"
+    for name in (
+        "policy_begin",
+        "policy_chunk",
+        "policy_validate",
+        "policy_commit",
+        "policy_abort",
+        "irr_program_begin",
+        "irr_program_chunk",
+        "irr_program_commit",
+    )
 }
 
 
