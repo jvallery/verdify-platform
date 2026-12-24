@@ -9,6 +9,10 @@ marks a figure that rests on a model and not on a reading. The work that follows
 [#2179](https://github.com/jvallery/verdify-platform/issues/2179). Findings about security that are not fixed yet are
 followed up privately and are only mentioned here in general terms.
 
+> Since 24 December 2026 the open work is in the task list on
+> [tasks.vallery.net](https://tasks.vallery.net/projects/128), the system of record. The issues named in this audit are
+> closed and stay as history.
+
 ## 1. Answer in short
 
 **The platform is dependable; the plants are not yet well looked after.** The controller, the record and the backups do

@@ -11,6 +11,8 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 INGESTOR_PATH = str(ROOT / "ingestor")
 if INGESTOR_PATH not in sys.path:
@@ -356,3 +358,49 @@ def test_a_failing_counter_read_keeps_only_its_type_open():
 
     alerts, failed = asyncio.run(cov.coverage_cycle_h3(Conn()))
     assert alerts == [] and failed == frozenset({"relay_counter_mismatch"})
+
+
+class Counters:
+    """Answers the one query with ``rows``, or fails when they are None."""
+
+    def __init__(self, rows):
+        self.rows, self.asked = rows, 0
+
+    async def fetch(self, sql, *args):
+        assert sql == cov.COUNTER_RECONCILE_SQL
+        self.asked += 1
+        if self.rows is None:
+            raise OSError("no answer")
+        return self.rows
+
+
+def test_yesterdays_counters_are_read_once_an_hour(monkeypatch):
+    monkeypatch.setattr(cov, "_counter_rows", None)
+    conn, now = Counters([recon("heat2", 5, 1)]), [0.0]
+
+    def read():
+        return asyncio.run(cov._yesterdays_counters(conn, clock=lambda: now[0]))
+
+    assert read() == read() == conn.rows and conn.asked == 1
+    now[0] = cov.COUNTER_REREAD_S + 1
+    assert read() == conn.rows and conn.asked == 2
+    # Rows that were read before midnight are not those of the new yesterday.
+    day, at, rows = cov._counter_rows
+    monkeypatch.setattr(cov, "_counter_rows", (day - timedelta(days=1), at, rows))
+    assert read() == conn.rows and conn.asked == 3
+
+
+@pytest.mark.parametrize("rows", [None, []])
+def test_a_missing_answer_about_the_counters_is_asked_for_again(monkeypatch, rows):
+    monkeypatch.setattr(cov, "_counter_rows", None)
+    conn = Counters(rows)
+    for _ in range(2):
+        got = asyncio.run(cov._yesterdays_counters(conn))
+        assert got is cov._READ_FAILED if rows is None else got == []
+    assert conn.asked == 2
+
+
+def test_the_check_of_the_lights_reads_one_row_for_each_setting():
+    """DISTINCT ON over the list of a CTE read the whole table of snapshots, every five minutes."""
+    source = Path(cov.__file__).with_name("confirmation.py").read_text()
+    assert "IN (SELECT parameter FROM current_policy)" not in source

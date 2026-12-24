@@ -167,8 +167,8 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
 3. **Lab static publishing:** the pages are in Git (`deploy/k8s/lab-content/`). Once an hour `verdify-lab-publisher`
    fills in the numbers, builds the site with Quartz, the sole generator, and publishes it as one checked bundle. See
    [`lab-content-pipeline.md`](lab-content-pipeline.md).
-4. **Durable context:** operational knowledge belongs in this runbook and the focused `docs/` set, and the backlog
-   in GitHub issues, rather than in workstation-local notes.
+4. **Durable context:** operational knowledge belongs in this runbook and the focused `docs/` set, and the open work
+   in the task list on [tasks.vallery.net](https://tasks.vallery.net/projects/128), rather than in workstation-local notes.
 
 ---
 
@@ -221,4 +221,4 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
 - Graphs: `docs/grafana-graph-authoring.md` (with `grafana-brand-system.md`).
 - Ops runbooks in `docs/runbooks/`: `laptop-operator.md` (the database, sync and firmware-version command
   reference, runnable from any kubectl host), `prod-promotion.md`, `firmware-signed-artifacts.md`, `dashboard.md`.
-- Tracker: GitHub issues on `jvallery/verdify-platform`.
+- Tracker: the task list on [tasks.vallery.net](https://tasks.vallery.net/projects/128) (sign-in needed).

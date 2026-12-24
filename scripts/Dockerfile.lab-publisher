@@ -22,7 +22,8 @@ RUN npm install --global npm@11.21.3 && npm cache clean --force
 
 WORKDIR /opt/verdify-site
 COPY site/package.json site/package-lock.json ./
-RUN npm ci --no-audit --no-fund && npm cache clean --force
+# The owner is set in the step that installs: a later chown would store all packages a second time.
+RUN npm ci --no-audit --no-fund && npm cache clean --force && chown -R 1000:1000 node_modules
 
 COPY site/ ./
 # Exactly the scripts that this image runs: build.yml builds an image when a file that it copies changes.

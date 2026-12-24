@@ -10,8 +10,10 @@ from __future__ import annotations
 import json
 import logging
 import statistics
+import time
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from shared import WET_RELAYS
 
@@ -1283,6 +1285,23 @@ SELECT date, equipment, counter_starts, record_starts, starts_difference,
 """
 
 
+# The view computes every day since 2026-11-16 to answer for yesterday: 5 s, and longer each day. Yesterday's complete
+# rows no longer change with the five-minute cycle, so they are read once an hour. Until they are there (the record is
+# computed some time after midnight), and after a failed read, each cycle asks.
+COUNTER_REREAD_S = 3600
+_counter_rows: tuple[date, float, list] | None = None
+
+
+async def _yesterdays_counters(conn, clock=time.monotonic):
+    global _counter_rows
+    today = datetime.now(ZoneInfo("America/Denver")).date()
+    if _counter_rows and _counter_rows[0] == today and clock() - _counter_rows[1] < COUNTER_REREAD_S:
+        return _counter_rows[2]
+    rows = await _read(conn, COUNTER_RECONCILE_SQL, many=True)
+    _counter_rows = (today, clock(), rows) if rows is not _READ_FAILED and rows else None
+    return rows
+
+
 def counter_mismatch_alerts(rows: Sequence[Mapping]) -> list[dict]:
     """One relay_counter_mismatch warning per relay whose counter figures for yesterday are outside the tolerance."""
     out = []
@@ -1372,7 +1391,7 @@ async def coverage_cycle_h3(conn) -> tuple[list[dict], frozenset[str]]:
     judge("outdoor_none_indoor_degraded", await _read(conn, OUTDOOR_BLIND_SQL), outdoor_blind_alert)
     judge("outdoor_intake_only", await _read(conn, INTAKE_ONLY_SQL), intake_only_alert)
     judge("furnace_saturated", await _read(conn, FURNACE_SQL), furnace_alert)
-    counters = await _read(conn, COUNTER_RECONCILE_SQL, many=True)
+    counters = await _yesterdays_counters(conn)
     if counters is _READ_FAILED:
         failed.add("relay_counter_mismatch")
     else:
