@@ -22,10 +22,10 @@ export function needSentence(need: Pick<WateringNeed, "status" | "runs_needed" |
   if (need.runs_needed === need.runs_scheduled) return "The schedule matches what the pots need.";
   return need.runs_needed < need.runs_scheduled ? "The schedule waters more often than the pots need." : "The schedule waters less often than the pots need.";
 }
-/** The probes that read outside the target at 06:00, in words. */
+/** The probes that read outside the range at 06:00, in words. */
 export function morningNotes(need: Pick<WateringNeed, "probes" | "target_low_pct" | "target_high_pct">): string[] {
   return need.probes.flatMap(({ probe, morning_pct: value }) => value === null || (value >= need.target_low_pct && value <= need.target_high_pct) ? []
-    : [`${probeName(probe)} read ${formatNumber(value, 1)}% at 06:00, ${value < need.target_low_pct ? "below" : "above"} the target of ${formatNumber(need.target_low_pct)} to ${formatNumber(need.target_high_pct)}%.`]);
+    : [`${probeName(probe)} read ${formatNumber(value, 1)}% at 06:00, ${value < need.target_low_pct ? "below" : "above"} the range of ${formatNumber(need.target_low_pct)} to ${formatNumber(need.target_high_pct)}%.`]);
 }
 
 const COLUMNS: readonly TableColumn<Row>[] = [

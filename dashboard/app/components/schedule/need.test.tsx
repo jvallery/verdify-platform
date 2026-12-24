@@ -37,11 +37,11 @@ test("a run that did not reach the pot asks for a look at the emitter, not for m
   expect(needSentence({ status: "check_emitter", runs_needed: null, runs_scheduled: 4 })).toMatch(/more runs would not help/);
 });
 
-test("the words follow the two numbers, and a pot outside its target at 06:00 is named", () => {
+test("the words follow the two numbers, and a pot outside its range at 06:00 is named", () => {
   expect(needSentence(need({ runs_needed: 4 }))).toBe("The schedule matches what the pots need.");
   expect(needSentence(need({ runs_needed: 5 }))).toBe("The schedule waters less often than the pots need.");
   const at = (morning_pct: number | null) => morningNotes(need({ probes: [{ probe: SOUTH, status: "needs", runs_needed: 2, morning_pct }] }));
   expect([at(40), at(60), at(null)]).toEqual([[], [], []]);
-  expect(at(39)).toEqual(["South Wall read 39.0% at 06:00, below the target of 40 to 60%."]);
-  expect(at(61.5)[0]).toContain("above the target");
+  expect(at(39)).toEqual(["South Wall read 39.0% at 06:00, below the range of 40 to 60%."]);
+  expect(at(61.5)[0]).toContain("above the range");
 });
