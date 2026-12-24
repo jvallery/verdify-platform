@@ -1,7 +1,7 @@
 -- 341 (#2230): what nothing reads any more leaves the database: 172 views, 122 functions, 38 tables, the schema of the
--- former planner. Its two roles and those of the login agent stay, without a login and, for the planner, without a
--- right: they go when the owner has agreed (#2230). What goes served the former lab pages, the forecast
--- rules, the reviewer's lesson memory, the retired experiment engine, the chat commands and charts that are gone.
+-- former planner. Nobody's access to what stays changes: the four roles without a login (agent and the planner's) and
+-- the API's right on v_planner_performance go in a later step (#2230). What goes served the former lab pages, the
+-- forecast rules, the reviewer's lesson memory, the retired experiment engine, the chat commands and charts that are gone.
 -- - No DROP says CASCADE, so an object that stays and depends on one that goes stops the migration. PostgreSQL does not
 --   see a name in the text of a function or in a job; the block after the drops looks there.
 -- - v_irrigation_fertigation_runs no longer asks the old schedule, which gave 6 and 2 minutes for every run. Its
@@ -335,9 +335,7 @@ DROP FUNCTION public.compute_enthalpy(double precision, double precision, double
     public.fn_vpd_envelope_outdoor_dewpoint_f(double precision, double precision),
     public.fn_vpd_envelope_round(double precision, integer), public.refresh_greenhouse_state(integer, jsonb);
 
-DROP OWNED BY verdify_planner_runtime;
 DROP SCHEMA verdify_planner_runtime;
-REVOKE SELECT ON public.v_planner_performance FROM verdify_api_runtime;
 
 COMMENT ON TABLE public.irrigation_schedule IS
     'Retired compatibility table. The view lab_watering shows the programs that the controller runs.';
@@ -472,13 +470,13 @@ END $names$;
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM 'c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af'
         OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6'
     THEN RAISE EXCEPTION '341 refuses an unqualified successor'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '341 missing api receipt'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '341 missing ingestor receipt'; END IF;
     UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6','hex') WHERE singleton;
     IF NOT FOUND THEN RAISE EXCEPTION '341 missing MCP receipt'; END IF;

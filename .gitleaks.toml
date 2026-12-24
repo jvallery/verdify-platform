@@ -138,8 +138,9 @@ regexes = [
   '''^a4cf2c7721c544a6d1287e5e91e759c86aa229a1850db0475302c0c657368477$''',
   # Migration 339's api seal, a SHA-256 digest, same files and shape as above.
   '''^6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224$''',
-  # Migration 341's api seal, a SHA-256 digest, same files and shape as above.
+  # Migration 341's api seals (the first one was measured before its last change), same files and shape as above.
   '''^2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea$''',
+  '''^c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559$''',
   # firmware/secrets.example.yaml's labelled example API key (verdify-platform#1990): the base64 of the
   # ASCII text EXAMPLE-ONLY-NOT-A-REAL-API-KEY!, which protects nothing. Reviewed 2026-12-06.
   '''^RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtQVBJLUtFWSE=$''',
