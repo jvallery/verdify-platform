@@ -109,6 +109,8 @@ def test_optional_v2_interface_audit_uses_same_denied_restore_and_blocks_on_drif
     assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
     assert audited["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert ordinary["spec"]["ttlSecondsAfterFinished"] == audited["spec"]["ttlSecondsAfterFinished"] == 86400
+    memory = ordinary["spec"]["template"]["spec"]["containers"][0]["resources"]
+    assert memory["requests"]["memory"] == memory["limits"]["memory"], "a restore reserves the memory it uses"
 
 
 @pytest.mark.parametrize("database_owner", ["verdify", 'fixture owner"quoted'])

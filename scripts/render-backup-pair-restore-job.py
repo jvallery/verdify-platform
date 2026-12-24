@@ -109,7 +109,7 @@ def render(
                                 "capabilities": {"drop": ["ALL"]},
                             },
                             "resources": {
-                                "requests": {"cpu": "500m", "memory": "1Gi"},
+                                "requests": {"cpu": "500m", "memory": "4Gi"},
                                 "limits": {"cpu": "2", "memory": "4Gi"},
                             },
                             "volumeMounts": [
