@@ -700,8 +700,19 @@ SUCCESSOR_342 = "342-short-ledgers.sql"
 SUCCESSOR_342_SHA256 = "9bcaa06e24fca7a6117fda9c91ee637a79e913ef56b1ceaf05356aa269f7b5e3"
 SUCCESSOR_342_DIGESTS = SUCCESSOR_341_DIGESTS
 SUCCESSOR_342_MCP_DIGEST = SUCCESSOR_341_MCP_DIGEST
+# Exact343 (#2390): TimescaleDB 2.29.2 -> 2.29.3 as the file's first command, on PostgreSQL 16.16, with pgvector 0.8.7
+# and two rebuilt indexes. The MCP seal hashes two functions of TimescaleDB, whose definitions name the library with its
+# version, so it moves. The ordinary seals leave extensions out. It follows 342.
+SUCCESSOR_343 = "343-timescaledb-2-29-3.sql"
+SUCCESSOR_343_SHA256 = "9dd9225297da83ec7faf86b9c8233e8b99075958c6f0f9c0a73fff9201922610"
+SUCCESSOR_343_DIGESTS = SUCCESSOR_342_DIGESTS
+SUCCESSOR_343_MCP_DIGEST = "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
+# The TimescaleDB version before 323, then the migrations that move it, in order, and the version after each.
 TIMESCALE_BEFORE_323 = "2.25.2"
-TIMESCALE_AFTER_323 = "2.29.2"
+TIMESCALE_UPDATES = (
+    (SUCCESSOR_323, SUCCESSOR_323_SHA256, "2.29.2"),
+    (SUCCESSOR_343, SUCCESSOR_343_SHA256, "2.29.3"),
+)
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
 # live digest while 263 was prepared. Only a pending 263 may admit either the
 # original reviewed 262 pair or this pair; mixed receipt/live values fail.
@@ -801,6 +812,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_340,
         SUCCESSOR_341,
         SUCCESSOR_342,
+        SUCCESSOR_343,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -889,6 +901,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_340_SHA256,
                 SUCCESSOR_341_SHA256,
                 SUCCESSOR_342_SHA256,
+                SUCCESSOR_343_SHA256,
             ),
             strict=True,
         ):
@@ -961,12 +974,14 @@ def psql(sql, environment):
 
 
 def resource_timescale_version(rows):
-    """The TimescaleDB version the resource contract requires: 2.29.2 once exact323 is stamped, else 2.25.2."""
-    row = rows.get(("db/migrations", "db/migrations/" + SUCCESSOR_323))
-    if row is None:
-        return TIMESCALE_BEFORE_323
-    require(row.get("sha256") == SUCCESSOR_323_SHA256, "reviewed 323 successor source drift")
-    return TIMESCALE_AFTER_323
+    """The TimescaleDB version the resource contract requires: the one that the newest stamped update left."""
+    version = TIMESCALE_BEFORE_323
+    for name, sha, after in TIMESCALE_UPDATES:
+        row = rows.get(("db/migrations", "db/migrations/" + name))
+        if row is not None:
+            require(row.get("sha256") == sha, f"reviewed {name[:3]} successor source drift")
+            version = after
+    return version
 
 
 def ledger_rows(environment):
@@ -1225,6 +1240,7 @@ COMMIT;"""
         (SUCCESSOR_340, SUCCESSOR_340_DIGESTS),
         (SUCCESSOR_341, SUCCESSOR_341_DIGESTS),
         (SUCCESSOR_342, SUCCESSOR_342_DIGESTS),
+        (SUCCESSOR_343, SUCCESSOR_343_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1406,6 +1422,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_341_MCP_DIGEST
         if SUCCESSOR_342 in later:
             expected_mcp = SUCCESSOR_342_MCP_DIGEST
+        if SUCCESSOR_343 in later:
+            expected_mcp = SUCCESSOR_343_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")
@@ -1463,6 +1481,12 @@ def run_post_249(directory, later, environment, *, plan):
         env = dict(environment, VERDIFY_MIGRATIONS_DIR=temporary)
         command = ["sh", str(runner)] + (["--plan"] if plan else [])
         result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=3600)
+        if result.returncode != 0:
+            # The log of the hook says why scripts/first-command-guard.py refused: its line names values of the
+            # catalog, the cluster and the backup pair. Every other line may hold a raw database error and stays out.
+            for line in result.stderr.splitlines():
+                if line.startswith("first-command guard refused: "):
+                    print(line, file=sys.stderr)
         require(result.returncode == 0, "ledgered post-249 runner failed")
 
 

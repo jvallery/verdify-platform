@@ -1,0 +1,9 @@
+{
+  "migration": "343-timescaledb-2-29-3.sql",
+  "projected_successor": {
+    "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
+    "mcp": "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
+  },
+  "final_migration_qualification_pending": true
+}

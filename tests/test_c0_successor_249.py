@@ -147,6 +147,26 @@ def test_post_249_runner_receives_only_later_exact_sources(tmp_path, monkeypatch
     assert observed == [later]
 
 
+def test_a_refusal_of_the_first_command_guard_reaches_the_log_and_a_database_error_does_not(
+    tmp_path, monkeypatch, capsys
+):
+    spec = importlib.util.spec_from_file_location("guard_of_the_handover", ROOT / "scripts/first-command-guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    monkeypatch.delenv("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE", raising=False)
+    update = "ALTER EXTENSION timescaledb UPDATE TO '2.29.3'"
+    assert guard.main(["runner-check", "--statement", update, "--state", "{}"]) == 2
+    refusal = capsys.readouterr().err
+    assert "not armed" in refusal and refusal.count("\n") == 1
+    answer = SimpleNamespace(returncode=1, stdout="pending\n", stderr=refusal + "ERROR:  a raw database error\n")
+    monkeypatch.setattr(delivery.subprocess, "run", lambda *args, **kwargs: answer)
+    path = next((ROOT / "db/migrations").glob("250-*.sql"))
+    with pytest.raises(delivery.DeliveryError, match="ledgered post-249 runner failed"):
+        delivery.run_post_249(path.parent, {path.name: "0" * 64}, {}, plan=False)
+    log = capsys.readouterr()
+    assert (log.out, log.err) == ("", refusal)
+
+
 def test_delivery_hands_off_only_after_exact_c0_and_249(tmp_path, monkeypatch):
     contract, files, rows = resource_inventory()
     key_249 = ("db/migrations", "db/migrations/" + NAME)

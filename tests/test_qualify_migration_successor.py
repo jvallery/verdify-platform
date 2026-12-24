@@ -259,6 +259,7 @@ def test_a_later_run_without_the_options_drops_their_earlier_evidence(migrations
     """A rewritten fixture keeps its projection, never evidence this run did not produce."""
     fixture = tmp_path / "fixture.json"
     pending = {"projected_successor": seals("502"), "projection": "read only", "native_fixture_sha256": "0" * 64}
+    pending.update(target="copy", copy_image="stale", readback={"stale": True})  # what a run on the copy recorded
     fixture.write_text(json.dumps(pending))
     checks = tmp_path / "checks.sql"
     checks.write_text("SELECT 'QUALIFY native_fixture ' || json_build_object('all_passed', true)::text;\n")
@@ -773,6 +774,17 @@ def machine(name, ready="True", **spec):
     return {"metadata": {"name": name, "labels": labels}, "spec": spec, "status": status}
 
 
+# What the tool reads of production for SOURCE.
+PRODUCTION = {
+    "statefulset": {
+        "spec": {"template": {"spec": {"containers": [{"name": "postgres", "image": SOURCE["image"]}]}}},
+    },
+    "cronjob": {"spec": {"jobTemplate": {"spec": SOURCE["job"]}}},
+    "nodes": {"items": [machine("m1")]},
+    "--raw": {"node": {"fs": {"capacityBytes": 100 << 30, "availableBytes": 90 << 30}}},
+}
+
+
 def test_the_copy_goes_where_the_most_disk_is_really_free():
     gib = 1 << 30
     free = {"a": 80, "b": 100, "full": 65, "closed": 130, "tainted": 130, "down": 130}
@@ -854,6 +866,7 @@ def copy_state(**changes):
         **seals("live"),
         **{seal + "_receipt": seals("live")[seal] for seal in SEALS},
         "application_name": "psql",
+        "server_version": "16.15",
         "relation_locks": ["AccessShareLock"],
     }
     return {**state, **changes}
@@ -863,6 +876,11 @@ def test_the_readback_must_find_production_equal_to_the_copy_under_shared_locks_
     production = copy_state(application_name="verdify-qualify-readback")
     result = qualifier.compare_readback(production, copy_state())
     assert result["ledger_and_digests_equal"] is True and result["relation_locks"] == ["AccessShareLock"]
+    # A copy on the next image answers another version. That is recorded and is no difference; a seal it moves is one.
+    newer = qualifier.compare_readback(production, copy_state(server_version="16.16"))
+    assert newer["server_version"] == {"production": "16.15", "copy": "16.16"}
+    with pytest.raises(qualifier.QualificationError, match="api differ"):
+        qualifier.compare_readback(production, copy_state(server_version="16.16", api="0" * 64))
     with pytest.raises(qualifier.QualificationError, match="not production at its moment .*: ledger_sha256 differ"):
         qualifier.compare_readback(production, copy_state(ledger_sha256="m" * 64))
     with pytest.raises(qualifier.QualificationError, match="mcp differ"):
@@ -883,8 +901,8 @@ def test_the_readback_is_one_named_read_only_session():
 
 
 class FakeCopy:
-    def __init__(self, kubectl, namespace, bounds):
-        self.evidence = {"name": "verdify-qualify-copy-test"}
+    def __init__(self, kubectl, namespace, bounds, image=None):
+        self.evidence = {"name": "verdify-qualify-copy-test", "image": image or SOURCE["image"]}
         self.events = []
         FakeCopy.last = self
 
@@ -912,7 +930,9 @@ def test_on_the_copy_the_sessions_run_there_and_production_gets_only_the_readbac
     monkeypatch.setattr(qualifier, "read_json", read_json)
     monkeypatch.setattr(qualifier, "qualify", qualify)
     fixture = tmp_path / "f.json"
-    fixture.write_text(json.dumps({"projection": 1, "readback": "stale", "target": "production"}))
+    fixture.write_text(
+        json.dumps({"projection": 1, "readback": "stale", "copy_image": "stale", "target": "production"})
+    )
     report = qualifier.qualify_on_copy(
         Path("327-x.sql"), fixture, ["prod-psql"], copy_factory=FakeCopy, reader_check=True
     )
@@ -923,6 +943,67 @@ def test_on_the_copy_the_sessions_run_there_and_production_gets_only_the_readbac
     assert report["target"] == "copy" and report["readback"]["ledger_and_digests_equal"] is True
     written = json.loads(fixture.read_text())
     assert written["projection"] == 1 and written["target"] == "copy" and "copy" not in written
+    assert written["copy_image"] == SOURCE["image"]  # production's own, when no other is named
+
+
+NEXT_IMAGE = "registry.example/verdify-timescaledb@sha256:" + "c" * 64
+
+
+def test_the_copy_runs_the_image_that_is_named_and_the_evidence_names_it(monkeypatch, tmp_path):
+    """#2390: a migration that only the next database image can run is qualified before production has that image."""
+    copy = REAL_COPY(["kubectl"], "verdify-prod", image=NEXT_IMAGE)
+
+    def answer(prefix, namespace, verb, kind, *args, stdin=None):
+        return json.dumps(PRODUCTION[kind])
+
+    monkeypatch.setattr(qualifier, "_kubectl", answer)
+    assert copy.source() == {**SOURCE, "image": NEXT_IMAGE}  # everything else is production's
+    job = qualifier.copy_job("r1", copy.source())["spec"]["template"]["spec"]
+    assert [container["image"] for container in job["containers"]] == [NEXT_IMAGE]
+    default = REAL_COPY(["kubectl"], "verdify-prod")
+    assert default.source() == SOURCE
+
+    def read_json(psql, sql):
+        if psql == ["prod-psql"]:
+            return copy_state(application_name="verdify-qualify-readback")
+        return copy_state(server_version="16.16")
+
+    monkeypatch.setattr(qualifier, "read_json", read_json)
+    monkeypatch.setattr(qualifier, "qualify", lambda migration, *args, **options: {"migration": migration.name})
+    fixture = tmp_path / "f.json"
+    qualifier.qualify_on_copy(
+        Path("343-x.sql"), fixture, ["prod-psql"], copy_factory=FakeCopy, copy_image=NEXT_IMAGE, reader_check=True
+    )
+    written = json.loads(fixture.read_text())
+    assert written["copy_image"] == NEXT_IMAGE
+    assert written["readback"]["server_version"] == {"production": "16.15", "copy": "16.16"}
+
+
+@pytest.mark.parametrize(
+    "image",
+    ["", "sha256:" + "c" * 64, "registry.example/verdify-timescaledb", "registry.example/verdify-timescaledb:gha-1"]
+    + [NEXT_IMAGE[:-1], NEXT_IMAGE + "0", NEXT_IMAGE.upper(), NEXT_IMAGE + "\n", "--privileged " + NEXT_IMAGE],
+)
+def test_only_a_digest_names_the_copys_image(monkeypatch, capsys, image):
+    def untouched(*args, **options):
+        raise AssertionError("the run reached the cluster")
+
+    monkeypatch.setattr(qualifier, "DisposableCopy", untouched)
+    assert qualifier.main(["db/migrations/343-x.sql", "--copy-image=" + image]) == 2
+    assert "names one build by its digest" in capsys.readouterr().err
+
+
+def test_production_never_takes_another_image(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(qualifier, "qualify", lambda *args, **options: seen.append(options) or {"ok": True})
+    monkeypatch.setattr(qualifier, "qualify_on_copy", lambda *args, **options: seen.append(options) or {"ok": True})
+    argv = ["db/migrations/343-x.sql", "--target", "production"]
+    assert qualifier.main([*argv, "--copy-image", NEXT_IMAGE]) == 2 and not seen
+    assert "--copy-image is for the copy" in capsys.readouterr().err
+    assert qualifier.main(argv) == 0 and "copy_image" not in seen.pop()
+    assert qualifier.main(["db/migrations/343-x.sql", "--copy-image", NEXT_IMAGE]) == 0
+    assert seen.pop()["copy_image"] == NEXT_IMAGE
+    capsys.readouterr()
 
 
 def test_a_failed_run_on_the_copy_still_ends_it(monkeypatch):
@@ -941,21 +1022,19 @@ def test_a_failed_run_on_the_copy_still_ends_it(monkeypatch):
 
 @pytest.mark.parametrize("phase", ["Running", "Failed"])
 def test_a_run_creates_and_ends_one_job_whatever_happens(monkeypatch, phase):
-    created, ended = [], []
-    template = {"spec": {"containers": [{"name": "postgres", "image": SOURCE["image"]}]}}
+    created, ended, images = [], [], []
     pod = {"metadata": {"name": "p"}, "status": {"phase": phase, "containerStatuses": [{"ready": True}]}}
     answers = {
-        "statefulset": {"spec": {"template": template}},
-        "cronjob": {"spec": {"jobTemplate": {"spec": SOURCE["job"]}}},
+        **PRODUCTION,
         "networkpolicy": {"items": [DRILL_ONLY, ARCHIVE, LOCAL_ONLY]},
         "pods": {"items": [pod]},
-        "nodes": {"items": [machine("m1")]},
-        "--raw": {"node": {"fs": {"capacityBytes": 100 << 30, "availableBytes": 90 << 30}}},
     }
 
     def kubectl(prefix, namespace, verb, *args, stdin=None):
         if verb == "create":
-            created.append(json.loads(stdin)["kind"])
+            body = json.loads(stdin)
+            created.append(body["kind"])
+            images.extend(container["image"] for container in body["spec"]["template"]["spec"]["containers"])
         return {"get": json.dumps(answers.get(args[0])), "create": "", "logs": "no completed base backup"}[verb]
 
     def run(args, **kwargs):
@@ -964,13 +1043,14 @@ def test_a_run_creates_and_ends_one_job_whatever_happens(monkeypatch, phase):
 
     monkeypatch.setattr(qualifier, "_kubectl", kubectl)
     monkeypatch.setattr(qualifier.subprocess, "run", run)
-    run_copy = REAL_COPY(["kubectl"], "verdify-prod", run_id="r2", sleep=lambda s: None)
+    run_copy = REAL_COPY(["kubectl"], "verdify-prod", run_id="r2", sleep=lambda s: None, image=NEXT_IMAGE)
     if phase == "Failed":
         with pytest.raises(qualifier.QualificationError, match="no completed base backup"):
             run_copy.__enter__()
     else:
         with run_copy as psql:
             assert "p" in psql and ended == []
+    assert images == [NEXT_IMAGE] == [run_copy.evidence["image"]]
     assert created == ["Job"] and ended == [["job", "verdify-qualify-copy-r2"]]
 
 

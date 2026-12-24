@@ -23,7 +23,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / secret-scan` | gitleaks (`ci/gha/gitleaks.sh`, `.gitleaks.toml`): on a pull request over every file that it adds or changes, in the nightly run, in a run by hand and when the rules or the script change over the whole tree; runs on every event, no path filter |
 
 The campaign runs on the TimescaleDB version of production: the one to which the last migration with
-a first-command line moves it (323: 2.29.2), so a pull request that moves production runs its own
+a first-command line moves it (343: 2.29.3), so a pull request that moves production runs its own
 campaign on the new version. When the campaign's image does not have that version, the job fails and
 says so; the image comes first ([how](../runbooks/laptop-operator.md#arming-the-migrate-hook-for-a-first-command-migration)).
 
