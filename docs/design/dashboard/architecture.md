@@ -117,7 +117,7 @@ OIDC sign-in, a same-origin `/api/v1` proxy, and the writes flag.
 
 | Piece | Pin (weather's, except where marked new) |
 |---|---|
-| Runtime and build | Node 24.22.3, pnpm 12.15.0, Vite 8.3.5, TypeScript 6.0.3 |
+| Runtime and build | Node 24.22.1, pnpm 12.15.0, Vite 8.3.5, TypeScript 6.0.3 |
 | UI | React 19.3.1, React Router 8.5.0 in framework mode with SSR through `@react-router/express` 8.5.0, TanStack Query 5.104.5, zod 4.6.7 (jitless), uPlot 1.6.32, IBM Plex self-hosted |
 | Server | Express 5.2.1, `openid-client` 6.8.8 (new) |
 | Contract | openapi-typescript 7.13.0 (weather `web/contract-tools/generate.mjs`) |
