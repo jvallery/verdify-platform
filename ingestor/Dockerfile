@@ -85,7 +85,6 @@ COPY ingestor/ /app/ingestor/
 COPY firmware/lib/greenhouse_solar.h /app/firmware/lib/greenhouse_solar.h
 COPY firmware/greenhouse/controls.yaml /app/firmware/greenhouse/controls.yaml
 COPY verdify_schemas/ /app/verdify_schemas/
-COPY docs/ /app/docs/
 
 # Non-root (uid 1000). Single process — no privilege needed; it connects OUT to
 # the ESP32 / HA / MQTT / Frigate / DB and exposes no inbound port.
