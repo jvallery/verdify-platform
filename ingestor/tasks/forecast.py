@@ -5,8 +5,9 @@ original module. The tasks package __init__ re-exports the public
 surface so every `from tasks import X` still resolves.
 """
 
+from datetime import timedelta, timezone
+
 from ._common import (
-    _DENVER,
     _FORECAST_URL,
     UTC,
     OpenMeteoForecastResponse,
@@ -46,6 +47,12 @@ def _fetch_forecast() -> list[dict] | None:
     if not times:
         return None
     n = len(times)
+    # Every hour of one answer carries the same offset, the one in force when it was made, also past a clock change:
+    # read as Denver wall time, the hours after the change came out an hour wrong.
+    if response.utc_offset_seconds is None:
+        log.warning("Open-Meteo response has no utc_offset_seconds")
+        return None
+    offset = timezone(timedelta(seconds=response.utc_offset_seconds))
 
     def col(name: str) -> list:
         arr = getattr(hourly, name, None)
@@ -55,7 +62,7 @@ def _fetch_forecast() -> list[dict] | None:
     for i in range(n):
         rows.append(
             {
-                "ts": times[i],
+                "ts": datetime.fromisoformat(times[i]).replace(tzinfo=offset).astimezone(UTC),
                 "temp_f": col("temperature_2m")[i],
                 "rh_pct": col("relative_humidity_2m")[i],
                 "dew_point_f": col("dew_point_2m")[i],
@@ -154,10 +161,7 @@ async def forecast_sync(pool: asyncpg.Pool) -> None:
         await conn.execute("DELETE FROM v_runtime_weather_forecast_write WHERE fetched_at < now() - interval '30 days'")
         records = []
         for row in rows:
-            ts = datetime.fromisoformat(row["ts"])
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=_DENVER).astimezone(UTC)
-            records.append((ts, now, *(row.get(name) for name in _FORECAST_COLUMNS)))
+            records.append((row["ts"], now, *(row.get(name) for name in _FORECAST_COLUMNS)))
         # One batch per fetch (#1656): one round trip instead of one INSERT per forecast hour.
         await conn.executemany(
             f"""
