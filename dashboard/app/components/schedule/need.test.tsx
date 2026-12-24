@@ -11,7 +11,7 @@ const SOUTH = "soil_moisture_south_1";
 const need = (changes: Partial<WateringNeed> = {}): WateringNeed => ({
   status: "needs", runs_needed: 2, runs_scheduled: 4, target_low_pct: 40, target_high_pct: 60,
   probes: [{ probe: SOUTH, status: "needs", runs_needed: 2, morning_pct: 43.1 }],
-  runs: [{ started_at: "2026-11-02T14:00:00Z", gal: 38, readings: [{ probe: SOUTH, status: "measured", before_pct: 42, after_pct: 46, rise_pct: 4, fall_pct_per_day: 0.94 }] }],
+  runs: [{ started_at: "2026-11-02T14:00:00Z", gal: 38, readings: [{ probe: SOUTH, status: "measured", before_pct: 42, hour_pct: 47.2, after_pct: 46, rise_pct: 4, fall_pct_per_day: 0.94 }] }],
   ...changes,
 });
 const facts = () => [...document.querySelectorAll("dl > div")].map((row) => text(row));
@@ -22,7 +22,7 @@ test("the need and the schedule stand side by side, with the readings behind the
   expect(screen.getByText("The schedule waters more often than the pots need.")).toBeTruthy();
   expect(screen.getByText(/It changes no schedule/)).toBeTruthy();
   const row = text(document.querySelector("tbody tr"));
-  for (const part of ["South Wall", "38", "42.0", "46.0", "4.0", "0.94", "Measured"]) expect(row).toContain(part);
+  for (const part of ["South Wall", "38", "42.0", "47.2", "46.0", "4.0", "0.94", "Measured"]) expect(row).toContain(part);
 });
 
 test("without a usable reading it says so, and never 0", () => {
@@ -35,6 +35,12 @@ test("a run that did not reach the pot asks for a look at the emitter, not for m
   render(<WateringNeedPanel need={need({ status: "check_emitter", runs_needed: null })} />);
   expect(facts()[0]).toBe("NeededCheck the emitter");
   expect(needSentence({ status: "check_emitter", runs_needed: null, runs_scheduled: 4 })).toMatch(/more runs would not help/);
+});
+
+test("a pot that was still wet gets no number, and the words say that fewer runs may do", () => {
+  render(<WateringNeedPanel need={need({ status: "still_wet", runs_needed: null })} />);
+  expect(facts()[0]).toBe("NeededStill wet");
+  expect(screen.getByText(/fewer runs may do/)).toBeTruthy();
 });
 
 test("the words follow the two numbers, and a pot outside its range at 06:00 is named", () => {

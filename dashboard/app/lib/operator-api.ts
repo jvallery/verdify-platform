@@ -460,7 +460,7 @@ const wateringNeed = z.object({
   probes: z.array(z.object({ probe: text, status: code, runs_needed: maybe(int), morning_pct: maybe(num) })),
   runs: z.array(z.object({
     started_at: text, gal: int,
-    readings: z.array(z.object({ probe: text, status: code, before_pct: maybe(num), after_pct: maybe(num), rise_pct: maybe(num), fall_pct_per_day: maybe(num) })),
+    readings: z.array(z.object({ probe: text, status: code, before_pct: maybe(num), hour_pct: maybe(num), after_pct: maybe(num), rise_pct: maybe(num), fall_pct_per_day: maybe(num) })),
   })),
 });
 const run = z.object({

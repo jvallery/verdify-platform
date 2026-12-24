@@ -6,16 +6,23 @@ lasts (``ingestor/tasks/heartbeat.py``).
 The rule is the one that #2162 applies by hand. For each metered wall run and each trusted probe:
 
 - before: the median of the 15 minutes that end at the start of the run;
-- after: the median of the same 15 minutes one day later;
+- an hour later: the median of the 15 minutes that end an hour after the run;
+- after: the median of the same 15 minutes as before, one day later;
 - rise = after - before;
 - daily fall = what the pot loses from then to the same 15 minutes before the next watering, divided by the days.
 
 Runs needed a week = 7 x daily fall / (rise + daily fall), rounded up, over the last four metered runs. The mean of the
 rises and the mean of the falls go into it. The number keeps a pot where it is, between 40 and 60 % at 06:00.
 
+- A run into a pot that still held 50 % or more says ``still_wet``. A pot takes about 7 points from a run and holds about
+  60 %; the rest runs off. In a full pot the rise only makes up for the fall since the last run, so the formula would
+  confirm every schedule. Such a run gives a fall but no rise, and when it is the newest one there is no number: fewer
+  runs may do. The number comes back with the first run into a drier pot.
 - A run without a usable reading says ``not_measured``. So does one that is followed by another watering within a day.
-- A run that raised the pot by less than 0.6 points says ``check_emitter``. When the newest measured run does, there is
-  no number: more runs would not reach that pot. A run before a repair no longer counts once a later one reached it.
+- A run that raised the pot by less than 0.6 points, an hour later and a day later, says ``check_emitter``. When the
+  newest usable run does, there is no number: more runs would not reach that pot. A run before a repair no longer counts
+  once a later one reached it.
+- Runs whose water the pot lost again within the day give no number either.
 - With several trusted probes the driest pot decides: the largest number.
 
 The number is a proposal. Nothing here writes, and nothing changes a schedule. Reading ``sensor_registry.trusted`` needs
@@ -38,11 +45,15 @@ GREENHOUSE_ID = "vallery"
 DENVER = ZoneInfo("America/Denver")
 WALL_LINES = ("L01", "L02")
 # The climate columns of the probes in the wall pots. ``climate.<column>`` is the sensor's id and its metric key.
-WALL_PROBES = ("soil_moisture_south_1", "soil_moisture_south_2", "soil_moisture_west")
+# ``soil_moisture_south_2`` is not one of them: it is detached, and only its history is left.
+WALL_PROBES = ("soil_moisture_south_1", "soil_moisture_west")
 RUNS_USED = 4
 MIN_RISE = 0.6
+# From here on a pot has no room for a whole run: it holds about 60 % and takes about 7 points.
+WET = 50.0
 TARGET = (40.0, 60.0)
 WINDOW = timedelta(minutes=15)
+HOUR = timedelta(hours=1)
 DAY = timedelta(days=1)
 # A window with fewer readings than this has no median: the probe was silent for most of it.
 MIN_READINGS = 5
@@ -56,8 +67,8 @@ LASTING = timedelta(days=14)
 # A meter delta ends at most this long after the run whose water it holds (``verdify_services.irrigation.runs``).
 MAX_DELTA_SPAN = timedelta(minutes=5)
 
-RunStatus = Literal["measured", "check_emitter", "not_measured"]
-NeedStatus = Literal["needs", "check_emitter", "not_measured"]
+RunStatus = Literal["measured", "still_wet", "check_emitter", "not_measured"]
+NeedStatus = Literal["needs", "still_wet", "check_emitter", "not_measured"]
 
 
 class _Model(BaseModel):
@@ -68,6 +79,7 @@ class ProbeReading(_Model):
     probe: str
     status: RunStatus
     before_pct: float | None
+    hour_pct: float | None
     after_pct: float | None
     rise_pct: float | None
     fall_pct_per_day: float | None
@@ -149,48 +161,78 @@ def watering_gallons(item: Watering, deltas: Sequence[Mapping[str, Any]]) -> int
 
 
 def probe_reading(
-    probe: str, before: float | None, after: float | None, later: float | None, days: float | None
+    probe: str,
+    before: float | None,
+    hour: float | None,
+    after: float | None,
+    later: float | None,
+    days: float | None,
 ) -> ProbeReading:
-    """One probe over one run. ``after`` is None too when the next watering came within a day. ``later`` is the median
+    """One probe over one run. ``hour`` is the median an hour after it. ``after`` is None too when the next watering came within a day. ``later`` is the median
     before the next watering, or now, ``days`` after ``after``."""
     rise = None if before is None or after is None else round(after - before, 1)
     fall = None
     if rise is not None and later is not None and days is not None and days >= 1:
         fall = round((after - later) / days, 2)
-    status: RunStatus = "not_measured" if rise is None else "check_emitter" if rise < MIN_RISE else "measured"
+    status: RunStatus
+    if before is not None and before >= WET:
+        status = "still_wet"
+    elif before is None or rise is None:
+        status = "not_measured"
+    elif rise >= MIN_RISE:
+        status = "measured"
+    elif hour is None:
+        status = "not_measured"
+    else:
+        status = "measured" if hour - before >= MIN_RISE else "check_emitter"
     return ProbeReading(
-        probe=probe, status=status, before_pct=before, after_pct=after, rise_pct=rise, fall_pct_per_day=fall
+        probe=probe,
+        status=status,
+        before_pct=before,
+        hour_pct=hour,
+        after_pct=after,
+        rise_pct=rise,
+        fall_pct_per_day=fall,
     )
 
 
-def runs_needed(rise: float, fall: float) -> int:
-    """7 x fall / (rise + fall), rounded up. A pot that does not dry needs none."""
-    fall = max(fall, 0.0)
+def runs_needed(rise: float, fall: float) -> int | None:
+    """7 x fall / (rise + fall), rounded up; at most 7. A pot that does not dry needs none. None when a run leaves too
+    little in the pot to count on."""
+    rise, fall = max(rise, 0.0), max(fall, 0.0)
+    if rise + fall < MIN_RISE:
+        return None
     return math.ceil(round(7 * fall / (rise + fall), 6))
 
 
 def probe_need(readings: Sequence[ProbeReading]) -> tuple[NeedStatus, int | None]:
     """One probe's answer from its last four runs, newest first."""
-    measured = [item for item in readings if item.status != "not_measured"]
-    if not measured:
+    usable = [item for item in readings if item.status != "not_measured"]
+    if not usable:
         return "not_measured", None
-    if measured[0].status == "check_emitter":
+    if usable[0].status == "still_wet":
+        return "still_wet", None
+    if usable[0].status == "check_emitter":
         return "check_emitter", None
-    reached = [item for item in measured if item.status == "measured"]
-    falls = [item.fall_pct_per_day for item in reached if item.fall_pct_per_day is not None]
-    if not falls:
-        return "not_measured", None
-    rises = [item.rise_pct for item in reached if item.rise_pct is not None]
-    return "needs", runs_needed(sum(rises) / len(rises), sum(falls) / len(falls))
+    # A wet pot dries like any other, so its fall counts; its rise doesn't.
+    falls = [
+        item.fall_pct_per_day for item in usable if item.status != "check_emitter" and item.fall_pct_per_day is not None
+    ]
+    rises = [item.rise_pct for item in usable if item.status == "measured" and item.rise_pct is not None]
+    number = runs_needed(sum(rises) / len(rises), sum(falls) / len(falls)) if falls else None
+    return ("not_measured", None) if number is None else ("needs", number)
 
 
 def wall_need(probes: Sequence[ProbeNeed]) -> tuple[NeedStatus, int | None]:
-    """The driest pot decides. Without a number, a pot that the water does not reach comes before a silent probe."""
+    """The driest pot decides. Without a number, a pot that the water does not reach comes first, then one that is
+    still wet, then a silent probe."""
     numbers = [item.runs_needed for item in probes if item.runs_needed is not None]
     if numbers:
         return "needs", max(numbers)
     if any(item.status == "check_emitter" for item in probes):
         return "check_emitter", None
+    if any(item.status == "still_wet" for item in probes):
+        return "still_wet", None
     return "not_measured", None
 
 
@@ -264,14 +306,21 @@ async def _need_at(conn, at: datetime) -> WateringNeed:
     items = waterings(await conn.fetch(_WATERINGS_SQL, GREENHOUSE_ID, list(WALL_LINES), at, LOOKBACK))
     metered = await _metered(conn, items)
 
-    # The start of each window: before a run, a day later, and before what ends the fall (the next watering, or now).
-    windows: dict[int, tuple[datetime, datetime | None, datetime | None]] = {}
+    # The start of each window: before a run, an hour after it, a day later, and before what ends the fall (the next
+    # watering, or now).
+    windows: dict[int, tuple[datetime, datetime | None, datetime | None, datetime | None]] = {}
     for place, _gal in metered:
         before = items[place].start - WINDOW
         after = before + DAY
         following = items[place + 1].start if place + 1 < len(items) else at
         measurable = after + WINDOW <= following
-        windows[place] = (before, after if measurable else None, following - WINDOW if measurable else None)
+        hour = items[place].end + HOUR
+        windows[place] = (
+            before,
+            hour - WINDOW if hour <= at else None,
+            after if measurable else None,
+            following - WINDOW if measurable else None,
+        )
     morning = _morning(at)
     wanted = {morning, *(start for row in windows.values() for start in row if start is not None)}
     medians = {row["at"]: row for row in await conn.fetch(_MEDIANS_SQL, sorted(wanted), WINDOW)}
@@ -283,10 +332,12 @@ async def _need_at(conn, at: datetime) -> WateringNeed:
     by_probe: dict[str, list[ProbeReading]] = {probe: [] for probe in shown}
     runs: list[NeedRun] = []
     for place, gal in metered:
-        before, after, later = windows[place]
+        before, hour, after, later = windows[place]
         days = None if after is None or later is None else (later - after) / DAY
         readings = [
-            probe_reading(probe, median(before, probe), median(after, probe), median(later, probe), days)
+            probe_reading(
+                probe, median(before, probe), median(hour, probe), median(after, probe), median(later, probe), days
+            )
             for probe in shown
         ]
         for reading in readings:

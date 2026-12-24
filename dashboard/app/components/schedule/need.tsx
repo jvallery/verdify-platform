@@ -11,13 +11,14 @@ type Reading = WateringNeed["runs"][number]["readings"][number];
 type Row = Reading & { key: string; started_at: string; gal: number };
 const probeName = (probe: string) => zoneLabel(probe.replace("soil_moisture_", ""));
 const NOT_MEASURED = "Not measured";
-const CHECK_EMITTER = "Check the emitter";
-const verdictWords = (reading: Reading) => reading.status === "check_emitter" ? CHECK_EMITTER : reading.status === "measured" ? "Measured" : NOT_MEASURED;
+const VERDICTS: Readonly<Record<string, string>> = { measured: "Measured", still_wet: "Still wet", check_emitter: "Check the emitter" };
+const verdictWords = (status: string) => VERDICTS[status] ?? NOT_MEASURED;
 const runsWords = (runs: number) => `${runs} ${runs === 1 ? "run" : "runs"} a week`;
 
 /** The one line under the two numbers: what they mean together, or why there is no number. */
 export function needSentence(need: Pick<WateringNeed, "status" | "runs_needed" | "runs_scheduled">): string {
-  if (need.status === "check_emitter") return "The newest measured run did not reach the probe. Check the emitter; more runs would not help that pot.";
+  if (need.status === "still_wet") return "The pot was still wet when the last run started, so fewer runs may do. A number follows after a run into a drier pot.";
+  if (need.status === "check_emitter") return "The last measured run did not reach the probe. Check the emitter; more runs would not help that pot.";
   if (need.status !== "needs" || need.runs_needed === null) return "No metered wall run has a usable reading before it and a day after it yet.";
   if (need.runs_needed === need.runs_scheduled) return "The schedule matches what the pots need.";
   return need.runs_needed < need.runs_scheduled ? "The schedule waters more often than the pots need." : "The schedule waters less often than the pots need.";
@@ -33,10 +34,11 @@ const COLUMNS: readonly TableColumn<Row>[] = [
   { key: "probe", header: "Probe", cell: (row) => probeName(row.probe) },
   { key: "gal", header: "Water, gal", numeric: true, cell: (row) => formatNumber(row.gal) },
   { key: "before", header: "Before, %", numeric: true, cell: (row) => formatNumber(row.before_pct, 1) },
+  { key: "hour", header: "An hour later, %", numeric: true, cell: (row) => formatNumber(row.hour_pct, 1) },
   { key: "after", header: "A day later, %", numeric: true, cell: (row) => formatNumber(row.after_pct, 1) },
   { key: "rise", header: "Rise", numeric: true, cell: (row) => formatNumber(row.rise_pct, 1) },
   { key: "fall", header: "Fall a day", numeric: true, cell: (row) => formatNumber(row.fall_pct_per_day, 2) },
-  { key: "result", header: "Result", titleAside: true, cell: verdictWords },
+  { key: "result", header: "Result", titleAside: true, cell: (row) => verdictWords(row.status) },
 ];
 
 /** The wall's need beside its schedule (#2193, API-IRR-14). It proposes; only a person or Iris changes a schedule. */
@@ -46,7 +48,7 @@ export function WateringNeedPanel({ need }: { need: WateringNeed }) {
   return <section className="schedule-summary" aria-labelledby="sch-need-title" data-need={need.status}>
     <h2 id="sch-need-title">What the wall pots need</h2>
     <dl>
-      <div><dt>Needed</dt><dd>{number ? runsWords(need.runs_needed!) : need.status === "check_emitter" ? CHECK_EMITTER : NOT_MEASURED}</dd></div>
+      <div><dt>Needed</dt><dd>{number ? runsWords(need.runs_needed!) : verdictWords(need.status)}</dd></div>
       <div><dt>Scheduled</dt><dd>{runsWords(need.runs_scheduled)}</dd></div>
       {need.probes.map((probe) => <div key={probe.probe}><dt>{probeName(probe.probe)} at 06:00</dt><dd>{formatValue(probe.morning_pct, "%")}</dd></div>)}
     </dl>

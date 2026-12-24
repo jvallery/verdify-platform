@@ -27,7 +27,7 @@ if str(ROOT / "api") not in sys.path:
     sys.path.insert(0, str(ROOT / "api"))
 DENVER = ZoneInfo("America/Denver")
 MIN = timedelta(minutes=1)
-SOUTH, SOUTH_2 = "soil_moisture_south_1", "soil_moisture_south_2"
+SOUTH, WEST = "soil_moisture_south_1", "soil_moisture_west"
 # Start, gallons, and the probe's median before the run; the next run's is the one a day later.
 RECORDED = (
     ("2026-11-07 06:46", 29, 19.5),
@@ -122,6 +122,7 @@ def recorded(at: str) -> House:
     for start, gal, before in RECORDED:
         house.run(start, gal)
         house.level(den(start) - wn.WINDOW, before)
+        house.level(den(start) + 55 * MIN, before)  # an hour after the end of a run of 10 minutes
     return house
 
 
@@ -186,33 +187,103 @@ def test_a_probe_that_was_silent_says_not_measured_and_never_zero():
     assert (answer.status, answer.runs_needed, answer.probes[0].morning_pct) == ("not_measured", None, None)
 
 
-def test_the_driest_pot_decides_and_an_untrusted_probe_is_left_out():
-    house = House("2026-12-05 12:00", trusted=(SOUTH, SOUTH_2))
+def test_the_driest_pot_decides():
+    house = House("2026-12-05 12:00", trusted=(SOUTH, WEST))
     now = den("2026-12-05 12:00") - wn.WINDOW
     house.watered("2026-12-01 07:00", 42.0, 46.0)
     house.level(now, 43.0)
     before = den("2026-12-01 07:00") - wn.WINDOW
     for start, value in ((before, 40.0), (before + wn.DAY, 42.0), (now, 36.0)):
-        house.level(start, value, SOUTH_2)
-        house.level(start, 100.0, "soil_moisture_west")
+        house.level(start, value, WEST)
     answer = need(house)
-    assert [(probe.probe, probe.runs_needed) for probe in answer.probes] == [(SOUTH, 2), (SOUTH_2, 4)]
+    assert [(probe.probe, probe.runs_needed) for probe in answer.probes] == [(SOUTH, 2), (WEST, 4)]
     assert answer.runs_needed == 4
 
 
+def test_an_untrusted_probe_is_left_out():
+    house = House("2026-12-05 12:00")
+    house.watered("2026-12-01 07:00", 42.0, 46.0)
+    house.watered("2026-12-01 07:00", 100.0, 100.0, probe=WEST)
+    house.level(den("2026-12-05 12:00") - wn.WINDOW, 43.0)
+    assert [probe.probe for probe in need(house).probes] == [SOUTH]
+
+
+def reading(before, hour, after, later=None, days=None):
+    return wn.probe_reading(SOUTH, before, hour, after, later, days)
+
+
 def test_a_repair_ends_the_emitter_message_at_the_first_run_that_reaches_the_pot():
-    reached = wn.probe_reading(SOUTH, 40.0, 44.0, 42.0, 2.0)
-    missed = wn.probe_reading(SOUTH, 40.0, 40.5, 40.0, 2.0)
-    silent = wn.probe_reading(SOUTH, None, None, None, None)
+    reached = reading(40.0, 46.0, 44.0, 42.0, 2.0)
+    missed = reading(40.0, 40.5, 40.5, 40.0, 2.0)
+    silent = reading(None, None, None)
     assert missed.status == "check_emitter"
-    assert wn.probe_reading(SOUTH, 40.0, 40.6, None, None).status == "measured"
     assert wn.probe_need([reached, missed]) == ("needs", 2)
     assert wn.probe_need([silent, missed, reached]) == ("check_emitter", None)
     # The first reading that reached the pot has no fall yet.
-    assert wn.probe_need([wn.probe_reading(SOUTH, 40.0, 44.0, 43.9, 0.2), missed]) == ("not_measured", None)
+    assert wn.probe_need([reading(40.0, 46.0, 44.0, 43.9, 0.2), missed]) == ("not_measured", None)
 
 
-@pytest.mark.parametrize(("rise", "fall", "runs"), [(4.0, 0.0, 0), (4.0, -0.3, 0), (3.0, 0.5, 1), (3.0, 3.0, 4)])
+def test_the_emitter_is_named_only_when_the_probe_did_not_move_in_the_hour_either():
+    assert reading(40.0, 40.5, 40.5).status == "check_emitter"
+    assert reading(40.0, 40.0, 40.6).status == "measured"
+    assert reading(40.0, 43.0, 40.0).status == "measured"  # it took the water and lost it within the day
+    assert reading(40.0, None, 40.0).status == "not_measured"
+    assert wn.probe_need([reading(40.0, 43.0, 40.0, 37.0, 1.0)]) == ("needs", 7)
+    assert wn.probe_need([reading(40.0, 43.0, 40.0, 39.8, 1.0)]) == ("not_measured", None)
+
+
+def test_a_run_into_a_wet_pot_gives_its_fall_but_no_rise():
+    assert (reading(49.9, 56.0, 55.0).status, reading(50.0, 57.0, 56.0).status) == ("measured", "still_wet")
+    dry, wet = reading(45.0, 52.0, 51.0, 50.0, 1.0), reading(59.0, 60.0, 59.0, 56.0, 1.0)
+    assert wn.probe_need([wet, dry]) == ("still_wet", None)
+    assert wn.probe_need([dry, wet]) == ("needs", 2)  # rise 6, falls 1 and 3
+    # The level before the run is enough: nobody has to wait a day for it.
+    assert wn.probe_need([reading(55.0, None, None), dry]) == ("still_wet", None)
+
+
+def potted(weekdays: tuple[int, ...], fall: float, level: float, weeks: int) -> House:
+    """The pot by the wall (#2193): a run lifts it by 7 points, it holds 60 % at most and falls evenly."""
+    start = den("2026-11-30 07:00")  # a Monday
+    house = House("2026-11-30 07:00")
+    house.at = at = start + weeks * 7 * wn.DAY - timedelta(hours=2)
+    house.slots = [{"days": sum(1 << day for day in weekdays), "enabled": True, "updated_at": start}]
+    levels: list[tuple[datetime, float]] = [(start - wn.DAY, level + fall)]
+
+    def pot(moment: datetime) -> float:
+        since, value = [item for item in levels if item[0] <= moment][-1]
+        return value - fall * ((moment - since) / wn.DAY)
+
+    for day in range(weeks * 7):
+        if day % 7 in weekdays:
+            begins = start + day * wn.DAY
+            house.run(begins.astimezone(DENVER).strftime("%Y-%m-%d %H:%M"), 30)
+            levels.append((begins, min(pot(begins - MIN) + 7, 60.0)))
+    for row in house.rows:
+        for moment in (-wn.WINDOW, 55 * MIN, wn.DAY - wn.WINDOW):
+            house.level(row["started_at"] + moment, round(pot(row["started_at"] + moment), 1))
+    house.level(at - wn.WINDOW, round(pot(at - wn.WINDOW), 1))
+    return house
+
+
+@pytest.mark.parametrize("fall", [0.58, 0.85])
+@pytest.mark.parametrize("weekdays", [(0,), (2, 6), (0, 2, 4, 6), tuple(range(7))])
+def test_a_full_pot_never_confirms_its_own_schedule(weekdays, fall):
+    answer = need(potted(weekdays, fall, 59.0, 6))
+    assert answer.runs_scheduled == len(weekdays)
+    assert (answer.status, answer.runs_needed) == ("still_wet", None)
+
+
+@pytest.mark.parametrize("fall", [0.58, 0.85])
+def test_the_same_pot_needs_one_run_a_week_once_it_has_dried(fall):
+    answer = need(potted((0,), fall, 45.0, 2))
+    assert (answer.status, answer.runs_needed, answer.runs_scheduled) == ("needs", 1, 1)
+    assert need(potted((0, 3), fall, 40.0, 1)).runs_needed == 1
+
+
+@pytest.mark.parametrize(
+    ("rise", "fall", "runs"),
+    [(4.0, 0.0, 0), (4.0, -0.3, 0), (3.0, 0.5, 1), (3.0, 3.0, 4), (-1.0, 2.0, 7), (0.0, 0.5, None)],
+)
 def test_runs_needed_rounds_up(rise, fall, runs):
     assert wn.runs_needed(rise, fall) == runs
 

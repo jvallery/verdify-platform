@@ -682,7 +682,7 @@ export interface paths {
         };
         /**
          * Wall runs needed a week, from the soil probes and the water meter, beside the runs scheduled
-         * @description For each of the last four metered wall runs and each trusted probe in a wall pot: before is the median of the 15 minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides. A proposal: no schedule changes by itself. No MCP tool.
+         * @description For each of the last four metered wall runs and each trusted probe in a wall pot: before is the median of the 15 minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides. A run into a pot that still held 50 % gives no rise, since a full pot would confirm any schedule. A proposal: no schedule changes by itself. No MCP tool.
          */
         readonly get: operations["API-IRR-14"];
         readonly put?: never;
@@ -3914,7 +3914,7 @@ export interface components {
                 readonly probe: string;
                 readonly runs_needed: number | null;
                 /** @enum {string} */
-                readonly status: "needs" | "check_emitter" | "not_measured";
+                readonly status: "needs" | "still_wet" | "check_emitter" | "not_measured";
             }[];
             /** @description The last four metered wall runs, newest first */
             readonly runs: readonly {
@@ -3925,10 +3925,12 @@ export interface components {
                     readonly before_pct: number | null;
                     /** @description Null until a day after the after reading */
                     readonly fall_pct_per_day: number | null;
+                    /** @description An hour after the run */
+                    readonly hour_pct: number | null;
                     readonly probe: string;
                     readonly rise_pct: number | null;
                     /** @enum {string} */
-                    readonly status: "measured" | "check_emitter" | "not_measured";
+                    readonly status: "measured" | "still_wet" | "check_emitter" | "not_measured";
                 }[];
                 /** Format: date-time */
                 readonly started_at: string;
@@ -3938,10 +3940,10 @@ export interface components {
             /** @description Wall runs that the enabled schedules plan for a week */
             readonly runs_scheduled: number;
             /**
-             * @description needs: runs_needed is a number. check_emitter: the newest measured run raised the pot by less than 0.6 points. not_measured: no run has usable readings
+             * @description needs: runs_needed is a number. still_wet: the pot held 50 % or more when the newest usable run started, so fewer runs may do. check_emitter: the newest usable run raised the pot by less than 0.6 points, an hour later and a day later. not_measured: no run has usable readings
              * @enum {string}
              */
-            readonly status: "needs" | "check_emitter" | "not_measured";
+            readonly status: "needs" | "still_wet" | "check_emitter" | "not_measured";
             readonly target_high_pct: number;
             readonly target_low_pct: number;
         };

@@ -852,6 +852,7 @@ paths:
         For each of the last four metered wall runs and each trusted probe in a wall pot: before is the median of the 15
         minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses
         until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides.
+        A run into a pot that still held 50 % gives no rise, since a full pot would confirm any schedule.
         A proposal: no schedule changes by itself. No MCP tool.
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/WateringNeed'}}}}
@@ -2657,7 +2658,7 @@ components:
       type: object
       required: [status, runs_needed, runs_scheduled, target_low_pct, target_high_pct, probes, runs]
       properties:
-        status: {type: string, enum: [needs, check_emitter, not_measured], description: 'needs: runs_needed is a number. check_emitter: the newest measured run raised the pot by less than 0.6 points. not_measured: no run has usable readings'}
+        status: {type: string, enum: [needs, still_wet, check_emitter, not_measured], description: 'needs: runs_needed is a number. still_wet: the pot held 50 % or more when the newest usable run started, so fewer runs may do. check_emitter: the newest usable run raised the pot by less than 0.6 points, an hour later and a day later. not_measured: no run has usable readings'}
         runs_needed: {type: [integer, 'null'], description: Wall runs a week that keep the driest measured pot where it is; null unless status is needs}
         runs_scheduled: {type: integer, description: Wall runs that the enabled schedules plan for a week}
         target_low_pct: {type: number}
@@ -2670,7 +2671,7 @@ components:
             required: [probe, status, runs_needed, morning_pct]
             properties:
               probe: {type: string, description: 'The metric key without climate., as in soil_moisture_south_1'}
-              status: {type: string, enum: [needs, check_emitter, not_measured]}
+              status: {type: string, enum: [needs, still_wet, check_emitter, not_measured]}
               runs_needed: {type: [integer, 'null']}
               morning_pct: {type: [number, 'null'], description: The newest reading at 06:00}
         runs:
@@ -2686,11 +2687,12 @@ components:
                 type: array
                 items:
                   type: object
-                  required: [probe, status, before_pct, after_pct, rise_pct, fall_pct_per_day]
+                  required: [probe, status, before_pct, hour_pct, after_pct, rise_pct, fall_pct_per_day]
                   properties:
                     probe: {type: string}
-                    status: {type: string, enum: [measured, check_emitter, not_measured]}
+                    status: {type: string, enum: [measured, still_wet, check_emitter, not_measured]}
                     before_pct: {type: [number, 'null']}
+                    hour_pct: {type: [number, 'null'], description: An hour after the run}
                     after_pct: {type: [number, 'null'], description: A day later; null too when another watering came first}
                     rise_pct: {type: [number, 'null']}
                     fall_pct_per_day: {type: [number, 'null'], description: Null until a day after the after reading}
