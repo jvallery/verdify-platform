@@ -180,7 +180,6 @@ class ClimateRow(BaseModel):
     solar_azimuth_deg: float | None = None
 
     # Hydroponics (YINMIK)
-    co2_ppm: float | None = Field(default=None, ge=0)
     hydro_ph: float | None = Field(default=None, ge=0, le=14)
     hydro_ec_us_cm: float | None = Field(default=None, ge=0)
     hydro_water_temp_f: float | None = None

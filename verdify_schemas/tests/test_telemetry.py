@@ -38,7 +38,6 @@ class TestClimateRow:
             solar_irradiance_w_m2=510.0,
             dli_today=7.2,
             air_density_kg_m3=1.02,
-            co2_ppm=515.0,
             hydro_ph=6.22,
             hydro_ec_us_cm=2480.0,
             soil_moisture_south_1=38.0,
@@ -71,8 +70,6 @@ class TestClimateRow:
             ClimateRow(ts=NOW, soil_moisture_south_1=120.0)
         with pytest.raises(ValidationError):
             ClimateRow(ts=NOW, soil_ec_south_1=-0.1)
-        with pytest.raises(ValidationError):
-            ClimateRow(ts=NOW, co2_ppm=-1.0)
         with pytest.raises(ValidationError):
             ClimateRow(ts=NOW, air_density_kg_m3=-0.1)
 

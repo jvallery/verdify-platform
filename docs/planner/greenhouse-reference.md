@@ -121,7 +121,8 @@ measured watts are from October 21 to December 23, 2026
   on December 23, it needs no correction, but it can be off by about 15%. The older one gives lux.
 - **Water:** the meter (DAE AS200U-75P) gives one pulse a gallon and counts all water, the sink and a hose included. Its
   scale was never checked.
-- **Not usable:** carbon dioxide. **Not measured:** the level in the rack's tank, gas, the lamps' electricity.
+- **Not measured:** carbon dioxide (no value of its probe could be used), the level in the rack's tank, gas, the lamps'
+  electricity.
 
 ## Protection Limits
 
