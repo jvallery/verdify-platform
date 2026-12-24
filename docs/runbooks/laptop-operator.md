@@ -280,13 +280,13 @@ what is applied (`SELECT max(seq) FROM schema_migrations`). If nothing is, nothi
 
 A session that loaded the old library ends at its next statement, so once the update is committed, restart the
 programs that keep sessions: the setpoint server, the DB exporter and the ingestor. The three paused clients come back
-with new sessions, Grafana opens new ones by itself, and the planner has none. No session from before the update may
-remain:
+with new sessions, Grafana opens new ones by itself, and the planner has none. No session from before the end of the
+update may remain (`applied_at` is its start):
 
 ```bash
 scripts/verdify-db.sh prod -c "SELECT usename, count(*), max(state_change) FROM pg_stat_activity
   WHERE backend_type = 'client backend'
-    AND backend_start < (SELECT max(applied_at) FROM schema_migrations) GROUP BY 1;"
+    AND backend_start < (SELECT max(applied_at + duration_ms * interval '1 ms') FROM schema_migrations) GROUP BY 1;"
 ```
 
 The server has two more databases with the extension, `postgres` and `template1`. The first start of the image put it
