@@ -210,8 +210,6 @@ class Database:
         return [row for row in self.changes if row["parameter"] == param]
 
     async def fetch(self, sql, *args):
-        if "FROM v_active_plan" in sql:
-            raise AssertionError("the dispatcher reads no plan (climate refactor 4.2)")
         if "FROM v_desired_state_current" in sql:
             assert "WHERE greenhouse_id = $1" in sql and args == ("vallery",)
             if self.desired_error is not None:

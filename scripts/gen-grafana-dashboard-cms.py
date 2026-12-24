@@ -2,7 +2,7 @@
 """Regenerate the Grafana dashboard ConfigMaps from dashboard JSON sources.
 
 The live graphs.verdify.ai Grafana provisions its dashboards from
-deploy/k8s/components/grafana/generated/dashboards-cm-{0,1,2}.yaml — each holds
+deploy/k8s/components/grafana/generated/dashboards-cm-{0,1,3}.yaml — each holds
 a subset of the public dashboards as ConfigMap data keys (split to stay under
 the 1 MiB ConfigMap limit). This script refreshes every existing .json data key
 from its source file, preserving the existing CM→dashboard assignment (so a JSON

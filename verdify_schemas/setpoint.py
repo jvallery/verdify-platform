@@ -1,7 +1,7 @@
 """Setpoint DB row schemas — every shape the setpoint tables take.
 
 - SetpointChange     → setpoint_changes (events, + confirmed_at from mig 084)
-- SetpointPlanRow    → setpoint_plan    (per-waypoint row; the active plan lives here)
+- SetpointPlanRow    → setpoint_plan    (per-waypoint row of a stored plan)
 - SetpointSnapshot   → setpoint_snapshot (cfg_* readback from ESP32)
 - SetpointClamp      → setpoint_clamps  (Tier 1 #2 audit when planner values got clamped)
 """
@@ -48,9 +48,7 @@ class SetpointChange(BaseModel):
 class SetpointPlanRow(BaseModel):
     """setpoint_plan hypertable row — one waypoint × parameter × plan_id.
 
-    The planner emits 10-20 of these per plan via set_plan; the dispatcher
-    resolves which is active via v_active_plan (DISTINCT ON parameter, newest
-    created_at wins). is_active flips to false when a newer plan supersedes.
+    No plan has been written since climate refactor 4.2; the stored ones stay.
     """
 
     model_config = ConfigDict(extra="ignore")

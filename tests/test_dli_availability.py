@@ -18,7 +18,6 @@ def _dashboard_panels():
 def test_migration_preserves_raw_proxy_and_creates_product_contract():
     sql = MIGRATION.read_text()
     assert "CREATE TABLE IF NOT EXISTS public.dli_validity_intervals" in sql
-    assert "CREATE OR REPLACE VIEW public.v_dli_forensic_history" in sql
     assert "CREATE OR REPLACE VIEW public.v_dli_current" in sql
     assert "CREATE OR REPLACE VIEW public.v_dli_daily" in sql
     assert "forensic_proxy_dli_mol_m2_day" in sql
@@ -34,14 +33,6 @@ def test_migration_preserves_raw_proxy_and_creates_product_contract():
 
 def test_product_views_do_not_promote_legacy_numeric_proxy():
     sql = MIGRATION.read_text()
-    estimated = sql.split("CREATE OR REPLACE VIEW public.v_estimated_plant_dli", 1)[1].split(
-        "CREATE OR REPLACE VIEW public.v_lighting_daily", 1
-    )[0]
-    assert "NULL::numeric AS sensor_dli" in estimated
-    assert "NULL::numeric AS corrected_solar_dli" in estimated
-    assert "NULL::numeric AS estimated_plant_dli" in estimated
-    assert "'UNAVAILABLE'::text AS dli_status" in estimated
-
     daily_kpi = sql.split("CREATE OR REPLACE VIEW public.v_daily_kpi", 1)[1].split(
         "CREATE OR REPLACE VIEW public.v_iris_planning_context", 1
     )[0]
@@ -56,44 +47,6 @@ def test_product_views_do_not_promote_legacy_numeric_proxy():
         "dli_valid_to",
     ):
         assert field in daily_kpi
-
-    for surface in (
-        "public.v_weekly_summary",
-        "public.v_monthly_summary",
-        "public.fn_period_summary",
-        "public.v_harvest_story",
-        "public.v_grower_economics_story",
-        "public.fn_forecast_dli",
-    ):
-        assert f"CREATE OR REPLACE {'FUNCTION' if '.fn_' in surface else 'VIEW'} {surface}" in sql
-    assert sql.count("NULL::numeric AS dli_avg") == 2
-    assert "NULL::double precision AS dli_final" in sql
-    assert "NULL::double precision AS kg_per_mol_dli" in sql
-    forecast = sql.split("CREATE OR REPLACE FUNCTION public.fn_forecast_dli", 1)[1].split(
-        "CREATE OR REPLACE VIEW public.v_greenhouse_now", 1
-    )[0]
-    assert "NULL::numeric" in forecast
-    assert "direct_radiation_w_m2" not in forecast
-
-    estimated_compat = sql.split(
-        "CREATE OR REPLACE VIEW public.v_estimated_dli",
-        1,
-    )[1].split("CREATE OR REPLACE VIEW public.v_weekly_summary", 1)[0]
-    assert "NULL::numeric AS est_natural_dli" in estimated_compat
-    assert "outdoor_lux_glazing_model_not_interior_crop_dli" in estimated_compat
-    assert "fn_glazing_transmission" not in estimated_compat
-    assert "0.0185" not in estimated_compat
-
-
-def test_whole_schema_has_no_active_outdoor_proxy_dli_view():
-    schema = (ROOT / "db/schema.sql").read_text()
-    estimated = schema.split("CREATE VIEW public.v_estimated_dli AS", 1)[1].split(
-        "ALTER VIEW public.v_estimated_dli", 1
-    )[0]
-    assert "NULL::numeric AS est_natural_dli" in estimated
-    assert "outdoor_lux_glazing_model_not_interior_crop_dli" in estimated
-    assert "fn_glazing_transmission" not in estimated
-    assert "0.0185" not in estimated
 
 
 def test_broken_dli_sensor_is_not_active_or_required_metadata():

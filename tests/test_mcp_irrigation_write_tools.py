@@ -734,7 +734,6 @@ def test_no_tool_or_service_touches_the_trigger_tables_or_reads_the_writes_switc
     sources["_irrigation_write"] = inspect.getsource(mcp_server._irrigation_write)
     sources["writes.py"] = (ROOT / "verdify_services/irrigation/writes.py").read_text()
     for name, source in sources.items():
-        assert "plan_delivery_log" not in source, name
         assert "planner_trigger_ledger" not in source, name
         assert "os.environ" not in source and "getenv" not in source, name
     assert "DASHBOARD_WRITES_ENABLED" not in (ROOT / "mcp/server.py").read_text()

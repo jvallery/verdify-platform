@@ -91,9 +91,8 @@ def test_a_write_newer_than_the_stored_row_gets_a_row_even_when_the_value_repeat
     assert chosen == {"mister_water_budget_gal"}
 
 
-def test_the_write_lookup_reads_no_plan_and_has_no_dense_fallback():
-    """DISPATCHER-06: plans are retired, and a failed lookup fails the pass instead of storing every readback."""
-    assert "v_active_plan" not in ingestor._READBACK_WRITES_SQL
+def test_the_write_lookup_has_no_dense_fallback():
+    """DISPATCHER-06: a failed lookup fails the pass instead of storing every readback."""
     source = inspect.getsource(ingestor._readback_writes)
     assert "except" not in source and "return None" not in source
 

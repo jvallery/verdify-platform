@@ -109,18 +109,6 @@ class TestSchema:
         )
         assert int(val) == 1, "setpoint_clamps is not a hypertable"
 
-    def test_override_activity_view_queryable(self):
-        val = db_query("SELECT count(*) FROM v_override_activity_24h")
-        assert val is not None
-
-    def test_clamp_activity_view_queryable(self):
-        val = db_query("SELECT count(*) FROM v_clamp_activity_24h")
-        assert val is not None
-
-    def test_plan_transition_audit_function_exists(self):
-        val = db_query("SELECT to_regprocedure('fn_plan_transition_audit(text,interval,interval)')::text")
-        assert val == "fn_plan_transition_audit(text,interval,interval)"
-
     def test_setpoint_clamps_carries_plan_transition_metadata(self):
         val = db_query(
             "SELECT count(*) FROM information_schema.columns "
@@ -351,14 +339,6 @@ class TestHeapPressureObservability:
             "open_vent_mister_assist || !polb(verdify_policy::kPF_sw_mister_closes_vent, id(mister_closes_vent)) || !vent_is_open"
             in body
         )
-
-    def test_greenhouse_state_refresh_registered(self):
-        migration = (REPO_ROOT / "db/migrations/098-greenhouse-state-refresh.sql").read_text()
-        assert "CREATE OR REPLACE FUNCTION refresh_greenhouse_state" in migration
-        assert "CREATE OR REPLACE VIEW v_greenhouse_state" in migration
-        assert "interval '14 days'" in migration
-        assert "Compatibility no-op" in migration
-        assert "ORDER BY equipment, ts DESC, state ASC" in migration
 
     def test_alert_monitor_refreshes_existing_alert_payloads(self):
         body = _tasks_source()
@@ -709,26 +689,6 @@ class TestSprint18Wiring:
         for stale in ["abs(last - val) < 0.1", "abs(last - val) < 0.05", "abs(last - val) < 0.02"]:
             assert stale not in body, f"DI-1 left behind an old absolute dead-band check: {stale}"
 
-    # ── PL-5: replan dampening ──
-    def test_pl5_sigma_gate_present(self):
-        body = self._read(self.TASKS_PATH)
-        assert "SIGMA_MULTIPLIER" in body, "PL-5 σ-gate constant must be defined"
-        assert "SIGMA_HISTORY_DAYS" in body, "PL-5 σ-history window constant must be defined"
-        assert "STDDEV(delta)" in body, "PL-5 must compute STDDEV over forecast_deviation_log"
-
-    # ── FW-2: oscillation views ──
-    def test_fw2_view_v_daily_oscillation(self):
-        from conftest import db_query
-
-        val = db_query("SELECT to_regclass('v_daily_oscillation')::text")
-        assert val == "v_daily_oscillation", "FW-2: v_daily_oscillation view missing"
-
-    def test_fw2_view_summary(self):
-        from conftest import db_query
-
-        val = db_query("SELECT to_regclass('v_daily_oscillation_summary')::text")
-        assert val == "v_daily_oscillation_summary", "FW-2: v_daily_oscillation_summary view missing"
-
     # ── FW-3: physics invariants ──
     def test_fw3_invariants_table_defined(self):
         body = self._read(self.TASKS_PATH)
@@ -1060,7 +1020,7 @@ class TestEntityMapCoverage:
     """
 
     # Every non-switch param the dispatcher emits from static code paths. The
-    # planner-driven tactical knobs come from v_active_plan and are too dynamic
+    # planner-driven tactical knobs come from setpoint_plan and are too dynamic
     # to fully enumerate here — but ANY new static addition should extend this
     # set AND be cross-checked against PARAM_TO_ENTITY.
     STATIC_PARAMS = frozenset(
@@ -1121,7 +1081,7 @@ class TestPlannerToDispatcherE2E:
     """TE-2 (Sprint 19): seed a setpoint_plan row → run dispatcher → assert a
     setpoint_changes row lands with source='plan' and the correct value.
 
-    Exercises the full v_active_plan → setpoint_dispatcher → DB path.
+    Exercises the full setpoint_plan → setpoint_dispatcher → DB path.
     Mocks push_to_esp32 so the test doesn't drive real hardware.
     """
 

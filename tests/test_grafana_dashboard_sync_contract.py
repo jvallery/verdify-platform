@@ -22,6 +22,5 @@ def test_changed_oversized_buckets_use_in_place_replace_without_force():
     assert _sync_option(1) == "Replace=true"
 
 
-def test_unchanged_dashboard_buckets_keep_their_existing_ssa_contract():
-    assert _sync_option(2) == "ServerSideApply=true"
+def test_the_older_dashboards_keep_the_ssa_contract():
     assert _sync_option(3) == "ServerSideApply=true"

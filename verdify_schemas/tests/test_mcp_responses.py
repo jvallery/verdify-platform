@@ -301,7 +301,7 @@ class TestOutcomeKpi:
                     },
                 ],
             },
-            source_tables=["daily_summary", "v_climate_action_daily_scorecard", "climate_action_log"],
+            source_tables=["daily_summary", "fn_climate_action_daily_scorecard", "climate_action_log"],
         )
 
         dumped = r.model_dump()

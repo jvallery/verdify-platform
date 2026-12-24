@@ -27,22 +27,20 @@ import pytest
 from verdify_schemas.activity import ActivityLogRow, DesiredStateRow
 from verdify_schemas.alerts import AlertLogRow
 from verdify_schemas.crop_profiles import CropTargetProfile
-from verdify_schemas.crops import Crop, CropEvent, CropTaskRow, Observation
+from verdify_schemas.crops import Crop, CropEvent, Observation
 from verdify_schemas.daily import DailySummaryRow
 from verdify_schemas.greenhouse_brief import GreenhouseBriefRow
 from verdify_schemas.irrigation import IrrigationCommandRow, IrrigationLedgerRow, IrrigationPushRow
 from verdify_schemas.mcp_responses import OUTCOME_COMPOSITE_METRICS, ScorecardResponse
 from verdify_schemas.media import ImageObservation
 from verdify_schemas.operations import (
-    ConsumablesLog,
     Harvest,
     IrrigationLog,
     IrrigationSchedule,
-    LabResult,
     MaintenanceLog,
     Treatment,
 )
-from verdify_schemas.plan import PlanDeliveryLogRow, PlanJournalRow
+from verdify_schemas.plan import PlanJournalRow
 from verdify_schemas.setpoint import (
     SetpointChange,
     SetpointClamp,
@@ -194,7 +192,6 @@ DB_BACKED = [
     (SetpointSnapshot, "setpoint_snapshot"),
     (SetpointClamp, "setpoint_clamps"),
     (PlanJournalRow, "plan_journal"),
-    (PlanDeliveryLogRow, "plan_delivery_log"),
     (DailySummaryRow, "daily_summary"),
     (AlertLogRow, "alert_log"),
     (GreenhouseBriefRow, "greenhouse_brief"),
@@ -206,17 +203,13 @@ DB_BACKED = [
     (Harvest, "harvests"),
     (IrrigationLog, "irrigation_log"),
     (IrrigationSchedule, "irrigation_schedule"),
-    (LabResult, "lab_results"),
     (MaintenanceLog, "maintenance_log"),
-    (ConsumablesLog, "consumables_log"),
     (CropTargetProfile, "crop_target_profiles"),
     (UtilityCost, "utility_cost"),
     (ImageObservation, "image_observations"),
     (SensorRegistry, "sensor_registry"),
     (ESP32LogRow, "esp32_logs"),
     (DataGap, "data_gaps"),
-    # Operator rows: crop tasks
-    (CropTaskRow, "crop_tasks"),
     # Migration 280 (VD-30): the dashboard's write record. Skips until 280 is in the DB it reads.
     (ActivityLogRow, "activity_log"),
     (DesiredStateRow, "desired_state"),

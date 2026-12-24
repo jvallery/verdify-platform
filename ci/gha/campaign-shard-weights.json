@@ -47,13 +47,11 @@
     "tests/test_dashboard_db_settings_parity.py": 13,
     "tests/test_dashboard_db_settings_reads.py": 6,
     "tests/test_dashboard_db_v2_reads.py": 8,
-    "tests/test_dashboard_db_vpd_envelope_306.py": 6,
     "tests/test_dashboard_db_water_day_304.py": 8,
     "tests/test_dashboard_db_water_power_335.py": 15,
     "tests/test_dashboard_db_water_reset_321.py": 3,
     "tests/test_dashboard_db_writes.py": 14,
     "tests/test_forecast_verification_contract.py": 11,
-    "tests/test_public_band_lineage.py": 4,
     "tests/test_scorecard_semantics.py": 7
   }
 }
