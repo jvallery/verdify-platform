@@ -207,6 +207,57 @@ def test_transaction_stops_when_the_writer_lease_is_lost_on_the_way(monkeypatch,
     assert [entry[1] for entry in order] == ["svc-irr_program_begin"]
 
 
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("lease", "writer_lease_not_held"),
+        ("reconnect", "transport_generation_changed"),
+        ("client", "transport_client_changed"),
+    ],
+)
+@pytest.mark.parametrize("moment", ["waits_for_the_lock", "first_pause"])
+def test_transaction_asks_before_its_first_call(monkeypatch, moment, fault, reason):
+    """What was true when the program was accepted does not count after a wait: not even its begin goes out."""
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    lease = {"held": True}
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    monkeypatch.setattr(shared, "transport_generation", shared.transport_generation)
+    order: list = []
+
+    def fail():
+        if fault == "lease":
+            lease["held"] = False
+        elif fault == "reconnect":
+            shared.transport_generation += 1
+        else:
+            _install_client(order)
+
+    async def scenario():
+        _install_client(order)
+
+        async def pace():
+            if moment == "first_pause":
+                fail()
+
+        monkeypatch.setattr(esp32_push, "_pace_command", pace)
+        esp32_push._reset_queue_for_loop(asyncio.get_running_loop())
+        lock = esp32_push._PUSH_LOCK
+        async with lock:
+            task = asyncio.create_task(push_policy_transaction([PolicyServiceCall("irr_program_begin", {})]))
+            while not lock._waiters:
+                assert not task.done()
+                await asyncio.sleep(0)
+            if moment == "waits_for_the_lock":
+                fail()
+        return await asyncio.wait_for(task, timeout=60)
+
+    result = asyncio.run(scenario())
+    assert not result.ok
+    assert result.failure.index == 0
+    assert result.failure.reason == reason
+    assert order == []
+
+
 @pytest.mark.parametrize("fault", ["error", "no_answer"])
 def test_transaction_stops_at_the_call_that_fails(monkeypatch, fault):
     """No later call goes out, and a call without an answer counts as unknown, not as sent."""
