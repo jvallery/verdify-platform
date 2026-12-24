@@ -397,7 +397,7 @@ def test_the_validate_parts_carry_the_work_of_the_retired_registry_steps():
     text = (ROOT / "scripts" / "ci-local.sh").read_text()
     for target in ("test-greenhouse-logic", "test-running-alone", "test-gap-log", "test-climate-law"):
         assert target in text, target
-    assert "replay_overrides" in text
+    assert "climate-law-replay" in text
     assert "tests/test_gha_firmware_secretless_compile.py" in text
 
 
