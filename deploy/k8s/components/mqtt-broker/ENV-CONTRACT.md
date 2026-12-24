@@ -34,9 +34,8 @@ The broker is reachable **cross-namespace** as
 `verdify-mqtt.verdify-prod.svc.cluster.local`. The in-namespace prod publisher
 can use the short name `verdify-mqtt`; cross-namespace subscribers MUST use the
 FQDN. The `allow-mqtt-fanout` NetworkPolicy accepts `1883` from the in-namespace
-ingestor (publisher) and from any namespace labelled
-`app.kubernetes.io/part-of=verdify` (subscriber envs), so a new subscriber
-namespace does not require a policy edit.
+ingestor (publisher) and from nobody else. A new subscriber namespace gets its
+own peer there, because the broker asks for no password.
 
 ## Env keys
 

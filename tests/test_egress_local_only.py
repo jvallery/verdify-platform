@@ -1,14 +1,16 @@
 """#1351/#1363 (Jason 2026-11-05: Verdify runs local-only): egress-local-only bounds every
-verdify-prod component without its own allowlist to the cluster, and only the declared exceptions
+verdify-prod component without its own allowlist to its namespace, four of them also to the shared Traefik, and only the declared exceptions
 keep public egress."""
 
 import ipaddress
 
 import pytest
 from conftest import rendered_objects
+from test_egress_api_hermes_allowlist import DNS
 from test_egress_boundary import pod_labels, policies, selected
 
 LOCAL = "egress-local-only"
+SHARED = "egress-shared-traefik"
 # Workloads whose own policy may reach the public internet, with the decision that allows it.
 PUBLIC_BY_DECISION = {
     "verdify-outbound",  # Open-Meteo (accepted, #1351 row 6)
@@ -35,13 +37,26 @@ def reaches_public(policy):
     return False
 
 
-def test_local_only_allows_the_cluster_and_no_site_or_public_address(rendered):
+def test_local_only_allows_name_lookups_and_the_pods_of_the_namespace(rendered):
     local = policies(rendered)[LOCAL]
     assert local["spec"]["policyTypes"] == ["Egress"]
-    (rule,) = local["spec"]["egress"]
-    assert "ports" not in rule
-    assert [peer["ipBlock"] for peer in rule["to"]] == [{"cidr": "10.0.0.0/8"}, {"cidr": "172.16.0.0/12"}]
-    assert not reaches_public(local)
+    pods, lookups = local["spec"]["egress"]
+    assert pods == {"to": [{"podSelector": {}}]}
+    assert lookups["to"] == [DNS]
+    assert sorted((p["protocol"], p["port"]) for p in lookups["ports"]) == [("TCP", 53), ("UDP", 53)]
+
+
+def test_only_the_callers_of_the_shared_traefik_reach_it(rendered):
+    shared = policies(rendered)[SHARED]
+    [rule] = shared["spec"]["egress"]
+    [peer] = rule["to"]
+    assert peer["namespaceSelector"] == {"matchLabels": {"kubernetes.io/metadata.name": "traefik-apps"}}
+    assert peer["podSelector"]["matchLabels"]["app.kubernetes.io/name"] == "traefik"
+    assert rule["ports"] == [{"protocol": "TCP", "port": 8443}]
+    local = policies(rendered)[LOCAL]["spec"]["podSelector"]
+    callers = {w: labels for w, labels in pod_labels(rendered) if selected(shared["spec"]["podSelector"], labels)}
+    assert set(callers) == {"verdify-grafana", "verdify-greenhouse-brief", "verdify-lab-publisher", "verdify-vision"}
+    assert all(selected(local, labels) for labels in callers.values())
 
 
 def test_every_pod_is_bounded_and_only_declared_exceptions_reach_the_internet(rendered):

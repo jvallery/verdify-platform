@@ -39,15 +39,15 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: ingestor
 rules:
-  # create/list/watch cannot be restricted to a resourceName by the API server.
+  # The API server cannot restrict create to one name.
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
-    verbs: ["create", "list", "watch"]
-  # get/update/patch/delete scoped to the ONE lease this fence owns.
+    verbs: ["create"]
+  # The one lease that this fence owns: writer_lease.py reads it and replaces it, nothing else.
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     resourceNames: ["verdify-ingestor-writer"]
-    verbs: ["get", "update", "patch", "delete"]
+    verbs: ["get", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

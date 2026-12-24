@@ -757,7 +757,7 @@ class TestRenderedNetworkAndMount:
                                 {
                                     "key": "app.kubernetes.io/component",
                                     "operator": "In",
-                                    "values": ["api", "ingestor", "hermes-iris"],
+                                    "values": ["ingestor", "hermes-iris"],
                                 }
                             ]
                         }

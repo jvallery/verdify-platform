@@ -74,12 +74,12 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: edge-traefik
 spec:
-  # the marketing/web tiers fronted by the tier-2 Traefik.
+  # the web tiers fronted by the tier-2 Traefik.
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: [www, lab-site, api, mcp]
+        values: [lab-site, api, mcp]
   policyTypes:
     - Ingress
   ingress:
