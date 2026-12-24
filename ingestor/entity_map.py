@@ -178,8 +178,8 @@ ESPHOME_FEEDBACK_MAP: dict[str, str] = {
     "center_leachate_ec": "ec_runoff_center",
     "center_effluent_ec": "ec_runoff_center",
     "center_tray_ec": "ec_runoff_center",
-    # Canopy PAR meter (#1184): par_probe at address 10 on modbus_main, sensor canopy_ppfd (PR #1494). It stays here,
-    # outside CLIMATE_MAP, until the flashed firmware emits it; an absent meter sends nothing and the column stays NULL.
+    # PAR meter (#1184): par_probe at address 10 on modbus_main, measuring since 24 November 2026. It alone makes the
+    # daily light sum. A meter that does not answer sends nothing, and the column stays NULL.
     "canopy_ppfd": "ppfd_umol_m2_s",
 }
 
