@@ -9,8 +9,12 @@ keeps no picture. Rows from before #2196 hold the old, longer answer in
 
 ## Capture time
 
-The schedule is **12:00 America/Denver** every day (`0 12 * * *`, with an explicit
-Kubernetes `timeZone`): in daylight all year.
+The schedule is **9:45 America/Denver** every day (`45 9 * * *`, with an explicit
+Kubernetes `timeZone`): in daylight all year, and before the orchids' mist. That mist
+starts an hour before solar noon and leaves drops on the lens of `greenhouse_2` until
+about 15 minutes after its end. On December 23, 2026 the picture of that camera was
+sharp at 8:30, 9:15, 9:40 AM and 3:30 PM and blurred at noon and 1:45 PM. The fogger ran
+in the morning too and left the lens clear.
 
 After delivery, check the CronJob's `schedule` and `timeZone`, then the next
 natural Job's scheduled timestamp and successful completion. Confirm a fresh

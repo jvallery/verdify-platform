@@ -40,31 +40,31 @@ It sends a value, reads back what the controller has stored, and reports it when
 
 ## How a change reaches the greenhouse
 
-The owner can change the band and the watering times without a new program. A click in the dashboard reached the controller after 3.4 seconds (median of 32 tries, November 2026).
+The owner can change the band and the watering times without new software. A click in the dashboard reached the controller after 3.4 seconds (median of 32 tries, November 2026).
 
-A change of the rules needs a new program, and that takes five steps:
+A change of the rules needs new software for the controller, and that takes five steps:
 
 <div class="flow-steps">
-<div class="flow-step"><strong>One version</strong><p>The program is built from one exact version of the public code.</p></div>
+<div class="flow-step"><strong>One version</strong><p>The software is built from one exact version of the public code.</p></div>
 <div class="flow-step"><strong>Tests</strong><p>A simulated greenhouse runs through a whole year of weather, minute by minute, with the new rules and with a reference. Every difference is an error.</p></div>
-<div class="flow-step"><strong>Signature</strong><p>The finished program is signed. What is loaded later must match the signature and its checksum.</p></div>
+<div class="flow-step"><strong>Signature</strong><p>The finished software is signed. What is loaded later must match the signature and its checksum.</p></div>
 <div class="flow-step"><strong>Refusal</strong><p>The release stops while an urgent alert is open (only the one for the tank does not count), while the last reading is older than five minutes, or when the old version is not at hand for the way back.</p></div>
 <div class="flow-step"><strong>Check</strong><p>Afterwards the controller must report the new version and send good readings.</p></div>
 </div>
 
-The refusal is strict, for better and worse. On December 22, 2026 two unresolved alerts about missed watering stood in the way of any new program, even an urgent one. A person can overrule the refusal, but has to give a reason, and that is recorded.
+The refusal is strict, for better and worse. On December 22, 2026 two unresolved alerts about missed watering stood in the way of any new software, even an urgent repair. A person can overrule the refusal, but has to give a reason, and that is recorded.
 
 ## Dates
 
-- **December 2023:** The greenhouse gets its new shell.
-- **August 5, 2025:** The first reading is stored.
-- **March 24, 2026:** The AI writes its first climate plan.
-- **November 15, 2026:** Our review shows what the plans brought.
-- **November 16, 2026:** The planner is switched off, and the nine rules begin.
-- **December 22, 2026:** An [audit](https://github.com/jvallery/verdify-platform/blob/main/docs/reviews/platform-audit-2026-12-22.md) checks the whole system.
+- **December 2023:** The greenhouse got its new shell.
+- **August 5, 2025:** The first reading was stored.
+- **March 24, 2026:** The AI wrote its first climate plan.
+- **November 15, 2026:** Our review showed what the plans had brought.
+- **November 16, 2026:** The planner was switched off, and the nine rules began.
+- **December 22, 2026:** An [audit](https://github.com/jvallery/verdify-platform/blob/main/docs/reviews/platform-audit-2026-12-22.md) checked the whole system.
 
 ## What we would do again, and what not
 
 - **Again: the rules next to the machines.** Networks and servers fail. The climate goes on without them.
-- **Not again: a planner before a check that its plans arrive.** [What the AI did, and what it does now](/ai) tells that story.
+- **Not again: a planner before a check that its plans arrive.** [The page about the AI](/ai) tells that story.
 - **Not again: trust in a switch.** In May 2026 a fertilizer valve opened 45 times and passed almost no water, and no program noticed. [Water](/water) tells that one.

@@ -16,9 +16,9 @@ Verdify is one real greenhouse in Longmont, Colorado, built against the wall of 
 
 ## The shell
 
-The greenhouse is a long hexagon, about 28 feet long and 14 feet wide, 8 feet high at the walls and 12 feet at the peak. That makes 367 square feet of floor and 3,614 cubic feet of air.
+The greenhouse is a long hexagon, about 28 feet long and 14 feet wide, about 8 feet high at the walls and 12 feet at the peak. That makes 367 square feet of floor and 3,614 cubic feet of air.
 
-The shell is milky polycarbonate, two thin sheets with air between them, 6 millimeters in all. It has been in place since December 2023 and scatters the sunlight. Its area is about 800 square feet, a little more than twice the floor, and heat leaves through all of it. The north wall is shared with the house. A tree shades the east side in the morning.
+The shell is milky polycarbonate, two thin sheets with air between them, 6 millimeters in all. It has been in place since December 2023 and scatters the sunlight. Its area is about 800 square feet, a little more than twice the floor, and heat leaves through all of it. A tree shades the east side in the morning.
 
 <figure class="media-figure"><a href="/static/photos/interior-south-zone.jpg"><img src="/static/photos/interior-south-zone.jpg" alt="The south end from inside, with two round fans in the walls, mist nozzles on pipes, yellow canna lilies in pots and small orchids on wire shelves." loading="lazy"></a><figcaption>The south end in May 2025: two exhaust fans, mist nozzles, canna lilies in flower, orchids on the shelves.</figcaption></figure>
 
@@ -44,7 +44,7 @@ In winter the south wall is warm and dry, and the other three are cool and damp.
 
 In summer it is the other way around. On the afternoons of June and July 2026 the north wall was the hottest and driest, with 87.2 F on average, because the hot outside air comes in there. Fog and mist cooled that air on its way to the fans in the south, and the south wall had 81.5 F, almost 4 F less than outdoors.
 
-The chart shows the last three days at three of the walls. Look at the line of the south wall: it jumps with every burn of the furnace.
+The chart shows the last three days at three of the walls. In the cold months the line of the south wall jumps with every burn of the furnace.
 
 <iframe class="home-panel-card__iframe" title="Temperature at the south, east and west walls, last 3 days" src="https://graphs.verdify.ai/d-solo/site-climate/?orgId=1&panelId=11&theme=light&from=now-72h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
@@ -54,10 +54,10 @@ The north wall is missing in this chart. One number for the whole greenhouse hid
 
 | Equipment | What it does | In numbers |
 |---|---|---|
-| Electric heater | Heats first | 1.45 kilowatts |
+| Electric heater | Heats first | 1.43 kilowatts |
 | Gas furnace | Helps when the electric heater is not enough | 75,000 BTU an hour by its label |
 | Vent and two fans | Outside air comes in at the north wall, the fans push it out in the south | 2,450 cubic feet a minute for each fan, by the label |
-| Fogger | Fills the air with very fine drops, from the center | 775 watts |
+| Fogger | Fills the air with very fine drops, from the center | 771 watts |
 | Mist | Wets the bare roots of the orchids in the center | 25 nozzles on 5 heads |
 | Drip line | Waters the pots along the south and west walls | 26 to 39 gallons in a run of 10 minutes, in November 2026 |
 | Lamps | Two circuits: the main lamps, and the lamps over the shelves | 630 and 816 watts by their labels |
@@ -65,10 +65,12 @@ The north wall is missing in this chart. One number for the whole greenhouse hid
 
 Two more mist lines, on the south and west walls, were switched off on July 10, 2026.
 
-<figure class="media-figure"><a href="/static/photos/north-wall-service-core.jpg"><img src="/static/photos/north-wall-service-core.jpg" alt="The north wall, with a corner of the furnace, a square vent with slats, a row of black water valves on copper pipes and a steel sink." loading="lazy"></a><figcaption>The north wall: furnace, the only air inlet, and the row of water valves. Undated.</figcaption></figure>
+If you want to build something like this, here are the makes. The controller is a KinCony KC868-E16P, a board with an ESP32 chip and 16 relays. The furnace is a Lennox LF24-75A-5, the fogger a Jaybird AquaFog Turbo XE 2000, and the lamps are Barrina T8 tubes. The climate probes are from Tzone, and the soil probes and the light meter from DFRobot.
+
+<figure class="media-figure"><a href="/static/photos/north-wall-service-core.jpg"><img src="/static/photos/north-wall-service-core.jpg" alt="The north wall, with a corner of the furnace, a square vent with slats, a row of black water valves on copper pipes and a steel sink." loading="lazy"></a><figcaption>The north wall: furnace, vent and the row of water valves. Undated.</figcaption></figure>
 
 ## What is measured
 
-Once a minute the database stores the temperature and humidity at each wall, the carbon dioxide in the air, the weather outside, the moisture in two pots and the light at one place. The pH, salt level and temperature in the tank of the rack come every five minutes. A water meter counts whole gallons, an electricity meter covers the heater, the fans, the vent and the fogger, but not the lamps, and two cameras take pictures.
+Once a minute the database stores the temperature and humidity at each wall, the weather outside, the moisture in two pots and the light at one place. The pH, salt level and temperature in the tank of the rack come every five minutes. A water meter counts whole gallons, an electricity meter covers the heater, the fans, the vent and the fogger, but not the lamps, and two cameras take pictures.
 
-On December 22, 2026 two of these sensors could not be trusted: the one for carbon dioxide and the probe in the pot at the west wall. [The data page](/data) says why, and lists every gap and wrong value that we know of.
+On December 23, 2026 two sensors could not be trusted: the probe in the pot at the west wall, and one for carbon dioxide in the air, which is no longer stored. [The data page](/data) says why, and lists every gap and wrong value that we knew of on that day.

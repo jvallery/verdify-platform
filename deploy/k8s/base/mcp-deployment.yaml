@@ -58,6 +58,22 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # server.py proves its login once at the start and ends if it cannot
+        # connect, and the database refuses a new pod for its first seconds.
+        - name: wait-for-db
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348
+          command:
+            - sh
+            - -c
+            - until pg_isready -h verdify-db -p 5432 -U verdify; do echo "waiting for db"; sleep 2; done
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       containers:
         - name: mcp
           image: ghcr.io/verdifyconsultancy/verdify-mcp  # pinned to a @sha256 digest by the kustomization images: transformer

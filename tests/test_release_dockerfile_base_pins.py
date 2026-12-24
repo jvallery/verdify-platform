@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parents[1]
-PYTHON_BASE = "python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534"
+PYTHON_BASE = "python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
 POSTGRES_BASE = "postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685"
 
 EXPECTED_EXTERNAL_FROM = {

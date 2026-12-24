@@ -209,9 +209,9 @@ def test_every_query_of_both_scripts_runs_as_the_publisher(rows, tmp_path, monke
     assert "| North | 10.0% | 50.0% | 60.0% | 30.0% | 20.0% | 15.0% | 25.0% |" in shown["walls"]
     assert "| 7 days, May 25 to 31, 2026 | 80.0% | 90.0% | 85.0% |" in shown["band-week"]
     assert "| May 2026 (11 days) | 80.0% | 60.0 | 80.0 | 22 |" in shown["months-band"]
-    # Heater from the 23rd without the 25th 8 * 1.45, lamps 11 * 1.446, air 11 * (0.775 + 2 * 0.0945 + 2 * 0.023),
+    # Heater from the 23rd without the 25th 8 * 1.434, lamps 11 * 1.446, air 11 * (0.771 + 2 * 0.094 + 2 * 0.024),
     # gas 11 * 2 * 0.75; the water of every day counts.
-    assert "| May 2026 (11 days) | 19 | 12 | 16 | 11 | 17 | 120 |" in shown["months-use"]
+    assert "| May 2026 (11 days) | 19 | 11 | 16 | 11 | 17 | 120 |" in shown["months-use"]
     assert "| May 2026 (12 days) | 120 | 10 |" in shown["months-water"]
     assert "| May 31 | 80.0% | 60.0 | 80.0 | 30.0 | 134 | 2.0 | 10 |" in shown["days"]
     assert "| 30 days, May 2 to 31, 2026 | 4.00 | 4.00 | 4.00 | 1 | 29 |" in shown["light"]
@@ -219,10 +219,10 @@ def test_every_query_of_both_scripts_runs_as_the_publisher(rows, tmp_path, monke
     assert "| Vanda orchids | center | April 2026 |" in shown["plants"] and "Gone" not in shown["plants"]
     assert shown["reviews"].startswith("1 daily review, May 31, 2026; no day is missing.")
     turned = lab.day((now - timedelta(hours=191)).date())
-    assert f"**Soil moisture, west wall:** always 100 since {turned}." in shown["attention"]
+    assert f"**Soil moisture, west wall:** always 100% since {turned}." in shown["attention"]
     assert (
         f"**Tank, pH:** 4.5, out of range since {lab.day((now - timedelta(hours=167)).date())}." in shown["attention"]
     )
     # A value that never moves is a stuck sensor and not a tank out of range.
-    assert "**Tank, salt level:** always 3,710." in shown["attention"]
+    assert "**Tank, salt level:** always 3,710 µS/cm." in shown["attention"]
     assert "3 runs missed and 3 runs short" in shown["attention"]
