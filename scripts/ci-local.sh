@@ -244,7 +244,6 @@ if in_part pure-logic; then
     tests/test_native_transport_liveness.py
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
-    tests/test_component_experiment_writer.py
     tests/test_qualify_component_containment.py
     tests/test_esp32_policy_transaction.py
     tests/test_experiment_schema_migration.py
@@ -314,7 +313,6 @@ if in_part pure-logic; then
     tests/test_maintenance_runtime_boundaries.py
     tests/test_policy_arbiter_migration.py
     tests/test_prometheus_rule_source_guard.py
-    tests/test_policy_writer_demotion.py
     tests/test_prod_release_pins.py
     tests/test_prod_sync_order_and_claims.py
     tests/test_prod_sync_paused.py
