@@ -241,7 +241,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kubectl", default="kubectl", help="kubectl command, for example 'kubectl --context X'")
     parser.add_argument("--kustomize", default="kustomize")
     parser.add_argument("--overlay", default=str(ROOT / "deploy/k8s/overlays/prod"))
-    parser.add_argument("--max-wait", type=float, default=1800.0)
+    parser.add_argument(
+        "--max-wait",
+        type=float,
+        default=120.0,
+        help="seconds to wait for the migrate hook (default %(default)g). The API needs about 40 s more to answer "
+        "again, and the alert for a dead route rings after 3 minutes",
+    )
     parser.add_argument("--poll", type=float, default=10.0)
     parser.add_argument("--call-timeout", type=float, default=20.0, help="seconds allowed for each kubectl call")
     args = parser.parse_args(argv)
