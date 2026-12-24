@@ -117,6 +117,17 @@ def test_the_light_in_the_house_counts_as_its_average_and_begins_again_after_a_s
     )
 
 
+def test_a_few_minutes_without_a_reading_are_no_silence():
+    # The controller holds the last reading for five minutes and goes on with its average.
+    readings = [(n, 70000.0, 200.0) for n in range(60)]
+    held = round(200 * 40000 / 175)
+    light = lamp_light([*readings, (60, 70000.0, None), (61, 70000.0, 100.0)], every_five("house", 65))
+    assert light[60] == held and light[61] == round((100 + 100 * math.exp(-2 / 30)) * 40000 / 175)
+    gap = [(n, 70000.0, None) for n in range(60, 65)]
+    light = lamp_light([*readings, *gap, (65, 70000.0, 100.0)], every_five("house", 70))
+    assert light[63] == held and 64 not in light and light[65] == round(100 * 40000 / 175)
+
+
 def test_by_the_clock_no_light_counts_and_what_was_said_holds_for_ten_minutes():
     readings = [(n, 50000.0, 300.0) for n in range(30)]
     # The controller says it again every five minutes. After ten without a word nobody knows: an older firmware runs.
@@ -192,6 +203,7 @@ def test_lighting_days_reads_the_policy_state_and_lux_once_and_answers_each_circ
             ("fn_equip_at", [{"equipment": "grow_light_main", "state": False}]),
             ("SELECT equipment, ts, state", [{"equipment": "grow_light_main", "ts": seven, "state": True}]),
             # From 07:20 on the lamps go by the meter in the house, which sees 10 minutes of sun.
+            # In the minute without a reading the controller still holds the last one.
             ("system_state", [{"ts": seven + n * MIN, "value": "house"} for n in range(20, 420, 5)]),
             (
                 "outdoor_lux",
@@ -215,7 +227,7 @@ def test_lighting_days_reads_the_policy_state_and_lux_once_and_answers_each_circ
     # Main has been on since 07:00 today; grow never had a row, so it reads off.
     assert (main.days[0].on_s, main.days[1].on_s, main.days[1].starts) == (0, 7 * 3600, 1)
     assert (main.days[1].window_min, main.days[1].qualified_min) == (7 * 60, 7 * 60)
-    assert (grow.days[1].on_s, grow.days[1].qualified_min) == (0, 30)
+    assert (grow.days[1].on_s, grow.days[1].qualified_min) == (0, 31)
     policy_sql, policy_args = conn.fetches[0]
     assert policy_args[0] == days and policy_args[1] == [s.denver_midnight(days[1]), now]
     assert lt.POLICY_LOOKBACK == policy_args[2] and len(policy_args[3]) == 10

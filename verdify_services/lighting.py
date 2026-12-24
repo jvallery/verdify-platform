@@ -47,6 +47,7 @@ MINUTE = timedelta(minutes=1)
 # (docs/firmware-control-contract.md, section 9.4); a test runs that function beside this module's.
 LUX_PER_HOUSE_UMOL = 40000 / 175
 HOUSE_LIGHT_AVERAGE = timedelta(minutes=30)
+HOUSE_LIGHT_SILENT = timedelta(minutes=5)  # so long the controller holds the meter's last reading
 
 # The readback in force at each day's end, per parameter: idx_snapshot_param (parameter, ts DESC) answers each probe.
 POLICY_SQL = (
@@ -122,18 +123,23 @@ def lamp_light(
     """The light the lamps went by in each minute, as lux on the roof.
 
     ``rows`` are (minute, roof, house) and ``sources`` is what the controller said, both in time order. ``house`` is the
-    running average of the meter in the house, which begins again after a silence; ``clock`` is no light at all. While
-    the controller has said nothing for ten minutes the light is the roof's: so on every day before it began to say it.
+    running average of the meter in the house, which begins again after a silence of five minutes; ``clock`` is no light
+    at all. While the controller has said nothing for ten minutes the light is the roof's: so on every day before it
+    began to say it.
     """
     light: dict[datetime, float] = {}
     average: float | None = None
-    before, said = None, 0
+    read, said = None, 0
     for minute, roof, house in rows:
-        if house is None or average is None:
-            average = house
-        else:  # the controller averages every second, also while no row was stored
-            average += (house - average) * (1 - math.exp((before - minute) / HOUSE_LIGHT_AVERAGE))
-        before = minute
+        if house is None:
+            if average is not None and minute - read >= HOUSE_LIGHT_SILENT:
+                average = None
+        else:
+            if average is None:
+                average = house
+            else:  # the controller averages every second, also while no row was stored
+                average += (house - average) * (1 - math.exp((read - minute) / HOUSE_LIGHT_AVERAGE))
+            read = minute
         while said < len(sources) and sources[said][0] < minute + MINUTE:
             said += 1
         said_at, source = sources[said - 1] if said else (minute, "roof")
