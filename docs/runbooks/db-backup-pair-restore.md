@@ -296,8 +296,8 @@ For when the database is lost, or when so much of it is wrong that all of it has
 only some rows are wrong or missing, [read them from a copy](#read-rows-from-a-copy) instead.
 
 The copy goes on a new volume and the old one is kept, so every step can be undone (step 8). Meanwhile the controller
-runs the greenhouse by itself, except the lights ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). Alerts
-will fire.
+runs the greenhouse by itself ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). It switches the lights too, by
+its own clock and through Home Assistant, and needs no database for it. Alerts will fire.
 
 The copy goes straight onto a **new claim**. The StatefulSet then begins at another number: with `spec.ordinals.start: 1`
 its pod is `verdify-db-1` on the claim `db-data-verdify-db-1`. Its labels stay, so the Service and the network policies
@@ -305,7 +305,7 @@ find it as before. `scripts/db-recover.py` does the steps. It cannot delete anyt
 volume; at the end of each step it compares the old claim and its volume with the beginning. Its head describes what else
 it checks. Every step that stops says whether it changed something.
 
-**Nobody syncs `verdify-prod-dark` from step 2 until the pull request of step 6 is merged.** A sync in between would start
+**Nobody syncs `verdify-prod-dark` from step 3 until the pull request of step 6 is merged.** A sync in between would start
 the writers, or set the number back. Argo CD does not sync this Application by itself. Work from a checkout of `main` with
 its `.venv` (`make setup`), `kubectl` and `kustomize`.
 
@@ -316,20 +316,23 @@ IMAGE=$(kubectl --context vallery -n verdify-prod get statefulset verdify-db -o 
 ```
 
 **1. Choose the moment**, in UTC and in the last seven days: the last good minute, or the minute before the database
-failed.
+failed. While the database still runs, take one at least 10 minutes ago: its WAL is in the archive then.
 
 ```sh
 T=2026-12-22T05:40:00+00:00
 ```
 
-**2. Stop the writers, then the database.** A clean stop also sends the last WAL to the archive. The step waits until no
-Job of the six CronJobs runs.
+What becomes of the readings:
 
-```sh
-recover stop
-```
+| Written | Where they are afterwards |
+|---|---|
+| up to `$T` | in the copy |
+| from `$T` until the writers stop in step 3 | only on the old volume. The controller does not send them again, because it saw the ingestor connected. They can be read from the old volume and added later; that step has not been rehearsed. So nobody changes plans, settings or commands on the dashboard after `$T` |
+| while the ingestor is stopped, up to 24 hours | the controller sends them when it is back: once a minute the indoor temperature and dew point, the outdoor temperature and the water meter, and every relay change |
+| the same time, everything else | a gap. Nobody keeps it: the single wall probes, soil, light and CO2 readings, the weather station's other values, the power meters, the hydroponic meter, the controller's log and diagnostics |
+| from the start of the services on | in the new database |
 
-**3. Make the copy on the new claim**, with the archive drill's Job.
+**2. Make the copy on the new claim**, with the archive drill's Job. The old database may still run meanwhile, or be lost.
 
 ```sh
 recover copy --target "$T"
@@ -338,13 +341,24 @@ recover copy --target "$T"
 It ends with the receipt of the copy, the names in the archive, and the backup schedules of the two volumes side by side.
 If the log says that recovery ended before the target, the archive does not reach that far: take a minute before the last
 completed transaction it shows. If it says that climate telemetry is stale, take a minute at most 15 minutes after the last
-reading. A second try takes the next number, `--ordinal 2`, here and in step 4: a claim that was used once is never used
-again, and the first one stays.
+reading. A second try takes the next number, `--ordinal 2`, here and in the steps after it: a claim that was used once is
+never used again, and the first one stays.
 
 After an earlier recovery the archive has more than one name. The CronJob `verdify-db-pitr-drill` holds the one in use, and
 that is what is read. For a moment before that recovery, name the older one: `--from-archive verdify-db`.
 
-**4. Start the database on the new claim.** `$IMAGE` must be the image the StatefulSet has.
+**3. Stop the writers, then the database.** The step first checks that the copy is good and that the new claim and its
+volume are kept; if not, it changes nothing and production goes on. The writers are still stopped before the database;
+copying earlier does not replace that. A clean stop also sends the last WAL to the archive. The step waits until no Job of
+the six CronJobs runs, which can take five minutes.
+
+```sh
+recover stop
+```
+
+**4. Start the database on the new claim.** `$IMAGE` must be the image the StatefulSet has. If the copy needs another one,
+because the recovery goes back to before an update, change it now, while no pod runs: `kubectl --context vallery -n
+verdify-prod set image statefulset/verdify-db postgres="$IMAGE"`.
 
 ```sh
 recover start --image "$IMAGE"
@@ -361,7 +375,9 @@ backup would take the same number. Under one name the two would write files of t
 archive stays whole, also for going back to the old volume.
 
 **5. Start the services.** If `db/migrations` holds a newer migration than the copy, the services need it: run step 6
-first, and its sync applies the migration and starts them.
+first, and its sync applies the migration and starts them. The exception is a recovery that is meant to undo that migration:
+then start the services here, put the reverts of the migration and of its images into the pull request of step 6, and sync
+nothing before all of them are merged. A sync before that applies the migration again.
 
 ```sh
 recover writers
@@ -394,17 +410,20 @@ base backup names another claim or archive than the database has.
 recover after
 ```
 
-If step 3 said that the backup schedules are not the same, they are brought into line in the storage repository now.
+If step 2 said that the backup schedules are not the same, they are brought into line in the storage repository now.
 
-**8. The way back** to the old volume: step 2, then
+**8. The way back** to the old volume:
 
 ```sh
+recover stop --return --ordinal 0
 recover start --return --ordinal 0 --archive verdify-db --image "$IMAGE"
 ```
 
-with the number and the archive name that belong to that volume, and steps 5 to 7. The readings from `$T` to the stop are
-only on the old volume, those since the switch only on the new one. Keep the volume that is not in use until the database is
-proven. Its removal, and that of its backups, is a decision and a step of its own, outside this repository.
+with the number and the archive name that belong to that volume, and the image it last ran with, set as in step 4: a
+volume that an update has changed does not work with the image from before the update. Then steps 5 to 7. The readings from
+`$T` to the stop are only on the old volume, those since the switch only on the new one. Keep the volume that is not in use
+until the database is proven. Its removal, and that of its backups, is a decision and a step of its own, outside this
+repository.
 
 **Rehearsal.** `recover check --rehearsal`, `recover copy --rehearsal --target "$T"`, `recover start --rehearsal --image
 "$IMAGE"` and `recover end --rehearsal` go the same way beside production, on the StatefulSet `verdify-db-rehearsal` and a
@@ -417,11 +436,11 @@ The drill took 263 s on 22 December 2026, on a throwaway volume. The last planne
 ### From a nightly set instead
 
 Only when the archive cannot give the copy. A nightly set is up to a day old, and a restore from a dump makes a new
-cluster, so four things differ. The restore of step 3 was rehearsed on 23 December 2026 (705 seconds), the four together
+cluster, so four things differ. The restore of step 2 was rehearsed on 23 December 2026 (705 seconds), the four together
 were not. The set must hold the newest migration: a migration names the digests of the database it was written for, and
 refuses another one.
 
-**Step 3** restores the set onto the new claim. The roles have new ids then, so the Job renews the login receipts. It also
+**Step 2** restores the set onto the new claim. The roles have new ids then, so the Job renews the login receipts. It also
 gives the database its name back and logs in as the three services. Its log ends with three `new receipt` lines (keep them
 for step 6), `logged in as api ingestor mcp` and `PASS`.
 

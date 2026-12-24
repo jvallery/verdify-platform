@@ -7,9 +7,11 @@ on the claim ``db-data-verdify-db-1``. The Service and the network policies sele
 claim and its volume stay as they are, and no pod mounts them.
 
     db-recover.py check                                       reads only: is everything as the way needs it?
-    db-recover.py stop                                        the writers and the CronJobs, then the database
-    db-recover.py copy --target 2026-12-26T21:14:00+00:00     the archive's copy, straight onto the new claim
+    db-recover.py copy --target 2026-12-26T21:14:00+00:00     the archive's copy, straight onto the new claim. The old
+                                                              database may still run, or be lost
     db-recover.py copy --nightly FILE                         or a nightly set, as render-backup-pair-restore-job.py wrote it
+    db-recover.py stop                                        only when the copy is good and both volumes are kept:
+                                                              the writers and the CronJobs, then the database
     db-recover.py start --image NAME@sha256:DIGEST            the database on that claim, with its checks
     db-recover.py writers                                     the services and the CronJobs, but not the base backup
     db-recover.py git --checkout DIR                          writes the new number, claim and archive name into Git's files
@@ -17,15 +19,16 @@ claim and its volume stay as they are, and no pod mounts them.
     db-recover.py after                                       after that sync: the base backup, on the new claim
 
 ``--ordinal N`` takes another number, for a second try: a claim that was used once is never used for another copy.
-``start --return --ordinal 0 --archive verdify-db`` goes back to the old volume.
+``stop --return --ordinal 0`` and ``start --return --ordinal 0 --archive verdify-db`` go back to the old volume.
 
 ``--rehearsal`` does ``check``, ``copy`` and ``start`` with the same code on a StatefulSet, a claim and a volume of its
 own. That server has no archive and no Secret, no Service selects it, and the restore drill's NetworkPolicy refuses it
-all traffic. ``end`` then sets it to 0. Production is only read.
+all traffic. ``end`` then sets it to 0. Production is only read: in a rehearsal nothing can be sent for another name than
+those of the rehearsal's own objects.
 
 What holds for every step:
-- It can create a claim, a Job with what belongs to it and the rehearsal's StatefulSet, and change a StatefulSet, a Deployment's count and a
-  CronJob. ``Cluster.send`` refuses everything else, so no step can delete anything or change a claim or a volume.
+- ``Cluster.send`` sends every change, and only what ``LIVE`` or ``REHEARSED`` lists by kind and name. Nothing there
+  deletes anything or changes a claim or a volume.
 - It stops before its first change unless the StatefulSet keeps its claims, the claims have no owner that could take
   them along, their volumes are kept, no sync runs, and Argo CD does not sync by itself.
 - At its end it reads all claims of the database and their volumes again and compares them with the beginning.
@@ -97,12 +100,38 @@ def say(text: str) -> None:
     print(f"{dt.datetime.now(dt.UTC):%H:%M:%SZ} {text}", flush=True)
 
 
-class Cluster:
-    CREATES = ("PersistentVolumeClaim", "Job", "StatefulSet", "ConfigMap", "NetworkPolicy")
-    PATCHES = ("statefulset", "deployment", "cronjob")
+def claims_in(body) -> set[str]:
+    """Every claim that a body mounts."""
+    if isinstance(body, dict):
+        own = {body["persistentVolumeClaim"]["claimName"]} if "persistentVolumeClaim" in body else set()
+        return own.union(*(claims_in(value) for value in body.values()))
+    return set().union(*(claims_in(value) for value in body)) if isinstance(body, list) else set()
 
-    def __init__(self, kubectl: list[str], poll: float = 3.0):
-        self.kubectl, self.poll = kubectl, poll
+
+RESTORE = r"verdify-backup-pair-restore-[a-z0-9-]+"
+# What each mode may send: kind and whole name. "mounts" is what a created Job may mount.
+LIVE = {
+    ("create", "PersistentVolumeClaim"): rf"db-data-{PRODUCTION}-[1-9]\d*",
+    ("create", "Job"): rf"{PRODUCTION}-recovery-\d+(-names)?|{BASE_BACKUP}-recovery-\d+-\d+|{RESTORE}",
+    ("create", "ConfigMap"): RESTORE,
+    ("create", "NetworkPolicy"): RESTORE,
+    ("patch", "statefulset"): PRODUCTION,
+    ("patch", "deployment"): "|".join(WRITERS),
+    ("patch", "cronjob"): "|".join(CRONJOBS),
+    "mounts": rf"db-data-{PRODUCTION}-\d+|verdify-db-dumps",
+}
+REHEARSED = {
+    ("create", "PersistentVolumeClaim"): rf"db-data-{REHEARSAL}-[1-9]\d*",
+    ("create", "Job"): rf"{REHEARSAL}-recovery-\d+(-names)?",
+    ("create", "StatefulSet"): REHEARSAL,
+    ("patch", "statefulset"): REHEARSAL,
+    "mounts": rf"db-data-{REHEARSAL}-[1-9]\d*",
+}
+
+
+class Cluster:
+    def __init__(self, kubectl: list[str], poll: float = 3.0, may: dict | None = None):
+        self.kubectl, self.poll, self.may = kubectl, poll, may or {}
 
     def _run(self, args: list[str], stdin: str | None = None, timeout: float = 45) -> str:
         try:
@@ -142,36 +171,43 @@ class Cluster:
         ).strip()
 
     def create(self, body: dict, dry: bool = False) -> None:
-        self.send("create", body["kind"], None, body, dry)
+        self.send("create", body["kind"], body["metadata"]["name"], body, dry)
 
     def patch(self, kind: str, name: str, operations: list[dict]) -> None:
         self.send("patch", kind, name, operations)
 
-    def send(self, verb: str, kind: str, name: str | None, body, dry: bool = False) -> None:
+    def send(self, verb: str, kind: str, name: str, body, dry: bool = False) -> None:
         """The only place that changes the cluster."""
-        if verb == "create" and kind in self.CREATES:
+        if not re.fullmatch(self.may.get((verb, kind), "(?!)"), name):
+            raise Stop(f"not something this step may do: {verb} {kind} {name}")
+        if strange := [c for c in claims_in(body) if not re.fullmatch(self.may["mounts"], c)]:
+            raise Stop(f"not something this step may mount: {', '.join(strange)}")
+        if verb == "create":
             args = ["create", "-f", "-", *(["--dry-run=server"] if dry else [])]
             self._run(["-n", NAMESPACE, *args], stdin=json.dumps(body))
-        elif verb == "patch" and kind in self.PATCHES and name:
-            self._run(["-n", NAMESPACE, "patch", kind, name, "--type=json", "-p", json.dumps(body)])
         else:
-            raise Stop(f"not something this script does: {verb} {kind}")
+            self._run(["-n", NAMESPACE, "patch", kind, name, "--type=json", "-p", json.dumps(body)])
 
-    def wait(self, what: str, seconds: float, probe):
-        """probe() until it gives something. One answer that does not come is no reason to end."""
-        end, last = time.monotonic() + seconds, ""
+    def wait(self, what: str, seconds: float, probe) -> None:
+        """Until probe() gives an empty text. Until then the text says what is missing: it is printed when it changes and
+        every minute. One answer that does not come is no reason to end."""
+        begin = time.monotonic()
+        said, when = "", begin
         while True:
             try:
-                found = probe()
-                if found:
-                    return found
-                last = ""
+                missing = probe()
             except Stop as exc:
                 if getattr(exc, "final", False):
                     raise
-                last = f" ({exc})"
-            if time.monotonic() > end:
-                raise Stop(f"{what}: not within {seconds:.0f} s{last}")
+                missing = str(exc)
+            if not missing:
+                return
+            spent = time.monotonic() - begin
+            if spent > seconds:
+                raise Stop(f"{what}: not within {seconds:.0f} s: {missing}")
+            if missing != said or time.monotonic() - when >= 60:
+                say(f"waiting, {spent:.0f} s: {missing}")
+                said, when = missing, time.monotonic()
             time.sleep(self.poll)
 
 
@@ -182,13 +218,20 @@ def failed(text: str) -> Stop:
     return stop
 
 
-def quoted_exec(command: list[str]) -> str:
-    return " ".join(shlex.quote(part) for part in command)
+def holds(found, wanted) -> bool:
+    """Does an object of the server say all that was wanted? The server adds defaults, and only those may be more."""
+    if isinstance(wanted, dict):
+        return isinstance(found, dict) and all(key in found and holds(found[key], wanted[key]) for key in wanted)
+    if isinstance(wanted, list):
+        same = isinstance(found, list) and len(found) == len(wanted)
+        return same and all(holds(one, other) for one, other in zip(found, wanted, strict=True))
+    return found == wanted
 
 
 class Recovery:
     def __init__(self, cluster: Cluster, rehearsal: bool, ordinal: int | None = None):
         self.c, self.rehearsal = cluster, rehearsal
+        cluster.may = REHEARSED if rehearsal else LIVE
         self.name = REHEARSAL if rehearsal else PRODUCTION
         self.asked = ordinal
         self.production = cluster.need("statefulset", PRODUCTION)
@@ -216,11 +259,11 @@ class Recovery:
         return f"db-data-{self.name}-{self.ordinal if ordinal is None else ordinal}"
 
     def claims(self) -> dict[str, tuple]:
-        """Every claim of the production database, with its volume. All that must not change."""
+        """Every claim of the database and of its rehearsal, with its volume. All that must not change."""
         found = {}
         for claim in self.c.get("pvc")["items"]:
             name = claim["metadata"]["name"]
-            if not re.fullmatch(rf"db-data-{PRODUCTION}-\d+", name):
+            if not re.fullmatch(rf"db-data-({PRODUCTION}|{REHEARSAL})-\d+", name):
                 continue
             volume = claim["spec"].get("volumeName")
             held = self.c.need("pv", volume) if volume else None
@@ -249,11 +292,25 @@ class Recovery:
                 raise Stop(f"nothing was changed: {name} has an owner, or it is being deleted")
             if volume is None and name != current:
                 continue  # a claim that no copy has used yet
+            if REHEARSAL in name and phase == "Bound" and holder == uid:
+                continue  # its class does not keep volumes, and nothing here ends the claim
             if phase != "Bound" or policy != "Retain" or holder != uid:
                 raise Stop(
                     f"nothing was changed: {name} is {phase}, its volume says {policy}, and it must be Bound and Retain"
                 )
         self.no_sync()
+
+    def kept(self, back: bool) -> None:
+        """The claim to go to: there, bound, its volume its own and kept, and a good copy on it. Before anything stops."""
+        name = self.claim()
+        if self.ordinal == self.first(self.production) and not self.rehearsal:
+            raise Stop(f"nothing was changed: {name} is the claim in use")
+        uid, _, phase, _, policy, holder, owned = self.before.get(name) or (None,) * 7
+        good = uid and phase == "Bound" and holder == uid and not owned and (policy == "Retain" or self.rehearsal)
+        if not good:
+            raise Stop(f"nothing was changed: {name} is {phase or 'not there'}, its volume says {policy}")
+        if not back:
+            say(f"the copy on {name} is good: {json.dumps(self.passed(), sort_keys=True)}")
 
     def no_sync(self) -> None:
         app = self.c.need("applications.argoproj.io", APPLICATION, "argocd")
@@ -276,6 +333,26 @@ class Recovery:
             return any(o["kind"] == "StatefulSet" and o["name"] == statefulset for o in owners)
 
         return [pod for pod in self.c.get("pods")["items"] if owned(pod)]
+
+    @staticmethod
+    def state(pod: dict) -> str:
+        """A pod in a few words: what it waits for, or how often its container ended."""
+        status = pod.get("status") or {}
+        words = [status.get("phase") or "no phase"]
+        for condition in status.get("conditions") or []:
+            if condition["type"] == "PodScheduled" and condition["status"] != "True":
+                words.append(f"no machine: {condition.get('message', '')[:200]}")
+        for container in status.get("containerStatuses") or []:
+            now = container.get("state") or {}
+            words += [
+                f"{key} {(value or {}).get('reason') or ''}".strip() for key, value in now.items() if key != "running"
+            ]
+            if container.get("restartCount"):
+                words.append(f"restarts {container['restartCount']}")
+        return f"{pod['metadata']['name']}: {', '.join(words)}"
+
+    def states(self, statefulset: str) -> str:
+        return "; ".join(self.state(pod) for pod in self.pods(statefulset))
 
     def at_zero(self) -> dict:
         statefulset = self.c.need("statefulset", self.name)
@@ -300,6 +377,7 @@ class Recovery:
             raise Stop(f"the claim {self.claim()} is there already: take the next number with --ordinal")
         source = self.source_claim()
         say(longhorn_room.require_room(self.c.kubectl, self.storage_class(source), self.size(source)))
+        self.class_keeps(source)
         self.c.create(self.claim_body(source), dry=True)
         self.c.create(
             self.copy_body("2026-01-01T00:00:00+00:00", None, self.server(self.production)["image"]), dry=True
@@ -310,8 +388,14 @@ class Recovery:
         self.unchanged()
         say(f"good: the next database is {self.name}-{self.ordinal} on {self.claim()}")
 
-    def stop(self) -> None:
+    def class_keeps(self, source: dict) -> None:
+        name = self.storage_class(source)
+        if not self.rehearsal and self.c.need("storageclass", name).get("reclaimPolicy") != "Retain":
+            raise Stop(f"nothing was changed: the class {name} does not keep its volumes")
+
+    def stop(self, back: bool = False) -> None:
         self.safe()
+        self.kept(back)
         statefulset = self.c.need("statefulset", PRODUCTION)
         say("stopping the writers and the CronJobs")
         for name in WRITERS:
@@ -319,15 +403,17 @@ class Recovery:
         for name in CRONJOBS:
             self.c.patch("cronjob", name, [{"op": "add", "path": "/spec/suspend", "value": True}])
 
-        def quiet() -> bool:
+        def quiet() -> str:
             jobs = [
-                job["metadata"]["name"]
+                f"the Job {job['metadata']['name']} runs"
                 for job in self.c.get("jobs")["items"]
                 if (job.get("status") or {}).get("active")
                 and any(o["name"] in CRONJOBS for o in job["metadata"].get("ownerReferences") or [])
             ]
-            left = [n for n in WRITERS if (self.c.need("deployment", n).get("status") or {}).get("replicas")]
-            return not jobs and not left
+            left = [
+                f"{n} has pods" for n in WRITERS if (self.c.need("deployment", n).get("status") or {}).get("replicas")
+            ]
+            return ", ".join(jobs + left)
 
         self.c.wait("the writers and the running Jobs of the CronJobs end", 1800, quiet)
         first = self.first(statefulset)
@@ -337,7 +423,7 @@ class Recovery:
             say(f"no checkpoint, the database does not answer: {exc}")
         self.no_sync()
         self.scale("statefulset", PRODUCTION, 0)
-        self.c.wait("the database's pod goes", 600, lambda: not self.pods(PRODUCTION))
+        self.c.wait("the database's pod goes", 600, lambda: self.states(PRODUCTION))
         self.unchanged()
         say("the writers and the database are stopped. From now on nobody syncs until the pull request is merged")
 
@@ -433,9 +519,9 @@ class Recovery:
                 raise Stop(
                     "nothing was changed: --target is a past time with an offset, like 2026-12-26T21:14:00+00:00"
                 )
+        if nightly and self.rehearsal:
+            raise Stop("nothing was changed: a nightly set is not rehearsed here, its objects have names of their own")
         self.safe()
-        if not self.rehearsal:
-            self.at_zero()
         image = image or self.server(self.production)["image"]
         if not IMAGE.fullmatch(image):
             raise Stop("nothing was changed: the image is named by its digest")
@@ -447,6 +533,7 @@ class Recovery:
             )
         source = self.source_claim()
         say(longhorn_room.require_room(self.c.kubectl, self.storage_class(source), self.size(source)))
+        self.class_keeps(source)
         self.c.create(self.claim_body(source))
         self.c.create(self.names_body())
         for body in bodies:
@@ -461,12 +548,15 @@ class Recovery:
         self.unchanged()
 
     def ended(self, job: str, seconds: float) -> None:
-        def over() -> bool:
+        def over() -> str:
             status = self.c.need("job", job).get("status") or {}
             types = {c["type"] for c in status.get("conditions") or [] if c["status"] == "True"}
             if "Failed" in types:
                 raise failed(f"{job} HAS FAILED:\n" + "\n".join(self.c.logs(job).splitlines()[-25:]))
-            return "Complete" in types
+            if "Complete" in types:
+                return ""
+            pods = self.c.get("pods", selector=f"job-name={job}")["items"]
+            return "; ".join(self.state(pod) for pod in pods) or f"{job} has no pod yet"
 
         self.c.wait(f"{job} ends", seconds, over)
 
@@ -579,14 +669,24 @@ class Recovery:
         self.safe()
         if back and (archive is None or self.asked is None or self.rehearsal):
             raise Stop("nothing was changed: --return needs --ordinal and --archive, and there is none in a rehearsal")
-        claim = self.c.need("pvc", self.claim())
-        if claim["status"].get("phase") != "Bound":
-            raise Stop(f"nothing was changed: {self.claim()} is not Bound")
+        self.kept(back)
         if not back:
-            self.passed()
             archive = None if self.rehearsal else self.next_archive()
-        if self.rehearsal and self.c.get("statefulset", REHEARSAL) is None:
-            self.c.create(self.rehearsal_body(image))
+        if self.rehearsal:
+            wanted = self.rehearsal_body(image)
+            if self.c.get("statefulset", REHEARSAL) is None:
+                self.c.create(wanted)
+            found = self.c.need("statefulset", REHEARSAL)
+            pod, asked = found["spec"]["template"], wanted["spec"]["template"]
+            extra = [k for k in ("initContainers", "serviceAccountName", "hostNetwork") if pod["spec"].get(k)]
+            if (
+                not holds(found["spec"], wanted["spec"])
+                or pod["metadata"]["labels"] != asked["metadata"]["labels"]
+                or extra
+            ):
+                raise Stop(
+                    f"nothing was changed: {REHEARSAL} is there and is not the isolated one that this script makes"
+                )
         statefulset = self.at_zero()
         server = self.server(statefulset)
         if server["image"] != image:
@@ -625,13 +725,22 @@ class Recovery:
         )
         pod = f"{self.name}-{self.ordinal}"
 
-        def ready() -> bool:
+        def ready() -> str:
             pods = self.pods(self.name)
             wrong = [p["metadata"]["name"] for p in pods if p["metadata"]["name"] != pod]
             if wrong:
                 raise failed(f"a pod with another number is there: {', '.join(wrong)}")
-            conditions = [c for p in pods for c in (p.get("status") or {}).get("conditions") or []]
-            return any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
+            if not pods:
+                return f"{pod} is not there yet"
+            for container in (pods[0].get("status") or {}).get("containerStatuses") or []:
+                now = container.get("state") or {}
+                down = "terminated" in now or (now.get("waiting") or {}).get("reason") == "CrashLoopBackOff"
+                if container.get("restartCount", 0) + down >= 2:
+                    tail = self.c._run(["-n", NAMESPACE, "logs", pod, "-c", "postgres", "--tail=25"])
+                    raise failed(f"the server has ended twice. Its last lines:\n{tail}")
+            conditions = (pods[0].get("status") or {}).get("conditions") or []
+            good = any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
+            return "" if good else self.state(pods[0]) + ", not ready"
 
         self.c.wait(f"{pod} is ready", 1800, ready)
         say(f"{pod} is ready after {time.monotonic() - begin:.0f} s")
@@ -692,10 +801,9 @@ class Recovery:
             if name != BASE_BACKUP:
                 self.c.patch("cronjob", name, [{"op": "add", "path": "/spec/suspend", "value": False}])
 
-        def ready() -> bool:
-            return all(
-                (self.c.need("deployment", n).get("status") or {}).get("readyReplicas") == c for n, c in WRITERS.items()
-            )
+        def ready() -> str:
+            has = {n: (self.c.need("deployment", n).get("status") or {}).get("readyReplicas", 0) for n in WRITERS}
+            return ", ".join(f"{n} {has[n]} of {count}" for n, count in WRITERS.items() if has[n] != count)
 
         self.c.wait("the services are ready", 600, ready)
         self.unchanged()
@@ -777,11 +885,15 @@ class Recovery:
         wrong = []
         if self.first(statefulset) != first or statefulset["spec"].get("replicas") != 1:
             wrong.append(f"the StatefulSet does not begin at {first}")
+        if statefulset["spec"].get("persistentVolumeClaimRetentionPolicy", KEEP) != KEEP:
+            wrong.append("the StatefulSet would not keep its claims")
         if self.server(statefulset)["image"] != self.server(live)["image"]:
             wrong.append("the database would get another image")
         if self.server(statefulset)["args"] != self.server(live)["args"]:
             wrong.append("the database would get other arguments")
         for name, was in self.before.items():
+            if REHEARSAL in name or was[1] is None:
+                continue
             held = objects.get(("PersistentVolumeClaim", name))
             options = ((held or {}).get("metadata") or {}).get("annotations") or {}
             if not held or held["spec"].get("volumeName") != was[1] or PROTECTED.items() - options.items():
@@ -827,14 +939,14 @@ class Recovery:
         """The rehearsal's server to 0. Its StatefulSet, claim, volume and Jobs stay."""
         self.safe()
         self.scale("statefulset", REHEARSAL, 0)
-        self.c.wait("the rehearsal's pod goes", 600, lambda: not self.pods(REHEARSAL))
+        self.c.wait("the rehearsal's pod goes", 600, lambda: self.states(REHEARSAL))
         self.unchanged()
         volume = self.c.need("pvc", self.claim())["spec"].get("volumeName")
         say(f"STAYS: statefulset/{REHEARSAL} at 0, pvc/{self.claim()}, pv/{volume}. Removing them is a step of its own")
 
 
 STEPS = {
-    "live": ("check", "stop", "copy", "start", "writers", "git", "render", "after"),
+    "live": ("check", "copy", "stop", "start", "writers", "git", "render", "after"),
     "rehearsal": ("check", "copy", "start", "end"),
 }
 
@@ -852,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--copy-job", help="start: the Job that made the copy (default: that of --target)")
     parser.add_argument("--image", help="copy: the image that makes the copy; start: the image the database must have")
     parser.add_argument(
-        "--return", dest="back", action="store_true", help="start: back to a claim that was in use before"
+        "--return", dest="back", action="store_true", help="stop, start: to a claim that was in use before"
     )
     parser.add_argument("--archive", help="start --return: the archive name that belongs to that claim")
     parser.add_argument("--checkout", type=Path, help="git, render: the checkout")
@@ -876,6 +988,7 @@ def main(argv: list[str] | None = None) -> int:
         recovery.job = args.copy_job or recovery.job
         extra = {
             "copy": lambda: (args.target, args.from_archive, args.image, args.nightly),
+            "stop": lambda: (args.back,),
             "start": lambda: (args.image, args.back, args.archive),
             "git": lambda: (args.checkout,),
             "render": lambda: (args.checkout,),
