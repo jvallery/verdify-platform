@@ -397,11 +397,12 @@ def static_checks(audit: Audit) -> None:
     audit.check(
         policy_panel
         and "v_lighting_traceability_now" in panel_sql(policy_panel)
-        and "occupancy_lux_demand" in panel_sql(policy_panel)
-        and "plant_supplement_demand" in panel_sql(policy_panel),
+        and "firmware_reason" in panel_sql(policy_panel)
+        and "gl_light_source" in panel_sql(policy_panel)
+        and "exterior_lux" not in panel_sql(policy_panel),
         "lighting policy table graph",
-        "site-climate-lighting panel 16 queries split plant/occupancy demand from v_lighting_traceability_now",
-        "site-climate-lighting panel 16 is missing the per-circuit status view",
+        "site-climate-lighting panel 16 shows the controller's own reason and light, not one worked out from the roof",
+        "site-climate-lighting panel 16 is missing the per-circuit status view or the controller's light",
     )
     audit.check(
         forecast_panel and "fn_lighting_timeline" in panel_sql(forecast_panel),
