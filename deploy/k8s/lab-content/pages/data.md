@@ -41,7 +41,7 @@ Until December 22, 2026 a rule in the database deleted single readings after a y
 
 - The daily file counts days in Mountain Time. The hourly file gives each hour in Mountain Time and in UTC. Calculate with UTC, because each fall one local hour comes twice.
 - An empty field means that there is no value we can trust. A zero is a real zero, except where the table above says otherwise.
-- In the list of columns, "the house" is the average of the probes on the four walls.
+- In the list of columns, "the house" is the average of the probes on the four walls until December 24, 2026, and their middle value since then: the mean of the two probes between the highest and the lowest. On that day the temperature of the house drops by about 1 F in the files, although nothing got colder.
 - A share in the band is measured against the band of that time. The band became wider on November 16, 2026, so [shares from before and after do not compare directly](/record). Before August 13, 2026 the shares were also counted in an older way.
 - The minutes of a machine come from its switching messages. Where these do not match the record of the day, the minutes are empty.
 

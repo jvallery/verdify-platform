@@ -1996,7 +1996,7 @@ components:
               detail: {type: string}
         measured:
           type: object
-          description: 'The last 24 h of the measured house average on t, by America/Denver clock time: a step before now holds today''s 10-min bucket, a later step yesterday''s'
+          description: 'The last 24 h of the measured house reading on t, by America/Denver clock time: a step before now holds today''s 10-min bucket, a later step yesterday''s'
           required: [window_start, window_end, at, temp, vpd]
           properties:
             window_start: {type: integer, description: Epoch seconds of the oldest bucket read}
@@ -2342,7 +2342,7 @@ components:
                 note: {type: [string, 'null'], maxLength: 500}
         vpd_member: {type: [boolean, 'null'], description: 'Misters L04, L07 and L09 only; confirmed by the program hash'}
         schedule_member: {type: [boolean, 'null'], description: Misters only; confirmed by the program hash}
-        vpd_source: {type: [string, 'null'], enum: [own, peer, house, null], description: 'Own probe, peer mean or house average (D-IRP-13)'}
+        vpd_source: {type: [string, 'null'], enum: [own, peer, house, null], description: 'Own probe, peer mean or house reading (D-IRP-13)'}
         daily_cap_min: {type: integer, description: 0 means none}
         vpd_reserve_min: {type: [integer, 'null']}
         paused_until: {type: [string, 'null'], format: date-time}
