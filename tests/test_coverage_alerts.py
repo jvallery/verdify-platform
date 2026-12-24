@@ -115,13 +115,42 @@ def test_a_reading_counts_30_seconds_after_the_last_change_and_the_good_fan_does
     assert valid(cov.fan_fog_power_alert(turns)).details["watts"] == {"fan 1": [0.0, 0.0]}
 
 
-def test_a_day_of_fog_without_a_gallon_raises():
-    row = {"day": date(2026, 2, 12), "minutes": 14.32, "gallons": 0.0}
+def test_fog_warning_distinguishes_a_flat_counter_from_an_unknown_amount():
+    row = {"day": date(2026, 2, 12), "minutes": 10.0, "gallons": 0.0, "shared": False}
     env = valid(cov.fog_without_water_alert(row))
     assert env.alert_type == "fog_without_water"
-    assert env.details == {"day": "2026-02-12", "minutes": 14.3, "gallons": 0.0}
+    assert env.details == {"day": "2026-02-12", "minutes": 10.0, "gallons": 0.0}
+    unknown = valid(cov.fog_without_water_alert({**row, "gallons": None}))
+    assert "cannot be measured" in unknown.message and unknown.details["gallons"] is None
+    shared = {**row, "shared": True, "gallons": 1.0}
+    assert valid(cov.fog_without_water_alert(shared)).details["gallons"] is None
+    assert cov.fog_without_water_alert({**shared, "minutes": 2}) is None
     assert cov.fog_without_water_alert({**row, "gallons": 1.0}) is None
     assert cov.fog_without_water_alert(None) is None
+
+
+def test_fog_replay_sixty_days_through_december_23():
+    # #2437: 874 starts, 380 shorter than two minutes. The remaining runs grouped by the query's
+    # shared flag, whole minutes and gallon count. No run reached ten minutes. Only the gap warns.
+    groups = [
+        # shared, minutes, counts by gallons (1, 2, ...)
+        (False, 2, [46, 181, 6]),
+        (False, 3, [0, 1, 5]),
+        (True, 2, [16, 149, 51, 4]),
+        (True, 3, [0, 2, 22, 5, 1]),
+        (True, 4, [0, 0, 0, 4]),
+    ]
+    rows = [
+        {"shared": shared, "minutes": minutes, "gallons": gallons}
+        for shared, minutes, counts in groups
+        for gallons, count in enumerate(counts, start=1)
+        for _ in range(count)
+    ]
+    rows.append({"shared": False, "minutes": 7, "gallons": None})
+    assert len(rows) == 494
+    warnings = [cov.fog_without_water_alert({"day": date(2026, 12, 23), **row}) for row in rows]
+    assert [w["details"]["gallons"] for w in warnings if w] == [None]
+    assert valid(warnings[-1]).severity == "warning"
 
 
 def circuit(lamp="grow_light_main", **seen):

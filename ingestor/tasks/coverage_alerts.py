@@ -266,52 +266,62 @@ def fan_fog_power_alert(rows: Sequence[Mapping]) -> dict | None:
 
 
 # ── The fogger without water (#2187) ─────────────────────────────────────────
-# Its power does not show it: almost dry in February 2026, it still drew about 290 W. The newest of the last 7 days with
-# 10 minutes of fog and no other water. The counter is stored once a minute and up to 2 minutes late: a run's gallons go
-# from the last reading before it to 2 minutes after it, and a run with other water within 2 minutes does not count, nor
-# does one in which the counter starts again at 0. A run ends with the controller's newest row, because with the link
-# down nobody knows when it stopped.
+# The shared meter counts whole gallons and can report two minutes late. Give a two-minute run two more minutes
+# to settle. For longer runs check the last ten settled minutes so a single early gallon cannot mask a stall.
+# A flat counter is conclusive even with other water nearby. A shared rise is inconclusive: give the usual
+# short mist pulses time to pass, but warn if even a full ten-minute window cannot be measured (#2437).
 FOG_WATER_MIN_GAL = 1.0
 FOG_WATER_SQL = """
 WITH edge AS (
-    SELECT ts, equipment = 'fog' AS fog,
-           state::int - COALESCE(lag(state::int) OVER (PARTITION BY equipment ORDER BY ts), 0) AS step
+    SELECT ts, equipment, state, lag(state) OVER (PARTITION BY equipment ORDER BY ts) AS prior
       FROM equipment_state
      WHERE equipment = ANY($1::text[]) AND ts > now() - interval '7 days'
 ), span AS (
-    SELECT ts AS since, lead(ts, 1, now()) OVER w AS until, sum(step) FILTER (WHERE fog) OVER w AS fog,
-           COALESCE(sum(step) FILTER (WHERE NOT fog) OVER w, 0) AS others
-      FROM edge WINDOW w AS (ORDER BY ts)
+    SELECT ts AS since, lead(ts) OVER (PARTITION BY equipment ORDER BY ts) AS until, equipment, state
+      FROM edge WHERE state IS DISTINCT FROM prior
+), runs AS (
+    SELECT since, least(until, now() - interval '2 minutes') AS stop
+      FROM span WHERE equipment = 'fog' AND state AND since <= now() - interval '4 minutes'
+        AND (until IS NULL OR until >= since + interval '2 minutes')
+     ORDER BY since DESC LIMIT 1
+), windows AS (
+    SELECT since, greatest(since, stop - interval '10 minutes') AS start_at, stop FROM runs
 )
 SELECT (since AT TIME ZONE 'America/Denver')::date AS day,
-       EXTRACT(EPOCH FROM sum(least(until, newest) - since))::double precision / 60 AS minutes, sum(gallons) AS gallons
-  FROM span
+       EXTRACT(EPOCH FROM stop - start_at)::double precision / 60 AS minutes,
+       CASE WHEN first_ts <= start_at AND last_ts >= stop AND NOT interrupted THEN gallons END AS gallons,
+       EXISTS (SELECT 1 FROM span o WHERE o.state AND (o.equipment <> 'fog' OR o.since <> w.since)
+               AND coalesce(o.until, now()) > start_at - interval '2 minutes'
+               AND o.since < stop + interval '2 minutes') AS shared
+  FROM windows w
  CROSS JOIN LATERAL (
-       SELECT max(ts) AS newest, (array_agg(water_total_gal ORDER BY ts DESC))[1]
-              - (array_agg(water_total_gal ORDER BY ts))[1] AS gallons
-         FROM climate
-        WHERE water_total_gal IS NOT NULL AND ts > now() - interval '7 days'
-          AND ts BETWEEN since - interval '1 minute' AND until + interval '2 minutes') m
- WHERE fog = 1 AND others = 0 AND newest > since AND gallons >= 0
-   AND NOT EXISTS (SELECT 1 FROM span o WHERE o.others > 0 AND o.until > span.since - interval '2 minutes'
-                      AND o.since < span.until + interval '2 minutes')
- GROUP BY 1
-HAVING sum(least(until, newest) - since) >= interval '10 minutes'
- ORDER BY 1 DESC LIMIT 1
+       SELECT min(ts) AS first_ts, max(ts) AS last_ts,
+              bool_or(gal < prev OR ts - prev_ts > interval '2 minutes') AS interrupted,
+              (array_agg(gal ORDER BY ts DESC))[1] - (array_agg(gal ORDER BY ts DESC)
+                  FILTER (WHERE ts <= start_at))[1] AS gallons
+         FROM (SELECT ts, water_total_gal AS gal, lag(ts) OVER t AS prev_ts, lag(water_total_gal) OVER t AS prev
+                 FROM climate WHERE water_total_gal IS NOT NULL AND ts >= now() - interval '8 days'
+                  AND ts BETWEEN start_at - interval '2 minutes' AND stop + interval '2 minutes'
+               WINDOW t AS (ORDER BY ts)) readings) m
 """
 
 
 def fog_without_water_alert(row: Mapping | None) -> dict | None:
-    if not row or row["gallons"] >= FOG_WATER_MIN_GAL:
+    if not row:
         return None
+    gallons = row["gallons"]
+    if gallons is not None and gallons >= FOG_WATER_MIN_GAL:
+        if not row["shared"] or row["minutes"] < 10:
+            return None
+        gallons = None
+    result = "the meter counted less than a gallon" if gallons is not None else "water use cannot be measured"
     return _warning(
         "fog_without_water",
         "equipment.fog",
         "equipment",
-        f"On {row['day']} the fogger ran alone for {row['minutes']:.0f} minutes and the water meter counted "
-        f"{row['gallons']:.0f} gallons",
-        {"day": row["day"].isoformat(), "minutes": round(row["minutes"], 1), "gallons": row["gallons"]},
-        row["gallons"],
+        f"Fog run on {row['day']}: {result} over {row['minutes']:.1f} minutes",
+        {"day": row["day"].isoformat(), "minutes": round(row["minutes"], 1), "gallons": gallons},
+        gallons,
         FOG_WATER_MIN_GAL,
     )
 
