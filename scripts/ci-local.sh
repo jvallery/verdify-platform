@@ -225,7 +225,7 @@ if in_part pure-logic; then
     tests/test_ingestor_image_scripts.py
     tests/test_backup_role_settings_allowlist.py
     tests/test_db_backup_retry_classifier.py
-    tests/test_action_log_policy_identity.py
+    tests/test_climate_action_log_write.py
     tests/test_moisture_state_boundary.py
     tests/test_anchor_service_sync.py
     tests/test_gap_replay.py

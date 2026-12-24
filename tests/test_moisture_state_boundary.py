@@ -58,7 +58,6 @@ def isolated_state(monkeypatch):
     monkeypatch.setattr(ingestor.state, "pending_states", [])
     monkeypatch.setattr(ingestor.state, "key_to_object_id", {})
     monkeypatch.setattr(ingestor.state, "key_to_type", {})
-    monkeypatch.delenv("VERDIFY_POLICY_VECTOR_MODE", raising=False)
 
 
 def observe(object_id, value):

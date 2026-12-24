@@ -214,13 +214,6 @@ def tools(server, dsn, monkeypatch):  # noqa: F811
         return conn
 
     monkeypatch.setattr(server, "_db", db)
-    for name in (
-        "VERDIFY_POLICY_VECTOR_MODE",
-        "VERDIFY_COMPONENT_EXPERIMENT_ENABLED",
-        "VERDIFY_ACTIVE_EXPERIMENT_ID",
-        "VERDIFY_LEGACY_DIRECT_POLICY_WRITES_ENABLED",
-    ):
-        monkeypatch.delenv(name, raising=False)
 
     async def empty(conn):
         await conn.execute(f"TRUNCATE {', '.join(TABLES)} RESTART IDENTITY")

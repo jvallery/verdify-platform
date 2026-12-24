@@ -684,7 +684,7 @@ def test_a_request_id_that_is_not_a_uuid_is_invalid_request(tools):
 
 
 @pytest.fixture()
-def plan_tables(seeds, monkeypatch):  # noqa: F811
+def plan_tables(seeds):  # noqa: F811
     """The plan tables on top of the writes test's database; the MCP login holds what 259 gives it."""
     boundary = support.MCP_BOUNDARY_MIGRATION.read_text()
     reads_block = re.search(r"GRANT SELECT ON\s+(public\.alert_log.*?)\s+TO verdify_mcp_runtime;", boundary, re.S)
@@ -712,13 +712,6 @@ def plan_tables(seeds, monkeypatch):  # noqa: F811
             await conn.close()
 
     run(install())
-    for name in (
-        "VERDIFY_POLICY_VECTOR_MODE",
-        "VERDIFY_COMPONENT_EXPERIMENT_ENABLED",
-        "VERDIFY_ACTIVE_EXPERIMENT_ID",
-        "VERDIFY_LEGACY_DIRECT_POLICY_WRITES_ENABLED",
-    ):
-        monkeypatch.delenv(name, raising=False)
 
 
 def pending_sunrise() -> str:
