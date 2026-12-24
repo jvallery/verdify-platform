@@ -241,7 +241,6 @@ jobs:
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: firmware-secretless-compile-greenhouse
-      fetch-depth: 12
       run: ci/gha/registry-step.sh firmware-secretless-compile
       runner: verdify-platform-ci-esphome
       in-job-image: true
