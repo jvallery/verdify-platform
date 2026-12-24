@@ -65,5 +65,5 @@ This meter hardly sees the lamps. After dark in December 2026, with all lamps on
 On December 22, 2026 we saw three ways to save. We name no amounts, because nobody had checked them.
 
 - End the orchid mist in the afternoon. Water that evaporates after sunset costs heat twice: once to evaporate it, and once to warm the outside air that replaces the damp air. That was done the next day.
-- Do not run the fogger while the vent is open to dry the greenhouse.
+- Do not run the fogger while the vent is open to dry the greenhouse. The controller's new software of December 24, 2026 makes it wait.
 - Read the gas meter while only the furnace burns. That takes a few minutes and would correct the largest number on this page.

@@ -1246,7 +1246,7 @@ async def scorecard(target_date: str = "", include_realized_dryout: bool = False
     (migration 309, #1623) has ONE temperature/VPD measurement basis: the dynamic
     served house band (band_house_* audit rows). compliance_pct /
     temp_compliance_pct / vpd_compliance_pct are the shares of 5-minute
-    house-average buckets inside that band (migration 290's daily_band_compliance;
+    house-reading buckets inside that band (migration 290's daily_band_compliance;
     the database writes them). Stress hours are the hours below or above that band
     per axis and can overlap. They are not fixed-panel crop outcomes; coverage is
     unverified and no center probe is measured. Never widen the served band to
@@ -3523,7 +3523,7 @@ async def band_profile_preview(
     control law's minimum widths anywhere in the day), night_floor (the law's drying line, vpd_low plus its drying
     margin, under the night floor anywhere in the night; guardrails carries the numbers); warning: overshoot,
     dewpoint_unreached), the night heat estimate for both, the expected night VPD,
-    measured (the last 24 h of the house average on t) and forecast (outdoor). Unknown values are null, never 0.
+    measured (the last 24 h of the house reading on t) and forecast (outdoor). Unknown values are null, never 0.
 
     There is no band write tool: the band is operator-owned and is saved on the dashboard (Control → Band). Refusals
     return the Problem JSON with isError: invalid_request (day), unknown_target (an anchor that is not a house band

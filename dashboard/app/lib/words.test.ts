@@ -207,9 +207,9 @@ test("the table has words for every code gh_moisture_block_reason publishes, in 
   expect(MOISTURE_BLOCK_REASONS).toHaveLength(18);
   expectWorded("moisture_block_reason", MOISTURE_BLOCK_REASONS);
   expect(Object.keys(WORDS.moisture_block_reason).sort()).toEqual([...MOISTURE_BLOCK_REASONS].sort());
-  // The law firmware (#1722) publishes 8 codes. The table keeps the words for the codes only the phase 2 rollback
-  // firmware still publishes (below_threshold, direct_wet_temp, direct_wet_window, engage_delay, no_humidity_demand,
-  // vent_interlock, wet_taper).
+  // The law firmware (#1722) publishes some of them; vent_interlock came back with #2185. The table keeps the words for
+  // the codes only the phase 2 rollback firmware still publishes (below_threshold, direct_wet_temp, direct_wet_window,
+  // engage_delay, no_humidity_demand, wet_taper).
   const published = snprintfCodes("moisture_block_reason");
   expect(published.length).toBeGreaterThanOrEqual(8);
   expect(published.filter((code) => !hasWords("moisture_block_reason", code))).toEqual([]);
@@ -292,7 +292,7 @@ test("the Water families (#1135): every run outcome, VPD source, line fault and 
   const sources = enumOf(SCHEMAS.IrrigationLine?.properties?.vpd_source);
   expect([...VPD_SOURCES].sort()).toEqual([...sources].sort());
   expectWorded("vpd_source", sources);
-  expect(sources.map((source) => words("vpd_source", source))).toEqual(["VPD from its own probe", "VPD from peer probes", "VPD from the house average"]);
+  expect(sources.map((source) => words("vpd_source", source))).toEqual(["VPD from its own probe", "VPD from peer probes", "VPD from the house reading"]);
   const faults = enumOf(SCHEMAS.IrrigationLine?.properties?.fault);
   expect([...LINE_FAULTS].sort()).toEqual([...faults].sort());
   expectWorded("line_fault", faults);

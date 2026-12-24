@@ -11,8 +11,7 @@ Save the plants first: without the controller no heater starts by itself. Follow
    the upper one shut. Touch only the small breaker at the top right: other parts in the box carry mains voltage. The
    breaker must be on, and the green light "DC OK" on the white power supply below it must shine. With power the
    controller starts by itself.
-4. If it stays dead, call the maintainer, who keeps the full image `firmware.factory.bin`. It exists from the next
-   controller release on.
+4. If it stays dead, call the maintainer, who keeps the full image `firmware.factory.bin` of the running release.
 
 **Heat by hand, if nothing else heats**
 

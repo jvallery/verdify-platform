@@ -6,7 +6,7 @@
 import { ZONES, zoneKey, type Zone, type ZoneMetric } from "./zone-source";
 import type { MetricDef, Series, SeriesColumns } from "./operator-api";
 
-/** The zones with a probe of their own: center reads the house average, so it never counts toward the spread. */
+/** The zones with a probe of their own: center reads the house reading, so it never counts toward the spread. */
 export const PROBE_ZONES: readonly Zone[] = ZONES.filter((zone) => zone !== "center");
 export const SPREAD_KEYS: Readonly<Record<ZoneMetric, string>> = { temp: "derived.temp_spread", vpd: "derived.vpd_spread", rh: "derived.rh_spread" };
 const SPREAD_WORDS: Readonly<Record<ZoneMetric, string>> = { temp: "Temperature spread", vpd: "VPD spread", rh: "RH spread" };
