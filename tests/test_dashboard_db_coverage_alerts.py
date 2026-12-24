@@ -358,7 +358,8 @@ def test_low_flow_quantization_and_flat_minutes_across_runs(dsn):
             await relay_run(conn, at, 2)
             await controller_rows(conn, at - MIN, at + 4 * MIN, 4.0)
             env = await judge_fog_water(conn)
-            if i < 3:
+            # The last run above moved the counter from 4.06 to 4.64 gallons, so it reads flat too and is the first of four.
+            if i < 2:
                 assert env is None
             else:
                 assert env["details"]["gallons"] == 0 and env["details"]["minutes"] == 8
