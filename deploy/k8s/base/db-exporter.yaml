@@ -14,6 +14,12 @@
 # Image: the zot origin custody copy of quay.io/prometheuscommunity/postgres-exporter,
 # already run by observability/postgres-exporter, pulled with zot-origin-cluster-pull.
 # It is an upstream image, so the `images:` transformer does not rewrite it.
+#
+# The two collectors of table figures are off. They measure every chunk of every
+# hypertable at each scrape: on 2026-12-24 that was 908 of 1,048 tables, 1.4 s of the
+# database's time and 25,000 series, and Prometheus dropped those series on arrival.
+# The query below gives the figures that the dashboards read, under the same names,
+# for the other tables, and once in five minutes.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,7 +55,12 @@ spec:
         - name: postgres-exporter
           image: registry.vallery.net/jvallery/mirror-quay-io-prometheuscommunity-postgres-exporter:v0.21.1-a88794758ad4@sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615
           imagePullPolicy: IfNotPresent
+          args:
+            - --no-collector.stat_user_tables
+            - --no-collector.statio_user_tables
           env:
+            - name: PG_EXPORTER_EXTEND_QUERY_PATH
+              value: /etc/postgres-exporter/queries.yaml
             - name: DATA_SOURCE_URI
               value: verdify-db:5432/verdify?sslmode=disable
             - name: DATA_SOURCE_USER
@@ -61,6 +72,10 @@ spec:
                   key: password
             - name: GOMAXPROCS
               value: "1"
+          volumeMounts:
+            - name: queries
+              mountPath: /etc/postgres-exporter
+              readOnly: true
           ports:
             - name: metrics
               containerPort: 9187
@@ -95,6 +110,37 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+      volumes:
+        - name: queries
+          configMap:
+            name: verdify-db-exporter-queries
+---
+# A change here needs a restart of the exporter: it reads the file once, at its start.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verdify-db-exporter-queries
+  labels:
+    app.kubernetes.io/name: verdify-db-exporter
+    app.kubernetes.io/component: metrics-exporter
+data:
+  queries.yaml: |
+    pg_stat_user_tables:
+      query: |
+        SELECT current_database() AS datname, schemaname, relname, n_live_tup, n_dead_tup,
+               pg_table_size(relid) AS table_size_bytes, pg_indexes_size(relid) AS index_size_bytes
+          FROM pg_stat_user_tables
+         WHERE schemaname !~ '^_timescaledb_'
+      master: true
+      cache_seconds: 300
+      metrics:
+        - datname: {usage: LABEL, description: Name of current database}
+        - schemaname: {usage: LABEL, description: Name of the schema that this table is in}
+        - relname: {usage: LABEL, description: Name of this table}
+        - n_live_tup: {usage: GAUGE, description: Estimated number of live rows}
+        - n_dead_tup: {usage: GAUGE, description: Estimated number of dead rows}
+        - table_size_bytes: {usage: GAUGE, description: "Total disk space used by this table, in bytes, including all forks and TOAST tables"}
+        - index_size_bytes: {usage: GAUGE, description: "Total disk space used by all indexes on this table, in bytes"}
 ---
 apiVersion: v1
 kind: Service
