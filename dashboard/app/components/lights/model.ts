@@ -95,7 +95,7 @@ export function switchCheck(item: Pick<LightItem, "intent" | "state" | "manual_u
 const WHOLE_WINDOW = "the lights stay on through their light window";
 /** What stands behind each light the controller goes by, and what follows when it falls silent. */
 const SOURCE_FACTS: Readonly<Record<string, string>> = {
-  house: ` It counts as its average over about half an hour, and the lights hardly shine on it: the controller checks that every night. If it is silent for five minutes, the weather station on the roof takes over; without both, ${WHOLE_WINDOW}.`,
+  house: ` It counts as its average over about half an hour, and the lights hardly shine on it: the controller checks that after dark, while lights are still on. If it is silent for five minutes, the weather station on the roof takes over; without both, ${WHOLE_WINDOW}.`,
   roof: ` The light meter in the house is silent, or it saw too much light after dark. Without the weather station too, ${WHOLE_WINDOW}.`,
   clock: ` No light meter reports, so ${WHOLE_WINDOW}.`,
 };

@@ -49,7 +49,7 @@ test("the page's status line names what needs a look, or says both lights match"
 });
 
 test("by which light the lights go now, in one sentence, and what happens when that meter fails", () => {
-  expect(lightSourceText("house")).toBe("The lights go by the light meter in the house now. It counts as its average over about half an hour, and the lights hardly shine on it: the controller checks that every night. If it is silent for five minutes, the weather station on the roof takes over; without both, the lights stay on through their light window.");
+  expect(lightSourceText("house")).toBe("The lights go by the light meter in the house now. It counts as its average over about half an hour, and the lights hardly shine on it: the controller checks that after dark, while lights are still on. If it is silent for five minutes, the weather station on the roof takes over; without both, the lights stay on through their light window.");
   expect(lightSourceText("roof")).toBe("The lights go by the weather station on the roof now. The light meter in the house is silent, or it saw too much light after dark. Without the weather station too, the lights stay on through their light window.");
   expect(lightSourceText("clock")).toBe("The lights go by the clock now. No light meter reports, so the lights stay on through their light window.");
   // An older API or controller, and a code newer than this page.

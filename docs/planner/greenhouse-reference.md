@@ -137,8 +137,10 @@ measured watts are from October 21 to December 23, 2026
   2026 the lamps would have rested as long by it as they did by the roof station, about two hours a day, and the sun
   would have switched them 2.6 times a day instead of 7.4 (calculated).
 - **When a meter fails:** if the PAR meter is silent for five minutes, the lamps go by the roof station. If that is
-  silent for ten minutes too, they stay on through their hours. Every night the controller also looks whether the lamps
-  shine on the PAR meter: above 12 umol/m2/s after dark, the lamps go by the roof station until a later night shows less.
+  silent for ten minutes too, they stay on through their hours. After dark, while lamps are still on, the controller also
+  looks whether they shine on the PAR meter: above 12 umol/m2/s, the lamps go by the roof station until a later night
+  shows less. From April 7 to September 4 it cannot see the main lamps: with the hours of December 23, 2026 they are off
+  before it looks.
 - **PAR meter** (DFRobot SEN0641, first reading November 24, 2026, `climate.ppfd_umol_m2_s`): it counts the light that
   plants use, and it alone makes the daily light sum. The comparison with the light on the roof (roof lux x 0.0185) gives
   no reason for a correction factor, but it cannot exclude an error of about 15%. On the clear days from December 7 to
