@@ -55,9 +55,9 @@ spec:
             - name: VERDIFY_MIGRATE_BACKUP_DIR
               value: /backups
             - name: VERDIFY_MIGRATE_VERIFIED_BACKUP
-              value: STEM-OF-THE-VERIFIED-PAIR
+              value: verdify-20261224T091703Z
             - name: VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256
-              value: SHA256-OF-ITS-DUMP
+              value: 69f31a0dbdca35b39eef124b95fa6efd294d42b85532d313368ca70944d9fc4c
           volumeMounts:
             - name: c0-boundary-contract
               mountPath: /db/c0-boundary-contract.json
