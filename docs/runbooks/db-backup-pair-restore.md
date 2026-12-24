@@ -115,7 +115,7 @@ was written with:
 
 | Written | `--timescale-version` |
 |---|---|
-| December 2026 | `2.29.2` |
+| from December 2026 | `2.29.2` |
 | from January 2027 | `2.29.3` |
 
 The Job's image keeps the library of every version in this table, and a test checks
