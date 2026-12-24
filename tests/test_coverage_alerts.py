@@ -129,30 +129,6 @@ def test_fog_warning_distinguishes_a_flat_counter_from_an_unknown_amount():
     assert cov.fog_without_water_alert(None) is None
 
 
-def test_fog_replay_sixty_days_through_december_23():
-    # #2437: 874 starts, 380 shorter than two minutes. The remaining runs grouped by the query's
-    # shared flag, whole minutes and gallon count. No run reached ten minutes. Only the gap warns.
-    groups = [
-        # shared, minutes, counts by gallons (1, 2, ...)
-        (False, 2, [46, 181, 6]),
-        (False, 3, [0, 1, 5]),
-        (True, 2, [16, 149, 51, 4]),
-        (True, 3, [0, 2, 22, 5, 1]),
-        (True, 4, [0, 0, 0, 4]),
-    ]
-    rows = [
-        {"shared": shared, "minutes": minutes, "gallons": gallons}
-        for shared, minutes, counts in groups
-        for gallons, count in enumerate(counts, start=1)
-        for _ in range(count)
-    ]
-    rows.append({"shared": False, "minutes": 7, "gallons": None})
-    assert len(rows) == 494
-    warnings = [cov.fog_without_water_alert({"day": date(2026, 12, 23), **row}) for row in rows]
-    assert [w["details"]["gallons"] for w in warnings if w] == [None]
-    assert valid(warnings[-1]).severity == "warning"
-
-
 def circuit(lamp="grow_light_main", **seen):
     row = {"wanted_on": False, "told_at": "20:00", "read_at": "Sun 20:16", "waited_min": 16.0, "read_age_min": 1.0}
     return {"lamp": lamp, **row, "followed": False, **seen}

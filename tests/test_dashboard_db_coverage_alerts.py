@@ -249,10 +249,11 @@ def test_fog_water_of_each_run_and_a_late_gallon(dsn):
         noon = await yesterday_noon(conn)
         before = noon - 24 * 60 * MIN
         await controller_rows(conn, before - 5 * MIN, before + 60 * MIN)
-        await relay_run(conn, before, 6)
+        await relay_run(conn, before, 2)
+        assert await judge_fog_water(conn) is None
         await relay_run(conn, before + 20 * MIN, 5)
         env = await judge_fog_water(conn)
-        assert env["details"]["minutes"] == 5.0 and env["details"]["gallons"] == 0.0
+        assert env["details"]["minutes"] == 7.0 and env["details"]["gallons"] == 0.0
 
         # The next day the link goes down 2 minutes into a run. Its duration is unknown.
         await controller_rows(conn, noon - 5 * MIN, noon + 2 * MIN)
@@ -266,7 +267,7 @@ def test_fog_water_of_each_run_and_a_late_gallon(dsn):
         assert (await judge_fog_water(conn)) is None
         # A later dry run cannot borrow the gallon.
         await controller_rows(conn, noon + 16 * MIN, noon + 35 * MIN, 1.0)
-        await relay_run(conn, noon + 20 * MIN, 2)
+        await relay_run(conn, noon + 20 * MIN, 7)
         assert (await judge_fog_water(conn))["details"]["gallons"] == 0
 
     scenario(dsn, body)
@@ -276,11 +277,11 @@ def test_adjacent_water_and_a_counter_restart_do_not_hide_a_dry_fogger(dsn):
     async def body(conn, t0):
         noon = await yesterday_noon(conn)
         await relay_run(conn, noon - 2 * MIN, 1, "mister_center")
-        await relay_run(conn, noon, 2)
-        await controller_rows(conn, noon - MIN, noon + 4 * MIN, 500.0)
+        await relay_run(conn, noon, 7)
+        await controller_rows(conn, noon - MIN, noon + 7 * MIN, 500.0)
         assert (await judge_fog_water(conn))["details"]["gallons"] == 0
         await relay_run(conn, noon + 8 * MIN, 2)
-        await controller_rows(conn, noon + 7 * MIN, noon + 8 * MIN, 500.0)
+        await controller_rows(conn, noon + 8 * MIN, noon + 8 * MIN, 500.0)
         await controller_rows(conn, noon + 9 * MIN, noon + 12 * MIN, 0.0)
         assert (await judge_fog_water(conn))["details"]["gallons"] is None
 
@@ -301,6 +302,66 @@ def test_fog_stalls_after_one_gallon_and_shared_water_is_not_proof(dsn):
         assert await judge_fog_water(conn) is None
         await relay_run(conn, noon + 73 * MIN, 1, "mister_center")
         assert "cannot be measured" in (await judge_fog_water(conn))["message"]
+
+    scenario(dsn, body)
+
+
+def test_fog_replays_the_sixty_day_distribution_through_the_meter_query(dsn):
+    # Synthetic edges and counter samples reconstructed from the 60-day histogram, not customer rows.
+    groups = [
+        # shared, minutes, counts by gallons (1, 2, ...)
+        (False, 2, [46, 181, 6]),
+        (False, 3, [0, 1, 5]),
+        (True, 2, [16, 149, 51, 4]),
+        (True, 3, [0, 2, 22, 5, 1]),
+        (True, 4, [0, 0, 0, 4]),
+    ]
+
+    async def body(conn, t0):
+        # Replay one specimen of each class through the real SQL and weight its result by frequency.
+        at = await yesterday_noon(conn)
+        checked = warnings = 0
+        for shared, minutes, counts in [*groups, (False, 7, [1])]:
+            for gallons, count in enumerate(counts, 1):
+                if not count:
+                    continue
+                at += 20 * MIN
+                await relay_run(conn, at, minutes)
+                if shared:
+                    await relay_run(conn, at - 2 * MIN, 1, "mister_center")
+                await controller_rows(conn, at - MIN, at, 0.0)
+                if minutes != 7:  # the single gap
+                    await controller_rows(conn, at + MIN, at + (minutes + 2) * MIN, float(gallons))
+                row = await conn.fetchrow(cov.FOG_WATER_SQL, ["fog", *cov.WET_RELAYS])
+                assert row["shared"] == shared and row["minutes"] == minutes
+                assert row["gallons"] == (None if minutes == 7 else gallons)
+                checked += count
+                if cov.fog_without_water_alert(row):
+                    warnings += count
+        assert (checked, warnings) == (494, 1)
+
+    scenario(dsn, body)
+
+
+def test_low_flow_quantization_and_flat_minutes_across_runs(dsn):
+    async def body(conn, t0):
+        start = await yesterday_noon(conn)
+        for i in range(8):
+            at = start + i * 10 * MIN
+            await relay_run(conn, at, 2)
+            # At 0.29 gpm the whole-gallon meter can legitimately miss a two-minute pulse.
+            await controller_rows(conn, at - MIN, at, float(int(i * 0.58)))
+            await controller_rows(conn, at + MIN, at + 4 * MIN, float(int((i + 1) * 0.58)))
+            assert await judge_fog_water(conn) is None
+        for i in range(4):
+            at = start + (8 + i) * 10 * MIN
+            await relay_run(conn, at, 2)
+            await controller_rows(conn, at - MIN, at + 4 * MIN, 4.0)
+            env = await judge_fog_water(conn)
+            if i < 3:
+                assert env is None
+            else:
+                assert env["details"]["gallons"] == 0 and env["details"]["minutes"] == 8
 
     scenario(dsn, body)
 

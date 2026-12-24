@@ -268,7 +268,8 @@ def fan_fog_power_alert(rows: Sequence[Mapping]) -> dict | None:
 # ── The fogger without water (#2187) ─────────────────────────────────────────
 # The shared meter counts whole gallons and can report two minutes late. Give a two-minute run two more minutes
 # to settle. For longer runs check the last ten settled minutes so a single early gallon cannot mask a stall.
-# A flat counter is conclusive even with other water nearby. A shared rise is inconclusive: give the usual
+# At 0.29 gal/min two minutes can pass without a whole gallon. Require seven consecutive flat minutes
+# (two expected gallons); four eligible runs suffice. A shared rise is inconclusive: give the usual
 # short mist pulses time to pass, but warn if even a full ten-minute window cannot be measured (#2437).
 FOG_WATER_MIN_GAL = 1.0
 FOG_WATER_SQL = """
@@ -283,11 +284,11 @@ WITH edge AS (
     SELECT since, least(until, now() - interval '2 minutes') AS stop
       FROM span WHERE equipment = 'fog' AND state AND since <= now() - interval '4 minutes'
         AND (until IS NULL OR until >= since + interval '2 minutes')
-     ORDER BY since DESC LIMIT 1
+     ORDER BY since DESC LIMIT 4
 ), windows AS (
     SELECT since, greatest(since, stop - interval '10 minutes') AS start_at, stop FROM runs
-)
-SELECT (since AT TIME ZONE 'America/Denver')::date AS day,
+), measured AS (
+SELECT since, (since AT TIME ZONE 'America/Denver')::date AS day,
        EXTRACT(EPOCH FROM stop - start_at)::double precision / 60 AS minutes,
        CASE WHEN first_ts <= start_at AND last_ts >= stop AND NOT interrupted THEN gallons END AS gallons,
        EXISTS (SELECT 1 FROM span o WHERE o.state AND (o.equipment <> 'fog' OR o.since <> w.since)
@@ -303,6 +304,13 @@ SELECT (since AT TIME ZONE 'America/Denver')::date AS day,
                  FROM climate WHERE water_total_gal IS NOT NULL AND ts >= now() - interval '8 days'
                   AND ts BETWEEN start_at - interval '2 minutes' AND stop + interval '2 minutes'
                WINDOW t AS (ORDER BY ts)) readings) m
+), streaks AS (
+    SELECT *, count(*) FILTER (WHERE gallons IS DISTINCT FROM 0) OVER (ORDER BY since) AS streak
+      FROM measured
+)
+SELECT day, CASE WHEN gallons = 0 THEN sum(minutes) FILTER (WHERE gallons = 0)
+               OVER (PARTITION BY streak ORDER BY since) ELSE minutes END AS minutes, gallons, shared
+  FROM streaks ORDER BY since DESC LIMIT 1
 """
 
 
@@ -310,6 +318,8 @@ def fog_without_water_alert(row: Mapping | None) -> dict | None:
     if not row:
         return None
     gallons = row["gallons"]
+    if gallons == 0 and row["minutes"] < 7:
+        return None
     if gallons is not None and gallons >= FOG_WATER_MIN_GAL:
         if not row["shared"] or row["minutes"] < 10:
             return None
@@ -319,7 +329,7 @@ def fog_without_water_alert(row: Mapping | None) -> dict | None:
         "fog_without_water",
         "equipment.fog",
         "equipment",
-        f"Fog run on {row['day']}: {result} over {row['minutes']:.1f} minutes",
+        f"Fog through {row['day']}: {result} over {row['minutes']:.1f} minutes",
         {"day": row["day"].isoformat(), "minutes": round(row["minutes"], 1), "gallons": gallons},
         gallons,
         FOG_WATER_MIN_GAL,
