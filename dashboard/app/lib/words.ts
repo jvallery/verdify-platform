@@ -391,7 +391,7 @@ const ALERT_ABOUT = {
   firmware_version_mismatch: "The firmware the controller reports is not the release pinned for it.",
   heap_pressure_critical: "The controller's free memory fell below 15 kB, the critical line of its hardware budget.",
   heap_pressure_warning: "The controller's free memory fell below 30 kB, the warning line of its hardware budget.",
-  heat_manual_override: "Over 1,000 W was drawn for 15 minutes with both heat relays off, so something draws power that the controller did not switch on. Leave it to a technician.",
+  heat_manual_override: "Over 1,000 W was drawn for 15 minutes with both heat relays off, so something draws power that the controller did not switch on: leave it to a technician.",
   heat_no_power: "Heat 1 was on for 15 minutes while the meter read under 500 W.",
   relay_pair_forbidden: "The gas furnace ran with the vent open, or a fan ran with the vent closed, for 5 minutes.",
   outdoor_source_none: "Neither the weather station nor the intake probe gave an outdoor reading for 15 minutes, so the controller cannot dry with outdoor air.",
