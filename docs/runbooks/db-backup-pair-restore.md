@@ -229,6 +229,10 @@ hand (step 7 [below](#put-a-recovered-copy-into-service)): the last minute of
 writes that it confirmed can be missing, and no recovery gets past a gap in the
 WAL.
 
+The nightly job also lists the backup `20261223T071719` with the status FAILED. It
+is a failed trial and can stay: the drill and a recovery start only from a complete
+backup, and the 7-day clean-up of backups and WAL passes over it.
+
 A copy from before 22 December 2026, 18:03 MST (2026-12-23T01:03Z) brings back,
 switched on, the two daily jobs that delete climate and power readings after 365
 days. The drill and the pair restore open a copy without background jobs and
