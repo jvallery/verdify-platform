@@ -12,6 +12,7 @@ import {
   agendaDays, dayModel, entriesOf, fallbackCount, fallbackWindow, lineInfo, mondayOf, occurrenceKey, pauseNotes, ruleGroups, weekCells, weekdayCode, type DayBlock,
 } from "../components/schedule/model";
 import { RulesList } from "../components/schedule/rules-list";
+import { WateringNeedSection } from "../components/schedule/need";
 import { ScheduleOverview } from "../components/schedule/overview";
 import { WeekMatrix } from "../components/schedule/week-matrix";
 import { WeekStrip, weekStep } from "../components/schedule/week-strip";
@@ -206,6 +207,7 @@ export default function WaterSchedules() {
           </section>
           <div className="sch-only-phone">{agendaView}</div>
         </>}
+        {editing === null && !agenda.isError && <WateringNeedSection />}
         <RulesList groups={groups} agenda={agenda.data} program={status} today={today} now={now} editTo={editTo} newTo={(lineId) => newTo(lineId)} copyTo={copyTo} />
         <BlockPopover entry={blockEntry} anchor={anchor} onClose={closeBlock} agenda={agenda.data} info={info} program={status} now={now} editTo={operator ? popEditTo : undefined} />
       </>

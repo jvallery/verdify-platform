@@ -24,6 +24,7 @@ from review_prompt import REFERENCE_PERIOD, REVIEW_EVENT_TYPES, build_review_pro
 
 from config import HERMES_API_KEY, HERMES_SESSION_PREFIX, HERMES_URL
 from verdify_schemas.alerts import RESERVOIR_RANGE
+from verdify_schemas.watering_need import lasting_difference
 
 from ._common import (
     _DENVER,
@@ -394,6 +395,11 @@ async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> 
         context["lines"] = await _irrigation_line_rows(conn, datetime.now(_DENVER))
     except Exception as exc:  # the rows also come from the slots' rules; a failure here only drops the section
         log.warning("review context: watering read failed: %s", type(exc).__name__)
+    try:
+        difference = await lasting_difference(conn)
+        context["watering_need"] = difference and (difference.runs_needed, difference.runs_scheduled)
+    except Exception as exc:  # a failure here only drops the one line
+        log.warning("review context: watering need read failed: %s", type(exc).__name__)
     try:
         limits = (*RESERVOIR_RANGE["ph"], *RESERVOIR_RANGE["ec_us_cm"])
         in_range = await conn.fetchrow(_RESERVOIR_IN_RANGE_SQL, *limits)

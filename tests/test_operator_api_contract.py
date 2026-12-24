@@ -242,6 +242,7 @@ def test_it_serves_its_own_operations_and_every_included_route_module():
         ("GET", "/v1/irrigation", "API-IRR-01"),
         ("GET", "/v1/irrigation/schedules", "API-IRR-02"),
         ("GET", "/v1/irrigation/minutes", "API-IRR-10"),
+        ("GET", "/v1/irrigation/need", "API-IRR-14"),
         ("GET", "/v1/irrigation/runs", "API-IRR-11"),
         ("POST", "/v1/irrigation/schedules", "API-IRR-03"),
         ("PUT", "/v1/irrigation/schedules/{slot_id}", "API-IRR-04"),

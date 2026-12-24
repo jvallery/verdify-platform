@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
-REVIEW_PROMPT_VERSION = "review-v3"
+REVIEW_PROMPT_VERSION = "review-v4"
 
 # The trigger matrix keeps two entries (plan section 8.3): the daily review and the manual request.
 DAILY_REVIEW = "DAILY_REVIEW"
@@ -230,8 +230,19 @@ def price_list_text() -> str:
     )
 
 
+def _watering_need_text(need: tuple[int, int] | None) -> str:
+    """The one line about a wall schedule that has not matched the pots' need for two weeks; else nothing."""
+    if not need:
+        return ""
+    return (
+        f"\n\nThe wall pots have needed another number of runs than the schedule for two weeks: {need[0]} a week needed, "
+        f"{need[1]} scheduled (soil probes and water meter). Name it once as a proposal; change no schedule for it."
+    )
+
+
 def render_context(context: Mapping[str, Any]) -> str:
     """The record as text. ``context`` keys: open (the alerts nobody has closed), lines (one row for each watering line),
+    watering_need (the wall runs a week needed and scheduled, only when they have differed for two weeks),
     reservoir (its range, the last day in it and the days since), record (rows of RECORD_COLUMNS, newest first),
     reference (the same for REFERENCE_PERIOD), band (param -> value), drying (dr -> minutes wanted and refused; None when
     the law did not report), forecast (rows of day, min_f, max_f, min_rh), plant_checks (rows of planting_id, name, day,
@@ -268,6 +279,7 @@ def render_context(context: Mapping[str, Any]) -> str:
             if lines
             else "Not available."
         )
+        + _watering_need_text(context.get("watering_need"))
     )
     columns = ("range", "last_day", "days")
     parts.append(
