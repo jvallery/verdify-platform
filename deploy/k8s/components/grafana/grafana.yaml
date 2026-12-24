@@ -450,7 +450,7 @@ spec:
 ---
 # Ingress allow: the base default-deny-ingress otherwise drops all inbound.
 # Accept 3000 from the in-namespace tier-2 verdify-traefik (the public edge for
-# graphs.verdify.ai) AND from any in-namespace pod.
+# graphs.verdify.ai) and from the api, and from nothing else.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
