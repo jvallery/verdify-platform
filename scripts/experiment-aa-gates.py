@@ -136,7 +136,7 @@ def psql_command() -> tuple[list[str], dict[str, str]]:
     if mode == "kube-exec":
         kubectl = shlex.split(os.environ.get("VERDIFY_KUBECTL", "kubectl"))
         namespace = os.environ.get("VERDIFY_DB_NAMESPACE", "verdify-prod")
-        pod = os.environ.get("VERDIFY_DB_POD", "verdify-db-0")
+        pod = os.environ.get("VERDIFY_DB_POD", "statefulset/verdify-db")
         pgcontainer = os.environ.get("VERDIFY_DB_PGCONTAINER", "postgres")
         return (
             [

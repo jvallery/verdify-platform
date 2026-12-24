@@ -449,7 +449,7 @@ print(str(len(names)) + " ARRAY[" + ",".join("\x27" + name + "\x27" for name in 
     fields="${fields#* }"
   fi
   if [ -n "${fields}" ]; then
-    snapshot="$(bounded_kubectl exec verdify-db-0 -c postgres -- psql -U verdify -d verdify -At \
+    snapshot="$(bounded_kubectl exec statefulset/verdify-db -c postgres -- psql -U verdify -d verdify -At \
       -c "WITH newest AS (SELECT DISTINCT ON (parameter) parameter FROM setpoint_snapshot WHERE greenhouse_id='vallery' AND zone IS NULL AND band_role IS NULL AND parameter=ANY(${fields}) AND ts>now()-interval '2 hours' ORDER BY parameter, ts DESC), pass AS (SELECT GREATEST((SELECT max(ts) FROM setpoint_snapshot WHERE greenhouse_id='vallery' AND band_role IS NULL AND ts>now()-interval '1 day'), (SELECT max(ts) FROM system_state WHERE entity='setpoint_snapshot_pass' AND ts>now()-interval '1 day')) AS ts) SELECT coalesce(extract(epoch from now()-(SELECT ts FROM pass))::int,999999),(SELECT count(*) FROM newest)" \
       2>/dev/null || true)"
   else

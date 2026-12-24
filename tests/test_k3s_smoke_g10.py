@@ -176,7 +176,7 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, ow
             '  *" get deploy verdify-mcp -o jsonpath={.status.readyReplicas} "*) printf "1" ;;\n'
             '  *" exec -i mcp-one -c mcp "*) if [ "$MOCK_MCP_OK" = 1 ]; then printf "authenticated inventory\\n"; '
             'if [ "$MOCK_MCP_STALL" = 1 ]; then exec sleep 600; fi; else exit 1; fi ;;\n'
-            '  *" exec verdify-db-0 -c postgres "*) printf "%s\\n" "$MOCK_SNAPSHOT" ;;\n'
+            '  *" exec statefulset/verdify-db -c postgres "*) printf "%s\\n" "$MOCK_SNAPSHOT" ;;\n'
             '  *" port-forward svc/verdify-api "*) exec sleep 600 ;;\n'
             '  *" get deploy verdify-operator-api -o jsonpath={.spec.replicas} "*) printf "1" ;;\n'
             '  *" get deploy verdify-operator-api -o jsonpath={.status.readyReplicas} "*) '

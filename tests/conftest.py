@@ -80,7 +80,7 @@ def db_query(sql: str) -> str:
             "exec",
             "-n",
             "verdify-prod",
-            "verdify-db-0",
+            "statefulset/verdify-db",
             "-c",
             "postgres",
             "--",

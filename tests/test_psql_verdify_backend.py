@@ -157,7 +157,7 @@ def test_unknown_backend_warns_and_falls_back_to_docker():
 
 
 def test_backend_kube_emits_kubectl_exec_never_docker():
-    """kube backend -> `kubectl exec -n verdify-prod verdify-db-0 -c postgres -- psql`."""
+    """kube backend -> `kubectl exec -n verdify-prod statefulset/verdify-db -c postgres -- psql`."""
     res = _source_and_run("verdify_psql_cmd", env={"VERDIFY_DB_BACKEND": "kube"})
     assert res.returncode == 0, res.stderr
     tokens = res.stdout.split()
@@ -166,7 +166,7 @@ def test_backend_kube_emits_kubectl_exec_never_docker():
         "exec",
         "-n",
         "verdify-prod",
-        "verdify-db-0",
+        "statefulset/verdify-db",
         "-c",
         "postgres",
         "--",
@@ -224,7 +224,7 @@ def test_backend_kube_pg_dump_emits_kubectl_exec():
         "exec",
         "-n",
         "verdify-prod",
-        "verdify-db-0",
+        "statefulset/verdify-db",
         "-c",
         "postgres",
         "--",
