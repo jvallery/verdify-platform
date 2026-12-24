@@ -203,6 +203,14 @@ REVOKE EXECUTE ON FUNCTION public.fn_dli_validity(timestamptz, text), public.fn_
 REVOKE SELECT ON public.v_sensor_staleness FROM verdify_mcp_runtime;
 REVOKE SELECT ON public.v_dli_current FROM verdify_dashboard_runtime;
 REVOKE EXECUTE ON FUNCTION public.fn_dli_validity(timestamptz, text) FROM verdify_dashboard_runtime;
+REVOKE UPDATE ON public.dashboard_session FROM verdify_dashboard_runtime;
+REVOKE INSERT ON public.alert_log FROM verdify_mcp_runtime;
+REVOKE UPDATE ON public.treatments FROM verdify_mcp_runtime;
+REVOKE INSERT, UPDATE ON public.plan_journal FROM verdify_mcp_runtime;
+REVOKE INSERT, UPDATE ON public.planner_trigger_ledger FROM verdify_mcp_runtime, verdify_ingestor_runtime;
+REVOKE USAGE, SELECT ON SEQUENCE public.alert_log_id_seq FROM verdify_mcp_runtime;
+REVOKE USAGE, SELECT ON SEQUENCE public.planner_trigger_ledger_id_seq
+    FROM verdify_mcp_runtime, verdify_ingestor_runtime;
 GRANT SELECT ON public.mv_equipment_runtime_daily TO verdify_ingestor_runtime;
 
 COMMENT ON TABLE public.equipment IS
