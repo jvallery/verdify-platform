@@ -10,8 +10,9 @@ The source-prepared path is:
 
 `Cloudflare -> cloudflared -> tunnelclient:9444 -> verdify-mcp-tunnel-forward -> verdify-traefik:81/8001 -> verdify-t2-mcp-tunnel-0@file -> MCP:8000`.
 
-The shared `tunnelclient` listener already exists outside this repository. Its
-NetworkPolicy admits only cloudflared Pods in the Cloudflare namespace. It is
+The shared `tunnelclient` listener and the route `verdify-mcp-tunnel-forward` are
+kept outside this repository (#2237). The listener's NetworkPolicy admits only
+cloudflared Pods in the Cloudflare namespace. It is
 ClusterIP-only, trusts no X-Forwarded-* claims, and is absent from the apps VIP.
 The new Verdify 8001 listener permits only the tier-1 Traefik workload in its
 namespace; the namespace and Pod selectors are in the same policy peer. The

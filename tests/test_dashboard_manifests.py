@@ -14,7 +14,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "deploy/k8s/dashboard"
 PROD_NAMESPACE = ROOT / "deploy/k8s/overlays/prod/namespace.yaml"
-TIER1 = ROOT / "deploy/k8s/overlays/prod/traefik/verdify-tier1-apps-forward.yaml"
 NAMESPACE = "verdify-dashboard"
 WEB = "verdify-dashboard-web"
 REPOSITORY = "registry.vallery.net/verdifyconsultancy/verdify-dashboard-web"
@@ -243,34 +242,12 @@ def test_web_container_serves_3000_only_and_holds_only_its_secret_keys(rendered)
     assert container["resources"] == {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "384Mi"}}
 
 
-def test_service_and_ingressroute_serve_only_dashboard_verdify_ai(rendered):
+def test_the_service_waits_for_the_shared_ingress_and_no_route_stands_here(rendered):
+    """The route from the shared ingress names this Service and port. It is kept outside this repository (#2237)."""
     service = one(rendered, "Service", WEB)
     assert service["spec"]["type"] == "ClusterIP"
     assert service["spec"]["ports"] == [{"name": "http", "protocol": "TCP", "port": 3000, "targetPort": "http"}]
-    route = one(rendered, "IngressRoute", WEB)
-    assert "traefik-tier" not in route["metadata"]["labels"], "traefik-apps skips routes labelled traefik-tier=verdify"
-    assert route["spec"] == {
-        "entryPoints": ["websecure"],
-        "routes": [
-            {
-                "kind": "Rule",
-                "match": "Host(`dashboard.verdify.ai`)",
-                # #1837: HSTS only from the shared Middleware; the BFF sets the other headers.
-                "middlewares": [{"name": "hsts-only", "namespace": "network-infra"}],
-                "services": [{"name": WEB, "port": 3000}],
-            }
-        ],
-        "tls": {},
-    }
-
-
-def test_tier1_forwarder_claims_no_dashboard_host(rendered):
-    hosts = set(re.findall(r"Host\(`([^`]+)`\)", one(rendered, "IngressRoute", WEB)["spec"]["routes"][0]["match"]))
-    assert hosts == {"dashboard.verdify.ai"}
-    routes = yaml.safe_load(TIER1.read_text())["spec"]["routes"]
-    claimed = {h for route in routes for h in re.findall(r"Host\(`([^`]+)`\)", route["match"])}
-    assert not any("HostRegexp" in route["match"] for route in routes)
-    assert not hosts & claimed
+    assert not [x["metadata"]["name"] for x in rendered if x["kind"] == "IngressRoute"]
 
 
 def test_egress_is_local_only(rendered):
