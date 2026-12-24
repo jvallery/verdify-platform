@@ -296,186 +296,175 @@ For when the database is lost, or when so much of it is wrong that all of it has
 only some rows are wrong or missing, [read them from a copy](#read-rows-from-a-copy) instead.
 
 The copy goes on a new volume and the old one is kept, so every step can be undone (step 8). Meanwhile the controller
-runs the greenhouse by itself, except the lights ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). Alerts
-will fire.
+runs the greenhouse by itself ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). It switches the lights too, by
+its own clock and through Home Assistant, and needs no database for it. Alerts will fire.
 
-**Agents do not run steps 3 and 4 as they stand, by hand or in a script.** Step 4 deletes two volume claims, one of them the
-database's, and so does a new try of step 3. A person with that right runs them. A way that deletes no claim is in
-preparation and will replace them.
+The copy goes straight onto a **new claim**. The StatefulSet then begins at another number: with `spec.ordinals.start: 1`
+its pod is `verdify-db-1` on the claim `db-data-verdify-db-1`. Its labels stay, so the Service and the network policies
+find it as before. `scripts/db-recover.py` does the steps. It cannot delete anything, and it cannot change a claim or a
+volume; at the end of each step it compares the old claim and its volume with the beginning. Its head describes what else
+it checks. Every step that stops says whether it changed something.
 
-Nobody may sync `verdify-prod-dark` before step 6: a sync starts the writers. Work in one `bash`, on a new branch from
-`main`, with `kubectl`, `jq` and `perl`.
+**Nobody syncs `verdify-prod-dark` from step 3 until the pull request of step 6 is merged.** A sync in between would start
+the writers, or set the number back. Argo CD does not sync this Application by itself. Work from a checkout of `main` with
+its `.venv` (`make setup`), `kubectl` and `kustomize`.
 
 ```sh
-k() { kubectl --context vallery -n verdify-prod "$@"; }
-WRITERS=(verdify-ingestor verdify-setpoint-server verdify-api verdify-mcp verdify-operator-api)
-CRONJOBS=(verdify-band-curve-refresh verdify-db-backup verdify-db-base-backup verdify-greenhouse-brief
-  verdify-lab-publisher verdify-vision)
+recover() { .venv/bin/python scripts/db-recover.py "$@"; }
+recover check                                     # reads only
+IMAGE=$(kubectl --context vallery -n verdify-prod get statefulset verdify-db -o jsonpath='{.spec.template.spec.containers[0].image}')
 ```
 
 **1. Choose the moment**, in UTC and in the last seven days: the last good minute, or the minute before the database
-failed.
+failed. While the database still runs, take one at least 10 minutes ago: its WAL is in the archive then.
 
 ```sh
 T=2026-12-22T05:40:00+00:00
 ```
 
-**2. Stop the writers, then the database.** A clean stop also sends the last WAL to the archive. Repeat the third line
-until it names no job of the six CronJobs. If the database is down already, leave out the checkpoint.
+What becomes of the readings:
+
+| Written | Where they are afterwards |
+|---|---|
+| up to `$T` | in the copy |
+| from `$T` until the writers stop in step 3 | only on the old volume. The controller does not send them again, because it saw the ingestor connected. They can be read from the old volume and added later; that step has not been rehearsed. So nobody changes plans, settings or commands on the dashboard after `$T` |
+| while the ingestor is stopped, up to 24 hours | the controller sends them when it is back: once a minute the indoor temperature and dew point, the outdoor temperature and the water meter, and every relay change |
+| the same time, everything else | a gap. Nobody keeps it: the single wall probes, soil, light and CO2 readings, the weather station's other values, the power meters, the hydroponic meter, the controller's log and diagnostics |
+| from the start of the services on | in the new database |
+
+**2. Make the copy on the new claim**, with the archive drill's Job. The old database may still run meanwhile, or be lost.
 
 ```sh
-k scale deployment "${WRITERS[@]}" --replicas=0
-for c in "${CRONJOBS[@]}"; do k patch cronjob "$c" -p '{"spec":{"suspend":true}}'; done
-k get jobs -o json | jq -r '.items[] | select(.status.active) | .metadata.name'
-k exec verdify-db-0 -- psql -U verdify -d verdify -c CHECKPOINT
-k scale statefulset verdify-db --replicas=0
-k wait --for=delete pod/verdify-db-0 --timeout=5m
+recover copy --target "$T"
 ```
 
-**3. Make the copy on a new volume**, with the drill's Job.
+It ends with the receipt of the copy, the names in the archive, and the backup schedules of the two volumes side by side.
+If the log says that recovery ended before the target, the archive does not reach that far: take a minute before the last
+completed transaction it shows. If it says that climate telemetry is stale, take a minute at most 15 minutes after the last
+reading. A second try takes the next number, `--ordinal 2`, here and in `stop` and `start`: a claim that was used once is
+never used again, and the first one stays.
+
+After an earlier recovery the archive has more than one name. The CronJob `verdify-db-pitr-drill` holds the one in use, and
+that is what is read. For a moment before that recovery, name the older one: `--from-archive verdify-db`.
+
+**3. Stop the writers, then the database.** The step first checks that the copy is good, that it is the one of `$T` made for
+this very claim, and that the new claim and its
+volume are kept; if not, it changes nothing and production goes on. The writers are still stopped before the database;
+copying earlier does not replace that. A clean stop also sends the last WAL to the archive. The step waits until no Job of
+the six CronJobs runs, which can take five minutes. Then it reads the claims, the volumes and the syncs once more. If it
+stops there, the database still runs, and `recover writers` starts the services again. It needs only the running database
+and no sync, and names the fault that is to be repaired before the next try.
 
 ```sh
-k apply -f - <<'YAML'
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata: {name: db-data-recovered}
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: longhorn-v1-workspace-rwo
-  resources: {requests: {storage: 50Gi}}
-YAML
-# Makes a restore Job write to that volume, on a machine where the database can run.
-on_new_volume() {
-  jq --argjson node "$(k get statefulset verdify-db -o json | jq .spec.template.spec.nodeSelector)" '
-    if .kind != "Job" then . else .spec.template.spec |= (
-      .priorityClassName = "estate-production" | .nodeSelector = $node
-      | (.volumes[] | select(.name == "restore-data")) =
-          {name: "restore-data", persistentVolumeClaim: {claimName: "db-data-recovered"}}) end'
-}
-k create job verdify-db-recovery-1 --from=cronjob/verdify-db-pitr-drill --dry-run=client -o json |
-  k set env --local -f - PITR_TARGET_TIME="$T" -o json | on_new_volume | k apply -f -
-until k logs -f job/verdify-db-recovery-1; do sleep 5; done
+recover stop --target "$T"
 ```
 
-The last line must say `"result":"pass"` and `"logins":"api ingestor mcp"`. If the log says that recovery ended before
-the target, the archive does not reach that far: take a minute before the last completed transaction it shows. If it
-says that climate telemetry is stale, take a minute at most 15 minutes after the last reading; the line above says how
-long before `$T` that was. To try again, first delete the Job and the claim `db-data-recovered`; the Job refuses a
-volume that already holds data.
-
-**4. Put the new volume under the database.** Write the two names down, and go on only when both volumes say `Retain`.
+**4. Start the database on the new claim.** `$IMAGE` must be the image the StatefulSet has. If the copy needs another one,
+because the recovery goes back to before an update, change it now, while no pod runs: `kubectl --context vallery -n
+verdify-prod set image statefulset/verdify-db postgres="$IMAGE"`.
 
 ```sh
-OLD=$(k get pvc db-data-verdify-db-0 -o jsonpath='{.spec.volumeName}')
-NEW=$(k get pvc db-data-recovered -o jsonpath='{.spec.volumeName}')
-echo "OLD=$OLD NEW=$NEW"
-k patch pv "$OLD" "$NEW" -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
-k get pv "$OLD" "$NEW" -o custom-columns=NAME:.metadata.name,RECLAIM:.spec.persistentVolumeReclaimPolicy
+recover start --target "$T" --image "$IMAGE"
 ```
 
-A claim cannot change its volume, so it is deleted and made again. The finished base backups go first: while their pods
-exist, they hold the claim.
+It gives the server the next free name in the archive, `verdify-db-2` after `verdify-db`, sets the number, starts the pod
+and asks the database for its newest reading, its newest migration, its timeline and the three logins. The login receipts
+need no renewal: a copy from the archive is the same cluster. If the database does not start, or one check fails, go back
+(step 8).
+
+Why a new name: a recovered server begins a new timeline and takes the lowest number for it that it finds free. It recovers
+with archiving off, so the file that marks this timeline never reaches the archive, and a second recovery from the same
+backup would take the same number. Under one name the two would write files of the same name. Under a new name the old
+archive stays whole, also for going back to the old volume.
+
+**5. Start the services.** If `db/migrations` holds a newer migration than the copy, the services need it: run step 6
+first, and its sync applies the migration and starts them. The exception is a recovery that is meant to undo that migration:
+then start the services here, put the reverts of the migration and of its images into the pull request of step 6, and sync
+nothing before all of them are merged. A sync before that applies the migration again.
 
 ```sh
-k delete job verdify-db-recovery-1
-k delete pvc db-data-recovered
-# Puts volume $1 under the stopped database, and its name into Git.
-use_volume() {
-  k delete job -l app.kubernetes.io/component=db-base-backup
-  k delete pvc db-data-verdify-db-0
-  k patch pv "$1" --type=json -p '[{"op": "replace", "path": "/spec/claimRef", "value": {"apiVersion": "v1",
-    "kind": "PersistentVolumeClaim", "namespace": "verdify-prod", "name": "db-data-verdify-db-0"}}]'
-  perl -pi -e "s/^  volumeName: .*/  volumeName: $1/" deploy/k8s/overlays/prod/db-data-protected-pvc.yaml
-  k apply -f deploy/k8s/overlays/prod/db-data-protected-pvc.yaml
-  k wait --for=jsonpath='{.status.phase}'=Bound pvc/db-data-verdify-db-0 --timeout=2m
-}
-use_volume "$NEW"
+recover writers
 ```
 
-Merge the changed `db-data-protected-pvc.yaml` now: while Git has the old name, a sync fails.
+`verdify-db-base-backup` **stays suspended**. It mounts the claim by its name, so until Git and the cluster name the new
+claim it would copy the old volume's files. Then run the [operator checks](prod-promotion.md#operator-checks).
 
-**5. Start the database and check it.**
+**6. Git, then one full sync.** On a new branch from `main`:
 
 ```sh
-k scale statefulset verdify-db --replicas=1
-k rollout status statefulset/verdify-db --timeout=30m
-k exec verdify-db-0 -- psql -U verdify -d verdify -At -c "SELECT max(ts) FROM climate" \
-  -c "SELECT max(filename) FROM schema_migrations WHERE source = 'db/migrations'"
-for s in api:fn_runtime_attest_ordinary_login ingestor:fn_runtime_attest_ordinary_login \
-    mcp:fn_mcp_runtime_attest_ordinary_login; do
-  k exec verdify-db-0 -- psql -U "verdify_${s%%:*}_runtime_login" -d verdify -Atc "SELECT public.${s#*:}()"
-done
+recover git --checkout .
+git diff
 ```
 
-It prints a time in the minute before `$T`, the copy's newest migration and three times `t`. The login receipts need no
-renewal: a copy from the archive is the same cluster. If the database does not start, or on an `f`, go back (step 8).
-
-**6. Start the writers.** If `db/migrations` holds a newer migration than the copy, run the full sync of
-[laptop-operator.md](laptop-operator.md) section 2 instead of the two `scale` lines: its hook applies what is missing,
-and the sync starts the writers. The loop is needed either way.
+It writes the number, every new claim with its volume and its protection (also that of a copy that failed), the new archive name and the base backup's claim.
+The old claim stays in Git. Merge it, then compare the render at the merge commit with what runs, and sync only when this
+passes:
 
 ```sh
-k scale deployment verdify-api verdify-mcp --replicas=2
-k scale deployment verdify-ingestor verdify-setpoint-server verdify-operator-api --replicas=1
-for c in "${CRONJOBS[@]}"; do k patch cronjob "$c" -p '{"spec":{"suspend":false}}'; done
+recover render --checkout .
 ```
 
-Then run the [operator checks](prod-promotion.md#operator-checks).
+Then the full sync of [laptop-operator.md](laptop-operator.md) section 2.
 
-**7. Take a base backup.** The database now writes a new timeline: until this backup is complete, no recovery reaches a
-time after the switch.
+**7. Take a base backup.** Until it is complete, no recovery reaches a time after the switch. The step refuses while the
+base backup names another claim or archive than the database has.
 
 ```sh
-k create job verdify-db-base-backup-recovery-1 --from=cronjob/verdify-db-base-backup
-k wait --for=condition=complete job/verdify-db-base-backup-recovery-1 --timeout=60m
+recover after
 ```
 
-**8. The way back**, as long as the old volume exists: step 2, then `use_volume "$OLD"`, merge, and steps 5 to 7. The
-readings from `$T` to the stop are only on the old volume, those since the switch only on the new one. Keep the volume
-that is not in use until the database is proven. Deleting it, and the backups of the new volume, are maintained outside
-this repository.
+If step 2 said that the backup schedules are not the same, they are brought into line in the storage repository now.
+
+**8. The way back** to the old volume. If step 4 stopped before it changed the number, the database is at 0 where it was:
+then only the second command. `kubectl --context vallery -n verdify-prod get statefulset verdify-db -o
+jsonpath='{.spec.ordinals.start}'` prints nothing or `0` in that case.
+
+```sh
+recover stop --return --ordinal 0
+recover start --return --ordinal 0 --archive verdify-db --image "$IMAGE"
+```
+
+with the number and the archive name that belong to that volume, and the image it last ran with, set as in step 4: a
+volume that an update has changed does not work with the image from before the update. Then steps 5 to 7. The readings from
+`$T` to the stop are only on the old volume, those since the switch only on the new one. Keep the volume that is not in use
+until the database is proven. Its removal, and that of its backups, is a decision and a step of its own, outside this
+repository.
+
+**Rehearsal.** `recover check --rehearsal`, `recover copy --rehearsal --target "$T"`, `recover start --rehearsal
+--target "$T" --image "$IMAGE"` and `recover end --rehearsal` go the same way beside production, on the StatefulSet `verdify-db-rehearsal` and a
+claim of its own. That server has no archive, no Secret and no network. Its StatefulSet, claim and volume stay afterwards;
+`end` prints their names.
 
 The drill took 263 s on 22 December 2026, on a throwaway volume. The last planned restart of the database took about
-40 s that day, the base backups of 22 and 23 December 16 and 25 minutes. The other steps have not been timed.
+40 s that day, the base backups of 22 and 23 December 16 and 25 minutes. This way as a whole has not been timed yet.
 
 ### From a nightly set instead
 
 Only when the archive cannot give the copy. A nightly set is up to a day old, and a restore from a dump makes a new
-cluster, so four things differ. The restore of step 3 was rehearsed on 23 December 2026 (705 seconds), the four together
+cluster, so four things differ. The restore of step 2 was rehearsed on 23 December 2026 (705 seconds), the four together
 were not. The set must hold the newest migration: a migration names the digests of the database it was written for, and
 refuses another one.
 
-**Step 3** restores the set, with the repository's `.venv` (`make setup`). The roles have new ids then, so the Job
-renews the login receipts. It also gives the database its name back and logs in as the three services. Its log ends with
-three `new receipt` lines (keep them for step 6), `logged in as api ingestor mcp` and `PASS`.
+**Step 2** restores the set onto the new claim. The roles have new ids then, so the Job renews the login receipts. It also
+gives the database its name back and logs in as the three services. Its log ends with three `new receipt` lines (keep them
+for step 6), `logged in as api ingestor mcp` and `PASS`.
 
 ```sh
 .venv/bin/python scripts/render-backup-pair-restore-job.py --backup-stem verdify-YYYYMMDDTHHMMSSZ --run-id recovery-1 \
-  --timescale-version 2.29.2 | k create --dry-run=client -o json -f - | on_new_volume | k apply -f -
-until k logs -f job/verdify-backup-pair-restore-recovery-1; do sleep 5; done
+  --timescale-version 2.29.2 > set.yaml
+recover copy --nightly set.yaml
+kubectl --context vallery -n verdify-prod logs job/verdify-backup-pair-restore-recovery-1 | tail -8
 ```
 
-In step 4, delete these objects instead of `verdify-db-recovery-1`:
+**In steps 3 and 4** name the Job: `recover stop --copy-job verdify-backup-pair-restore-recovery-1`, then
+`recover start --image "$IMAGE" --copy-job verdify-backup-pair-restore-recovery-1`. The new cluster's WAL names start again from the beginning; the new name in
+the archive, which every start gets, keeps them apart.
 
-```sh
-k delete job,configmap,networkpolicy -l app.kubernetes.io/component=backup-pair-restore-recovery-1
-```
-
-**Before step 5** the new cluster gets its own name in the archive, in the same pull request as the volume's name. Its
-WAL names start again from the beginning, and under the old name the clean-up after a base backup would delete them.
-
-```sh
-perl -0pi -e 's/(ARCHIVE_SERVER_NAME\n\s+value: verdify-db)\n/$1-2\n/g; s/(barman verdify-db) %p/$1-2 %p/g' \
-  deploy/k8s/base/db-statefulset.yaml deploy/k8s/components/db-backup/base-backup-cronjob.yaml \
-  deploy/k8s/components/db-pitr-drill/pitr-drill-cronjob.yaml tests/test_db_pitr.py
-k get statefulset verdify-db -o json | sed 's# verdify-db %p# verdify-db-2 %p#' | k replace -f -
-```
-
-**After the start in step 5** the new cluster gets what the old one had: a rule for logins over the network, the tuned
+**After step 4** the new cluster gets what the old one had: a rule for logins over the network, the tuned
 settings that matter most (read on 23 December 2026), the owner's password and planner statistics.
 
 ```sh
-k exec -i verdify-db-0 -- bash -e <<'SH'
+kubectl --context vallery -n verdify-prod exec -i statefulset/verdify-db -c postgres -- bash -e <<'SH'
 sed -i 's/reject$/scram-sha-256/' "$PGDATA/pg_hba.conf"
 echo 'host all all all scram-sha-256' >> "$PGDATA/pg_hba.conf"
 printf '%s\n' 'max_worker_processes = 31' 'max_locks_per_transaction = 128' 'random_page_cost = 1.1' 'jit = off' \
@@ -483,12 +472,17 @@ printf '%s\n' 'max_worker_processes = 31' 'max_locks_per_transaction = 128' 'ran
 printf '%s\n%s\n' "$POSTGRES_PASSWORD" "$POSTGRES_PASSWORD" | psql -qX -U verdify -d verdify -c '\password verdify'
 vacuumdb -U verdify -d verdify --analyze-only
 SH
-k delete pod verdify-db-0
-k rollout status statefulset/verdify-db --timeout=30m
+kubectl --context vallery -n verdify-prod rollout restart statefulset/verdify-db
+kubectl --context vallery -n verdify-prod rollout status statefulset/verdify-db --timeout=30m
 ```
+
+**Leave out step 5: no `recover writers`.** The roles of a nightly set have no passwords, so no service could log in. The
+services stay stopped until the full sync of step 6, whose hooks set the passwords. That includes a pull request with its
+checks and a build of the migrate image: count on more than an hour.
 
 **Step 6** is a release with a full sync. Each release compares the receipts with digests in Git, so the three from the
 Job's log go in as the newest: `SUCCESSOR_<n>_DIGESTS` and `SUCCESSOR_<n>_MCP_DIGEST` in
 `scripts/c0-migration-delivery.py`, `SUCCESSOR_<n>` in `scripts/bootstrap-six-runtime-roles.py`, and the test of
 migration `<n>`. Merge them, promote the new images and run the full sync ([prod-promotion.md](prod-promotion.md)). Its
-hooks give every service login its password, and it starts the writers. Then run the loop of step 6.
+hooks give every service login its password, and it starts the writers. Run `recover git --checkout .` for the same pull request, `recover render` before
+the sync, the operator checks after it, and then step 7.
