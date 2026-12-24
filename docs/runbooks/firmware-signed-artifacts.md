@@ -85,10 +85,11 @@ RB_REV=FULL_SHA;   RB_MANIFEST=MANIFEST_SHA256;   RV=FIRMWARE_VERSION
 RB_BIN=PRIVATE_DIR/rollback.ota.bin    # on the operator host
 ```
 
-Choose the window first. A boot loop or a dead link can leave the house without
+Look at the state of the house first; there is no fixed day or hour. A boot loop or a dead link can leave the house without
 software heat, decaying toward outdoor air with a time constant of about 3 hours
 (an estimate), and there is no hardware thermostat as a backstop (#1296). Flash when the
-house can ride that out, or with someone able to reach it. If the release has a
+house can ride that out (warm inside, mild outside, both heaters answering), or with
+someone able to reach it. If the release has a
 no-water rule, disable the lines and slots it covers first, and read them back:
 the first program push carries every enabled line and slot within about a minute
 of connect.
@@ -369,8 +370,8 @@ match the actor pattern or the ingestor drops the row. Read it back within 30 s:
 `sent`, and an OFF row for each relay in `args.relays_on`. A Stop needs a connected
 writer, disables nothing and does not cover L11 fog.
 
-Telemetry silence inside those limits is not a trigger. No attempt runs inside an
-announced network window. Confirm no flasher Job is active, read the wet gate
+Telemetry silence inside those limits is not a trigger. No attempt runs while
+somebody works on the network. Confirm no flasher Job is active, read the wet gate
 (advisory here: down telemetry must not delay a needed rollback), then use the
 flasher Job, under a new name per attempt:
 
