@@ -1,13 +1,14 @@
 # Tier-2 Verdify Traefik — the Verdify routing table (D7 two-tier edge).
 #
-# These IngressRoutes are claimed ONLY by the dedicated verdify-traefik instance:
-#   - label traefik-tier=verdify        -> matches its --labelselector
-#   - entryPoints: [verdify-web]        -> an entryPoint only IT defines
-# The routes that lead the hosts from the shared apps Traefik to this one are kept
-# outside this repository (#2237).
+# This file is the only place where a route is written. After a change run
+# scripts/generate-verdify-traefik-file.py: it makes generated-routes.yaml, the file
+# that the dedicated verdify-traefik instance reads (#1006). The entryPoints
+# verdify-web and verdify-tunnel exist only there, so no other proxy serves these
+# routes. The routes that lead the hosts from the shared apps Traefik to this one are
+# kept outside this repository (#2237).
 #
 # Each route targets the existing verdify-prod ClusterIP Service on its Service
-# .spec.ports[].port (Traefik kubernetescrd resolves against the Service port):
+# .spec.ports[].port:
 #   verdify-lab :8080   verdify-api :8080   verdify-mcp :8000
 #
 # AUTH INVARIANT (mirrors the staging api route + gravity/pihole strip-identity):
