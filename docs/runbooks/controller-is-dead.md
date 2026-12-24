@@ -1,6 +1,7 @@
 # The controller is dead
 
-Save the plants first: without the controller no heater starts by itself. Follow [The house is cold](house-is-cold.md).
+Save the plants first: without the controller no heater starts. Follow [The house is cold](house-is-cold.md),
+with its first lines about gas, smoke and the carbon monoxide alarm, before you go inside.
 
 1. If nothing in the greenhouse is on, not one lamp and not one small light, the greenhouse has no power. One breaker
    feeds all of it, the controller included (the owner, December 23, 2026). Leave it to a technician, and tell them this
@@ -17,8 +18,9 @@ Save the plants first: without the controller no heater starts by itself. Follow
 
 **Heat by hand, if nothing else heats**
 
-Try the switch on the electric heater itself, as [The house is cold](house-is-cold.md) describes. If that does not help,
-carry the plants out, as that page says. Do not work the levers in the lower box yourself, even with someone watching.
+There is no switch for it: both heaters hang on the controller's relays (the owner, December 24, 2026). Carry the plants
+out, as [The house is cold](house-is-cold.md) says. Do not work the levers in the lower box yourself, even with someone
+watching.
 
 For the technician: the green board in the lower box has 16 small levers, which the maker put there to switch the relays
 by hand. By its circuit plan they work without the computer, as long as the board has power. Lever 11 is the gas furnace,

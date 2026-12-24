@@ -479,13 +479,13 @@ const VALUE_NOT_TAKEN: AlertSteps = { steps: [
  */
 const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>> = {
   temp_safety: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on.",
+    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on, and go in only where a working carbon monoxide alarm hangs.",
     "Too cold: see whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
     "Too hot: see whether both fans run and the vent is open. If a fan stands still, leave its plug and breaker to a technician.",
     "Too hot, and cooler outside: let the outside air in by hand as well.",
   ] },
   house_cold: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on.",
+    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on, and go in only where a working carbon monoxide alarm hangs.",
     "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician. The controller switches the heaters by itself.",
     "If the house stays under 55 °F, carry the plants that hang in the middle indoors.",
     "Under 40 °F, carry the pots along the south and west walls too.",
@@ -559,11 +559,11 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   ] },
   // Warnings: they do not ring.
   heat_no_power: { steps: [
-    "See whether the electric heater's own switch is on. Leave its plug and breaker to a technician.",
+    "Only the controller switches the electric heater; there is no switch for it by hand. Leave its connection, plug and breaker to a technician.",
     "The gas furnace heats meanwhile.",
   ] },
   furnace_saturated: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on.",
+    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on, and go in only where a working carbon monoxide alarm hangs.",
     "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
     "Get the furnace repaired before the next cold night: the electric heater alone holds the house only in mild weather.",
   ] },
