@@ -179,6 +179,10 @@ def test_the_armed_hook_names_the_three_clients_and_runs_as_its_read_only_accoun
     policy = kinds["NetworkPolicy"]["spec"]
     assert policy["podSelector"] == {"matchLabels": {"app.kubernetes.io/component": "migrate"}}
     assert policy["policyTypes"] == ["Egress"]
+    assert [(rule["to"][0]["ipBlock"]["cidr"], rule["ports"]) for rule in policy["egress"]] == [
+        ("10.43.0.1/32", [{"protocol": "TCP", "port": 443}]),
+        ("192.168.0.0/16", [{"protocol": "TCP", "port": 6443}]),
+    ]
     rendered = {(doc["kind"], doc["metadata"]["name"]) for doc in rendered_objects()}
     for doc in documents:
         # Created before the migrate Job (wave 0) in every sync, as the c0 contract ConfigMap is.

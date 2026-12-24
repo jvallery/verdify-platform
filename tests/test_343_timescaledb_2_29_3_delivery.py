@@ -225,3 +225,34 @@ def test_native_qualification_is_recorded():
     assert evidence["target"] == "copy" and evidence["copy_image"] == IMAGE
     assert evidence["readback"]["server_version"]["copy"] == "16.16"
     assert evidence["readback"]["ledger_and_digests_equal"] is True
+
+
+def test_nothing_stands_outside_the_checks_and_every_check_refuses():
+    """A lost lock, a check that only warns or a statement outside the checks would pass the qualification as well."""
+    text = re.sub(r"(?m)^\s*--[^\n]*\n", "", SOURCE)
+    opening, checks, _, seals, rest = re.split(r"(DO \$(?:predecessor|successor)\$.*?END \$\w+\$;)", text, flags=re.S)
+    assert re.sub(r"\s+", " ", opening).strip() == (
+        "SET LOCAL search_path = pg_catalog, public, pg_temp; LOCK TABLE public.schema_migrations, "
+        "public.runtime_ordinary_login_attestation_receipts, public.mcp_runtime_boundary_receipt "
+        "IN SHARE ROW EXCLUSIVE MODE;"
+    )
+    assert rest.strip() == ""
+    assert (
+        re.findall(r"RAISE (\w+)", checks) == ["EXCEPTION"] and re.findall(r"RAISE (\w+)", seals) == ["EXCEPTION"] * 2
+    )
+    # Every condition refuses by itself: they are joined by OR at the first level, and none is missing.
+    starts = [
+        re.sub(r"\s+", " ", line).strip()[:44] for line in re.findall(r"(?m)^(?: {4}IF| {8}(?:OR|AND)) .*", checks)
+    ]
+    assert starts == [
+        "IF current_user <> 'verdify'",
+        "OR (SELECT extversion FROM pg_catalog.pg_ext",
+        "OR NOT EXISTS(SELECT 1 FROM public.schema_mi",
+        "OR EXISTS(SELECT 1 FROM public.schema_migrat",
+        "OR (SELECT count(*) FROM public.runtime_ordi",
+        "OR (SELECT count(*) FROM public.mcp_runtime_",
+        "OR NOT EXISTS(SELECT 1 FROM public.runtime_o",
+        "OR NOT EXISTS(SELECT 1 FROM public.runtime_o",
+        "OR NOT EXISTS(SELECT 1 FROM public.mcp_runti",
+    ]
+    assert len(re.findall(r"(?m)^(?: {4}IF encode| {8}OR (?:encode|EXISTS))", seals)) == 4
