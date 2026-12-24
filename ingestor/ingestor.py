@@ -3873,7 +3873,8 @@ async def _readback_writes(conn: asyncpg.Connection) -> dict[str, datetime]:
 # RULINGS AF1 (control-path F4): after a reboot the controller can report its stored value a few seconds after a push
 # and before the push is confirmed, so the 'esp32' observed row lands later than the push it predates. A confirmation
 # then leaves the ledger's newest row naming a value the controller no longer holds. The rows confirmed in this
-# transaction (confirmed_at = now(), the transaction's time) are read with the newest row of their parameter.
+# transaction (confirmed_at = now(), the transaction's time) are read with the newest row of their parameter. The
+# confirmation takes no write older than 7 days; the same limit here keeps the database out of the older chunks.
 CONFIRMED_NOW_SQL = """
 SELECT DISTINCT ON (c.parameter)
        c.parameter, c.ts AS confirmed_ts, c.value AS confirmed_value,
@@ -3888,6 +3889,7 @@ SELECT DISTINCT ON (c.parameter)
          LIMIT 1
        ) n ON true
  WHERE c.confirmed_at = now()
+   AND c.ts > now() - interval '7 days'
    AND c.delivery_status = 'confirmed'
    AND COALESCE(c.source, '') <> 'esp32'
    AND c.parameter = ANY($1::text[])
@@ -4012,6 +4014,7 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
                                      AND COALESCE(newer.greenhouse_id, '') = COALESCE(sc.greenhouse_id, '')
                                      AND COALESCE(newer.source, '') <> 'esp32'
                                      AND newer.ts > sc.ts
+                                     AND newer.ts > now() - interval '7 days'
                                      AND NOT (
                                          abs(newer.value - $2::double precision)
                                                / greatest(abs($2::double precision), 1e-3) < 0.01
