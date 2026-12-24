@@ -167,7 +167,7 @@ now:
 | Rule | On | Off |
 |---|---|---|
 | 1 Electric heater | below `low + 3.5` | above `low + 4.5` |
-| 2 Gas furnace (never with the vent open) | below `low + 0.5` | at `low + 3.0` |
+| 2 Gas furnace (never with the vent open) | below `low + 0.5`; below `low + 1.5` while the VPD is below `vpd_low` and only the temperature holds drying back | at `low + 3.0` |
 | 3 Cooling: vent and lead fan | above `high` | below `high - 2.0` |
 | 4 Second fan | above `high + 1.5` | below `high` |
 | 5 Fogger | above `vpd_high` | below `vpd_high - 0.15` |
@@ -181,8 +181,11 @@ No fog or mist while the house is below `low`. The law's own fog also waits whil
 after, unless it is cooling. Fog, misters and drying run only on the wall probes' humidity, not on the case sensor
 alone. A drying run starts only while the outdoor air is fresh and drier (dew point at least 3 F below indoor, more
 than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the heat
-carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. The law has no modes,
-no clock, season or zone branch, and no setting a planner can change.
+carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. While the VPD is below
+`vpd_low` and only the temperature holds the run back, the furnace warms the house for it (#2186). Where the furnace
+stops, the run starts if its other conditions still hold; the air can have dried, or the cost can have risen, while the
+house warmed. During a run the furnace does not come on for this. The law has no modes, no clock, season or zone branch,
+and no setting a planner can change.
 
 **Relay layer.** Minimum on and off times of 300 s for the heaters, fans and vent and 120 s for the fogger. Every
 relay is available as soon as the boot grace ends except the furnace, which waits 300 s (at or below 40 F it starts at once).
