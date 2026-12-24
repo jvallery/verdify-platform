@@ -6,6 +6,7 @@ inside the same rolled-back sessions. These tests replay the psql sessions witho
 a database; tests/test_281_irrigation_minutes_delivery.py covers 281's own plan.
 """
 
+import copy
 import hashlib
 import importlib.util
 import json
@@ -16,6 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = (ROOT / "db/apply-migrations.sh").read_text()
@@ -712,61 +714,75 @@ def test_a_failed_inner_psql_is_never_read_as_a_clean_session(tmp_path):
     assert qualifier._session([sys.executable, str(script)], "SELECT 1;\n").returncode != 0
 
 
+DRILL = ROOT / "deploy/k8s/components/db-pitr-drill"
 SOURCE = {
     "image": "registry.example/verdify-timescaledb@sha256:" + "a" * 64,
-    "image_pull_secrets": [{"name": "pull"}],
-    "security_context": {"runAsUser": 999, "runAsGroup": 999, "fsGroup": 999, "runAsNonRoot": True},
-    "storage_class": "longhorn-v1-workspace-rwo",
-    "size": "50Gi",
+    "job": yaml.safe_load((DRILL / "pitr-drill-cronjob.yaml").read_text())["spec"]["jobTemplate"]["spec"],
 }
 
 
-def test_the_copy_is_a_snapshot_restored_to_its_own_claim_under_an_isolated_job():
-    objects = qualifier.copy_objects("r1", SOURCE)
-    name = "verdify-qualify-copy-r1"
-    for kind in ("volumesnapshot", "pvc", "job"):
-        assert objects[kind]["metadata"] == {"name": name, "labels": qualifier.COPY_LABELS}
-    assert qualifier.COPY_LABELS["app.kubernetes.io/name"] == "verdify-qualify-copy"
-    snapshot = objects["volumesnapshot"]["spec"]
-    assert snapshot == {
-        "volumeSnapshotClassName": "longhorn-v1-snapshot",
-        "source": {"persistentVolumeClaimName": "db-data-verdify-db-0"},
-    }
-    claim = objects["pvc"]["spec"]
-    assert claim["dataSource"] == {"apiGroup": "snapshot.storage.k8s.io", "kind": "VolumeSnapshot", "name": name}
-    # The copy never takes the database's own class: it is rebuildable scratch, deleted with its claim.
-    assert claim["storageClassName"] == "longhorn-v1-rebuildable-rwo" != SOURCE["storage_class"]
-    assert claim["resources"]["requests"]["storage"] == "50Gi"
-    job = objects["job"]["spec"]
-    pod = job["template"]["spec"]
-    assert job["backoffLimit"] == 0 and job["ttlSecondsAfterFinished"] and job["activeDeadlineSeconds"]
+def test_the_copy_is_the_archive_drill_which_then_serves_on_a_socket():
+    job = qualifier.copy_job("r1", SOURCE)
+    assert job["metadata"] == {"name": "verdify-qualify-copy-r1", "labels": qualifier.COPY_LABELS}
+    spec = job["spec"]
+    pod = spec["template"]["spec"]
+    assert spec["backoffLimit"] == 0 and spec["ttlSecondsAfterFinished"] and spec["activeDeadlineSeconds"]
     assert pod["automountServiceAccountToken"] is False and pod["enableServiceLinks"] is False
     assert "serviceAccountName" not in pod and pod["restartPolicy"] == "Never"
-    assert job["template"]["metadata"]["labels"]["app.kubernetes.io/component"] == "db-restore-drill"
-    assert job["template"]["metadata"]["labels"]["app.kubernetes.io/component"] != "db"  # no production db policy
-    container = pod["containers"][0]
-    assert container["image"] == SOURCE["image"] and pod["securityContext"] == SOURCE["security_context"]
-    command = " ".join(container["command"])
-    for setting in ("listen_addresses= ", "archive_mode=off", "timescaledb.max_background_workers=0"):
-        assert setting in command + " "
-    assert "archive_command" not in command
-    assert all("valueFrom" not in env and "SECRET" not in env["name"] for env in container["env"])
-    assert "envFrom" not in container
-    assert pod["volumes"] == [{"name": "db-data", "persistentVolumeClaim": {"claimName": name}}]
+    labels = spec["template"]["metadata"]["labels"]
+    assert labels["app.kubernetes.io/component"] == "db-pitr-drill"  # never "db": no Service and no production policy
+    (container,) = pod["containers"]
+    assert container["image"] == SOURCE["image"]
+    # The space is the pod's own, and asked for: nothing of the copy outlives the Job.
+    assert not [v for v in pod["volumes"] if not {"emptyDir", "configMap"} & set(v)]
+    assert container["resources"]["requests"]["ephemeral-storage"] == "40Gi"
+    shell, _, script = container["command"]
+    drill, ready, server = script.split(" && ")
+    assert (shell, drill) == ("/bin/bash", "/bin/bash /scripts/run-pitr-drill.sh")
+    assert ready.startswith("touch ") and ready.split()[1] in container["readinessProbe"]["exec"]["command"][2]
+    assert server.startswith('exec postgres -D "$PGDATA"')
+    for setting in ("listen_addresses= ", "archive_mode=off", "archive_command=/bin/false", "max_background_workers=0"):
+        assert setting in server
+    assert "barman-cloud-wal-archive" not in server
+    assert SOURCE["job"]["template"]["spec"]["containers"][0]["command"][-1] == "/scripts/run-pitr-drill.sh"
+
+
+@pytest.mark.parametrize("change", ["claim", "secret", "token"])
+def test_a_drill_that_could_leave_or_write_something_is_refused(change):
+    source = copy.deepcopy(SOURCE)
+    pod = source["job"]["template"]["spec"]
+    if change == "claim":
+        pod["volumes"][0] = {"name": "restore-data", "persistentVolumeClaim": {"claimName": "x"}}
+    elif change == "secret":
+        ref = {"secretKeyRef": {"name": "verdify-db-archive-s3-writer", "key": "k"}}
+        pod["containers"][0]["env"].append({"name": "K", "valueFrom": ref})
+    else:
+        pod["automountServiceAccountToken"] = True
+    with pytest.raises(qualifier.QualificationError, match="verdify-db-pitr-drill"):
+        qualifier.copy_job("r1", source)
+
+
+def test_no_claim_volume_or_snapshot_is_named_in_what_the_tool_sends():
+    text = (ROOT / "scripts/qualify-migration-successor.py").read_text()
+    sent = re.findall(r'"(delete|create|patch|replace|apply)", "?([a-z.-]+)', text)
+    assert sorted(sent) == [("create", "-f"), ("create", "-f"), ("delete", "job"), ("delete", "job")]
+    assert not re.search(r'"(VolumeSnapshot|PersistentVolumeClaim|pvc|pv|volumesnapshot)"', text)
 
 
 def policy(name, selector, types, **rules):
     return {"metadata": {"name": name}, "spec": {"podSelector": selector, "policyTypes": types, **rules}}
 
 
-DRILL_DENY = policy(
-    "verdify-db-restore-drill-deny-all",
-    {"matchLabels": {"app.kubernetes.io/component": "db-restore-drill"}},
-    ["Ingress", "Egress"],
+DRILL_ONLY = yaml.safe_load((DRILL / "pitr-drill-networkpolicy.yaml").read_text())
+ARCHIVE = policy(
+    "verdify-db-archive-egress",
+    {"matchExpressions": [{"key": "app.kubernetes.io/component", "operator": "In", "values": ["db", "db-pitr-drill"]}]},
+    ["Egress"],
+    egress=[{"ports": [{"port": 3900}], "to": [{"podSelector": {}}]}],
 )
 LOCAL_ONLY = policy(
     "egress-local-only",
-    {"matchExpressions": [{"key": "app.kubernetes.io/component", "operator": "NotIn", "values": ["db-restore-drill"]}]},
+    {"matchExpressions": [{"key": "app.kubernetes.io/component", "operator": "NotIn", "values": ["db-pitr-drill"]}]},
     ["Egress"],
     egress=[{"to": [{"ipBlock": {"cidr": "10.0.0.0/8"}}]}],
 )
@@ -776,16 +792,17 @@ DB_INGRESS = policy(
 )
 
 
-def test_the_copy_starts_only_where_every_policy_that_selects_it_allows_nothing():
+def test_the_copy_starts_only_where_it_reaches_dns_and_the_archive_and_nothing_reaches_it():
     labels = qualifier.COPY_LABELS
-    assert qualifier.require_isolated([DRILL_DENY, LOCAL_ONLY, DEFAULT_DENY, DB_INGRESS], labels) == [
+    assert qualifier.require_isolated([DRILL_ONLY, ARCHIVE, LOCAL_ONLY, DEFAULT_DENY, DB_INGRESS], labels) == [
         "default-deny-ingress",
-        "verdify-db-restore-drill-deny-all",
+        "verdify-db-archive-egress",
+        "verdify-db-pitr-drill",
     ]
-    widened = policy("egress-local-only", {}, ["Egress"], egress=[{"to": []}])
-    with pytest.raises(qualifier.QualificationError, match="allows traffic: egress-local-only"):
-        qualifier.require_isolated([DRILL_DENY, widened], labels)
-    with pytest.raises(qualifier.QualificationError, match="no deny-all NetworkPolicy"):
+    for more in ({"egress": [{"to": []}]}, {"egress": [{"ports": [{"port": 5432}]}]}, {"ingress": [{"from": []}]}):
+        with pytest.raises(qualifier.QualificationError, match="allows other traffic: wider"):
+            qualifier.require_isolated([DRILL_ONLY, policy("wider", {}, ["Egress"], **more)], labels)
+    with pytest.raises(qualifier.QualificationError, match="no NetworkPolicy covering"):
         qualifier.require_isolated([DEFAULT_DENY, LOCAL_ONLY], labels)
 
 
@@ -821,9 +838,7 @@ def test_the_readback_must_find_production_equal_to_the_copy_under_shared_locks_
     production = copy_state(application_name="verdify-qualify-readback")
     result = qualifier.compare_readback(production, copy_state())
     assert result["ledger_and_digests_equal"] is True and result["relation_locks"] == ["AccessShareLock"]
-    with pytest.raises(
-        qualifier.QualificationError, match="not production at the snapshot point .*: ledger_sha256 differ"
-    ):
+    with pytest.raises(qualifier.QualificationError, match="not production at its moment .*: ledger_sha256 differ"):
         qualifier.compare_readback(production, copy_state(ledger_sha256="m" * 64))
     with pytest.raises(qualifier.QualificationError, match="mcp differ"):
         qualifier.compare_readback(production, copy_state(mcp="0" * 64))
@@ -885,7 +900,7 @@ def test_on_the_copy_the_sessions_run_there_and_production_gets_only_the_readbac
     assert written["projection"] == 1 and written["target"] == "copy" and "copy" not in written
 
 
-def test_a_failed_run_on_the_copy_still_deletes_it(monkeypatch):
+def test_a_failed_run_on_the_copy_still_ends_it(monkeypatch):
     monkeypatch.setattr(
         qualifier, "read_json", lambda psql, sql: copy_state(application_name="verdify-qualify-readback")
     )
@@ -899,55 +914,37 @@ def test_a_failed_run_on_the_copy_still_deletes_it(monkeypatch):
     assert FakeCopy.last.events == ["enter", "exit"]
 
 
-def test_a_copy_that_fails_to_start_deletes_what_it_created(monkeypatch):
-    created, deleted = [], []
-    statefulset = {
-        "spec": {
-            "template": {
-                "spec": {
-                    "containers": [{"name": "postgres", "image": SOURCE["image"]}],
-                    "imagePullSecrets": SOURCE["image_pull_secrets"],
-                    "securityContext": SOURCE["security_context"],
-                }
-            }
-        }
-    }
-    claim = {
-        "spec": {"storageClassName": "sc", "resources": {"requests": {"storage": "50Gi"}}},
-        "status": {"phase": "Bound"},
+@pytest.mark.parametrize("phase", ["Running", "Failed"])
+def test_a_run_creates_and_ends_one_job_whatever_happens(monkeypatch, phase):
+    created, ended = [], []
+    template = {"spec": {"containers": [{"name": "postgres", "image": SOURCE["image"]}]}}
+    pod = {"metadata": {"name": "p"}, "status": {"phase": phase, "containerStatuses": [{"ready": True}]}}
+    answers = {
+        "statefulset": {"spec": {"template": template}},
+        "cronjob": {"spec": {"jobTemplate": {"spec": SOURCE["job"]}}},
+        "networkpolicy": {"items": [DRILL_ONLY, ARCHIVE, LOCAL_ONLY]},
+        "pods": {"items": [pod]},
     }
 
     def kubectl(prefix, namespace, verb, *args, stdin=None):
-        if verb == "get":
-            kind = args[0]
-            return json.dumps(
-                {
-                    "statefulset": statefulset,
-                    "pvc": claim,
-                    "networkpolicy": {"items": [DRILL_DENY, LOCAL_ONLY]},
-                    "volumesnapshot": {"status": {"readyToUse": True, "creationTime": "t"}},
-                }[kind]
-            )
         if verb == "create":
-            kind = json.loads(stdin)["kind"]
-            if kind == "Job":
-                raise qualifier.QualificationError("kubectl create failed: quota")
-            created.append(kind)
-            return ""
-        raise AssertionError(verb)
+            created.append(json.loads(stdin)["kind"])
+        return {"get": json.dumps(answers.get(args[0])), "create": "", "logs": "no completed base backup"}[verb]
 
     def run(args, **kwargs):
-        if "delete" in args:
-            deleted.append(args[args.index("delete") + 1])
+        ended.append(args[args.index("delete") + 1 : args.index("delete") + 3])
         return subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr(qualifier, "_kubectl", kubectl)
     monkeypatch.setattr(qualifier.subprocess, "run", run)
-    copy = REAL_COPY(["kubectl"], "verdify-prod", run_id="r2", sleep=lambda s: None)
-    with pytest.raises(qualifier.QualificationError, match="quota"):
-        copy.__enter__()
-    assert created == ["VolumeSnapshot", "PersistentVolumeClaim"]
-    assert deleted == ["job", "pvc", "volumesnapshot"] and copy.evidence["cleanup"] == "deleted"
+    run_copy = REAL_COPY(["kubectl"], "verdify-prod", run_id="r2", sleep=lambda s: None)
+    if phase == "Failed":
+        with pytest.raises(qualifier.QualificationError, match="no completed base backup"):
+            run_copy.__enter__()
+    else:
+        with run_copy as psql:
+            assert "p" in psql and ended == []
+    assert created == ["Job"] and ended == [["job", "verdify-qualify-copy-r2"]]
 
 
 def test_the_reader_check_ends_the_final_session_and_refuses_naming_login_and_function(migrations, monkeypatch):
