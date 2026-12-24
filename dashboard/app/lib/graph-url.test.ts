@@ -111,12 +111,11 @@ test("an old preset id redirects to its v2 name, the rest of the query untouched
   expect(legacyPresetHref("https://dashboard.test/graphs")).toBeNull();
 });
 
-test("the law's retired keys are never drawn: a target, a plan count, the reservoir battery, a daily light integral", () => {
+test("the law's retired keys are never drawn: a target, a plan count, the reservoir battery", () => {
   const metric = (key: string, group = "house climate") => ({ ...METRICS[0], key, group });
   expect(retiredReason(metric("climate.house_vpd_target", "targets"))).toBe("the controller follows the band alone");
   expect(retiredReason(metric("daily.iris_required_written", "daily"))).toBe("the daily review replaced it");
   expect(retiredReason(metric("climate.hydro_battery_pct"))).toMatch(/^not reported/);
-  expect(retiredReason(metric("daily.dli_mol", "daily"))).toMatch(/daily light integral/);
   expect(retiredReason(metric("climate.temp_avg"))).toBeNull();
   // The API before release C still lists the key: it drops with its reason. Release C's registry has no such key.
   const before = [...METRICS, metric("climate.house_vpd_target", "targets")];
@@ -127,6 +126,17 @@ test("the law's retired keys are never drawn: a target, a plan count, the reserv
   expect(resolveView(view("m=climate.house_vpd_target"), METRICS, SETTINGS).picked).toEqual([]);
   // A setting nothing on this controller reads is never drawn as steps.
   expect(settingProblem({ ...SETTINGS.find((row) => row.param === "mister_hysteresis_kpa")!, effect: "none" }, ["kPa"])).toBe("nothing reads it on this controller");
+});
+
+test("the PAR meter's daily light sum is picked in Graphs: one point per day in a panel of its own, outside the Light preset", () => {
+  const sum = { ...METRICS[0], key: "daily.dli_mol_m2_day", label: "Daily light sum (DLI)", group: "light", unit: "mol/m²/d", cadence_s: 86_400 };
+  const catalog = [...METRICS, sum];
+  const resolved = resolveView(view("m=daily.dli_mol_m2_day"), catalog, SETTINGS);
+  expect(resolved.picked).toEqual([sum]);
+  expect(resolved.notices).toEqual([]);
+  expect(resolved.units).not.toContain("mol/m²/d");
+  expect(panelPlans(resolved.picked)).toMatchObject([{ id: "daily.dli_mol_m2_day", unit: "mol/m²/d", daily: true }]);
+  expect(presetKeys("light", catalog)).toEqual(presetKeys("light", METRICS));
 });
 
 test("/graphs/zones: no zone is the grid; zone, the window and the rows live in the URL; unknown values drop with a notice", () => {

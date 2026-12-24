@@ -1,5 +1,8 @@
 # DLI availability consumer matrix
 
+**History since November 24, 2026.** A PAR meter measures the light in the house, and `v_dli_current` and `v_dli_daily`
+make the daily light sum from it (migrations 308 and 309). The rest of this page describes the time before.
+
 Issue `#435` establishes one product truth: interior crop DLI is unavailable
 while the physical interior light sensor is broken. Legacy numeric values remain
 queryable only as explicitly forensic proxy history. Outdoor irradiance,
