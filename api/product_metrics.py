@@ -262,7 +262,7 @@ FAMILIES: dict[str, Family] = {
     "verdify_controller_gap_log_armed": Family("gauge", "1 when the controller's gap log is armed."),
     "verdify_controller_gap_log_state": Family("gauge", "1 for the controller's gap log state."),
     "verdify_controller_sensor_degraded_active": Family(
-        "gauge", "1 when the controller does not run on the wall averages with a valid humidity."
+        "gauge", "1 when the controller does not run on the wall probes with a valid humidity."
     ),
     # third-flash counters (diagnostics, migration 315; RULINGS AF9(b), contracts/metrics-coverage.md section 2.1a)
     "verdify_controller_loop_stack_free_min_bytes": Family(

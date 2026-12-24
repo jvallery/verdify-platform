@@ -9408,7 +9408,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "For each day, the share of the readings in which the average of the four wall probes was inside the band that the owner sets: for temperature, for drying power (VPD, the vapor pressure deficit), and for both together. The last point is an unfinished day.",
+          "description": "For each day, the share of the readings in which the greenhouse as a whole was inside the band that the owner sets: for temperature, for drying power (VPD, the vapor pressure deficit), and for both together. The last point is an unfinished day.",
           "fieldConfig": {
             "defaults": {
               "unit": "percent",

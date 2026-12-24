@@ -29,8 +29,6 @@ after about 2 hours at the earliest and under 32 °F after about 4 (simulated on
   enough either.
 - With only the electric heater out, the furnace is enough. In January 2026 it alone held 62 °F at 10 °F outside and
   58 °F at -4 °F.
-- Under 32 °F the controller reads no temperature and keeps the gas furnace off, even with the gas back on. The next
-  controller release corrects that.
 - Without electricity neither heater works: the furnace needs it too.
 - Without the controller nobody can start a heater by hand: both hang on its relays (the owner, December 24, 2026). The
   power switch at the electric heater's connection does not start it. It stays on: do not touch it.

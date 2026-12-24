@@ -89,18 +89,22 @@ def test_reviewer_write_is_critical_and_validates():
     assert cov.reviewer_write_alert({**row, "cutover": None}) is None
 
 
-def test_probes_need_most_of_the_half_hour():
+def test_one_probe_far_from_the_middle_value_needs_most_of_two_hours():
     good = {"temp_north": 70, "temp_south": 70.5, "temp_east": 71, "temp_west": 70.2}
     bad = {**good, "temp_west": 83}
-    assert cov.probes_alert([bad] * 17 + [good] * 3) is None  # 17 of 20 is under 90 %
-    assert cov.probes_alert([bad] * 19) is None  # fewer than 20 judged rows
-    env = cov.probes_alert([bad] * 27 + [good] * 3)
+    assert cov.probes_alert([bad] * 107 + [good] * 13) is None  # 107 of 120 is under 90 %
+    assert cov.probes_alert([bad] * 79) is None  # fewer than 80 judged rows
+    env = cov.probes_alert([bad] * 108 + [good] * 12)
     AlertEnvelope.model_validate(env)
-    assert env["details"]["off_median"] == ["temp_west"]
-    sun_on_south = {**good, "temp_south": 80.5}  # the unshielded south probe on a sunny morning: 10.5 F
-    assert cov.probes_alert([sun_on_south] * 30) is None
+    assert env["details"]["off_median"] == ["temp_west"] and env["details"]["disagreeing"] == 108
+    # The worst two hours on record: the south probe far off in 85 of 115 readings.
+    sun_on_south = {**good, "temp_south": 88}
+    assert cov.probes_alert([sun_on_south] * 85 + [good] * 30) is None
+    # Two probes far from each other, but none far from the middle value.
+    apart = {"temp_north": 60, "temp_south": 80, "temp_east": 70, "temp_west": 70}
+    assert cov.probes_alert([apart] * 120) is None
     two_probes = {"temp_north": 60, "temp_south": 80, "temp_east": None, "temp_west": None}
-    assert cov.probes_alert([two_probes] * 30) is None  # fewer than three probes are not judged
+    assert cov.probes_alert([two_probes] * 120) is None  # fewer than three probes are not judged
 
 
 def test_utilities_skip_a_missing_yesterday_and_need_ten_days():

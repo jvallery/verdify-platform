@@ -121,7 +121,7 @@ test("Today: zone cards in their fixed order, each line a row in its zone (L01â€
   // Zone heads: minutes against the cap line's cap, the reserve and when it last watered; misters' switches and source.
   expect(text(zone("wall").querySelector('[data-limit="L01"]'))).toMatch(/^0 \/ 60 min.*last Fri \d\d:\d\d$/);
   expect(text(zone("center_mister").querySelector('[data-limit="L04"]'))).toMatch(/^14 \/ 120 min.*60 min kept for VPD Â· last 06:58$/);
-  expect(text(zone("center_mister").querySelector(".mister-source"))).toBe("VPD from the house average");
+  expect(text(zone("center_mister").querySelector(".mister-source"))).toBe("VPD from the house reading");
   expect(text(zone("fog").querySelector(".wat-zone-today"))).toMatch(/^6 min today/);
   // Site today, in words with its hooks.
   expect([...document.querySelectorAll(".wat-site-list [data-limit]")].map((node) => [node.getAttribute("data-limit"), text(node)])).toEqual([

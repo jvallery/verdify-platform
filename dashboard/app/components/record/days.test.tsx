@@ -109,13 +109,14 @@ test("drying by day: run time, runs, water, heat, the price paid, wanted, refuse
     "Mon 16 Nov: the house is too cold to vent 88 min; costs more than the limit 8 min.",
   ]);
   expect(screen.getByText(/≥ marks a lower bound/)).toBeTruthy();
+  expect(screen.getByText(/Until the controller update of December 2026 the meter missed the end of each run/)).toBeTruthy();
   cleanup();
   // Only the days drying ran or was wanted are listed; the rest are one sentence.
   const quiet = dailyRecord(3);
   quiet.days[0] = { ...quiet.days[0], drying: { ...quiet.days[0].drying!, seconds: 0, runs: 0, wanted_s: 0, refused_s: null } };
   renderUi(<DryingTable read={readOf(quiet)} days={7} />);
   expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3);
-  expect(screen.getByText("No drying was wanted on the other day.")).toBeTruthy();
+  expect(screen.getByText(/^No drying was wanted on the other day\./)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Drying" }).getAttribute("href")).toBe("/climate/drying");
 });
 

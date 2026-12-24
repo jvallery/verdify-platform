@@ -33,6 +33,9 @@ export function dryingColumns(record: DailyRecord): readonly TableColumn<RecordD
   ];
 }
 
+/** The day on which release 1b062c2f went onto the controller, in the greenhouse's time: set it from the flash before this merges. Since then the meter counts a drying run until the vent shuts (#2189); before, it missed the end of each run. */
+const FIRST_CONTROLLER_UPDATE_DAY = "2026-12-25";
+
 /** "Mon 16 Nov: the house is too cold to vent 88 min; …": why drying was refused, one line per day that has reasons. */
 export function refusalLines(days: readonly RecordDay[]): { date: string; text: string }[] {
   return days.flatMap((day) => {
@@ -53,11 +56,15 @@ export function DryingTable({ read, days }: { read: PanelRead<DailyRecord>; days
   const shown = all.filter(dryingDay);
   const rest = shown.length ? dryingRestText(all.filter((day) => !dryingDay(day) && day.drying !== null)) : null;
   const reasons = refusalLines(shown);
-  const lower = shown.some((day) => day.drying?.lower_bound === true);
+  const notes = [
+    rest,
+    shown.some((day) => day.drying?.lower_bound === true) ? "≥ marks a lower bound: a restart lost meter counts that day." : null,
+    shown.some((day) => day.date <= FIRST_CONTROLLER_UPDATE_DAY) ? "Until the controller update of December 2026 the meter missed the end of each run: those days show too few minutes and too low a price." : null,
+  ].filter(Boolean);
   const state = recordState(read, record !== null && !all.some((day) => day.drying !== null));
   return <Panel title="Drying by day" thing="drying by day" state={state} reserve="md" observedAt={record?.server_time} onRetry={read.retry}
     empty={<EmptyState message="No drying is recorded in this window." />} link={{ to: "/climate/drying", label: "Drying" }}
-    foot={rest || lower ? <>{rest}{rest && lower ? " " : ""}{lower ? "≥ marks a lower bound: a restart lost meter counts that day." : ""}</> : undefined}>
+    foot={notes.length ? notes.join(" ") : undefined}>
     {record && (shown.length
       ? <Table label="Drying by day, scrollable" caption={`Drying per day, last ${days} days, newest first`} captionHidden
         columns={dryingColumns(record)} rows={shown} rowKey={(day) => day.date} phone="scroll" maxRows={DAY_ROWS} rowNoun="days" />

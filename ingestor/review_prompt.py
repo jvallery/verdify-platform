@@ -20,10 +20,10 @@ DAILY_REVIEW = "DAILY_REVIEW"
 MANUAL = "MANUAL"
 REVIEW_EVENT_TYPES = {"daily": DAILY_REVIEW, "manual": MANUAL}
 
-# The two weeks the furnace and fan figures stand beside: the first after the controller release of #2121, which
-# changes the reading the law steers by. The change that puts a new law on the controller, or that follows a change of
-# the band, moves them; the new weeks may still lie ahead.
-REFERENCE_PERIOD = (date(2026, 12, 25), date(2027, 1, 7))
+# The two weeks the furnace and fan figures stand beside: the first full days after the first controller update
+# (1b062c2f), which changes the reading the law steers by. The change that puts a new law on the controller, or that
+# follows a change of the band, moves them; the new weeks may still lie ahead.
+REFERENCE_PERIOD = (date(2026, 12, 26), date(2027, 1, 8))
 
 # Plan section 5.7: the simulated price of each band edit, as the difference from the law on today's band.
 # Each cell is "model A / model B" (the two thermal models of section 5.1). Year and winter tables.

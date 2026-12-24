@@ -13,8 +13,7 @@ with its first lines about gas, smoke and the carbon monoxide alarm, before you 
    qualified electrician or controls technician opens them. For the technician: in the lower box, which has a hinged
    lid, the small breaker at the top right must be on, and the green light "DC OK" on the white power supply below it
    must shine. With power the controller starts by itself.
-4. If it stays dead, call the maintainer, who keeps the full image `firmware.factory.bin`. It exists from the next
-   controller release on.
+4. If it stays dead, call the maintainer, who keeps the full image `firmware.factory.bin` of the running release.
 
 **Heat by hand, if nothing else heats**
 
