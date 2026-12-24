@@ -1106,6 +1106,50 @@ async def _fetch_kpi_action_scorecard(conn: asyncpg.Connection, sql: str, target
         return await conn.fetch(sql, target_day, greenhouse_id)
 
 
+class ReadinessConnection:
+    """The database connection of /readyz.
+
+    The login check of a new connection costs the database about a second, and the probe comes every ten seconds to
+    each pod. So the probe keeps its connection and replaces it, with a new login check, once a minute. A failure is
+    never kept: the next probe starts with a new connection. A tool call still checks the login every time.
+    """
+
+    KEEP_S = 60.0
+    TIMEOUT_S = 4.5  # the kubelet waits 5 s
+
+    def __init__(self) -> None:
+        self._conn: asyncpg.Connection | None = None
+        self._opened_at = 0.0
+        self._lock = asyncio.Lock()
+
+    async def check(self) -> None:
+        """Raise unless the database answers on a connection whose login was checked within the last minute."""
+        async with asyncio.timeout(self.TIMEOUT_S), self._lock:
+            conn, self._conn = self._conn, None
+            if conn is not None:
+                try:
+                    if time.monotonic() - self._opened_at < self.KEEP_S:
+                        await conn.fetchval("SELECT 1")
+                        self._conn = conn
+                        return
+                    await conn.close()
+                except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+                    pass  # The database restarted: a new connection tells whether it answers again.
+                finally:
+                    if self._conn is None:
+                        conn.terminate()
+            conn = await _db()
+            try:
+                await conn.fetchval("SELECT 1")
+                self._conn, self._opened_at = conn, time.monotonic()
+            finally:
+                if self._conn is None:
+                    conn.terminate()
+
+
+_readiness = ReadinessConnection()
+
+
 @mcp.custom_route("/readyz", methods=["GET"])
 async def mcp_ready(_request):
     """Tool-level readiness used by Hermes and release acceptance.
@@ -1125,15 +1169,10 @@ async def mcp_ready(_request):
     required = audience_allowlist("iris")
     missing = sorted(required - registered)
     db_error: str | None = None
-    conn: asyncpg.Connection | None = None
     try:
-        conn = await _db()
-        await conn.fetchval("SELECT 1")
+        await _readiness.check()
     except Exception as exc:
         db_error = type(exc).__name__
-    finally:
-        if conn is not None:
-            await conn.close()
     # #585: operators must be able to SEE the authorization rollout state
     # (off → log → enforce) on the same surface release acceptance already
     # reads. Names only — never token values. Enforce mode with an empty token

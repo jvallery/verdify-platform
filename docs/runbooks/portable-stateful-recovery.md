@@ -16,8 +16,8 @@ The ingestor's image, Pod template and existing ESP32 connection are unchanged.
 
 Before each attended operation, record fresh workload/claim UIDs, healthy volume
 replicas and backup custody, node pressure and allocatable/request headroom,
-current source/render and the single ingestor Pod/socket/Lease. Reserve a quiet
-window. A database interruption temporarily affects API and planner operations;
+current source/render and the single ingestor Pod/socket/Lease. No other
+change may be running. A database interruption temporarily affects API and planner operations;
 firmware remains autonomous, and the ingestor spools while DB is unavailable.
 
 The DB uses server-side apply to replace the old atomic selector owned by
@@ -110,8 +110,8 @@ replacement was retained and retried, the origin became Ready on node7 in
 186.7 seconds. Node5 was uncordoned at 11:33:09 UTC. Both serving caches stayed
 available, and the next natural publisher completed on node7. This proves
 operator-assisted Pod replacement; it is not a Deployment template rollout
-while the old host is cordoned. Keep that exact acceptance clause open until
-a separately approved window tests it.
+while the old host is cordoned. That exact acceptance clause stays open until
+a drain tests it.
 
 The `verdify.ai/placement-verification` Pod-template annotation provides the
 reviewable origin-only template change for that final window. Complete CI and

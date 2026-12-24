@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib.util
 import io
@@ -114,6 +115,9 @@ class _ReadyConnection:
         return 1
 
     async def close(self):
+        self.closed = True
+
+    def terminate(self):
         self.closed = True
 
 
@@ -1158,24 +1162,23 @@ def _schema_max_length(schema: dict[str, object]) -> int:
 async def test_mcp_readiness_fails_closed_when_a_required_tool_is_missing(mcp_server, monkeypatch):
     missing = "review_write"
     available = mcp_server.audience_allowlist("iris") - {missing}
-    connection = _ReadyConnection()
 
     async def list_tools():
         return [SimpleNamespace(name=name) for name in available]
 
     async def db():
-        return connection
+        return _ReadyConnection()
 
     monkeypatch.setenv("VERDIFY_MCP_AUTH_MODE", "off")
     monkeypatch.setattr(mcp_server.mcp, "list_tools_unfiltered", list_tools)
     monkeypatch.setattr(mcp_server, "_db", db)
+    monkeypatch.setattr(mcp_server, "_readiness", mcp_server.ReadinessConnection())
     response = await mcp_server.mcp_ready(None)
     payload = json.loads(response.body)
 
     assert response.status_code == 503
     assert payload["ready"] is False
     assert payload["missing_tools"] == [missing]
-    assert connection.closed is True
 
 
 @pytest.mark.asyncio
@@ -1191,10 +1194,67 @@ async def test_mcp_readiness_recovers_after_prolonged_db_refusal(mcp_server, mon
     monkeypatch.setenv("VERDIFY_MCP_AUTH_MODE", "off")
     monkeypatch.setattr(mcp_server.mcp, "list_tools_unfiltered", list_tools)
     monkeypatch.setattr(mcp_server, "_db", db)
+    monkeypatch.setattr(mcp_server, "_readiness", mcp_server.ReadinessConnection())
     responses = [await mcp_server.mcp_ready(None) for _ in range(4)]
 
     assert [response.status_code for response in responses] == [503, 503, 503, 200]
     assert json.loads(responses[-1].body)["ready"] is True
+
+
+@pytest.fixture()
+def readiness(mcp_server, monkeypatch):
+    """A fresh readiness connection, the connections it opened, and what the next opening does."""
+    opened: list[_ReadyConnection] = []
+    refuse = SimpleNamespace(value=None)
+
+    async def db():
+        if refuse.value is not None:
+            raise refuse.value
+        opened.append(_ReadyConnection())
+        return opened[-1]
+
+    monkeypatch.setattr(mcp_server, "_db", db)
+    return mcp_server.ReadinessConnection(), opened, refuse
+
+
+@pytest.mark.asyncio
+async def test_mcp_readiness_checks_the_login_once_a_minute(readiness):
+    """Each new connection costs the database about a second; the probe comes every ten seconds to each pod."""
+    connection, opened, refuse = readiness
+    for _ in range(6):
+        await connection.check()
+    assert len(opened) == 1 and not opened[0].closed
+
+    connection._opened_at -= connection.KEEP_S
+    refuse.value = RuntimeError("MCP ordinary database attestation failed")
+    for _ in range(2):  # a login that no longer passes is not ready, and stays so
+        with pytest.raises(RuntimeError):
+            await connection.check()
+    assert opened[0].closed
+    refuse.value = None
+    await connection.check()
+    assert len(opened) == 2 and not opened[1].closed
+
+
+@pytest.mark.asyncio
+async def test_mcp_readiness_survives_a_database_restart_and_a_dead_line(readiness, monkeypatch):
+    connection, opened, _refuse = readiness
+    await connection.check()
+    opened[0].fail = True  # the restart cut the kept connection; the same probe opens a new one
+    await connection.check()
+    assert opened[0].closed and len(opened) == 2
+
+    async def silence(_sql):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(opened[1], "fetchval", silence)
+    monkeypatch.setattr(connection, "TIMEOUT_S", 0.01)
+    with pytest.raises(TimeoutError):  # no answer at all: not ready, and the next probe is not stuck behind it
+        await connection.check()
+    assert opened[1].closed
+    monkeypatch.setattr(connection, "TIMEOUT_S", 4.5)
+    await connection.check()
+    assert len(opened) == 3
 
 
 @pytest.mark.asyncio

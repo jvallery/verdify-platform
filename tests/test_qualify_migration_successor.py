@@ -735,6 +735,9 @@ def test_the_copy_is_the_archive_drill_which_then_serves_on_a_socket():
     assert pod["nodeSelector"] == {"kubernetes.io/hostname": "m1"} and "affinity" not in pod
     (container,) = pod["containers"]
     assert container["image"] == SOURCE["image"]
+    # The sessions go into the container that the Job really has, whatever the drill calls its own.
+    session = qualifier.copy_psql(["kubectl"], "ns", "pod", ("1s", "1s"))
+    assert session[session.index("-c") + 1] == container["name"]
     # The space is the pod's own, and asked for: nothing of the copy outlives the Job.
     assert not [v for v in pod["volumes"] if not {"emptyDir", "configMap"} & set(v)]
     assert container["resources"]["requests"]["ephemeral-storage"] == "40Gi"

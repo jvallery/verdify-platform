@@ -104,7 +104,12 @@ def fetch_png(url: str, options: dict[str, str]) -> bytes:
     )
     with urllib.request.urlopen(request, timeout=50) as response:
         body = response.read(4 * 1024 * 1024 + 1)
-    if not body.startswith(b"\x89PNG\r\n\x1a\n") or len(body) > 4 * 1024 * 1024:
+    # A short read can still include the signature. Do not cache a partial chart as a success.
+    if (
+        not body.startswith(b"\x89PNG\r\n\x1a\n")
+        or not body.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+        or len(body) > 4 * 1024 * 1024
+    ):
         raise ValueError("invalid renderer response")
     return body
 

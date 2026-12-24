@@ -322,6 +322,20 @@ def matches(path, source):
     return any(glob_match(candidate, source) for candidate in candidates)
 
 
+def publisher_ignore_changed(root, base, head, inputs):
+    """An ignore edit matters if it hides or reveals a publisher COPY input."""
+    before, after = (blob(root, revision, ".dockerignore") for revision in (base, head))
+    # Check both trees, including directory entries. A changed recipe already
+    # selects the publisher; keep future wildcard sources conservative.
+    if any(source == "." or re.search(r"[*?\[]", source) for source in inputs):
+        return True
+    for revision in (base, head):
+        paths = git(root, "ls-tree", "-rtz", "--name-only", revision, "--", *inputs).decode().split("\0")
+        if any(ignored(path, before) != ignored(path, after) for path in paths if path):
+            return True
+    return False
+
+
 def carried(path):
     """True for an input an image copies but never runs (CARRIED_INPUTS)."""
     return any(glob_match(path, pattern) for pattern in CARRIED_INPUTS)
@@ -521,6 +535,10 @@ def classify(root, base, head, publish=False):
                 continue
             if causes:
                 selected[name] = sorted(causes)
+        if selected.get("lab-publisher") == [".dockerignore"]:
+            inputs = copies(blob(root, head, PROFILES["lab-publisher"]))
+            if not publisher_ignore_changed(root, base, head, inputs):
+                del selected["lab-publisher"]
         if held:
             result["carried"] = held
         result.update(
