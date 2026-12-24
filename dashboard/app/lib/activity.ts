@@ -153,7 +153,7 @@ const CATEGORY_VIEW: Readonly<Record<string, ViewId>> = { climate: "climate-law"
 export type AlertPage = { readonly to: string; readonly label: string };
 /** The page that explains `alert` ("Drying", `/climate/drying`), or null for a retired check and a type with no page. */
 export function alertPage(alert: Pick<Alert, "alert_type" | "category">): AlertPage | null {
-  if (HISTORICAL_ALERT_TYPES.has(alert.alert_type) || alert.alert_type === "site_content_stale") return null;
+  if (HISTORICAL_ALERT_TYPES.has(alert.alert_type)) return null;
   const id = Object.hasOwn(ALERT_VIEW, alert.alert_type) ? ALERT_VIEW[alert.alert_type] : Object.hasOwn(CATEGORY_VIEW, alert.category ?? "") ? CATEGORY_VIEW[alert.category ?? ""] : null;
   if (!id) return null;
   const view = viewOf(id);

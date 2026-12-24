@@ -328,7 +328,6 @@ if in_part pure-logic; then
     tests/test_service_restart_drift_guard.py
     tests/test_setpoint_server_db_backend.py
     tests/test_setpoint_server_light_state.py
-    tests/test_site_content_refresh.py
     tests/test_soil_dryout_alert.py
     tests/test_soil_saturation.py
     tests/test_solar_band_anchors.py
