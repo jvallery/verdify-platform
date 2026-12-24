@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Initial-only custody for the fixed #643 maintenance duty, the metrics exporter's login and, when its Secret holds a
-value, the dashboard login (#1143): set a password only while it is NULL, attest as the login, and refuse a mismatch.
-Nothing rotates."""
+"""Initial-only custody for the fixed #643 maintenance duty, the logins of the metrics exporter and of the two backup jobs
+and, when its Secret holds a value, the dashboard login (#1143): set a password only while it is NULL, attest as the
+login, and refuse a mismatch. Nothing rotates."""
 
 from __future__ import annotations
 
@@ -21,6 +21,20 @@ psql = _ordinary.psql
 DUTIES = ("matview_refresh",)
 # The exporter's login (337) has pg_monitor and nothing else: no duty role, no schema and no attestation function.
 EXPORTER_DUTY = "db_exporter"
+# The logins of the nightly dump and of the daily base backup (347): the built-in roles and server functions that
+# pg_dump and barman-cloud-backup need, and nothing else.
+BACKUP_DUTIES = {
+    "db_dump": (("pg_read_all_data",), ()),
+    "db_base_backup": (
+        ("pg_read_all_settings", "pg_read_all_stats"),
+        (
+            "pg_backup_start(text,boolean)",
+            "pg_backup_stop(boolean)",
+            "pg_create_restore_point(text)",
+            "pg_switch_wal()",
+        ),
+    ),
+}
 # Exact bodies are bound from migration 276, the attestation from 346. No arbitrary role/function argument.
 FUNCTIONS = {
     "verdify_matview_refresh_runtime.fn_attest_login()": (
@@ -117,8 +131,33 @@ def exporter_sql():
     )
 
 
+def backup_sql(duty):
+    """A backup login has exactly its built-in roles, without the admin option, and may call exactly its functions."""
+    roles, functions = BACKUP_DUTIES[duty]
+    names = ",".join("'" + name + "'" for name in sorted(roles))
+    procedures = ",".join("'pg_catalog." + name + "'::regprocedure::oid" for name in functions)
+    others = "d.dbid IN (0,(SELECT oid FROM pg_database WHERE datname=current_database()))"
+    if functions:
+        others += (
+            " AND NOT (d.deptype='a' AND d.classid='pg_proc'::regclass AND d.objid=ANY(ARRAY[" + procedures + "]))"
+        )
+    return (
+        "EXISTS(SELECT 1 FROM pg_roles r WHERE r.rolname='verdify_" + duty + "_runtime_login'"
+        " AND r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolreplication"
+        " AND NOT r.rolbypassrls"
+        " AND (SELECT array_agg(g.rolname::text ORDER BY g.rolname)=ARRAY[" + names + "] AND bool_and(m.inherit_option)"
+        " AND NOT bool_or(m.admin_option)"
+        " FROM pg_auth_members m JOIN pg_roles g ON g.oid=m.roleid WHERE m.member=r.oid)"
+        + "".join(" AND has_function_privilege(r.oid,'pg_catalog." + name + "','EXECUTE')" for name in functions)
+        + " AND NOT EXISTS(SELECT 1 FROM pg_shdepend d WHERE d.refclassid='pg_authid'::regclass AND d.refobjid=r.oid"
+        + " AND "
+        + others
+        + "))"
+    )
+
+
 def contract_sql():
-    checks = [_ordinary.sealed_sql(), exporter_sql()]
+    checks = [_ordinary.sealed_sql(), exporter_sql(), *(backup_sql(duty) for duty in BACKUP_DUTIES)]
     for duty in DUTIES:
         login = "verdify_" + duty + "_runtime_login"
         checks.extend(duty_checks(duty))
@@ -151,7 +190,7 @@ def bootstrap():
     admin = os.environ.get("DB_ADMIN_PASSWORD", "")
     if os.environ.get("DB_ADMIN_USER") != "verdify" or not os.environ.get("DB_NAME") or not admin:
         raise BootstrapError("owner/configured database custody required")
-    credentials = {d: os.environ.get(d.upper() + "_DB_PASSWORD", "") for d in (*DUTIES, EXPORTER_DUTY)}
+    credentials = {d: os.environ.get(d.upper() + "_DB_PASSWORD", "") for d in (*DUTIES, EXPORTER_DUTY, *BACKUP_DUTIES)}
     dashboard = os.environ.get(DASHBOARD_DUTY.upper() + "_DB_PASSWORD", "")
     if dashboard:
         credentials[DASHBOARD_DUTY] = dashboard
@@ -181,7 +220,12 @@ def bootstrap():
 
     def attest(duty):
         role = "verdify_" + duty + "_runtime"
-        check = exporter_sql() if duty == EXPORTER_DUTY else role + ".fn_attest_login()"
+        if duty == EXPORTER_DUTY:
+            check = exporter_sql()
+        elif duty in BACKUP_DUTIES:
+            check = backup_sql(duty)
+        else:
+            check = role + ".fn_attest_login()"
         if psql(role + "_login", credentials[duty], ["SELECT " + check]) != "t":
             raise BootstrapError("actual bounded login attestation refused")
 

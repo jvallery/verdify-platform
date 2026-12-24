@@ -103,15 +103,17 @@ spec:
                   value: /tmp
                 - name: PGHOST
                   value: verdify-db
+                # Its own login (migration 347): it may start and stop a backup and
+                # read the server's settings, and it can read no table.
                 - name: PGUSER
-                  value: verdify
+                  value: verdify_db_base_backup_runtime_login
                 - name: PGDATABASE
                   value: verdify
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:
-                      name: verdify-app-secrets
-                      key: POSTGRES_PASSWORD
+                      name: verdify-db-base-backup-runtime-db
+                      key: password
                 # Must equal the server's data_directory (checked above).
                 - name: PGDATA
                   value: /var/lib/postgresql/data/pgdata

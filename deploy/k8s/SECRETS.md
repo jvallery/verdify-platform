@@ -62,7 +62,7 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 
 | Secret | Key | Consumed by (ref type) |
 |---|---|---|
-| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook, the runtime-role bootstrap hooks, `verdify-db-backup` and `verdify-db-base-backup` (#1548) (`secretKeyRef`, req). Absent from the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
+| `verdify-app-secrets` | `POSTGRES_PASSWORD` | database owner credential: `verdify-db`, the `verdify-migrate` hook and the runtime-role bootstrap hooks (`secretKeyRef`, req). Absent from the two backup jobs, the API, ingestor, MCP, operator API, setpoint-server, Grafana, lab-publisher and vision pods, which use their own runtime logins. |
 | `verdify-app-secrets` | `MQTT_USER`, `MQTT_PASS` | ingestor (`secretKeyRef`, req); the HAOS broker login of the Frigate occupancy subscriber (`ingestor/occupancy_mqtt.py`, #1370, read-only) |
 | `verdify-app-secrets` | `ESP32_API_KEY` | ingestor (`secretKeyRef`, req) and the firmware builder (compiled into the signed image); **device-affecting** |
 | `verdify-app-secrets` | `VERDIFY_API_RUNTIME_DB_USER`, `VERDIFY_API_RUNTIME_DB_PASSWORD` | the API's ordinary database identity (migration 217 exact login); the runtime-role bootstrap hooks install it |
@@ -247,6 +247,8 @@ require the owner's established URL-safe password generation.
 | `verdify-vision-runtime-db` | `password` | `verdify_vision_runtime_login` | vision CronJob; six-runtime-role bootstrap |
 | `verdify-matview-refresh-runtime-db` | `password` | `verdify_matview_refresh_runtime_login` | `verdify-band-curve-refresh`; maintenance role bootstrap |
 | `verdify-db-exporter-runtime-db` | `password` | `verdify_db_exporter_runtime_login` (`pg_monitor` only) | `verdify-db-exporter`; maintenance role bootstrap |
+| `verdify-db-dump-runtime-db` | `password` | `verdify_db_dump_runtime_login` (`pg_read_all_data` only) | `verdify-db-backup`; maintenance role bootstrap |
+| `verdify-db-base-backup-runtime-db` | `password` | `verdify_db_base_backup_runtime_login` (server settings, statistics and four backup functions; no table) | `verdify-db-base-backup`; maintenance role bootstrap |
 
 The maintenance bootstrap receives its keys and the owner key only for
 installation. It locks and rechecks NULL state, authenticates any existing
