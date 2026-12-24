@@ -188,7 +188,8 @@ def test_failed_restore_stops_its_server_and_keeps_its_scratch_private(tmp_path)
     programs, scratch, calls = tmp_path / "bin", tmp_path / "scratch", tmp_path / "calls"
     programs.mkdir()
     scratch.mkdir()
-    answers = {"getent": "", "initdb": "", "pg_ctl": "", "psql": "exit 1", "verify": 'echo "verdify|verdify"'}
+    answers = {"getent": "", "initdb": "", "pg_ctl": "", "createdb": "", "psql": "exit 1"}
+    answers["verify"] = 'echo "verdify|verdify"'
     for name, answer in answers.items():
         (programs / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{calls}"\n{answer}\n')
         (programs / name).chmod(0o755)
@@ -212,4 +213,7 @@ def test_failed_restore_stops_its_server_and_keeps_its_scratch_private(tmp_path)
     assert work.stat().st_mode & 0o777 == 0o700
     # initdb made the owner, so the replay leaves out exactly that line.
     assert (work / "roles.replay.sql").read_text() == rest
-    assert calls.read_text().splitlines()[-1] == "pg_ctl -D /restore/pgdata -m fast -w stop"
+    ran = calls.read_text().splitlines()
+    # Nothing more runs once the roles are not in place.
+    assert [call.split()[0] for call in ran] == ["verify", "getent", "initdb", "pg_ctl", "psql", "pg_ctl"]
+    assert ran[-1] == "pg_ctl -D /restore/pgdata -m fast -w stop"
