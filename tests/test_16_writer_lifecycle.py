@@ -6,6 +6,7 @@ import asyncio
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -408,6 +409,37 @@ async def test_physical_command_timeout_is_terminal_unknown_and_writer_recovers(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("lease", "writer_lease_not_held"),
+        ("reconnect", "transport_generation_changed"),
+        ("client", "transport_client_changed"),
+    ],
+)
+async def test_a_batch_stops_when_the_right_to_write_goes_between_two_commands(monkeypatch, fault, reason):
+    lease = {"held": True}
+    calls: list[int] = []
+
+    async def command(key, _value):
+        calls.append(key)
+        if fault == "lease":
+            lease["held"] = False
+        elif fault == "reconnect":
+            shared.transport_generation = 5
+        else:
+            shared.esp32["client"] = SimpleNamespace(number_command=command)
+
+    _install_number_client(command)
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    result = await esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number"), ("cmd_2", 2.0, "number")])
+
+    assert calls == [1]
+    assert [outcome.status for outcome in result.outcomes] == ["sent", "failed"]
+    assert result.outcomes[1].reason == reason
+
+
+@pytest.mark.asyncio
 async def test_queued_request_cannot_cross_transport_generation():
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -480,8 +512,15 @@ async def test_lease_is_rechecked_after_pacing_inside_physical_lock(monkeypatch)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fault", ["lease", "reconnect"])
-async def test_a_write_that_waits_for_the_physical_lock_asks_again_when_it_gets_it(monkeypatch, fault):
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("lease", "writer_lease_not_held"),
+        ("reconnect", "transport_generation_changed"),
+        ("client", "transport_client_changed"),
+    ],
+)
+async def test_a_write_that_waits_for_the_physical_lock_asks_again_when_it_gets_it(monkeypatch, fault, reason):
     """An irrigation program can hold the lock. What was true before the wait does not count after it."""
     lease = {"held": True}
     calls: list[int] = []
@@ -500,15 +539,15 @@ async def test_a_write_that_waits_for_the_physical_lock_asks_again_when_it_gets_
             await asyncio.sleep(0)
         if fault == "lease":
             lease["held"] = False
-        else:
+        elif fault == "reconnect":
             shared.transport_generation = 5
+        else:
+            shared.esp32["client"] = SimpleNamespace(number_command=command)
     result = await asyncio.wait_for(task, timeout=60)
 
     assert calls == []
     assert result.outcomes[0].status == "failed"
-    assert result.outcomes[0].reason == (
-        "writer_lease_not_held" if fault == "lease" else "transport_generation_changed"
-    )
+    assert result.outcomes[0].reason == reason
 
 
 @pytest.mark.asyncio
