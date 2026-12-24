@@ -11,9 +11,27 @@
 -- and ingestor.
 SET LOCAL search_path = pg_catalog, public, pg_temp;
 SET LOCAL lock_timeout = '10s';
--- PENDING until 345 and 347 are live: the predecessor block with the last file's checksum, the successor block, and the
--- receipts of the api and the ingestor, whose seals move with these roles (the seal of MCP does not). Measure both
--- blocks with scripts/qualify-migration-successor.py.
+LOCK TABLE public.schema_migrations, public.runtime_ordinary_login_attestation_receipts,
+    public.mcp_runtime_boundary_receipt IN SHARE ROW EXCLUSIVE MODE;
+DO $predecessor$
+BEGIN
+    IF current_user <> 'verdify'
+        OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
+            AND seq=348 AND filename='db/migrations/348-equipment-runtime-reads-its-days.sql'
+            AND sha256='ea8699e57bd8b3e865dcbf17a6732b7a478a1c30142020dd4416861941406de4'
+            AND stamp_method='runner')
+        OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>348)
+        OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
+        OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c'
+        OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
+            WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
+        OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
+            AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
+    THEN RAISE EXCEPTION '349 refuses an unqualified predecessor'; END IF;
+END $predecessor$;
 
 DO $unused$
 DECLARE
@@ -38,3 +56,17 @@ END $unused$;
 DROP OWNED BY verdify_planner_runtime;
 DROP ROLE verdify_planner_runtime_login, verdify_planner_runtime, agent, agent_ro;
 REVOKE SELECT ON public.v_planner_performance FROM verdify_api_runtime;
+
+DO $successor$
+BEGIN
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c'
+        OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
+            AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
+    THEN RAISE EXCEPTION '349 refuses an unqualified successor'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '349 missing api receipt'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '349 missing ingestor receipt'; END IF;
+END $successor$;

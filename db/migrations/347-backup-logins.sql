@@ -15,8 +15,22 @@ LOCK TABLE public.schema_migrations, public.runtime_ordinary_login_attestation_r
     public.mcp_runtime_boundary_receipt IN SHARE ROW EXCLUSIVE MODE;
 DO $predecessor$
 BEGIN
-    -- 346 is not final yet: its name, its sha256 and the three seals come here with it. Until then nothing runs this file.
-    RAISE EXCEPTION '347 refuses an unqualified predecessor';
+    IF current_user <> 'verdify'
+        OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
+            AND seq=346 AND filename='db/migrations/346-tables-without-a-writer.sql'
+            AND sha256='3c4835a966b525b25db87f5843f3f4185377fdbeff68a984675aef3e71f6a653'
+            AND stamp_method='runner')
+        OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>346)
+        OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
+        OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c'
+        OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
+            WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
+        OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
+            AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
+    THEN RAISE EXCEPTION '347 refuses an unqualified predecessor'; END IF;
 END $predecessor$;
 
 -- pg_read_all_data covers no large objects: a single one would make every nightly dump fail. There is none today.
@@ -31,3 +45,15 @@ CREATE ROLE verdify_db_dump_runtime_login LOGIN IN ROLE pg_read_all_data;
 CREATE ROLE verdify_db_base_backup_runtime_login LOGIN IN ROLE pg_read_all_settings, pg_read_all_stats;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_backup_start(text, boolean), pg_catalog.pg_backup_stop(boolean),
     pg_catalog.pg_switch_wal(), pg_catalog.pg_create_restore_point(text) TO verdify_db_base_backup_runtime_login;
+
+DO $successor$
+BEGIN
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c'
+        OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
+            AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
+        OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
+            WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
+    THEN RAISE EXCEPTION '347 refuses an unqualified successor'; END IF;
+END $successor$;

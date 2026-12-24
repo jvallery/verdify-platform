@@ -1924,7 +1924,7 @@ def sealed_sql_343():
 INGESTOR_READS_MIGRATION = (
     344,
     "344-stored-run-times.sql",
-    "606afe33cb82f1c7140117b6a1eb45616b47d8f0e5c95aafee21b3244dff6076",
+    "3650dde1e6a94d350774e2fc03c33d3339a684e6c52bd513f187eb2f9ed8c238",
 )
 # #2410, #2193: three relations that the ingestor's role may read. The ordinary seals hash the grants on them.
 SUCCESSOR_344 = {
@@ -1944,6 +1944,140 @@ def sealed_sql_344():
         + predecessor.replace(current, seal_profile_sql(344, SUCCESSOR_344), 1)
         + " AND "
         + ledger_row_sql(*INGESTOR_READS_MIGRATION)
+        + ")"
+    )
+
+
+GREENHOUSE_ROW_MIGRATION = (
+    345,
+    "345-controller-address-leaves-the-table.sql",
+    "f6cb1ee57097bf56958608fb0b92887bb53de264f00e46d18a1d39746b4b8b22",
+)
+# #2370: the greenhouse row without the columns of the controller connection.
+SUCCESSOR_345 = {
+    **SUCCESSOR_344,
+    "api": "345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a",
+    "ingestor": "345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b",
+    "mcp": "345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c",
+}
+
+
+def sealed_sql_345():
+    # Keep every 344 predicate and bind the exact 345 runner stamp with its seals.
+    predecessor = sealed_sql_344()
+    current = seal_profile_sql(344, SUCCESSOR_344)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(345, SUCCESSOR_345), 1)
+        + " AND "
+        + ledger_row_sql(*GREENHOUSE_ROW_MIGRATION)
+        + ")"
+    )
+
+
+UNWRITTEN_TABLES_MIGRATION = (
+    346,
+    "346-tables-without-a-writer.sql",
+    "3c4835a966b525b25db87f5843f3f4185377fdbeff68a984675aef3e71f6a653",
+)
+# #2370: the digest no longer names the tables that go, and the logins lose rights that no program uses.
+SUCCESSOR_346 = {
+    **SUCCESSOR_345,
+    "api": "346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a",
+    "ingestor": "346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b",
+    "mcp": "346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c",
+}
+
+
+def sealed_sql_346():
+    # Keep every 345 predicate and bind the exact 346 runner stamp with its seals.
+    predecessor = sealed_sql_345()
+    current = seal_profile_sql(345, SUCCESSOR_345)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(346, SUCCESSOR_346), 1)
+        + " AND "
+        + ledger_row_sql(*UNWRITTEN_TABLES_MIGRATION)
+        + ")"
+    )
+
+
+BACKUP_LOGINS_MIGRATION = (
+    347,
+    "347-backup-logins.sql",
+    "4705b130a03e9e07d529da6696db30d814bbdf4300c7c875f8a21e312b3436d8",
+)
+# The logins of the nightly dump and the base backup. No seal reads them.
+SUCCESSOR_347 = SUCCESSOR_346
+
+
+def sealed_sql_347():
+    # Keep every 346 predicate and bind the exact 347 runner stamp with its seals.
+    predecessor = sealed_sql_346()
+    current = seal_profile_sql(346, SUCCESSOR_346)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(347, SUCCESSOR_347), 1)
+        + " AND "
+        + ledger_row_sql(*BACKUP_LOGINS_MIGRATION)
+        + ")"
+    )
+
+
+SHORT_VIEWS_MIGRATION = (
+    348,
+    "348-equipment-runtime-reads-its-days.sql",
+    "ea8699e57bd8b3e865dcbf17a6732b7a478a1c30142020dd4416861941406de4",
+)
+# #2410: the seals contain the text of the two views.
+SUCCESSOR_348 = {
+    **SUCCESSOR_347,
+    "api": "348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a",
+    "ingestor": "348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b",
+    "mcp": "348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c",
+}
+
+
+def sealed_sql_348():
+    # Keep every 347 predicate and bind the exact 348 runner stamp with its seals.
+    predecessor = sealed_sql_347()
+    current = seal_profile_sql(347, SUCCESSOR_347)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(348, SUCCESSOR_348), 1)
+        + " AND "
+        + ledger_row_sql(*SHORT_VIEWS_MIGRATION)
+        + ")"
+    )
+
+
+UNUSED_ROLES_MIGRATION = (
+    349,
+    "349-unused-logins-leave.sql",
+    "333b327a00175b8f85755bda8d4ab00ee41a6d43b8162e123115f4931e1104bd",
+)
+# #2118: four unused roles and one right of the api go.
+SUCCESSOR_349 = {
+    **SUCCESSOR_348,
+    "api": "349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a",
+    "ingestor": "349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b",
+}
+
+
+def sealed_sql_349():
+    # Keep every 348 predicate and bind the exact 349 runner stamp with its seals.
+    predecessor = sealed_sql_348()
+    current = seal_profile_sql(348, SUCCESSOR_348)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(349, SUCCESSOR_349), 1)
+        + " AND "
+        + ledger_row_sql(*UNUSED_ROLES_MIGRATION)
         + ")"
     )
 

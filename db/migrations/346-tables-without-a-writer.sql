@@ -13,8 +13,27 @@
 -- fn_mcp_armed_assignment_context() at every recorded change.
 -- Rollback: a later migration creates the objects again from that archive.
 SET LOCAL search_path = pg_catalog, public, pg_temp;
--- PENDING until 341 to 345 are live: the predecessor block with the checksum and the three seals of the migration
--- before it, the moment and the row counts of the archive, and the three seals of the successor.
+LOCK TABLE public.schema_migrations, public.runtime_ordinary_login_attestation_receipts,
+    public.mcp_runtime_boundary_receipt IN SHARE ROW EXCLUSIVE MODE;
+DO $predecessor$
+BEGIN
+    IF current_user <> 'verdify'
+        OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
+            AND seq=345 AND filename='db/migrations/345-controller-address-leaves-the-table.sql'
+            AND sha256='f6cb1ee57097bf56958608fb0b92887bb53de264f00e46d18a1d39746b4b8b22'
+            AND stamp_method='runner')
+        OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>345)
+        OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
+        OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c'
+        OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
+            WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
+        OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
+            AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
+    THEN RAISE EXCEPTION '346 refuses an unqualified predecessor'; END IF;
+END $predecessor$;
 
 -- A table goes only with the rows that its archive holds. The two that still grew are compared up to its moment.
 DO $rows$
@@ -253,3 +272,17 @@ BEGIN
         RAISE EXCEPTION '346 refuses: % still names what it drops', v_left;
     END IF;
 END $names$;
+
+DO $successor$
+BEGIN
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c'
+    THEN RAISE EXCEPTION '346 refuses an unqualified successor'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '346 missing api receipt'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '346 missing ingestor receipt'; END IF;
+    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c','hex') WHERE singleton;
+    IF NOT FOUND THEN RAISE EXCEPTION '346 missing mcp receipt'; END IF;
+END $successor$;

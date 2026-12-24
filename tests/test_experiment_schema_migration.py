@@ -315,6 +315,16 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "343-timescaledb-2-29-3.sql",
         # Three more rights to read for the ingestor.
         "344-stored-run-times.sql",
+        # The greenhouse row without the columns of the controller connection.
+        "345-controller-address-leaves-the-table.sql",
+        # Tables that no program writes, forward only from their archive.
+        "346-tables-without-a-writer.sql",
+        # Logins of their own for the two backups.
+        "347-backup-logins.sql",
+        # Two views read only the days that they need.
+        "348-equipment-runtime-reads-its-days.sql",
+        # Four unused roles go.
+        "349-unused-logins-leave.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

@@ -710,12 +710,51 @@ SUCCESSOR_343_MCP_DIGEST = "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30
 # Exact344 (#2410, #2193): the ingestor's role may read the stored run times, the trust marks of the sensors and the
 # water of each watering. The ordinary seals hash these grants. It follows 343.
 SUCCESSOR_344 = "344-stored-run-times.sql"
-SUCCESSOR_344_SHA256 = "606afe33cb82f1c7140117b6a1eb45616b47d8f0e5c95aafee21b3244dff6076"
+SUCCESSOR_344_SHA256 = "3650dde1e6a94d350774e2fc03c33d3339a684e6c52bd513f187eb2f9ed8c238"
 SUCCESSOR_344_DIGESTS = {
     "verdify_api_runtime_login": "0000000000000000000000000000000000000000000000000000000000000000",
     "verdify_ingestor_runtime_login": "1111111111111111111111111111111111111111111111111111111111111111",
 }
 SUCCESSOR_344_MCP_DIGEST = SUCCESSOR_343_MCP_DIGEST
+# Exact345 (#2370): the greenhouse row loses the two columns of the controller connection. It follows 344.
+SUCCESSOR_345 = "345-controller-address-leaves-the-table.sql"
+SUCCESSOR_345_SHA256 = "f6cb1ee57097bf56958608fb0b92887bb53de264f00e46d18a1d39746b4b8b22"
+SUCCESSOR_345_DIGESTS = {
+    "verdify_api_runtime_login": "345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a",
+    "verdify_ingestor_runtime_login": "345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b",
+}
+SUCCESSOR_345_MCP_DIGEST = "345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c"
+# Exact346 (#2370, #2365): what no program writes or reads leaves the database, with the extension vector. The digest of
+# the ordinary logins itself loses the names that go, so every seal moves. It follows 345.
+SUCCESSOR_346 = "346-tables-without-a-writer.sql"
+SUCCESSOR_346_SHA256 = "3c4835a966b525b25db87f5843f3f4185377fdbeff68a984675aef3e71f6a653"
+SUCCESSOR_346_DIGESTS = {
+    "verdify_api_runtime_login": "346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a",
+    "verdify_ingestor_runtime_login": "346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b",
+}
+SUCCESSOR_346_MCP_DIGEST = "346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c"
+# Exact347: the nightly dump and the daily base backup get logins of their own. No seal reads them. It follows 346.
+SUCCESSOR_347 = "347-backup-logins.sql"
+SUCCESSOR_347_SHA256 = "4705b130a03e9e07d529da6696db30d814bbdf4300c7c875f8a21e312b3436d8"
+SUCCESSOR_347_DIGESTS = SUCCESSOR_346_DIGESTS
+SUCCESSOR_347_MCP_DIGEST = SUCCESSOR_346_MCP_DIGEST
+# Exact348 (#2410): two views read only the days that they need. The seals contain the text of the views. It follows 347.
+SUCCESSOR_348 = "348-equipment-runtime-reads-its-days.sql"
+SUCCESSOR_348_SHA256 = "ea8699e57bd8b3e865dcbf17a6732b7a478a1c30142020dd4416861941406de4"
+SUCCESSOR_348_DIGESTS = {
+    "verdify_api_runtime_login": "348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a",
+    "verdify_ingestor_runtime_login": "348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b",
+}
+SUCCESSOR_348_MCP_DIGEST = "348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c"
+# Exact349 (#2118): four unused roles go, and the api loses one right. The ordinary seals move, MCP's stays. It
+# follows 348.
+SUCCESSOR_349 = "349-unused-logins-leave.sql"
+SUCCESSOR_349_SHA256 = "333b327a00175b8f85755bda8d4ab00ee41a6d43b8162e123115f4931e1104bd"
+SUCCESSOR_349_DIGESTS = {
+    "verdify_api_runtime_login": "349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a",
+    "verdify_ingestor_runtime_login": "349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b",
+}
+SUCCESSOR_349_MCP_DIGEST = SUCCESSOR_348_MCP_DIGEST
 # The TimescaleDB version before 323, then the migrations that move it, in order, and the version after each.
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_UPDATES = (
@@ -823,6 +862,11 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_342,
         SUCCESSOR_343,
         SUCCESSOR_344,
+        SUCCESSOR_345,
+        SUCCESSOR_346,
+        SUCCESSOR_347,
+        SUCCESSOR_348,
+        SUCCESSOR_349,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -913,6 +957,11 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_342_SHA256,
                 SUCCESSOR_343_SHA256,
                 SUCCESSOR_344_SHA256,
+                SUCCESSOR_345_SHA256,
+                SUCCESSOR_346_SHA256,
+                SUCCESSOR_347_SHA256,
+                SUCCESSOR_348_SHA256,
+                SUCCESSOR_349_SHA256,
             ),
             strict=True,
         ):
@@ -1253,6 +1302,11 @@ COMMIT;"""
         (SUCCESSOR_342, SUCCESSOR_342_DIGESTS),
         (SUCCESSOR_343, SUCCESSOR_343_DIGESTS),
         (SUCCESSOR_344, SUCCESSOR_344_DIGESTS),
+        (SUCCESSOR_345, SUCCESSOR_345_DIGESTS),
+        (SUCCESSOR_346, SUCCESSOR_346_DIGESTS),
+        (SUCCESSOR_347, SUCCESSOR_347_DIGESTS),
+        (SUCCESSOR_348, SUCCESSOR_348_DIGESTS),
+        (SUCCESSOR_349, SUCCESSOR_349_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1438,6 +1492,16 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_343_MCP_DIGEST
         if SUCCESSOR_344 in later:
             expected_mcp = SUCCESSOR_344_MCP_DIGEST
+        if SUCCESSOR_345 in later:
+            expected_mcp = SUCCESSOR_345_MCP_DIGEST
+        if SUCCESSOR_346 in later:
+            expected_mcp = SUCCESSOR_346_MCP_DIGEST
+        if SUCCESSOR_347 in later:
+            expected_mcp = SUCCESSOR_347_MCP_DIGEST
+        if SUCCESSOR_348 in later:
+            expected_mcp = SUCCESSOR_348_MCP_DIGEST
+        if SUCCESSOR_349 in later:
+            expected_mcp = SUCCESSOR_349_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

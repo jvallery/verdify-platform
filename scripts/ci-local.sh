@@ -174,6 +174,7 @@ if in_part pure-logic; then
     tests/test_342_short_ledgers_delivery.py
     tests/test_343_timescaledb_2_29_3_delivery.py
     tests/test_344_stored_run_times_delivery.py
+    tests/test_345_to_349_delivery.py
     tests/test_daily_summary_stored_run_times.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
