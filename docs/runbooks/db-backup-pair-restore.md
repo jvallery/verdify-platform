@@ -352,7 +352,8 @@ this very claim, and that the new claim and its
 volume are kept; if not, it changes nothing and production goes on. The writers are still stopped before the database;
 copying earlier does not replace that. A clean stop also sends the last WAL to the archive. The step waits until no Job of
 the six CronJobs runs, which can take five minutes. Then it reads the claims, the volumes and the syncs once more. If it
-stops there, the database still runs, and `recover writers` starts the services again.
+stops there, the database still runs, and `recover writers` starts the services again. It needs only the running database
+and no sync, and names the fault that is to be repaired before the next try.
 
 ```sh
 recover stop --target "$T"
@@ -456,7 +457,8 @@ kubectl --context vallery -n verdify-prod logs job/verdify-backup-pair-restore-r
 ```
 
 **In steps 3 and 4** name the Job: `recover stop --copy-job verdify-backup-pair-restore-recovery-1`, then
-`recover start --image "$IMAGE" --copy-job verdify-backup-pair-restore-recovery-1`. The new cluster's WAL names start again from the beginning; the new name in the archive, which every start gets, keeps them apart.
+`recover start --image "$IMAGE" --copy-job verdify-backup-pair-restore-recovery-1`. The new cluster's WAL names start again from the beginning; the new name in
+the archive, which every start gets, keeps them apart.
 
 **After step 4** the new cluster gets what the old one had: a rule for logins over the network, the tuned
 settings that matter most (read on 23 December 2026), the owner's password and planner statistics.
@@ -474,9 +476,13 @@ kubectl --context vallery -n verdify-prod rollout restart statefulset/verdify-db
 kubectl --context vallery -n verdify-prod rollout status statefulset/verdify-db --timeout=30m
 ```
 
+**Leave out step 5: no `recover writers`.** The roles of a nightly set have no passwords, so no service could log in. The
+services stay stopped until the full sync of step 6, whose hooks set the passwords. That includes a pull request with its
+checks and a build of the migrate image: count on more than an hour.
+
 **Step 6** is a release with a full sync. Each release compares the receipts with digests in Git, so the three from the
 Job's log go in as the newest: `SUCCESSOR_<n>_DIGESTS` and `SUCCESSOR_<n>_MCP_DIGEST` in
 `scripts/c0-migration-delivery.py`, `SUCCESSOR_<n>` in `scripts/bootstrap-six-runtime-roles.py`, and the test of
 migration `<n>`. Merge them, promote the new images and run the full sync ([prod-promotion.md](prod-promotion.md)). Its
-hooks give every service login its password, and it starts the writers. Run `recover git --checkout .` for the same pull request, and step 7
-afterwards.
+hooks give every service login its password, and it starts the writers. Run `recover git --checkout .` for the same pull request, `recover render` before
+the sync, the operator checks after it, and then step 7.

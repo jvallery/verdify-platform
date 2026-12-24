@@ -282,27 +282,36 @@ class Recovery:
             )
         return found
 
-    def safe(self) -> None:
-        """What must hold before anything is changed."""
+    def safe(self, needed: set[str] | None = None) -> None:
+        """What must hold before anything is changed. ``needed``: the claims that matter, if not all of them."""
         for name in {PRODUCTION, self.name}:
             statefulset = self.c.get("statefulset", name)
             if statefulset and statefulset["spec"].get("persistentVolumeClaimRetentionPolicy") != KEEP:
                 raise Stop(f"nothing was changed: {name} does not keep its claims")
-        current = f"db-data-{PRODUCTION}-{self.first(self.production)}"
-        if current not in self.before:
-            raise Stop(f"nothing was changed: the claim {current} is not there")
-        for name, (uid, volume, phase, _, policy, holder, owned) in self.before.items():
-            if owned:
-                raise Stop(f"nothing was changed: {name} has an owner, or it is being deleted")
-            if volume is None and name != current:
-                continue  # a claim that no copy has used yet
-            if REHEARSAL in name and phase == "Bound" and holder == uid:
-                continue  # its class does not keep volumes, and nothing here ends the claim
-            if phase != "Bound" or policy != "Retain" or holder != uid:
-                raise Stop(
-                    f"nothing was changed: {name} is {phase}, its volume says {policy}, and it must be Bound and Retain"
-                )
+        if self.in_use() not in self.before:
+            raise Stop(f"nothing was changed: the claim {self.in_use()} is not there")
+        self.fit(set(self.before) if needed is None else needed)
         self.no_sync()
+
+    def in_use(self) -> str:
+        return f"db-data-{PRODUCTION}-{self.first(self.production)}"
+
+    def fit(self, needed: set[str]) -> None:
+        """Every claim bound to its own kept volume, without an owner. A fault stops only if the claim is needed."""
+        for name, (uid, volume, phase, _, policy, holder, owned) in self.before.items():
+            fault = ""
+            if owned:
+                fault = f"{name} has an owner, or it is being deleted"
+            elif volume is None and name != self.in_use():
+                continue  # a claim that no copy has used yet
+            elif REHEARSAL in name and phase == "Bound" and holder == uid:
+                continue  # its class does not keep volumes, and nothing here ends the claim
+            elif phase != "Bound" or policy != "Retain" or holder != uid:
+                fault = f"{name} is {phase}, its volume says {policy}, and it must be Bound and Retain"
+            if fault and name in needed:
+                raise Stop(f"nothing was changed: {fault}")
+            if fault:
+                say(f"REPAIR THIS AFTERWARDS: {fault}. This step does not need it")
 
     def kept(self, back: bool, stopped: bool = False) -> None:
         """The claim to go to: there, bound, its volume its own and kept, and a good copy on it. Before anything stops.
@@ -405,7 +414,7 @@ class Recovery:
             raise Stop(f"nothing was changed: the class {name} does not keep its volumes")
 
     def stop(self, back: bool = False) -> None:
-        self.safe()
+        self.safe({self.in_use(), self.claim()} if back else None)
         self.kept(back)
         if not back:
             say(f"the database will write its log under the name {self.next_archive()}")
@@ -715,7 +724,7 @@ class Recovery:
     def start(self, image: str, back: bool, archive: str | None) -> None:
         if not IMAGE.fullmatch(image):
             raise Stop("nothing was changed: the image is named by its digest")
-        self.safe()
+        self.safe({self.in_use(), self.claim()} if back else None)
         if back and (archive is None or self.asked is None or self.rehearsal):
             raise Stop("nothing was changed: --return needs --ordinal and --archive, and there is none in a rehearsal")
         self.kept(back, stopped=back)
@@ -841,7 +850,10 @@ class Recovery:
         return first, archive
 
     def writers(self) -> None:
-        self.safe()
+        # Also the way out of a `stop` that ended early. So it needs a database that runs and no sync, and only names the
+        # fault that made `stop` end: the services must not stay away for a volume that is not in use.
+        self.fit(set())
+        self.no_sync()
         first, _ = self.running()
         self.c.psql(f"{PRODUCTION}-{first}", "SELECT 1")
         for name, count in WRITERS.items():
