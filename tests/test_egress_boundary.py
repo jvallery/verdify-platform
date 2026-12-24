@@ -12,6 +12,9 @@ SITE = ipaddress.ip_network("192.168.0.0/16")
 # Some host on the site's own network. Its real hosts are not in this repository, so a check that a
 # pod cannot reach "the controller" or "the NAS" is a check that it cannot reach any host there.
 SITE_HOST = str(SITE[-2])
+# The one service that runs on hosts is the Kubernetes API. The migrate hook asks it while it is armed
+# (tests/test_migrate_hook_arming.py), so this one policy may admit the range, with the API's port and no other.
+KUBE_API = ("allow-migrate-apiserver-egress", [{"protocol": "TCP", "port": 6443}])
 
 
 def selected(selector, labels):
@@ -73,6 +76,8 @@ def test_no_policy_admits_a_host_on_the_sites_network(rendered):
     for name, policy in policies(rendered).items():
         for direction, peers in (("ingress", "from"), ("egress", "to")):
             for rule in policy["spec"].get(direction) or []:
+                if (name, rule.get("ports")) == KUBE_API:
+                    continue
                 for peer in rule.get(peers, []):
                     block = peer.get("ipBlock")
                     if block is None:

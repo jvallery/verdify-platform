@@ -2,18 +2,21 @@
 
 db/apply-migrations.sh refuses a first-command migration unless the hook's environment arms it for exactly its target
 and scripts/first-command-guard.py verifies the named pair on a mounted backup volume. This checks the arming itself
-is coherent, so a typo fails here and not in a PreSync hook.
+is coherent, so a typo fails here and not in a PreSync hook. The tests hold for the armed and for the disarmed hook.
 """
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / "deploy/k8s/overlays/prod/migration-ledger.patch.yaml"
+PAUSE_CHECK = ROOT / "deploy/k8s/overlays/prod/migrate-pause-check.yaml"
 spec = importlib.util.spec_from_file_location("hook_arming_guard", ROOT / "scripts/first-command-guard.py")
 guard = importlib.util.module_from_spec(spec)
 sys.modules["hook_arming_guard"] = guard
@@ -22,6 +25,7 @@ spec.loader.exec_module(guard)
 POD = yaml.safe_load(PATCH.read_text())["spec"]["template"]["spec"]
 CONTAINER = next(c for c in POD["containers"] if c["name"] == "migrate")
 HOOK_ENV = {e["name"]: e["value"] for e in CONTAINER["env"] if "value" in e}
+ARMED = HOOK_ENV.get("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE")
 
 # The arming 323 ran under (2026-11-30, #1830), kept as the reference for the guard's limits. The hook no longer
 # carries it: an armed hook in Git would keep the update path open after the update is stamped.
@@ -45,21 +49,31 @@ def first_command_targets():
     return found
 
 
-def test_arming_names_a_reviewed_statement_a_version_and_a_backup_pair():
-    armed = HOOK_ENV.get("VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE")
-    if armed is None:
+def test_arming_names_the_newest_statement_the_version_before_it_and_a_backup_pair():
+    if ARMED is None:
         assert not any(name.startswith("VERDIFY_MIGRATE_") and "BACKUP" in name for name in HOOK_ENV)
         return
-    statement = f"ALTER EXTENSION timescaledb UPDATE TO '{armed}'"
-    target, expected_from = guard.require_arming(statement, armed, HOOK_ENV.get("VERDIFY_MIGRATE_EXTENSION_FROM"))
+    # The files before the newest one are stamped, so the hook is armed for the newest, from the version they left.
+    *_, (_, before), (statement, target) = first_command_targets().values()
+    assert guard.require_arming(statement, ARMED, HOOK_ENV.get("VERDIFY_MIGRATE_EXTENSION_FROM")) == (target, before)
     guard.stem_time(HOOK_ENV["VERDIFY_MIGRATE_VERIFIED_BACKUP"])
     assert guard.SHA256.fullmatch(HOOK_ENV["VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256"])
-    targets = set(first_command_targets().values())
-    assert targets <= {(statement, armed)}, "the hook is armed for a different first-command statement"
+
+
+def test_the_armed_statement_meets_the_database_image_on_which_it_was_qualified():
+    """The hook runs before the sync changes the database. With another image in Git the new version may not be there."""
+    if ARMED is None:
+        return
+    newest = Path(list(first_command_targets())[-1]).stem
+    evidence = json.loads((ROOT / f"tests/fixtures/{newest}-native-qualification.json").read_text())
+    assert not evidence.get("final_migration_qualification_pending"), f"{newest} has no measured qualification yet"
+    (database,) = [doc for doc in rendered_objects() if doc["kind"] == "StatefulSet"]
+    (container,) = database["spec"]["template"]["spec"]["containers"]
+    assert evidence.get("copy_image", container["image"]) == container["image"]
 
 
 def test_the_backup_volume_is_mounted_read_only_where_the_runner_reads_it():
-    if "VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE" not in HOOK_ENV:
+    if ARMED is None:
         return
     mount = next(m for m in CONTAINER["volumeMounts"] if m["mountPath"] == HOOK_ENV["VERDIFY_MIGRATE_BACKUP_DIR"])
     assert mount["readOnly"] is True
@@ -135,11 +149,44 @@ def replicas(**up):
 
 
 def test_the_disarmed_hook_runs_without_a_token_or_the_backup_volume():
-    # 323 is stamped (#1830), so the hook is back to the plain runner: no arming, no API token, no dumps mount.
+    # Once the statement is stamped, the hook is the plain runner again: no arming, no API token, no dumps mount.
+    if ARMED is not None:
+        return
     assert not any(name.startswith("VERDIFY_MIGRATE_") and name != "VERDIFY_MIGRATE_LEDGER" for name in HOOK_ENV)
     assert "serviceAccountName" not in POD and "automountServiceAccountToken" not in POD
     assert all(v["name"] != "dumps" for v in POD["volumes"])
-    assert not (ROOT / "deploy/k8s/overlays/prod/migrate-pause-check.yaml").exists()
+    assert not PAUSE_CHECK.exists()
+
+
+def test_the_armed_hook_names_the_three_clients_and_runs_as_its_read_only_account():
+    if ARMED is None:
+        return
+    # The limits that 323 was qualified and run under, except the count of the sessions, which grows with the clients.
+    kept = {name: value for name, value in ENV.items() if "PAUSED" in name or "TIMEOUT" in name}
+    assert {name: HOOK_ENV.get(name) for name in kept} == kept
+    assert int(HOOK_ENV["VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS"]) < guard.DEFAULTS["max_client_sessions"]
+    assert POD["serviceAccountName"] == "verdify-migrate" and POD["automountServiceAccountToken"] is True
+    documents = list(yaml.safe_load_all(PAUSE_CHECK.read_text()))
+    kinds = {doc["kind"]: doc for doc in documents}
+    assert len(documents) == 4 and set(kinds) == {"ServiceAccount", "Role", "RoleBinding", "NetworkPolicy"}
+    # Namespaced, get only, by name: nothing cluster-scoped, no list or watch, no other resource.
+    assert kinds["Role"]["rules"] == [
+        {"apiGroups": ["apps"], "resources": ["deployments"], "resourceNames": PAUSED_DEPLOYMENTS, "verbs": ["get"]}
+    ]
+    role = {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": kinds["Role"]["metadata"]["name"]}
+    assert kinds["RoleBinding"]["roleRef"] == role
+    assert kinds["RoleBinding"]["subjects"] == [{"kind": "ServiceAccount", "name": "verdify-migrate"}]
+    policy = kinds["NetworkPolicy"]["spec"]
+    assert policy["podSelector"] == {"matchLabels": {"app.kubernetes.io/component": "migrate"}}
+    assert policy["policyTypes"] == ["Egress"]
+    rendered = {(doc["kind"], doc["metadata"]["name"]) for doc in rendered_objects()}
+    for doc in documents:
+        # Created before the migrate Job (wave 0) in every sync, as the c0 contract ConfigMap is.
+        annotations = doc["metadata"]["annotations"]
+        assert annotations["argocd.argoproj.io/hook"] == "PreSync"
+        assert annotations["argocd.argoproj.io/sync-wave"] == "-1"
+        assert "namespace" not in doc["metadata"]
+        assert (doc["kind"], doc["metadata"]["name"]) in rendered
 
 
 def test_the_guard_admits_only_when_all_three_are_at_zero():
