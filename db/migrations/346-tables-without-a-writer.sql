@@ -20,7 +20,7 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=345 AND filename='db/migrations/345-controller-address-leaves-the-table.sql'
-            AND sha256='f6cb1ee57097bf56958608fb0b92887bb53de264f00e46d18a1d39746b4b8b22'
+            AND sha256='39a1294e441e26d8ad73040befa9182dd97540cc3dd8d95280e6194b04643e1b'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>345)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
@@ -221,7 +221,7 @@ REVOKE EXECUTE ON FUNCTION public.fn_dli_validity(timestamptz, text), public.fn_
     public.fn_system_health() FROM verdify_ingestor_runtime;
 REVOKE SELECT ON public.v_sensor_staleness FROM verdify_mcp_runtime;
 REVOKE SELECT ON public.v_dli_current FROM verdify_dashboard_runtime;
-REVOKE EXECUTE ON FUNCTION public.fn_dli_validity(timestamptz, text) FROM verdify_dashboard_runtime;
+-- fn_dli_validity stays with the dashboard: v_dli_daily calls it with the rights of the login that reads the view.
 REVOKE UPDATE ON public.dashboard_session FROM verdify_dashboard_runtime;
 REVOKE INSERT ON public.alert_log FROM verdify_mcp_runtime;
 REVOKE UPDATE ON public.treatments FROM verdify_mcp_runtime;

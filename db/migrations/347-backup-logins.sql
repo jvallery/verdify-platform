@@ -18,7 +18,7 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=346 AND filename='db/migrations/346-tables-without-a-writer.sql'
-            AND sha256='3c4835a966b525b25db87f5843f3f4185377fdbeff68a984675aef3e71f6a653'
+            AND sha256='07621722e9f4dc3c653d6825e26461a5ab04395a976cdee980dcd472b20277f1'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>346)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2

@@ -18,7 +18,7 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=347 AND filename='db/migrations/347-backup-logins.sql'
-            AND sha256='4705b130a03e9e07d529da6696db30d814bbdf4300c7c875f8a21e312b3436d8'
+            AND sha256='d620c5ce29ccfcdbd1eea7945d9e97bc03d178f698e73293151a4287a49c0899'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>347)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2

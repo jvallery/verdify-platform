@@ -1,5 +1,6 @@
 -- 345: the row of the greenhouse no longer holds settings of the controller connection. The ingestor takes them from its
 -- configuration only (#2363), and nothing else reads the two columns.
+-- There is no archive of the two old values: the configuration has the current ones, and older dumps still hold these.
 -- CLUSTER then writes the table, which has one row, anew with the columns it still has. No view, function, index or
 -- constraint uses either column, so there is no CASCADE.
 -- The table is locked for milliseconds. Many tables refer to it, so an insert that waits for the lock waits as long.

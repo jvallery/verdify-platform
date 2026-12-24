@@ -1951,7 +1951,7 @@ def sealed_sql_344():
 GREENHOUSE_ROW_MIGRATION = (
     345,
     "345-controller-address-leaves-the-table.sql",
-    "f6cb1ee57097bf56958608fb0b92887bb53de264f00e46d18a1d39746b4b8b22",
+    "39a1294e441e26d8ad73040befa9182dd97540cc3dd8d95280e6194b04643e1b",
 )
 # #2370: the greenhouse row without the columns of the controller connection.
 SUCCESSOR_345 = {
@@ -1979,7 +1979,7 @@ def sealed_sql_345():
 UNWRITTEN_TABLES_MIGRATION = (
     346,
     "346-tables-without-a-writer.sql",
-    "3c4835a966b525b25db87f5843f3f4185377fdbeff68a984675aef3e71f6a653",
+    "07621722e9f4dc3c653d6825e26461a5ab04395a976cdee980dcd472b20277f1",
 )
 # #2370: the digest no longer names the tables that go, and the logins lose rights that no program uses.
 SUCCESSOR_346 = {
@@ -2007,7 +2007,7 @@ def sealed_sql_346():
 BACKUP_LOGINS_MIGRATION = (
     347,
     "347-backup-logins.sql",
-    "4705b130a03e9e07d529da6696db30d814bbdf4300c7c875f8a21e312b3436d8",
+    "d620c5ce29ccfcdbd1eea7945d9e97bc03d178f698e73293151a4287a49c0899",
 )
 # The logins of the nightly dump and the base backup. No seal reads them.
 SUCCESSOR_347 = SUCCESSOR_346
@@ -2030,7 +2030,7 @@ def sealed_sql_347():
 SHORT_VIEWS_MIGRATION = (
     348,
     "348-equipment-runtime-reads-its-days.sql",
-    "ea8699e57bd8b3e865dcbf17a6732b7a478a1c30142020dd4416861941406de4",
+    "269c82ea3833a2c80a297f14cc3446be3a3f62ed17d6e7a0cc2f989becf14ee0",
 )
 # #2410: the seals contain the text of the two views.
 SUCCESSOR_348 = {
@@ -2058,7 +2058,7 @@ def sealed_sql_348():
 UNUSED_ROLES_MIGRATION = (
     349,
     "349-unused-logins-leave.sql",
-    "333b327a00175b8f85755bda8d4ab00ee41a6d43b8162e123115f4931e1104bd",
+    "7ce49d1bd245b2e55c52eed74292f5f53ec71a2c16409b578e4da86ee394c4f8",
 )
 # #2118: four unused roles and one right of the api go.
 SUCCESSOR_349 = {

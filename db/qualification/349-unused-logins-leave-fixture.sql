@@ -34,6 +34,29 @@ BEGIN
     END IF;
 END $roles$;
 
+DO $views$
+DECLARE
+    v_login text;
+    v_view record;
+BEGIN
+    -- A view checks the right to call a function against the login that reads it, so only a read shows a missing one.
+    FOR v_login IN SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname LIKE 'verdify%login' LOOP
+        FOR v_view IN SELECT c.oid, c.oid::regclass::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                       WHERE c.relkind IN ('v', 'm') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname NOT LIKE '%timescaledb%'
+                         AND n.nspname <> 'information_schema' AND has_schema_privilege(v_login, n.oid, 'USAGE')
+                         AND has_table_privilege(v_login, c.oid, 'SELECT')
+        LOOP
+            EXECUTE format('SET LOCAL SESSION AUTHORIZATION %I', v_login);
+            BEGIN
+                EXECUTE 'SELECT * FROM ' || v_view.name || ' LIMIT 0';
+            EXCEPTION WHEN insufficient_privilege THEN
+                RAISE EXCEPTION '349: % cannot read %: %', v_login, v_view.name, SQLERRM;
+            END;
+            EXECUTE 'RESET SESSION AUTHORIZATION';
+        END LOOP;
+    END LOOP;
+END $views$;
+
 SELECT 'QUALIFY native_fixture ' || json_build_object(
-    'checks', json_build_array('five_start_up_checks', 'four_roles_gone', 'api_right_gone'),
+    'checks', json_build_array('five_start_up_checks', 'four_roles_gone', 'api_right_gone', 'every_login_reads_its_views'),
     'all_passed', true)::text;
