@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from datetime import UTC, datetime, timedelta
@@ -24,12 +25,17 @@ OCCUPANCY_LATCH_MIN = int(os.environ.get("OCCUPANCY_LATCH_MIN", "15"))
 # ON polls re-extend the latch. It matches the firmware occupancy fail-safe
 # (firmware/greenhouse/controls.yaml, OCCUPANCY_FAILSAFE_MS = 60 min).
 OCCUPANCY_VISIT_MAX_MIN = int(os.environ.get("OCCUPANCY_VISIT_MAX_MIN", "60"))
+# How long a sighting waits for the database before the controller is told without it.
+OCCUPANCY_DB_WAIT_S = 10.0
 OCCUPANCY_STATE_ENTITIES = (
     OCCUPANCY_ENTITY,
     OCCUPANCY_LAST_DETECTED_ENTITY,
     OCCUPANCY_UNTIL_ENTITY,
     OCCUPANCY_SOURCE_ENTITY,
 )
+
+# The end of a latch the controller was told of while the database was away; None once a sighting is recorded again.
+_unrecorded_until: datetime | None = None
 
 
 async def _fetch_system_state(conn: asyncpg.Connection, entities: tuple[str, ...]) -> dict[str, str]:
@@ -69,6 +75,13 @@ def _effective_occupancy_from_state(state: dict[str, str], now: datetime | None 
     return until is not None and until > (now or datetime.now(UTC))
 
 
+def _latch_end(observed_at: datetime | None, visit_started_at: datetime | None) -> datetime:
+    end = _as_utc(observed_at) + timedelta(minutes=OCCUPANCY_LATCH_MIN)
+    if visit_started_at is not None:
+        end = min(end, _as_utc(visit_started_at) + timedelta(minutes=OCCUPANCY_VISIT_MAX_MIN))
+    return end
+
+
 async def _record_occupancy_observation(
     conn: asyncpg.Connection,
     occupied: bool,
@@ -103,9 +116,7 @@ async def _record_occupancy_observation(
         return False, now
 
     detected_at = _as_utc(observed_at)
-    expires_at = detected_at + timedelta(minutes=OCCUPANCY_LATCH_MIN)
-    if visit_started_at is not None:
-        expires_at = min(expires_at, _as_utc(visit_started_at) + timedelta(minutes=OCCUPANCY_VISIT_MAX_MIN))
+    expires_at = _latch_end(detected_at, visit_started_at)
     await _insert_system_state(conn, OCCUPANCY_LAST_DETECTED_ENTITY, iso_utc(detected_at))
     await _insert_system_state(conn, OCCUPANCY_UNTIL_ENTITY, iso_utc(expires_at))
 
@@ -125,9 +136,29 @@ async def sync_occupancy_state(
     observed_at: datetime | None = None,
     visit_started_at: datetime | None = None,
 ) -> None:
-    """Record occupancy, latch fresh detections, and push the effective state to ESP32."""
-    async with pool.acquire() as conn:
-        effective, until = await _record_occupancy_observation(conn, occupied, source, observed_at, visit_started_at)
+    """Record occupancy, latch fresh detections, and push the effective state to ESP32.
+
+    A sighting reaches the controller even when the database is away: the mist hold protects a person, so it does not
+    depend on the record. The error is raised all the same, after the push.
+    """
+    global _unrecorded_until
+    try:
+        async with asyncio.timeout(OCCUPANCY_DB_WAIT_S), pool.acquire() as conn:
+            effective, until = await _record_occupancy_observation(
+                conn, occupied, source, observed_at, visit_started_at
+            )
+    except Exception:
+        until = _latch_end(observed_at, visit_started_at)
+        if occupied and until > datetime.now(UTC):
+            _unrecorded_until = until
+            log.warning("Occupancy: occupied via %s not recorded; pushing it, latched until %s", source, iso_utc(until))
+            await push_occupancy_to_esp32(True, source)
+        raise
+
+    if occupied:
+        _unrecorded_until = None
+    elif not effective and _unrecorded_until is not None and _unrecorded_until > datetime.now(UTC):
+        effective, until = True, _unrecorded_until
 
     if not occupied and effective:
         log.info("Occupancy: empty reading via %s; latch holds until %s", source, iso_utc(until))
@@ -143,6 +174,7 @@ async def sync_occupancy_state(
 
 async def expire_occupancy_latch(pool: asyncpg.Pool, source: str = "occupancy_watchdog") -> bool:
     """Fail safe to empty if no fresh occupied detection extends the latch."""
+    global _unrecorded_until
     now = datetime.now(UTC)
     expired = False
     async with pool.acquire() as conn:
@@ -152,6 +184,11 @@ async def expire_occupancy_latch(pool: asyncpg.Pool, source: str = "occupancy_wa
             await _insert_system_state(conn, OCCUPANCY_ENTITY, "empty")
             await _insert_system_state(conn, OCCUPANCY_TIMEOUT_REASON_ENTITY, f"expired:{source}")
             expired = True
+    if _unrecorded_until is not None:
+        # The latch that the database does not know: it holds past a recorded one and ends by itself.
+        expired = _unrecorded_until <= now
+        if expired:
+            _unrecorded_until = None
 
     if expired:
         log.warning("Occupancy: latch expired without fresh detection; pushing empty via %s", source)

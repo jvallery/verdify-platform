@@ -149,6 +149,7 @@ def latch(monkeypatch):
         return 1
 
     monkeypatch.setattr(occupancy, "datetime", _FakeDatetime)
+    monkeypatch.setattr(occupancy, "_unrecorded_until", None)
     monkeypatch.setattr(occupancy, "push_occupancy_to_esp32", fake_push)
     return SimpleNamespace(store=store, pushes=pushes)
 
@@ -189,6 +190,52 @@ def test_an_off_reading_after_the_latch_ran_out_releases(latch):
     asyncio.run(occupancy.sync_occupancy_state(latch.store, False, "ha_sensor_sync"))
     assert latch.pushes[-1] == (T0 + timedelta(minutes=16), False, "ha_sensor_sync")
     assert ("occupancy_timeout_reason", "released:ha_sensor_sync") in {(e, v) for _ts, e, v in latch.store.rows}
+
+
+class _NoDatabase:
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        raise ConnectionRefusedError("the database is away")
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _SilentDatabase(_NoDatabase):
+    async def __aenter__(self):
+        await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("database", [_NoDatabase, _SilentDatabase])
+def test_a_sighting_reaches_the_controller_without_the_database_and_the_hold_ends_fifteen_minutes_later(
+    latch, monkeypatch, database
+):
+    monkeypatch.setattr(occupancy, "OCCUPANCY_DB_WAIT_S", 0.01)
+    _at(0)
+    with pytest.raises((ConnectionRefusedError, TimeoutError)):
+        asyncio.run(occupancy.sync_occupancy_state(database(), True, occupancy_mqtt.SOURCE, observed_at=T0))
+    assert latch.pushes == [(T0, True, occupancy_mqtt.SOURCE)]
+
+    # The database is back and knows of nobody: an empty reading does not cut the hold short.
+    _at(5)
+    asyncio.run(occupancy.sync_occupancy_state(latch.store, False, "ha_sensor_sync"))
+    assert latch.pushes[-1][1] is True
+    assert asyncio.run(occupancy.expire_occupancy_latch(latch.store)) is False
+
+    _at(15)
+    assert asyncio.run(occupancy.expire_occupancy_latch(latch.store)) is True
+    assert latch.pushes[-1] == (T0 + timedelta(minutes=15), False, "occupancy_watchdog")
+    assert asyncio.run(occupancy.expire_occupancy_latch(latch.store)) is False
+
+
+def test_without_the_database_an_empty_or_an_old_reading_pushes_nothing(latch):
+    _at(20)
+    for occupied in (False, True):
+        with pytest.raises(ConnectionRefusedError):
+            asyncio.run(occupancy.sync_occupancy_state(_NoDatabase(), occupied, "ha_sensor_sync", observed_at=T0))
+    assert latch.pushes == []
 
 
 # ── Activity rows for the controller's occupancy lights ─────────────────────
