@@ -250,6 +250,58 @@ TEST(stale_stamps_are_cleared_so_a_wrap_cannot_revive_them) {
     PASS();
 }
 
+// ── No valid indoor temperature: decision 7, all three branches and their relays ──
+
+static bool relays_eq(const RelayOutputs& a, const RelayOutputs& b) {
+    return a.heat1 == b.heat1 && a.heat2 == b.heat2 && a.fan1 == b.fan1 && a.fan2 == b.fan2 && a.fog == b.fog &&
+           a.vent == b.vent;
+}
+
+TEST(no_indoor_temperature_warm_outdoor_vents_with_the_lead_fan) {
+    const float low = 60.7f;  // the corridor's low edge
+    ASSERT_TRUE(no_indoor_branch(low, 60u, low) == NoIndoorBranch::kVent);  // at the edge
+    ASSERT_TRUE(no_indoor_branch(85.0f, 60u, low) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kVent, false), {false, false, false, true, false, true}));
+    ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kVent, true), {false, false, true, false, false, true}));
+    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kVent)), std::string("no_indoor_vent"));
+    PASS();
+}
+
+TEST(no_indoor_temperature_cold_outdoor_heats_electric_only) {
+    const float low = 60.7f;
+    ASSERT_TRUE(no_indoor_branch(10.0f, 60u, low) == NoIndoorBranch::kHeat);
+    ASSERT_TRUE(no_indoor_branch(-10.0f, 60u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kHeat);
+    for (bool lead_is_fan1 : {false, true})  // never the furnace, never the vent
+        ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kHeat, lead_is_fan1),
+                              {true, false, false, false, false, false}));
+    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kHeat)), std::string("no_indoor_heat"));
+    PASS();
+}
+
+TEST(no_indoor_temperature_and_no_outdoor_reading_turns_every_relay_off) {
+    ASSERT_TRUE(no_indoor_branch(70.0f, OUTDOOR_MAX_AGE_S, 60.7f) == NoIndoorBranch::kOff);  // stale
+    ASSERT_TRUE(no_indoor_branch(10.0f, OUTDOOR_MAX_AGE_S, 60.7f, NoIndoorBranch::kHeat) == NoIndoorBranch::kOff);
+    ASSERT_TRUE(no_indoor_branch(70.0f, OUTDOOR_MAX_AGE_S - 1u, 60.7f) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(no_indoor_branch(70.0f, 10u, NAN) == NoIndoorBranch::kOff);
+    ASSERT_TRUE(no_indoor_branch(NAN, 10u, 60.7f) == NoIndoorBranch::kOff);
+    for (bool lead_is_fan1 : {false, true})
+        ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kOff, lead_is_fan1),
+                              {false, false, false, false, false, false}));
+    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kOff)), std::string("no_indoor_off"));
+    PASS();
+}
+
+TEST(no_indoor_rule_has_one_degree_of_hysteresis) {
+    // RULINGS G5: vent at or above the corridor's low edge; back to heat only below it less 1.0 F.
+    const float low = 60.7f;
+    ASSERT_TRUE(no_indoor_branch(60.0f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(no_indoor_branch(59.7f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(no_indoor_branch(59.6f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kHeat);
+    ASSERT_TRUE(no_indoor_branch(60.6f, 30u, low, NoIndoorBranch::kHeat) == NoIndoorBranch::kHeat);
+    ASSERT_TRUE(no_indoor_branch(60.7f, 30u, low, NoIndoorBranch::kHeat) == NoIndoorBranch::kVent);
+    PASS();
+}
+
 TEST(boot_grace_waits_for_all_four_wall_probes_at_most_60_s) {
     // F5: a valid temperature from part of the walls does not end the grace.
     BootGrace g{};
