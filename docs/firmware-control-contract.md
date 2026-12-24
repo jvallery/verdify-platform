@@ -56,7 +56,8 @@ never the firmware globals.
 **The drying cost limit.** `dry_cost_limit_kwh_per_kg`, 0 to 1.5 in steps of 0.05, default 0.7. The controller
 clamps the stored value to the range and uses the compiled default when it cannot be read
 (`climate_law::dry_cost_limit()`), and publishes its readback after restore at boot. The dispatcher sends it only to
-a controller that publishes that readback.
+a controller that publishes that readback. A drying run starts only within the limit, and only within it does the gas
+furnace warm the house for a run (#2186, [`firmware-fsm-spec.md`](firmware-fsm-spec.md) section 4.3).
 
 **Settings the controller reads for climate.** The band anchors, the drying cost limit,
 `manual_override_timeout_min` and the manual run latches, `sw_occupancy_inhibit` with the occupancy state, and the
