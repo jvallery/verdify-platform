@@ -107,12 +107,14 @@ def check_checkout(overlay: Path, revision: str) -> None:
 
 
 class Guard:
-    def __init__(self, kubectl: list[str], counts: dict[str, int], call_timeout: float = 20.0) -> None:
+    def __init__(
+        self, kubectl: list[str], counts: dict[str, int], call_timeout: float = 20.0, run_id: str = ""
+    ) -> None:
         self.kubectl = kubectl
         self.counts = counts
         self.call_timeout = call_timeout
         self.armed = False
-        self.run_id = uuid.uuid4().hex
+        self.run_id = run_id or uuid.uuid4().hex
 
     def run(self, *args: str, check: bool = True, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
         """One kubectl call, bounded twice: the API request and the process itself."""
@@ -276,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         help="seconds from the scale to 0 to the restore, if the migrate hook is not done before (default %(default)g). The API needs about 40 s more to answer "
         "again, and the alert for a dead route rings after 3 minutes",
     )
+    parser.add_argument("--run-id", default="", help="the id that the operation carries (default: a random one)")
     parser.add_argument("--poll", type=float, default=10.0)
     parser.add_argument("--call-timeout", type=float, default=20.0, help="seconds allowed for each kubectl call")
     parser.add_argument(
@@ -293,12 +296,14 @@ def main(argv: list[str] | None = None) -> int:
         render = subprocess.run(
             [args.kustomize, "build", args.overlay], capture_output=True, text=True, check=True, timeout=120
         )
-        guard = Guard(shlex.split(args.kubectl), git_counts(render.stdout), args.call_timeout)
+        guard = Guard(shlex.split(args.kubectl), git_counts(render.stdout), args.call_timeout, args.run_id)
     except (GuardError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         say(f"refused before any change: {error}")
         return 2
     say(f"Git counts: {guard.counts}")
 
+    # A shell starts a command in the background with SIGINT ignored, and Python then leaves it so.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     for signum in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(signum, _terminate)
     status = 0

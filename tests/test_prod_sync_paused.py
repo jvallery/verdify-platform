@@ -339,6 +339,23 @@ def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, 
     assert_paused_then_restored(read(path), git_counts)
 
 
+def test_ctrl_c_restores_a_run_that_a_shell_started_in_the_background(stub, git_counts):
+    """A shell without job control starts `command &` with SIGINT ignored."""
+    path, command = stub(STALLED, max_wait="240")
+    proc = started_and_paused(path, ["bash", "-c", "trap '' INT; exec \"$@\"", "bash", *command])
+    os.kill(proc.pid, signal.SIGINT)
+    _, stderr = proc.communicate(timeout=60)
+    assert proc.returncode == 130, stderr
+    assert_paused_then_restored(read(path), git_counts)
+
+
+def test_the_caller_can_name_the_run_to_find_its_operation(stub):
+    path, command = stub(FAILED)
+    proc = subprocess.run([*command, "--run-id", "saturday-1"], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert read(path)["submitted"][2]["value"]["info"] == [{"name": "prod-sync-paused-run", "value": "saturday-1"}]
+
+
 def test_one_failing_deployment_does_not_stop_the_others(stub, git_counts):
     path, command = stub(FAILED, fail_get=["verdify-api"])
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
