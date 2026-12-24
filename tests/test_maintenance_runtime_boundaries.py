@@ -377,6 +377,25 @@ def test_the_exporter_has_its_own_login_and_no_other_right(configured):
     assert set(container["resources"]["limits"]) == {"memory"}
 
 
+def test_the_exporter_does_not_measure_chunks():
+    documents = list(yaml.safe_load_all((ROOT / "deploy/k8s/base/db-exporter.yaml").read_text()))
+    [pod] = [d["spec"]["template"]["spec"] for d in documents if d["kind"] == "Deployment"]
+    [container] = pod["containers"]
+    assert container["args"] == ["--no-collector.stat_user_tables", "--no-collector.statio_user_tables"]
+    [queries] = [d for d in documents if d["kind"] == "ConfigMap"]
+    assert pod["volumes"] == [{"name": "queries", "configMap": {"name": queries["metadata"]["name"]}}]
+    [mount] = container["volumeMounts"]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert env["PG_EXPORTER_EXTEND_QUERY_PATH"] == mount["mountPath"] + "/queries.yaml"
+    # The names under which the dashboards read them: the group and the column.
+    [(group, query)] = yaml.safe_load(queries["data"]["queries.yaml"]).items()
+    columns = {name: how["usage"] for metric in query["metrics"] for name, how in metric.items()}
+    figures = {f"{group}_{name}" for name, usage in columns.items() if usage == "GAUGE"}
+    assert {f"pg_stat_user_tables_{n}" for n in ("n_dead_tup", "table_size_bytes", "index_size_bytes")} <= figures
+    assert {"datname", "schemaname", "relname"} == {name for name, usage in columns.items() if usage == "LABEL"}
+    assert "WHERE schemaname !~ '^_timescaledb_'" in query["query"] and query["cache_seconds"] >= 300
+
+
 def maintenance_image_scripts(dockerfile):
     copied = {}
     for line in dockerfile.splitlines():
