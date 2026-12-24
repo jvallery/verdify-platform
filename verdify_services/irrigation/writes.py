@@ -230,8 +230,8 @@ SELECT EXISTS (
                           AND s.status IN ('pending', 'sent') AND (s.line_id IS NULL OR s.line_id = c.line_id)
                           AND s.created_at > c.created_at))
 """
-# Today's valve-open minutes on one line. M4's bounded reader: the same rows as v_irrigation_minutes_daily, its
-# equipment_state scan held to today, because this runs under the irrigation lock.
+# Today's valve-open minutes on one line. M4's bounded reader keeps the equipment_state scan to today, because this runs
+# under the irrigation lock.
 _TODAY_MINUTES_SQL = f"""
 SELECT coalesce(sum(m.minutes), 0)
   FROM public.fn_irrigation_minutes_daily((now() AT TIME ZONE '{LOCAL_TZ_NAME}')::date,

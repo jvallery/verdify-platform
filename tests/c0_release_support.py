@@ -19,7 +19,6 @@ from pathlib import Path
 
 import pytest
 from test_forecast_verification_contract import _baseline as forecast_baseline
-from test_public_band_lineage import baseline as band_baseline
 from test_scorecard_semantics import _baseline_sql as scorecard_baseline
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +31,46 @@ def replace_once(source, old, new):
     # Deliberate fixture composition, never silent rewriting of production SQL.
     assert source.count(old) == 1, old
     return source.replace(old, new, 1)
+
+
+def band_baseline():
+    # Execute the actual current six-column resolver body (migration 181), with
+    # synthetic anchor lookup values. This is not a production crop calibration.
+    source = (ROOT / "db/migrations/181-serve-band-target-one-source.sql").read_text()
+    resolver = source[
+        source.index("CREATE OR REPLACE FUNCTION public.fn_band_setpoints") : source.index("COMMENT ON FUNCTION")
+    ]
+    return f"""
+CREATE ROLE verdify_api_runtime;
+CREATE ROLE band_trace_denied;
+CREATE TABLE public.climate (
+    ts timestamptz, greenhouse_id text, temp_avg float8, vpd_avg float8,
+    house_temp_target_f float8 DEFAULT 75, house_vpd_target float8 DEFAULT 1);
+CREATE TABLE public.setpoint_changes (
+    ts timestamptz, greenhouse_id text, parameter text, value float8, expired_at timestamptz);
+CREATE TABLE public.setpoint_snapshot (
+    ts timestamptz, greenhouse_id text, parameter text, value float8);
+CREATE TABLE public.diagnostics (ts timestamptz, greenhouse_id text, band_source text);
+CREATE FUNCTION public.fn_crop_band_value(text,text,timestamptz)
+RETURNS float8 LANGUAGE sql STABLE AS $$ SELECT CASE $2
+WHEN 'temp_low' THEN 60 WHEN 'temp_high' THEN 90 WHEN 'vpd_low' THEN 0.5
+WHEN 'vpd_high' THEN 1.5 WHEN 'temp_target' THEN 80 WHEN 'vpd_target' THEN 1.2 END::float8 $$;
+{resolver}
+CREATE FUNCTION public.fn_band_trace(timestamptz,timestamptz,text)
+RETURNS integer LANGUAGE sql AS $$ SELECT 119 $$;
+CREATE VIEW public.legacy_dependent AS SELECT public.fn_band_trace(now(),now(),'vallery') AS value;
+INSERT INTO public.climate(ts,greenhouse_id,temp_avg,vpd_avg) VALUES
+('2026-09-04T21:00Z','vallery',75,1),
+('2026-09-04T21:01Z','vallery',95,NULL),
+('2026-09-04T21:02Z','vallery',NULL,2),
+('2026-09-04T21:03Z','vallery',NULL,NULL),
+('2026-09-04T21:01Z','other',-999,99);
+INSERT INTO public.setpoint_changes
+SELECT '2026-09-04T20:59Z','vallery',p,v,NULL FROM
+(VALUES ('temp_low',60),('temp_high',90),('vpd_low',0.5),('vpd_high',1.5)) x(p,v);
+INSERT INTO public.setpoint_snapshot SELECT ts,greenhouse_id,parameter,value FROM public.setpoint_changes;
+INSERT INTO public.diagnostics VALUES ('2026-09-04T20:59Z','vallery','onchip_curve');
+"""
 
 
 def combined_baseline():

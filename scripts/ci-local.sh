@@ -170,6 +170,7 @@ if in_part pure-logic; then
     tests/test_338_api_login_loses_unused_rights_delivery.py
     tests/test_339_fast_reads_delivery.py
     tests/test_340_true_charts_delivery.py
+    tests/test_341_objects_without_a_reader_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_climate_law_report.py
@@ -244,10 +245,8 @@ if in_part pure-logic; then
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
     tests/test_component_experiment_writer.py
-    tests/test_component_grid_qualification.py
     tests/test_qualify_component_containment.py
     tests/test_esp32_policy_transaction.py
-    tests/test_experiment_qualification_regimes.py
     tests/test_experiment_schema_migration.py
     tests/test_experiment_v2_counter_source.py
     tests/test_experiment_v2_data_contract.py
@@ -259,7 +258,6 @@ if in_part pure-logic; then
     tests/test_experiment_v2_emergency_recovery_retry.py
     tests/test_experiment_v2_recovery_generation_guard.py
     tests/test_experiment_v2_recovery_failure_boundary.py
-    tests/test_experiment_verify.py
     tests/test_api_deferred_batch_patch.py
     tests/test_api_heap_owner_counters.py
     tests/test_api_iterator_backpressure.py
@@ -460,7 +458,6 @@ if in_part rest; then
     tests/test_physical_crop_band_evidence.py \
     tests/test_physical_crop_band_sql_reader.py \
     tests/test_post253_ordinary_attestation.py \
-    tests/test_public_band_lineage.py \
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_runtime_write_facades.py \
     tests/test_selector_context_bounded_migration.py \

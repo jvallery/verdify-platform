@@ -225,7 +225,7 @@ def _attributed_gal(rows: Iterable[Mapping[str, Any]]) -> Decimal:
 
 @dataclass(frozen=True)
 class DayGroup:
-    """One row of a day's minutes: ``v_irrigation_minutes_daily`` per line, cause and slot."""
+    """One row of a day's minutes, per line, cause and slot."""
 
     line_id: str
     cause: str

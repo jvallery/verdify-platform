@@ -37,8 +37,7 @@ UUIDs travel as lowercase hex / canonical UUID strings. `generation` is the
 transport.
 
 Readback (contract v2, #586 decision): ONE aggregated identity text sensor
-(heap-frugal — no per-field entities) ingested into `shared.policy_readback`
-and persisted via fn_record_device_snapshot:
+(heap-frugal — no per-field entities) ingested into `shared.policy_readback`:
 
     policy_identity — "<schema_revision>|<generation>|<assignment_uuid>|
                        <activation_sha256 full 64 hex>|<apply_state>"
@@ -56,10 +55,6 @@ count and per-field format validation, split on '|'):
                         bound inside activation_sha256 (audit §8.9), so the
                         activation echo transitively confirms content.
     apply_state       — staged|active|rom_baseline|recovery|unknown
-
-Exposure only opens when this echo matches the admitted vector identity
-EXACTLY on schema/generation/assignment/activation (fn_open_exposure,
-migrations 207/209).
 """
 
 from __future__ import annotations

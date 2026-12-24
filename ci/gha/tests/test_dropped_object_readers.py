@@ -291,7 +291,6 @@ def test_replay_finds_the_plan_drops_and_keeps_held_back_objects():
     # Held back for the public site (plan section 8.10) or redefined after a drop: live.
     for kind, schema, name in [
         ("relation", "public", "setpoint_plan"),
-        ("relation", "public", "v_active_plan"),
         ("relation", "public", "v_planner_performance"),
         ("relation", "public", "plan_journal"),
         ("relation", "public", "daily_summary"),

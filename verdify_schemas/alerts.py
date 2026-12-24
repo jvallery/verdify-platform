@@ -1426,7 +1426,7 @@ class DailyReviewMissedAlert(_AlertBase):
 
 
 class ForecastActionAlertDetails(_DetailsBase):
-    """A fired forecast_action_rules row whose action is ``alert`` (#1352): replaces its former chat-only post."""
+    """A forecast rule that fired (#1352). The rules are retired; their alerts stay in ``alert_log``."""
 
     rule_id: int
     rule_name: str = Field(..., min_length=1)

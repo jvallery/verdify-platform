@@ -1,9 +1,7 @@
 """Alerts: the one open-alert list and count, and acknowledge and resolve (architecture §7, VD-67).
 
-- ``list(conn, status, limit, cursor)``: API-14 and the MCP ``alerts`` adapter. Open rows are ``alert_log``
-  under ``v_open_alerts``' own predicate (``resolved_at IS NULL AND disposition <> 'suppressed'``), because
-  the MCP login can read ``alert_log`` (migration 259) but not the view; ``recent`` adds the rows resolved in
-  the last 24 h.
+- ``list(conn, status, limit, cursor)``: API-14 and the MCP ``alerts`` adapter. Open rows are the ``alert_log`` rows
+  with ``resolved_at IS NULL AND disposition <> 'suppressed'``; ``recent`` adds the rows resolved in the last 24 h.
 - ``open_count(conn)``: the one open-alert count every surface shows (Round 2b C); it always equals the rows
   with status ``open`` that ``list`` returns, because it merges the same rows the same way. ``open_by_type(conn)``
   splits that count by severity and type for the operator API's ``verdify_alert_open`` gauge (#1352).
@@ -249,7 +247,6 @@ _COLUMNS = (
     "metric_value, threshold_value, disposition, acknowledged_at, acknowledged_by, notes, "
     "resolved_at, resolved_by, resolution"
 )
-# v_open_alerts' own predicate, read from alert_log (db/schema.sql v_open_alerts).
 OPEN_PREDICATE = "resolved_at IS NULL AND disposition <> 'suppressed'"
 _RECENT_PREDICATE = "resolved_at >= now() - $1::interval AND disposition <> 'suppressed'"
 _OPEN_SQL = f"SELECT {_COLUMNS} FROM alert_log WHERE {OPEN_PREDICATE}"
@@ -433,7 +430,7 @@ async def list(  # alerts.list, as the operator API and MCP call it
 ) -> AlertPage:
     """API-14: merged rows by severity, then last seen, in keyset pages.
 
-    ``open`` is every row under ``v_open_alerts``' predicate, acknowledged ones included; ``recent`` adds the
+    ``open`` is every row that is not resolved or suppressed, acknowledged ones included; ``recent`` adds the
     rows resolved in the last 24 h (suppressed ones never show). ``limit`` is 1 to 200; ``cursor`` is the
     previous page's ``next_cursor``.
     """

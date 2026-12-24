@@ -1207,9 +1207,8 @@ def test_the_reads_never_write_and_send_no_notify():
 
 def test_they_read_nothing_the_mcp_login_cannot_and_never_the_unbounded_views():
     for name, sql in statements():
-        for relation in ("water_meter_events", "v_open_alerts", "v_water_relay_runs", "v_water_run_accounting"):
+        for relation in ("water_meter_events", "v_water_relay_runs", "v_water_run_accounting"):
             assert not re.search(rf"\b{relation}\b", sql), (name, relation)
-        assert "v_irrigation_minutes_daily" not in sql, name
 
 
 def test_every_hypertable_query_is_bounded_by_ts():
