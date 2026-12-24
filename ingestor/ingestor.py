@@ -37,6 +37,7 @@ if str(REPO_ROOT) not in sys.path:
 
 import asyncpg
 import gap_replay
+import history_spool
 import process_liveness
 import shared
 from aioesphomeapi import APIClient, APIConnectionError, LogLevel
@@ -77,6 +78,7 @@ from occupancy_lights import activity_loop as occupancy_light_activity_loop
 from occupancy_lights import observe_state as observe_occupancy_light_state
 from occupancy_mqtt import occupancy_mqtt_loop
 from pydantic import ValidationError
+from shelly_energy import store_sample
 from soil_saturation import saturation_evaluation_status
 from source_spool import SourceSpool
 from tasks import (
@@ -99,6 +101,7 @@ from tasks import (
     water_flowing_sync,
     water_meter_materialize,
 )
+from tasks.hydro import store_late as store_hydro_late
 from writer_lease import WriterLease
 
 from verdify_schemas import (
@@ -2094,6 +2097,7 @@ _CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
                 SELECT c.*
                   FROM climate c
                  WHERE COALESCE(c.greenhouse_id, $1) = $1
+                   AND c.ts <= $2
                    AND c.temp_avg IS NOT NULL
                    AND c.vpd_avg IS NOT NULL
                  ORDER BY c.ts DESC
@@ -2347,21 +2351,39 @@ async def write_climate_action_log(pool: asyncpg.Pool, ts: datetime) -> bool:
         state.system.get("climate_candidate_summary"),
         json.dumps(source_system_state, sort_keys=True),
     )
-    async with pool.acquire() as conn:
-        if policy_vector_mode() != POLICY_VECTOR_MODE_OFF:
-            # Lane C (#584): stamp the device-confirmed vector identity onto
-            # the tick. The join must NEVER fail the insert — any error (e.g.
-            # migration 208 not applied yet in this environment) falls back to
-            # the legacy statement, logged once.
-            try:
-                await conn.execute(_CLIMATE_ACTION_LOG_INSERT_POLICY, *args, policy_device_id(GREENHOUSE_ID))
-            except Exception as exc:  # noqa: BLE001 — fallback must catch everything
-                _log_policy_identity_fallback_once(exc)
-                await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
-        else:
-            await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
+    await history_spool.write(pool, "climate_action", ts, {"args": args[2:]}, _store_climate_action)
     log.debug("climate_action_log: action=%s priority=%s wet_allowed=%s", action, priority_axis, wet_assist_allowed)
     return True
+
+
+async def _store_climate_action(conn: asyncpg.Connection, ts: datetime, payload: dict) -> None:
+    args = (GREENHOUSE_ID, ts, *payload["args"])
+    if policy_vector_mode() != POLICY_VECTOR_MODE_OFF:
+        # Lane C (#584): stamp the device-confirmed vector identity onto
+        # the tick. The join must NEVER fail the insert — any error (e.g.
+        # migration 208 not applied yet in this environment) falls back to
+        # the legacy statement, logged once.
+        try:
+            await conn.execute(_CLIMATE_ACTION_LOG_INSERT_POLICY, *args, policy_device_id(GREENHOUSE_ID))
+        except Exception as exc:  # noqa: BLE001 — fallback must catch everything
+            _log_policy_identity_fallback_once(exc)
+            await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
+    else:
+        await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
+
+
+async def _drain_history(pool: asyncpg.Pool) -> None:
+    """A late decision and a late probe reading need the climate row of their minute, so the climate queue goes first."""
+    if _climate_event_spool is not None and _climate_event_spool.backlog()[0]:
+        return
+    await history_spool.drain(
+        pool,
+        {
+            "energy": ("v_runtime_energy_write", store_sample),
+            "climate_action": ("v_runtime_climate_action_log_write", _store_climate_action),
+            "hydro": (None, store_hydro_late),
+        },
+    )
 
 
 async def write_override_events(pool: asyncpg.Pool, ts: datetime) -> None:
@@ -3722,6 +3744,7 @@ def _report_spool_health() -> None:
         "equipment": _source_spool,
         "climate": _climate_event_spool,
         "observational": _observation_spool.queue if _observation_spool is not None else None,
+        "history": history_spool.spool() if history_spool.enabled() else None,
     }
     for name, queue in queues.items():
         if queue is None:
@@ -4122,6 +4145,11 @@ async def _flush_loop(
                 await _drain_observations(pool)
             except Exception as exc:
                 log.error("observational spool drain paused: %s", type(exc).__name__)
+
+        try:
+            await _drain_history(pool)
+        except Exception as exc:
+            log.error("history spool drain paused: %s", type(exc).__name__)
 
         if state.fixed_panel_native.ledger_enabled:
             try:

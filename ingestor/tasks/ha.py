@@ -7,8 +7,8 @@ surface so every `from tasks import X` still resolves.
 
 import os
 
-from shelly_energy import INSERT_SQL as SHELLY_INSERT_SQL
-from shelly_energy import WRITE_FIELDS
+import history_spool
+from shelly_energy import store_sample
 from shelly_modbus import build_sample as build_modbus_sample
 from shelly_modbus import read_registers, unavailable_sample
 
@@ -324,8 +324,7 @@ async def shelly_sync(pool: asyncpg.Pool) -> None:
         # Preserve a gap row on transport/identity/protocol failure; never attach
         # a new observation clock to cached HA watts or an old successful read.
         sample = unavailable_sample(datetime.now(UTC))
-    async with pool.acquire() as conn:
-        await conn.execute(SHELLY_INSERT_SQL, *(getattr(sample, field) for field in WRITE_FIELDS))
+    await history_spool.write(pool, "energy", sample.ts, sample.model_dump(mode="json"), store_sample)
     _shelly_previous_sources = tuple(
         source if quality == "ok" else previous
         for source, quality, previous in zip(

@@ -1,0 +1,185 @@
+"""Power samples, controller decisions and probe readings survive a database outage: each one once, at its own time."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import asyncpg
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "ingestor"), str(ROOT)]
+for key in ("DB_USER", "DB_PASSWORD", "DB_NAME"):
+    os.environ.setdefault(key, "test")
+os.environ.setdefault("DB_HOST", "127.0.0.1")
+os.environ.setdefault("DB_PORT", "5432")
+
+import history_spool  # noqa: E402
+from shelly_energy import WRITE_FIELDS, store_sample  # noqa: E402
+from shelly_modbus import unavailable_sample  # noqa: E402
+from tasks import hydro  # noqa: E402
+
+import ingestor  # noqa: E402
+
+T0 = datetime(2026, 12, 26, 16, 0, 0, 123456, tzinfo=UTC)
+
+
+class Database:
+    """Keeps rows by table. ``away`` refuses connections; ``cut`` stores the row and then loses the connection."""
+
+    def __init__(self):
+        self.away = self.cut = self.silent = False
+        self.rows: dict[str, list[tuple]] = {}
+
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        if self.away:
+            raise ConnectionRefusedError
+        return self
+
+    async def __aexit__(self, *exc):
+        if self.silent:
+            await asyncio.sleep(3)
+
+    async def execute(self, sql, *args):
+        if self.silent:
+            await asyncio.Event().wait()
+        table = next(t for t in ("energy", "climate_action_log", "climate") if f"v_runtime_{t}_write" in sql)
+        self.rows.setdefault(table, []).append(args)
+        if self.cut:
+            raise asyncpg.ConnectionDoesNotExistError("connection was closed in the middle of operation")
+
+    async def fetchval(self, sql, at=None):
+        if "EXISTS" not in sql:
+            return at  # the climate row of that minute
+        table = sql.split("v_runtime_")[1].split("_write")[0]
+        return any(at in args[:2] for args in self.rows.get(table, []))
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    monkeypatch.setenv("VERDIFY_SOURCE_SPOOL_ENABLED", "1")
+    monkeypatch.setenv("STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("VERDIFY_POLICY_VECTOR_MODE", raising=False)
+    monkeypatch.setattr(history_spool, "_spool", None)
+    monkeypatch.setattr(ingestor, "_climate_event_spool", None)
+    monkeypatch.setattr(ingestor.state, "system", {"climate_action": "DEHUM_VENT", "climate_priority_axis": "vpd"})
+    return Database()
+
+
+async def one_minute(db, minute):
+    at = T0 + timedelta(minutes=minute)
+    sample = unavailable_sample(at).model_copy(update={"ch0_power_w": 100.5, "ch0_source_ts": at})
+    await history_spool.write(db, "energy", at, sample.model_dump(mode="json"), store_sample)
+    assert await ingestor.write_climate_action_log(db, at) is True
+    await history_spool.write(db, "hydro", at, {"hydro_ph": 6.1}, hydro.store_late)
+
+
+def times(db, table, place):
+    return [args[place] for args in db.rows.get(table, [])]
+
+
+def minutes(*values):
+    return [T0 + timedelta(minutes=value) for value in values]
+
+
+def test_every_row_is_stored_once_at_its_own_time_also_after_a_restart(db, monkeypatch):
+    async def play():
+        await one_minute(db, 0)
+        db.away = True
+        await one_minute(db, 1)
+        await one_minute(db, 2)
+        with pytest.raises(ConnectionRefusedError):
+            await ingestor._drain_history(db)
+        history_spool.spool().close()
+        monkeypatch.setattr(history_spool, "_spool", None)  # the ingestor starts again
+        db.away = False
+        await one_minute(db, 3)
+        await ingestor._drain_history(db)
+        await ingestor._drain_history(db)
+
+    asyncio.run(play())
+    assert sorted(times(db, "energy", 0)) == minutes(0, 1, 2, 3)
+    assert sorted(times(db, "climate_action_log", 1)) == minutes(0, 1, 2, 3)
+    assert sorted(times(db, "climate", 1)) == minutes(0, 1, 2, 3)
+    assert history_spool.spool().backlog()[0] == 0
+    waited = next(args for args in db.rows["energy"] if args[0] == minutes(1)[0])
+    live = next(args for args in db.rows["energy"] if args[0] == minutes(0)[0])
+    assert waited[WRITE_FIELDS.index("ch0_source_ts")] == minutes(1)[0]
+    assert [type(value) for value in waited] == [type(value) for value in live]
+    log = {args[1]: args for args in db.rows["climate_action_log"]}
+    assert log[minutes(1)[0]][2:] == log[minutes(0)[0]][2:]
+    assert json.loads(log[minutes(1)[0]][17])["climate_action"] == "DEHUM_VENT"
+
+
+def test_a_commit_whose_answer_was_lost_is_not_stored_twice(db):
+    async def play():
+        db.cut = True
+        await one_minute(db, 0)
+        db.cut = False
+        assert history_spool.spool().backlog()[0] == 3
+        await ingestor._drain_history(db)
+
+    asyncio.run(play())
+    assert times(db, "energy", 0) == minutes(0) and times(db, "climate_action_log", 1) == minutes(0)
+    assert history_spool.spool().backlog()[0] == 0
+
+
+def test_a_silent_database_holds_nobody_up(db, monkeypatch):
+    monkeypatch.setattr(history_spool, "DB_WAIT_S", 0.01)
+    db.silent = True
+
+    async def play():
+        await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(one_minute(db, 0))), 1)
+
+    asyncio.run(play())
+    assert history_spool.spool().backlog()[0] == 3
+
+
+def test_a_row_the_database_refuses_is_no_outage_and_blocks_nothing(db):
+    async def refuse(_conn, _at, _payload):
+        raise asyncpg.CheckViolationError("bad row")
+
+    async def play():
+        with pytest.raises(asyncpg.CheckViolationError):
+            await history_spool.write(db, "energy", T0, {}, refuse)
+        assert history_spool.spool().backlog()[0] == 0
+        db.away = True
+        await one_minute(db, 0)
+        db.away = False
+        stores = {"energy": (None, refuse), "climate_action": (None, refuse), "hydro": (None, hydro.store_late)}
+        assert await history_spool.drain(db, stores) == 1
+
+    asyncio.run(play())
+    assert history_spool.spool().backlog()[0] == 0
+
+
+def test_the_climate_rows_go_first(db, monkeypatch):
+    class Waiting:
+        def backlog(self):
+            return 1, 10
+
+    async def play():
+        db.away = True
+        await one_minute(db, 0)
+        db.away = False
+        monkeypatch.setattr(ingestor, "_climate_event_spool", Waiting())
+        await ingestor._drain_history(db)
+
+    asyncio.run(play())
+    assert db.rows == {} and history_spool.spool().backlog()[0] == 3
+    assert "c.ts <= $2" in ingestor._CLIMATE_ACTION_LOG_INSERT_LEGACY
+
+
+def test_without_a_state_volume_the_error_is_raised_as_before(db, monkeypatch):
+    monkeypatch.delenv("VERDIFY_SOURCE_SPOOL_ENABLED")
+    db.away = True
+    with pytest.raises(ConnectionRefusedError):
+        asyncio.run(one_minute(db, 0))
