@@ -72,7 +72,15 @@ def test_only_the_ingestor_gets_a_kubernetes_token(rendered):
         pod = spec.get("template", {}).get("spec") if isinstance(spec.get("template"), dict) else None
         if pod and pod.get("automountServiceAccountToken", accounts[pod.get("serviceAccountName", "default")]):
             with_token.add(x["metadata"]["name"])
-    assert with_token == {"verdify-ingestor"}
+    # The armed migrate hook asks the cluster whether the three clients are at 0. Disarmed, it has no token.
+    armed = any(
+        env["name"] == "VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE"
+        for x in rendered
+        if x and x["kind"] == "Job" and x["metadata"]["name"] == "verdify-migrate"
+        for container in x["spec"]["template"]["spec"]["containers"]
+        for env in container.get("env", [])
+    )
+    assert with_token == {"verdify-ingestor"} | ({"verdify-migrate"} if armed else set())
 
 
 def allowed(policy, address, port, protocol="TCP", pod_labels=None, namespace="verdify-prod"):
