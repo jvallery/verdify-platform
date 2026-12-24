@@ -141,7 +141,7 @@ measured watts are from October 21 to December 23, 2026
   about 1 umol/m2/s there.
 - **Older light meter** (analog, `climate.lux`): lux = volts at the pin x 5/3.3 x 65,535/5. A reading of 0 means 2,820 lx
   or less, because its input cannot show less. It can be off by about 1,200 lx plus 20%. Stored values above 0 are
-  2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware built after December 24, 2026. Before that time the
+  2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware that reports `gl_light_source`. Before that time the
   lowest value is 2,820 instead of 0; with the new firmware no value lies between 0 and 2,820.
 
 ## Utility Rates

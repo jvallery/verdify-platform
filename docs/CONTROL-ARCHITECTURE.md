@@ -182,7 +182,7 @@ after, unless it is cooling. Fog, misters and drying run only on the wall probes
 alone. A drying run starts only while the outdoor air is fresh and drier (dew point at least 3 F below indoor, more
 than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the heat
 carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. While the VPD is below
-`vpd_low` and only the temperature holds the run back, the furnace warms the house for it (#2186). Where the furnace
+`vpd_low` and only the temperature holds the run back, the furnace warms the house for it (#2186). This and the lamps' light meter in the house (#2369) run from the first firmware that reports `gl_light_source`. Where the furnace
 stops, the run starts if its other conditions still hold; the air can have dried, or the cost can have risen, while the
 house warmed. During a run the furnace does not come on for this. The law has no modes, no clock, season or zone branch,
 and no setting a planner can change.

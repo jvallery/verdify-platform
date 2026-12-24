@@ -209,6 +209,8 @@ pass before Home Assistant is ready for a command.
 
 ### 9.4 The light the lamps go by (#2369)
 
+True from the first firmware that reports `gl_light_source`; before it the lamps go by the weather station.
+
 Every second the controller makes one light value for both circuits, for the plants and for a person alike
 (`lamp_light()` in `firmware/lib/greenhouse_logic.h`). The first of these that counts gives it:
 

@@ -150,7 +150,7 @@
         "colorMode": "value",
         "graphMode": "none"
       },
-      "description": "Light at the older, analog meter in the house. 0 means 2,820 lx or less. Until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
+      "description": "Light at the older, analog meter in the house. 0 means 2,820 lx or less. Until the first controller update that also reports which light meter the lamps use, readings above 0 are 2,820 lx too low.",
       "transparent": true
     },
     {
@@ -406,7 +406,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Indoor Lux, Outdoor Lux & Solar Altitude",
-      "description": "Light at the older, analog meter in the house, light on the roof (Tempest) and sun angle. The glazing and the shadows on the meter keep the indoor line lower. 0 means 2,820 lx or less, because the controller's input cannot show less. From March 16, 2026 until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
+      "description": "Light at the older, analog meter in the house, light on the roof (Tempest) and sun angle. The glazing and the shadows on the meter keep the indoor line lower. 0 means 2,820 lx or less, because the controller's input cannot show less. From March 16, 2026 until the first controller update that also reports which light meter the lamps use, readings above 0 are 2,820 lx too low.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
@@ -1071,7 +1071,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "Solar Altitude vs Indoor Lux",
-      "description": "Sun angle and the light at the older, analog meter in the house. Shadows cross that meter at fixed hours, so its light does not simply follow the sun. 0 means 2,820 lx or less. From March 16, 2026 until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
+      "description": "Sun angle and the light at the older, analog meter in the house. Shadows cross that meter at fixed hours, so its light does not simply follow the sun. 0 means 2,820 lx or less. From March 16, 2026 until the first controller update that also reports which light meter the lamps use, readings above 0 are 2,820 lx too low.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
