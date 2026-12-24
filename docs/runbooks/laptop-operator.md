@@ -224,8 +224,10 @@ Re-arm by one pull request that restores, for the new target:
 1. **The hook environment** (`migration-ledger.patch.yaml`):
    - `VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE` (the target) and `VERDIFY_MIGRATE_EXTENSION_FROM` (the live version);
    - `VERDIFY_MIGRATE_LOCK_TIMEOUT` and `VERDIFY_MIGRATE_STATEMENT_TIMEOUT` (the qualified bounds);
-   - `VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS`, set below the live count with every client up;
    - `VERDIFY_MIGRATE_PAUSED_LOGINS` and `VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS` (the three clients of step 3);
+   - `VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS`, a little above what the other programs hold together, against a client that
+     nobody thought of. The count alone cannot tell paused from running: with every client up it was 11 to 21 on
+     2026-12-23, because Grafana holds up to 10 sessions while somebody looks at it;
    - `VERDIFY_MIGRATE_BACKUP_DIR`, `VERDIFY_MIGRATE_VERIFIED_BACKUP` and `VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256`.
      The pair must be one the drill restored and whose offsite copy is confirmed, no older than 26 h at the sync.
 2. **The mount:** `verdify-db-dumps` mounted read-only at that backup directory.
@@ -235,18 +237,31 @@ Re-arm by one pull request that restores, for the new target:
    - the ServiceAccount;
    - a namespaced Role with only `get` on `apps/deployments`, restricted by `resourceNames` to the three clients;
    - its RoleBinding;
-   - an egress NetworkPolicy for `app.kubernetes.io/component: migrate` to the API server only.
+   - an egress NetworkPolicy for `app.kubernetes.io/component: migrate` to the API server only: the range of the hosts
+     with port 6443, because this repository names no host (`tests/test_egress_boundary.py`).
 
    Cluster-scoped RBAC is never used for this.
-5. **The tests:** `tests/test_migrate_hook_arming.py` checks that the arming names the statement, the version and the
-   pair. The guard itself (`scripts/first-command-guard.py`) refuses unless every precondition holds and the three
-   Deployments are at 0 in spec, pods, ready and terminating replicas.
+5. **The image:** the `verdify-migrate` digest in the `images:` block of the prod kustomization, moved by hand to an
+   image that has the migration. The sync then releases nothing else, and `estate-ci/pin-host-images` stays open.
+6. **The tests:** `tests/test_migrate_hook_arming.py` checks that the arming names the newest statement, the version
+   before it, the pair, and the database image on which the migration was qualified. The guard itself
+   (`scripts/first-command-guard.py`) refuses unless every precondition holds and the three Deployments are at 0 in
+   spec, pods, ready and terminating replicas.
 
-Qualify the migration armed and rolled back first (step 4). Then promote a `verdify-migrate` digest that contains it,
-and release it with steps 1 to 6 through the full sync. Once the update commits, restart every remaining client of
-the database (ingestor, setpoint server, planner, DB exporter): a session that loaded the old library fails on its
-next use. Then disarm in one pull request, and delete the four hook objects by exact name. They are hooks, so
-removing them from Git does not remove them.
+Qualify the migration armed and rolled back first (step 4). Then release it with steps 1 to 6 of the exclusive-lock
+window. A session that loaded the old library ends at its next statement, so once the update is committed, restart the
+programs that keep sessions: the setpoint server, the DB exporter and the ingestor. The three paused clients come back
+with new sessions, Grafana opens new ones by itself, and the planner has none. No session from before the update may
+remain:
+
+```bash
+scripts/verdify-db.sh prod -c "SELECT usename, count(*), max(state_change) FROM pg_stat_activity
+  WHERE backend_type = 'client backend'
+    AND backend_start < (SELECT max(applied_at) FROM schema_migrations) GROUP BY 1;"
+```
+
+Then disarm in one pull request, and delete the four hook objects by exact name. They are hooks, so removing them from
+Git does not remove them.
 
 ## 3. Firmware: what runs and how to check it
 
