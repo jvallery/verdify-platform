@@ -146,7 +146,6 @@ class Greenhouse(BaseModel):
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     elevation_ft: float | None = None
-    esp32_host: str | None = Field(default=None, max_length=200)
     esp32_port: int | None = Field(default=6053, ge=1, le=65535)
     mqtt_topic: str | None = Field(default=None, max_length=200)
     status: Literal["active", "inactive", "provisioning"] = "active"
