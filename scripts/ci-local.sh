@@ -282,7 +282,9 @@ if in_part pure-logic; then
     tests/test_lamp_commands_native.py
     tests/test_ha_trim.py
     tests/test_hydro_probe.py
+    tests/test_history_spool.py
     tests/test_ingestor_heartbeat.py
+    tests/test_ingress_callers.py
     tests/test_ingestor_setpoint_placement.py
     tests/test_ingestor_gap_snapshot.py
     tests/test_source_spool.py
@@ -355,6 +357,7 @@ if in_part pure-logic; then
     tests/test_egress_api_hermes_allowlist.py
     tests/test_egress_boundary.py
     tests/test_database_port.py
+    tests/test_nightly_parity.py
     tests/test_no_site_addresses.py
     tests/test_egress_local_only.py
     tests/test_descheduler_enforce_source.py
