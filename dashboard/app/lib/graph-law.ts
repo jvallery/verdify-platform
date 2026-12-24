@@ -212,11 +212,11 @@ export const GAP_MIN_S = 5 * 60;
 /**
  * The gaps in the record (parity R-15): runs of buckets inside `measured` where `key` has no value, at least 5 minutes
  * and two buckets long, each with the outage the ingestor recorded over it (`Series.gaps`), oldest first. A gap that
- * reaches the end of `measured` is still open.
+ * reaches the end of `measured` is still open. A daily view's key has none: its table says why a day has no value.
  */
 export function recordGaps(series: Series | null | undefined, key: string, measured: XRange | null): RecordGap[] {
   const column = series?.series[key];
-  if (!series || !column || !measured) return [];
+  if (!series || !column || !measured || column.source === "scorecard") return [];
   const bucket = series.bucket_s;
   const out: RecordGap[] = [];
   let start: number | null = null, count = 0;

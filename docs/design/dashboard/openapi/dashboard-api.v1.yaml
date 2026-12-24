@@ -548,8 +548,9 @@ paths:
         on time and starts from the Lutron readback over the whole day; the controller's readback of its ON threshold,
         hysteresis, start hour, cutoff hour and target light minutes in force at the day's end; and the qualified light
         minutes, v_lighting_minutes_status_now's rule for every day: each minute from the start hour to the cutoff (or
-        now) counts once when its mean Tempest outdoor lux is at or above the ON threshold or the light was on. No DLI
-        until the PAR meter (#1184). Windows up to 31 days.
+        now) counts once when its mean Tempest outdoor lux is at or above the ON threshold or the light was on. The
+        daily light sum is not here: API-04 serves it as daily.dli_mol_m2_day, from the PAR meter (#1184). Windows up to
+        31 days.
       parameters:
         - $ref: '#/components/parameters/From'
         - $ref: '#/components/parameters/To'
