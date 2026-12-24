@@ -4,7 +4,7 @@ Each case runs the script against the production render, from a disposable Git c
 stub kubectl that keeps the three Deployments' replica counts and the Application in a JSON file. Like the API
 server, the stub moves the Application's resourceVersion when a Deployment is scaled (Argo CD rewrites the
 status) and rejects a patch whose `test` names an older version. Cases: a sync that fails at its first wave, a
-stalled sync, Ctrl-C and SIGTERM during the wait, a Deployment whose read fails or hangs, a conflict on submit,
+stalled sync, Ctrl-C, SIGTERM and a closed terminal during the wait, a Deployment whose read fails or hangs, a conflict on submit,
 and a checkout that is not the release. The three end at their Git counts, or the script names the one it could
 not restore.
 """
@@ -287,15 +287,32 @@ def test_restore_happens_once_the_migrations_are_done_while_the_other_hooks_stil
     assert_paused_then_restored(read(path), git_counts)
 
 
-@pytest.mark.parametrize(("signum", "code"), [(signal.SIGINT, 130), (signal.SIGTERM, 128 + signal.SIGTERM)])
-def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, code):
-    path, command = stub(STALLED, max_wait="240")
+def started_and_paused(path: Path, command: list[str]) -> subprocess.Popen[str]:
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     deadline = time.monotonic() + 60
     while "submitted" not in read(path):
         assert time.monotonic() < deadline and proc.poll() is None
         time.sleep(0.05)
     assert all(read(path)["replicas"][name] == 0 for name in PAUSED)
+    return proc
+
+
+def test_ctrl_c_that_also_ends_the_reader_of_its_lines_restores_all_three(stub, git_counts):
+    """In `prod-sync-paused.py ... 2>&1 | tee log`, Ctrl-C ends tee first, and each line written after that fails."""
+    path, command = stub(STALLED, max_wait="240")
+    proc = started_and_paused(path, command)
+    proc.stderr.close()
+    os.kill(proc.pid, signal.SIGINT)
+    assert proc.wait(timeout=60) == 130
+    assert_paused_then_restored(read(path), git_counts)
+
+
+@pytest.mark.parametrize(
+    ("signum", "code"), [(signal.SIGINT, 130), *((s, 128 + s) for s in (signal.SIGTERM, signal.SIGHUP))]
+)
+def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, code):
+    path, command = stub(STALLED, max_wait="240")
+    proc = started_and_paused(path, command)
     os.kill(proc.pid, signum)
     _, stderr = proc.communicate(timeout=60)
     assert proc.returncode == code, stderr

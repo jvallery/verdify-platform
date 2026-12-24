@@ -16,8 +16,9 @@ It refuses before any change unless the checkout is at --revision with no change
 are the release's. Every kubectl call has a request timeout and a process timeout; a call that does not answer in
 the restore counts as a miss for that Deployment, and the restore goes on to the next.
 
-Step 5 also runs on any exit after step 3 begins: an error, Ctrl-C (SIGINT), SIGTERM or the wait limit. A restore
-never stops at one failing Deployment: it tries all three and exits non-zero naming each one it could not restore.
+Step 5 also runs on any exit after step 3 begins: an error, Ctrl-C (SIGINT), SIGTERM, a closed terminal (SIGHUP) or
+the wait limit. A restore never stops at one failing Deployment: it tries all three and exits non-zero naming each one
+it could not restore.
 
 Usage, from a checkout at the release commit:
     .venv/bin/python scripts/prod-sync-paused.py --revision <exact-main-sha> --operator <name>
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import signal
@@ -48,6 +50,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class GuardError(RuntimeError):
     pass
+
+
+def say(text: str) -> None:
+    """One line for whoever reads. A reader that is gone must not stop the restore: Ctrl-C ends a `| tee` as well."""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stderr.fileno())
 
 
 def git_counts(render: str) -> dict[str, int]:
@@ -125,9 +135,9 @@ class Guard:
                 live = int(live_text) if live_text else 0
                 if live < want:
                     self.run("-n", NAMESPACE, "scale", "deploy", name, f"--replicas={want}")
-                    print(f"restored {name} to {want} (was {live})", file=sys.stderr)
+                    say(f"restored {name} to {want} (was {live})")
             except (GuardError, ValueError) as error:
-                print(f"could not restore {name} to {want}: {error}", file=sys.stderr)
+                say(f"could not restore {name} to {want}: {error}")
                 failed.append(name)
         return failed
 
@@ -137,11 +147,11 @@ class Guard:
         failed = self.restore()
         try:
             table = self.run("-n", NAMESPACE, "get", "deploy", *PAUSED, check=False)
-            print(table.stdout.rstrip() or table.stderr.rstrip(), file=sys.stderr)
+            say(table.stdout.rstrip() or table.stderr.rstrip())
         except GuardError as error:
-            print(f"could not print the Deployments: {error}", file=sys.stderr)
+            say(f"could not print the Deployments: {error}")
         if failed:
-            print(f"NOT RESTORED: {', '.join(failed)}; scale them by hand to {self.counts}", file=sys.stderr)
+            say(f"NOT RESTORED: {', '.join(failed)}; scale them by hand to {self.counts}")
             return 1
         return 0
 
@@ -192,7 +202,7 @@ class Guard:
                 return
             except GuardError as error:
                 last = str(error)
-                print(f"submit attempt failed, reading the Application again: {last}", file=sys.stderr)
+                say(f"submit attempt failed, reading the Application again: {last}")
                 time.sleep(1)
         raise GuardError(f"the sync was not submitted after {SUBMIT_ATTEMPTS} attempts: {last}")
 
@@ -205,7 +215,7 @@ class Guard:
             try:
                 app = self.application(timeout=remaining)
             except (GuardError, ValueError) as error:
-                print(f"could not read the Application, still waiting: {error}", file=sys.stderr)
+                say(f"could not read the Application, still waiting: {error}")
                 time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
                 continue
             state = (app.get("status") or {}).get("operationState") or {}
@@ -245,32 +255,33 @@ def main(argv: list[str] | None = None) -> int:
         )
         guard = Guard(shlex.split(args.kubectl), git_counts(render.stdout), args.call_timeout)
     except (GuardError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        print(f"refused before any change: {error}", file=sys.stderr)
+        say(f"refused before any change: {error}")
         return 2
-    print(f"Git counts: {guard.counts}", file=sys.stderr)
+    say(f"Git counts: {guard.counts}")
 
-    signal.signal(signal.SIGTERM, _terminate)
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, _terminate)
     status = 0
     try:
         guard.precheck()
         guard.armed = True
         guard.run("-n", NAMESPACE, "scale", "deploy", *PAUSED, "--replicas=0")
         guard.submit(args.revision, args.operator)
-        print("sync submitted; waiting for the migrate hook", file=sys.stderr)
-        print(guard.wait_for_migrations(args.max_wait, args.poll), file=sys.stderr)
+        say("sync submitted; waiting for the migrate hook")
+        say(guard.wait_for_migrations(args.max_wait, args.poll))
     except GuardError as error:
-        print(f"stopped: {error}", file=sys.stderr)
+        say(f"stopped: {error}")
         status = 1
     except KeyboardInterrupt:
-        print("interrupted", file=sys.stderr)
+        say("interrupted")
         status = 130
     except SystemExit as stop:
-        print("terminated", file=sys.stderr)
+        say("terminated")
         status = int(stop.code or 1)
     finally:
-        # SIGINT and SIGTERM must not cut the restore short; every kubectl call in it is time-bounded instead.
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        # No signal may cut the restore short; every kubectl call in it is time-bounded instead.
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signum, signal.SIG_IGN)
         restore_status = guard.restore_or_report()
     return status or restore_status
 
