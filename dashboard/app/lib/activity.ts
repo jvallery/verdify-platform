@@ -138,7 +138,7 @@ const ALERT_VIEW: Readonly<Record<string, ViewId>> = {
   setpoint_unconfirmed: "system-data", setpoint_delivery_stuck: "system-data", esp32_push_failed: "system-data", owner_value_changed: "system-data",
   daily_record_missing: "system-data", writer_absent: "system-data", telemetry_stall: "system-data", power_meter_stale: "system-data",
   payload_rejected: "system-data", alert_validation_failed: "system-data", sensor_offline: "system-data", case_sensor_only: "system-data",
-  probes_disagree: "system-data",
+  probes_disagree: "system-data", home_assistant_refused: "system-data",
   relay_counter_mismatch: "record-equipment", relay_counters_backstep: "record-equipment",
   utility_out_of_baseline: "record-utilities",
   daily_review_missed: "review", reviewer_wrote_climate: "review", mcp_unreachable: "review",

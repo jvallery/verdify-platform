@@ -28,6 +28,7 @@ from ._common import (
     AlertEnvelope,
     ClimateRow,
     EquipmentStateEvent,
+    HARefused,
     ValidationError,
     _fetch_ha_batch,
     _ha_prev_state,
@@ -346,6 +347,115 @@ async def shelly_sync(pool: asyncpg.Pool) -> None:
     )
 
 
+# Home Assistant blocks an address for good at the fifth refused sign-in (#2235). So a token that it refused (401) is
+# sent once more after an hour, in case the refusal was a passing one, and then not again until the token file holds
+# another one or the ingestor starts anew. 403 means that the address is blocked already: those tries do not count, so
+# one an hour finds out when the block is gone.
+HA_REFUSED_RETRY_S = 3600
+HA_REFUSED_TOKEN_TRIES = 2
+HA_REFUSED_SENSOR = "system.home_assistant"
+_ha_refused: tuple[str, datetime] | None = None  # the refused token and when; memory only, never logged
+_ha_token_tries = 0  # how often Home Assistant answered 401 to that token
+# True at start, so that the first good round after a restart closes a row the process before it left open.
+_ha_alert_maybe_open = True
+
+
+def home_assistant_refused_alert(status_code: int) -> dict:
+    return {
+        "alert_type": "home_assistant_refused",
+        "severity": "warning",
+        "category": "system",
+        "sensor_id": HA_REFUSED_SENSOR,
+        "zone": None,
+        "message": f"Home Assistant refused the ingestor's sign-in (HTTP {status_code}): "
+        "no reading of the lamps comes in",
+        "details": {"status_code": status_code},
+        "metric_value": None,
+        "threshold_value": None,
+    }
+
+
+async def _open_ha_refused_alert(conn, status_code: int) -> None:
+    """One open row until Home Assistant accepts the sign-in again."""
+    env = AlertEnvelope.model_validate(home_assistant_refused_alert(status_code))
+    await conn.execute(
+        """
+        INSERT INTO alert_log
+          (alert_type, severity, category, sensor_id, zone, message, details,
+           source, metric_value, threshold_value, greenhouse_id)
+        SELECT $1, $2, $3, $4, $5, $6, $7::jsonb, 'ingestor', $8, $9, $10
+         WHERE NOT EXISTS (
+               SELECT 1 FROM alert_log
+                WHERE alert_type = $1 AND sensor_id = $4 AND resolved_at IS NULL
+                  AND disposition IN ('open', 'acknowledged'))
+        """,
+        env.alert_type,
+        env.severity,
+        env.category,
+        env.sensor_id,
+        env.zone,
+        env.message,
+        json.dumps(env.details),
+        env.metric_value,
+        env.threshold_value,
+        GREENHOUSE_ID,
+    )
+
+
+async def _resolve_ha_refused_alert(conn) -> None:
+    await conn.execute(
+        """
+        UPDATE alert_log
+           SET disposition = 'resolved', resolved_at = now(), resolved_by = 'system',
+               resolution = 'auto-resolved: Home Assistant accepts the sign-in again'
+         WHERE alert_type = 'home_assistant_refused' AND sensor_id = $1 AND resolved_at IS NULL
+        """,
+        HA_REFUSED_SENSOR,
+    )
+
+
+async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dict[str, dict]:
+    """The states Home Assistant gives, or none. A refused sign-in is reported and not simply repeated."""
+    global _ha_refused, _ha_token_tries, _ha_alert_maybe_open
+    token = _load_token(HA_TOKEN_FILE)
+    if _ha_refused is not None:
+        refused_token, refused_at = _ha_refused
+        if token != refused_token:
+            _ha_refused, _ha_token_tries = None, 0
+        elif (
+            _ha_token_tries >= HA_REFUSED_TOKEN_TRIES
+            or (datetime.now(UTC) - refused_at).total_seconds() < HA_REFUSED_RETRY_S
+        ):
+            return {}
+    try:
+        states = await asyncio.get_running_loop().run_in_executor(None, _fetch_ha_batch, token, entity_ids)
+    except HARefused as refusal:
+        _ha_refused = (token, datetime.now(UTC))
+        _ha_token_tries += refusal.status_code == 401
+        _ha_alert_maybe_open = True
+        log.warning(
+            "Home Assistant refused the sign-in (HTTP %d); next try %s",
+            refusal.status_code,
+            "with a new token" if _ha_token_tries >= HA_REFUSED_TOKEN_TRIES else "in an hour or with a new token",
+        )
+        try:
+            async with pool.acquire() as conn:
+                await _open_ha_refused_alert(conn, refusal.status_code)
+        except Exception as exc:  # noqa: BLE001 - the occupancy latch below must still expire
+            log.error("home_assistant_refused alert_log write failed: %s", exc)
+        return {}
+    if states:  # a round without any answer proves nothing about the sign-in
+        _ha_refused, _ha_token_tries = None, 0
+        if _ha_alert_maybe_open:
+            try:
+                async with pool.acquire() as conn:
+                    await _resolve_ha_refused_alert(conn)
+                _ha_alert_maybe_open = False
+            except Exception as exc:  # noqa: BLE001 - tried again with the next good round
+                log.error("home_assistant_refused alert_log close failed: %s", exc)
+    return states
+
+
 async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     """Poll the three reads Home Assistant keeps (D-IRP-24, irrigation §7).
 
@@ -353,10 +463,8 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     Frigate occupancy sensor. Nothing else is requested from Home Assistant.
     """
     global _ha_prev_state
-    token = _load_token(HA_TOKEN_FILE)
     all_eids = list(_LIGHT_ENTITIES) + list(_HYDRO_MAP) + list(_OCCUPANCY_ENTITIES)
-    loop = asyncio.get_event_loop()
-    states = await loop.run_in_executor(None, _fetch_ha_batch, token, all_eids)
+    states = await _read_home_assistant(pool, all_eids)
     if not states:
         await expire_occupancy_latch(pool, "ha_sensor_sync")
         return

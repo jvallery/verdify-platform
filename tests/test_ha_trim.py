@@ -21,9 +21,12 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import io
+import json
 import os
 import re
 import sys
+import urllib.error
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,6 +48,7 @@ for key, value in {
 
 import entity_map  # noqa: E402
 import occupancy  # noqa: E402
+from tasks import _common as tasks_common  # noqa: E402
 from tasks import ha  # noqa: E402
 
 import ingestor  # noqa: E402
@@ -80,6 +84,14 @@ class _Conn:
             self.store.equipment.append(tuple(args))
         elif sql.startswith("UPDATE v_runtime_climate_write"):
             self.store.climate_updates.append((sql, args))
+        elif "INSERT INTO alert_log" in sql:
+            assert "WHERE NOT EXISTS" in sql
+            if not any(row["open"] for row in self.store.alerts):
+                self.store.alerts.append({"type": args[0], "severity": args[1], "details": args[6], "open": True})
+        elif "UPDATE alert_log" in sql:
+            assert "alert_type = 'home_assistant_refused'" in sql and args == (ha.HA_REFUSED_SENSOR,)
+            for row in self.store.alerts:
+                row["open"] = False
         else:
             raise AssertionError(f"unexpected write: {sql}")
         return "INSERT 0 1"
@@ -108,6 +120,7 @@ class _Store:
         self.system_state: list[tuple[datetime, str, str]] = []
         self.equipment: list[tuple] = []
         self.climate_updates: list[tuple] = []
+        self.alerts: list[dict] = []
         self.conn = _Conn(self)
 
     def acquire(self):
@@ -159,6 +172,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(ha, "_fetch_ha_batch", home_assistant.fetch)
     monkeypatch.setattr(ha, "_HA_STATE_FILE", tmp_path / "ha-sensor-sync-state.json")
     monkeypatch.setattr(ha, "_ha_prev_state", {})
+    monkeypatch.setattr(ha, "_ha_refused", None)
+    monkeypatch.setattr(ha, "_ha_token_tries", 0)
+    monkeypatch.setattr(ha, "_ha_alert_maybe_open", True)
     monkeypatch.setattr(ha, "datetime", _FakeDatetime)
     monkeypatch.setattr(occupancy, "datetime", _FakeDatetime)
     monkeypatch.setattr(occupancy, "push_occupancy_to_esp32", fake_push)
@@ -247,6 +263,86 @@ def test_unavailable_home_assistant_ends_the_hold_fifteen_minutes_after_the_last
     assert ("occupancy_timeout_reason", "expired:ha_sensor_sync") in {
         (entity, value) for _ts, entity, value in env.store.system_state
     }
+
+
+class _Web:
+    """Home Assistant behind ``urlopen``: ``status`` 200 gives every entity as "on"."""
+
+    def __init__(self):
+        self.status: int | None = 200
+        self.tokens: list[str] = []
+
+    def urlopen(self, request, timeout):
+        self.tokens.append(request.get_header("Authorization"))
+        if self.status is None:
+            raise TimeoutError
+        if self.status != 200:
+            raise urllib.error.HTTPError(request.full_url, self.status, "refused", {}, io.BytesIO(b""))
+        entity_id = request.full_url.rsplit("/", 1)[1]
+        payload = {"entity_id": entity_id, "state": "on", "attributes": {}, "last_changed": T0.isoformat()}
+        return io.BytesIO(json.dumps(payload).encode())
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_sign_in_is_reported_and_not_repeated_until_the_address_is_blocked(env, monkeypatch, caplog, status):
+    web = _Web()
+    token = {"value": "first-token"}
+    monkeypatch.setattr(ha, "_fetch_ha_batch", tasks_common._fetch_ha_batch)
+    monkeypatch.setattr(tasks_common, "HA_URL", "http://home-assistant.invalid")
+    monkeypatch.setattr(tasks_common.urllib.request, "urlopen", web.urlopen)
+    monkeypatch.setattr(ha, "_load_token", lambda _path: token["value"])
+    everything = len(ha._LIGHT_ENTITIES) + len(ha._HYDRO_MAP) + len(ha._OCCUPANCY_ENTITIES)
+
+    def poll(minute: int) -> int:
+        before = len(web.tokens)
+        _poll(env, minute, None)
+        return len(web.tokens) - before
+
+    caplog.set_level("DEBUG")
+    assert poll(0) == everything and env.store.alerts == []
+    web.status = status
+    assert poll(5) == 1  # the first refusal ends the round
+    assert [poll(minute) for minute in range(10, 65, 5)] == [0] * 11
+    (row,) = env.store.alerts
+    assert row == {
+        "type": "home_assistant_refused",
+        "severity": "warning",
+        "details": json.dumps({"status_code": status}),
+        "open": True,
+    }
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and "refused" in r.getMessage()]
+    assert len(warnings) == 1 and str(status) in warnings[0]
+    # The rounds without a request still end the hold of "occupied", 15 minutes after the last sighting.
+    assert _occupied_minutes(env, 60) == list(range(15))
+
+    # Home Assistant blocks an address at the fifth 401: a refused token goes out twice. A blocked address (403) does
+    # not count further, so one try an hour finds the end of the block.
+    a_day = [poll(minute) for minute in range(65, 1505, 5)]
+    assert sum(a_day) == (1 if status == 401 else 24) and len(env.store.alerts) == 1
+    web.status, token["value"] = None, "second-token"
+    assert poll(1505) == everything and row["open"]  # another token is tried at once; no answer proves nothing
+    web.status = 200
+    assert poll(1510) == everything and not row["open"]
+    # A later refusal of the token that worked counts from the start, and is a new row.
+    web.status = status
+    assert poll(1515) == 1 and poll(1575) == 1 and len(env.store.alerts) == 2
+    assert "first-token" not in caplog.text and "second-token" not in caplog.text
+
+
+def test_a_warning_that_cannot_be_stored_does_not_keep_the_house_occupied(env, monkeypatch):
+    _poll(env, 0, _occupancy_payload("on", T0))
+
+    def refuse(_token, _entity_ids):
+        raise tasks_common.HARefused(401)
+
+    async def fail(_conn, _status):
+        raise RuntimeError("no database")
+
+    monkeypatch.setattr(ha, "_fetch_ha_batch", refuse)
+    monkeypatch.setattr(ha, "_open_ha_refused_alert", fail)
+    for minute in (5, 10, 15):
+        _poll(env, minute, None)
+    assert _occupied_minutes(env, 30) == list(range(15))
 
 
 def test_missing_on_edge_latches_once_and_never_holds_indefinitely(env):

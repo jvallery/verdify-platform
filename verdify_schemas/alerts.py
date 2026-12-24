@@ -130,6 +130,7 @@ AlertType = Literal[
     "irrigation_run_missed",
     "irrigation_line_faulted",
     "mcp_unreachable",
+    "home_assistant_refused",
     "forecast_action_alert",
     "daily_review_missed",
 ]
@@ -216,6 +217,7 @@ ALERT_TYPES: tuple[str, ...] = (
     "irrigation_run_missed",
     "irrigation_line_faulted",
     "mcp_unreachable",
+    "home_assistant_refused",
     "forecast_action_alert",
     "daily_review_missed",
 )
@@ -1404,6 +1406,16 @@ class McpUnreachableDetails(_DetailsBase):
     consecutive_failures: int = Field(..., ge=1)
 
 
+class HomeAssistantRefusedDetails(_DetailsBase):
+    # Home Assistant does not accept the ingestor's token: no reading of the lamps comes in (#2235).
+    status_code: Literal[401, 403]
+
+
+class HomeAssistantRefusedAlert(_AlertBase):
+    alert_type: Literal["home_assistant_refused"]
+    details: HomeAssistantRefusedDetails
+
+
 class McpUnreachableAlert(_AlertBase):
     alert_type: Literal["mcp_unreachable"]
     details: McpUnreachableDetails
@@ -1526,6 +1538,7 @@ AlertEnvelopeUnion = Annotated[
     | IrrigationRunMissedAlert
     | IrrigationLineFaultedAlert
     | McpUnreachableAlert
+    | HomeAssistantRefusedAlert
     | ForecastActionAlert,
     Field(discriminator="alert_type"),
 ]
