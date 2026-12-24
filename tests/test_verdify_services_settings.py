@@ -20,7 +20,6 @@ import yaml
 
 from verdify_schemas import irrigation
 from verdify_schemas.band_rows import BAND_PARAM_ROWS
-from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.setting_help import setting_help, setting_label
 from verdify_schemas.tunable_registry import (
     LEGACY_WIDE_LIMIT_PARAMS,
@@ -29,7 +28,7 @@ from verdify_schemas.tunable_registry import (
     SWITCH_READBACK_EQUIPMENT,
     desired_write_rule,
 )
-from verdify_services import activity, reads, series, settings
+from verdify_services import reads, series, settings
 from verdify_services.actor import Actor
 from verdify_services.irrigation import program
 from verdify_services.problems import ServiceError
@@ -99,7 +98,6 @@ class FakeDB:
         self.at = NOW
         self.heartbeat_at: datetime | None = ago(seconds=30)
         self.climate_at: datetime | None = ago(seconds=60)
-        self.armed: uuid.UUID | None = None
         self.locks: list[tuple] = []
         self.band_locked = False
         self.tx_locks = 0
@@ -205,13 +203,11 @@ class FakeDB:
 
     async def fetchval(self, sql, *args):
         self.sql.append(sql)
-        if sql == activity.ARMED_EXPERIMENT_SQL:
-            return self.armed
         if sql == settings._SEASON_SQL:
             return self.season
         if sql.startswith("INSERT INTO public.activity_log"):
             assert self.depth > 0
-            gh, source, actor, action, target, detail, reason, request_id, digest, experiment_id = args
+            gh, source, actor, action, target, detail, reason, request_id, digest = args
             self.next_id += 1
             self.activity.append(
                 {
@@ -226,7 +222,6 @@ class FakeDB:
                     "reason": reason,
                     "request_id": request_id,
                     "request_sha256": digest,
-                    "experiment_id": experiment_id,
                 }
             )
             return self.next_id
@@ -682,17 +677,6 @@ def test_a_clamp_before_the_request_does_not_count_and_one_the_device_moved_past
     db.snapshots.append((PRESSURE, ago(seconds=30), 845.0))  # the guardrail let go and the controller took it
     result = status(db, PRESSURE)
     assert (result.state, result.state_reason) == ("confirmed", None)
-
-
-def test_an_armed_experiment_holds_nothing_since_release_c():
-    db = FakeDB()
-    db.armed = uuid.uuid4()
-    db.add_desired(POLICY, 660.0, at=ago(minutes=10))
-    db.snapshots.append((POLICY, ago(minutes=1), 660.0))
-    assert POLICY in {spec.name for spec in live_wire_fields()}
-    result = status(db, POLICY)
-    assert (result.state, result.state_reason) == ("confirmed", None)
-    assert activity.ARMED_EXPERIMENT_SQL not in db.sql  # a read no longer asks whether one is armed
 
 
 def test_confirmed_by_a_matching_readback_at_or_after_the_request_with_its_first_match():

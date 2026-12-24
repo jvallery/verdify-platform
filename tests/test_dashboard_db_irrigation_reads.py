@@ -117,8 +117,8 @@ def database():
                 f"""
                 GRANT SELECT ON {relations} TO verdify_mcp_runtime, verdify_dashboard_runtime;
                 GRANT SELECT ON {dashboard_only} TO verdify_dashboard_runtime;
-                GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date),
-                    public.fn_mcp_armed_assignment_context() TO verdify_dashboard_runtime;
+                GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date)
+                    TO verdify_dashboard_runtime;
                 """
             )
             await conn.execute("ANALYZE")

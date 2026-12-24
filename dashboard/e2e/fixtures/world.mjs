@@ -250,10 +250,10 @@ function inBand(now) {
     get settings() { return made(this, "settings", baseSettings(now)); },
     set settings(rows) { made(this, "settings", rows); },
     activity: [
-      { id: 14, ts: iso(written), actor: actor("iris", "iris"), action: "plan.write", target: planId, detail: { trigger: "SUNRISE", changes: [{ param: "outdoor_staleness_max_s", at: iso(at("13:00")), value: 720 }, { param: "mister_min_off_s", at: iso(at("16:30")), value: 55 }] }, reason: "Hot, dry afternoon: engage misting earlier from 13:00 and widen the pulse gap at dusk.", state: "confirmed", confirmed_at: iso(written + 2 * MINUTE), experiment_id: null, request_id: null },
-      { id: 13, ts: iso(at("06:30")), actor: actor("system", "forecast-engine"), action: "setting.write", target: "mister_min_off_s", detail: { before: 45, value: 50 }, reason: "Forecast rule: hot afternoon", state: "confirmed", confirmed_at: iso(at("06:31")), experiment_id: null, request_id: null },
-      { id: 12, ts: iso(at("06:45", -1)), actor: JASON, action: "alert.ack", target: "88", detail: { alert_type: "relay_stuck" }, reason: "breaker reset", state: null, confirmed_at: null, experiment_id: null, request_id: "4f9d2c1e-7b8a-4c3d-9e2f-1a2b3c4d5e6f" },
-      { id: 11, ts: iso(at("07:31", -3)), actor: JASON, action: "irrigation.run", target: "L01", detail: { minutes: 12, command_id: "0b6c3f52-1d4e-4a7b-8c9d-2e3f4a5b6c7d" }, reason: "Flush the stagnant line", state: null, confirmed_at: null, experiment_id: null, request_id: "0b6c3f52-1d4e-4a7b-8c9d-2e3f4a5b6c7d" },
+      { id: 14, ts: iso(written), actor: actor("iris", "iris"), action: "plan.write", target: planId, detail: { trigger: "SUNRISE", changes: [{ param: "outdoor_staleness_max_s", at: iso(at("13:00")), value: 720 }, { param: "mister_min_off_s", at: iso(at("16:30")), value: 55 }] }, reason: "Hot, dry afternoon: engage misting earlier from 13:00 and widen the pulse gap at dusk.", state: "confirmed", confirmed_at: iso(written + 2 * MINUTE), request_id: null },
+      { id: 13, ts: iso(at("06:30")), actor: actor("system", "forecast-engine"), action: "setting.write", target: "mister_min_off_s", detail: { before: 45, value: 50 }, reason: "Forecast rule: hot afternoon", state: "confirmed", confirmed_at: iso(at("06:31")), request_id: null },
+      { id: 12, ts: iso(at("06:45", -1)), actor: JASON, action: "alert.ack", target: "88", detail: { alert_type: "relay_stuck" }, reason: "breaker reset", state: null, confirmed_at: null, request_id: "4f9d2c1e-7b8a-4c3d-9e2f-1a2b3c4d5e6f" },
+      { id: 11, ts: iso(at("07:31", -3)), actor: JASON, action: "irrigation.run", target: "L01", detail: { minutes: 12, command_id: "0b6c3f52-1d4e-4a7b-8c9d-2e3f4a5b6c7d" }, reason: "Flush the stagnant line", state: null, confirmed_at: null, request_id: "0b6c3f52-1d4e-4a7b-8c9d-2e3f4a5b6c7d" },
     ],
     engine: true,
     program: programRev42(now),
@@ -507,7 +507,7 @@ export const FIXTURES = {
     // The retired planner's 07:02 plan (release C), as an old activity row still names it.
     const written = at("07:02");
     const plan = { plan_id: `iris-${local(written).date.replaceAll("-", "")}-${hhmm(written)}`, written_at: iso(written) };
-    const entry = (row) => ({ detail: {}, reason: null, state: null, confirmed_at: null, experiment_id: null, request_id: null, ...row });
+    const entry = (row) => ({ detail: {}, reason: null, state: null, confirmed_at: null, request_id: null, ...row });
     world.activity = [
       ...world.activity.filter((row) => row.action === "irrigation.run").slice(0, 1),
       entry({
@@ -523,7 +523,7 @@ export const FIXTURES = {
       entry({
         id: 23, ts: iso(at("06:47")), actor: actor("agent:steward", "steward"), action: "irrigation.line.update", target: "L01",
         detail: { before: { daily_cap_min: 60 }, value: { daily_cap_min: 45 }, manual: { before: true, after: false } }, reason: "forecast 92 °F",
-        state: "confirmed", confirmed_at: iso(at("06:49")), experiment_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", request_id: "9b2e4c6a-1d3f-4a5b-8c7d-0e1f2a3b4c5d",
+        state: "confirmed", confirmed_at: iso(at("06:49")), request_id: "9b2e4c6a-1d3f-4a5b-8c7d-0e1f2a3b4c5d",
       }),
       entry({
         id: 24, ts: plan.written_at, actor: actor("iris", "iris"), action: "plan.write", target: plan.plan_id,
@@ -547,7 +547,7 @@ export const FIXTURES = {
   "activity-paged": (world) => {
     world.activity = Array.from({ length: 60 }, (_, index) => ({
       id: 100 + index, ts: iso(world.now - (index + 1) * MINUTE), actor: JASON, action: "setting.write", target: "mister_min_off_s",
-      detail: { before: 45, value: 50 }, reason: null, state: null, confirmed_at: null, experiment_id: null, request_id: null,
+      detail: { before: 45, value: 50 }, reason: null, state: null, confirmed_at: null, request_id: null,
     }));
   },
   "flow-valves-closed": (world) => { flowWithValvesClosed(world, world.now - 4 * MINUTE); },
@@ -801,7 +801,7 @@ export const FIXTURES = {
     Object.assign(settingOf(world, desired.param), { desired, applied_from: "manual", state: "requested" });
     world.activity.push({
       id: nextId(world.activity), ts: desired.created_at, actor: JASON, action: "setting.write", target: desired.param,
-      detail: { before: 360, value: 300, manual: { before: false, after: true } }, reason: desired.reason, state: "requested", confirmed_at: null, experiment_id: null,
+      detail: { before: 360, value: 300, manual: { before: false, after: true } }, reason: desired.reason, state: "requested", confirmed_at: null,
       request_id: null,
     });
   },

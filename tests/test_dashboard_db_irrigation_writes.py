@@ -72,8 +72,7 @@ GRANT SELECT ON public.alert_log, public.climate, public.equipment_state, public
 GRANT SELECT ON public.v_desired_state_current, public.v_irrigation_day_coverage TO verdify_dashboard_runtime;
 GRANT SELECT, INSERT ON public.activity_log TO verdify_dashboard_runtime;
 GRANT USAGE ON SEQUENCE public.activity_log_id_seq TO verdify_dashboard_runtime;
-GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date),
-    public.fn_mcp_armed_assignment_context() TO verdify_dashboard_runtime;
+GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date) TO verdify_dashboard_runtime;
 """
 
 

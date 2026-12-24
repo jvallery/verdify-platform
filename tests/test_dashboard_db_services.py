@@ -1,56 +1,26 @@
-"""verdify_services on a private TimescaleDB (VD-31, #1147): replay, request_id_reused and the experiment stamp.
+"""verdify_services on a private TimescaleDB (VD-31, #1147): replay and request_id_reused.
 
 The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and
 sets VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The database is prepared exactly as
 tests/test_dashboard_db_280.py prepares it (its install(): db/schema.sql, the ingestor and MCP logins, then
-migration 280's statements). db/schema.sql predates control_experiments and control_assignments (migration
-207) and fn_mcp_armed_assignment_context() (259), so this file creates the columns that function reads and
-the function from 259's own text, then arms and disarms a fixture experiment. Every write runs as the MCP
-login, the first runtime login with 280's grants, through verdify_services.activity.recorded_write.
+migration 280's statements). Every write runs as the MCP login, the first runtime login with 280's grants,
+through verdify_services.activity.recorded_write.
 """
 
 import asyncio
 import uuid
 from datetime import UTC, datetime
 
-import asyncpg
 import pytest
 from pydantic import ValidationError
-from test_dashboard_db_280 import MCP, OWNER, ROOT, connect, install, private_dsn
+from test_dashboard_db_280 import MCP, OWNER, connect, install, private_dsn
 
 from verdify_services import activity
 from verdify_services.actor import Actor
 from verdify_services.problems import ServiceError
 
-ARMED_CONTEXT = ROOT / "db/migrations/259-mcp-ordinary-runtime-boundary.sql"
 AGENT = Actor.agent("db-test")
 REQUEST = {"value": 1.53, "manual": True, "reason": "campaign"}
-
-# The columns fn_mcp_armed_assignment_context() reads (migration 207 has the full tables).
-EXPERIMENT_COLUMNS = """
-CREATE TABLE public.control_experiments (
-    experiment_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    greenhouse_id text NOT NULL,
-    status        text NOT NULL,
-    armed_at      timestamptz
-);
-CREATE TABLE public.control_assignments (
-    assignment_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    experiment_id uuid NOT NULL REFERENCES public.control_experiments (experiment_id),
-    status        text NOT NULL DEFAULT 'active',
-    valid_range   tstzrange NOT NULL
-);
-"""
-
-
-def armed_context_sql() -> str:
-    """Migration 259's CREATE FUNCTION fn_mcp_armed_assignment_context(), its REVOKE and its GRANT, verbatim."""
-    sql = ARMED_CONTEXT.read_text()
-    start = sql.index("CREATE FUNCTION public.fn_mcp_armed_assignment_context()")
-    grant = sql.index("GRANT EXECUTE ON FUNCTION public.fn_mcp_armed_assignment_context()", start)
-    text = sql[start : sql.index(";", grant) + 1]
-    assert text.count("CREATE FUNCTION") == 1 and text.rstrip().endswith("TO verdify_mcp_runtime;")
-    return text
 
 
 async def owner_execute(dsn: str, sql: str) -> None:
@@ -73,8 +43,6 @@ async def owner_fetch(dsn: str, sql: str, *args):
 def dsn():
     value = private_dsn()
     asyncio.run(install(value))
-    asyncio.run(owner_execute(value, EXPERIMENT_COLUMNS))
-    asyncio.run(owner_execute(value, armed_context_sql()))
     return value
 
 
@@ -142,7 +110,7 @@ def test_a_replay_returns_the_stored_object_and_another_payload_is_request_id_re
             assert again.mcp_payload() == {**first.value, "replayed": True}
             assert await counts(mcp, "replay_param", key) == (1, 1)
             stored = await mcp.fetchrow(
-                "SELECT source, actor, action, target, reason, detail::text AS detail, request_sha256, experiment_id "
+                "SELECT source, actor, action, target, reason, detail::text AS detail, request_sha256 "
                 "FROM public.activity_log WHERE request_id = $1",
                 key,
             )
@@ -154,7 +122,7 @@ def test_a_replay_returns_the_stored_object_and_another_payload_is_request_id_re
                 "campaign",
             )
             assert stored["request_sha256"] == activity.request_hash("API-10", "replay_param", REQUEST)
-            assert f'"id": {first.value["id"]}' in stored["detail"] and stored["experiment_id"] is None
+            assert f'"id": {first.value["id"]}' in stored["detail"]
 
             with pytest.raises(ServiceError) as refused:
                 await write(mcp, AGENT, "replay_param", {**REQUEST, "value": 1.6}, key)
@@ -165,39 +133,6 @@ def test_a_replay_returns_the_stored_object_and_another_payload_is_request_id_re
             person = await write(mcp, Actor.person("jason", "operator"), "replay_param", REQUEST, key)
             assert person.replayed is False  # idempotency is per source
             assert await counts(mcp, "replay_param", key) == (2, 2)
-        finally:
-            await mcp.close()
-
-    run(check())
-
-
-def test_an_armed_experiment_is_stamped_and_nothing_is_refused(dsn):
-    async def check():
-        mcp = await connect(dsn, MCP)
-        try:
-            with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError):
-                await mcp.fetch("SELECT experiment_id FROM public.control_experiments")  # the blinded firewall
-            [armed] = await owner_fetch(
-                dsn,
-                "INSERT INTO public.control_experiments (greenhouse_id, status, armed_at) "
-                "VALUES ('vallery', 'armed', now()) RETURNING experiment_id",
-            )
-            experiment = armed["experiment_id"]
-            stamped = []
-            for status in ("armed", "running", "completed"):
-                await owner_fetch(
-                    dsn,
-                    "UPDATE public.control_experiments SET status = $1 WHERE experiment_id = $2",
-                    status,
-                    experiment,
-                )
-                key = uuid.uuid4()
-                result = await write(mcp, AGENT, f"experiment_{status}", REQUEST, key)
-                assert result.replayed is False  # never refused
-                stamped.append(
-                    await mcp.fetchval("SELECT experiment_id FROM public.activity_log WHERE request_id = $1", key)
-                )
-            assert stamped == [experiment, experiment, None]
         finally:
             await mcp.close()
 
