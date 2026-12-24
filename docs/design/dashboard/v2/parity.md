@@ -89,6 +89,7 @@ hold, backup misting). Changes:
 | W-22 | Soft daily budget for mist and fog: edit | Water → Today (Change opens the setting) | API-10 |
 | W-30 | Why the misters are or are not running | Water → Today (Misting) | API-30, API-13 |
 | W-31 | The day's water from the daily record | Water → History; Record → Utilities | API-32 |
+| W-32 | How many runs a week the wall pots need, beside the schedule | Water → Schedules | API-IRR-14 |
 | SO-01 | Soil targets: view and edit a zone | Water → Soil | API-SOIL-01, API-SOIL-02 |
 | SO-02 | Soil moisture, conductivity and temperature now and over 7 days against the target | Water → Soil | API-04 |
 | SO-03 | A probe that has not reported is said so | Water → Soil; System → Data | API-36 |

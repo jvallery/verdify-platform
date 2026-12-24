@@ -10,10 +10,10 @@ from __future__ import annotations
 import json
 import logging
 import statistics
+import time
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
-
-from shared import WET_RELAYS
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 log = logging.getLogger("ingestor.alerts.coverage")
 
@@ -266,52 +266,66 @@ def fan_fog_power_alert(rows: Sequence[Mapping]) -> dict | None:
 
 
 # ── The fogger without water (#2187) ─────────────────────────────────────────
-# Its power does not show it: almost dry in February 2026, it still drew about 290 W. The newest of the last 7 days with
-# 10 minutes of fog and no other water. The counter is stored once a minute and up to 2 minutes late: a run's gallons go
-# from the last reading before it to 2 minutes after it, and a run with other water within 2 minutes does not count, nor
-# does one in which the counter starts again at 0. A run ends with the controller's newest row, because with the link
-# down nobody knows when it stopped.
+# The shared meter counts whole gallons and can report two minutes late. Give a two-minute run two more minutes
+# to settle. For longer runs check the last ten settled minutes so a single early gallon cannot mask a stall.
+# At 0.29 gal/min two minutes can pass without a whole gallon. Require seven consecutive flat minutes
+# (two expected gallons); four eligible runs suffice. Other water in the same minutes is normal on a long run, so a
+# rise is never a warning, whoever used it. A flat counter is one all the same: then nobody used water (#2437).
 FOG_WATER_MIN_GAL = 1.0
 FOG_WATER_SQL = """
 WITH edge AS (
-    SELECT ts, equipment = 'fog' AS fog,
-           state::int - COALESCE(lag(state::int) OVER (PARTITION BY equipment ORDER BY ts), 0) AS step
-      FROM equipment_state
-     WHERE equipment = ANY($1::text[]) AND ts > now() - interval '7 days'
+    SELECT ts, state, lag(state) OVER (ORDER BY ts) AS prior
+      FROM equipment_state WHERE equipment = 'fog' AND ts > now() - interval '7 days'
 ), span AS (
-    SELECT ts AS since, lead(ts, 1, now()) OVER w AS until, sum(step) FILTER (WHERE fog) OVER w AS fog,
-           COALESCE(sum(step) FILTER (WHERE NOT fog) OVER w, 0) AS others
-      FROM edge WINDOW w AS (ORDER BY ts)
-)
-SELECT (since AT TIME ZONE 'America/Denver')::date AS day,
-       EXTRACT(EPOCH FROM sum(least(until, newest) - since))::double precision / 60 AS minutes, sum(gallons) AS gallons
-  FROM span
+    SELECT ts AS since, lead(ts) OVER (ORDER BY ts) AS until, state
+      FROM edge WHERE state IS DISTINCT FROM prior
+), runs AS (
+    SELECT since, least(until, now() - interval '2 minutes') AS stop
+      FROM span WHERE state AND since <= now() - interval '4 minutes'
+        AND (until IS NULL OR until >= since + interval '2 minutes')
+     ORDER BY since DESC LIMIT 4
+), windows AS (
+    SELECT since, greatest(since, stop - interval '10 minutes') AS start_at, stop FROM runs
+), measured AS (
+SELECT since, (since AT TIME ZONE 'America/Denver')::date AS day,
+       EXTRACT(EPOCH FROM stop - start_at)::double precision / 60 AS minutes,
+       CASE WHEN first_ts <= start_at AND last_ts >= stop AND NOT interrupted THEN gallons END AS gallons
+  FROM windows
  CROSS JOIN LATERAL (
-       SELECT max(ts) AS newest, (array_agg(water_total_gal ORDER BY ts DESC))[1]
-              - (array_agg(water_total_gal ORDER BY ts))[1] AS gallons
-         FROM climate
-        WHERE water_total_gal IS NOT NULL AND ts > now() - interval '7 days'
-          AND ts BETWEEN since - interval '1 minute' AND until + interval '2 minutes') m
- WHERE fog = 1 AND others = 0 AND newest > since AND gallons >= 0
-   AND NOT EXISTS (SELECT 1 FROM span o WHERE o.others > 0 AND o.until > span.since - interval '2 minutes'
-                      AND o.since < span.until + interval '2 minutes')
- GROUP BY 1
-HAVING sum(least(until, newest) - since) >= interval '10 minutes'
- ORDER BY 1 DESC LIMIT 1
+       SELECT min(ts) AS first_ts, max(ts) AS last_ts,
+              bool_or(gal < prev OR ts - prev_ts > interval '2 minutes') AS interrupted,
+              (array_agg(gal ORDER BY ts DESC))[1] - (array_agg(gal ORDER BY ts DESC)
+                  FILTER (WHERE ts <= start_at))[1] AS gallons
+         FROM (SELECT ts, water_total_gal AS gal, lag(ts) OVER t AS prev_ts, lag(water_total_gal) OVER t AS prev
+                 FROM climate WHERE water_total_gal IS NOT NULL AND ts >= now() - interval '8 days'
+                  AND ts BETWEEN start_at - interval '2 minutes' AND stop + interval '2 minutes'
+               WINDOW t AS (ORDER BY ts)) readings) m
+), streaks AS (
+    SELECT *, count(*) FILTER (WHERE gallons IS DISTINCT FROM 0) OVER (ORDER BY since) AS streak
+      FROM measured
+)
+SELECT day, CASE WHEN gallons = 0 THEN sum(minutes) FILTER (WHERE gallons = 0)
+               OVER (PARTITION BY streak ORDER BY since) ELSE minutes END AS minutes, gallons
+  FROM streaks ORDER BY since DESC LIMIT 1
 """
 
 
 def fog_without_water_alert(row: Mapping | None) -> dict | None:
-    if not row or row["gallons"] >= FOG_WATER_MIN_GAL:
+    if not row:
         return None
+    gallons = row["gallons"]
+    if gallons == 0 and row["minutes"] < 7:
+        return None
+    if gallons is not None and gallons >= FOG_WATER_MIN_GAL:
+        return None
+    result = "the meter counted less than a gallon" if gallons is not None else "water use cannot be measured"
     return _warning(
         "fog_without_water",
         "equipment.fog",
         "equipment",
-        f"On {row['day']} the fogger ran alone for {row['minutes']:.0f} minutes and the water meter counted "
-        f"{row['gallons']:.0f} gallons",
-        {"day": row["day"].isoformat(), "minutes": round(row["minutes"], 1), "gallons": row["gallons"]},
-        row["gallons"],
+        f"Fog through {row['day']}: {result} over {row['minutes']:.1f} minutes",
+        {"day": row["day"].isoformat(), "minutes": round(row["minutes"], 1), "gallons": gallons},
+        gallons,
         FOG_WATER_MIN_GAL,
     )
 
@@ -492,7 +506,7 @@ _CHECKS = (
     ("boot_stuck", BOOT_STUCK_SQL, (), False, boot_stuck_alert),
     ("power_meter_stale", POWER_METER_SQL, (), False, power_meter_alert),
     ("fan_fog_power_mismatch", FAN_FOG_SQL, (list(FAN_FOG_NAMES),), True, fan_fog_power_alert),
-    ("fog_without_water", FOG_WATER_SQL, (["fog", *WET_RELAYS],), False, fog_without_water_alert),
+    ("fog_without_water", FOG_WATER_SQL, (), False, fog_without_water_alert),
     ("lamps_not_following", LAMPS_SQL, ([*LAMP_NAMES, *(f"{k}_intent" for k in LAMP_NAMES)],), True, lamps_alert),
     ("daily_record_missing", DAILY_RECORD_SQL, (), False, daily_record_alert),
     ("house_temp_band_drift", TEMP_BAND_SQL, (TEMP_BAND_MARGIN_F,), False, temp_band_alert),
@@ -1283,6 +1297,23 @@ SELECT date, equipment, counter_starts, record_starts, starts_difference,
 """
 
 
+# The view computes every day since 2026-11-16 to answer for yesterday: 5 s, and longer each day. Yesterday's complete
+# rows no longer change with the five-minute cycle, so they are read once an hour. Until they are there (the record is
+# computed some time after midnight), and after a failed read, each cycle asks.
+COUNTER_REREAD_S = 3600
+_counter_rows: tuple[date, float, list] | None = None
+
+
+async def _yesterdays_counters(conn, clock=time.monotonic):
+    global _counter_rows
+    today = datetime.now(ZoneInfo("America/Denver")).date()
+    if _counter_rows and _counter_rows[0] == today and clock() - _counter_rows[1] < COUNTER_REREAD_S:
+        return _counter_rows[2]
+    rows = await _read(conn, COUNTER_RECONCILE_SQL, many=True)
+    _counter_rows = (today, clock(), rows) if rows is not _READ_FAILED and rows else None
+    return rows
+
+
 def counter_mismatch_alerts(rows: Sequence[Mapping]) -> list[dict]:
     """One relay_counter_mismatch warning per relay whose counter figures for yesterday are outside the tolerance."""
     out = []
@@ -1372,7 +1403,7 @@ async def coverage_cycle_h3(conn) -> tuple[list[dict], frozenset[str]]:
     judge("outdoor_none_indoor_degraded", await _read(conn, OUTDOOR_BLIND_SQL), outdoor_blind_alert)
     judge("outdoor_intake_only", await _read(conn, INTAKE_ONLY_SQL), intake_only_alert)
     judge("furnace_saturated", await _read(conn, FURNACE_SQL), furnace_alert)
-    counters = await _read(conn, COUNTER_RECONCILE_SQL, many=True)
+    counters = await _yesterdays_counters(conn)
     if counters is _READ_FAILED:
         failed.add("relay_counter_mismatch")
     else:

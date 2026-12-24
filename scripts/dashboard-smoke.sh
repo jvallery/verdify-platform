@@ -44,7 +44,7 @@
 #     API-12, API-13 (with its fog and moisture reasons present), API-14, API-17, API-19 (band_vpd_target_sm at the
 #     midpoint of its API-09 min and max; release C retired the zone bands, the plan and the planner history), API-21 over 30 and 90 days, the dashboard v2 reads API-30 (the law), API-31 (its last day),
 #     API-32 (the record's default window), API-33 (days=7), API-34 (reviews), API-35 (the controller), API-36 (days=1)
-#     and API-37 (hours=24), then API-IRR-01, API-IRR-02, API-IRR-10 and API-IRR-11, API-22 (lighting), API-23 (the band
+#     and API-37 (hours=24), then API-IRR-01, API-IRR-02, API-IRR-10, API-IRR-11 and API-IRR-14, API-22 (lighting), API-23 (the band
 #     editor's day), API-SOIL-01 and the six crop reads API-CROP-01 to API-CROP-06. Each line prints the id, the status
 #     and the time, so a read the dashboard login was never granted fails here as a 500, not on a screen. API-06 and
 #     API-21 are to answer within 500 ms for 30 days and within 1 s for 90 (#2118).
@@ -409,6 +409,7 @@ async function sweep(bff) {
     ["API-IRR-02", "/api/v1/irrigation/schedules?days=7&past_days=7"],
     [`API-IRR-10 with minutes on all ${MINUTES_DAYS} days, not no_data`, MINUTES_PATH, carriesMinutes],
     ["API-IRR-11", `/api/v1/irrigation/runs?from=${ago(7 * DAY_MS)}&to=${end}`],
+    ["API-IRR-14", "/api/v1/irrigation/need"],
     ["API-22", `/api/v1/lighting?${lastDay}`],
     ["API-23", "/api/v1/band/profile"],
     ["API-SOIL-01", "/api/v1/soil-targets"],

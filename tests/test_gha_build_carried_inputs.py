@@ -29,6 +29,7 @@ SOURCES = {
     "verdify_schemas/tests/test_schema.py": "def test_x():\n    assert True\n",
     "scripts/populate-site-content.py": "x = 1\n",
     "scripts/other-tool.py": "x = 1\n",
+    "scripts/lab-numbers.py": "x = 1\n",
     "docs/notes/guide.md": "# Guide\n",
     "docs/reviews/sim/model.cpp": "int x;\n",
     "tests/test_something.py": "def test_x():\n    assert True\n",
@@ -59,12 +60,12 @@ def repo(tmp_path: Path):
     git(tmp_path, "commit", "-qm", "base")
     base = git(tmp_path, "rev-parse", "HEAD")
 
-    def change(paths: list[str], *, push: bool = True, include_carried: bool = False) -> dict:
+    def change(paths: list[str], *, push: bool = True, include_carried: bool = False, edit="# changed\n") -> dict:
         git(tmp_path, "checkout", "-q", base)
         for name in paths:
             path = tmp_path / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text((path.read_text() if path.exists() else "") + "# changed\n")
+            path.write_text((path.read_text() if path.exists() else "") + edit)
         git(tmp_path, "add", "-A", "-f")
         git(tmp_path, "commit", "-qm", "change")
         head = git(tmp_path, "rev-parse", "HEAD")
@@ -130,9 +131,26 @@ def test_other_images_follow_their_own_inputs(repo):
     assert repo(["uv.lock"])["profiles"] == ["api", "mcp", "ingestor"]
 
 
+def test_publisher_follows_changes_to_visible_inputs(repo):
+    assert "lab-publisher" not in repo([".dockerignore"], edit="\napi/main.py\n")["profiles"]
+    assert "lab-publisher" not in repo(["site/new-page.ts"])["profiles"]
+    assert "lab-publisher" in repo(["site/quartz/new-page.ts"])["profiles"]
+
+
 def test_the_ignore_file_publishes_only_images_that_copy_from_the_repository(repo):
-    profiles = repo([".dockerignore"])["profiles"]
+    profiles = repo([".dockerignore"], edit="\nscripts/lab-numbers.py\n")["profiles"]
     assert set(IMPACT.PROFILES) - set(profiles) == {"esphome-ci", "grafana-image-renderer", "timescaledb"}
+
+
+def test_esphome_push_requires_a_recipe_change_even_across_a_mixed_push(repo):
+    # This image bakes its own toolchain. Firmware sources and ignore rules
+    # are not inputs, even when the same push publishes another image.
+    unrelated = [".dockerignore", "firmware/example.yaml", "api/main.py"]
+    result = repo(unrelated)
+    assert "api" in result["profiles"]
+    assert "esphome-ci" not in result["profiles"]
+    recipe = "ci/esphome-ci.Dockerfile"
+    assert repo([*unrelated, recipe])["reasons"]["esphome-ci"] == [recipe]
 
 
 def test_a_pull_request_builds_no_image_for_carried_inputs(repo):

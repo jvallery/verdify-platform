@@ -99,7 +99,7 @@ def test_smoke_preflight_fails_loudly_without_python_modules(tmp_path):
         ("operator_wrong_sha", 1, "operator api: /readyz unavailable/not ready: source_revision differs"),
     ],
 )
-def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, own_time):
+def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
     routes = {
         "/": {"get": {}},
         "/api/v1/public/cameras/{camera_id}/latest.jpg": {"get": {}},
@@ -174,8 +174,11 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, ow
             '  *" get pods -l app.kubernetes.io/component=mcp "*) printf "mcp-one\\n" ;;\n'
             '  *" get deploy verdify-mcp -o jsonpath={.spec.replicas} "*) printf "1" ;;\n'
             '  *" get deploy verdify-mcp -o jsonpath={.status.readyReplicas} "*) printf "1" ;;\n'
-            '  *" exec -i mcp-one -c mcp "*) if [ "$MOCK_MCP_OK" = 1 ]; then printf "authenticated inventory\\n"; '
-            'if [ "$MOCK_MCP_STALL" = 1 ]; then exec sleep 600; fi; else exit 1; fi ;;\n'
+            '  *" exec -i mcp-one -c mcp "*) echo read >> "$MOCK_MCP_READS"; '
+            'if [ "$MOCK_MCP_OK" = 1 ]; then printf "authenticated inventory\\n"; '
+            # A stalled read counts its own tenths of a second until the smoke kills it.
+            'while [ "$MOCK_MCP_STALL" = 1 ]; do echo waited >> "$MOCK_MCP_READS"; sleep 0.1; done; '
+            "else exit 1; fi ;;\n"
             '  *" exec verdify-db-0 -c postgres "*) printf "%s\\n" "$MOCK_SNAPSHOT" ;;\n'
             '  *" port-forward svc/verdify-api "*) exec sleep 600 ;;\n'
             '  *" get deploy verdify-operator-api -o jsonpath={.spec.replicas} "*) printf "1" ;;\n'
@@ -187,9 +190,11 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, ow
             "esac\n"
         )
         fake.chmod(0o755)
+        mcp_reads = tmp_path / "mcp-reads"
         env = dict(os.environ)
         env.update(
             PATH=f"{tmp_path}:{env['PATH']}",
+            MOCK_MCP_READS=str(mcp_reads),
             KUBECONFIG=str(tmp_path / "kubeconfig"),
             VERDIFY_SMOKE_PYTHON=sys.executable,
             MOCK_IMAGE=IMAGE,
@@ -205,7 +210,6 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, ow
         )
         expected_sha = "d" * 40 if case == "wrong_sha" else SHA
         expected_digest = "sha256:" + "e" * 64 if case == "wrong_digest" else DIGEST
-        started = own_time()
         result = subprocess.run(
             [
                 "bash",
@@ -227,8 +231,12 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text, ow
             text=True,
             timeout=60,
         )
-        # A stalled read ends at --timeout, and an error is not read again for a minute.
-        assert own_time() - started < 20
+        # An error is not read again, and a stalled read ends at its --timeout of 5 s, not at the usual 10 s. The read
+        # counts the time itself, because a clock around the whole script also measures how busy the machine is.
+        assert asked.count("/health") == 1
+        waited = mcp_reads.read_text().split()
+        assert waited.count("read") == 1
+        assert waited.count("waited") < 80
         assert result.returncode == expected_code, result.stdout + result.stderr
         assert expected_text in result.stdout
         if case == "good":
@@ -837,6 +845,7 @@ SWEEP_IDS = [
     "API-IRR-02",
     "API-IRR-10 with minutes on all 30 days, not no_data",
     "API-IRR-11",
+    "API-IRR-14",
     "API-22",
     "API-23",
     "API-SOIL-01",

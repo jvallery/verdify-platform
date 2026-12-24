@@ -519,7 +519,7 @@ flags, minutes by zone, and the firmware. Architecturally it follows the same ru
   `unavailable`, store nothing and read "arrives with the irrigation firmware"; schedules, lines and site values
   are stored and pushed when `irr_program_id` first appears.
 - A program push is confirmed by the device hash and shown with the same badges. `verdify_services.irrigation`
-  backs the REST operations (API-IRR-01 to API-IRR-13) and the one irrigation MCP surface.
+  backs the REST operations (API-IRR-01 to API-IRR-14) and the one irrigation MCP surface.
 
 ## 6. Shared service layer
 
@@ -533,7 +533,7 @@ MCP and the dashboard both need, so validation and writes exist once.
 | `alerts` | `list`, `open_count`, `ack`, `resolve`, extracted from the MCP `alerts` tool; the shared resolve never refuses | API-02 (`alerts`), API-14 to API-16 | `alerts` (becomes an adapter) |
 | `reads` | `now`, `plan`, `equipment`; `settings_rows`, `setting_history`, `activity_page` (VD-55) | API-02, -07, -13; API-09, -12, -17 | `settings` and `activity` (new) call the last three; the existing read tools keep their LLM formatting |
 | `series` | metric registry, `series`, `states`, `band` | API-03 to API-06 | none (`history` stays) |
-| `irrigation` | per [irrigation](irrigation.md) | API-IRR-01 to API-IRR-13 | the irrigation tools |
+| `irrigation` | per [irrigation](irrigation.md) | API-IRR-01 to API-IRR-14 | the irrigation tools |
 
 - Functions are `async`, take an asyncpg connection (writes also take an `Actor(source, name, role)`; reads do
   not) and return Pydantic models built on `verdify_schemas`. Actors: `('dashboard', <username>, operator|viewer)`,
@@ -677,6 +677,7 @@ Roles: V = viewer, O = operator. Screens follow [screens](screens.md).
 | API-IRR-11 | GET | `/v1/irrigation/runs` | Run ledger, at most 31 days per page | V, O | Water | `irrigation_history` |
 | API-IRR-12 | POST | `/v1/equipment/override` | Fan, humidify and vent-bypass bursts, clear, restart; 202 | O | Equipment, Now | none in MVP |
 | API-IRR-13 | POST | `/v1/irrigation/clear-fault` | Clear a mister watchdog latch; 202 | O | Water, Now | `irrigation_clear_fault` |
+| API-IRR-14 | GET | `/v1/irrigation/need` | Wall runs needed a week, from the soil probes and the water meter, beside the runs scheduled | V, O | Water | none |
 
 [irrigation](irrigation.md) §8 owns the irrigation payloads and behaviour. BFF-only internal routes, never
 proxied: `POST /internal/sessions` (INT-01) and `DELETE /internal/sessions/current` (INT-02). Unauthenticated:

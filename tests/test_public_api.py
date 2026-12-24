@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
+import io
 from pathlib import Path
 
 import asyncpg
@@ -115,6 +117,24 @@ def test_health_answers_without_the_retired_score():
     assert not {"compliance_pct", "planner_score"} & checks.keys()
 
 
+@pytest.mark.parametrize("age", [299, 300, 301, None])
+def test_health_and_ingestor_agree_when_the_last_climate_reading_expires(age):
+    api = load_api()
+
+    class ClimatePool(Pool):
+        async def fetchval(self, statement, *_args):
+            if statement in (api.CLIMATE_AGE_RECENT_SQL, api.CLIMATE_AGE_SQL):
+                return age
+            if statement == api.LAW_STATE_AGE_SQL:
+                return 5
+            return await super().fetchval(statement, *_args)
+
+    api.pool = ClimatePool()
+    answer = ask(api, "GET", "/health").json()
+    expected = ("ok", "ok") if age == 299 else ("degraded", "stale")
+    assert (answer["status"], answer["checks"]["service_ingestor"]) == expected
+
+
 def test_the_address_hash_is_the_same_in_every_pod_and_keyed_with_the_forms_own_secret(monkeypatch):
     monkeypatch.setenv("VERDIFY_TURNSTILE_SECRET", "one")
     pods = [load_api(), load_api()]
@@ -136,3 +156,28 @@ def test_a_saved_dashboard_passes_whole_and_half_of_one_is_unavailable(monkeypat
     response = ask(api, "GET", f"/api/public/dashboards/{next(iter(api.grafana_public.BY_TOKEN))}")
     assert response.status_code == status
     assert response.json() == (document if status == 200 else {"detail": "Saved public dashboard or panel unavailable"})
+
+
+@pytest.mark.parametrize("reply", ["empty", "truncated", "timeout", "complete"])
+def test_only_complete_panel_images_are_cacheable(monkeypatch, reply):
+    api = load_api()
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+
+    def render(request, timeout):
+        if reply == "timeout":
+            raise TimeoutError
+        return io.BytesIO({"empty": b"", "truncated": png[:-1], "complete": png}[reply])
+
+    monkeypatch.setenv("GRAFANA_RENDERER_TOKEN", "fixture")
+    monkeypatch.setattr(api.grafana_public.urllib.request, "urlopen", render)
+    uid, entry = next(iter(api.grafana_public.CATALOG.items()))
+    panel = next(iter(entry["panels"]))
+    response = ask(api, "GET", f"/render/d-solo/{uid}/chart?panelId={panel}")
+    if reply == "complete":
+        assert response.status_code == 200 and response.content == png
+        assert response.headers["cache-control"] == "public, max-age=60"
+    else:
+        assert response.status_code == 502
+        assert "public" not in response.headers.get("cache-control", "")

@@ -276,13 +276,13 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:8cf5284519101acc8fa7baef16d343b5b12f33dc202db06e7de698fcd4ef3b76
+    digest: sha256:602979dc3096cc2e44e5eb6122acd3fd1085830a158d574e3e1fd53fdb1a9075
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:557ef821a9c29e27fe609622a042a7aedbb31c754b4bf5dffb9637a35a969a95
+    digest: sha256:66a5f020903abee3b566d4992aa2eb5375f915b22ec05c204c8bf07c57813693
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:35d86718ca0aea84af0c663099912b7c6de03e3ec555422704afe8443b815818
+    digest: sha256:0987d737e894fae65f60883d4657ab9aea72dc052e1035721c318d525f119457
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
     digest: sha256:4fabfdeae635b4e4071a0eb267a95f5f6e911625141b87915557a77f2a48843c
@@ -292,7 +292,7 @@ images:
   # @sha256 (zot custody copy, #1363) is pinned inline in the component.
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
-    digest: sha256:2aeb62b2b736d1acb3eb628a55f60b56779e75033f25acb5ca5084173a534185
+    digest: sha256:92449394be311723801a8520dbfbc50b26c37e41bba3693784a5d4d42c5f6b36
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:e2d83d89bf5abadb497c54cd3ff993ee024bf7b197267d97831a6236b82bcf38
+    digest: sha256:622fa0a9209a8bb1d130228ac2c89687714e3788b88b08d658af8efcce484626

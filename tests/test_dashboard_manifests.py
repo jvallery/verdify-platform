@@ -251,15 +251,23 @@ def test_the_service_waits_for_the_shared_ingress_and_no_route_stands_here(rende
 
 
 def test_egress_is_local_only(rendered):
-    """#1351/#1363: egress-local-only governs every pod: the cluster only, no site or public address."""
+    """#1351/#1363: egress-local-only governs every pod: name lookups, the operator API and the shared Traefik."""
     policies = {x["metadata"]["name"]: x for x in rendered if x["kind"] == "NetworkPolicy"}
     assert set(policies) == {"default-deny-ingress", "allow-web-from-traefik-apps", "egress-local-only"}
     assert [name for name, p in policies.items() if "Egress" in p["spec"]["policyTypes"]] == ["egress-local-only"]
     local = policies["egress-local-only"]
     assert local["spec"]["podSelector"] == {}
-    (rule,) = local["spec"]["egress"]
-    assert "ports" not in rule
-    assert [peer["ipBlock"] for peer in rule["to"]] == [{"cidr": "10.0.0.0/8"}, {"cidr": "172.16.0.0/12"}]
+    reached = {}
+    for rule in local["spec"]["egress"]:
+        (peer,) = rule["to"]
+        namespace = peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
+        ports = sorted((p["protocol"], p["port"]) for p in rule["ports"])
+        reached[namespace] = (peer["podSelector"]["matchLabels"], ports)
+    assert reached == {
+        "kube-system": ({"k8s-app": "kube-dns"}, [("TCP", 53), ("UDP", 53)]),
+        "verdify-prod": ({"app.kubernetes.io/component": "operator-api"}, [("TCP", 8090)]),
+        "traefik-apps": (TRAEFIK_APPS, [("TCP", 8443)]),
+    }
 
 
 def test_ingress_admits_only_the_traefik_apps_pods_on_3000(rendered):

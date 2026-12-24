@@ -3,11 +3,11 @@
 Issue: #1949. Without page checksums PostgreSQL cannot tell a page that changed on disk from a good one, so a silent
 bit flip is backed up and restored as data. PostgreSQL turns checksums on only in a stopped data directory
 (`pg_checksums --enable` reads and rewrites every page). `verdify-db` is one instance on one volume, so the database
-is down for the whole conversion: this is an attended release step, run once, at a time the owner has agreed.
+is down for the whole conversion: this is an attended release step, run once, as soon as the preconditions below hold.
 
 The StatefulSet passes `POSTGRES_INITDB_ARGS=--data-checksums` (`deploy/k8s/base/db-statefulset.yaml`), so a fresh
 volume initialised by the image starts with checksums. That changes the pod template, so the first sync that delivers
-it restarts the database: merge the pull request that adds it only for this window, and deliver it in step 6 below.
+it restarts the database: merge the pull request that adds it when you begin, and deliver it in step 6 below.
 Check the live setting with `scripts/verdify-db.sh prod -XAtc 'show data_checksums'`.
 
 ## The Job

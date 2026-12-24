@@ -1,9 +1,15 @@
 # The house is cold
 
-If you smell gas, go outside and call a professional.
+**If you smell gas, see fire or smoke, or a smoke or CO alarm sounds, or if somebody in there has a headache or feels
+dizzy:** touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.
+Leave the plants where they are. No reading on the dashboard shows that the air is safe.
 
-1. Check that the greenhouse has power (one breaker feeds all of it), that the gas is on and that the vent in the north
-   wall is shut. The controller switches the heaters by itself.
+Without these signs, go inside only where a working carbon monoxide alarm hangs: a burner can make this gas, and nobody
+smells it. No such alarm, or not sure: stay out, leave the plants, and call the maintainer or a technician.
+
+1. See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a
+   technician: one breaker feeds the whole greenhouse, so tell them if nothing in it is on. The controller switches the
+   heaters by itself.
 2. See how cold it is outside: the colder, the less time you have.
 3. If the house stays under 55 °F, carry the orchids indoors. They hang in the middle.
 4. Under 40 °F, carry the canna lilies too: the pots along the south and west walls.
@@ -26,7 +32,6 @@ after about 2 hours at the earliest and under 32 °F after about 4 (simulated on
 - Under 32 °F the controller reads no temperature and keeps the gas furnace off, even with the gas back on. The next
   controller release corrects that.
 - Without electricity neither heater works: the furnace needs it too.
-- The electric heater can run without the controller. From March 22 to 26, 2026 it did, for 67 hours without a pause, on
-  a switch of its own that sits on the heater (the owner's notes). Nothing stops it then: stay with it, and switch it off
-  again.
+- Without the controller nobody can start a heater by hand: both hang on its relays (the owner, December 24, 2026). The
+  power switch at the electric heater's connection does not start it. It stays on: do not touch it.
 - The dashboard's page Now shows the temperatures. The maintainer gives the sign-in.

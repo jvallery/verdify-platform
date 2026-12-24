@@ -1,8 +1,7 @@
 # #1351 / #1363 (Jason 2026-11-05: Verdify runs local-only). Egress for every pod in
-# verdify-dashboard: the cluster only, never the public internet and never a host on the site's
-# own network. The web reaches the operator API in verdify-prod and Authentik at auth.vallery.net.
-# Cluster DNS answers that name with the shared ingress address, which kube-proxy translates to a
-# traefik-apps pod before policy is evaluated.
+# verdify-dashboard: name lookups, the operator API in verdify-prod and Authentik at auth.vallery.net,
+# and nothing else. Cluster DNS answers that name with the shared ingress address, which kube-proxy
+# translates to a traefik-apps pod before policy is evaluated.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -16,7 +15,35 @@ spec:
     - Egress
   egress:
     - to:
-        - ipBlock:
-            cidr: 10.0.0.0/8
-        - ipBlock:
-            cidr: 172.16.0.0/12
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: verdify-prod
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: operator-api
+      ports:
+        - protocol: TCP
+          port: 8090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik-apps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-apps-traefik-apps
+      ports:
+        - protocol: TCP
+          port: 8443

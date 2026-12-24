@@ -106,7 +106,7 @@
     {
       "component": "verdify-lab-publisher-k3s",
       "kind": "service",
-      "notes": "First-party image for the lab content CronJob. Runtime support follows nodejs-22.",
+      "notes": "First-party image for the lab content CronJob. Runtime support follows nodejs-24-lab.",
       "installed": {
         "digest": "sha256:7cd41a4b84f1f541b787d62d9ce7703f0ae503cd68e5babd488a6f527f22f6f9",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s",
@@ -452,22 +452,22 @@
       }
     },
     {
-      "component": "nodejs-22",
+      "component": "nodejs-24-lab",
       "kind": "runtime",
       "installed": {
-        "version": "22-bookworm-slim (floating major tag)",
-        "digest": "sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d",
+        "version": "24.24.0-bookworm-slim",
+        "digest": "sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202",
         "image": "node",
-        "source": "scripts/Dockerfile.lab-publisher (FROM node:22-bookworm-slim); site/package.json engines >=22",
-        "read_at": "2026-11-18"
+        "source": "scripts/Dockerfile.lab-publisher (FROM node:24.24.0-bookworm-slim); site/package.json engines >=22",
+        "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://nodejs.org/en/about/previous-releases",
-        "latest": "22.23.5 on 22; 26.13.1 newest",
-        "checked": "2026-11-18"
+        "latest": "24.24.0 on 24",
+        "checked": "2026-12-24"
       },
       "support": {
-        "until": "2027-04-30",
+        "until": "2028-04-30",
         "source": "https://github.com/nodejs/release#release-schedule"
       }
     }

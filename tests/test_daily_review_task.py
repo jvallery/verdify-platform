@@ -12,6 +12,7 @@ import os
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 INGESTOR_PATH = str(Path(__file__).resolve().parents[1] / "ingestor")
@@ -308,6 +309,26 @@ def test_each_watering_line_shows_its_last_water_and_what_held_its_run():
     ]
 
 
+def test_a_wall_schedule_that_has_not_matched_the_need_for_two_weeks_gets_one_line():
+    text = _input(lines=[_line()], watering_need=(2, 4))["Watering lines"]
+    assert "for two weeks: 2 a week needed, 4 scheduled" in text.splitlines()[-1]
+    assert "needed" not in _input(lines=[_line()], watering_need=None)["Watering lines"]
+
+
+def test_the_review_goes_on_without_the_watering_need(monkeypatch):
+    async def difference(conn):
+        return SimpleNamespace(runs_needed=2, runs_scheduled=4)
+
+    async def refused(conn):
+        raise heartbeat.asyncpg.PostgresError
+
+    conn = Conn(fetchrow={"last_day": None, "days": None})
+    for read, expected in ((difference, (2, 4)), (refused, None)):
+        monkeypatch.setattr(heartbeat, "lasting_difference", read)
+        context = asyncio.run(heartbeat.gather_review_context(conn, date(2026, 11, 16)))
+        assert context.get("watering_need") == expected
+
+
 def test_the_day_stands_beside_the_means_of_the_days_before_and_of_the_reference_period():
     record = [
         {"date": date(2026, 11, 17), "complete": False, "outdoor_f": 40.0, "heat2_run_h": 2.0, "night_dried_out": True},
@@ -341,3 +362,62 @@ def test_a_reference_period_in_progress_ends_with_the_reviewed_day():
     conn = Asked(fetchrow={"last_day": None, "days": None})
     asyncio.run(heartbeat.gather_review_context(conn, first + timedelta(days=2)))
     assert asked[1] == (first, first + timedelta(days=2))
+
+
+def test_the_reviewer_sees_its_earlier_proposals_beside_the_band_in_force():
+    heading = "Your earlier band proposals (newest first)"
+
+    class Stored(Conn):
+        async def fetch(self, sql, *args):
+            if "band_proposal" in sql:
+                assert args == (date(2026, 12, 15),)
+                return [{"review_date": date(2026, 12, 6), "anchors": '{"band_temp_low_sm": 69.8}'}]
+            return []
+
+    conn = Stored(fetchrow={"last_day": None, "days": None})
+    context = asyncio.run(heartbeat.gather_review_context(conn, date(2026, 12, 15)))
+    context["band"] = {"band_temp_low_sm": 71.8, "band_vpd_high_sm": 1.49}
+    assert _input(**context)[heading].splitlines()[2:] == ["|2026-12-06|no|band_temp_low_sm 69.8 (now 71.8)|"]
+
+    applied = {"day": date(2026, 11, 19), "anchors": {"band_vpd_high_sm": 1.49}}
+    assert _input(band=context["band"], proposals=[applied])[heading].splitlines()[2:] == [
+        "|2026-11-19|yes|band_vpd_high_sm 1.49 (now 1.49)|"
+    ]
+    applied["anchors"]["band_temp_target_sm"] = 80.5  # a value that the band read does not hold
+    assert _input(band=context["band"], proposals=[applied])[heading].splitlines()[2:] == [
+        "|2026-11-19|-|band_vpd_high_sm 1.49 (now 1.49), band_temp_target_sm 80.5|"
+    ]
+    assert _input(proposals=[applied])[heading].splitlines()[2].split("|")[2] == "-"  # the band could not be read
+    assert _input(proposals=[])[heading] == "None."
+    assert _input()[heading] == "Not available."
+
+
+def test_the_drying_minutes_have_one_total_and_leave_the_runtime_to_the_record():
+    text = _input(drying={"furnace": 353.0, "none": 15.0, "cost": 39.0})[
+        "The law's drying record (minutes with drying wanted)"
+    ]
+    table, note = text.split("\n\n")
+    assert table.splitlines()[2:] == [
+        "|wanted in all|407|",
+        "|allowed|15|",
+        "|refused: furnace|353|",
+        "|refused: cost|39|",
+    ]
+    assert note.startswith("How long drying ran is drying_h in the daily record")
+    assert _input(drying={})["The law's drying record (minutes with drying wanted)"] == "Drying was not wanted."
+
+
+def test_the_defaults_of_a_failed_band_read_are_not_shown_as_the_band_in_force(monkeypatch):
+    from tasks import band_anchors
+
+    def shown(origin):
+        async def read(conn):
+            return {"band_temp_low_sm": 71.8}, origin
+
+        monkeypatch.setattr(band_anchors, "crop_band_anchor_values", read)
+        conn = Conn(fetchrow={"last_day": None, "days": None})
+        return asyncio.run(heartbeat.gather_review_context(conn, date(2026, 12, 15))).get("band")
+
+    assert shown(band_anchors.ANCHOR_ORIGIN_DB) == {"band_temp_low_sm": 71.8}
+    assert shown(band_anchors.ANCHOR_ORIGIN_TABLE_ERROR) is None
+    assert shown(band_anchors.ANCHOR_ORIGIN_TABLE_ABSENT) is None

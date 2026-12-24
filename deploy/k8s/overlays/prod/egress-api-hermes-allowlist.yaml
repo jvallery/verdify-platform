@@ -2,15 +2,18 @@
 # internet. It is the only Egress policy in this repository that selects hermes-iris; the api also has
 # egress-api-mail below.
 #
-# Egress contract (code and env as of 2026-11-08; tests/test_egress_api_hermes_allowlist.py pins it):
-#   - in-cluster pod and service ranges (10.0.0.0/8): CoreDNS, verdify-db :5432, verdify-mcp :8000,
-#     the ingestor, the Grafana renderer and the setpoint server.
+# Egress contract (code and env as of 2026-12-24; tests/test_egress_api_hermes_allowlist.py pins it):
+#   - both: CoreDNS, and public HTTPS (tcp/443), never a private, CGNAT or link-local range:
+#     api.openai.com for hermes-iris and Cloudflare Turnstile siteverify (challenges.cloudflare.com)
+#     for the api's contact form (#1351 row 7). Neither publishes a stable CIDR, so the rule is
+#     port-bounded.
+#   - in the cluster each reaches only the pods it calls: the api verdify-db and Grafana with its
+#     renderer (egress-api-cluster), hermes-iris verdify-mcp (egress-hermes-cluster). One is open to
+#     the internet and the other runs a language model on text it reads, so neither may open a
+#     connection to every pod and Service of the cluster.
 #   - Frigate snapshots for api (VERDIFY_FRIGATE_PUBLIC_BASE_URL frigate.frigate.svc:8971): Frigate
 #     runs on the host network, so its endpoint is a node address and not a pod. That rule is kept
 #     outside this repository (deploy/k8s/SECRETS.md, "Device endpoints").
-#   - public HTTPS (tcp/443), never a private, CGNAT or link-local range: api.openai.com for
-#     hermes-iris and Cloudflare Turnstile siteverify (challenges.cloudflare.com) for the api
-#     contact form (#1351 row 7). Neither publishes a stable CIDR, so the rule is port-bounded.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -30,8 +33,17 @@ spec:
     - Egress
   egress:
     - to:
-        - ipBlock:
-            cidr: 10.0.0.0/8
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
@@ -45,6 +57,59 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-api-cluster
+  labels:
+    app.kubernetes.io/part-of: verdify
+    network.vallery.net/policy: egress-api-cluster
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: api
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: db
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: grafana
+      ports:
+        - protocol: TCP
+          port: 3000
+        - protocol: TCP
+          port: 8081
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-hermes-cluster
+  labels:
+    app.kubernetes.io/part-of: verdify
+    network.vallery.net/policy: egress-hermes-cluster
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: hermes-iris
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: mcp
+      ports:
+        - protocol: TCP
+          port: 8000
 ---
 # Contact form mail (VERDIFY_CONTACT_SMTP_HOST): the api alone, never hermes-iris, may submit mail on
 # public tcp/587. The mail host publishes no stable CIDR, so the rule is port-bounded.

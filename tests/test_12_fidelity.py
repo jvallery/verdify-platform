@@ -867,8 +867,8 @@ def test_health_checks_require_climate_action_log_freshness():
     assert "climate_action_log_proof_missing" in api
     assert "FROM climate_action_log" in api
     assert "service_climate_action_log" in api
-    assert "if age is None or age > 300:" in api
-    assert "isinstance(climate_age, (int, float))" in api
+    # The age boundary and service status are exercised together through /health in test_public_api.py.
+    assert 'checks["service_ingestor"]' in api
     assert "isinstance(action_age, (int, float))" in api
     assert 'checks["service_climate_action_log"] = (' in api
     assert "and action_age < 300 and not action_proof_missing else" in api
