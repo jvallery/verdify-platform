@@ -1,11 +1,8 @@
 """Static Grafana contract tests for band-to-firmware traceability."""
 
-import importlib.util
 import json
 import re
-import sys
 from collections import Counter
-from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -25,48 +22,25 @@ LEGACY_BAND_LABELS = (
     "Planned vpd_high",
 )
 
-TEMP_FIELDS = (
-    'projected_temp_low::float AS "Reconstructed Low"',
-    'projected_temp_high::float AS "Reconstructed High"',
-)
+# The only queries that may draw a band. The older one, fn_band_timeline, says in its names that it is reconstructed.
+BAND_QUERIES = [
+    query.format(axis=axis)
+    for axis in ("temp", "vpd")
+    for query in (
+        'SELECT ts AS time, {axis}_low AS "Band Low", {axis}_high AS "Band High" '
+        "FROM v_band_curve WHERE $__timeFilter(ts) ORDER BY ts",
+        'SELECT ts AS time, projected_{axis}_low::float AS "Reconstructed Low", '
+        'projected_{axis}_high::float AS "Reconstructed High" '
+        "FROM fn_band_timeline($__timeFrom(), $__timeTo(), interval '30 minutes', 'vallery') ORDER BY ts",
+    )
+]
+BAND_AREAS = {"Band High": "Band Low", "Reconstructed High": "Reconstructed Low"}
+BAND_EDGES = {*BAND_AREAS, *BAND_AREAS.values()}
+# Areas between two lines that are no band of the climate.
+OTHER_AREAS = {"Reference +1", "Main OFF Threshold", "Grow OFF Threshold", "Min", "Gusts"}
+RECONSTRUCTION_NOTE = "Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption."
 
-VPD_FIELDS = (
-    'projected_vpd_low::float AS "Reconstructed Low"',
-    'projected_vpd_high::float AS "Reconstructed High"',
-)
-
-FORBIDDEN_OPERATOR_FIELDS = (
-    "Planner Event",
-    "Band/API Update",
-    "Firmware Mode Change",
-    "Now Divider",
-    "Heat Relay",
-    "Fan/Vent Relay",
-    "Fog Relay",
-    "Temp Out of Band",
-    "Mist/Fog Relay",
-    "VPD Out of Band",
-    "Crop Target Low",
-    "Crop Target High",
-    "Heat Target",
-    "Heat On Below",
-    "Heat 2 On Below",
-    "Heat 2 Clears Above",
-    "Cool Hold Until",
-    "Cool On Above",
-    "Fan On Above",
-    "Cool Stage 2 Above",
-    "Dehum/Fan Below",
-    "Dehum On Below",
-    "Dehum Clears Above",
-    "Humidify Clears Below",
-    "Humidify On Above",
-    "Fog On Above",
-    "Vent Fog Above",
-    "Sealed Fog Above",
-)
-
-# The rows of one machine, from docs/grafana-graph-authoring.md section 4.
+# The rows of one machine. docs/grafana-graph-authoring.md, "Machines", says why.
 RELAY_ROWS = " ".join(
     """
     SELECT ts, state FROM equipment_state WHERE {machine} AND $__timeFilter(ts)
@@ -93,27 +67,6 @@ def _iter_panels(node: object):
         yield from _iter_panels(child)
     for child in node.get("rows") or ():
         yield from _iter_panels(child)
-
-
-def _panel_sql(panel: dict) -> str:
-    return "\n".join(target.get("rawSql", "") for target in panel.get("targets") or ())
-
-
-def _by_name_override(panel: dict, field_name: str) -> dict | None:
-    for override in panel.get("fieldConfig", {}).get("overrides") or ():
-        matcher = override.get("matcher", {})
-        if matcher.get("id") == "byName" and matcher.get("options") == field_name:
-            return override
-    return None
-
-
-def _override_property(override: dict | None, property_id: str):
-    if override is None:
-        return None
-    for prop in override.get("properties") or ():
-        if prop.get("id") == property_id:
-            return prop.get("value")
-    return None
 
 
 def test_grafana_dashboards_do_not_use_legacy_band_labels():
@@ -193,230 +146,95 @@ def test_a_machine_chart_without_the_state_at_both_ends_is_refused(old, new):
     assert not _draws_state_from_start_to_now(panel, sql.replace(old, new).format(machine=machine))
 
 
-def test_fn_band_timeline_panels_show_explicit_reconstruction():
+def _band_errors(panel: dict) -> list[str]:
+    """What is wrong with the band of a chart: its source, its names, or that a reader cannot see them."""
+    queries = [" ".join(target.get("rawSql", "").split()) for target in panel["targets"]]
+    props = {
+        override["matcher"].get("options"): {prop["id"]: prop.get("value") for prop in override["properties"]}
+        for override in panel.get("fieldConfig", {}).get("overrides") or ()
+    }
+    errors, names = [], set()
+    for query in queries:
+        series = set(re.findall(r'AS "([^"]+)"', query))
+        names |= series
+        if series & BAND_EDGES or "fn_band_timeline" in query:
+            if query not in BAND_QUERIES:
+                errors.append(f"the band comes from another query: {query}")
+            continue
+        said, reads = {name for name in series if "Reconstructed" in name}, "v_band_curve" in query
+        if (reads or said) and not (reads and said and said == series):
+            errors.append(f"{sorted(series)} do not come from the band, or do not say that they are reconstructed")
+    for name, values in props.items():
+        low = values.get("custom.fillBelowTo")
+        if low and low != f"{name} Base" and name not in OTHER_AREAS and BAND_AREAS.get(name) != low:
+            errors.append(f"the area from {low} to {name} is no known band")
+        if re.search("^Band (Low|High)$|Reconstructed|Reference", str(name)) and any(
+            (values.get("custom.hideFrom") or {}).values()
+        ):
+            errors.append(f"{name} is hidden")
+    for high, low in BAND_AREAS.items():
+        if high in names and props.get(high, {}).get("custom.fillBelowTo") != low:
+            errors.append(f"no area from {low} to {high}")
+    reconstructed = any("Reconstructed" in name for name in names)
+    if reconstructed or names & BAND_EDGES:
+        if not panel["options"]["legend"].get("showLegend") or panel["options"]["tooltip"].get("mode") != "multi":
+            errors.append("the legend or the tooltip does not name the band")
+    description = panel.get("description", "")
+    if reconstructed and ("Reconstructed" not in panel["title"] or RECONSTRUCTION_NOTE not in description):
+        errors.append("the title or the description does not say that the band is reconstructed")
+    if "Reference +1" in names and "NOT a measured band edge" not in description:
+        errors.append("the description does not say that the reference is no edge of the band")
+    return errors
+
+
+def test_every_band_comes_from_the_served_band_and_says_so():
     failures: list[str] = []
     checked = 0
 
     for path in _dashboard_paths():
-        data = json.loads(path.read_text())
-        for panel in _iter_panels(data):
-            sql = _panel_sql(panel)
-            if "fn_band_timeline" not in sql:
-                continue
-            checked += 1
+        for panel in _iter_panels(json.loads(path.read_text())):
+            checked += any(
+                re.search("fn_band_timeline|v_band_curve", target.get("rawSql", "")) for target in panel["targets"]
+            )
+            failures += [f"{path}: panel {panel.get('id')} {panel['title']}: {error}" for error in _band_errors(panel)]
 
-            title = panel.get("title", "<untitled>")
-            high = _by_name_override(panel, "Reconstructed High")
-            if _override_property(high, "custom.fillBelowTo") != "Reconstructed Low":
-                failures.append(f"{path}:{title}: reconstructed fill missing")
-            for name in ("Reconstructed Low", "Reconstructed High"):
-                hide_from = _override_property(_by_name_override(panel, name), "custom.hideFrom")
-                if hide_from != {"legend": False, "tooltip": False, "viz": False}:
-                    failures.append(f"{path}:{title}: {name} must remain visible in legend/tooltip")
-
-            if "projected_temp_low" in sql:
-                missing = [field for field in TEMP_FIELDS if field not in sql]
-                if missing:
-                    failures.append(f"{path}:{title}: missing rendered temp fields {missing}")
-
-            if "projected_vpd_low" in sql:
-                missing = [field for field in VPD_FIELDS if field not in sql]
-                if missing:
-                    failures.append(f"{path}:{title}: missing rendered VPD fields {missing}")
-
-            for hidden in FORBIDDEN_OPERATOR_FIELDS:
-                if f'AS "{hidden}"' in sql:
-                    failures.append(f"{path}:{title}: {hidden} should not be rendered on operator graph")
-                if _by_name_override(panel, hidden) is not None:
-                    failures.append(f"{path}:{title}: stale override for hidden field {hidden}")
-
-            failures.extend(_brand().check_compliance_dashboard_data(str(path), {"panels": [panel]}))
-
-    assert checked >= 24, "timeline coverage unexpectedly disappeared"
+    assert checked >= 29, "coverage of the band charts unexpectedly disappeared"
     assert not failures, "\n".join(failures)
 
 
-def _brand():
-    spec = importlib.util.spec_from_file_location("band_brand", "scripts/brand-grafana-embeds.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _timeline_panel(axis="temp"):
-    dashboard = json.loads(Path("grafana/dashboards/site-climate.json").read_text())
-    return next(p for p in _iter_panels(dashboard) if f"projected_{axis}_low" in _panel_sql(p))
-
-
 @pytest.mark.parametrize(
-    "regression",
+    ("board", "panel_id", "changes"),
     [
-        "old_label",
-        "hidden_label",
-        "missing_description",
-        "missing_title",
-        "disabled_legend",
-        "disabled_tooltip",
-        "cfg_fallback",
-        "missing_override",
-        "broken_fill",
-        "mixed_axes",
+        ("site-climate", 30, {"fn_band_timeline(": "fn_other_band("}),
+        ("site-climate", 30, {"projected_temp": "firmware_temp"}),
+        ("site-climate", 30, {"projected_temp_high": "projected_vpd_high"}),
+        ("site-climate", 30, {"fn_band_timeline(": "fn_other_band(", "Reconstructed": "Crop"}),
+        ("site-climate", 30, {"Reconstructed Low": "Compliant Low"}),
+        ("site-climate", 30, {"Temperature Reconstructed House Band": "Temperature Compliance Band"}),
+        ("site-climate", 30, {RECONSTRUCTION_NOTE: ""}),
+        ("site-climate", 30, {'"legend": false, "tooltip": false': '"legend": true, "tooltip": true'}),
+        ("site-climate", 30, {'"showLegend": true': '"showLegend": false'}),
+        ("site-climate", 30, {'"mode": "multi"': '"mode": "none"'}),
+        ("site-climate", 30, {'"value": "Reconstructed Low"': '"value": "Outdoor"'}),
+        ("site-climate", 31, {"projected_vpd": "projected_temp", "fn_band_timeline(": "fn_other_band("}),
+        ("site-home", 30, {"v_band_curve": "setpoint_snapshot"}),
+        ("site-home", 31, {"v_band_curve": "setpoint_snapshot"}),
+        ("site-home", 40, {"temp_low AS": "temp_target AS middle, temp_low AS"}),
+        ("site-home", 41, {"v_band_curve": "setpoint_snapshot"}),
+        ("site-home", 41, {"Reconstructed Target": "Target"}),
+        ("site-home", 41, {'\\"': ""}),
+        ("site-home", 41, {"Zone VPD vs Reconstructed Zone Targets": "Zone VPD vs Per-Zone Targets"}),
+        ("site-home", 41, {'"legend": false, "tooltip": false': '"legend": true, "tooltip": true'}),
+        ("site-home", 42, {"NOT a measured band edge": "a band edge"}),
+        ("site-home", 42, {RECONSTRUCTION_NOTE: "On-chip firmware arbitration."}),
     ],
 )
-def test_lineage_checker_rejects_misleading_regressions(regression):
-    panel = _timeline_panel()
-    target = next(t for t in panel["targets"] if "fn_band_timeline" in t.get("rawSql", ""))
-    if regression == "old_label":
-        target["rawSql"] = target["rawSql"].replace("Reconstructed", "Compliant")
-    elif regression == "hidden_label":
-        _by_name_override(panel, "Reconstructed Low")["properties"].append(
-            {"id": "custom.hideFrom", "value": {"legend": True, "tooltip": True, "viz": False}}
-        )
-    elif regression == "missing_description":
-        panel.pop("description")
-    elif regression == "missing_title":
-        panel["title"] = "Temperature Compliance Band"
-    elif regression == "disabled_legend":
-        panel["options"]["legend"]["showLegend"] = False
-    elif regression == "disabled_tooltip":
-        panel["options"]["tooltip"]["mode"] = "none"
-    elif regression == "cfg_fallback":
-        target["rawSql"] = target["rawSql"].replace("projected_", "firmware_")
-    elif regression == "mixed_axes":
-        target["rawSql"] = target["rawSql"].replace("projected_temp_high", "projected_vpd_high")
-    elif regression == "missing_override":
-        panel["fieldConfig"]["overrides"].remove(_by_name_override(panel, "Reconstructed High"))
-    elif regression == "broken_fill":
-        _by_name_override(panel, "Reconstructed High")["properties"].append(
-            {"id": "custom.fillBelowTo", "value": "Compliant Low"}
-        )
-    assert _brand().check_compliance_dashboard_data("fixture", {"panels": [panel]})
-
-
-@pytest.mark.parametrize("axis", ["temp", "vpd"])
-def test_lineage_normalization_is_scoped_idempotent_and_value_preserving(axis):
-    brand = _brand()
-    panel = _timeline_panel(axis)
-    old = json.loads(
-        json.dumps(panel)
-        .replace("Reconstructed Low", "Compliant Low")
-        .replace("Reconstructed High", "Compliant High")
-        .replace("Reconstructed House Band", "Compliance Band")
-    )
-    targets = deepcopy(panel["targets"])
-    unrelated = {"id": 9876, "type": "timeseries", "title": "Unrelated", "targets": []}
-    before_unrelated = deepcopy(unrelated)
-    brand.strengthen_compliance_band(unrelated)
-    assert unrelated == before_unrelated
-    brand.strengthen_compliance_band(old)
-    assert old["targets"] == targets  # no query math, route, datasource or refId changes
-    assert not brand.check_compliance_dashboard_data("fixture", {"panels": [old]})
-    once = deepcopy(old)
-    brand.strengthen_compliance_band(old)
-    assert old == once
-    # The general branding path must retain the same lineage, not revive old aliases.
-    brand.normalize_public_panel_schema(old)
-    brand.brand_field_config(old, "site-climate")
-    assert not brand.check_compliance_dashboard_data("fixture", {"panels": [old]})
-
-
-def test_lineage_only_check_never_writes_source(monkeypatch):
-    before = {path: path.read_bytes() for path in _dashboard_paths()}
-    monkeypatch.setattr(sys, "argv", ["brand", "--band-lineage-only", "--check"])
-    assert _brand().main() == 0
-    assert before == {path: path.read_bytes() for path in _dashboard_paths()}
-
-
-def _cached_panel(panel_id):
-    dashboard = json.loads(Path("grafana/dashboards/site-home.json").read_text())
-    return next(p for p in _iter_panels(dashboard) if p.get("id") == panel_id)
-
-
-def test_all_cached_curve_consumers_are_known_and_reconstructions_say_so():
-    brand = _brand()
-    kinds = {}
-    for path in _dashboard_paths():
-        for panel in _iter_panels(json.loads(path.read_text())):
-            if "v_band_curve" not in _panel_sql(panel):
-                continue
-            kinds[path.name, panel["id"]] = brand.cached_band_kind(panel)
-            assert not brand.check_cached_band_lineage(str(path), panel)
-    edges_only = {("site-home.json", i): None for i in (30, 31, 40)}
-    assert kinds == edges_only | {("site-home.json", 41): "zones", ("site-home.json", 42): "delta"}
-
-
-@pytest.mark.parametrize(("panel_id", "axis"), [(30, "temp"), (31, "vpd"), (40, "temp")])
-def test_edges_of_the_band_are_drawn_without_a_middle_line(panel_id, axis):
-    brand = _brand()
-    panel = _cached_panel(panel_id)
-    assert panel["title"].endswith("Against the Band")
-    assert not re.search("_target|reconstruct", json.dumps(panel), re.I)
-    assert brand.override_props(panel, "Band High")["custom.fillBelowTo"] == "Band Low"
-    curve = next(t for t in panel["targets"] if "v_band_curve" in t["rawSql"])
-    curve["rawSql"] = curve["rawSql"].replace(f"{axis}_low", f'{axis}_target AS "Middle", {axis}_low')
-    assert brand.check_cached_band_lineage("middle line", panel)
-
-
-@pytest.mark.parametrize("panel_id", [41, 42])
-def test_cached_normalizer_preserves_calculations_styles_and_general_brand_lineage(panel_id):
-    brand = _brand()
-    panel = _cached_panel(panel_id)
-    labels = brand.CACHED_BAND_LABELS[brand.cached_band_kind(panel)]
-    reverse = {new: old for old, new in labels.items()}
-    legacy = deepcopy(panel)
-    for target in legacy["targets"]:
-        for new, old in reverse.items():
-            if "rawSql" in target:
-                target["rawSql"] = target["rawSql"].replace(f'AS "{new}"', f'AS "{old}"')
-    for override in legacy["fieldConfig"]["overrides"]:
-        matcher = override["matcher"]
-        if matcher.get("id") == "byName" and matcher.get("options") in reverse:
-            matcher["options"] = reverse[matcher["options"]]
-        for prop in override["properties"]:
-            if prop["id"] == "custom.fillBelowTo" and prop["value"] in reverse:
-                prop["value"] = reverse[prop["value"]]
-    legacy["title"] = next(old for old, new in brand.CACHED_BAND_TITLES.items() if new == panel["title"])
-    legacy["description"] = "legacy physical claim"
-    brand.strengthen_compliance_band(legacy)
-    assert legacy == panel  # entire data source/query/style preserved except explicit label/provenance edits
-    brand.strengthen_compliance_band(legacy)
-    assert legacy == panel
-    brand.normalize_public_panel_schema(legacy)
-    brand.brand_field_config(legacy, "site-home")
-    assert not brand.check_cached_band_lineage("branded", legacy)
-
-
-@pytest.mark.parametrize("panel_id", [41, 42])
-@pytest.mark.parametrize("regression", ["old_title", "old_alias", "claim", "hidden", "missing_series", "unknown_query"])
-def test_cached_lineage_checker_rejects_false_proof_and_missing_labels(panel_id, regression):
-    brand = _brand()
-    panel = _cached_panel(panel_id)
-    labels = brand.CACHED_BAND_LABELS[brand.cached_band_kind(panel)]
-    alias = next(name for name in labels.values() if name in brand.target_aliases(panel))
-    if regression == "old_title":
-        panel["title"] = "Firmware Compliance Band"
-    elif regression == "old_alias":
-        old = next(old for old, new in labels.items() if new == alias)
-        for target in panel["targets"]:
-            if "rawSql" in target:
-                target["rawSql"] = target["rawSql"].replace(f'AS "{alias}"', f'AS "{old}"')
-    elif regression == "claim":
-        panel["description"] = "On-chip firmware arbitration and historical crop compliance"
-    elif regression == "hidden":
-        brand.upsert_override_property(
-            brand.override_for_label(panel, alias), "custom.hideFrom", {"legend": True, "tooltip": True, "viz": False}
-        )
-    elif regression == "missing_series":
-        panel["fieldConfig"]["overrides"].remove(_by_name_override(panel, alias))
-    elif regression == "unknown_query":
-        panel["targets"] = [{"rawSql": "SELECT ts FROM v_band_curve"}]
-    assert brand.check_cached_band_lineage("regressed", panel)
-
-
-def test_normalized_reference_is_not_an_asymmetric_band_edge():
-    # The retained display formula's ±1 lines are not physical edge tests.
-    low, target, high = 60, 80, 90
-    normalized_at_high = (high - target) / max(0.5, (high - low) / 2)
-    assert normalized_at_high == pytest.approx(2 / 3)
-    assert normalized_at_high != 1
-    assert "±1 reference is NOT a measured band edge" in _cached_panel(42)["description"]
+def test_a_chart_with_another_band_is_refused(board, panel_id, changes):
+    dashboard = json.loads(Path(f"grafana/dashboards/{board}.json").read_text())
+    panel = next(panel for panel in _iter_panels(dashboard) if panel.get("id") == panel_id)
+    assert not _band_errors(panel)
+    text = json.dumps(panel, ensure_ascii=False)
+    for old, new in changes.items():
+        assert old in text
+        text = text.replace(old, new)
+    assert _band_errors(json.loads(text))

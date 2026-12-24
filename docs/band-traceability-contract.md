@@ -43,12 +43,9 @@ crop-outcome compliance and observed firmware consumption. The existing green
 fill is a reference band, not a pass/fail signal. These four-edge charts do not
 provide the separate six-series qualification or replace target lineage.
 
-`scripts/brand-grafana-embeds.py --band-lineage-only` updates this contract and
-the cached-curve consumers below without broad styling changes;
-add `--check` for a read-only check. The general branding path preserves it too.
-Run `scripts/gen-grafana-dashboard-cms.py` and its `--check` gate to regenerate
-the owning ConfigMaps without changing dashboard UID, panel ID, SQL values or
-bucket assignment. Source/render parity is not live acceptance: verify the
+`tests/test_13_grafana_band_traceability.py` refuses a chart that breaks this contract or takes its band from another
+query. [grafana-graph-authoring.md](grafana-graph-authoring.md) says how to change a chart and generate its ConfigMap.
+Source/render parity is not live acceptance: verify the
 exact Argo revision is Synced + Healthy, loaded dashboard JSON has the new
 contract, and representative temperature/VPD panels actually render legible
 titles, legend and tooltip. A cached PNG or healthy old revision is insufficient.
