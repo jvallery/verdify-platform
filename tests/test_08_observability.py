@@ -739,28 +739,6 @@ class TestOverrideEventsWiring:
         with open(path) as f:
             return f.read()
 
-    def test_override_flags_struct_has_expected_fields(self):
-        body = self._read(self.TYPES_PATH)
-        assert "struct OverrideFlags" in body, "OverrideFlags struct missing"
-        required = [
-            "occupancy_blocks_equipment",
-            "fog_gate_rh",
-            "fog_gate_temp",
-            "fog_gate_window",
-            "relief_cycle_breaker",
-            "seal_blocked_temp",
-            "vpd_dry_override",
-            "summer_vent_active",
-            "vent_mist_assist",
-            "fog_heat_assist",
-        ]
-        for field in required:
-            assert field in body, f"OverrideFlags missing field: {field}"
-
-    def test_evaluate_overrides_function_exists(self):
-        body = self._read(self.LOGIC_PATH)
-        assert "evaluate_overrides(" in body, "evaluate_overrides() pure function must be defined in greenhouse_logic.h"
-
     def test_gh_overrides_text_sensor_declared(self):
         body = self._read(self.HARDWARE_PATH)
         assert "gh_overrides" in body, "gh_overrides text_sensor missing from hardware.yaml"
@@ -1184,16 +1162,14 @@ class TestClimateIntentControllerObservability:
     }
 
     def test_firmware_uses_climate_decision_in_live_mode_path(self):
-        logic = (REPO_ROOT / "firmware/lib/greenhouse_logic.h").read_text()
-        assert "evaluate_climate_decision(" in logic
-        assert "evaluate_climate_" + "s" + "hadow_decision" not in logic
-        assert "ClimateActionDecision climate_decision = evaluate_climate_decision(in, sp, state);" in logic
-        assert "Mode mode = climate_action_to_mode(selected_action);" in logic
+        controls = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
+        assert "climate_law::step_checked(law_state, law_in" in controls
+        assert "climate_law::relay_pass(" in controls
 
     def test_controls_publish_primary_climate_fields(self):
         controls = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
         hardware = (REPO_ROOT / "firmware/greenhouse/hardware.yaml").read_text()
-        assert "describe_effective_climate_decision(mode, sensor_in, setpts, ctl_state, relay_out)" in controls
+        assert "climate_law::describe_law_decision(" in controls
         assert "evaluate_climate_decision(sensor_in, setpts, ctl_state)" not in controls
         legacy_prefix = "climate_" + "s" + "hadow"
         assert legacy_prefix not in controls
