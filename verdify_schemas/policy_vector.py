@@ -97,8 +97,7 @@ def live_wire_fields() -> tuple[TunableDef, ...]:
 
 
 # FROZEN LAYOUT (#1633 release 4, coordinator shape B). The 48 slots stay as the retired experiment defined them.
-# Five slots are live settings: mister_engage_delay_s, mister_min_off_s, mister_water_budget_gal,
-# outdoor_staleness_max_s and sw_direct_wet_gate_enabled. The other 43 are RESERVED
+# Two slots are live settings: mister_water_budget_gal and outdoor_staleness_max_s. The other 46 are RESERVED
 # (tunable_registry.RESERVED_WIRE_SLOTS): never written, never read, never shown; they only keep the layout. Nothing
 # sends or receives a policy vector. verdify_schemas/tests/test_policy_vector.py pins this split.
 _WIRE_FIELDS: tuple[TunableDef, ...] = tuple(sorted(WIRE_SLOT_DEFS.values(), key=lambda d: d.wire_id or 0))

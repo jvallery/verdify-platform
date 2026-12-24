@@ -96,7 +96,7 @@ test("+ Setting lists numeric settings in an open panel's unit, never the Band i
   expect(list.getByRole("link", { name: /Scheduled-mist RH ceiling/ }).getAttribute("href")).toBe("/graphs?range=72h&set=band_vpd_low_sm&set=sched_mist_rh_max_pct");
   expect(text(list.getByRole("link", { name: /Scheduled-mist RH ceiling/ }))).toMatch(/^Scheduled-mist RH ceilingsched_mist_rh_max_pct · % · device \d+\.0%$/);
   expect(text(dialog())).toContain("VPD low edge at solar noonband_vpd_low_sm · kPa · device 0.86 kPaOn the charts");
-  expect(text(dialog())).not.toMatch(/band_house|band_center|sw_gl_main_auto_mode|mister_min_off_s/);
+  expect(text(dialog())).not.toMatch(/band_house|band_center|sw_gl_main_auto_mode|mister_hysteresis_kpa/);
   fireEvent.click(list.getByRole("button", { name: "Close" }));
   expect(dialog().open).toBe(false);
 });

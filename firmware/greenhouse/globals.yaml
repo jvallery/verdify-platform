@@ -358,11 +358,6 @@ globals:
     restore_value: no
     initial_value: '0.0'
 
-  - id: direct_wet_gate_enabled
-    type: bool
-    restore_value: no
-    initial_value: 'true'
-
   # Retired compatibility state. The commissioned wall sequence never arms a
   # global post-feed hold: fertilizer turns off and wall-local clean flush starts
   # immediately. Kept at zero so older readback consumers remain harmless.
@@ -843,11 +838,6 @@ globals:
     restore_value: no
     initial_value: '0.0'
 
-  - id: mister_engage_delay_s
-    type: int
-    restore_value: no
-    initial_value: '45'
-
   - id: mister_on_s
     type: int
     restore_value: no
@@ -924,7 +914,7 @@ globals:
     initial_value: '0'
 
   # Per-zone last turn-OFF stamp (ms). Powers the mister re-fire dwell fence
-  # (mister_min_off_s): a zone may not re-energize within mister_min_off_s of
+  # (climate_law::MISTER_MIN_OFF_S): a zone may not re-energize within 45 s of
   # its own last off, collapsing sub-gap chatter without touching zone choice.
   - id: last_off_south_ms
     type: uint32_t
@@ -988,17 +978,6 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
-
-  # Mister re-fire dwell floor (s). A zone may not re-energize within this of
-  # its own last turn-off — suppresses the sub-gap on/off chatter the misters
-  # (uniquely among relays) had no min-on/off protection against. Default 45s
-  # == the designed pulse gap, so it only fences re-fires FASTER than the
-  # intended cadence (never extends a normal pulse / never over-waters).
-  # Planner-tunable for cycling reduction; firmware-clamped to a sane minimum.
-  - id: mister_min_off_s
-    type: int
-    restore_value: no
-    initial_value: '45'
 
   - id: mister_vpd_at_start
     type: float

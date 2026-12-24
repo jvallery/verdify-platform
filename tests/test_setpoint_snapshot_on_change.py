@@ -64,9 +64,6 @@ def test_float32_noise_is_not_a_change_and_a_real_change_is():
     assert ingestor.readback_unchanged("temp_high", float32(80.3), 80.3)
     assert not ingestor.readback_unchanged("mister_water_budget_gal", 160.3, 170.3)
     assert not ingestor.readback_unchanged("temp_high", 80.0, 80.01)
-    # Second-quantized readbacks keep their registry tolerance of one second.
-    assert ingestor.readback_unchanged("mister_min_off_s", 45.0, 45.6)
-    assert not ingestor.readback_unchanged("mister_min_off_s", 45.0, 46.5)
     store = ingestor.ReadbackStore({"mister_water_budget_gal": (160.3, T0, 3)})
     chosen = ingestor.readbacks_to_store(
         {"mister_water_budget_gal": float32(160.3)}, store, now=T0 + timedelta(minutes=1), generation=3, written_at={}
@@ -258,7 +255,7 @@ def test_smoke_reads_the_pass_and_the_newest_row_of_each_canonical_field():
     assert "SELECT DISTINCT ON (parameter) parameter FROM setpoint_snapshot" in smoke
     assert "ts>now()-interval '2 hours'" in smoke
     # Review F1, then release 4 (shape B): the expected count is the live wire fields, the only canonical fields the
-    # controller still reads back; the 43 reserved slots have no readback.
+    # controller still reads back; the reserved slots have no readback.
     assert '[ "${snapshot_count}" = "${expected_fields}" ]' in smoke
     assert "if n in LIVE_WIRE_FIELDS" in smoke
     assert '= "48" ]' not in smoke and "len(CANONICAL_FIELD_ORDER) == 48" not in smoke

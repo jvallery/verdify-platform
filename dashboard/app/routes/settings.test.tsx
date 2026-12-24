@@ -27,7 +27,7 @@ type Row = { param: string; label: string; group: string; control_class: string;
 /** What reads each row, as the generator gives it, for a fixture rendered before `Setting.effect`. */
 const ANCHORS = ["sr", "sm", "ss", "mid"], ZONES = ["center", "south", "west", "east"];
 const UNUSED = new Set([
-  "mister_engage_delay_s", "mister_min_off_s", "sw_direct_wet_gate_enabled", "mister_hysteresis_kpa", "site_pressure_hpa", "direct_wet_min_temp_f",
+  "mister_hysteresis_kpa", "site_pressure_hpa", "direct_wet_min_temp_f",
   ...ZONES.flatMap((zone) => ANCHORS.map((anchor) => `zone_vpd_target_${zone}_${anchor}`)),
   ...["below", "above"].flatMap((side) => ZONES.map((zone) => `zone_vpd_width_${side}_${zone}`)),
   ...["center", "south", "west"].map((zone) => `zone_priority_${zone}`),
@@ -195,7 +195,7 @@ test("a band point and the drying cost limit open read-only with a link to their
   expect(within(dialog()).getByRole("link", { name: "Change on Drying" }).getAttribute("href")).toBe("/climate/drying");
   expect(screen.queryByLabelText("New value")).toBeNull();
   cleanup(); stopFixtureApi();
-  await open("/settings?edit=mister_engage_delay_s");
+  await open("/settings?edit=mister_hysteresis_kpa");
   expect(text(dialog().querySelector(".ctl-no-effect"))).toBe("Nothing on this controller reads this setting: changing it changes nothing.");
   expect(screen.getByLabelText("New value")).toBeTruthy();
   cleanup(); stopFixtureApi();

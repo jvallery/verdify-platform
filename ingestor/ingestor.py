@@ -3981,7 +3981,7 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
         published,
         ts,
         canonical_complete=shared.transport_readbacks_ready(generation)
-        # Release 4: the live wire fields only; the 43 reserved slots have no entity and no readback.
+        # Release 4: the live wire fields only; the reserved slots have no entity and no readback.
         and {spec.name for spec in live_wire_fields()} <= {param for _ts, param, _val in stored_rows},
     )
     log.info(

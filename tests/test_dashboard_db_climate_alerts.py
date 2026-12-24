@@ -158,11 +158,9 @@ def test_delivery_reads_each_requested_value_against_its_readback(dsn):
             "gl_main_sunset_hour",
             [(ts, 20.0 if ts < t0 - 46 * MIN else 19.0) for ts in every(t0, 3 * H, 1 * MIN, step=MIN)],
         )
-        # Matches by the confirmation's tolerances: a binary32 readback, and 1 s on a second-valued setting.
+        # Matches by the confirmation's tolerances: a binary32 readback.
         await request(conn, t0 - 2 * H, "vpd_low", 0.8, confirmed_at=t0 - 2 * H + MIN)
         await readbacks(conn, "vpd_low", [(t0 - MIN, 0.800000011920929)])
-        await request(conn, t0 - 2 * H, "mister_min_off_s", 30.0, confirmed_at=t0 - 2 * H + MIN)
-        await readbacks(conn, "mister_min_off_s", [(t0 - MIN, 30.6)])
         # A superseded newest request is not what the host asks for; an esp32 row is the controller's own.
         await request(conn, t0 - 2 * H, "gl_grow_sunset_hour", 21.0, status="superseded")
         await readbacks(conn, "gl_grow_sunset_hour", [(t0 - MIN, 20.0)])
@@ -218,8 +216,16 @@ def test_legacy_band_scalars_are_not_judged_while_the_controller_runs_its_own_ba
 def test_a_controller_restart_opens_nothing_for_values_the_dispatcher_re_pushes_within_15_minutes(dsn):
     """K1: the restart reverts held settings to boot values; the dispatcher re-pushes them 3 to 10 minutes later."""
     restart = 30 * MIN
-    held = {"gl_main_sunset_hour": (20.0, 19.0), "gl_grow_sunset_hour": (21.0, 20.0), "mister_min_off_s": (30.0, 20.0)}
-    repushed_after = {"gl_main_sunset_hour": 3 * MIN, "gl_grow_sunset_hour": 7 * MIN, "mister_min_off_s": 10 * MIN}
+    held = {
+        "gl_main_sunset_hour": (20.0, 19.0),
+        "gl_grow_sunset_hour": (21.0, 20.0),
+        "outdoor_staleness_max_s": (660.0, 600.0),
+    }
+    repushed_after = {
+        "gl_main_sunset_hour": 3 * MIN,
+        "gl_grow_sunset_hour": 7 * MIN,
+        "outdoor_staleness_max_s": 10 * MIN,
+    }
 
     async def body(conn, t0):
         for parameter, (asked, boot) in held.items():

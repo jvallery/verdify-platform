@@ -451,7 +451,7 @@ class TestContractDriftGuardrails:
         # The zone VPD targets and the safety limits are no longer dispatched (the third flash deleted their
         # entities, RULINGS AE7a).
         assert "safety_defaults" not in tasks_source
-        assert "for param, val in mister_defaults.items():" in tasks_source
+        assert "mister_defaults" not in tasks_source  # #1967
         assert "readback_drift = _readback_drift(param, planned_val)" in tasks_source
         assert "Dispatcher readback drift" in tasks_source
 
@@ -631,7 +631,7 @@ class TestSprint18Wiring:
 
         from verdify_schemas.tunable_registry import REGISTRY
 
-        for param in ("mister_engage_delay_s", "mister_all_delay_s"):
+        for param in ("outdoor_staleness_max_s", "mister_all_delay_s"):
             spec = REGISTRY[param]
             assert tasks._PHYSICS_INVARIANTS[param] == (spec.fw_clamp_lo, spec.fw_clamp_hi)
 
@@ -839,8 +839,8 @@ class TestSetpointConfirmation:
         entity_map = _repo_entity_map()
         sensors_source = (REPO_ROOT / "firmware" / "greenhouse" / "sensors.yaml").read_text()
         # Package 4.3 (A3) deleted the dwell gate, the all-zone delay and the fog minimum times (the relay layer's
-        # compiled constants now); the engage delay keeps its readback.
-        expected = {"mister_engage_delay_s"}
+        # compiled constants now); #1967 deleted the engage delay.
+        expected = {"outdoor_staleness_max_s"}
         assert expected <= set(entity_map.CFG_READBACK_MAP.values())
         for param in expected:
             assert param in sensors_source
@@ -911,7 +911,6 @@ class TestEntityMapCoverage:
             # Mister defaults
             "mister_engage_kpa",
             "mister_all_kpa",
-            "mister_engage_delay_s",
             "mister_all_delay_s",
             "mister_center_penalty",
         }
@@ -1132,7 +1131,6 @@ def test_second_based_cfg_readback_rounding_does_not_force_repush():
     original_readback = tasks_mod.shared.cfg_readback.get("mister_pulse_on_s")
     try:
         assert tasks_mod.readback_values_equivalent("mister_pulse_on_s", 33.0, 33.75)
-        assert tasks_mod.readback_values_equivalent("mister_engage_delay_s", 38.0, 37.5)
         assert not tasks_mod.readback_values_equivalent("mister_pulse_on_s", 30.0, 33.75)
 
         tasks_mod.shared.cfg_readback["mister_pulse_on_s"] = 33.0

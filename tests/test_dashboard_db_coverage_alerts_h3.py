@@ -142,7 +142,7 @@ def test_reviewer_write_is_judged_after_the_first_counters_row_plus_the_grace_as
             await change(conn, t0 - 55 * MIN, "temp_high", 80.0, "plan")  # inside the 10 min grace
             await change(conn, t0 - 5 * MIN, "vpd_high", 1.2, "iris")
             await change(conn, t0 - 3 * MIN, "fan_stage", 2.0, "band")
-            await change(conn, t0 - 2 * MIN, "mister_min_off_s", 30.0, "manual")
+            await change(conn, t0 - 2 * MIN, "outdoor_staleness_max_s", 660.0, "manual")
             row = await read(conn)
             assert row["cutover"] == t0 - 50 * MIN
             env = cov.reviewer_write_alert(row)
@@ -257,19 +257,21 @@ def test_utilities_drying_refusal_probes_and_owner_held(dsn):
             )
         assert cov.probes_alert(await conn.fetch(cov.PROBES_SQL))["details"]["off_median"] == ["temp_west"]
 
-        await change(conn, t0 - 3 * 24 * 60 * MIN, "mister_min_off_s", 30.0, "manual", t0 - 3 * 24 * 60 * MIN)
-        await change(conn, t0 - 60 * MIN, "mister_min_off_s", 30.0, "esp32")  # observations are not desired rows
-        snap = "INSERT INTO setpoint_snapshot (ts, parameter, value) VALUES ($1, 'mister_min_off_s', $2)"
+        await change(conn, t0 - 3 * 24 * 60 * MIN, "outdoor_staleness_max_s", 660.0, "manual", t0 - 3 * 24 * 60 * MIN)
+        await change(
+            conn, t0 - 60 * MIN, "outdoor_staleness_max_s", 660.0, "esp32"
+        )  # observations are not desired rows
+        snap = "INSERT INTO setpoint_snapshot (ts, parameter, value) VALUES ($1, 'outdoor_staleness_max_s', $2)"
         # readbacks stored on change (ALERTS-3): the held value, then one differing readback 40 minutes ago
-        await conn.execute(snap, t0 - 2 * 24 * 60 * MIN, 30.0)
-        await conn.execute(snap, t0 - 10 * MIN, 30.0)
-        await conn.execute(snap, t0 - 5 * MIN, 45.0)
+        await conn.execute(snap, t0 - 2 * 24 * 60 * MIN, 660.0)
+        await conn.execute(snap, t0 - 10 * MIN, 660.0)
+        await conn.execute(snap, t0 - 5 * MIN, 600.0)
         assert cov.owner_held_alert(await conn.fetch(cov.OWNER_HELD_SQL)) is None  # differing for 5 minutes only
         await conn.execute("DELETE FROM setpoint_snapshot WHERE ts > $1", t0 - 60 * MIN)
-        await conn.execute(snap, t0 - 40 * MIN, 45.0)
+        await conn.execute(snap, t0 - 40 * MIN, 600.0)
         rows = await conn.fetch(cov.OWNER_HELD_SQL)
-        assert cov.owner_held_alert(rows)["details"]["changed"] == {"mister_min_off_s": [30.0, 45.0]}
-        await change(conn, t0 - 20 * MIN, "mister_min_off_s", 45.0, "band", t0 - 19 * MIN)
+        assert cov.owner_held_alert(rows)["details"]["changed"] == {"outdoor_staleness_max_s": [660.0, 600.0]}
+        await change(conn, t0 - 20 * MIN, "outdoor_staleness_max_s", 600.0, "band", t0 - 19 * MIN)
         assert cov.owner_held_alert(await conn.fetch(cov.OWNER_HELD_SQL)) is None  # newest desired is not the owner's
 
     scenario(dsn, body)

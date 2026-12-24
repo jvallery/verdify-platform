@@ -957,9 +957,7 @@ def test_only_values_a_dispatcher_block_resolves_count_as_dispatcher_defaults():
     for param in _common.LIGHTING_POLICY_PARAMS:
         assert dispatcher._dispatcher_resolves(param, lighting_circuit=False), param
         assert not dispatcher._dispatcher_resolves(param, lighting_circuit=True), param
-    for param in (
-        dispatcher.LIGHTING_CIRCUIT_RESOLVED_PARAMS | _common.DIRECT_WET_POLICY_PARAMS | _common.MISTER_DEFAULTS
-    ):
+    for param in dispatcher.LIGHTING_CIRCUIT_RESOLVED_PARAMS | _common.DIRECT_WET_POLICY_PARAMS:
         assert dispatcher._dispatcher_resolves(param, lighting_circuit=True), param
 
 

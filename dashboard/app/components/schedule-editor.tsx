@@ -17,7 +17,7 @@ import { useToast } from "./toast";
 const LABEL_MAX = 60;
 export const GONE_TEXT = "This schedule no longer exists";
 const DISABLED_TEXT = "Disabled: this schedule will not run";
-const GAP_HINT = "The controller never pulses closer than mister_min_off_s";
+const GAP_HINT = "The controller leaves at least 45 s between two pulses of a line";
 const EMPTY_LINES: readonly IrrigationLine[] = [];
 
 type NumberKey = "on_s" | "count" | "gap_s" | "prewet_s" | "flush_s";

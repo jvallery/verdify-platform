@@ -202,8 +202,6 @@ def test_every_row_carries_the_effect_the_settings_service_serves(payload):
 def test_scenario_rows_the_screens_and_named_fixtures_rely_on(rows):
     staleness = rows["outdoor_staleness_max_s"]
     assert (staleness["readback"]["value"], staleness["applied_from"]) == (660.0, "default")
-    off = rows["mister_min_off_s"]
-    assert (off["readback"]["value"], off["applied_from"]) == (45.0, "default")
     # Release C: no row carries a plan block, and none applies from a plan.
     assert all("plan" not in row and row["applied_from"] != "plan" for row in rows.values())
     agent = rows["mister_water_budget_gal"]
