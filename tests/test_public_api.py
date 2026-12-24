@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
+import io
 from pathlib import Path
 
 import asyncpg
@@ -154,3 +156,28 @@ def test_a_saved_dashboard_passes_whole_and_half_of_one_is_unavailable(monkeypat
     response = ask(api, "GET", f"/api/public/dashboards/{next(iter(api.grafana_public.BY_TOKEN))}")
     assert response.status_code == status
     assert response.json() == (document if status == 200 else {"detail": "Saved public dashboard or panel unavailable"})
+
+
+@pytest.mark.parametrize("reply", ["empty", "truncated", "timeout", "complete"])
+def test_only_complete_panel_images_are_cacheable(monkeypatch, reply):
+    api = load_api()
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+
+    def render(request, timeout):
+        if reply == "timeout":
+            raise TimeoutError
+        return io.BytesIO({"empty": b"", "truncated": png[:-1], "complete": png}[reply])
+
+    monkeypatch.setenv("GRAFANA_RENDERER_TOKEN", "fixture")
+    monkeypatch.setattr(api.grafana_public.urllib.request, "urlopen", render)
+    uid, entry = next(iter(api.grafana_public.CATALOG.items()))
+    panel = next(iter(entry["panels"]))
+    response = ask(api, "GET", f"/render/d-solo/{uid}/chart?panelId={panel}")
+    if reply == "complete":
+        assert response.status_code == 200 and response.content == png
+        assert response.headers["cache-control"] == "public, max-age=60"
+    else:
+        assert response.status_code == 502
+        assert "public" not in response.headers.get("cache-control", "")
