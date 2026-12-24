@@ -389,6 +389,7 @@ during the boot grace:
 - `relay_counters` (version 2): lifetime starts (`h1`, `h2`, `f1`, `f2`, `fg`, `vt`) and run seconds (`h1s` and so on)
   of heat1, heat2, fan1, fan2, fog and vent; persisted. A start is an OFF-to-ON edge after the relay layer has run.
 - `outdoor_source`, `band_source`, `sntp_valid`, and `climate_law_constants` (the hash of the compiled constants).
+- `gl_light_source`: the light the lamps go by, `house`, `roof` or `clock` (contract, section 9.4).
 - **Controller health**, every 60 s: Free Heap Minute Low and Largest Heap Block Minute Low (kB), Control Loop Worst
   Minute (ms), NVS Write Worst Minute (ms, 0 when nothing was written), each over its own one-minute window; Restart
   Count (persisted); NVS Used Entries and NVS Free Entries; Loop Stack High Water (bytes never used); WiFi Disconnect
