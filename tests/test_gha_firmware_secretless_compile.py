@@ -44,12 +44,11 @@ class FirmwareProfileTest(unittest.TestCase):
         f = self.root / "firmware"
         f.mkdir()
         (f / "greenhouse.yaml").write_text("api:\n  services:\n    - service: example\n      then: []\n")
-        (f / "greenhouse-recovery.yaml").write_text("packages:\n  base: !include greenhouse.yaml\n")
         (f / "build_api_batch_patch.py").write_text("VERSION='2026.11.1'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         self.commands = []
-        self.ram_used = {}
+        self.ram_used = 113000
 
     def tearDown(self):
         os.chdir(self.old)
@@ -97,11 +96,12 @@ class FirmwareProfileTest(unittest.TestCase):
             for prefix in ("xtensa-esp-elf", "xtensa-esp32-elf", "xtensa-esp32s2-elf", "xtensa-esp32s3-elf"):
                 for suffix in ("as", "g++", "gcc", "ld"):
                     (pkg / "bin" / f"{prefix}-{suffix}").write_bytes(b"NONDEPLOYABLE compiler fixture")
-            ram = self.ram_used.get(config.stem, 113000)
             shown = self.version_override or self.version
             patch_line = "" if self.omit_patch_line else MODULE.PATCH_LINE.format(version=shown) + "\n"
             return subprocess.CompletedProcess(
-                cmd, 0, f"{patch_line}RAM:   [=         ]  34.5% (used {ram} bytes from 327680 bytes)\n".encode()
+                cmd,
+                0,
+                f"{patch_line}RAM:   [=         ]  34.5% (used {self.ram_used} bytes from 327680 bytes)\n".encode(),
             )
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -109,11 +109,10 @@ class FirmwareProfileTest(unittest.TestCase):
     omit_patch_line = False
     version_override = None
 
-    def invoke(self, runner=None, version="2026.11.1", bound=None, target=""):
+    def invoke(self, runner=None, version="2026.11.1", bound=None):
         self.version = version
         env = {
             "FLEET_CI_HEAD_REVISION": bound or self.source,
-            "FIRMWARE_TARGET": target,
             "OTA_PASSWORD": "not-forwarded",
             "KUBECONFIG": "/not-forwarded",
         }
@@ -133,15 +132,15 @@ class FirmwareProfileTest(unittest.TestCase):
             MODULE.main()
         return json.loads(out.getvalue().split("FIRMWARE_SECRETLESS_RECEIPT=")[1])
 
-    def test_both_targets_compile_and_real_generated_cpp_negative_is_required(self):
+    def test_the_firmware_compiles_and_real_generated_cpp_negative_is_required(self):
         # An ignored operator secret and symlink are not read/exported.
         (self.root / "firmware/secrets.yaml").symlink_to("/definitely-not-readable-live-secret")
         receipt = self.invoke()
-        self.assertEqual([x["target"] for x in receipt["targets"]], list(MODULE.TARGETS))
+        self.assertEqual([x["target"] for x in receipt["targets"]], ["greenhouse"])
         self.assertFalse(receipt["deployable"])
         self.assertFalse(receipt["physical_qualification"])
         self.assertEqual(receipt["generated_cpp_negative"]["result"], "expected_compile_failure")
-        self.assertEqual(sum(c[-2] == "compile" for c, _ in self.commands), 3)
+        self.assertEqual(sum(c[-2] == "compile" for c, _ in self.commands), 2)
         self.assertEqual(
             (self.root / "firmware/greenhouse.yaml").read_text(),
             "api:\n  services:\n    - service: example\n      then: []\n",
@@ -151,29 +150,6 @@ class FirmwareProfileTest(unittest.TestCase):
         self.assertEqual(sum(len(p["compiler_binaries"]) for p in packages), 16)
         self.assertFalse(Path(self.commands[-1][1]["env"]["PLATFORMIO_CORE_DIR"]).exists())
         self.assertEqual(receipt["platformio_core"], "private-download")
-        self.assertEqual(receipt["shard"], "all")
-
-    def test_greenhouse_shard_compiles_one_target_and_owns_the_negative(self):
-        # #1535: the compile runs as one matrix shard per target.
-        receipt = self.invoke(target="greenhouse")
-        self.assertEqual(receipt["shard"], "greenhouse")
-        self.assertEqual([x["target"] for x in receipt["targets"]], ["greenhouse"])
-        self.assertEqual(receipt["generated_cpp_negative"]["result"], "expected_compile_failure")
-        self.assertEqual(sum(c[-2] == "compile" for c, _ in self.commands), 2)
-        self.assertEqual(sum(len(p["compiler_binaries"]) for p in receipt["compiler_provenance"]["packages"]), 16)
-
-    def test_recovery_shard_compiles_only_recovery_without_the_negative(self):
-        receipt = self.invoke(target="greenhouse-recovery")
-        self.assertEqual(receipt["shard"], "greenhouse-recovery")
-        self.assertEqual([x["target"] for x in receipt["targets"]], ["greenhouse-recovery"])
-        self.assertNotIn("generated_cpp_negative", receipt)
-        self.assertEqual(sum(c[-2] == "compile" for c, _ in self.commands), 1)
-        self.assertTrue(all(Path(c[-1]).name == "greenhouse-recovery.yaml" for c, _ in self.commands))
-
-    def test_unknown_target_refuses_before_compilation(self):
-        with self.assertRaisesRegex(RuntimeError, "unknown FIRMWARE_TARGET"):
-            self.invoke(target="greenhouse-typo")
-        self.assertFalse(self.commands)
 
     def test_baked_core_of_the_job_image_is_used_in_place(self):
         # #1535: the verdify-esphome-ci image installs the platform and toolchain
@@ -282,36 +258,35 @@ class FirmwareProfileTest(unittest.TestCase):
                 self.invoke(broken)
 
     def test_static_dram_gate_prints_one_line_and_fails_above_the_limit(self):
-        # Review F3-UR-4 (RULINGS W9a): one FIRMWARE_STATIC_DRAM line per target, the greenhouse limit 114,128 B.
-        self.ram_used = {"greenhouse": 114128}
+        # Review F3-UR-4 (RULINGS W9a): one FIRMWARE_STATIC_DRAM line, the limit 114,128 B.
+        self.ram_used = 114128
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            MODULE.static_dram_gate("greenhouse", b"RAM:   [===       ]  34.8% (used 114128 bytes from 327680 bytes)\n")
+            MODULE.static_dram_gate(b"RAM:   [===       ]  34.8% (used 114128 bytes from 327680 bytes)\n")
         self.assertEqual(
             out.getvalue().strip(), "FIRMWARE_STATIC_DRAM target=greenhouse used=114128 limit=114128 of=327680 PASS"
         )
         receipt = self.invoke()
-        self.assertEqual({t["target"]: t["static_dram_bytes"] for t in receipt["targets"]}["greenhouse"], 114128)
-        self.ram_used = {"greenhouse": 114129}
+        self.assertEqual([t["static_dram_bytes"] for t in receipt["targets"]], [114128])
+        self.ram_used = 114129
         with self.assertRaisesRegex(RuntimeError, "static DRAM 114129 B above the 114128 B limit"):
             self.invoke()
         with self.assertRaisesRegex(RuntimeError, "no RAM line"):
-            MODULE.static_dram_gate("greenhouse", b"Linking .pioenvs/greenhouse/firmware.elf\n")
-        self.assertIsNone(MODULE.static_dram_gate("greenhouse-recovery", b""))
+            MODULE.static_dram_gate(b"Linking .pioenvs/greenhouse/firmware.elf\n")
 
     def test_image_size_gate_fails_above_85_percent_of_the_ota_slot(self):
         # #1719: the image may fill at most 85 % of the 0x1C0000 B app slot (1,559,756 B).
         self.assertEqual(MODULE.IMAGE_LIMIT_BYTES, 1559756)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            MODULE.image_size_gate("greenhouse", 1559756)
+            MODULE.image_size_gate(1559756)
         self.assertEqual(
             out.getvalue().strip(),
             "FIRMWARE_IMAGE_SIZE target=greenhouse bytes=1559756 limit=1559756 slot=1835008 pct=85.0 PASS",
         )
         with self.assertRaisesRegex(RuntimeError, "image 1559757 B above 1559756 B"):
-            MODULE.image_size_gate("greenhouse", 1559757)
-        # The compile path applies it to every target's image: the fixture image passes, a lowered limit fails.
+            MODULE.image_size_gate(1559757)
+        # The compile path applies it to the image: the fixture image passes, a lowered limit fails.
         receipt = self.invoke()
         self.assertTrue(all(0 < t["binary_bytes"] <= MODULE.IMAGE_LIMIT_BYTES for t in receipt["targets"]))
         with patch.object(MODULE, "IMAGE_LIMIT_BYTES", 4):
@@ -445,9 +420,3 @@ class EsphomeCiImageTest(unittest.TestCase):
                 key = line.split(":", 1)[0].strip()
                 if line == line.lstrip() and ":" in line:
                     self.assertNotIn(key, pillow_components, f"{config}: {key} needs pillow")
-
-    def test_recovery_firmware_inherits_the_baked_esp32_block(self):
-        recovery = (ROOT / "firmware/greenhouse-recovery.yaml").read_text()
-        self.assertNotIn("\nesp32:\n", recovery)
-        self.assertRegex(recovery, r"\npackages:\n\s+base: !include greenhouse\.yaml\n")
-        self.assertIn("greenhouse-recovery", MODULE.TARGETS)

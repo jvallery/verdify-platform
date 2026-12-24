@@ -32,12 +32,8 @@ from verdify_schemas.tunable_registry import get, planner_effective_bounds
 
 # Second-based tunables whose cfg_* readbacks the firmware quantizes to whole
 # seconds, so a readback within 1 s of the requested value is the same value.
-SECOND_READBACK_ABS_TOLERANCE_PARAMS = frozenset(
-    {
-        "mister_engage_delay_s",
-        "mister_min_off_s",
-    }
-)
+# None since #1967: every setting in seconds has a grid of whole seconds.
+SECOND_READBACK_ABS_TOLERANCE_PARAMS: frozenset[str] = frozenset()
 
 _BINARY32 = struct.Struct("<f")
 _UINT32 = struct.Struct("<I")

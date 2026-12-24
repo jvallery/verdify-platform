@@ -433,7 +433,7 @@ PY
   #    (its system_state marker, or the newest readback) must be under 300 s old
   #    and each canonical field the controller still reads back must have a row
   #    in the last 2 hours. Only the live wire fields (LIVE_WIRE_FIELDS) are
-  #    settings; release 4 keeps the other 43 slots as reserved layout with no
+  #    settings; the other 46 slots stay as reserved layout with no
   #    entity and no readback, so they are not expected.
   echo "[3] setpoint observation — fresh snapshot"
   local snapshot fields snapshot_age snapshot_count expected_fields=""

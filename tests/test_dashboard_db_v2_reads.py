@@ -1123,7 +1123,7 @@ def test_every_setting_row_carries_the_effect_the_settings_service_gives_it(buil
 
     effects = {item.param: item.effect for item in result.items}
     assert effects == {param: settings.setting_effect(param) for param in effects}
-    assert (effects["band_temp_low_sr"], effects["mister_engage_delay_s"], effects["band_house_temp_low"]) == (
+    assert (effects["band_temp_low_sr"], effects["mister_hysteresis_kpa"], effects["band_house_temp_low"]) == (
         "controller",
         "none",
         "host",

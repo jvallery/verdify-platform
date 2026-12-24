@@ -29,7 +29,7 @@
 # Runtime provenance, as in api/Dockerfile: repo-build passes the exact 40-hex
 # revision as GIT_SHA. A build without it falls back to the detached
 # checkout's .git/HEAD (from a linked worktree, pass GIT_SHA).
-FROM registry.vallery.net/jvallery/estate-ci/mirror/docker.io/library/python@sha256:cc55e4ded9c95f6ce2133b3d096db43f214d280c2a8af65d83e246c8fa7d168c AS source-metadata
+FROM registry.vallery.net/jvallery/estate-ci/mirror/docker.io/library/python@sha256:639364d4a5f8ea3f1385367ce81264561e3c007813f5a4f637a5ff6387341571 AS source-metadata
 ARG GIT_SHA=unknown
 COPY .git /tmp/verdify-git-metadata
 RUN set -eu; \
@@ -43,7 +43,7 @@ RUN set -eu; \
     printf '%s\n' "$candidate" > /out/source-revision; \
     chmod 0444 /out/source-revision
 
-FROM registry.vallery.net/jvallery/estate-ci/mirror/docker.io/library/python@sha256:cc55e4ded9c95f6ce2133b3d096db43f214d280c2a8af65d83e246c8fa7d168c
+FROM registry.vallery.net/jvallery/estate-ci/mirror/docker.io/library/python@sha256:639364d4a5f8ea3f1385367ce81264561e3c007813f5a4f637a5ff6387341571
 
 # The PGDG signing key is the vendored copy that the qualifier also reads. The
 # build checks it against the qualifier's pinned SHA-256 (PGDG_KEY_SHA256)

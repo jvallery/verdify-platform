@@ -93,4 +93,6 @@ test("gaps in the record: runs of empty buckets at least 5 minutes and two bucke
   ]);
   expect(recordGaps(series, "missing", measured)).toEqual([]);
   expect(recordGaps(null, "k", measured)).toEqual([]);
+  // A daily view's day without a value is not "no record": the PAR meter may have reported for 97% of it.
+  expect(recordGaps({ ...series, series: { k: { ...series.series.k, source: "scorecard" } } }, "k", measured)).toEqual([]);
 });

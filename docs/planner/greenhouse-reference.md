@@ -120,12 +120,29 @@ measured watts are from October 21 to December 23, 2026
   on December 23, it needs no correction, but it can be off by about 15%. The older one gives lux.
 - **Water:** the meter (DAE AS200U-75P) gives one pulse a gallon and counts all water, the sink and a hose included. Its
   scale was never checked.
-- **Not usable:** carbon dioxide. **Not measured:** the level in the rack's tank, gas, the lamps' electricity.
+- **Not measured:** carbon dioxide (no value of its probe could be used), the level in the rack's tank, gas, the lamps'
+  electricity.
 
 ## Protection Limits
 
 - At or above 100 F: vent open, both fans, both heaters off.
 - At or below 40 F: vent closed, fans off, both heaters on, fog and misters off.
+
+## Light Meters
+
+- **PAR meter** (DFRobot SEN0641, first reading November 24, 2026, `climate.ppfd_umol_m2_s`): it counts the light that
+  plants use, and it alone makes the daily light sum. The comparison with the light on the roof (roof lux x 0.0185) gives
+  no reason for a correction factor, but it cannot exclude an error of about 15%. On the clear days from December 7 to
+  16, 2026, between 9:45 and 14:15 MST, its best 15 minutes show 0.41 to 0.47 of the light on the roof, and by the
+  maker's sheets the glazing lets 0.50 to 0.57 through. Before and after these hours shadows fall on the roof station
+  itself, so the share can be much higher and says nothing about the meter. Over the whole of these days the meter got
+  0.28 to 0.30, because shadows cross it. From November 25 to December 1 it got only about 0.21. Why the share rose is
+  not known, so do not compare the days before December 7 with the days after. After dark all lamps together add only
+  about 1 umol/m2/s there.
+- **Older light meter** (analog, `climate.lux`): lux = volts at the pin x 5/3.3 x 65,535/5. A reading of 0 means 2,820 lx
+  or less, because its input cannot show less. It can be off by about 1,200 lx plus 20%. Stored values above 0 are
+  2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware that reports `gl_light_source`. Before that time the
+  lowest value is 2,820 instead of 0; with the new firmware no value lies between 0 and 2,820.
 
 ## Utility Rates
 

@@ -482,8 +482,6 @@ inline bool irr_due(const IrrSlot& s, const IrrClock& c, IrrOccurrence& occ) {
 }
 
 // ── CRC-32 (IEEE 802.3, reflected 0xEDB88320) ────────────────────────────────
-// A small local copy: policy_crc32 lives in policy_vector.h, which pulls in the
-// generated policy headers.
 
 inline uint32_t irr_crc32_update(uint32_t crc, const uint8_t* data, size_t len) {
   crc = ~crc;

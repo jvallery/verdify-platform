@@ -24,8 +24,8 @@ from tasks import confirmation, dispatcher  # noqa: E402
         ("mister_vpd_weight", 0.75, 0.75, True),
         ("mister_vpd_weight", 0.7501, 0.75, True),
         ("mister_vpd_weight", 0.70, 0.75, False),
-        ("mister_engage_delay_s", 44.0, 45.0, True),
-        ("mister_engage_delay_s", 43.0, 45.0, False),
+        ("outdoor_staleness_max_s", 600.0, 600.0, True),
+        ("outdoor_staleness_max_s", 570.0, 600.0, False),
     ],
 )
 def test_normalized_desired_observed_comparison(parameter, observed, desired, equivalent):
@@ -168,7 +168,7 @@ async def test_confirmation_awaits_no_readback_for_a_setting_the_controller_does
     controller does not list, and keeps it while the controller lists it."""
     from entity_map import PARAM_TO_ENTITY
 
-    param = "mister_min_off_s"  # a live routed setting (release 4 deleted mister_vpd_weight)
+    param = "outdoor_staleness_max_s"  # a live routed setting (release 4 deleted mister_vpd_weight)
     scanned: list[list[str]] = []
 
     class Connection:

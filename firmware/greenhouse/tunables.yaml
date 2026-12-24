@@ -1,20 +1,5 @@
 ###############################################################################
 # greenhouse/tunables.yaml -- user-adjustable settings exposed to Home Assistant
-#
-# Policy tranche 2 (#586, audit §8.9): entity STATE lambdas for policy wire
-# fields are runtime-gated (verdify_policy::policy_read / _read_b) — while an
-# experiment manifest is armed the entity displays the ACTIVE policy value the
-# control tick actually consumes; while inactive it shows the legacy global,
-# bit-identical to pre-Lane-E behavior.
-#
-# set_action WRITERS deliberately stay on the legacy globals: they ARE the
-# write path being demoted. While an experiment is armed the planner-side
-# writers are already demoted host-side (#584/#597: MCP set_tunable/set_plan
-# and the forecast engine record proposals instead of writing), and any write
-# that still lands here only touches the legacy global, which no armed
-# consumer reads — it cannot actuate until the experiment disarms. These
-# writer sites are explicitly allowlisted in
-# firmware/policy_consumer_manifest.json with this justification.
 ###############################################################################
 
 number:
@@ -85,34 +70,6 @@ number:
           id(site_pressure_hpa) = x;
           id(num_site_pressure).publish_state(x);
 
-  # --- Mister timing (seconds) ----------------------------------------
-  - platform: template
-    id: num_mister_engage_delay
-    name: "Mister Engage Delay (s)"
-    min_value: 30
-    max_value: 300
-    step: 30
-    lambda: "return verdify_policy::policy_read(verdify_policy::kPF_mister_engage_delay_s, id(mister_engage_delay_s));"
-    set_action:
-      - lambda: |
-          int val = int(roundf(x));
-          if(val < 30) val = 30;
-          if(val > 300) val = 300;
-          id(mister_engage_delay_s) = val;
-          id(num_mister_engage_delay).publish_state(val);
-
-  - platform: template
-    id: num_mister_min_off
-    name: "Mister Min Off (s)"
-    min_value: 30
-    max_value: 120
-    step: 5
-    lambda: "return verdify_policy::policy_read(verdify_policy::kPF_mister_min_off_s, id(mister_min_off_s));"
-    set_action:
-      - lambda: |
-          id(mister_min_off_s) = (int)x;
-          id(num_mister_min_off).publish_state(x);
-
   # Phase 3 (#1671): the drying cost limit (contract phase3-entities; owner-only).
   - platform: template
     id: num_dry_cost_limit_kwh_per_kg
@@ -135,7 +92,7 @@ number:
     min_value: 120
     max_value: 1800
     step: 30
-    lambda: "return verdify_policy::policy_read(verdify_policy::kPF_outdoor_staleness_max_s, id(outdoor_staleness_max_s));"
+    lambda: "return id(outdoor_staleness_max_s);"
     set_action:
       - lambda: |
           int v = (int)x; if(v < 120) v = 120; if(v > 1800) v = 1800;
@@ -209,7 +166,7 @@ number:
     min_value: 100
     max_value: 300
     step: 10
-    lambda: "return verdify_policy::policy_read(verdify_policy::kPF_mister_water_budget_gal, id(mister_water_budget_gal));"
+    lambda: "return id(mister_water_budget_gal);"
     set_action:
       - lambda: |
           id(mister_water_budget_gal) = x;
@@ -581,23 +538,6 @@ number:
 # Users can toggle these switches in the UI, which updates the corresponding
 # global variables.  Each switch publishes its new state so HA stays in sync.
 switch:
-
-  - platform: template
-    id: sw_direct_wet_gate_enabled
-    name: "Direct Wet Gate Enabled"
-    optimistic: false
-    restore_mode: RESTORE_DEFAULT_ON
-    lambda: "return verdify_policy::policy_read_b(verdify_policy::kPF_sw_direct_wet_gate_enabled, id(direct_wet_gate_enabled));"
-    turn_on_action:
-      - lambda: |
-          id(cfg_first_pull_ok) = true;
-          id(direct_wet_gate_enabled) = true;
-          id(sw_direct_wet_gate_enabled).publish_state(true);
-    turn_off_action:
-      - lambda: |
-          id(cfg_first_pull_ok) = true;
-          id(direct_wet_gate_enabled) = false;
-          id(sw_direct_wet_gate_enabled).publish_state(false);
 
   - platform: template
     id: sw_gl_main_auto

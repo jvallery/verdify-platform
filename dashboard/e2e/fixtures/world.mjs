@@ -250,8 +250,8 @@ function inBand(now) {
     get settings() { return made(this, "settings", baseSettings(now)); },
     set settings(rows) { made(this, "settings", rows); },
     activity: [
-      { id: 14, ts: iso(written), actor: actor("iris", "iris"), action: "plan.write", target: planId, detail: { trigger: "SUNRISE", changes: [{ param: "outdoor_staleness_max_s", at: iso(at("13:00")), value: 720 }, { param: "mister_min_off_s", at: iso(at("16:30")), value: 55 }] }, reason: "Hot, dry afternoon: engage misting earlier from 13:00 and widen the pulse gap at dusk.", state: "confirmed", confirmed_at: iso(written + 2 * MINUTE), request_id: null },
-      { id: 13, ts: iso(at("06:30")), actor: actor("system", "forecast-engine"), action: "setting.write", target: "mister_min_off_s", detail: { before: 45, value: 50 }, reason: "Forecast rule: hot afternoon", state: "confirmed", confirmed_at: iso(at("06:31")), request_id: null },
+      { id: 14, ts: iso(written), actor: actor("iris", "iris"), action: "plan.write", target: planId, detail: { trigger: "SUNRISE", changes: [{ param: "outdoor_staleness_max_s", at: iso(at("13:00")), value: 720 }, { param: "mister_hysteresis_kpa", at: iso(at("16:30")), value: 0.15 }] }, reason: "Hot, dry afternoon: engage misting earlier from 13:00 and widen the pulse gap at dusk.", state: "confirmed", confirmed_at: iso(written + 2 * MINUTE), request_id: null },
+      { id: 13, ts: iso(at("06:30")), actor: actor("system", "forecast-engine"), action: "setting.write", target: "mister_hysteresis_kpa", detail: { before: 0.1, value: 0.12 }, reason: "Forecast rule: hot afternoon", state: "confirmed", confirmed_at: iso(at("06:31")), request_id: null },
       { id: 12, ts: iso(at("06:45", -1)), actor: JASON, action: "alert.ack", target: "88", detail: { alert_type: "relay_stuck" }, reason: "breaker reset", state: null, confirmed_at: null, request_id: "4f9d2c1e-7b8a-4c3d-9e2f-1a2b3c4d5e6f" },
       { id: 11, ts: iso(at("07:31", -3)), actor: JASON, action: "irrigation.run", target: "L01", detail: { minutes: 12, command_id: "0b6c3f52-1d4e-4a7b-8c9d-2e3f4a5b6c7d" }, reason: "Flush the stagnant line", state: null, confirmed_at: null, request_id: "0b6c3f52-1d4e-4a7b-8c9d-2e3f4a5b6c7d" },
     ],
@@ -517,7 +517,7 @@ export const FIXTURES = {
       ...world.activity.filter((row) => row.action === "irrigation.run").slice(0, 1),
       entry({
         id: 21, ts: iso(at("06:30")), actor: actor("system", "forecast-engine"), action: "plan.write", target: `preemptive-${local(at("06:30")).date.replaceAll("-", "")}-0630`,
-        detail: { changes: [{ param: "mister_min_off_s", before: 45, value: 60 }], rule: "hot afternoon", rule_id: 3 },
+        detail: { changes: [{ param: "mister_hysteresis_kpa", before: 0.1, value: 0.15 }], rule: "hot afternoon", rule_id: 3 },
         // The engine's setpoint_plan.reason, which VD-65 also logs as the row's reason.
         reason: "Forecast: hot afternoon — temp_f > 88 (actual 92 at 14:00)",
       }),
@@ -534,8 +534,8 @@ export const FIXTURES = {
         id: 24, ts: plan.written_at, actor: actor("iris", "iris"), action: "plan.write", target: plan.plan_id,
         detail: {
           changes: [
-            { ts: iso(at("13:00")), param: "outdoor_staleness_max_s", value: 720 }, { ts: iso(at("16:30")), param: "mister_min_off_s", value: 55 },
-            { ts: iso(at("19:00")), param: "mister_engage_delay_s", value: 90 },
+            { ts: iso(at("13:00")), param: "outdoor_staleness_max_s", value: 720 }, { ts: iso(at("16:30")), param: "mister_hysteresis_kpa", value: 0.15 },
+            { ts: iso(at("19:00")), param: "site_pressure_hpa", value: 845 },
           ],
           trigger_id: "5f0c6a1e-2b7d-4c9a-8e3f-1d2c3b4a5e6f", planner_instance: "iris",
         },
@@ -551,8 +551,8 @@ export const FIXTURES = {
   // #1133: more activity than one API-17 page holds at its default limit of 50, so the log offers Load older.
   "activity-paged": (world) => {
     world.activity = Array.from({ length: 60 }, (_, index) => ({
-      id: 100 + index, ts: iso(world.now - (index + 1) * MINUTE), actor: JASON, action: "setting.write", target: "mister_min_off_s",
-      detail: { before: 45, value: 50 }, reason: null, state: null, confirmed_at: null, request_id: null,
+      id: 100 + index, ts: iso(world.now - (index + 1) * MINUTE), actor: JASON, action: "setting.write", target: "mister_hysteresis_kpa",
+      detail: { before: 0.1, value: 0.12 }, reason: null, state: null, confirmed_at: null, request_id: null,
     }));
   },
   "flow-valves-closed": (world) => { flowWithValvesClosed(world, world.now - 4 * MINUTE); },

@@ -54,7 +54,6 @@ archive/
 reports/
 reports
 firmware/test/replay_overrides
-firmware/test/test_policy_vector
 firmware/test/test_running_alone
 firmware/artifacts/
 # The dashboard browser suite's traces and results (dashboard/playwright.config.ts).
@@ -65,8 +64,6 @@ firmware/artifacts/
 
 .claude-tmp/
 .claude/
-firmware/test/test_policy_engine
-firmware/test/test_policy_recovery
 
 # Agent instructions live in AGENTS.md only (estate rule R22). The repo-pod runtime may write a
 # briefing-only CLAUDE.md into the worktree until its runtime change ships; never commit it.

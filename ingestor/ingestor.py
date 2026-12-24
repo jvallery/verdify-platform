@@ -118,7 +118,6 @@ from verdify_schemas import (
     SystemStateRow,
     normalize_moisture_exchange_telemetry,
 )
-from verdify_schemas.policy_transport import POLICY_IDENTITY_SENSOR
 from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
 from verdify_schemas.tunable_registry import get as get_tunable
@@ -2466,8 +2465,7 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
             """INSERT INTO v_runtime_diagnostics_write (
                    ts, wifi_rssi, heap_bytes, heap_min_free_kb, heap_largest_free_block_kb,
                    uptime_s, probe_health, reset_reason,
-                   firmware_version, active_probe_count, relief_cycle_count, vent_latch_timer_s,
-                   sealed_timer_s, vpd_watch_timer_s, mist_backoff_timer_s, vent_mist_assist_active,
+                   firmware_version, active_probe_count,
                    effective_heat_target_f, effective_cool_stage2_delta_f,
                    effective_vpd_hysteresis_kpa, effective_dehum_aggressive_kpa,
                    controller_time_epoch, controller_local_hour, sntp_valid, sntp_miss_count,
@@ -2478,7 +2476,7 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
                )
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
                        $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,
-                       $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39)""",
+                       $28, $29, $30, $31, $32, $33)""",
             ts,
             diag.wifi_rssi,
             diag.heap_bytes,
@@ -2489,12 +2487,6 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
             diag.reset_reason,
             diag.firmware_version,
             diag.active_probe_count,
-            diag.relief_cycle_count,
-            diag.vent_latch_timer_s,
-            diag.sealed_timer_s,
-            diag.vpd_watch_timer_s,
-            diag.mist_backoff_timer_s,
-            diag.vent_mist_assist_active,
             diag.effective_heat_target_f,
             diag.effective_cool_stage2_delta_f,
             diag.effective_vpd_hysteresis_kpa,
@@ -2536,12 +2528,6 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
             "reset_reason": diag.reset_reason,
             "firmware_version": diag.firmware_version,
             "active_probe_count": diag.active_probe_count,
-            "relief_cycle_count": diag.relief_cycle_count,
-            "vent_latch_timer_s": diag.vent_latch_timer_s,
-            "sealed_timer_s": diag.sealed_timer_s,
-            "vpd_watch_timer_s": diag.vpd_watch_timer_s,
-            "mist_backoff_timer_s": diag.mist_backoff_timer_s,
-            "vent_mist_assist_active": diag.vent_mist_assist_active,
             "effective_heat_target_f": diag.effective_heat_target_f,
             "effective_cool_stage2_delta_f": diag.effective_cool_stage2_delta_f,
             "effective_vpd_hysteresis_kpa": diag.effective_vpd_hysteresis_kpa,
@@ -3527,13 +3513,6 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
         elif not val:
             return
 
-        # Lane C/E contract v2 (#586): the ONE aggregated policy-identity echo.
-        # Its raw payload is cached in shared.policy_readback and never becomes
-        # a climate column.
-        if obj_id == POLICY_IDENTITY_SENSOR:
-            shared.policy_readback[POLICY_IDENTITY_SENSOR] = val
-            return
-
         # #1633 release 3: the gap-log replay lines (contracts gap-log section 9), never a system_state row.
         if obj_id == gap_replay.GAP_REPLAY_SENSOR:
             gap_replay.host.receive(val)
@@ -3572,16 +3551,18 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
                     return
                 shared.payload_rejected_since.pop(obj_id, None)
             old = state.system.get(entity)
-            # climate_law_state (60 s heartbeat), outdoor_source (every 300 s) and climate_law_constants (hourly)
-            # are stored on every receipt: the newest row's age shows the law is running, how old the controller's
-            # outdoor reading choice is, and that the constants hash belongs to the build running now. The two
-            # grow-light reasons too (the light timer and resync read a reason within 120 s). The two grow-light
-            # states are stored on change and on a 10-minute keyframe (#1662), inside the lighting views' 15 minutes.
+            # climate_law_state (60 s heartbeat), outdoor_source and gl_light_source (every 300 s) and
+            # climate_law_constants (hourly) are stored on every receipt: the newest row's age shows the law is
+            # running, how old the controller's choice of outdoor reading and of the lamps' light is, and that the
+            # constants hash belongs to the build running now. The two grow-light reasons too (the light timer and
+            # resync read a reason within 120 s). The two grow-light states are stored on change and on a 10-minute
+            # keyframe (#1662), inside the lighting views' 15 minutes.
             force_refresh = entity in {
                 "gl_main_reason",
                 "gl_grow_reason",
                 "climate_law_state",
                 "outdoor_source",
+                "gl_light_source",
                 "climate_law_constants",
             } or light_state_keyframe_due(entity, time.monotonic())
             if old != val or force_refresh:
@@ -4000,7 +3981,7 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
         published,
         ts,
         canonical_complete=shared.transport_readbacks_ready(generation)
-        # Release 4: the live wire fields only; the 43 reserved slots have no entity and no readback.
+        # Release 4: the live wire fields only; the reserved slots have no entity and no readback.
         and {spec.name for spec in live_wire_fields()} <= {param for _ts, param, _val in stored_rows},
     )
     log.info(

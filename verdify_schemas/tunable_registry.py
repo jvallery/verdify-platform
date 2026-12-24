@@ -45,8 +45,7 @@ from verdify_schemas import climate_law_constants as _K
 # ── Policy wire schema (Lane A, #582) ────────────────────────────────────────
 # WIRE_SCHEMA_VERSION versions the canonical policy-vector wire encoding
 # (header layout, per-field wire_id/kind/scale assignments). Bump it only for
-# an incompatible wire change; verdify_schemas/policy_vector.py and the
-# generated firmware/lib/policy_vector_generated.h both embed it.
+# an incompatible wire change; verdify_schemas/policy_vector.py embeds it.
 #
 # Reserved-ID policy: wire_ids are PERMANENT. They are written literally on
 # each TunableDef below — never derived from insertion or sorted order — so
@@ -247,27 +246,6 @@ REGISTRY: dict[str, TunableDef] = {
     # ─────────────────────────────────────────────────────────────────────
     # Mister engage thresholds + delays (operator settings, tier=1).
     # ─────────────────────────────────────────────────────────────────────
-    "mister_engage_delay_s": TunableDef(
-        name="mister_engage_delay_s",
-        kind="numeric",
-        min=30,
-        max=300,
-        default=45,
-        fw_clamp_lo=30,
-        fw_clamp_hi=300,
-        esp_object_id="mister_engage_delay__s_",
-        cfg_readback_object_id="cfg___mister_engage_delay__s_",
-        push_owner="operator",
-        planner_pushable=False,
-        tier=1,
-        # wire: integer seconds (ESPHome step 30) -> scale 1; [30,300] -> u16
-        wire_id=28,
-        wire_kind="u16",
-        wire_scale=1,
-        wire_unit="s",
-        notes="Operator setting; the reviewer advises only. Delay before first physical mister pulse during a sealed or vent-assist moisture cycle. "
-        "Tightened to 30-300s so plans cannot postpone humidity response through an entire stress window.",
-    ),
     "mister_on_s": TunableDef(
         name="mister_on_s",
         kind="numeric",
@@ -351,29 +329,6 @@ REGISTRY: dict[str, TunableDef] = {
     # ─────────────────────────────────────────────────────────────────────
     # Mister pulse-rotation model (tier=1). Phase-1c added cfg_* readbacks.
     # ─────────────────────────────────────────────────────────────────────
-    "mister_min_off_s": TunableDef(
-        name="mister_min_off_s",
-        kind="numeric",
-        min=30,
-        max=120,
-        default=45,
-        fw_clamp_lo=30,
-        fw_clamp_hi=120,
-        esp_object_id="mister_min_off__s_",
-        cfg_readback_object_id="cfg___mister_min_off__s_",
-        push_owner="operator",
-        planner_pushable=False,
-        tier=2,
-        # wire: integer seconds (ESPHome step 5) -> scale 1; [30,120] fits u8
-        wire_id=30,
-        wire_kind="u8",
-        wire_scale=1,
-        wire_unit="s",
-        notes="Operator setting; the reviewer advises only. Mister re-fire dwell floor: a zone may not re-energize within "
-        "this of its own last off. Default 45s == the designed pulse gap, so it "
-        "only fences sub-gap chatter (never extends a pulse / over-waters). "
-        "Raise to cut mister cycling/wear when re-fires are faster than needed.",
-    ),
     "sw_arbiter_zone_enabled": TunableDef(
         name="sw_arbiter_zone_enabled",
         kind="switch",
@@ -902,21 +857,6 @@ REGISTRY: dict[str, TunableDef] = {
         "jitter doesn't intermittently disqualify the gate.",
     ),
     # ── Sprint-15.1 vent-close interlocks (fixes 4/5/7) ──────────────
-    "sw_direct_wet_gate_enabled": TunableDef(
-        name="sw_direct_wet_gate_enabled",
-        kind="switch",
-        default=1,
-        esp_object_id="direct_wet_gate_enabled",
-        cfg_readback_object_id="cfg_direct_wet_gate_enabled",
-        push_owner="operator",
-        planner_pushable=False,
-        tier=2,
-        # wire: boolean -> one wire byte, 0x00/0x01
-        wire_id=38,
-        wire_kind="bool",
-        wire_scale=1,
-        notes="Operator setting; the reviewer advises only. Enables global biological activity and per-zone direct-wet gates for clean/fert misters and irrigation paths.",
-    ),
     # ─────────────────────────────────────────────────────────────────────
     # Legacy compatibility/readback knobs.
     # ─────────────────────────────────────────────────────────────────────
@@ -1077,11 +1017,11 @@ REGISTRY: dict[str, TunableDef] = {
 }
 
 # ── The frozen policy wire (#1633 release 4, RULINGS AE7a, AK8; coordinator shape B) ─────────────────────
-# The 48-slot wire layout (verdify_schemas/policy_vector.py, WIRE_SCHEMA_VERSION 2) stays byte-identical to what the
-# firmware carries, so no flash follows release 4. Five slots are live settings in REGISTRY (LIVE_WIRE_FIELDS). The
-# other 43 are RESERVED: their settings left with the third flash and release 4 deleted their rows; these definitions
-# only hold the slot layout (wire_id, kind, scale, bounds). Nothing writes, reads, pushes or shows them. Shrinking the
-# wire is a carry for the next firmware change.
+# The 48-slot wire layout (verdify_schemas/policy_vector.py, WIRE_SCHEMA_VERSION 2) stays as the retired experiment
+# defined it; the controller has no decoder for it (#2188). Two slots are live settings in REGISTRY
+# (LIVE_WIRE_FIELDS). The other 46 are RESERVED: 43 settings left with the third flash and release 4, three more with
+# #1967; these definitions only hold the slot layout (wire_id, kind, scale, bounds). Nothing writes, reads, pushes or
+# shows them.
 RESERVED_WIRE_SLOTS: dict[str, TunableDef] = {
     "cool_stage2_over_high_f": TunableDef(
         name="cool_stage2_over_high_f",
@@ -1971,6 +1911,61 @@ RESERVED_WIRE_SLOTS: dict[str, TunableDef] = {
             "is healthy. Tightened to 0.5 kPa max so plans stay band-relative."
         ),
     ),
+    "mister_engage_delay_s": TunableDef(
+        name="mister_engage_delay_s",
+        kind="numeric",
+        min=30,
+        max=300,
+        default=45,
+        fw_clamp_lo=30,
+        fw_clamp_hi=300,
+        esp_object_id="mister_engage_delay__s_",
+        cfg_readback_object_id="cfg___mister_engage_delay__s_",
+        push_owner="operator",
+        planner_pushable=False,
+        tier=1,
+        # wire: integer seconds (ESPHome step 30) -> scale 1; [30,300] -> u16
+        wire_id=28,
+        wire_kind="u16",
+        wire_scale=1,
+        wire_unit="s",
+        notes="A setting until 2026-12 (#1967): the controller had stopped reading it.",
+    ),
+    "mister_min_off_s": TunableDef(
+        name="mister_min_off_s",
+        kind="numeric",
+        min=30,
+        max=120,
+        default=45,
+        fw_clamp_lo=30,
+        fw_clamp_hi=120,
+        esp_object_id="mister_min_off__s_",
+        cfg_readback_object_id="cfg___mister_min_off__s_",
+        push_owner="operator",
+        planner_pushable=False,
+        tier=2,
+        # wire: integer seconds (ESPHome step 5) -> scale 1; [30,120] fits u8
+        wire_id=30,
+        wire_kind="u8",
+        wire_scale=1,
+        wire_unit="s",
+        notes="A setting until 2026-12 (#1967): the controller had stopped reading it.",
+    ),
+    "sw_direct_wet_gate_enabled": TunableDef(
+        name="sw_direct_wet_gate_enabled",
+        kind="switch",
+        default=1,
+        esp_object_id="direct_wet_gate_enabled",
+        cfg_readback_object_id="cfg_direct_wet_gate_enabled",
+        push_owner="operator",
+        planner_pushable=False,
+        tier=2,
+        # wire: boolean -> one wire byte, 0x00/0x01
+        wire_id=38,
+        wire_kind="bool",
+        wire_scale=1,
+        notes="A setting until 2026-12 (#1967): the controller had stopped reading it.",
+    ),
 }
 
 
@@ -2252,9 +2247,7 @@ _ENTITY_STEPS: dict[str, float] = {
     "gl_main_target_light_minutes": 15.0,
     "mister_all_off_s": 30.0,
     "mister_all_on_s": 30.0,
-    "mister_engage_delay_s": 30.0,
     "mister_hysteresis_kpa": 0.01,
-    "mister_min_off_s": 5.0,
     "mister_off_s": 30.0,
     "mister_on_s": 30.0,
     "mister_water_budget_gal": 10.0,
@@ -2290,16 +2283,13 @@ _ENTITY_NAMES: dict[str, str] = {
     "gl_main_target_light_minutes": "GL Main Target Light Minutes",
     "mister_all_off_s": "Mister All OFF (s)",
     "mister_all_on_s": "Mister All ON (s)",
-    "mister_engage_delay_s": "Mister Engage Delay (s)",
     "mister_hysteresis_kpa": "Mister Hysteresis (kPa)",
-    "mister_min_off_s": "Mister Min Off (s)",
     "mister_off_s": "Mister OFF (s)",
     "mister_on_s": "Mister ON (s)",
     "mister_water_budget_gal": "Mister Water Budget (gal)",
     "outdoor_staleness_max_s": "Outdoor Staleness Max (s)",
     "site_pressure_hpa": "Site Pressure (hPa)",
     "sw_arbiter_zone_enabled": "Arbiter Zone Enabled",
-    "sw_direct_wet_gate_enabled": "Direct Wet Gate Enabled",
     "sw_gl_grow_auto_mode": "GL Grow Auto Mode",
     "sw_gl_grow_out_of_service": "GL Grow Out Of Service",
     "sw_gl_grow_solar_phasing": "GL Grow Solar Phasing",
@@ -2327,7 +2317,7 @@ for _name, _spec in list(REGISTRY.items()):
 # ── The third flash (#1633 package 4.3, RULINGS AD1, AE7a) ─────────────────────
 # Host release 4 deleted the 47 rows the third flash left entity-less and the 43 settings of the reserved wire slots
 # (RESERVED_WIRE_SLOTS, above), with everything that named them.
-# LIVE_WIRE_FIELDS: the five policy-wire slots that are still settings. The other 43 of the frozen 48-slot layout are
+# LIVE_WIRE_FIELDS: the two policy-wire slots that are still settings. The other 46 of the frozen 48-slot layout are
 # reserved: never written, never read, never shown.
 LIVE_WIRE_FIELDS: frozenset[str] = frozenset(name for name, spec in REGISTRY.items() if spec.wire_id is not None)
 # The whole frozen layout: the live rows and the reserved slots, by name (policy_vector.py orders it by wire_id).
@@ -2336,11 +2326,8 @@ WIRE_SLOT_DEFS: dict[str, TunableDef] = {
     **RESERVED_WIRE_SLOTS,
 }
 assert LIVE_WIRE_FIELDS == {
-    "mister_engage_delay_s",
-    "mister_min_off_s",
     "mister_water_budget_gal",
     "outdoor_staleness_max_s",
-    "sw_direct_wet_gate_enabled",
 }, "a live wire slot changed: update policy_vector.py's frozen-layout note and its test"
 assert not LIVE_WIRE_FIELDS & set(RESERVED_WIRE_SLOTS)
 assert all(spec.wire_id is not None for spec in RESERVED_WIRE_SLOTS.values())
@@ -2582,10 +2569,7 @@ def _cfg_readback_aliases() -> dict[str, str]:
     `ingestor/entity_map.py` so old entity names remain visible in the same
     contract as the canonical `cfg_readback_object_id` route.
     """
-    return {
-        # The third flash deleted the other aliases' readbacks with their settings (RULINGS AE7a).
-        "direct_wet_gate_enabled": "sw_direct_wet_gate_enabled",
-    }
+    return {}
 
 
 # Phase 1b.2: expose as module attributes for consumers that already import

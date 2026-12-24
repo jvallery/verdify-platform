@@ -49,6 +49,10 @@ All steps are single-process and small (under 1.5 GB of memory; the fits take on
 closed-loop run takes about one second). The extraction reads the production database through
 `scripts/verdify-db.sh` with a read-only transaction and a statement timeout; run it one query at a time.
 
+`closed_loop.cpp` drives the mode state machine of that time, which has since left `firmware/lib`. Build it in a
+checkout of commit `ae486ddb`. `closed_loop2.cpp` builds against today's headers and
+runs the law only; its comparison with the old mode logic builds at commit `edc71633`.
+
 ```sh
 # bash or sh (the compiler variables rely on word splitting)
 cd docs/reviews/control-review-2026-11-15/sim

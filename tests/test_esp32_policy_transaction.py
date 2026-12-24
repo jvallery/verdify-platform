@@ -1,7 +1,7 @@
-"""esp32_push whole-vector policy transactions (#584 Lane C).
+"""esp32_push staged transactions (#584 Lane C). The irrigation program and its commands go through them.
 
 Proves at the physical chokepoint, with a mocked API client:
-- a policy transaction is NON-INTERLEAVABLE: an ordinary per-parameter push
+- a transaction is NON-INTERLEAVABLE: an ordinary per-parameter push
   queued while it runs is delivered only after every transaction call;
 - the transaction preserves default-deny (#79), the writer fences, and the
   service-availability guard.
@@ -24,19 +24,7 @@ import esp32_push  # noqa: E402
 import shared  # noqa: E402
 from esp32_push import PolicyServiceCall, push_policy_transaction  # noqa: E402
 
-POLICY_SERVICES = {
-    name: f"svc-{name}"
-    for name in (
-        "policy_begin",
-        "policy_chunk",
-        "policy_validate",
-        "policy_commit",
-        "policy_abort",
-        "irr_program_begin",
-        "irr_program_chunk",
-        "irr_program_commit",
-    )
-}
+SERVICES = {name: f"svc-{name}" for name in ("irr_program_begin", "irr_program_chunk", "irr_program_commit")}
 
 
 @pytest.fixture(autouse=True)
@@ -67,24 +55,24 @@ def _install_client(order: list) -> MagicMock:
     client.switch_command = MagicMock(return_value=None)
     shared.esp32["client"] = client
     shared.esp32["keys"] = {"mister_engage_kpa": 11, "fog_escalation_kpa": 12}
-    shared.esp32["services"] = dict(POLICY_SERVICES)
+    shared.esp32["services"] = dict(SERVICES)
     return client
 
 
 # ── Non-interleaving ────────────────────────────────────────────────────────
 
 
-def test_ordinary_push_queues_behind_an_active_policy_transaction(monkeypatch):
+def test_ordinary_push_queues_behind_an_active_transaction(monkeypatch):
     monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
     order: list = []
 
     async def scenario():
         _install_client(order)
         calls = [
-            PolicyServiceCall("policy_begin", {"generation": 1}),
-            PolicyServiceCall("policy_chunk", {"seq": 0}),
-            PolicyServiceCall("policy_validate", {}),
-            PolicyServiceCall("policy_commit", {"generation": 1}),
+            PolicyServiceCall("irr_program_begin", {"len": 584}),
+            PolicyServiceCall("irr_program_chunk", {"offset": 0}),
+            PolicyServiceCall("irr_program_chunk", {"offset": 192}),
+            PolicyServiceCall("irr_program_commit", {}),
         ]
         txn = asyncio.create_task(push_policy_transaction(calls))
         while not esp32_push.policy_transaction_active():
@@ -98,13 +86,13 @@ def test_ordinary_push_queues_behind_an_active_policy_transaction(monkeypatch):
     assert pushed == 1
     kinds = [entry[0] for entry in order]
     assert kinds == ["service", "service", "service", "service", "number"], (
-        f"ordinary command interleaved into the policy transaction: {kinds}"
+        f"ordinary command interleaved into the transaction: {kinds}"
     )
     assert [entry[1] for entry in order[:4]] == [
-        "svc-policy_begin",
-        "svc-policy_chunk",
-        "svc-policy_validate",
-        "svc-policy_commit",
+        "svc-irr_program_begin",
+        "svc-irr_program_chunk",
+        "svc-irr_program_chunk",
+        "svc-irr_program_commit",
     ]
 
 
@@ -116,7 +104,7 @@ def test_transaction_respects_default_deny_device_write_gate():
 
     async def scenario():
         _install_client(order)
-        return await push_policy_transaction([PolicyServiceCall("policy_begin", {})])
+        return await push_policy_transaction([PolicyServiceCall("irr_program_begin", {})])
 
     result = asyncio.run(scenario())
     assert not result.ok
@@ -131,7 +119,7 @@ def test_transaction_fails_when_writer_lease_not_held(monkeypatch):
 
     async def scenario():
         _install_client(order)
-        return await push_policy_transaction([PolicyServiceCall("policy_begin", {})])
+        return await push_policy_transaction([PolicyServiceCall("irr_program_begin", {})])
 
     result = asyncio.run(scenario())
     assert not result.ok
@@ -145,9 +133,9 @@ def test_transaction_fails_closed_on_missing_service(monkeypatch):
 
     async def scenario():
         _install_client(order)
-        del shared.esp32["services"]["policy_commit"]
+        del shared.esp32["services"]["irr_program_commit"]
         return await push_policy_transaction(
-            [PolicyServiceCall("policy_begin", {}), PolicyServiceCall("policy_commit", {})]
+            [PolicyServiceCall("irr_program_begin", {}), PolicyServiceCall("irr_program_commit", {})]
         )
 
     result = asyncio.run(scenario())
@@ -155,7 +143,7 @@ def test_transaction_fails_closed_on_missing_service(monkeypatch):
     assert result.failure.reason == "policy_service_unavailable"
     assert result.failure.index == 1
     # The begin call went out; nothing after the failure did.
-    assert [entry[1] for entry in order] == ["svc-policy_begin"]
+    assert [entry[1] for entry in order] == ["svc-irr_program_begin"]
 
 
 def test_transaction_fences_reconnect_mid_sequence(monkeypatch):
@@ -171,7 +159,7 @@ def test_transaction_fences_reconnect_mid_sequence(monkeypatch):
 
         client.execute_service = execute_service
         return await push_policy_transaction(
-            [PolicyServiceCall("policy_begin", {}), PolicyServiceCall("policy_commit", {})]
+            [PolicyServiceCall("irr_program_begin", {}), PolicyServiceCall("irr_program_commit", {})]
         )
 
     generation_before = shared.transport_generation

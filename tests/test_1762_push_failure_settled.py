@@ -24,8 +24,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 ALERTS = ROOT / "ingestor/tasks/alerts.py"
-PUSHED = ["gl_grow_lux_hysteresis", "gl_main_lux_threshold", "mister_engage_delay_s"]
-SECOND = ["mister_engage_delay_s"]
+PUSHED = ["gl_grow_lux_hysteresis", "gl_main_lux_threshold", "outdoor_staleness_max_s"]
+SECOND = ["outdoor_staleness_max_s"]
 
 
 def _resolver_sql() -> str:
@@ -132,17 +132,17 @@ def test_a_retired_parameter_settles_once_the_others_do(pg):
 
 def test_one_parameter_still_unequal_keeps_the_alert_open(pg):
     setup = (
-        _alert(1, ["gl_main_lux_threshold", "mister_engage_delay_s"])
+        _alert(1, ["gl_main_lux_threshold", "outdoor_staleness_max_s"])
         + "INSERT INTO setpoint_changes VALUES (now() - interval '35 minutes', 'gl_main_lux_threshold', 40000,"
-        " 'dispatcher', NULL), (now() - interval '35 minutes', 'mister_engage_delay_s', 30, 'dispatcher', NULL),"
-        " (now() - interval '2 minutes', 'mister_engage_delay_s', 31, 'esp32', NULL);"
+        " 'dispatcher', NULL), (now() - interval '35 minutes', 'outdoor_staleness_max_s', 30, 'dispatcher', NULL),"
+        " (now() - interval '2 minutes', 'outdoor_staleness_max_s', 31, 'esp32', NULL);"
         "INSERT INTO setpoint_snapshot VALUES (now() - interval '5 minutes', 'gl_main_lux_threshold', 40000),"
-        " (now() - interval '5 minutes', 'mister_engage_delay_s', 32);"
+        " (now() - interval '5 minutes', 'outdoor_staleness_max_s', 32);"
     )
     # 32 vs the requested 30 is outside the 1 s tolerance; the controller's own esp32 row is not a request.
     assert _resolved(pg, setup) == {1: "open"}
     # Inside the 1 s tolerance it settles.
-    assert _resolved(pg, "UPDATE setpoint_snapshot SET value = 31 WHERE parameter = 'mister_engage_delay_s';") == {
+    assert _resolved(pg, "UPDATE setpoint_snapshot SET value = 31 WHERE parameter = 'outdoor_staleness_max_s';") == {
         1: "resolved"
     }
 

@@ -276,23 +276,23 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:602979dc3096cc2e44e5eb6122acd3fd1085830a158d574e3e1fd53fdb1a9075
+    digest: sha256:4e5461e2370c0bae9a17f341608cacf8b86e1985a20c8e8243857b80b77a6e12
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:66a5f020903abee3b566d4992aa2eb5375f915b22ec05c204c8bf07c57813693
+    digest: sha256:b540ab7cbe4e8229e1eb1f3a935e1d5bac3d3e008613765ecc7084c9c01fe685
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:0987d737e894fae65f60883d4657ab9aea72dc052e1035721c318d525f119457
+    digest: sha256:bb617a5abcc9383b30da4c3b581e6f3842cb71b7696e6f9b695ddc834a5f5748
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:4fabfdeae635b4e4071a0eb267a95f5f6e911625141b87915557a77f2a48843c
+    digest: sha256:3ee13d633a5190db85a4cba31a8c2235f1464e72dbd1f3af4af407f3bf3bfbef
   # The grow-light writer. The #399 HA call allowlist confines this prod-only writer to the declared
   # main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream
   # @sha256 (zot custody copy, #1363) is pinned inline in the component.
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
-    digest: sha256:92449394be311723801a8520dbfbc50b26c37e41bba3693784a5d4d42c5f6b36
+    digest: sha256:852c74dc517e7661cd36d6a2a61ca7772c4b7abe7a7af0603cd8072d53ac931f
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:622fa0a9209a8bb1d130228ac2c89687714e3788b88b08d658af8efcce484626
+    digest: sha256:3bdd097ce007535fffa0776c75180336ee1649673c7387cc62ea10ce03d91596

@@ -21,7 +21,7 @@ DOCKERIGNORE = REPO_ROOT / "ci/validate.Dockerfile.dockerignore"
 # verdify-platform-ci set ran before this image became its job image). Bump it together with that mirror.
 BASE_IMAGE = (
     "registry.vallery.net/jvallery/estate-ci/mirror/docker.io/library/python"
-    "@sha256:cc55e4ded9c95f6ce2133b3d096db43f214d280c2a8af65d83e246c8fa7d168c"
+    "@sha256:639364d4a5f8ea3f1385367ce81264561e3c007813f5a4f637a5ff6387341571"
 )
 PGDG_KEY = "db/qualification/pgdg-ACCC4CF8.asc"
 KEYRING = "/etc/apt/keyrings/pgdg-ACCC4CF8.asc"

@@ -40,7 +40,6 @@ case "$step" in
     ;;
   firmware-secretless-compile)
     # The registry's inline program in its own file (ruff-formatted only) (R2: no logic in YAML).
-    # FIRMWARE_TARGET (the workflow's per-target matrix, #1535) compiles one target; unset compiles both.
     python3 ci/gha/firmware_secretless_compile.py
     ;;
   *)

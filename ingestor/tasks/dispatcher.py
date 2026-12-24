@@ -64,7 +64,6 @@ from ._common import (
     LIGHTING_CIRCUIT_SUPPORT_SENTINELS,
     LIGHTING_POLICY_PARAMS,
     LIGHTING_TARGET_MINUTE_PARAMS,
-    MISTER_DEFAULTS,
     PARAM_TO_ENTITY,
     QUIET_MODE_ENTITY,
     QUIET_STATE_ENTITIES,
@@ -144,11 +143,7 @@ LIGHTING_CIRCUIT_RESOLVED_PARAMS = frozenset(
 # parameter none of them resolves, and with no plan, returns to its registry
 # default (architecture §5.2 Release, API-11).
 DISPATCHER_DEFAULT_PARAMS = frozenset(
-    CROP_BAND_REG
-    | LIGHTING_POLICY_PARAMS
-    | LIGHTING_CIRCUIT_RESOLVED_PARAMS
-    | DIRECT_WET_POLICY_PARAMS
-    | MISTER_DEFAULTS
+    CROP_BAND_REG | LIGHTING_POLICY_PARAMS | LIGHTING_CIRCUIT_RESOLVED_PARAMS | DIRECT_WET_POLICY_PARAMS
 )
 # (parameter, reason) pairs already logged, so a skipped row logs once.
 _DESIRED_SKIPS_LOGGED: set[tuple[str, str]] = set()
@@ -367,7 +362,7 @@ def _direct_wet_defaults(lighting_row, lighting_circuit_rows) -> dict[str, float
 
     #1477 retired the activity mirror (activity_start_hour, activity_start_minute,
     activity_duration_min) these defaults used to travel with; nothing on the
-    controller read it. The two gate values and their lighting-row condition are
+    controller read it. #1967 retired the gate switch. The lighting-row condition is
     unchanged.
     """
     if not (lighting_circuit_rows or lighting_row):
@@ -400,8 +395,6 @@ def _dispatch_source(
     if param in LIGHTING_CIRCUIT_DEFAULT_PARAMS:
         return "band"
     if param in DIRECT_WET_POLICY_PARAMS:
-        return "band"
-    if param in MISTER_DEFAULTS:
         return "band"
     return "band"
 
@@ -961,16 +954,6 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
 
         # The safety limits are not dispatched: the controller compiles 40 F and 100 F, and the third flash deleted
         # their number entities (RULINGS AE7a).
-
-        # Mister tuning default: the engage delay is the one mister setting left (release 4 deleted the engage and
-        # all-zone thresholds, the all-zone delay and the center penalty with the third flash).
-        mister_defaults = {}
-        if band_row:
-            mister_defaults = {"mister_engage_delay_s": 30}
-            for param, val in mister_defaults.items():
-                if _should_skip(_last_pushed.get(param), val) and not _readback_drift(param, val):
-                    continue
-                changes.append((param, val))
 
         if quiet_active:
             log.info(

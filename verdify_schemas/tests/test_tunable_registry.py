@@ -162,10 +162,9 @@ class _TunableEntity(NamedTuple):
 def _tunable_entities(text: str) -> list[_TunableEntity]:
     """Each ``number:`` and ``switch:`` entity of a tunables.yaml text.
 
-    ``global_id`` is the global the entity's getter ``lambda:`` returns, in
-    any of its forms (``return id(g);``, ``return (float)id(g);`` and the
-    ``verdify_policy::policy_read*(kPF_<field>, id(g))`` read), or None when
-    the getter names no global or more than one.
+    ``global_id`` is the global the entity's getter ``lambda:`` returns
+    (``return id(g);`` or ``return (float)id(g);``), or None when the getter
+    names no global or more than one.
     """
     data = yaml.safe_load(text) or {}
     entities: list[_TunableEntity] = []
@@ -271,7 +270,7 @@ class TestDriftGuard:
               - platform: template
                 id: num_renamed_engage
                 name: "Renamed Engage Threshold"
-                lambda: "return verdify_policy::policy_read(verdify_policy::kPF_mister_engage_delay_s, id(mister_engage_delay_s));"
+                lambda: "return id(outdoor_staleness_max_s);"
               - platform: template
                 id: num_brand_new_knob
                 name: "Brand New Knob (s)"
@@ -465,7 +464,7 @@ class TestDriftGuard:
             == "Retired: the engine ranks zones whenever more than one is a VPD member."
         )
         assert REGISTRY["sw_arbiter_zone_enabled"].cfg_readback_object_id == "cfg_arbiter_zone_enabled"
-        # Release 4 (#1633) kept five live policy-wire slots; AR42 makes them operator settings (the reviewer
+        # Release 4 (#1633) kept five live policy-wire slots (two since #1967); AR42 makes them operator settings (the reviewer
         # advises only), so they are controller_safety rows, writable from the dashboard, not planner_policy.
         for param in LIVE_WIRE_FIELDS:
             assert REGISTRY[param].cfg_readback_object_id
@@ -552,8 +551,7 @@ class TestActivityDirectWetGuards:
         """The per-zone watering offsets/masks are the schedule layer, not a
         planner lever. They were reclassified out of the writable surface (the
         band/schedule layer pushes them every cycle; the planner pushed 0 over
-        30d live), but stay readback-visible for traceability. The genuinely
-        `sw_direct_wet_gate_enabled` master gate switch is an operator setting (AR42).
+        30d live), but stay readback-visible for traceability.
         """
         from verdify_schemas.tunable_registry import NO_EFFECT_RETIRED_REG, SCHEDULED_POLICY_REG
 
@@ -579,10 +577,8 @@ class TestActivityDirectWetGuards:
             assert name not in REGISTRY
         # Retired (wire schema v2, #588), zero firmware presence: the row left the registry (#1734 C-8).
         assert "direct_wet_stress_latest_hour" not in REGISTRY
-        assert REGISTRY["sw_direct_wet_gate_enabled"].kind == "switch"
-        assert not REGISTRY["sw_direct_wet_gate_enabled"].planner_pushable
-        assert REGISTRY["sw_direct_wet_gate_enabled"].push_owner == "operator"
-        assert REGISTRY["sw_direct_wet_gate_enabled"].cfg_readback_object_id
+        # #1967: the master gate switch, which nothing on the controller read any more.
+        assert "sw_direct_wet_gate_enabled" not in REGISTRY
 
     def test_mister_state_machine_routes_climate_by_vpd_membership(self, controls_yaml: str) -> None:
         """#1161 (F6): ADR-0007's center-only routing is gone. Each mister zone (L04 center, L07
@@ -997,13 +993,13 @@ class TestStepLabelUnitDriftGuard:
         mismatches = _step_mismatches(REGISTRY, tunables_yaml)
         assert not mismatches, f"step drift in {len(mismatches)} rows:\n  " + "\n  ".join(mismatches)
         assert REGISTRY["site_pressure_hpa"].step == 1.0
-        assert REGISTRY["mister_engage_delay_s"].step == 30.0
+        assert REGISTRY["outdoor_staleness_max_s"].step == 30.0
 
     @pytest.mark.parametrize(
         ("name", "step"),
         [
             ("site_pressure_hpa", 5.0),  # number entity, wrong step
-            ("mister_engage_delay_s", None),  # number entity, step missing
+            ("outdoor_staleness_max_s", None),  # number entity, step missing
             ("sw_occupancy_inhibit", None),  # switch entity, step not 1.0
         ],
     )
@@ -1042,7 +1038,7 @@ class TestStepLabelUnitDriftGuard:
 
         assert len(ENTITY_GRIDS) == 48
         mismatched = {}
-        # Release 4 (#1633): only the live slots are settings with a step; the 43 reserved slots have none.
+        # Release 4 (#1633): only the live slots are settings with a step; the reserved slots have none.
         for name, grid in ENTITY_GRIDS.items():
             if name not in LIVE_WIRE_FIELDS:
                 assert WIRE_SLOT_DEFS[name].wire_id is not None, name
@@ -1083,8 +1079,8 @@ class TestStepLabelUnitDriftGuard:
     def test_registry_labels_match_tunables_yaml(self, tunables_yaml: str) -> None:
         mismatches = _label_mismatches(REGISTRY, tunables_yaml)
         assert not mismatches, f"label/unit drift in {len(mismatches)} rows:\n  " + "\n  ".join(mismatches)
-        assert (REGISTRY["mister_engage_delay_s"].label, REGISTRY["mister_engage_delay_s"].unit) == (
-            "Mister Engage Delay",
+        assert (REGISTRY["outdoor_staleness_max_s"].label, REGISTRY["outdoor_staleness_max_s"].unit) == (
+            "Outdoor Staleness Max",
             "s",
         )
         assert (REGISTRY["direct_wet_min_temp_f"].label, REGISTRY["direct_wet_min_temp_f"].unit) == (
@@ -1099,8 +1095,8 @@ class TestStepLabelUnitDriftGuard:
     @pytest.mark.parametrize(
         ("name", "field", "value"),
         [
-            ("mister_engage_delay_s", "label", "Mister Engage Delay s"),
-            ("mister_engage_delay_s", "unit", "°F"),
+            ("outdoor_staleness_max_s", "label", "Outdoor Staleness Max s"),
+            ("outdoor_staleness_max_s", "unit", "°F"),
             ("direct_wet_min_temp_f", "unit", None),
             ("sw_occupancy_inhibit", "label", "sw_occupancy_inhibit"),
         ],

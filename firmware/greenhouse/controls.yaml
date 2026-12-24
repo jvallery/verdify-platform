@@ -23,56 +23,6 @@ interval:
     then:
       - lambda: |-
           const uint32_t control_loop_started_us = micros();
-          /*************** POLICY ENGINE SNAPSHOT (Lane E, #586) *****************/
-          // ONE by-value policy snapshot at the top of the control tick
-          // (audit §8.9). Until an experiment manifest is armed through the
-          // policy_* api services, psnap.experiment_active is false and every
-          // gated read below falls through to the legacy global — behavior is
-          // bit-identical to pre-Lane-E firmware (feature-off equivalence).
-          // Lazy one-time boot init: bind the NVS journal and resolve the
-          // persisted policy once the clock is valid, or conservatively boot
-          // the ROM baseline after a 5-minute SNTP grace window.
-          {
-            static bool policy_boot_done = false;
-            if (!policy_boot_done) {
-              auto boot_now = id(sntp_time).now();
-              const bool boot_clock_valid = boot_now.is_valid();
-              if (boot_clock_valid || millis() > 300000UL) {
-                verdify_policy::policy_engine().bind_storage(&esp_policy_journal());
-                const uint32_t boot_day = boot_clock_valid
-                    ? uint32_t(boot_now.year) * 1000UL + uint32_t(boot_now.day_of_year) : 0UL;
-                const verdify_policy::ResetEvent reset_ev = verdify_policy::policy_engine().boot_init(
-                    boot_clock_valid ? uint32_t(boot_now.timestamp) : 0UL, boot_clock_valid, boot_day);
-                ESP_LOGI("policy", "boot_init outcome=%d gen=%u manifest=%d water_consumed=%d",
-                         (int) reset_ev.outcome, (unsigned) reset_ev.resumed_generation,
-                         (int) reset_ev.manifest_rearmed, (int) reset_ev.water_budget_marked_consumed);
-                policy_boot_done = true;
-              }
-            }
-          }
-          auto policy_now = id(sntp_time).now();
-          const bool policy_clock_valid = policy_now.is_valid();
-          const uint32_t policy_day = policy_clock_valid
-              ? uint32_t(policy_now.year) * 1000UL + uint32_t(policy_now.day_of_year) : 0UL;
-          const verdify_policy::PolicySnapshot psnap = verdify_policy::policy_engine().on_tick(
-              policy_clock_valid ? uint32_t(policy_now.timestamp) : 0UL, policy_clock_valid, policy_day);
-          // Gated reads for EVERY policy-field consumer on the control path
-          // (tranche 2 complete, #586): legacy global until an experiment is
-          // armed, snapshot value while armed. The consumer manifest
-          // (firmware/policy_consumer_manifest.json) is CI-enforced at 100%:
-          // any new unmigrated id() read of a wire field fails the gate.
-          const auto pol = [&](uint8_t f, float legacy) -> float {
-              return psnap.experiment_active ? psnap.values[f] : legacy;
-          };
-          const auto polb = [&](uint8_t f, bool legacy) -> bool {
-              return psnap.experiment_active ? (psnap.values[f] != 0.0f) : legacy;
-          };
-          // Journal-visible daily water high-water mark (§8.9 conservative
-          // reboot rule): never rolls backward; only a journaled same-day
-          // mark lifts the consumed flag after a reboot.
-          if (policy_clock_valid) {
-              verdify_policy::policy_engine().note_water_high_water(policy_day, id(mister_water_today));
-          }
           /*************** CONFIG CONSTANTS **************************************/
           // Package 4.3: the relay minimum times, the lead rotation and the stage-3
           // delta of the old controller are gone; the law's relay layer holds the
@@ -640,8 +590,7 @@ interval:
               NAN, id(vpd_south).state, id(vpd_west).state, id(vpd_east).state};
           const bool climate_vpd_emergency = climate_law::vpd_emergency(VPD, emergency_zone_vpd);
           const bool climate_water_budget_block =
-              id(mister_water_today) >= pol(verdify_policy::kPF_mister_water_budget_gal, id(mister_water_budget_gal))
-              && !climate_vpd_emergency;
+              id(mister_water_today) >= id(mister_water_budget_gal) && !climate_vpd_emergency;
           // SAF-4: absolute daily volume hard-ceiling. Unlike the soft budget
           // above, this is NOT bypassed by climate_vpd_emergency — even a VPD
           // emergency cannot push wetting past the hard cap. It sits above the
@@ -1102,7 +1051,7 @@ interval:
               irr_in.rh_pct = irr_air.rh_pct;
               irr_in.dew_margin_known = irr_air.dew_margin_known;
               irr_in.dew_breach = irr_air.dew_breach;
-              const float irr_budget_gal = pol(verdify_policy::kPF_mister_water_budget_gal, id(mister_water_budget_gal));
+              const float irr_budget_gal = id(mister_water_budget_gal);
               irr_in.soft_budget_centigal = (std::isfinite(irr_budget_gal) && irr_budget_gal > 0.0f)
                   ? uint32_t(irr_budget_gal * 100.0f + 0.5f) : 0u;
               irr_in.mister_min_off_s = uint16_t(climate_law::MISTER_MIN_OFF_S);  // package 3.2 (B3): compiled
@@ -1528,20 +1477,6 @@ interval:
             }
           }
 
-          /*** OBS-3 — Relief-cycle state exposure (Sprint 18) ***/
-          {
-            static uint8_t ctl_diag_ctr = 59;
-            if(++ctl_diag_ctr >= 60){
-              ctl_diag_ctr = 0;
-              id(ctl_relief_cycle_count).publish_state((float)ctl_state.relief_cycle_count);
-              id(ctl_vent_latch_timer_s).publish_state((float)(ctl_state.vent_latch_timer_ms / 1000));
-              id(ctl_sealed_timer_s).publish_state((float)(ctl_state.sealed_timer_ms / 1000));
-              id(ctl_vpd_watch_timer_s).publish_state((float)(ctl_state.vpd_watch_timer_ms / 1000));
-              id(ctl_mist_backoff_timer_s).publish_state((float)(ctl_state.mist_backoff_timer_ms / 1000));
-              id(ctl_vent_mist_assist_active).publish_state(ctl_state.vent_mist_assist_active ? 1.0f : 0.0f);
-            }
-          }
-
           /*** A1 — State transition logging ***/
           {
             static Mode prev_log_mode = IDLE;
@@ -1628,26 +1563,35 @@ interval:
               prev_main_reason = "time_invalid";
               prev_grow_reason = "time_invalid";
             } else {
-              float exterior_lux = id(tempest_lux);
-              uint32_t tempest_age_s = 99999UL;
-              if(id(tempest_last_obs_ms) != 0){
-                tempest_age_s = (now_ms - id(tempest_last_obs_ms)) / 1000UL;
-              }
-              const bool exterior_lux_fresh = !isnan(exterior_lux)
-                && tempest_age_s <= (uint32_t)pol(verdify_policy::kPF_outdoor_staleness_max_s, id(outdoor_staleness_max_s));
-
-              float cur_lux = exterior_lux;
-              if(isnan(cur_lux)) cur_lux = id(greenhouse_light_lux).state;
-              if(isnan(cur_lux)) cur_lux = 0.0f;
               const float lighting_dt_s = dt_ms > 0 ? ((float)dt_ms / 1000.0f) : 0.0f;
+
+              // #2369: the light the lamps go by, and its source: the meter in the house, the roof station or the clock.
+              static HouseLight house_light;
+              const LampLightInputs lamp_light_in = {
+                .house_umol = id(canopy_ppfd).state,
+                .roof_lux = id(tempest_lux),
+                .roof_age_s = sample_age_s(now_ms, id(tempest_last_obs_ms)),
+                .roof_max_age_s = (uint32_t)id(outdoor_staleness_max_s),
+                .now_minute = time.hour * 60 + time.minute,
+                .sunrise_min = sv2_solar.sunrise_min,
+                .sunset_min = sv2_solar.sunset_min
+              };
+              const LampLight light = lamp_light(lamp_light_in, house_light, lighting_dt_s);
+              const char* light_source = lamp_light_source_name(light.source);
+              static const char* light_source_pub = "";
+              static uint32_t light_source_pub_ms = 0;
+              if(strcmp(light_source, light_source_pub) != 0 || now_ms - light_source_pub_ms >= 300000UL){
+                id(gl_light_source).publish_state(light_source);
+                light_source_pub = light_source;
+                light_source_pub_ms = now_ms;
+              }
 
               // #295: wire the on-chip solar minute fields so each circuit can
               // solar-phase its photoperiod (sv2_solar is computed earlier in
               // this same 1s lambda). minute-of-day = time.hour:time.minute.
               LightingInputs light_in = {
-                .natural_lux = cur_lux,
-                .exterior_lux = exterior_lux,
-                .exterior_lux_fresh = exterior_lux_fresh,
+                .lux = light.lux,
+                .lux_known = light.source != LampLightSource::kClock,
                 .local_hour = time.hour,
                 .occupied = id(greenhouse_occupied),
                 .local_minute = time.minute,
@@ -1708,8 +1652,8 @@ interval:
                 if(!lamp_command_due(lamp, dec.want_on, sw->state, ha_ready, held)) return;
                 if(dec.want_on) sw->turn_on();
                 else sw->turn_off();
-                ESP_LOGI("grow_light","%s %s: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
-                         label, dec.want_on ? "ON" : "OFF", dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
+                ESP_LOGI("grow_light","%s %s: %s | lux=%.0f (%s) | light=%.0f/%.0f min | h=%d",
+                         label, dec.want_on ? "ON" : "OFF", dec.reason, light.lux, light_source,
                          dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
               };
               apply_light("main", id(grow_light_main), main_lamp, main_dec,

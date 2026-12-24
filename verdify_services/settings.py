@@ -138,10 +138,7 @@ _ZONES = ("center", "south", "west", "east")
 # Settings the controller stores and echoes but no control path reads on the band-edge law build. Reviewed against
 # firmware/greenhouse/*.yaml, firmware/greenhouse.yaml and firmware/lib/*.h on 2026-11-17; a setter, a cfg_*
 # readback or a published telemetry value is not a read:
-# - mister_engage_delay_s, mister_min_off_s, sw_direct_wet_gate_enabled (global direct_wet_gate_enabled),
-#   mister_hysteresis_kpa and direct_wet_min_temp_f: only their number or switch entity and their cfg_* readback
-#   read the global; controls.yaml's pol() reads no policy field of theirs, and the misters' minimum off time is the
-#   compiled climate_law::MISTER_MIN_OFF_S.
+# - mister_hysteresis_kpa and direct_wet_min_temp_f: only their number entity and their cfg_* readback read the global.
 # - site_pressure_hpa: feeds the enthalpy sensors, whose difference reaches only SensorInputs.enthalpy_delta, a
 #   field nothing in firmware/lib reads.
 # - the 16 zone VPD targets, 8 widths and the center, south and west priorities: read only in controls.yaml's band
@@ -150,9 +147,6 @@ _ZONES = ("center", "south", "west", "east")
 #   reads (it takes only the band edges) and which are published as telemetry.
 NO_CONTROL_READER: frozenset[str] = frozenset(
     {
-        "mister_engage_delay_s",
-        "mister_min_off_s",
-        "sw_direct_wet_gate_enabled",
         "mister_hysteresis_kpa",
         "site_pressure_hpa",
         "direct_wet_min_temp_f",

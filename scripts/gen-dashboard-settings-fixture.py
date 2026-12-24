@@ -95,9 +95,6 @@ _EFFECT_ANCHORS = ("sr", "sm", "ss", "mid")
 _EFFECT_ZONES = ("center", "south", "west", "east")
 NO_CONTROL_READER = frozenset(
     {
-        "mister_engage_delay_s",
-        "mister_min_off_s",
-        "sw_direct_wet_gate_enabled",
         "mister_hysteresis_kpa",
         "site_pressure_hpa",
         "direct_wet_min_temp_f",
@@ -218,8 +215,6 @@ def desired(
 # registry default, confirmed. Release C retired the plan block and applied_from plan.
 SCENARIO: dict[str, dict[str, Any]] = {
     "outdoor_staleness_max_s": {"readback": reading(660.0, ago(120))},
-    "mister_engage_delay_s": {"readback": reading(60.0, ago(180))},
-    "mister_min_off_s": {"readback": reading(45.0, ago(60))},
     "mister_water_budget_gal": {
         "readback": reading(250.0, at("06:48")),
         "desired": desired(

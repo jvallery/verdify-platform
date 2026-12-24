@@ -38,7 +38,6 @@ class TestClimateRow:
             solar_irradiance_w_m2=510.0,
             dli_today=7.2,
             air_density_kg_m3=1.02,
-            co2_ppm=515.0,
             hydro_ph=6.22,
             hydro_ec_us_cm=2480.0,
             soil_moisture_south_1=38.0,
@@ -72,8 +71,6 @@ class TestClimateRow:
         with pytest.raises(ValidationError):
             ClimateRow(ts=NOW, soil_ec_south_1=-0.1)
         with pytest.raises(ValidationError):
-            ClimateRow(ts=NOW, co2_ppm=-1.0)
-        with pytest.raises(ValidationError):
             ClimateRow(ts=NOW, air_density_kg_m3=-0.1)
 
     def test_tolerates_unknown_columns(self):
@@ -94,12 +91,6 @@ class TestDiagnostics:
             reset_reason="Software reset",
             firmware_version="2026.4.18",
             active_probe_count=4,
-            relief_cycle_count=0,
-            vent_latch_timer_s=0,
-            sealed_timer_s=0,
-            vpd_watch_timer_s=60,
-            mist_backoff_timer_s=0,
-            vent_mist_assist_active=0,
             effective_heat_target_f=68.1,
             effective_cool_stage2_delta_f=3.0,
             effective_vpd_hysteresis_kpa=0.3,
@@ -118,14 +109,6 @@ class TestDiagnostics:
     def test_rejects_probe_count_over_4(self):
         with pytest.raises(ValidationError):
             Diagnostics(ts=NOW, active_probe_count=5)
-
-    def test_rejects_vent_latch_above_1800(self):
-        with pytest.raises(ValidationError):
-            Diagnostics(ts=NOW, vent_latch_timer_s=5000)
-
-    def test_rejects_vent_mist_assist_above_one(self):
-        with pytest.raises(ValidationError):
-            Diagnostics(ts=NOW, vent_mist_assist_active=2)
 
     def test_rejects_negative_effective_control_value(self):
         with pytest.raises(ValidationError):

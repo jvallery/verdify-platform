@@ -308,15 +308,12 @@ class TestLightingDifferentiation:
     def test_dispatcher_sends_no_activity_mirror(self):
         """#1477: the biological-activity mirror (and its anchored-window derivation,
         the 2026-06-16 KeyError site) is retired with its firmware entities; only the
-        direct-wet gate defaults remain, while a lighting policy row exists."""
+        direct-wet temperature default remains, while a lighting policy row exists."""
         dispatcher = pytest.importorskip("tasks.dispatcher")
         assert not hasattr(dispatcher, "_mirror_activity_to_anchored_window")
         assert not hasattr(dispatcher, "_activity_defaults_from_lighting")
         rows = [{"light_key": "main", "start_hour": 6, "target_light_minutes": 600}]
-        assert dispatcher._direct_wet_defaults(None, rows) == {
-            "direct_wet_min_temp_f": 65.0,
-            "sw_direct_wet_gate_enabled": 1.0,
-        }
+        assert dispatcher._direct_wet_defaults(None, rows) == {"direct_wet_min_temp_f": 65.0}
         assert dispatcher._direct_wet_defaults(None, []) == {}
 
 

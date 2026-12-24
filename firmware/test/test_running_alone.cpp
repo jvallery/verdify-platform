@@ -45,122 +45,6 @@ static const BandAnchors kTempHigh = {76.0f, 83.8f, 80.0f, 71.0f};
 static const BandAnchors kVpdLow = {0.80f, 0.90f, 0.85f, 0.74f};
 static const BandAnchors kVpdHigh = {1.20f, 1.29f, 1.25f, 1.10f};
 
-static SensorInputs inputs(float temp, float vpd, float rh = 60.0f) {
-    SensorInputs in{};
-    in.temp_f = temp;
-    in.vpd_kpa = vpd;
-    in.rh_pct = rh;
-    in.dew_point_f = temp - 10.0f;
-    in.outdoor_rh_pct = 30.0f;
-    in.enthalpy_delta = -5.0f;
-    in.vpd_south = in.vpd_west = in.vpd_east = vpd;
-    in.local_hour = 12;
-    in.outdoor_temp_f = NAN;
-    in.outdoor_dewpoint_f = NAN;
-    in.outdoor_data_age_s = OUTDOOR_AGE_NONE_S;
-    return in;
-}
-
-static Setpoints band(float low = 65.0f, float high = 82.0f) {
-    Setpoints sp = default_setpoints();
-    sp.temp_low = low;
-    sp.temp_high = high;
-    sp.vpd_low = 0.8f;
-    sp.vpd_high = 1.4f;
-    sp.safety_max = 100.0f;
-    sp.safety_min = 40.0f;
-    sp.band_track_fraction = 0.0f;
-    return sp;
-}
-
-static bool relays_eq(const RelayOutputs& a, const RelayOutputs& b) {
-    return a.heat1 == b.heat1 && a.heat2 == b.heat2 && a.fan1 == b.fan1 && a.fan2 == b.fan2 && a.fog == b.fog &&
-           a.vent == b.vent;
-}
-
-// The YAML's glue, step for step (controls.yaml sections 4, 8+9, 10 and 11), calling the
-// same functions in the same order. Only the assembly of SensorInputs is restated here;
-// every decision is the library's.
-struct Tick {
-    IndoorReading indoor;
-    bool boot_wait;
-    Mode mode;
-    RelayOutputs out;  // after the decision-7 table, the overrides, arbitration and the fog rails
-    const char* fog_force_off;
-    NoIndoorBranch branch;
-};
-
-struct Controller {
-    BootGrace grace{};
-    ControlState st = initial_state();
-    bool no_indoor_prev = false;
-    NoIndoorBranch no_indoor_last = NoIndoorBranch::kOff;
-    RelayOutputs physical{false, false, false, false, false, false};
-
-    Tick tick(uint32_t now_ms, const IndoorReading& indoor, const OutdoorReading& outdoor, const Setpoints& sp,
-              float corridor_low, bool humid_latched = false, bool engine_fog_run = false, bool fans_latched = false,
-              bool walls_complete = true) {
-        Tick t{};
-        t.indoor = indoor;
-        t.boot_wait = indoor_gate(grace, indoor.source != IndoorSource::kNone, walls_complete, now_ms) ==
-                      IndoorGate::kBootWait;
-        SensorInputs in{};
-        in.temp_f = indoor.temp_f;
-        in.vpd_kpa = indoor.vpd_kpa;
-        in.rh_pct = indoor.rh_pct;
-        in.dew_point_f = indoor.dew_point_f;
-        in.outdoor_rh_pct = std::isnan(outdoor.rh_pct) ? 30.0f : outdoor.rh_pct;
-        in.enthalpy_delta = -5.0f;
-        in.vpd_south = in.vpd_west = in.vpd_east = NAN;
-        in.local_hour = 12;
-        in.outdoor_temp_f = outdoor.temp_f;
-        in.outdoor_dewpoint_f = outdoor.dew_point_f;
-        in.outdoor_data_age_s = outdoor.age_s;
-        in.sensor_degraded = indoor_reading_degraded(indoor);
-        Setpoints s = sp;
-        s.sw_fsm_controller_enabled = true;
-        t.mode = t.boot_wait ? IDLE : determine_mode(in, s, st, 1000);
-        RelayOutputs out = t.boot_wait ? RelayOutputs{false, false, false, false, false, false}
-                                       : resolve_equipment(t.mode, in, s, st, true);
-        const bool no_indoor_entry = t.mode == SENSOR_FAULT && !no_indoor_prev;
-        no_indoor_prev = t.mode == SENSOR_FAULT;
-        t.branch = NoIndoorBranch::kOff;
-        if (t.mode == SENSOR_FAULT) {
-            t.branch = no_indoor_branch(outdoor.temp_f, outdoor.age_s, corridor_low,
-                                        no_indoor_entry ? NoIndoorBranch::kOff : no_indoor_last);
-            out = no_indoor_relays(t.branch, true);
-            no_indoor_last = t.branch;
-        }
-        // AB12/AD1: a fogger press is held only by its own holds; a run-once is apart from the
-        // latches, under the law's rails (SENSOR_FAULT's lock among them).
-        const FogForceOffInputs rails{t.mode == SENSOR_FAULT, false, false, false, false, false, false};
-        const char* press_hold = manual_fog_hold_reason(rails);
-        const ManualForce mf =
-            apply_manual_overrides(out, {fans_latched, false, humid_latched, press_hold[0] != '\0', false, false}, t.mode);
-        if (engine_fog_run && t.mode != SAFETY_COOL && t.mode != SAFETY_HEAT) out.fog = true;
-        const RelayArbitration arb = arbitrate_relay_conflicts(t.mode, out, physical, true, true, false);
-        out = arb.out;
-        t.fog_force_off = mf.fog ? press_hold : fog_force_off_reason(t.mode, rails);
-        if (t.fog_force_off[0] != '\0') out.fog = false;
-        t.out = out;
-        return t;
-    }
-};
-
-static IndoorReading wall(float t, float rh) {
-    return select_indoor_reading(t, rh, indoor_vpd_kpa(t, rh), dew_point_magnus_f(t, rh), false, NAN, NAN);
-}
-
-static IndoorReading no_indoor() { return select_indoor_reading(NAN, NAN, NAN, NAN, false, NAN, NAN); }
-
-static OutdoorReading outdoor_at(float t, float rh = 50.0f) {
-    return select_outdoor_reading(1000000u, t, rh, 1000000u - 30000u, NAN, NAN, 0u);
-}
-
-static OutdoorReading no_outdoor() { return select_outdoor_reading(1000000u, NAN, NAN, 0u, NAN, NAN, 0u); }
-
-// ── 1. The band's clock: the trust flag and the corridor ─────────────────
-
 TEST(trust_flag_needs_a_completed_sync_since_this_boot) {
     // After any boot sntp_acquired starts false (restore_value: no). A soft reset keeps the
     // ESP32's clock valid (RULINGS C3), and the startup callback for that retained clock is
@@ -220,27 +104,6 @@ TEST(corridor_contains_the_curve_at_every_phase) {
     }
     PASS();
 }
-
-TEST(fog_and_misters_work_on_the_corridor_with_no_clock) {
-    // Today fog was refused without a clock ("time_invalid"). The force-off has no clock term
-    // now: with every rail clear, fog is not forced off in any mode.
-    const FogForceOffInputs clear{false, false, false, false, false, false, false};
-    for (Mode m : {IDLE, SEALED_MIST, VENTILATE, SAFETY_COOL, DEHUM_VENT}) {
-        ASSERT_FALSE(fog_forced_off(m, clear));
-    }
-    // A dry house on the corridor gets humidity demand from the band alone.
-    const BandCorridor c = band_corridor(kTempLow, kTempHigh, kVpdLow, kVpdHigh);
-    Setpoints sp = band(c.temp_low, c.temp_high);
-    sp.vpd_low = c.vpd_low;
-    sp.vpd_high = c.vpd_high;
-    SensorInputs in = inputs(75.0f, 2.0f, 30.0f);
-    in.dew_point_f = 40.0f;
-    ASSERT_TRUE(climate_wet_assist_permitted(in, sp));
-    ASSERT_TRUE(climate_fog_assist_permitted(in, sp));
-    PASS();
-}
-
-// ── 2. The indoor reading: validity split, no substituted value (RULINGS G2) ──
 
 static float median_of(std::vector<float> v) { return wall_median(v.data(), int(v.size())); }
 
@@ -306,39 +169,6 @@ TEST(wall_humidity_above_100_up_to_110_reads_as_saturation) {
     PASS();
 }
 
-TEST(valid_temperature_without_humidity_keeps_temperature_control) {
-    // A saturated winter night with the wall humidity unreadable: the furnace and the
-    // protection limits keep running; fog, misters and drying hold; nothing substituted.
-    Controller c;
-    const Setpoints sp = band(65.0f, 82.0f);
-    const IndoorReading r = select_indoor_reading(50.0f, 111.0f, NAN, NAN, true, 52.0f, 60.0f);
-    ASSERT_TRUE(r.source == IndoorSource::kWall && !r.humidity_valid);  // never mixed with the case humidity
-    ASSERT_TRUE(std::isnan(r.rh_pct) && std::isnan(r.vpd_kpa) && std::isnan(r.dew_point_f));
-    ASSERT_TRUE(indoor_reading_degraded(r));
-    Tick t = c.tick(100000u, r, outdoor_at(20.0f), sp, 60.7f);
-    ASSERT_TRUE(t.mode != SENSOR_FAULT);
-    ASSERT_TRUE(t.out.heat1 && t.out.heat2);  // 15 F under the low edge: both stages
-    ASSERT_FALSE(t.out.fog || t.out.vent);
-    // At the 100 F limit: SAFETY_COOL, vent and fans, no fog (its tests cannot be evaluated).
-    Controller hot;
-    t = hot.tick(100000u, select_indoor_reading(101.0f, NAN, NAN, NAN, false, NAN, NAN), outdoor_at(90.0f), sp, 60.7f);
-    ASSERT_EQ(t.mode, SAFETY_COOL);
-    ASSERT_TRUE(t.out.vent && t.out.fan1 && t.out.fan2);
-    ASSERT_FALSE(t.out.fog || t.out.heat1 || t.out.heat2);
-    // A fogger press stays effective (AD1: no conditional refusals): no humidity reading,
-    // and a cold house under the band's low edge.
-    Controller cold_press;
-    t = cold_press.tick(100000u, r, outdoor_at(20.0f), sp, 60.7f, /*humid_latched=*/true);
-    ASSERT_EQ(std::string(t.fog_force_off), std::string(""));
-    ASSERT_TRUE(t.out.fog);
-    Controller press;
-    t = press.tick(100000u, select_indoor_reading(75.0f, NAN, NAN, NAN, false, NAN, NAN), outdoor_at(70.0f), sp,
-                   60.7f, /*humid_latched=*/true);
-    ASSERT_EQ(std::string(t.fog_force_off), std::string(""));
-    ASSERT_TRUE(t.out.fog);
-    PASS();
-}
-
 TEST(case_sensor_alone_runs_on_its_reading_less_the_offset_with_its_own_dew_point) {
     const IndoorReading r = select_indoor_reading(NAN, NAN, NAN, NAN, true, 72.0f, 40.0f);
     ASSERT_TRUE(r.source == IndoorSource::kCase && r.humidity_valid);
@@ -348,37 +178,6 @@ TEST(case_sensor_alone_runs_on_its_reading_less_the_offset_with_its_own_dew_poin
     ASSERT_NEAR(r.dew_point_f, dew_point_magnus_f(72.0f, 40.0f), 1e-6f);  // the case air's own (M1)
     ASSERT_TRUE(indoor_reading_degraded(r));  // VPD-chasing holds, as today
 
-    // 70.4 F under a 71 F low edge: heat; humidity control held although VPD is far above the band.
-    Controller c;
-    Tick t = c.tick(100000u, select_indoor_reading(NAN, NAN, NAN, NAN, true, 72.0f, 10.0f), outdoor_at(60.0f),
-                    band(71.0f, 82.0f), 60.7f);
-    ASSERT_EQ(t.mode, IDLE);
-    ASSERT_TRUE(t.out.heat1);
-    ASSERT_FALSE(t.out.fog);
-    PASS();
-}
-
-TEST(case_sensor_alone_fogs_at_the_100_f_limit_and_accepts_a_humid_press) {
-    // review-1703 M1: on the case sensor alone the wetting margin is computable, so the
-    // survival fog at the 100 F limit, the HUMID press and the centre bursts work as today.
-    Setpoints sp = band(65.0f, 82.0f);
-    const IndoorReading r = select_indoor_reading(NAN, NAN, NAN, NAN, true, 102.6f, 20.0f);  // 101 F
-    ASSERT_NEAR(r.temp_f, 101.0f, 1e-4f);
-    ASSERT_TRUE(r.vpd_kpa > sp.vpd_high);
-    Controller c;
-    Tick t = c.tick(100000u, r, outdoor_at(95.0f, 15.0f), sp, 60.7f);
-    ASSERT_EQ(t.mode, SAFETY_COOL);
-    ASSERT_TRUE(t.out.fog);
-    ASSERT_TRUE(t.out.vent && t.out.fan1 && t.out.fan2);
-    SensorInputs in = inputs(r.temp_f, r.vpd_kpa, r.rh_pct);
-    in.dew_point_f = r.dew_point_f;
-    ASSERT_TRUE(dew_margin_f(in) > sp.direct_wet_stress_min_dew_margin_f);
-    // A HUMID press in a hot dry house on the case sensor.
-    Controller p;
-    t = p.tick(100000u, select_indoor_reading(NAN, NAN, NAN, NAN, true, 86.6f, 25.0f), outdoor_at(80.0f, 20.0f), sp,
-               60.7f, /*humid_latched=*/true);
-    ASSERT_EQ(std::string(t.fog_force_off), std::string(""));
-    ASSERT_TRUE(t.out.fog);
     PASS();
 }
 
@@ -386,11 +185,6 @@ TEST(case_temperature_without_case_humidity_keeps_temperature_control) {
     // review-1703 minor 4: a valid case temperature with no case humidity is not a fault.
     const IndoorReading r = select_indoor_reading(NAN, NAN, NAN, NAN, true, 62.0f, NAN);
     ASSERT_TRUE(r.source == IndoorSource::kCase && !r.humidity_valid);
-    Controller c;
-    const Tick t = c.tick(100000u, r, outdoor_at(30.0f), band(65.0f, 82.0f), 60.7f);
-    ASSERT_TRUE(t.mode != SENSOR_FAULT);
-    ASSERT_TRUE(t.out.heat1);
-    ASSERT_FALSE(t.out.fog);
     PASS();
 }
 
@@ -407,110 +201,6 @@ TEST(case_sensor_is_used_only_while_fresh_and_valid) {
     ASSERT_FALSE(probe_sample_fresh(5000u, 0u, INDOOR_PROBE_STALE_MS));
     PASS();
 }
-
-TEST(no_indoor_temperature_has_no_substituted_value_and_is_sensor_fault) {
-    const IndoorReading r = no_indoor();
-    ASSERT_TRUE(r.source == IndoorSource::kNone && !r.humidity_valid);
-    ASSERT_TRUE(std::isnan(r.temp_f) && std::isnan(r.rh_pct) && std::isnan(r.vpd_kpa) && std::isnan(r.dew_point_f));
-    Controller c;
-    const Tick t = c.tick(120000u, r, outdoor_at(70.0f), band(), 60.7f);  // past the boot grace
-    ASSERT_EQ(t.mode, SENSOR_FAULT);
-    ASSERT_EQ(std::string(c.st.last_mode_reason), std::string("sensor_fault"));
-    SensorInputs garbage = inputs(72.0f, 1.0f, INFINITY);
-    ASSERT_FALSE(sensors_plausible(garbage));
-    PASS();
-}
-
-// ── 3. No valid indoor temperature: decision 7, all three branches ──────
-
-TEST(no_indoor_temperature_warm_outdoor_vents_with_the_lead_fan) {
-    const float corridor_low = band_corridor(kTempLow, kTempHigh, kVpdLow, kVpdHigh).temp_low;
-    ASSERT_TRUE(no_indoor_branch(60.7f, 60u, corridor_low) == NoIndoorBranch::kVent);  // at the edge
-    ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kVent, false), {false, false, false, true, false, true}));
-    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kVent)), std::string("no_indoor_vent"));
-    Controller c;
-    const Tick t = c.tick(120000u, no_indoor(), outdoor_at(85.0f), band(), corridor_low);
-    ASSERT_TRUE(t.branch == NoIndoorBranch::kVent);
-    ASSERT_TRUE(relays_eq(t.out, {false, false, true, false, false, true}));
-    PASS();
-}
-
-TEST(no_indoor_temperature_cold_outdoor_heats_electric_only) {
-    const float corridor_low = band_corridor(kTempLow, kTempHigh, kVpdLow, kVpdHigh).temp_low;
-    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kHeat)), std::string("no_indoor_heat"));
-    Controller c;
-    c.physical = {false, false, true, false, false, true};  // entering from the vent branch
-    Tick t = c.tick(120000u, no_indoor(), outdoor_at(10.0f), band(), corridor_low);
-    ASSERT_TRUE(t.branch == NoIndoorBranch::kHeat);
-    ASSERT_FALSE(t.out.heat1);  // waits until the vent and the fan are off
-    c.physical = {false, false, false, false, false, false};
-    t = c.tick(121000u, no_indoor(), outdoor_at(10.0f), band(), corridor_low);
-    ASSERT_TRUE(relays_eq(t.out, {true, false, false, false, false, false}));  // never the furnace
-    PASS();
-}
-
-TEST(no_indoor_temperature_and_no_outdoor_reading_turns_every_relay_off) {
-    ASSERT_TRUE(no_indoor_branch(70.0f, OUTDOOR_MAX_AGE_S, 60.7f) == NoIndoorBranch::kOff);  // stale
-    ASSERT_TRUE(no_indoor_branch(70.0f, 10u, NAN) == NoIndoorBranch::kOff);
-    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kOff)), std::string("no_indoor_off"));
-    Controller c;
-    const Tick t = c.tick(120000u, no_indoor(), no_outdoor(), band(), 60.7f);
-    ASSERT_TRUE(t.branch == NoIndoorBranch::kOff);
-    ASSERT_TRUE(relays_eq(t.out, {false, false, false, false, false, false}));
-    PASS();
-}
-
-TEST(no_indoor_rule_has_one_degree_of_hysteresis) {
-    // RULINGS G5: vent at or above the corridor's low edge; back to heat only below it less 1.0 F.
-    const float low = 60.7f;
-    ASSERT_TRUE(no_indoor_branch(60.0f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kVent);
-    ASSERT_TRUE(no_indoor_branch(59.7f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kVent);
-    ASSERT_TRUE(no_indoor_branch(59.6f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kHeat);
-    ASSERT_TRUE(no_indoor_branch(60.6f, 30u, low, NoIndoorBranch::kHeat) == NoIndoorBranch::kHeat);
-    ASSERT_TRUE(no_indoor_branch(60.7f, 30u, low, NoIndoorBranch::kHeat) == NoIndoorBranch::kVent);
-    // Through the loop: outdoor air drifting around the edge changes the branch twice, not per sample.
-    Controller c;
-    std::vector<NoIndoorBranch> seen;
-    uint32_t now = 120000u;
-    for (float t : {61.0f, 60.5f, 60.0f, 59.8f, 60.4f, 59.5f, 60.0f, 60.6f, 60.7f, 60.2f}) {
-        const Tick k = c.tick(now, no_indoor(), outdoor_at(t), band(), low);
-        if (seen.empty() || seen.back() != k.branch) seen.push_back(k.branch);
-        now += 1000u;
-    }
-    ASSERT_EQ(seen.size(), 3u);
-    ASSERT_TRUE(seen[0] == NoIndoorBranch::kVent && seen[1] == NoIndoorBranch::kHeat && seen[2] == NoIndoorBranch::kVent);
-    PASS();
-}
-
-TEST(no_indoor_temperature_humid_press_is_effective_and_engine_run_once_is_not) {
-    // RULINGS G7 (review-1703 M2), AD1, through the YAML's own checks: the fogger latch
-    // fogs with no indoor reading; an engine run-once stays refused by SENSOR_FAULT's lock.
-    Controller c;
-    Tick t = c.tick(120000u, no_indoor(), outdoor_at(85.0f), band(), 60.7f, /*humid_latched=*/true);
-    ASSERT_EQ(t.mode, SENSOR_FAULT);
-    ASSERT_EQ(std::string(t.fog_force_off), std::string(""));
-    ASSERT_TRUE(t.out.fog);
-    Controller e;
-    t = e.tick(120000u, no_indoor(), outdoor_at(85.0f), band(), 60.7f, false, /*engine_fog_run=*/true);
-    ASSERT_EQ(std::string(t.fog_force_off), std::string("sensor_fault"));
-    ASSERT_FALSE(t.out.fog);
-    // No press: fog and misters stay off in every branch.
-    for (float out_t : {85.0f, 10.0f}) {
-        Controller n;
-        ASSERT_FALSE(n.tick(120000u, no_indoor(), outdoor_at(out_t), band(), 60.7f).out.fog);
-    }
-    // FANS: both fans and the vent; the relay layer then cuts the heater.
-    Controller f;
-    t = f.tick(120000u, no_indoor(), outdoor_at(10.0f), band(), 60.7f, false, false, /*fans_latched=*/true);
-    ASSERT_TRUE(t.out.fan1 && t.out.fan2 && t.out.vent && !t.out.heat1);
-    // The temperature rails stay absolute.
-    RelayOutputs out = no_indoor_relays(NoIndoorBranch::kOff, true);
-    const ManualForce mf = apply_manual_overrides(out, {true, true, true, false, false, false}, SAFETY_HEAT);
-    ASSERT_FALSE(mf.fans || mf.fog || mf.vent_open);
-    PASS();
-}
-
-// ── 4. Outdoor data: source order and ages; the cold-vent guard ──────────
 
 TEST(outdoor_station_first_intake_second_each_with_its_age) {
     const uint32_t now = 1000000u;
@@ -560,58 +250,55 @@ TEST(stale_stamps_are_cleared_so_a_wrap_cannot_revive_them) {
     PASS();
 }
 
-TEST(cold_vent_guard_assumes_cold_with_no_outdoor_reading) {
-    // RULINGS G6: the guard reads the selected outdoor reading; with none it assumes cold,
-    // the side with fewer vent starts. Warm fresh air: plain cooling at the high edge.
-    const Setpoints sp = band(65.0f, 82.0f);
-    Controller warm;
-    ASSERT_EQ(warm.tick(100000u, wall(83.0f, 50.0f), outdoor_at(75.0f), sp, 60.7f).mode, VENTILATE);
-    Controller cold;
-    ASSERT_EQ(cold.tick(100000u, wall(83.0f, 50.0f), outdoor_at(30.0f), sp, 60.7f).mode, IDLE);
-    Controller none;
-    ASSERT_EQ(none.tick(100000u, wall(83.0f, 50.0f), no_outdoor(), sp, 60.7f).mode, IDLE);
-    Setpoints g = sp;
-    SensorInputs in = inputs(83.0f, 1.0f);
-    ASSERT_TRUE(outdoor_cold_for_vent_guard(in, g));
-    in.outdoor_temp_f = 75.0f;
-    ASSERT_FALSE(outdoor_cold_for_vent_guard(in, g));
+// ── No valid indoor temperature: decision 7, all three branches and their relays ──
+
+static bool relays_eq(const RelayOutputs& a, const RelayOutputs& b) {
+    return a.heat1 == b.heat1 && a.heat2 == b.heat2 && a.fan1 == b.fan1 && a.fan2 == b.fan2 && a.fog == b.fog &&
+           a.vent == b.vent;
+}
+
+TEST(no_indoor_temperature_warm_outdoor_vents_with_the_lead_fan) {
+    const float low = 60.7f;  // the corridor's low edge
+    ASSERT_TRUE(no_indoor_branch(low, 60u, low) == NoIndoorBranch::kVent);  // at the edge
+    ASSERT_TRUE(no_indoor_branch(85.0f, 60u, low) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kVent, false), {false, false, false, true, false, true}));
+    ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kVent, true), {false, false, true, false, false, true}));
+    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kVent)), std::string("no_indoor_vent"));
     PASS();
 }
 
-// ── 5. The boot: grace for the first reading; the furnace waits ──────────
+TEST(no_indoor_temperature_cold_outdoor_heats_electric_only) {
+    const float low = 60.7f;
+    ASSERT_TRUE(no_indoor_branch(10.0f, 60u, low) == NoIndoorBranch::kHeat);
+    ASSERT_TRUE(no_indoor_branch(-10.0f, 60u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kHeat);
+    for (bool lead_is_fan1 : {false, true})  // never the furnace, never the vent
+        ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kHeat, lead_is_fan1),
+                              {true, false, false, false, false, false}));
+    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kHeat)), std::string("no_indoor_heat"));
+    PASS();
+}
 
-TEST(boot_grace_waits_for_whole_walls_at_most_60_s) {
-    // RULINGS G3, F5. The walls are whole at 20 s: no relay switched and no sensor fault before. Every tick
-    // before the walls are whole passes walls_complete = false explicitly (the default true is for ticks past
-    // the grace).
-    Controller c;
-    c.physical = {false, false, false, false, false, false};
-    Tick t = c.tick(1000u, no_indoor(), outdoor_at(10.0f), band(), 60.7f, false, false, false, false);
-    ASSERT_TRUE(t.boot_wait);
-    ASSERT_EQ(t.mode, IDLE);
-    ASSERT_EQ(std::string(c.st.last_mode_reason), std::string("init"));
-    ASSERT_TRUE(relays_eq(t.out, {false, false, false, false, false, false}));
-    t = c.tick(19000u, no_indoor(), outdoor_at(10.0f), band(), 60.7f, false, false, false, false);
-    ASSERT_TRUE(t.boot_wait && t.mode == IDLE);
-    // A valid temperature from part of the walls does not end the grace.
-    t = c.tick(19500u, wall(60.0f, 70.0f), outdoor_at(10.0f), band(), 60.7f, false, false, false, false);
-    ASSERT_TRUE(t.boot_wait && t.mode == IDLE);
-    ASSERT_TRUE(relays_eq(t.out, {false, false, false, false, false, false}));
-    t = c.tick(20000u, wall(60.0f, 70.0f), outdoor_at(10.0f), band(), 60.7f, false, false, false, true);
-    ASSERT_FALSE(t.boot_wait);
-    ASSERT_TRUE(t.out.heat1);
-    // Once a temperature has been valid, losing it is the state of decision 7 at once.
-    t = c.tick(21000u, no_indoor(), outdoor_at(10.0f), band(), 60.7f);
-    ASSERT_EQ(t.mode, SENSOR_FAULT);
-    // No probe at all: decision 7 at 60 s, not before.
-    Controller d;
-    ASSERT_TRUE(d.tick(59999u, no_indoor(), outdoor_at(10.0f), band(), 60.7f, false, false, false, false).boot_wait);
-    t = d.tick(60000u, no_indoor(), outdoor_at(10.0f), band(), 60.7f, false, false, false, false);
-    ASSERT_FALSE(t.boot_wait);
-    ASSERT_EQ(t.mode, SENSOR_FAULT);
-    ASSERT_TRUE(t.out.heat1);
-    // The grace never comes back (a millis() wrap included).
-    ASSERT_TRUE(indoor_gate(d.grace, false, false, 10u) == IndoorGate::kNoIndoor);
+TEST(no_indoor_temperature_and_no_outdoor_reading_turns_every_relay_off) {
+    ASSERT_TRUE(no_indoor_branch(70.0f, OUTDOOR_MAX_AGE_S, 60.7f) == NoIndoorBranch::kOff);  // stale
+    ASSERT_TRUE(no_indoor_branch(10.0f, OUTDOOR_MAX_AGE_S, 60.7f, NoIndoorBranch::kHeat) == NoIndoorBranch::kOff);
+    ASSERT_TRUE(no_indoor_branch(70.0f, OUTDOOR_MAX_AGE_S - 1u, 60.7f) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(no_indoor_branch(70.0f, 10u, NAN) == NoIndoorBranch::kOff);
+    ASSERT_TRUE(no_indoor_branch(NAN, 10u, 60.7f) == NoIndoorBranch::kOff);
+    for (bool lead_is_fan1 : {false, true})
+        ASSERT_TRUE(relays_eq(no_indoor_relays(NoIndoorBranch::kOff, lead_is_fan1),
+                              {false, false, false, false, false, false}));
+    ASSERT_EQ(std::string(no_indoor_reason(NoIndoorBranch::kOff)), std::string("no_indoor_off"));
+    PASS();
+}
+
+TEST(no_indoor_rule_has_one_degree_of_hysteresis) {
+    // RULINGS G5: vent at or above the corridor's low edge; back to heat only below it less 1.0 F.
+    const float low = 60.7f;
+    ASSERT_TRUE(no_indoor_branch(60.0f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(no_indoor_branch(59.7f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kVent);
+    ASSERT_TRUE(no_indoor_branch(59.6f, 30u, low, NoIndoorBranch::kVent) == NoIndoorBranch::kHeat);
+    ASSERT_TRUE(no_indoor_branch(60.6f, 30u, low, NoIndoorBranch::kHeat) == NoIndoorBranch::kHeat);
+    ASSERT_TRUE(no_indoor_branch(60.7f, 30u, low, NoIndoorBranch::kHeat) == NoIndoorBranch::kVent);
     PASS();
 }
 
@@ -759,22 +446,6 @@ TEST(relay_counters_are_saved_at_ten_minutes_then_hourly_and_restored) {
     ASSERT_EQ(relay_counter_store().counters.run_s[kFan2Index], 86005u);
     PASS();
 }
-
-TEST(fan_lead_balance_survives_a_restart) {
-    uint32_t f1 = 0, f2 = 0;
-    fan_runtime_for_lead_ms(86400u, 86000u, f1, f2);
-    ASSERT_EQ(f1, 400000u);
-    ASSERT_EQ(f2, 0u);
-    ASSERT_TRUE(choose_runtime_balanced_fan_lead(true, f1, f2, false, false));
-    fan_runtime_for_lead_ms(90000u, 86000u, f1, f2);
-    ASSERT_FALSE(choose_runtime_balanced_fan_lead(true, f1, f2, false, false));  // fan 2 leads
-    fan_runtime_for_lead_ms(4000000000u, 1u, f1, f2);
-    ASSERT_EQ(f1, (UINT32_MAX / 1000u) * 1000u);
-    ASSERT_EQ(f2, 0u);
-    PASS();
-}
-
-// ── 7. The sensor bus: one restart rule ────────────────────────────────────
 
 TEST(sensor_bus_restarts_after_an_hour_silent_whatever_the_clock) {
     const uint32_t window = 3600u * 1000u;

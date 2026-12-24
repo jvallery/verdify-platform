@@ -497,7 +497,6 @@ HEAP_CRITICAL_RECOVERY_SAMPLES = 2
 
 DIRECT_WET_DEFAULTS = {
     "direct_wet_min_temp_f": 65,
-    "sw_direct_wet_gate_enabled": 1,
 }
 
 
@@ -579,6 +578,10 @@ RETIRED_UNROUTABLE_PARAMS = frozenset(
         "sw_gl_auto_mode",
         "gl_main_dli_target",
         "gl_grow_dli_target",
+        # #1967: three settings that the controller had stopped reading.
+        "mister_engage_delay_s",
+        "mister_min_off_s",
+        "sw_direct_wet_gate_enabled",
     }
 )
 
@@ -590,7 +593,6 @@ DIRECT_WET_POLICY_PARAMS = frozenset(DIRECT_WET_DEFAULTS)
 # contract is keyed on entities both the old and the new firmware carry.
 DIRECT_WET_REQUIRED_OBJECT_IDS = frozenset(
     {
-        "direct_wet_gate_enabled",
         "direct_wet_min_temp__f_",
     }
 )
@@ -601,9 +603,6 @@ QUIET_STATE_ENTITIES = (
     QUIET_UNTIL_ENTITY,
     QUIET_REASON_ENTITY,
 )
-
-
-MISTER_DEFAULTS = frozenset({"mister_engage_delay_s"})
 
 
 # FW-3 (Sprint 18): dispatcher guardrails are derived from the registry's
@@ -830,7 +829,6 @@ __all__ = [
     "DIRECT_WET_POLICY_PARAMS",
     "DIRECT_WET_REQUIRED_OBJECT_IDS",
     "QUIET_STATE_ENTITIES",
-    "MISTER_DEFAULTS",
     "_PHYSICS_INVARIANTS",
     "_DENVER",
     "_FORECAST_URL",

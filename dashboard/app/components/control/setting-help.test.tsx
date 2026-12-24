@@ -17,7 +17,7 @@ afterEach(cleanup);
 /** API-09's rows; a fixture rendered before `Setting.effect` gets it the way the generator gives it. */
 const ANCHORS = ["sr", "sm", "ss", "mid"], ZONES = ["center", "south", "west", "east"];
 const UNUSED = new Set([
-  "mister_engage_delay_s", "mister_min_off_s", "sw_direct_wet_gate_enabled", "mister_hysteresis_kpa", "site_pressure_hpa", "direct_wet_min_temp_f",
+  "mister_hysteresis_kpa", "site_pressure_hpa", "direct_wet_min_temp_f",
   ...ZONES.flatMap((zone) => ANCHORS.map((anchor) => `zone_vpd_target_${zone}_${anchor}`)),
   ...["below", "above"].flatMap((side) => ZONES.map((zone) => `zone_vpd_width_${side}_${zone}`)),
   ...["center", "south", "west"].map((zone) => `zone_priority_${zone}`),
@@ -50,7 +50,7 @@ test("a setting nothing reads says so instead of its old text", () => {
   expect([help.raise, help.lower]).toEqual([undefined, undefined]);
   expect(readOnlyWords(rowOf("band_temp_target_sm"))).toEqual({ label: "Not used", definition: NO_EFFECT_TEXT });
   // A writable setting nothing reads is not read-only: its drawer says it has no effect instead.
-  expect(readOnlyWords(rowOf("mister_engage_delay_s"))).toBeNull();
+  expect(readOnlyWords(rowOf("mister_hysteresis_kpa"))).toBeNull();
 });
 
 test("the band's points, the drying cost limit and the lights say what they do to the law now", () => {

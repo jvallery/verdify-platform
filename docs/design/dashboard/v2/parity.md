@@ -47,7 +47,7 @@ width. "Kept" means the current behaviour carries over unchanged in function.
 | R-13 | Minute-level series for every stored measure, with band, events, tables and CSV | Graphs → Explore | API-03, API-04, API-05, API-06 |
 | R-14 | Probes compared against the house band | Graphs → Zones; Now | API-04 |
 | R-15 | Gaps in the record drawn as gaps | every chart | API-04, API-31 |
-| R-16 | Sensors that cannot be trusted are labelled or left out (CO2, indoor light); no daily light integral | Graphs; Now (All readings) | API-03 notes |
+| R-16 | Sensors that cannot be trusted are labelled or left out (CO2, indoor light); the daily light integral comes from the PAR meter alone, in Graphs | Graphs; Now (All readings) | API-03 notes |
 
 On demand: a review can be requested only through the admin MCP tool; the dashboard shows its result.
 
