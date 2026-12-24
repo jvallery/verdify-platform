@@ -78,7 +78,10 @@ def test_rendered_restore_uses_source_bound_owner_checks():
 def test_restore_image_opens_every_monthly_set():
     """A dump opens only with the TimescaleDB version it was written with, and a monthly set is kept for two years."""
     runbook = (ROOT / "docs/runbooks/db-backup-pair-restore.md").read_text()
-    versions = re.findall(r"^\| from [A-Z][a-z]+ \d{4} \| `([0-9.]+)` \|$", runbook, re.M)
+    table = runbook.split("| Written | `--timescale-version` |\n|---|---|\n")[1].split("\n\n")[0].splitlines()
+    rows = [re.fullmatch(r"\| from [A-Z][a-z]+ \d{4} \| `([0-9.]+)` \|", line) for line in table]
+    assert all(rows), "a row that does not say `from <month> <year>` would not be checked"
+    versions = [row[1] for row in rows]
     drill = yaml.safe_load((ROOT / "deploy/k8s/components/db-restore-drill/restore-drill-cronjob.yaml").read_text())
     env = drill["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]
     assert {"name": "TIMESCALE_VERSION", "value": versions[-1]} in env, "add a row for the version written now"
