@@ -32,7 +32,7 @@ def test_api_and_hermes_have_the_allowlist_and_only_the_api_has_mail(rendered): 
         workload: sorted(name for name, p in egress.items() if selected(p["spec"]["podSelector"], labels))
         for workload, labels in pod_labels(rendered)
     }
-    assert by_workload["verdify-api"] == [ALLOW, API_PODS, MAIL]
+    assert by_workload["verdify-api"] == [API_PODS, ALLOW, MAIL]
     assert by_workload["verdify-hermes-iris"] == [ALLOW, HERMES_PODS]
     assert {w for w, names in by_workload.items() if ALLOW in names} == {"verdify-api", "verdify-hermes-iris"}
     assert {w for w, names in by_workload.items() if MAIL in names} == {"verdify-api"}
