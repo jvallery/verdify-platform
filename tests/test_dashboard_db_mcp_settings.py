@@ -48,7 +48,7 @@ pytestmark = pytest.mark.skipif(
 
 MCP_ROLE = "vd58_mcp_tools"
 INGESTOR_ROLE = "vd58_ingestor_context"
-PARAM = "mister_engage_delay_s"  # a climate setting: an agent may not write it (climate refactor 4.2)
+PARAM = "outdoor_staleness_max_s"  # a climate setting: an agent may not write it (climate refactor 4.2)
 SWITCH = "sw_occupancy_inhibit"  # an operator switch: the only settings an agent writes
 PERSON = Actor.person("jason", "operator")
 # The plan tables, which no tool may touch, on top of what the settings and activity reads need.

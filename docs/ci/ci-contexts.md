@@ -68,7 +68,7 @@ unless the simulation's receipt names the form that was due, and its log ends wi
 Independently, `firmware-check` (the firmware tree, `ci/esphome-ci.Dockerfile`,
 `ci/gha/**` or `.github/workflows/**` changed) selects the compile job
 `firmware-secretless-compile-greenhouse`. The firmware native tests,
-replay invariants and the rule 6, rule 7 and replay-diff gates stay in the validate
+climate law replay and the rule 6 and rule 7 gates stay in the validate
 `containment-firmware` part of every full run. Jobs and shards that can be skipped are
 never required contexts: their aggregates fail unless `path-impact` succeeded and either
 every one of them succeeded or the class skipped them (`ci/gha/require-success.sh`,

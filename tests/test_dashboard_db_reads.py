@@ -261,7 +261,8 @@ def candidate_params(count):
     names = [
         name
         for name, spec in sorted(REGISTRY.items())
-        if name in LIVE_WIRE_FIELDS  # the five live settings: operator-owned since release 8, none planner-pushable
+        # Operator settings with a readback: the two live wire settings and three others.
+        if name in LIVE_WIRE_FIELDS | {"mister_hysteresis_kpa", "site_pressure_hpa", "dry_cost_limit_kwh_per_kg"}
         and spec.esp_object_id
         and spec.push_owner != "dispatcher_default"
         and name not in BAND_OWNED_REG
@@ -586,7 +587,7 @@ async def desired_rows(conn, took, params, value=1.0):
 
 
 def test_writer_counts_differing_settings_and_leaves_clamped_ones_out(dsn):
-    # Release 4 (#1633): five live settings are candidates; three differ, two are clamped.
+    # Release 4 (#1633): of five settings, three differ, two are clamped.
     params = candidate_params(5)
     assert len(params) == 5
 

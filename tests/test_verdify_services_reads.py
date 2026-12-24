@@ -274,11 +274,15 @@ def facts(newest=None, last=None, clamped=False, newest_at=None, first_differ=No
 # ── writer.differing ──────────────────────────────────────────────────────
 
 
+OTHER_OPERATOR_SETTINGS = {"mister_hysteresis_kpa", "site_pressure_hpa", "dry_cost_limit_kwh_per_kg"}
+
+
 def planner_params(count: int) -> list[str]:
     names = [
         name
         for name, spec in sorted(REGISTRY.items())
-        if spec.wire_id is not None  # the five live policy-wire settings, operator-owned since AR42
+        # Operator settings with a readback: the two live wire settings and three others.
+        if (spec.wire_id is not None or name in OTHER_OPERATOR_SETTINGS)
         and spec.control_class == "controller_safety"
         and spec.esp_object_id
         and spec.push_owner != "dispatcher_default"
@@ -296,7 +300,7 @@ def mismatch(param, value):
 def test_differing_counts_values_unconfirmed_for_more_than_ten_minutes():
     at = den(2, 12)
     took = at - timedelta(hours=2)
-    params = planner_params(5)  # release 4 (#1633): the five live policy-wire settings are the planner rows
+    params = planner_params(5)
     held = {param: desired_row(param=param, value=1.0, created_at=took) for param in params}
     values = reads.values_in_force(held)
     assert [item.param for item in values] == sorted(params)
@@ -349,10 +353,10 @@ def test_values_in_force_are_the_desired_rows_and_never_a_plan():
     skipped = ["temp_low", "activity_start_hour", "not_a_tunable"]
     rows = {name: desired_row(param=name, value=1.0, created_at=took) for name in skipped}
     assert reads.values_in_force(rows) == []
-    # Release C: an armed experiment no longer leaves the five live policy fields out.
-    wire = sorted(spec.name for spec in live_wire_fields() if spec.control_class == "controller_safety")[:3]
+    # Release C: an armed experiment no longer leaves the live policy fields out.
+    wire = sorted(spec.name for spec in live_wire_fields() if spec.control_class == "controller_safety")
     rows = {name: desired_row(param=name, value=1.0, created_at=took) for name in wire}
-    assert len(reads.values_in_force(rows)) == 3
+    assert len(reads.values_in_force(rows)) == 2
 
 
 # ── equipment states ────────────────────────────────────────────────────────
@@ -1072,7 +1076,7 @@ def test_plan_history_of_an_empty_window_sends_one_statement():
 
 
 def test_settings_rows_read_no_plan_block_and_add_the_band_in_force(monkeypatch):
-    delay = "mister_engage_delay_s"
+    delay = "mister_water_budget_gal"
 
     async def fake_catalog(conn):
         assert conn.is_in_transaction()  # the catalog reads inside the same snapshot

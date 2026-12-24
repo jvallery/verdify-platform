@@ -17,7 +17,7 @@
 #include "climate_law.h"
 #include "climate_law_payload.h"
 #include "climate_law_glue.h"
-#include "greenhouse_logic.h"  // mixing_ratio_g_kg(), the device psychrometrics the law's must agree with
+#include "greenhouse_logic.h"  // the relay-layer helpers and the lamp block that ship beside the law
 
 #include "band_edge_controller.h"
 
@@ -1687,11 +1687,11 @@ static void stage_b_payloads() {
   L::relay_step(r, L::Output{}, L::RelayInputs{0, 0, false, 1000});
   CHECK(r.fan1.on && r.vent.on, "after the entry pass the minimum times apply again");
 
-  // the humidity ratio from the dew point agrees with the device's mixing ratio at saturation (greenhouse_logic.h)
-  for (double dp : {20.0, 45.0, 60.0, 75.0}) {
-    const double w = L::humidity_ratio_g_per_kg(dp);
-    CHECK(std::fabs(w - double(mixing_ratio_g_kg(float(dp), 100.0f))) < 0.01, "humidity ratio from dew point");
-  }
+  // Saturated air at 85 kPa: reference values in grams per kg of dry air.
+  CHECK(std::fabs(L::humidity_ratio_g_per_kg(20.0) - 2.72487) < 0.01, "humidity ratio at 20 F");
+  CHECK(std::fabs(L::humidity_ratio_g_per_kg(45.0) - 7.53367) < 0.01, "humidity ratio at 45 F");
+  CHECK(std::fabs(L::humidity_ratio_g_per_kg(60.0) - 13.20649) < 0.01, "humidity ratio at 60 F");
+  CHECK(std::fabs(L::humidity_ratio_g_per_kg(75.0) - 22.47266) < 0.01, "humidity ratio at 75 F");
   CHECK(std::isnan(L::humidity_ratio_g_per_kg(NAN)), "humidity ratio of NaN is NaN");
   // relay_sync: an override's edge restarts the minimum times
   {

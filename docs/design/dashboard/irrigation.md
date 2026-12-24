@@ -177,7 +177,7 @@ humidification minutes.
 | `days` | A set of weekdays (at least one) | |
 | `start` | `clock` HH:MM local, or `sunrise`, `solar_noon` or `sunset` ± 0-240 min | The device computes solar times itself (`firmware/lib/greenhouse_solar.h`); the week view uses the same calculation in `verdify_schemas/solar.py`, which `ingestor/solar.py` re-exports, with each date's UTC offset at local noon. A start is the first moment the America/Denver clock reads it that day: a time in the spring-forward gap runs when the clock jumps past it, a repeated fall-back time runs the first time, and a solar start past midnight (sunset + 240 in June) runs early the next morning |
 | `on_s` | Drips 10-7200; misters 10-90 | Valve-open seconds per run or pulse. Fertilizer lines: the feed seconds |
-| `count`, `gap_s` | Misters: 1-60 pulses, 30-600 s apart. Drips: 1 and 0 | At run time a mister gap is never shorter than `mister_min_off_s` |
+| `count`, `gap_s` | Misters: 1-60 pulses, 30-600 s apart. Drips: 1 and 0 | At run time a mister gap is never shorter than 45 s |
 | `prewet_s`, `flush_s` | 0-1800 each; fertilizer lines only | Clean water on the partner line before and after the feed. Set `flush_s` to the line's measured fill time |
 | `degraded_only` | bool; L04, L07, L09 | See D-IRP-12. It follows `vpd_member`, not `schedule_member` |
 | `label`, `manual` | | `manual` as for lines (§4.2) |
@@ -249,7 +249,7 @@ Examples (illustrative):
 | Zone duty (`daily_cap_min`, L04/L07/L09) | 120 / 45 / 45 min | Every pulse on the zone, whatever its origin | That zone |
 | VPD reserve (`vpd_reserve_min`) | 60 / 15 / 15 min | n/a | Scheduled pulses once the minutes used reach the cap minus the reserve |
 | Drip line cap (`daily_cap_min`) | L01 60, L05 30 min; fertilizer lines none | Every run, prewet and flush included | That line |
-| Re-fire fence `mister_min_off_s` | 45 s (Iris tunable) | n/a | Any pulse on the same zone |
+| Re-fire fence `MISTER_MIN_OFF_S` | 45 s (compiled) | n/a | Any pulse on the same zone |
 
 The cap counters and the per-line daily runtime counters reset at local midnight. They live in an RTC
 no-init block, so a soft reset (a restart, a panic, the watchdog) keeps them. The block carries a magic
@@ -417,7 +417,7 @@ points the design left open, as the wiring settles them:
 - **Zone fence.** An engine pulse that closes, a VPD release and a stop stamp the zone's off time when
   they happen. The next tick's relay sample stamps only the closes the engine did not see (a mist prewet
   or flush, a relay closed outside an engine call), so a window's pulses run `max(gap_s,
-  mister_min_off_s)` apart and `irr_state` does not change between them.
+  45)` apart and `irr_state` does not change between them.
 - **Runs not yet open.** A run whose relay cannot open yet (a drip waiting for a VPD pulse or fog to end,
   a feed waiting for fog, a flush that opens at the next tick) is published as `w=<line>,man`, with the
   VPD pulse's end when one holds the manifold, never as a `d=` or `m=` token with no start time.
@@ -433,7 +433,7 @@ points the design left open, as the wiring settles them:
 - **Climate inputs.** Each second the climate loop writes the engine's inputs: SENSOR_FAULT and
   SAFETY_COOL from the mode, degraded sensing (the average probes out for 300 s straight, so a reboot
   inside a due window never counts, #1271), the VPD emergency, the
-  measured RH and the dew margin, the soft budget, `mister_min_off_s`, confirmed occupancy, the VPD source
+  measured RH and the dew margin, the soft budget, the 45 s rest of a line, confirmed occupancy, the VPD source
   per zone and the climate-yield demand (fog or VPD mist that only a drip holds back). None reads the
   leak. The RH and the dew margin come from one measured pair: the average probes, else the
   controller-case probe while it answers, never the loop's fabricated fallback values. With neither the

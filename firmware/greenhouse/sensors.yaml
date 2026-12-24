@@ -1367,24 +1367,6 @@ sensor:
     update_interval: 30s
     lambda: "return id(cnt_mister_fairness_overrides_today);"
 
-  # ─── Sprint-14: close readback gaps for dispatcher-pushable params ─────────
-  # These parameters are dispatcher-pushable ESPHome numbers stored in ESP32
-  # globals, but pre-sprint-14 had no cfg_* readback sensor.
-  # Sprint-24.7 confirmation monitor can cover them once ingestor's
-  # CFG_READBACK_MAP picks them up (handoff PR).
-
-  - platform: template
-    id: cfg_mister_engage_delay_s
-    name: "Cfg • Mister Engage Delay (s)"
-    unit_of_measurement: "s"
-    state_class: measurement
-    accuracy_decimals: 0
-    entity_category: diagnostic
-    update_interval: 30s
-    lambda: |-
-      if (!id(cfg_first_pull_ok)) return NAN;
-      return (float)id(mister_engage_delay_s);
-
   # ─── Sprint-15: summer thermal-driven vent gate readbacks ─────────
   # 5 tunable readbacks + 2 live outdoor readings firmware compares
   # against. Names slugify to slugs declared in the coordinator
@@ -1402,18 +1384,6 @@ sensor:
     lambda: |-
       if (!id(cfg_first_pull_ok)) return NAN;
       return (float)id(outdoor_staleness_max_s);
-
-  # Periodic consumed-config samples: switch callbacks deduplicate unchanged values.
-  - platform: template
-    id: cfg_direct_wet_gate_enabled
-    name: "Cfg Direct Wet Gate Enabled"
-    state_class: measurement
-    accuracy_decimals: 0
-    entity_category: diagnostic
-    update_interval: 30s
-    lambda: |-
-      if (!id(cfg_first_pull_ok)) return NAN;
-      return id(direct_wet_gate_enabled) ? 1.0f : 0.0f;
 
   # Live outdoor readings (firmware exposes the values it's actually
   # comparing). Useful for Iris to see whether the gate is data-poor
@@ -1457,18 +1427,6 @@ sensor:
   # 10 cfg_* sensors closing the "dispatcher pushes but firmware never
   # echoes" gap for mister pulse, VPD-primary, and fog-escalation
   # tunables. Gated on cfg_first_pull_ok like every other cfg_*.
-
-  - platform: template
-    id: cfg_mister_min_off_s
-    name: "Cfg • Mister Min Off (s)"
-    unit_of_measurement: "s"
-    state_class: measurement
-    accuracy_decimals: 0
-    entity_category: diagnostic
-    update_interval: 30s
-    lambda: |-
-      if (!id(cfg_first_pull_ok)) return NAN;
-      return (float)id(mister_min_off_s);
 
   - platform: template
     id: cfg_mister_water_budget_gal

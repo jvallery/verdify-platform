@@ -314,18 +314,6 @@ class TestHeapPressureObservability:
         assert "untracked-source-files.z" in script
         assert "SOURCE_SHA256SUMS" in script
 
-    def test_firmware_executor_enforces_heat_air_exchange_and_stage_interlocks(self):
-        body = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
-        invariants = (REPO_ROOT / "firmware/test/invariants.h").read_text()
-        assert "heat_air_exchange_interlock_active" in body
-        assert "heat_fan_interlock_active" in body
-        assert "heat_stage_interlock_active" in body
-        assert "force_heat_off" in body
-        assert "force_heat2_off" in body
-        assert "heat1_will_be_on_after_apply" in body
-        assert "bool force_on,bool force_off=false" in body
-        assert "check_16_heat2_requires_heat1" in invariants
-
     def test_alert_monitor_refreshes_existing_alert_payloads(self):
         body = _tasks_source()
         # 2026-07-11 audit: validation failures must degrade to a fallback
@@ -463,7 +451,7 @@ class TestContractDriftGuardrails:
         # The zone VPD targets and the safety limits are no longer dispatched (the third flash deleted their
         # entities, RULINGS AE7a).
         assert "safety_defaults" not in tasks_source
-        assert "for param, val in mister_defaults.items():" in tasks_source
+        assert "mister_defaults" not in tasks_source  # #1967
         assert "readback_drift = _readback_drift(param, planned_val)" in tasks_source
         assert "Dispatcher readback drift" in tasks_source
 
@@ -643,7 +631,7 @@ class TestSprint18Wiring:
 
         from verdify_schemas.tunable_registry import REGISTRY
 
-        for param in ("mister_engage_delay_s", "mister_all_delay_s"):
+        for param in ("outdoor_staleness_max_s", "mister_all_delay_s"):
             spec = REGISTRY[param]
             assert tasks._PHYSICS_INVARIANTS[param] == (spec.fw_clamp_lo, spec.fw_clamp_hi)
 
@@ -751,28 +739,6 @@ class TestOverrideEventsWiring:
         with open(path) as f:
             return f.read()
 
-    def test_override_flags_struct_has_expected_fields(self):
-        body = self._read(self.TYPES_PATH)
-        assert "struct OverrideFlags" in body, "OverrideFlags struct missing"
-        required = [
-            "occupancy_blocks_equipment",
-            "fog_gate_rh",
-            "fog_gate_temp",
-            "fog_gate_window",
-            "relief_cycle_breaker",
-            "seal_blocked_temp",
-            "vpd_dry_override",
-            "summer_vent_active",
-            "vent_mist_assist",
-            "fog_heat_assist",
-        ]
-        for field in required:
-            assert field in body, f"OverrideFlags missing field: {field}"
-
-    def test_evaluate_overrides_function_exists(self):
-        body = self._read(self.LOGIC_PATH)
-        assert "evaluate_overrides(" in body, "evaluate_overrides() pure function must be defined in greenhouse_logic.h"
-
     def test_gh_overrides_text_sensor_declared(self):
         body = self._read(self.HARDWARE_PATH)
         assert "gh_overrides" in body, "gh_overrides text_sensor missing from hardware.yaml"
@@ -873,8 +839,8 @@ class TestSetpointConfirmation:
         entity_map = _repo_entity_map()
         sensors_source = (REPO_ROOT / "firmware" / "greenhouse" / "sensors.yaml").read_text()
         # Package 4.3 (A3) deleted the dwell gate, the all-zone delay and the fog minimum times (the relay layer's
-        # compiled constants now); the engage delay keeps its readback.
-        expected = {"mister_engage_delay_s"}
+        # compiled constants now); #1967 deleted the engage delay.
+        expected = {"outdoor_staleness_max_s"}
         assert expected <= set(entity_map.CFG_READBACK_MAP.values())
         for param in expected:
             assert param in sensors_source
@@ -945,7 +911,6 @@ class TestEntityMapCoverage:
             # Mister defaults
             "mister_engage_kpa",
             "mister_all_kpa",
-            "mister_engage_delay_s",
             "mister_all_delay_s",
             "mister_center_penalty",
         }
@@ -1166,7 +1131,6 @@ def test_second_based_cfg_readback_rounding_does_not_force_repush():
     original_readback = tasks_mod.shared.cfg_readback.get("mister_pulse_on_s")
     try:
         assert tasks_mod.readback_values_equivalent("mister_pulse_on_s", 33.0, 33.75)
-        assert tasks_mod.readback_values_equivalent("mister_engage_delay_s", 38.0, 37.5)
         assert not tasks_mod.readback_values_equivalent("mister_pulse_on_s", 30.0, 33.75)
 
         tasks_mod.shared.cfg_readback["mister_pulse_on_s"] = 33.0
@@ -1196,16 +1160,14 @@ class TestClimateIntentControllerObservability:
     }
 
     def test_firmware_uses_climate_decision_in_live_mode_path(self):
-        logic = (REPO_ROOT / "firmware/lib/greenhouse_logic.h").read_text()
-        assert "evaluate_climate_decision(" in logic
-        assert "evaluate_climate_" + "s" + "hadow_decision" not in logic
-        assert "ClimateActionDecision climate_decision = evaluate_climate_decision(in, sp, state);" in logic
-        assert "Mode mode = climate_action_to_mode(selected_action);" in logic
+        controls = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
+        assert "climate_law::step_checked(law_state, law_in" in controls
+        assert "climate_law::relay_pass(" in controls
 
     def test_controls_publish_primary_climate_fields(self):
         controls = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
         hardware = (REPO_ROOT / "firmware/greenhouse/hardware.yaml").read_text()
-        assert "describe_effective_climate_decision(mode, sensor_in, setpts, ctl_state, relay_out)" in controls
+        assert "climate_law::describe_law_decision(" in controls
         assert "evaluate_climate_decision(sensor_in, setpts, ctl_state)" not in controls
         legacy_prefix = "climate_" + "s" + "hadow"
         assert legacy_prefix not in controls

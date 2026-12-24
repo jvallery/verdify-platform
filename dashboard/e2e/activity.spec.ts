@@ -134,11 +134,11 @@ test("activity-mixed: one line an entry, who wrote in text, AI for the reviewer 
   await expect(writtenBy(iris)).toHaveText("Iris · reviewer AI");
   await expect(iris.locator(".event-by [data-badge=ai]")).toHaveCount(1);
   await iris.locator("summary").click();
-  await expect(iris.locator(".plan-changes li")).toHaveText(["Outdoor Staleness Max 720 s from 13:00", "Mister Min Off 55 s from 16:30", "Mister Engage Delay 90 s from 19:00"]);
+  await expect(iris.locator(".plan-changes li")).toHaveText(["Outdoor Staleness Max 720 s from 13:00", "Mister Hysteresis 0.15 kPa from 16:30", "Site Pressure 845 hPa from 19:00"]);
   const agent = logRow(page, "Changed line Wall drip");
   await expect(writtenBy(agent)).toHaveText("steward · agent AI");
   const forecast = logRow(page, "Forecast rule “hot afternoon”");
-  await expect(forecast.locator(".act-entry-text")).toHaveText("Forecast rule “hot afternoon” · Mister Min Off 45 → 60 s");
+  await expect(forecast.locator(".act-entry-text")).toHaveText("Forecast rule “hot afternoon” · Mister Hysteresis 0.10 → 0.15 kPa");
   await expect(writtenBy(forecast)).toHaveText("Forecast engine · host");
   await expect(forecast.locator(".event-by [data-badge=ai]")).toHaveCount(0);
 });

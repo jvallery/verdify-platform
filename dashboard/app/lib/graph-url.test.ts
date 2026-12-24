@@ -321,11 +321,11 @@ test("resolveView: unknown keys drop with a notice, climate keys silently, daily
 test("resolveView: no setting draws by default (#1354); a named one must be numeric, not a band row, and in an open panel's unit", () => {
   expect(resolveView(view(""), METRICS, SETTINGS).settings).toEqual([]);
   expect(resolveView(view("set="), METRICS, SETTINGS).settings).toEqual([]);
-  const named = resolveView(view("set=band_vpd_low_sm&set=nope&set=band_house_vpd_low&set=sw_gl_main_auto_mode&set=mister_min_off_s"), METRICS, SETTINGS);
+  const named = resolveView(view("set=band_vpd_low_sm&set=nope&set=band_house_vpd_low&set=sw_gl_main_auto_mode&set=mister_hysteresis_kpa"), METRICS, SETTINGS);
   expect(named.settings.map((row) => row.param)).toEqual(["band_vpd_low_sm"]);
   expect(named.notices).toEqual([
     "Removed unknown setting nope", "Removed setting band_house_vpd_low: the band ribbon draws it",
-    "Removed setting sw_gl_main_auto_mode: only numeric settings draw as steps", "Removed setting mister_min_off_s: nothing reads it on this controller",
+    "Removed setting sw_gl_main_auto_mode: only numeric settings draw as steps", "Removed setting mister_hysteresis_kpa: nothing reads it on this controller",
   ]);
   expect(graphSearch(named.view)).toBe("range=72h&set=band_vpd_low_sm");
   // No `set` stays no `set` in links.

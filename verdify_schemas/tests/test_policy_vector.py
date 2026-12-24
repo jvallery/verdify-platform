@@ -121,7 +121,7 @@ def test_wire_metadata_is_complete_unique_and_representable() -> None:
     assert wire_metadata_errors() == []
     assert WIRE_SCHEMA_VERSION == 2
     assert POLICY_WIRE_FIELD_COUNT == 48
-    assert len(LIVE_WIRE_FIELDS) == 5  # release 4: the live slots; the other 43 are reserved
+    assert len(LIVE_WIRE_FIELDS) == 2  # the live slots; the other 46 are reserved
     assert PLANNER_PUSHABLE_REG == frozenset()  # AR42: operator settings, never planner-pushable
 
 
@@ -442,22 +442,19 @@ def test_firmware_absent_exemption_is_retired_and_stays_retired(firmware_entitie
         wire_value_bounds("direct_wet_stress_latest_hour")
 
 
-def test_the_frozen_layout_has_five_live_slots_and_43_reserved_ones_nothing_reads():
-    """#1633 release 4, shape B: five of the 48 slots are live settings; the other 43 are reserved: not settings, not
+def test_the_frozen_layout_has_two_live_slots_and_46_reserved_ones_nothing_reads():
+    """#1633 release 4, shape B: two of the 48 slots are live settings (#1967 removed three); the other 46 are reserved: not settings, not
     in any help, intent or dispatch path."""
     from verdify_schemas.climate_intent import CLIMATE_INTENT_FIELD_DOCS
     from verdify_schemas.setting_help import HELP
     from verdify_schemas.tunable_registry import LIVE_WIRE_FIELDS, REGISTRY, RESERVED_WIRE_SLOTS, TIER1_REG
 
     live = {
-        "mister_engage_delay_s",
-        "mister_min_off_s",
         "mister_water_budget_gal",
         "outdoor_staleness_max_s",
-        "sw_direct_wet_gate_enabled",
     }
     assert LIVE_WIRE_FIELDS == live == {d.name for d in pv.live_wire_fields()}
-    assert len(pv.wire_fields()) == 48 and len(RESERVED_WIRE_SLOTS) == 43
+    assert len(pv.wire_fields()) == 48 and len(RESERVED_WIRE_SLOTS) == 46
     assert {d.name for d in pv.wire_fields()} == live | set(RESERVED_WIRE_SLOTS)
     reserved = set(RESERVED_WIRE_SLOTS)
     assert not reserved & set(REGISTRY)
@@ -465,4 +462,4 @@ def test_the_frozen_layout_has_five_live_slots_and_43_reserved_ones_nothing_read
     assert not reserved & set(TIER1_REG)
     assert not reserved & {knob for doc in CLIMATE_INTENT_FIELD_DOCS for knob in doc.materialized_knobs}
     source = (REPO_ROOT / "verdify_schemas" / "policy_vector.py").read_text()
-    assert "Five slots are live settings" in source and "The other 43 are RESERVED" in source
+    assert "Two slots are live settings" in source and "The other 46 are RESERVED" in source

@@ -283,7 +283,7 @@ CASES = {
         ProbesDisagreeAlert,
         {"rows": 30, "disagreeing": 29, "max_spread_f": 7.5, "off_median": ["temp_west"]},
     ),
-    "owner_value_changed": (OwnerValueChangedAlert, {"changed": {"mister_engage_delay_s": [30.0, 45.0]}}),
+    "owner_value_changed": (OwnerValueChangedAlert, {"changed": {"outdoor_staleness_max_s": [660.0, 600.0]}}),
     "outdoor_none_indoor_degraded": (
         OutdoorNoneIndoorDegradedAlert,
         {"none_s": 720.0, "fewest_wall_probes": 3, "case_only": False},

@@ -70,34 +70,6 @@ number:
           id(site_pressure_hpa) = x;
           id(num_site_pressure).publish_state(x);
 
-  # --- Mister timing (seconds) ----------------------------------------
-  - platform: template
-    id: num_mister_engage_delay
-    name: "Mister Engage Delay (s)"
-    min_value: 30
-    max_value: 300
-    step: 30
-    lambda: "return id(mister_engage_delay_s);"
-    set_action:
-      - lambda: |
-          int val = int(roundf(x));
-          if(val < 30) val = 30;
-          if(val > 300) val = 300;
-          id(mister_engage_delay_s) = val;
-          id(num_mister_engage_delay).publish_state(val);
-
-  - platform: template
-    id: num_mister_min_off
-    name: "Mister Min Off (s)"
-    min_value: 30
-    max_value: 120
-    step: 5
-    lambda: "return id(mister_min_off_s);"
-    set_action:
-      - lambda: |
-          id(mister_min_off_s) = (int)x;
-          id(num_mister_min_off).publish_state(x);
-
   # Phase 3 (#1671): the drying cost limit (contract phase3-entities; owner-only).
   - platform: template
     id: num_dry_cost_limit_kwh_per_kg
@@ -566,23 +538,6 @@ number:
 # Users can toggle these switches in the UI, which updates the corresponding
 # global variables.  Each switch publishes its new state so HA stays in sync.
 switch:
-
-  - platform: template
-    id: sw_direct_wet_gate_enabled
-    name: "Direct Wet Gate Enabled"
-    optimistic: false
-    restore_mode: RESTORE_DEFAULT_ON
-    lambda: "return id(direct_wet_gate_enabled);"
-    turn_on_action:
-      - lambda: |
-          id(cfg_first_pull_ok) = true;
-          id(direct_wet_gate_enabled) = true;
-          id(sw_direct_wet_gate_enabled).publish_state(true);
-    turn_off_action:
-      - lambda: |
-          id(cfg_first_pull_ok) = true;
-          id(direct_wet_gate_enabled) = false;
-          id(sw_direct_wet_gate_enabled).publish_state(false);
 
   - platform: template
     id: sw_gl_main_auto

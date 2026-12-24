@@ -694,12 +694,12 @@ def test_dispatcher_coerces_registry_bounds_before_insert_and_push():
     assert high_reason is not None
     assert "nearest_safe=300" in high_reason
 
-    low_value, low_reason = tasks._coerce_registry_value("mister_engage_delay_s", 0)
-    assert low_value == 30.0
+    low_value, low_reason = tasks._coerce_registry_value("outdoor_staleness_max_s", 0)
+    assert low_value == 120.0
     assert low_reason is not None
-    assert "nearest_safe=30" in low_reason
+    assert "nearest_safe=120" in low_reason
 
-    switch_value, switch_reason = tasks._coerce_registry_value("sw_direct_wet_gate_enabled", 2.0)
+    switch_value, switch_reason = tasks._coerce_registry_value("sw_occupancy_inhibit", 2.0)
     assert switch_value is None
     assert switch_reason is not None
     assert "outside registry switch values [0, 1]" in switch_reason
@@ -1016,15 +1016,6 @@ def test_climate_decision_surface_excludes_fert_and_drip_relays():
         assert f"bool {climate_relay};" in relay_block
     for forbidden in ("fert", "drip", "fertilizer", "irrig"):
         assert forbidden not in relay_block.lower()
-
-    logic_src = (REPO_ROOT / "firmware" / "lib" / "greenhouse_logic.h").read_text()
-    decision_block = logic_src[
-        logic_src.index("inline ClimateActionDecision evaluate_climate_decision") : logic_src.index(
-            "inline Mode climate_action_to_mode"
-        )
-    ]
-    for forbidden in ("fert", "drip", "fertilizer", "irrig"):
-        assert forbidden not in decision_block.lower()
 
     # Phase 3: the climate decision is the law's Output and its relay layer; neither names a fertilizer or drip
     # relay (the irrigation engine owns them).

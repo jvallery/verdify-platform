@@ -149,7 +149,7 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   values, because the host no longer pushes the old climate settings (plan decision 21). A fix to the law is a new
   law build.
 - Firmware logic changes run the offline gates in `docs/agents/contracts.md` (Focused commands: `make
-  test-firmware`, `make firmware-invariants`, the replay diff, `make firmware-check`); delivery is in
+  test-firmware`, `make climate-law-replay`, `make firmware-check`); delivery is in
   `AGENTS.md` (Build, test, deploy, verify).
 
 ---

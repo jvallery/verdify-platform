@@ -415,7 +415,7 @@ test("activity-mixed: one line an entry, who wrote in R4's words, AI for the rev
   expect(status()).toBe(LOG_STATUS);
   expect(logLines()).toEqual([
     "Outdoor Staleness Max 660 → 630 s · requested 640 · set by hand", "Settings written before the climate law · 3 changes", "Changed line Wall drip · Daily cap 60 → 45 min · no longer set by hand",
-    "Acknowledged “Relay stuck (retired check)”", "Forecast rule “hot afternoon” · Mister Min Off 45 → 60 s", "Ran Wall drip · 12 min",
+    "Acknowledged “Relay stuck (retired check)”", "Forecast rule “hot afternoon” · Mister Hysteresis 0.10 → 0.15 kPa", "Ran Wall drip · 12 min",
   ]);
   const ai = (node: Element) => node.querySelector(".event-by [data-badge=ai]") !== null;
   const dashboard = logRow("Outdoor Staleness Max");
@@ -423,7 +423,7 @@ test("activity-mixed: one line an entry, who wrote in R4's words, AI for the rev
   const iris = logRow("Settings written before the climate law · 3 changes");
   expect([writtenBy(iris), ai(iris)]).toEqual(["Iris · reviewer AI", true]);
   fireEvent.click(iris.querySelector("summary")!);
-  expect([...iris.querySelectorAll(".plan-changes li")].map((node) => plain(text(node)))).toEqual(["Outdoor Staleness Max 720 s from 13:00", "Mister Min Off 55 s from 16:30", "Mister Engage Delay 90 s from 19:00"]);
+  expect([...iris.querySelectorAll(".plan-changes li")].map((node) => plain(text(node)))).toEqual(["Outdoor Staleness Max 720 s from 13:00", "Mister Hysteresis 0.15 kPa from 16:30", "Site Pressure 845 hPa from 19:00"]);
   const agent = logRow("Changed line Wall drip");
   expect([writtenBy(agent), ai(agent)]).toEqual(["steward · agent AI", true]);
   const forecast = logRow("Forecast rule");

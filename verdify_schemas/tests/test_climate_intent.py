@@ -91,7 +91,6 @@ def test_firmware_climate_action_names_match_schema_actions() -> None:
     action_names = header.split("inline constexpr const char* CLIMATE_ACTION_NAMES[] = {", 1)[1].split("};", 1)[0]
 
     assert tuple(re.findall(r'"([^"]+)"', action_names)) == CLIMATE_ACTIONS
-    assert "choose_climate_candidate_index" in header
 
 
 def test_climate_intent_excludes_raw_relay_commands() -> None:
@@ -130,11 +129,8 @@ def test_climate_intent_materializes_to_complete_bounded_tier1_params() -> None:
     )
 
     # Release 4 (#1633): the intent drives only the surviving settings.
-    assert (
-        set(params) == set(TIER1_REG) == {"mister_engage_delay_s", "mister_water_budget_gal", "outdoor_staleness_max_s"}
-    )
+    assert set(params) == set(TIER1_REG) == {"mister_water_budget_gal", "outdoor_staleness_max_s"}
     assert params["mister_water_budget_gal"] == intent.daily_mist_budget_gal
-    assert params["mister_engage_delay_s"] == 30.0  # 15 + 45 * 0.25 = 26.25, clamped to the registry floor
     assert all(registry_value_error(name, value) is None for name, value in params.items())
 
 
@@ -164,7 +160,6 @@ def test_materializer_forces_wet_assist_when_live_vpd_is_above_band_and_dew_is_s
     )
 
     assert params["mister_water_budget_gal"] >= 120.0
-    assert params["mister_engage_delay_s"] == pytest.approx(15.0 + 45.0 * 0.5)  # churn capped at 0.5
     guardrails = climate_intent_materialization_guardrails(
         intent,
         {
@@ -208,7 +203,6 @@ def test_materializer_keeps_wet_assist_available_for_high_forecast_vpd_pressure(
     params = materialize_climate_intent_tier1(intent, base)
 
     assert params["mister_water_budget_gal"] >= 60.0
-    assert params["mister_engage_delay_s"] == pytest.approx(15.0 + 45.0 * 0.75)  # churn capped at 0.75
     guardrails = climate_intent_materialization_guardrails(intent, base, params)
     assert [item["code"] for item in guardrails] == ["forecast_vpd_wet_assist_guard"]
 
@@ -256,7 +250,6 @@ def test_materializer_does_not_force_wet_assist_when_dew_margin_is_unsafe() -> N
 
     # Unsafe dew margin: no compliance pressure, so the zero budget stands (clamped to the registry floor).
     assert params["mister_water_budget_gal"] == 100.0
-    assert params["mister_engage_delay_s"] == pytest.approx(15.0 + 45.0 * intent.relay_churn_penalty)
 
 
 def test_candidate_selection_is_lexicographic_not_weighted_sum() -> None:

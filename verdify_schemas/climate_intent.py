@@ -209,8 +209,8 @@ CLIMATE_INTENT_FIELD_DOCS: tuple[ClimateIntentFieldDoc, ...] = (
         "relay_churn_penalty",
         "Preference for holding stable actions instead of changing modes frequently.",
         "0..1",
-        "Materializes the mister engage delay (the hysteresis and dwell settings it also drove left with the third flash).",
-        ("mister_engage_delay_s",),
+        "Audit context only: the settings it materialized are gone (#1967).",
+        (),
         "Raise when mode churn or relay wear is the observed failure; lower when response lag is missing compliance windows.",
     ),
 )
@@ -536,12 +536,7 @@ def materialize_climate_intent_tier1(
     """
 
     params = _tier1_base_params(base_params)
-    churn = max(0.0, min(1.0, intent.relay_churn_penalty))
     ctx = _climate_intent_pressure_context(intent, base_params)
-    if ctx["compliance_wet_required"]:
-        churn = min(churn, 0.5)
-    elif ctx["forecast_wet_required"]:
-        churn = min(churn, 0.75)
     daily_mist_budget_gal = intent.daily_mist_budget_gal
     if ctx["forecast_wet_required"]:
         daily_mist_budget_gal = max(daily_mist_budget_gal, 60.0)
@@ -551,12 +546,7 @@ def materialize_climate_intent_tier1(
     # Release 4 (#1633, coordinator shape B): the intent materializes only settings that still exist. The 43 policy
     # wire slots it used to drive (hysteresis, dwell, fog, mister thresholds and pulses, vent preferences) left with
     # the third flash; their derivations are deleted. The other intent fields are audit context for the guardrails.
-    params.update(
-        {
-            "mister_engage_delay_s": 15.0 + (45.0 * churn),
-            "mister_water_budget_gal": daily_mist_budget_gal,
-        }
-    )
+    params["mister_water_budget_gal"] = daily_mist_budget_gal
 
     materialized = {name: _clamp_tier1_value(name, params[name]) for name in TIER1_REG}
     errors = [error for name, value in materialized.items() if (error := registry_value_error(name, value))]

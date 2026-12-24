@@ -323,7 +323,7 @@ test("the event rail marks writes, alerts and runs by source, each linking to Ac
   const rail = screen.getByRole("group", { name: /^Events on the charts, \d+$/ });
   const marks = within(rail).getAllByRole("button").map((mark) => [mark.getAttribute("data-kind"), mark.querySelector(".rail-glyph")!.getAttribute("data-token"), text(mark), mark.getAttribute("aria-label")]);
   expect(marks).toEqual([
-    ["setting", "text-3", "✎", "06:30 · forecast-engine · Set Mister Min Off"],
+    ["setting", "text-3", "✎", "06:30 · forecast-engine · Set Mister Hysteresis"],
     ["water", "cause-vpd", "▮", "06:58 · Center mister · VPD · 14 min · ok"],
     ["alert", "warn-text", "▲", "08:00 · warning · VPD outside the band"],
     ["setting", "accent", "✎", "08:42 · jason · Set Outdoor Staleness Max"],
@@ -335,7 +335,7 @@ test("the event rail marks writes, alerts and runs by source, each linking to Ac
   const disclosure = screen.getByRole("region", { name: "Events in this window (6)" });
   expect(disclosure.textContent).not.toMatch(/\bplan\b/i);
   expect(within(disclosure).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-    "/activity/log?target=mister_min_off_s#activity-13", "/water/history?line=L04", "/activity?alert=501",
+    "/activity/log?target=mister_hysteresis_kpa#activity-13", "/water/history?line=L04", "/activity?alert=501",
     "/activity/log?target=outdoor_staleness_max_s#activity-15", "/activity/log?target=mister_water_budget_gal#activity-16", "/activity?alert=501",
   ]);
   // Layers: each source is a chip that turns it off in the URL; the menu stays open while they change.
@@ -520,10 +520,10 @@ test("a panel whose window took too long says so in its frame while the other pa
 
 test("unknown or undrawable entries from an old link are dropped with a notice, never an error page", async () => {
   chartStubs();
-  await open("/graphs?range=fortnight&m=climate.nope&m=forecast.temp_f&set=nope&set=mister_min_off_s&cmp=month");
+  await open("/graphs?range=fortnight&m=climate.nope&m=forecast.temp_f&set=nope&set=mister_hysteresis_kpa&cmp=month");
   expect(within(screen.getByRole("list", { name: "Changes to this link" })).getAllByRole("listitem").map(text)).toEqual([
     "Removed unknown range fortnight", "Removed unknown comparison month", "Removed unknown metric climate.nope", "Removed forecast.temp_f: the outdoor layer draws the forecast",
-    "Removed unknown setting nope", "Removed setting mister_min_off_s: nothing reads it on this controller",
+    "Removed unknown setting nope", "Removed setting mister_hysteresis_kpa: nothing reads it on this controller",
   ]);
   expect(panels()).toHaveLength(3);
   expect(within(screen.getByRole("list", { name: "Range" })).getByRole("link", { name: "7 d" }).getAttribute("href")).toBe("/graphs?range=7d&set=");

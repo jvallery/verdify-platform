@@ -157,16 +157,14 @@ def test_the_only_acl_change_is_revoking_public_from_the_new_function():
         assert statement not in BODY, statement
 
 
-def test_the_window_is_00_to_06_local_and_the_floor_is_the_firmwares():
+def test_the_window_is_00_to_06_local_and_the_floor_is_the_scorecards():
     fn = BODY.split("AS $dryout$", 1)[1].split("$dryout$;", 1)[0]
     assert "p_day::timestamp AT TIME ZONE 'America/Denver' AS opens" in fn
     assert "(p_day::timestamp + interval '6 hours') AT TIME ZONE 'America/Denver' AS closes" in fn
     assert "public.fn_band_compliance_5m(w.opens, w.closes)" in fn
     assert "g.vpd_kpa >= greatest(g.vpd_low, 0.74::double precision)" in fn
     assert fn.count("CASE WHEN now() >= w.closes") == 2  # null until the window has closed
-    firmware = (ROOT / "firmware/lib/greenhouse_logic.h").read_text()
-    assert "NIGHT_DRYOUT_MIN_FLOOR_KPA = 0.74f" in firmware
-    assert "std::max(sp.vpd_low, NIGHT_DRYOUT_MIN_FLOOR_KPA)" in firmware
+    # The floor is a historical scorecard rule. The active law decides drying relative to the band.
 
 
 def test_the_flag_is_four_hours_and_the_minutes_are_bounded():

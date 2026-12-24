@@ -9,7 +9,7 @@ from verdify_schemas.setting_help._entry import HelpEntry
 
 _REG = "verdify_schemas/tunable_registry.py"
 _CONTROLS = "firmware/greenhouse/controls.yaml"
-_LOGIC = "firmware/lib/greenhouse_logic.h"
+_LAW = "firmware/lib/climate_law.h"
 _TYPES = "firmware/lib/greenhouse_types.h"
 
 _IRRIGATION_RETIRED = (
@@ -96,21 +96,14 @@ ENTRIES: dict[str, HelpEntry] = {
     ),
     "outdoor_temp_f": HelpEntry(
         label="Outdoor Temp",
-        summary="Outdoor air temperature the controller uses, from the weather station.",
-        effect=(
-            "Used to judge venting: the summer vent opens only when outside is cooler, the cold-vent guard "
-            "holds back venting when outside is far below the band low edge, and the moisture estimate mixes "
-            "in outdoor air."
-        ),
-        refs=(f"{_LOGIC}::outdoor_cold_for_vent", f"{_LOGIC}::const bool outdoor_cooler"),
+        summary="Outdoor air temperature used to estimate drying cost.",
+        effect="Colder outdoor air takes more heat to warm up and can make a drying run too expensive.",
+        refs=(f"{_LAW}::T - u.out_T", f"{_CONTROLS}::law_in.out_T = outdoorT"),
     ),
     "outdoor_dewpoint_f": HelpEntry(
         label="Outdoor Dew Point",
-        summary="Outdoor dew point the controller works out from outdoor temperature and humidity.",
-        effect=(
-            "Used to tell whether outside air is drier than inside. The summer vent opens only when the "
-            "outdoor dew point is lower than inside by at least Vent Prefer DP Delta."
-        ),
-        refs=(f"{_LOGIC}::const bool outdoor_drier_dp", f"{_CONTROLS}::.outdoor_dewpoint_f = outdoor_dp,"),
+        summary="Outdoor dew point used to compare indoor and outdoor moisture.",
+        effect="Drying requires a low enough outdoor dew point and less moisture in the outside air.",
+        refs=(f"{_LAW}::DRY_DEWPOINT_START_MARGIN_F", f"{_CONTROLS}::law_in.out_dp_f = outdoor_dp"),
     ),
 }
