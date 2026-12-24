@@ -169,11 +169,18 @@ async def setpoint_confirmation_monitor(pool: asyncpg.Pool) -> None:
                            CASE WHEN auto_enabled THEN 1.0 ELSE 0.0 END
                       FROM policy
                 ),
+                -- One look into the index for each parameter. With DISTINCT ON over the list of a CTE the database
+                -- read all 18 million rows of the table: 4 s instead of 0.2 s, every five minutes.
                 latest_snapshot AS (
-                    SELECT DISTINCT ON (parameter) parameter, value, ts
-                      FROM setpoint_snapshot
-                     WHERE parameter IN (SELECT parameter FROM current_policy)
-                     ORDER BY parameter, ts DESC
+                    SELECT cp.parameter, newest.value, newest.ts
+                      FROM current_policy cp
+                     CROSS JOIN LATERAL (
+                           SELECT ss.value, ss.ts
+                             FROM setpoint_snapshot ss
+                            WHERE ss.parameter = cp.parameter
+                            ORDER BY ss.ts DESC
+                            LIMIT 1
+                           ) newest
                 )
                 UPDATE v_runtime_setpoint_changes_write sc
                    SET delivery_status = 'superseded',
