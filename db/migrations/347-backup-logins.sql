@@ -18,14 +18,14 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=346 AND filename='db/migrations/346-tables-without-a-writer.sql'
-            AND sha256='07621722e9f4dc3c653d6825e26461a5ab04395a976cdee980dcd472b20277f1'
+            AND sha256='d0d8fb2800cbdbeab3c10d256edd1ad8441dbe335ce56913ec5ceccdafecbfc2'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>346)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
         OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '4682d3c28f6e3125da991d65587c18f84b307cb01697840232d92ac1355ee3d9'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'f8e958246de3524f072c2dcc0983af15d37f60aa356aa04bdf1a9670bbfbd7e2'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '215c095495670ae7cdd17e95ad49c8ecc8a0e821f416073f92aa9882fe57a70f'
         OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
             WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
         OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
@@ -48,9 +48,9 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_backup_start(text, boolean), pg_catalog.
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '4682d3c28f6e3125da991d65587c18f84b307cb01697840232d92ac1355ee3d9'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'f8e958246de3524f072c2dcc0983af15d37f60aa356aa04bdf1a9670bbfbd7e2'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '215c095495670ae7cdd17e95ad49c8ecc8a0e821f416073f92aa9882fe57a70f'
         OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
             AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
         OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r

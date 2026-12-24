@@ -710,49 +710,49 @@ SUCCESSOR_343_MCP_DIGEST = "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30
 # Exact344 (#2410, #2193): the ingestor's role may read the stored run times, the trust marks of the sensors and the
 # water of each watering. The ordinary seals hash these grants. It follows 343.
 SUCCESSOR_344 = "344-stored-run-times.sql"
-SUCCESSOR_344_SHA256 = "3650dde1e6a94d350774e2fc03c33d3339a684e6c52bd513f187eb2f9ed8c238"
+SUCCESSOR_344_SHA256 = "f91f59d67e9dab22425a63fc3cad34c73a41672b9ed40374746cd83f7502147b"
 SUCCESSOR_344_DIGESTS = {
-    "verdify_api_runtime_login": "0000000000000000000000000000000000000000000000000000000000000000",
-    "verdify_ingestor_runtime_login": "1111111111111111111111111111111111111111111111111111111111111111",
+    "verdify_api_runtime_login": "50a157c7f0155b13f58ddf7ed01db89905f964ea432c330b74db8c491ceede28",
+    "verdify_ingestor_runtime_login": "1bf791ca5b88a3040943f6c4391492d592bad2d3075c2e5ed259bfd136b7e326",
 }
 SUCCESSOR_344_MCP_DIGEST = SUCCESSOR_343_MCP_DIGEST
 # Exact345 (#2370): the greenhouse row loses the two columns of the controller connection. It follows 344.
 SUCCESSOR_345 = "345-controller-address-leaves-the-table.sql"
-SUCCESSOR_345_SHA256 = "39a1294e441e26d8ad73040befa9182dd97540cc3dd8d95280e6194b04643e1b"
+SUCCESSOR_345_SHA256 = "a1c5db9c46f476c5e327b1ab3b9543d52adef0204d78875bdea56a5c0aeae9cc"
 SUCCESSOR_345_DIGESTS = {
-    "verdify_api_runtime_login": "345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a",
-    "verdify_ingestor_runtime_login": "345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b",
+    "verdify_api_runtime_login": "6dcd6e15bf55213b0ef235a35d0e5befda4a3dea655755b6e7b94bdf06fbd94e",
+    "verdify_ingestor_runtime_login": "ea815a289022cd1afeb35734d034b5d676ade53822989f6cc2cc844c2323de6b",
 }
-SUCCESSOR_345_MCP_DIGEST = "345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c"
+SUCCESSOR_345_MCP_DIGEST = "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
 # Exact346 (#2370, #2365): what no program writes or reads leaves the database, with the extension vector. The digest of
 # the ordinary logins itself loses the names that go, so every seal moves. It follows 345.
 SUCCESSOR_346 = "346-tables-without-a-writer.sql"
-SUCCESSOR_346_SHA256 = "07621722e9f4dc3c653d6825e26461a5ab04395a976cdee980dcd472b20277f1"
+SUCCESSOR_346_SHA256 = "d0d8fb2800cbdbeab3c10d256edd1ad8441dbe335ce56913ec5ceccdafecbfc2"
 SUCCESSOR_346_DIGESTS = {
-    "verdify_api_runtime_login": "346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a",
-    "verdify_ingestor_runtime_login": "346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b",
+    "verdify_api_runtime_login": "4682d3c28f6e3125da991d65587c18f84b307cb01697840232d92ac1355ee3d9",
+    "verdify_ingestor_runtime_login": "f8e958246de3524f072c2dcc0983af15d37f60aa356aa04bdf1a9670bbfbd7e2",
 }
-SUCCESSOR_346_MCP_DIGEST = "346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c"
+SUCCESSOR_346_MCP_DIGEST = "215c095495670ae7cdd17e95ad49c8ecc8a0e821f416073f92aa9882fe57a70f"
 # Exact347: the nightly dump and the daily base backup get logins of their own. No seal reads them. It follows 346.
 SUCCESSOR_347 = "347-backup-logins.sql"
-SUCCESSOR_347_SHA256 = "d620c5ce29ccfcdbd1eea7945d9e97bc03d178f698e73293151a4287a49c0899"
+SUCCESSOR_347_SHA256 = "3515dbb04d672d34ce72cb522f12231cc0eb739e8e79527f5d6fb2295ac9fe46"
 SUCCESSOR_347_DIGESTS = SUCCESSOR_346_DIGESTS
 SUCCESSOR_347_MCP_DIGEST = SUCCESSOR_346_MCP_DIGEST
 # Exact348 (#2410): two views read only the days that they need. The seals contain the text of the views. It follows 347.
 SUCCESSOR_348 = "348-equipment-runtime-reads-its-days.sql"
-SUCCESSOR_348_SHA256 = "269c82ea3833a2c80a297f14cc3446be3a3f62ed17d6e7a0cc2f989becf14ee0"
+SUCCESSOR_348_SHA256 = "5bb4a15a5d1db6bd6d49abe89155e2c934e9b0fccc1da90ec123061d8e8d0501"
 SUCCESSOR_348_DIGESTS = {
-    "verdify_api_runtime_login": "348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a",
-    "verdify_ingestor_runtime_login": "348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b",
+    "verdify_api_runtime_login": "e835063ad389cfc341b425551b750edd73cdc316721362029164421f49030536",
+    "verdify_ingestor_runtime_login": "8b59df4bf583085c7e957ed8ba7f7b9cee9a6c2f200455454ba2b5acd8725db3",
 }
-SUCCESSOR_348_MCP_DIGEST = "348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c"
+SUCCESSOR_348_MCP_DIGEST = "bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080"
 # Exact349 (#2118): four unused roles go, and the api loses one right. The ordinary seals move, MCP's stays. It
 # follows 348.
 SUCCESSOR_349 = "349-unused-logins-leave.sql"
-SUCCESSOR_349_SHA256 = "7ce49d1bd245b2e55c52eed74292f5f53ec71a2c16409b578e4da86ee394c4f8"
+SUCCESSOR_349_SHA256 = "27af1fd167761dbd7233d3cd7dd19d400701ba3ee66f94d31f0f062f3c507e17"
 SUCCESSOR_349_DIGESTS = {
-    "verdify_api_runtime_login": "349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a",
-    "verdify_ingestor_runtime_login": "349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b",
+    "verdify_api_runtime_login": "12f3e666382beb976844849f07a504915479ac7c5ab5bfb9d3a08ab69ea522c2",
+    "verdify_ingestor_runtime_login": "a9fdf8ad79406705a8caec23d6f8e2a2eae49f2cb3aa4aaab58fb58938e0d20b",
 }
 SUCCESSOR_349_MCP_DIGEST = SUCCESSOR_348_MCP_DIGEST
 # The TimescaleDB version before 323, then the migrations that move it, in order, and the version after each.

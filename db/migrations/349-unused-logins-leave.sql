@@ -18,14 +18,14 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=348 AND filename='db/migrations/348-equipment-runtime-reads-its-days.sql'
-            AND sha256='269c82ea3833a2c80a297f14cc3446be3a3f62ed17d6e7a0cc2f989becf14ee0'
+            AND sha256='5bb4a15a5d1db6bd6d49abe89155e2c934e9b0fccc1da90ec123061d8e8d0501'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>348)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
         OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a348a'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b348b'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM 'e835063ad389cfc341b425551b750edd73cdc316721362029164421f49030536'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '8b59df4bf583085c7e957ed8ba7f7b9cee9a6c2f200455454ba2b5acd8725db3'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM 'bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080'
         OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
             WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
         OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
@@ -59,14 +59,14 @@ REVOKE SELECT ON public.v_planner_performance FROM verdify_api_runtime;
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c348c'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '12f3e666382beb976844849f07a504915479ac7c5ab5bfb9d3a08ab69ea522c2'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'a9fdf8ad79406705a8caec23d6f8e2a2eae49f2cb3aa4aaab58fb58938e0d20b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM 'bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080'
         OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
             AND boundary_sha256=public.fn_mcp_runtime_boundary_digest())
     THEN RAISE EXCEPTION '349 refuses an unqualified successor'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a349a','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('12f3e666382beb976844849f07a504915479ac7c5ab5bfb9d3a08ab69ea522c2','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '349 missing api receipt'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b349b','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('a9fdf8ad79406705a8caec23d6f8e2a2eae49f2cb3aa4aaab58fb58938e0d20b','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '349 missing ingestor receipt'; END IF;
 END $successor$;

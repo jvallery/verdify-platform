@@ -15,13 +15,13 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=344 AND filename='db/migrations/344-stored-run-times.sql'
-            AND sha256='3650dde1e6a94d350774e2fc03c33d3339a684e6c52bd513f187eb2f9ed8c238'
+            AND sha256='f91f59d67e9dab22425a63fc3cad34c73a41672b9ed40374746cd83f7502147b'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>344)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
         OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '0000000000000000000000000000000000000000000000000000000000000000'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '1111111111111111111111111111111111111111111111111111111111111111'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '50a157c7f0155b13f58ddf7ed01db89905f964ea432c330b74db8c491ceede28'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '1bf791ca5b88a3040943f6c4391492d592bad2d3075c2e5ed259bfd136b7e326'
         OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM 'dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07'
         OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
             WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
@@ -36,14 +36,14 @@ ALTER TABLE public.greenhouses SET WITHOUT CLUSTER;
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '6dcd6e15bf55213b0ef235a35d0e5befda4a3dea655755b6e7b94bdf06fbd94e'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'ea815a289022cd1afeb35734d034b5d676ade53822989f6cc2cc844c2323de6b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM 'dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07'
     THEN RAISE EXCEPTION '345 refuses an unqualified successor'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('6dcd6e15bf55213b0ef235a35d0e5befda4a3dea655755b6e7b94bdf06fbd94e','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '345 missing api receipt'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('ea815a289022cd1afeb35734d034b5d676ade53822989f6cc2cc844c2323de6b','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '345 missing ingestor receipt'; END IF;
-    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c','hex') WHERE singleton;
+    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07','hex') WHERE singleton;
     IF NOT FOUND THEN RAISE EXCEPTION '345 missing mcp receipt'; END IF;
 END $successor$;

@@ -20,14 +20,14 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=345 AND filename='db/migrations/345-controller-address-leaves-the-table.sql'
-            AND sha256='39a1294e441e26d8ad73040befa9182dd97540cc3dd8d95280e6194b04643e1b'
+            AND sha256='a1c5db9c46f476c5e327b1ab3b9543d52adef0204d78875bdea56a5c0aeae9cc'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>345)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2
         OR (SELECT count(*) FROM public.mcp_runtime_boundary_receipt)<>1
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a345a'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b345b'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c345c'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '6dcd6e15bf55213b0ef235a35d0e5befda4a3dea655755b6e7b94bdf06fbd94e'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'ea815a289022cd1afeb35734d034b5d676ade53822989f6cc2cc844c2323de6b'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM 'dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07'
         OR EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r
             WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))
         OR NOT EXISTS(SELECT 1 FROM public.mcp_runtime_boundary_receipt WHERE singleton
@@ -38,7 +38,7 @@ END $predecessor$;
 -- A table goes only with the rows that its archive holds. The two that still grew are compared up to its moment.
 DO $rows$
 DECLARE
-    v_complete_to constant timestamptz := 'PENDING';
+    v_complete_to constant timestamptz := '2026-12-24 22:49:05.357046+00';
     v_table text;
     v_clock text;
     v_archived bigint;
@@ -48,8 +48,8 @@ BEGIN
         RAISE EXCEPTION '346 refuses: its archive ends at %', v_complete_to;
     END IF;
     FOR v_table, v_clock, v_archived IN SELECT t, c, n FROM (VALUES
-        ('weather_forecast_archive', 'archived_at <= $1', NULL), -- PENDING
-        ('daily_climate_metric_revisions', 'recorded_at <= $1', NULL), -- PENDING
+        ('weather_forecast_archive', 'archived_at <= $1', 319194),
+        ('daily_climate_metric_revisions', 'recorded_at <= $1', 19029),
         ('site_content', 'true', 422), ('playbook_content', 'true', 124), ('utility_cost', 'true', 49),
         ('irrigation_log', 'true', 131), ('irrigation_schedule', 'true', 2), ('equipment_assets', 'true', 17),
         ('sensors', 'true', 19), ('switches', 'true', 16), ('greenhouse_sensor_config', 'true', 176),
@@ -275,14 +275,14 @@ END $names$;
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b'
-        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '4682d3c28f6e3125da991d65587c18f84b307cb01697840232d92ac1355ee3d9'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM 'f8e958246de3524f072c2dcc0983af15d37f60aa356aa04bdf1a9670bbfbd7e2'
+        OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '215c095495670ae7cdd17e95ad49c8ecc8a0e821f416073f92aa9882fe57a70f'
     THEN RAISE EXCEPTION '346 refuses an unqualified successor'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a346a','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('4682d3c28f6e3125da991d65587c18f84b307cb01697840232d92ac1355ee3d9','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '346 missing api receipt'; END IF;
-    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b346b','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('f8e958246de3524f072c2dcc0983af15d37f60aa356aa04bdf1a9670bbfbd7e2','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
     IF NOT FOUND THEN RAISE EXCEPTION '346 missing ingestor receipt'; END IF;
-    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c346c','hex') WHERE singleton;
+    UPDATE public.mcp_runtime_boundary_receipt SET boundary_sha256=decode('215c095495670ae7cdd17e95ad49c8ecc8a0e821f416073f92aa9882fe57a70f','hex') WHERE singleton;
     IF NOT FOUND THEN RAISE EXCEPTION '346 missing mcp receipt'; END IF;
 END $successor$;
