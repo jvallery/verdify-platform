@@ -1,11 +1,11 @@
--- 346 (#2370, #2365, #2410): what no program writes or reads any more since #2415 leaves the database: 19 tables, a
+-- 346 (#2370, #2365): what no program writes or reads any more since #2415 leaves the database: 19 tables, a
 -- daily job, eleven functions, two views, five columns, the carbon dioxide in two views and the extension vector.
 -- - No DROP says CASCADE, so an object that stays and depends on one that goes stops the migration. PostgreSQL does not
 --   see a name in the text of a function or in a job; the block after the drops looks there.
 -- - weather_forecast_archive and daily_climate_metric_revisions grew until this file ran. Their rows younger than the
 --   archive go with them: the forecasts of the last 30 days are in weather_forecast, and daily_summary has the last
 --   value of each day. daily_summary has no guard against TRUNCATE any more.
--- - Three runtime logins lose rights that no program uses. The ingestor may read the stored run times (#2410).
+-- - Three runtime logins lose rights that no program uses.
 -- docs/runbooks/drop-archives.md records the archive of everything dropped here. All three login seals move.
 -- Nine tables that stay are locked from the LOCK until the commit, among them climate_action_log, whose rows have no
 -- queue: pause the API, MCP and the operator API for this file (docs/runbooks/laptop-operator.md, "Exclusive-lock
@@ -211,7 +211,6 @@ REVOKE INSERT, UPDATE ON public.planner_trigger_ledger FROM verdify_mcp_runtime,
 REVOKE USAGE, SELECT ON SEQUENCE public.alert_log_id_seq FROM verdify_mcp_runtime;
 REVOKE USAGE, SELECT ON SEQUENCE public.planner_trigger_ledger_id_seq
     FROM verdify_mcp_runtime, verdify_ingestor_runtime;
-GRANT SELECT ON public.mv_equipment_runtime_daily TO verdify_ingestor_runtime;
 
 COMMENT ON TABLE public.equipment IS
     'The machines of the greenhouse. slug is the name of the machine in the telemetry (mister_south, fan1, heat2).';
