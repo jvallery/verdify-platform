@@ -3,7 +3,8 @@
 Save the plants first: without the controller no heater starts by itself. Follow [The house is cold](house-is-cold.md).
 
 1. If nothing in the greenhouse is on, not one lamp and not one small light, the greenhouse has no power. One breaker
-   feeds all of it, the controller included (the owner, December 23, 2026). Switch that one on first.
+   feeds all of it, the controller included (the owner, December 23, 2026). Leave it to a technician, and tell them this
+   first.
 2. If a heater still switches on and off, the controller works. It needs no network. When no heat is needed, press the
    black button FANS under the lower white box on the north wall: if both fans start, the controller works. Press it
    again to stop them, because no heater runs while they do. At 40 °F or colder the button does nothing.

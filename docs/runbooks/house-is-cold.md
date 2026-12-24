@@ -1,13 +1,14 @@
 # The house is cold
 
-**If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds, or if somebody in there has a headache or feels
+**If you smell gas, see fire or smoke, or a smoke or CO alarm sounds, or if somebody in there has a headache or feels
 dizzy:** touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.
 Leave the plants where they are. No reading on the dashboard shows that the air is safe.
 
 Only without these signs:
 
-1. Check that the greenhouse has power (one breaker feeds all of it), that the gas is on and that the vent in the north
-   wall is shut. The controller switches the heaters by itself.
+1. See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a
+   technician: one breaker feeds the whole greenhouse, so tell them if nothing in it is on. The controller switches the
+   heaters by itself.
 2. See how cold it is outside: the colder, the less time you have.
 3. If the house stays under 55 °F, carry the orchids indoors. They hang in the middle.
 4. Under 40 °F, carry the canna lilies too: the pots along the south and west walls.

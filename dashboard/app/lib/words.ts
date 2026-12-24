@@ -398,7 +398,7 @@ const ALERT_ABOUT = {
   case_sensor_only: "For 10 minutes no wall probe reported, and the controller held the band on the case probe alone.",
   boot_stuck: "Five minutes after a restart the controller had still not finished its start-up waits.",
   power_meter_stale: "The greenhouse power meter sent no reading for 30 minutes, so electricity is not being metered.",
-  fan_fog_power_mismatch: "Twice in a row the power meter read under 50 W with a fan or the fogger on, or over 50 W with all three off: look which of the three runs, then check the plug, the breaker and the relay of the wrong one.",
+  fan_fog_power_mismatch: "Twice in a row the power meter read under 50 W with a fan or the fogger on, or over 50 W with all three off: look which of the three runs, and leave the plug, the breaker and the relay of the wrong one to a technician.",
   fog_without_water: "On a day with 10 minutes or more of fog alone the water meter counted less than 1 gallon: look whether the fogger runs and gives mist, then check its water supply.",
   lamps_not_following: "A light circuit was still on, or still off, 15 minutes after the controller had switched it, or no reading of the lamps came for 3 hours.",
   daily_record_missing: "After 06:00, yesterday's daily record or its time in band was still missing.",
@@ -479,21 +479,21 @@ const VALUE_NOT_TAKEN: AlertSteps = { steps: [
  */
 const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>> = {
   temp_safety: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.",
-    "Too cold: check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut.",
-    "Too hot: see whether both fans run and the vent is open. If a fan stands still, check its breaker.",
+    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on.",
+    "Too cold: see whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
+    "Too hot: see whether both fans run and the vent is open. If a fan stands still, leave its plug and breaker to a technician.",
     "Too hot, and cooler outside: let the outside air in by hand as well.",
   ] },
   house_cold: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.",
-    "Check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut. The controller switches the heaters by itself.",
+    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on.",
+    "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician. The controller switches the heaters by itself.",
     "If the house stays under 55 °F, carry the plants that hang in the middle indoors.",
     "Under 40 °F, carry the pots along the south and west walls too.",
     "If no heater runs, or no new readings arrive here, the controller may be dead. The page below leads on from there.",
   ] },
   sensor_fault: { page: HOUSE_IS_COLD, steps: [
     "The gas furnace stays off until a reading returns; only the electric heater helps. On a cold night be ready to carry plants indoors.",
-    "All indoor probes hang on one cable. Check that it is plugged in at the controller and undamaged.",
+    "All indoor probes hang on one cable. See whether it is undamaged outside the white boxes. Leave the boxes shut: they hold mains voltage.",
     "Restart the controller on Controller.",
   ] },
   case_sensor_only: { steps: [
@@ -542,7 +542,7 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   ] },
   esp32_reboot: { page: CONTROLLER_IS_DEAD, steps: [
     "After each start the house is held again within a minute, by the gas furnace after five.",
-    "If it restarts again and again, check its plug and its breaker: a loose contact does this.",
+    "If it restarts again and again, a loose contact at its plug or breaker can do this. Leave both to a technician.",
     "If it goes on, follow the page below.",
   ] },
   heap_pressure_critical: { steps: [
@@ -559,12 +559,12 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   ] },
   // Warnings: they do not ring.
   heat_no_power: { steps: [
-    "Check the electric heater's breaker and its own switch.",
+    "See whether the electric heater's own switch is on. Leave its plug and breaker to a technician.",
     "The gas furnace heats meanwhile.",
   ] },
   furnace_saturated: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.",
-    "Look whether the furnace burns. If it does not, check that the gas is on and that the furnace has power.",
+    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on.",
+    "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
     "Get the furnace repaired before the next cold night: the electric heater alone holds the house only in mild weather.",
   ] },
   sensor_offline: { steps: [
