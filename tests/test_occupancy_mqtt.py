@@ -149,7 +149,7 @@ def latch(monkeypatch):
         return 1
 
     monkeypatch.setattr(occupancy, "datetime", _FakeDatetime)
-    monkeypatch.setattr(occupancy, "_unrecorded_until", None)
+    monkeypatch.setattr(occupancy, "_held_until", None)
     monkeypatch.setattr(occupancy, "push_occupancy_to_esp32", fake_push)
     return SimpleNamespace(store=store, pushes=pushes)
 
@@ -204,30 +204,87 @@ class _NoDatabase:
 
 
 class _SilentDatabase(_NoDatabase):
+    """The connection stands, no query is answered, and giving the connection back waits as well."""
+
     async def __aenter__(self):
+        return self
+
+    async def execute(self, *args):
         await asyncio.Event().wait()
+
+    fetch = execute
+
+    async def __aexit__(self, *exc):
+        await asyncio.sleep(3)
+
+
+async def _in_time(call):
+    await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(call)), 1)
+
+
+def _seen_without_database(database, minute, observed=0, visit=None):
+    _at(minute)
+    at = T0 + timedelta(minutes=observed)
+    visit_at = None if visit is None else T0 + timedelta(minutes=visit)
+    with pytest.raises((ConnectionRefusedError, TimeoutError)):
+        asyncio.run(
+            _in_time(occupancy.sync_occupancy_state(database, True, "mqtt", observed_at=at, visit_started_at=visit_at))
+        )
 
 
 @pytest.mark.parametrize("database", [_NoDatabase, _SilentDatabase])
-def test_a_sighting_reaches_the_controller_without_the_database_and_the_hold_ends_fifteen_minutes_later(
+def test_a_sighting_reaches_the_controller_without_the_database_and_the_hold_ends_after_fifteen_minutes(
     latch, monkeypatch, database
 ):
     monkeypatch.setattr(occupancy, "OCCUPANCY_DB_WAIT_S", 0.01)
-    _at(0)
-    with pytest.raises((ConnectionRefusedError, TimeoutError)):
-        asyncio.run(occupancy.sync_occupancy_state(database(), True, occupancy_mqtt.SOURCE, observed_at=T0))
-    assert latch.pushes == [(T0, True, occupancy_mqtt.SOURCE)]
+    _seen_without_database(database(), 0)
+    assert latch.pushes == [(T0, True, "mqtt")]
+    for minute, pushes in ((14, 1), (15, 2), (20, 2)):
+        _at(minute)
+        with pytest.raises((ConnectionRefusedError, TimeoutError)):
+            asyncio.run(_in_time(occupancy.expire_occupancy_latch(database())))
+        assert len(latch.pushes) == pushes
+    assert latch.pushes[-1] == (T0 + timedelta(minutes=15), False, "occupancy_watchdog")
 
-    # The database is back and knows of nobody: an empty reading does not cut the hold short.
-    _at(5)
+
+def test_a_database_that_returns_does_not_end_a_hold_it_does_not_know(latch):
+    _at(-60)
     asyncio.run(occupancy.sync_occupancy_state(latch.store, False, "ha_sensor_sync"))
-    assert latch.pushes[-1][1] is True
-    assert asyncio.run(occupancy.expire_occupancy_latch(latch.store)) is False
+    _seen_without_database(_NoDatabase(), 0)
+    latch.pushes.clear()
+
+    async def minute_five():
+        await occupancy.refresh_latest_occupancy_state(latch.store, "esp32_reconnect")
+        await occupancy.sync_occupancy_state(latch.store, False, "ha_sensor_sync")
+        old = T0 - timedelta(minutes=30)
+        await occupancy.sync_occupancy_state(latch.store, True, "ha_sensor_sync", observed_at=old)
+        assert await occupancy.expire_occupancy_latch(latch.store) is False
+
+    _at(5)
+    asyncio.run(minute_five())
+    assert [occupied for _at_, occupied, _source in latch.pushes] == [True, True, True]
 
     _at(15)
     assert asyncio.run(occupancy.expire_occupancy_latch(latch.store)) is True
-    assert latch.pushes[-1] == (T0 + timedelta(minutes=15), False, "occupancy_watchdog")
+    assert latch.pushes[-1][1] is False
+
+
+def test_the_later_of_two_ends_counts(latch):
+    # The database knows a hold until minute 15. Without it, a sighting whose visit is capped at minute 10 comes in.
+    _at(0)
+    asyncio.run(occupancy.sync_occupancy_state(latch.store, True, "mqtt", observed_at=T0))
+    _seen_without_database(_NoDatabase(), 4, observed=4, visit=-50)
+    _at(11)
     assert asyncio.run(occupancy.expire_occupancy_latch(latch.store)) is False
+    assert latch.pushes[-1][1] is True
+
+
+def test_a_reconnect_without_the_database_repeats_the_hold(latch):
+    _seen_without_database(_NoDatabase(), 0)
+    _at(5)
+    with pytest.raises(ConnectionRefusedError):
+        asyncio.run(occupancy.refresh_latest_occupancy_state(_NoDatabase(), "esp32_reconnect"))
+    assert latch.pushes[-1] == (T0 + timedelta(minutes=5), True, "esp32_reconnect")
 
 
 def test_without_the_database_an_empty_or_an_old_reading_pushes_nothing(latch):

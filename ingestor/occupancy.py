@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
+from db_wait import within
 from esp32_push import push_occupancy_to_esp32
 from quiet_mode import iso_utc, parse_iso_utc
 
@@ -34,8 +34,8 @@ OCCUPANCY_STATE_ENTITIES = (
     OCCUPANCY_SOURCE_ENTITY,
 )
 
-# The end of a latch the controller was told of while the database was away; None once a sighting is recorded again.
-_unrecorded_until: datetime | None = None
+# Until when the controller was last told to hold, recorded or not; None after it was told that nobody is there.
+_held_until: datetime | None = None
 
 
 async def _fetch_system_state(conn: asyncpg.Connection, entities: tuple[str, ...]) -> dict[str, str]:
@@ -129,6 +129,10 @@ async def _record_occupancy_observation(
     return True, expires_at
 
 
+def _still_held(now: datetime) -> bool:
+    return _held_until is not None and _held_until > now
+
+
 async def sync_occupancy_state(
     pool: asyncpg.Pool,
     occupied: bool,
@@ -141,24 +145,26 @@ async def sync_occupancy_state(
     A sighting reaches the controller even when the database is away: the mist hold protects a person, so it does not
     depend on the record. The error is raised all the same, after the push.
     """
-    global _unrecorded_until
+    global _held_until
+
+    async def record() -> tuple[bool, datetime]:
+        async with pool.acquire() as conn:
+            return await _record_occupancy_observation(conn, occupied, source, observed_at, visit_started_at)
+
     try:
-        async with asyncio.timeout(OCCUPANCY_DB_WAIT_S), pool.acquire() as conn:
-            effective, until = await _record_occupancy_observation(
-                conn, occupied, source, observed_at, visit_started_at
-            )
+        effective, until = await within(OCCUPANCY_DB_WAIT_S, record())
     except Exception:
-        until = _latch_end(observed_at, visit_started_at)
-        if occupied and until > datetime.now(UTC):
-            _unrecorded_until = until
-            log.warning("Occupancy: occupied via %s not recorded; pushing it, latched until %s", source, iso_utc(until))
+        now, until = datetime.now(UTC), _latch_end(observed_at, visit_started_at)
+        if occupied and until > now:
+            _held_until = max(until, _held_until) if _still_held(now) else until
+            log.warning("Occupancy: occupied via %s not recorded; latched until %s", source, iso_utc(_held_until))
             await push_occupancy_to_esp32(True, source)
         raise
 
-    if occupied:
-        _unrecorded_until = None
-    elif not effective and _unrecorded_until is not None and _unrecorded_until > datetime.now(UTC):
-        effective, until = True, _unrecorded_until
+    if _still_held(datetime.now(UTC)):
+        # The database may not know of this hold, or of an earlier end of it.
+        effective, until = True, max(until, _held_until) if effective else _held_until
+    _held_until = until if effective else None
 
     if not occupied and effective:
         log.info("Occupancy: empty reading via %s; latch holds until %s", source, iso_utc(until))
@@ -173,36 +179,53 @@ async def sync_occupancy_state(
 
 
 async def expire_occupancy_latch(pool: asyncpg.Pool, source: str = "occupancy_watchdog") -> bool:
-    """Fail safe to empty if no fresh occupied detection extends the latch."""
-    global _unrecorded_until
+    """Fail safe to empty if no fresh occupied detection extends the latch, with or without the database."""
+    global _held_until
     now = datetime.now(UTC)
-    expired = False
-    async with pool.acquire() as conn:
-        state = await _fetch_system_state(conn, OCCUPANCY_STATE_ENTITIES)
-        until = parse_iso_utc(state.get(OCCUPANCY_UNTIL_ENTITY))
-        if state.get(OCCUPANCY_ENTITY) == "occupied" and (until is None or until <= now):
+
+    async def expire_record() -> tuple[bool, bool]:
+        async with pool.acquire() as conn:
+            state = await _fetch_system_state(conn, OCCUPANCY_STATE_ENTITIES)
+            until = parse_iso_utc(state.get(OCCUPANCY_UNTIL_ENTITY))
+            if state.get(OCCUPANCY_ENTITY) != "occupied":
+                return False, False
+            if until is not None and until > now:
+                return False, True
             await _insert_system_state(conn, OCCUPANCY_ENTITY, "empty")
             await _insert_system_state(conn, OCCUPANCY_TIMEOUT_REASON_ENTITY, f"expired:{source}")
-            expired = True
-    if _unrecorded_until is not None:
-        # The latch that the database does not know: it holds past a recorded one and ends by itself.
-        expired = _unrecorded_until <= now
-        if expired:
-            _unrecorded_until = None
+            return True, False
 
-    if expired:
-        log.warning("Occupancy: latch expired without fresh detection; pushing empty via %s", source)
-        await push_occupancy_to_esp32(False, source)
+    ended = _held_until is not None and _held_until <= now
+    recorded_live = False
+    try:
+        record_ended, recorded_live = await within(OCCUPANCY_DB_WAIT_S, expire_record())
+        ended = ended or record_ended
+    finally:
+        expired = ended and not recorded_live and not _still_held(now)
+        if expired:
+            _held_until = None
+            log.warning("Occupancy: latch expired without fresh detection; pushing empty via %s", source)
+            await push_occupancy_to_esp32(False, source)
     return expired
 
 
 async def refresh_latest_occupancy_state(pool: asyncpg.Pool, source: str) -> None:
     """Replay the latest effective occupancy after ESP32 API reconnect."""
-    if await expire_occupancy_latch(pool, source):
-        return
-    async with pool.acquire() as conn:
-        state = await _fetch_system_state(conn, OCCUPANCY_STATE_ENTITIES)
-    effective = _effective_occupancy_from_state(state)
+
+    async def read() -> dict[str, str]:
+        async with pool.acquire() as conn:
+            return await _fetch_system_state(conn, OCCUPANCY_STATE_ENTITIES)
+
+    try:
+        if await expire_occupancy_latch(pool, source):
+            return
+        state = await within(OCCUPANCY_DB_WAIT_S, read())
+    except Exception:
+        if _still_held(datetime.now(UTC)):
+            log.warning("Occupancy: replaying occupied via %s without the database", source)
+            await push_occupancy_to_esp32(True, source)
+        raise
+    effective = _effective_occupancy_from_state(state) or _still_held(datetime.now(UTC))
     if effective:
         log.info("Occupancy: replaying occupied via %s; latch until %s", source, state.get(OCCUPANCY_UNTIL_ENTITY))
     elif state.get(OCCUPANCY_ENTITY) in {"occupied", "empty"}:
