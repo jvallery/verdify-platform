@@ -42,7 +42,6 @@ from ._common import (  # noqa: F401
     _LIGHT_ENTITIES,
     _OCCUPANCY_ENTITIES,
     _PHYSICS_INVARIANTS,
-    _POPULATE_SITE_CONTENT_SCRIPT,
     _READBACKABLE_PARAMS,
     _SHELLY_ENTITIES,
     _SHELLY_PREFIX,
@@ -88,10 +87,6 @@ from .forecast import (  # noqa: F401
     _fetch_forecast,
 )
 from .ha import *  # noqa: F401,F403
-from .ha import (  # noqa: F401
-    _load_site_content_populator,
-    _refresh_site_content_corpus,
-)
 from .heartbeat import *  # noqa: F401,F403
 from .heartbeat import (  # noqa: F401
     _normalize_hermes_run_status,

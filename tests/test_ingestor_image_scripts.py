@@ -1,10 +1,7 @@
-"""The ingestor image copies only the scripts it runs (CI audit C5, #1716).
+"""The ingestor image copies exactly the files of scripts/ that a workload on it runs (CI audit C5, #1716).
 
-Every /app/scripts/<name> a workload on the ingestor image names, and the script the
-ingestor's site_content refresh loads, must be copied by ingestor/Dockerfile; the
-Dockerfile copies nothing else from scripts/. Each copied script may import only
-modules the image ships (ingestor/, verdify_schemas/ and the standard library or
-installed packages), never a sibling script.
+Today both sides are empty: ingestor/Dockerfile copies nothing from scripts/, and no manifest names an
+/app/scripts path on that image.
 """
 
 from __future__ import annotations
@@ -38,8 +35,9 @@ def _pod_specs(doc: dict):
     return [template] if template else []
 
 
-def scripts_run_by_ingestor_image() -> set[str]:
-    names = set()
+def commands_on_the_ingestor_image() -> dict[str, str]:
+    """The command line of every container that runs the image, by workload and container name."""
+    commands = {}
     for path in sorted((ROOT / "deploy" / "k8s").rglob("*.yaml")):
         try:
             docs = list(yaml.safe_load_all(path.read_text()))
@@ -50,25 +48,15 @@ def scripts_run_by_ingestor_image() -> set[str]:
                 continue
             for pod in _pod_specs(doc):
                 for container in (pod.get("containers") or []) + (pod.get("initContainers") or []):
-                    if not str(container.get("image", "")).startswith(INGESTOR_IMAGE):
-                        continue
-                    words = " ".join(map(str, (container.get("command") or []) + (container.get("args") or [])))
-                    names.update(re.findall(r"/app/scripts/([A-Za-z0-9_.-]+)", words))
-    common = (ROOT / "ingestor" / "tasks" / "_common.py").read_text()
-    names.update(re.findall(r'REPO_ROOT / "scripts" / "([A-Za-z0-9_.-]+)"', common))
-    return names
+                    if str(container.get("image", "")).startswith(INGESTOR_IMAGE):
+                        words = (container.get("command") or []) + (container.get("args") or [])
+                        commands[f"{doc['metadata']['name']}/{container['name']}"] = " ".join(map(str, words))
+    return commands
 
 
-def test_the_image_copies_exactly_the_scripts_it_runs():
-    run = scripts_run_by_ingestor_image()
-    assert "populate-site-content.py" in run
+def test_the_image_copies_exactly_the_scripts_that_its_workloads_run():
+    commands = commands_on_the_ingestor_image()
+    # The scan sees the workloads of the image: the ingestor and the camera job.
+    assert {"verdify-ingestor/ingestor", "verdify-vision/vision"} <= set(commands)
+    run = {name for command in commands.values() for name in re.findall(r"/app/scripts/([A-Za-z0-9_.-]+)", command)}
     assert copied_scripts() == run
-
-
-def test_copied_scripts_import_no_sibling_script():
-    siblings = {p.stem.replace("-", "_") for p in (ROOT / "scripts").glob("*.py")}
-    for name in copied_scripts():
-        text = (ROOT / "scripts" / name).read_text()
-        imported = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_]+)", text, re.M))
-        assert not imported & siblings, (name, imported & siblings)
-        assert "spec_from_file_location" not in text, name

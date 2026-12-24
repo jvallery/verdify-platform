@@ -338,33 +338,6 @@ _leak_state = False  # in-memory mirror of equipment_state.leak_detected
 
 
 # ═════════════════════════════════════════════════════════════════
-# 2b. SITE_CONTENT RAG REFRESH (daily, every 86400s)
-# ═════════════════════════════════════════════════════════════════
-# The site_content table is a snapshot of the public docs corpus, made for the
-# agents' search tools (removed with the lesson memory, #2199). Before
-# this task there was no scheduled refresh, so site_content silently drifted
-# stale (max(updated_at) lagged the vault by a week — issue #43). This task
-# re-materializes the corpus into site_content on a daily cadence using the same
-# walk helpers as scripts/populate-site-content.py (single source of truth for
-# what counts as a public RAG page), then asserts max(updated_at) lands back
-# inside the cadence freshness window. Read/embed side only — no device path.
-
-# Daily cadence; the freshness window allows one full cadence plus a grace
-# margin before the snapshot is considered stale. Kept as module constants so
-# the registration interval and the freshness assertion can't drift apart.
-SITE_CONTENT_REFRESH_INTERVAL_S = 86400  # 24h
-
-
-SITE_CONTENT_FRESHNESS_GRACE_S = 6 * 3600  # 6h slack for run jitter / long walks
-
-
-SITE_CONTENT_FRESHNESS_WINDOW_S = SITE_CONTENT_REFRESH_INTERVAL_S + SITE_CONTENT_FRESHNESS_GRACE_S
-
-
-_POPULATE_SITE_CONTENT_SCRIPT = REPO_ROOT / "scripts" / "populate-site-content.py"
-
-
-# ═════════════════════════════════════════════════════════════════
 # 3. SHELLY ENERGY SYNC (every 300s)
 # ═════════════════════════════════════════════════════════════════
 _SHELLY_PREFIX = "sensor.shellyproem50_ac15186daafc_energy_meter"
@@ -800,10 +773,6 @@ __all__ = [
     "LEAK_DWELL_TICKS",
     "_leak_counter",
     "_leak_state",
-    "SITE_CONTENT_REFRESH_INTERVAL_S",
-    "SITE_CONTENT_FRESHNESS_GRACE_S",
-    "SITE_CONTENT_FRESHNESS_WINDOW_S",
-    "_POPULATE_SITE_CONTENT_SCRIPT",
     "_SHELLY_PREFIX",
     "_SHELLY_ENTITIES",
     "_HYDRO_MAP",

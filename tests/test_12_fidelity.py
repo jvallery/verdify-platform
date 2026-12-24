@@ -801,15 +801,6 @@ def test_firmware_misters_have_no_standalone_zone_stress_path():
         assert retired not in controls, retired
 
 
-def test_site_content_populator_corpus_roots_are_post_vm_decommission():
-    """#43/#400: the RAG corpus source of truth must never point at the dead
-    iris-VM vault mount again. The always-live root is the in-repo docs tree
-    (packaged into the ingestor image)."""
-    script = Path("scripts/populate-site-content.py").read_text()
-    assert "/mnt/iris" not in script  # grep proof, per the #400 acceptance
-    assert '(REPO_ROOT / "docs", REPO_ROOT),' in script
-
-
 def test_climate_action_scorecard_single_day_pushdown_contract():
     """#498: outcome_kpi's action scorecard reads the migration-202 single-day
     function, not the whole-window view. The function must keep the sargable

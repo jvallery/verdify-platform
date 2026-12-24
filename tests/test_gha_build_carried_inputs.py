@@ -27,7 +27,6 @@ SOURCES = {
     "uv.lock": "version = 1\n",
     "verdify_schemas/__init__.py": "x = 1\n",
     "verdify_schemas/tests/test_schema.py": "def test_x():\n    assert True\n",
-    "scripts/populate-site-content.py": "x = 1\n",
     "scripts/other-tool.py": "x = 1\n",
     "docs/notes/guide.md": "# Guide\n",
     "docs/reviews/sim/model.cpp": "int x;\n",
@@ -105,7 +104,6 @@ def test_the_receipt_names_the_images_that_held_carried_inputs(repo):
         "uv.lock",
         "ingestor/Dockerfile",
         "verdify_schemas/__init__.py",
-        "scripts/populate-site-content.py",
     ],
 )
 def test_a_change_to_what_the_ingestor_runs_still_publishes_it(repo, path):

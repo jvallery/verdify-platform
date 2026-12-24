@@ -95,7 +95,6 @@ from tasks import (
     setpoint_confirmation_monitor,
     setpoint_dispatcher,
     shelly_sync,
-    site_content_refresh,
     water_flowing_sync,
     water_meter_materialize,
 )
@@ -4666,9 +4665,6 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         ("alert_monitor", 300, alert_monitor),
         # #297: unavailable until measured saturation targets and alert adapter exist.
         ("soil_saturation_status", 3600, saturation_evaluation_status),
-        # Daily refresh of the docs corpus in site_content (#43), a database write
-        # with no device path. 86400s = daily cadence.
-        ("site_content_refresh", 86400, site_content_refresh),
         ("setpoint_dispatch", 300, setpoint_dispatcher),
         ("setpoint_confirmation", 300, setpoint_confirmation_monitor),
         # VD-42 (irrigation §6.1): commands every 5 s, which bounds their latency. NOTIFY irrigation_changed sets a
