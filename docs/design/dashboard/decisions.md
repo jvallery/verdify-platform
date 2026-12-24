@@ -127,6 +127,10 @@ Q-05 and Q-10 follow your Round 2 #3 and Round 2b B answers word for word. Q-11,
 authority, so their default is to wait for you. To change one, set **Your call** to Change and add a note;
 the issue it touches is named, so the change is one edit there.
 
+Since then: all fourteen are answered, and **Your call** and **Your notes** hold the answers. They win over the applied
+default beside them, so nothing here waits any more. For Q-11 that means: build the firmware in the cluster, or on the
+Mac when that is needed, without asking first.
+
 | ID | Decision | Applied default | Issues | Your call | Your notes |
 | --- | --- | --- | --- | --- | --- |
 | Q-01 | **Ingestor heartbeat.** The setpoints pipeline age (Round 2 #1) and stale climate data cannot tell a dead ingestor from a controller that stopped reporting. | Add the heartbeat: one `system_state` row every 60 s from the ingestor's own loop, stale after 180 s, no migration. The banner names which side is down, and at 3 a.m. it says the controller is running on its own. | VD-54 | Accept | |

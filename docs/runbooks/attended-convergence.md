@@ -55,4 +55,4 @@ list per `docs/runbooks/laptop-operator.md` section 2. Never include `--prune`.
 - Public behavior: lab site + API endpoints respond normally.
 - The next scheduled run of each periodic job (backup, watchdogs, backfill) succeeds.
 
-Note the revision, the operation result and the smoke output on the release's issue.
+Note the revision, the operation result and the smoke output on the release's pull request.

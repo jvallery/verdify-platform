@@ -688,8 +688,8 @@ As built (VD-20, `dashboard/app/components/equipment/why-panel.tsx` and `light-c
 
 ## 9. SCR-08 Plants (Later) · `/plants`
 
-**Purpose:** what grows where, observations with photos, and the latest camera frames. Not in the first build and not
-in the nav; no issue until it is scheduled.
+**Purpose:** what grows where, observations with photos, and the latest camera frames. Not in the first build. Since
+then it was built as Crops, `/crops` ([v2 screens](v2/screens.md) §5).
 **Stories:** US-PLT-01, US-PLT-02, US-PLT-03 (all Later).
 
 ```text
@@ -822,7 +822,7 @@ Every MVP and Next story in [product](product.md). "Shell" is §1.2-§1.5; "—"
 | US-AGT-03 | MVP | SCR-06 | `steward · agent` attribution |
 | US-AGT-04 | MVP | — (MCP) | Same refusal codes the drawers show |
 | US-AGT-05 | MVP | SCR-03, SCR-05, SCR-04 | MANUAL lanes, rows and items |
-| US-AGT-06 | MVP | — (MCP) | Iris water writes show as `iris` with AI on SCR-04 and SCR-06 |
+| US-AGT-06 | Retired (#2199) | — (MCP) | None: the daily reviewer reads the watering and changes none of it |
 | US-AGT-07 | MVP | SCR-05 | AI badge with the agent name |
 | US-AGT-08 | MVP | — (MCP) | — |
 | US-PLAT-01 | MVP | — (deploy) | — |
@@ -862,7 +862,7 @@ API, so a screen can start before its endpoints land; its live check waits for t
   VD-64's bridge before the engine), Clear fault and the SCR-07 bursts and restart; VD-69 line enables with the check,
   the mister switches, caps and pause; VD-17 the schedule editor and its draft in the week view.
 - **Next panels:** VD-18 (coming up, zones, outdoor and forecast), VD-19 (setting history and revert, the band
-  preview) and VD-20 (why, grow lights, daily water use). Plants (SCR-08) has no issue until it is scheduled.
+  preview) and VD-20 (why, grow lights, daily water use). Plants (SCR-08) came later, as Crops.
 - **The redesign** ([redesign](redesign.md) §10, epic #1120): WP0 the five sections, the shell, the page and section
   headers, the card system, the micro-visualizations and the chart stack; WP1 Now and Activity; WP2 Graphs (Climate,
   Zones, Statistics); WP3 Water (Today, Schedules, History); WP4 Control (Settings, Plan, Equipment); WP5 the

@@ -96,9 +96,9 @@ asks. Each moves a setting by one grid step at most, and they keep these rules:
   what releases the controller's hold from the timed switch (#1808), and waits up to 2 minutes for API-13's `auto_reason`
   to leave `manual_hold_*`. So it ends with the light at the controller's own intent,
   unless a person wrote `sw_gl_main_auto_mode` meanwhile or API-09 cannot show that nobody did; then it touches neither
-  again. Its first call goes through `allow-setpoint-from-operator-api`, so when a sync adds that policy, hold the
-  edge-write lock through this leg (#1186).
-- `--agent-write` without the key fails with that message and creates nothing. The owner seals the key in the
+  again. Its first call goes through `allow-setpoint-from-operator-api`, so when a sync adds that policy, run this
+  leg after the sync has finished.
+- `--agent-write` without the key fails with that message and creates nothing. The key belongs in the
   bundle `secrets/verdify-prod` in jvallery/estate-platform (`secret-verdify-mcp-agents.enc.yaml`), and MCP admits it
   within 3 minutes. The host reads the Secret's key names
   only, with `kubectl describe secret`. The Job prints the state `set_setting` answers (`requested`). After the release
@@ -148,7 +148,7 @@ kubectl -n verdify-dashboard exec deploy/verdify-dashboard-web -- node -e \
   The BFF builds both from `PUBLIC_ORIGIN` in the generated ConfigMap, which must be exactly
   `https://dashboard.verdify.ai`.
 - Client secret: a secret regenerated in Authentik but not re-sealed fails every code exchange. Confirm the key is
-  present with `kubectl -n verdify-dashboard describe secret verdify-dashboard-web`; the owner re-seals it where the
+  present with `kubectl -n verdify-dashboard describe secret verdify-dashboard-web`; re-seal it where the
   Secret values are kept, and once that has synced, delete the web pod
   (`kubectl -n verdify-dashboard delete pod -l app.kubernetes.io/name=verdify-dashboard-web`) so it restarts with
   the new value. A new `cookie-secret` voids only sign-ins in progress; sessions survive.
@@ -224,7 +224,7 @@ kubectl -n verdify-dashboard exec deploy/verdify-dashboard-web -- node -e \
   ```
 
   A mismatch is not visible value-blind; `scripts/dashboard-smoke.sh` proves the shared token through
-  INT-01. The owner re-seals both in one central KSOPS change; once both have synced, delete both pods
+  INT-01. Re-seal both in one change where the Secret values are kept; once both have synced, delete both pods
   (`kubectl -n verdify-dashboard delete pod -l app.kubernetes.io/name=verdify-dashboard-web` and
   `kubectl -n verdify-prod delete pod -l app.kubernetes.io/component=operator-api`).
 

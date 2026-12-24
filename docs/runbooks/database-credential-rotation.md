@@ -14,7 +14,7 @@ remain the authoritative procedure for any future rotation.
 
 Do not begin until all are true:
 
-1. The exact target and `rotate-now` action are explicit in the execution request.
+1. The task names the exact target and says why it is rotated. No approval or date is needed beyond that.
 2. The caller matrix has been refreshed from live workload templates.
 3. The current database backup has succeeded and its rollback location is recorded without credential material.
 4. No CronJob using the password is running; the five listed CronJobs are suspended for the scoped execution.
@@ -34,7 +34,7 @@ Do not print, echo, paste into a PR, pass as a command-line argument, enable she
 
 1. **Capture non-secret baseline.** Record current Git/Argo revision, Secret resource version, DB pod identity, Ready replicas, active Jobs, alert counts, endpoint health, and caller inventory. Confirm the ingestor uses one replica and `Recreate` strategy.
 2. **Prepare rollback.** Retain the prior encrypted SOPS revision and a secure operator-only copy of the old credential until all new-valid/old-invalid proofs pass. Record the prior deployment digests.
-3. **Suspend scheduled consumers.** Suspend band-curve refresh, DB backup, HA gap backfill, lab publisher, and vision. Wait for already-started Jobs to finish or terminate them only under the protected change procedure.
+3. **Suspend scheduled consumers.** Suspend band-curve refresh, DB backup, HA gap backfill, lab publisher, and vision. Wait for already-started Jobs to finish.
 4. **Seal the replacement.** Generate the replacement from 32 cryptographically random bytes as 64 lowercase hexadecimal characters, validate the format without emitting it, and store it only through the designated secure path. Edit the production SOPS artifact in place with `sops`, changing only `POSTGRES_PASSWORD`. Preserve `ESP32_API_KEY`, `MQTT_USER`, `MQTT_PASS`, and any later-added keys byte-for-byte. Commit the ciphertext and validate the metadata-only diff without decrypted output.
 5. **Deliver the Secret.** Use the fleet secret-delivery path to update `verdify-prod/verdify-app-secrets`. Verify only resource version and key-name parity. Existing pods retain their old environment until recreated.
 6. **Rotate the existing DB role in place.** In a secure interactive `psql` session on the DB pod, use the password meta-command for role `verdify` so the replacement is not placed in shell history or a logged SQL file. Do not create a substitute role: `verdify` owns thousands of relations and is currently superuser.

@@ -98,8 +98,8 @@ record that actual blocker rather than weakening authentication.
 On regression restore the exact MCP tunnel row and catalog pin first. The new
 receiver then becomes inert. Remove the new Verdify route/listener/port/policy
 only after no active row uses them. Keep the delivered per-tool audit event and
-all other host rows. #1010 stays open until external attribution, spoof rejection
-and Loki custody have current live evidence and independent verification.
+all other host rows. External attribution counts as proven when it, the spoof rejection
+and the records in Loki have current live evidence.
 
 References: [Cloudflare headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/),
 [Traefik access logs](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/observability/logs-and-accesslogs/).

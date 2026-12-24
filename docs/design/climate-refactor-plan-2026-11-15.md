@@ -2,6 +2,8 @@
 
 Status: ratified by the owner on 2026-11-16 (section 12). The same day he delegated its execution to the coordinator of the agent sessions (section 11.5). Nothing in it has been applied: no code, setting, database object or device was changed to write it. The state of each step is in its issue.
 
+Since then: the law has run the greenhouse since 2026-11-17 ([ADR-0013](../adr/0013-climate-law-replaces-the-mode-machine.md)). The delegation and the coordinator of section 11.5 belong to that work and are over: [AGENTS.md](../../AGENTS.md) says how a change is delivered now, and nobody approves a step.
+
 It updates sections 10 to 12 of the [control effectiveness review](../reviews/greenhouse-control-effectiveness-review-2026-11-15.md) after the owner set ten constraints for the design on 2026-11-15, and replaces them where they differ. It covers climate control only: the two heaters, the two fans, the vent, the fogger and the misters when they are used for humidity. Irrigation control and lighting control stay as they are (sections 8.7 and 8.8 list what must not be touched).
 
 Simulated figures are printed as "model A / model B". A and B are the two fitted variants of the house model from the review (section 9.1 there); they differ mainly in how much moisture the house produces, which is not measured. Every simulated figure is for the weather year 2025-11-16 to 2026-11-15 and should be compared only with other simulated figures. The simulator, the scenario definitions and the result files are in [control-review-2026-11-15/](../reviews/control-review-2026-11-15/README.md), and every simulated figure in this document is taken from those result files.

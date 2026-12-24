@@ -11,6 +11,11 @@ kill-switch matrices are deliberately left out.
 
 - Status: accepted (Jason, 2026-11-01)
 - Date: 2026-11-01
+- Since then: the planner is gone (2026-11-17, [ADR-0013](0013-climate-law-replaces-the-mode-machine.md)), and with it
+  `set_plan`, `set_tunable` and every rule below about Iris's plan. Iris only reads and writes its daily review.
+  `set_setting` is for named agents and admin, and reaches only the operator switches; the band and the drying cost
+  limit are the owner's, from the band editor. Work that another repository has to do is a task there: nobody
+  coordinates it, and no pull request waits for a coordinator.
 - Owners: verdify-platform (dashboard, operator API, dispatcher, MCP)
 - Design package: Draft v2 (2026-11-01): [README](../design/dashboard/README.md) and the docs it links, chiefly
   [architecture](../design/dashboard/architecture.md), [OpenAPI](../design/dashboard/openapi/dashboard-api.v1.yaml)

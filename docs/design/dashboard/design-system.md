@@ -9,6 +9,10 @@ drawer; one confirm dialog, for water runs only; toasts; honest empty, stale, un
 states; SVG micro-visualizations (band bars, meters, sparklines, deltas, status strips, time tracks); and uPlot charts
 (one chart stack on one time axis, small multiples, equipment lanes, plan lanes, minutes by zone, statistics).
 
+> **Superseded in part.** Since 2026-11-17 the navigation has three groups and fourteen sections, and there is a dark
+> theme. The [v2 design system](v2/design-system.md) and the [v2 screens](v2/screens.md) are the design of record; the
+> five sections, the tab bar and the light-only rule below are history.
+
 Status: v3, built (2026-11-04). The [redesign](redesign.md) applied D-UX-01 to D-UX-13 to §1, §3 and §4 to §7; §2's
 tokens are unchanged and no colour token was added.
 

@@ -14,12 +14,17 @@ kill-switch matrices; one `DASHBOARD_WRITES_ENABLED` flag is the rollback switch
 
 Status: Draft v2 (2026-11-02; Round 2, 2b and Q-01 to Q-14 applied)
 
+> **Superseded in part.** The planner is gone (2026-11-17): Iris is a daily reviewer that writes no plan and no setting,
+> and `set_plan`, `set_tunable` and `acknowledge_trigger` no longer exist. Where this page speaks of Iris's plan, read it
+> as history. [Dashboard v2](v2/README.md) is the design of record; §5.6 says what agents may write today.
+
 [README](README.md) · [product](product.md) · [screens](screens.md) · [architecture](architecture.md) ·
 [irrigation](irrigation.md) · [design system](design-system.md) ·
 [OpenAPI](openapi/dashboard-api.v1.yaml) · [ADR-0012](../../adr/0012-operator-dashboard-architecture.md)
 
-Evidence is cited as repo-relative paths at origin/main `0950a3bdb`. Work is tracked as the VD issues in the
-execution plan; "Round 2 #n" cites Jason's answers in [decisions](decisions.md).
+Evidence is cited as repo-relative paths at origin/main `0950a3bdb`. The VD numbers
+are the finished work items of the first build; open work is in the maintainer's task list ([AGENTS.md](../../../AGENTS.md), Contributing).
+"Round 2 #n" cites Jason's answers in [decisions](decisions.md).
 
 ## 1. Context and goals
 
@@ -423,26 +428,25 @@ controller reported itself (source `esp32`) is never the push a reason's `since`
 
 ### 5.6 Iris, agents and `manual`
 
-- **Iris's planner path is unchanged (R5).** `set_plan` and `set_tunable` keep their arguments, responses and
+- **Iris's planner path is unchanged (R5; history, retired 2026-11-17).** `set_plan` and `set_tunable` keep their arguments, responses and
   trigger contract and keep writing `setpoint_plan` (one-shots still expire); each appends one `activity_log` row.
   A manual row wins in the dispatcher (§5.2), so they gain no refusal or response field. The planner context
   gains "MANUAL SETTINGS: held by a person; your plan values for these are ignored" (parameter, value, who,
   since); `set_plan` still requires every Tier-1 parameter.
 - **Agents write desired state.** The new `set_setting(param, value=null, release=false, manual=false,
   reason=null, request_id=null, trigger_id=null, planner_instance=null)` validates through
-  `verdify_services.settings` (§5.3), needs no trigger, accepts any writable row (the `irrigation_site` values
-  included) and returns the API-10 `DesiredSetting`. It is open to `iris`, `agent` and `admin`; Iris is refused
-  with `manual` on a manual setting, while people and other agents may overwrite it, attributed (R3). Two new
+  `verdify_services.settings` (§5.3), needs no trigger and returns the API-10 `DesiredSetting`. It is open
+  to `agent` and `admin`, not to Iris, and it takes only the operator switches: any other setting is refused with
+  `forbidden`. An agent may overwrite a manual switch, attributed (R3). Two new
   reads, every argument optional: `settings(param?, group?, writable_only?, manual_only?, since?, until?)` returns
   the API-09 rows those filters select (`group` takes a `Setting.group` value; `applied_from` shows whose value is
   in force), or the API-12 history when `param`, `since` and `until` are given; `activity(source?, actor?, action?,
   target?, since?, limit?, cursor?)` returns API-17. MCP windows use `since` and `until`, mapped to the REST `from`
   and `to`: FastMCP builds tool arguments from Python signatures, and `from` is a keyword.
 - **Triggers.** `set_setting`, `irrigation_schedule_set`, `irrigation_run` and `irrigation_line_set` take an
-  optional `trigger_id` and `planner_instance` (Iris always sends the instance), kept only in
+  optional `trigger_id` and `planner_instance`, kept only in
   `activity_log.detail`; `irrigation_stop` and `irrigation_clear_fault` take neither. These tools never touch
-  `planner_trigger_ledger`, nor satisfy or fail a trigger. Iris still ends every trigger
-  with `set_plan` or `acknowledge_trigger`.
+  `planner_trigger_ledger`, nor satisfy or fail a trigger.
 - **Tool contracts.** New tools take typed arguments (enums, never a JSON string), return the REST JSON from the
   same Pydantic models, and on a refusal the Problem JSON with `isError`. A replayed write returns the stored REST
   JSON with a top-level `replayed: true` (MCP has no headers). Descriptions name the REST twin, the
@@ -456,17 +460,17 @@ controller reported itself (source `esp32`) is never the push a reason's `since`
   `ContextVar`: `iris` → (`iris`, `iris`), an agent → (`agent:<name>`, `<name>`), `admin` → (`agent:admin`,
   `admin`). Services take the actor only from it and ignore any `actor`, `source` or `*_by` argument (the
   `alerts` adapter included); a write with no resolved actor is refused with `forbidden`.
-- **Network.** Agents run in the cluster: they reach `http://verdify-mcp.verdify-prod.svc:8000/mcp` from a pod
+- **Network.** Agents are MCP clients in or out of the cluster, each with its own key (Q-06). From outside they use
+  `https://mcp.verdify.ai/mcp`. In the cluster they reach `http://verdify-mcp.verdify-prod.svc:8000/mcp` from a pod
   labelled `verdify.ai/mcp-agent: "true"`, admitted by the new additive `allow-mcp-from-named-agents` (VD-59;
-  `allow-mcp-internal` is untouched). Jason names the first agent when he seals its key (VD-23).
-  Off-cluster agents are out of scope.
+  `allow-mcp-internal` is untouched).
 
 | Audience | Tools |
 |---|---|
 | `iris` | The seven reads of its daily review and `review_write` (#2199) |
-| `agent` (new) | `climate`, `forecast`, `equipment_state`, `history`, `plan_status`, `get_setpoints`, `scorecard`, `topology`, `position_current`, `alerts`, `settings`, `activity`, `set_setting` and the eight irrigation tools; never the planner, lessons, crop or Slack writers |
+| `agent` | The reads `climate`, `forecast`, `equipment_state`, `history`, `get_setpoints`, `scorecard`, `topology`, `position_current`, `get_greenhouse_snapshot`, `band_profile`, `band_profile_preview`, `settings`, `activity` and `soil_targets`; `alerts`, `set_setting`, `soil_target_set`, the eight irrigation tools and the planting tools (#1328); never `review_write`, `review_run`, `query` or the older `crops` and `observations` |
 | `admin` | Every tool; its writes are attributed `agent:admin` |
-| `experiment`, `observer` | Unchanged; none of the new tools |
+| `observer` | No tool: it only checks that MCP answers |
 
 - **Lockstep.** New tools update `TOOL_AUDIENCES` (an entry including `admin`, or MCP fails at startup) and
   `tests/test_mcp_audience_auth.py` (which asserts the table), with the rule-7 restart line (`verdify-mcp`). A tool
