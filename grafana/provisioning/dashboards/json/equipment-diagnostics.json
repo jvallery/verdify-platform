@@ -2954,6 +2954,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Grow lights (two circuits added)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#9CCC65",
+                  "mode": "fixed"
+                }
+              }
+            ]
           }
         ]
       },
@@ -3032,6 +3047,15 @@
           "rawSql": "SELECT $__time(date::timestamptz), ROUND(COALESCE(runtime_mister_south_h,0)::numeric + COALESCE(runtime_mister_west_h,0)::numeric + COALESCE(runtime_mister_center_h,0)::numeric,2) AS \"Misters\" FROM daily_summary WHERE date >= CURRENT_DATE - interval '30 days' ORDER BY 1",
           "format": "time_series",
           "refId": "G"
+        },
+        {
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "rawSql": "SELECT $__time(date::timestamptz), ROUND((runtime_grow_light_min/60.0)::numeric,2) AS \"Grow lights (two circuits added)\" FROM daily_summary WHERE date >= CURRENT_DATE - interval '30 days' ORDER BY 1",
+          "format": "time_series",
+          "refId": "H"
         }
       ],
       "description": "Daily runtime mix for the last 30 days independent of the selected time range. Good for spotting seasonal shifts and runaway equipment. Panel overrides dashboard time range to 30d.",
