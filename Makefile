@@ -16,7 +16,7 @@ FIRMWARE_OTA_BIN := firmware/.esphome/build/greenhouse/.pioenvs/greenhouse/firmw
 # #254: the firmware-deploy preflight DB handle is re-homed off the dead .150 VM
 # (which ran `docker exec verdify-timescaledb`) to the k3s prod DB. The default
 # backend is `kube` — lib/psql-verdify.sh runs `kubectl exec -n verdify-prod
-# verdify-db-0 -c postgres -- psql ...` from any tooling host with a kubeconfig.
+# statefulset/verdify-db -c postgres -- psql ...` from any tooling host with a kubeconfig.
 # Override to `docker` only if a local verdify-timescaledb container is reachable
 # (legacy VM), or `dsn` when running in-cluster with PG*/POSTGRES_PASSWORD set.
 FIRMWARE_DB_BACKEND ?= kube
@@ -335,7 +335,7 @@ db-shell: ## Open psql shell (k3s prod verdify-db)
 	scripts/verdify-db.sh prod
 
 db-dump: ## Dump schema to db/schema.sql (k3s prod verdify-db, read-only)
-	kubectl exec -n verdify-prod verdify-db-0 -c postgres -- pg_dump -U verdify -d verdify --schema-only > db/schema.sql
+	kubectl exec -n verdify-prod statefulset/verdify-db -c postgres -- pg_dump -U verdify -d verdify --schema-only > db/schema.sql
 
 db-scorecard: ## Show today's planner scorecard
 	@. scripts/lib/psql-verdify.sh; verdify_psql -c "SELECT * FROM fn_planner_scorecard(CURRENT_DATE);"

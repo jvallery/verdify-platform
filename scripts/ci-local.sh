@@ -473,7 +473,7 @@ if in_part rest; then
 
   # Intentionally NOT collected by this gate:
   # - Live stack / production (curl through Traefik, kubectl exec into
-  #   verdify-db-0, docker exec): tests/test_02_database.py, test_03_api.py,
+  #   verdify-db, docker exec): tests/test_02_database.py, test_03_api.py,
   #   test_05_ingestor.py, test_08_observability.py,
   #   test_13_operational_recovery.py. Several mix in offline classes; split
   #   those out before adding them here.
