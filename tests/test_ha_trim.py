@@ -329,6 +329,14 @@ def test_a_refused_sign_in_is_reported_and_not_repeated_until_the_address_is_blo
     assert "first-token" not in caplog.text and "second-token" not in caplog.text
 
 
+def test_a_round_without_an_answer_leaves_a_line_in_the_log(env, caplog):
+    _poll(env, 0, None)
+    assert "Home Assistant gave no answer" in caplog.text and env.store.alerts == []
+    caplog.clear()
+    _poll(env, 5, _occupancy_payload("off", T0))
+    assert "Home Assistant gave no answer" not in caplog.text
+
+
 def test_a_warning_that_cannot_be_stored_does_not_keep_the_house_occupied(env, monkeypatch):
     _poll(env, 0, _occupancy_payload("on", T0))
 

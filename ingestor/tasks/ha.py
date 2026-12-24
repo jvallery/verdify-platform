@@ -444,7 +444,9 @@ async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dic
         except Exception as exc:  # noqa: BLE001 - the occupancy latch below must still expire
             log.error("home_assistant_refused alert_log write failed: %s", exc)
         return {}
-    if states:  # a round without any answer proves nothing about the sign-in
+    if not states:
+        log.warning("Home Assistant gave no answer: no reading of the lamps or of occupancy this round")
+    else:  # a round without any answer proves nothing about the sign-in
         _ha_refused, _ha_token_tries = None, 0
         if _ha_alert_maybe_open:
             try:

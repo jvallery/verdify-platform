@@ -446,7 +446,7 @@ const ALERT_ABOUT = {
   irrigation_run_missed: "A scheduled run was reported missed, its valve opened but the meter showed too little water, or no outcome arrived for it.",
   irrigation_line_faulted: "The controller latched a mister zone off after its watchdog tripped.",
   mcp_unreachable: "The service that gives the reviewer its tools failed several checks in a row.",
-  home_assistant_refused: "Home Assistant did not accept the greenhouse's token. Until it does, nothing records whether the lamps are really on, and switching them on Lights may fail.",
+  home_assistant_refused: "Until Home Assistant accepts the greenhouse's token again, nothing records whether the lamps are really on, and switching them on Lights may fail.",
   forecast_deviation: RETIRED_CHECK,
   forecast_action_alert: RETIRED_CHECK,
   component_experiment_integrity: RETIRED_CHECK,
