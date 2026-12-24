@@ -840,7 +840,7 @@ class FanFogPowerMismatchDetails(_DetailsBase):
 
 
 class FogWithoutWaterDetails(_DetailsBase):
-    # One fog run (Denver day). No count when the readings are missing or shared with another watering.
+    # One fog run (Denver day). No count when readings are missing or the counter started again.
     day: str
     minutes: float = Field(..., ge=0)
     gallons: float | None = Field(..., ge=0)

@@ -116,15 +116,12 @@ def test_a_reading_counts_30_seconds_after_the_last_change_and_the_good_fan_does
 
 
 def test_fog_warning_distinguishes_a_flat_counter_from_an_unknown_amount():
-    row = {"day": date(2026, 2, 12), "minutes": 10.0, "gallons": 0.0, "shared": False}
+    row = {"day": date(2026, 2, 12), "minutes": 10.0, "gallons": 0.0}
     env = valid(cov.fog_without_water_alert(row))
     assert env.alert_type == "fog_without_water"
     assert env.details == {"day": "2026-02-12", "minutes": 10.0, "gallons": 0.0}
     unknown = valid(cov.fog_without_water_alert({**row, "gallons": None}))
     assert "cannot be measured" in unknown.message and unknown.details["gallons"] is None
-    shared = {**row, "shared": True, "gallons": 1.0}
-    assert valid(cov.fog_without_water_alert(shared)).details["gallons"] is None
-    assert cov.fog_without_water_alert({**shared, "minutes": 2}) is None
     assert cov.fog_without_water_alert({**row, "gallons": 1.0}) is None
     assert cov.fog_without_water_alert(None) is None
 

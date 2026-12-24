@@ -13,8 +13,6 @@ import statistics
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
-from shared import WET_RELAYS
-
 log = logging.getLogger("ingestor.alerts.coverage")
 
 _READ_FAILED = object()
@@ -269,20 +267,19 @@ def fan_fog_power_alert(rows: Sequence[Mapping]) -> dict | None:
 # The shared meter counts whole gallons and can report two minutes late. Give a two-minute run two more minutes
 # to settle. For longer runs check the last ten settled minutes so a single early gallon cannot mask a stall.
 # At 0.29 gal/min two minutes can pass without a whole gallon. Require seven consecutive flat minutes
-# (two expected gallons); four eligible runs suffice. A shared rise is inconclusive: give the usual
-# short mist pulses time to pass, but warn if even a full ten-minute window cannot be measured (#2437).
+# (two expected gallons); four eligible runs suffice. Other water in the same minutes is normal on a long run, so a
+# rise is never a warning, whoever used it. A flat counter is one all the same: then nobody used water (#2437).
 FOG_WATER_MIN_GAL = 1.0
 FOG_WATER_SQL = """
 WITH edge AS (
-    SELECT ts, equipment, state, lag(state) OVER (PARTITION BY equipment ORDER BY ts) AS prior
-      FROM equipment_state
-     WHERE equipment = ANY($1::text[]) AND ts > now() - interval '7 days'
+    SELECT ts, state, lag(state) OVER (ORDER BY ts) AS prior
+      FROM equipment_state WHERE equipment = 'fog' AND ts > now() - interval '7 days'
 ), span AS (
-    SELECT ts AS since, lead(ts) OVER (PARTITION BY equipment ORDER BY ts) AS until, equipment, state
+    SELECT ts AS since, lead(ts) OVER (ORDER BY ts) AS until, state
       FROM edge WHERE state IS DISTINCT FROM prior
 ), runs AS (
     SELECT since, least(until, now() - interval '2 minutes') AS stop
-      FROM span WHERE equipment = 'fog' AND state AND since <= now() - interval '4 minutes'
+      FROM span WHERE state AND since <= now() - interval '4 minutes'
         AND (until IS NULL OR until >= since + interval '2 minutes')
      ORDER BY since DESC LIMIT 4
 ), windows AS (
@@ -290,11 +287,8 @@ WITH edge AS (
 ), measured AS (
 SELECT since, (since AT TIME ZONE 'America/Denver')::date AS day,
        EXTRACT(EPOCH FROM stop - start_at)::double precision / 60 AS minutes,
-       CASE WHEN first_ts <= start_at AND last_ts >= stop AND NOT interrupted THEN gallons END AS gallons,
-       EXISTS (SELECT 1 FROM span o WHERE o.state AND (o.equipment <> 'fog' OR o.since <> w.since)
-               AND coalesce(o.until, now()) > start_at - interval '2 minutes'
-               AND o.since < stop + interval '2 minutes') AS shared
-  FROM windows w
+       CASE WHEN first_ts <= start_at AND last_ts >= stop AND NOT interrupted THEN gallons END AS gallons
+  FROM windows
  CROSS JOIN LATERAL (
        SELECT min(ts) AS first_ts, max(ts) AS last_ts,
               bool_or(gal < prev OR ts - prev_ts > interval '2 minutes') AS interrupted,
@@ -309,7 +303,7 @@ SELECT since, (since AT TIME ZONE 'America/Denver')::date AS day,
       FROM measured
 )
 SELECT day, CASE WHEN gallons = 0 THEN sum(minutes) FILTER (WHERE gallons = 0)
-               OVER (PARTITION BY streak ORDER BY since) ELSE minutes END AS minutes, gallons, shared
+               OVER (PARTITION BY streak ORDER BY since) ELSE minutes END AS minutes, gallons
   FROM streaks ORDER BY since DESC LIMIT 1
 """
 
@@ -321,9 +315,7 @@ def fog_without_water_alert(row: Mapping | None) -> dict | None:
     if gallons == 0 and row["minutes"] < 7:
         return None
     if gallons is not None and gallons >= FOG_WATER_MIN_GAL:
-        if not row["shared"] or row["minutes"] < 10:
-            return None
-        gallons = None
+        return None
     result = "the meter counted less than a gallon" if gallons is not None else "water use cannot be measured"
     return _warning(
         "fog_without_water",
@@ -512,7 +504,7 @@ _CHECKS = (
     ("boot_stuck", BOOT_STUCK_SQL, (), False, boot_stuck_alert),
     ("power_meter_stale", POWER_METER_SQL, (), False, power_meter_alert),
     ("fan_fog_power_mismatch", FAN_FOG_SQL, (list(FAN_FOG_NAMES),), True, fan_fog_power_alert),
-    ("fog_without_water", FOG_WATER_SQL, (["fog", *WET_RELAYS],), False, fog_without_water_alert),
+    ("fog_without_water", FOG_WATER_SQL, (), False, fog_without_water_alert),
     ("lamps_not_following", LAMPS_SQL, ([*LAMP_NAMES, *(f"{k}_intent" for k in LAMP_NAMES)],), True, lamps_alert),
     ("daily_record_missing", DAILY_RECORD_SQL, (), False, daily_record_alert),
     ("house_temp_band_drift", TEMP_BAND_SQL, (TEMP_BAND_MARGIN_F,), False, temp_band_alert),

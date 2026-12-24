@@ -241,7 +241,7 @@ async def yesterday_noon(conn):
 
 
 async def judge_fog_water(conn):
-    return cov.fog_without_water_alert(await conn.fetchrow(cov.FOG_WATER_SQL, ["fog", *cov.WET_RELAYS]))
+    return cov.fog_without_water_alert(await conn.fetchrow(cov.FOG_WATER_SQL))
 
 
 def test_fog_water_of_each_run_and_a_late_gallon(dsn):
@@ -288,7 +288,7 @@ def test_adjacent_water_and_a_counter_restart_do_not_hide_a_dry_fogger(dsn):
     scenario(dsn, body)
 
 
-def test_fog_stalls_after_one_gallon_and_shared_water_is_not_proof(dsn):
+def test_fog_stalls_after_one_gallon_and_a_rise_shared_with_a_mister_is_normal(dsn):
     async def body(conn, t0):
         noon = await yesterday_noon(conn)
         await relay_run(conn, noon, 60)
@@ -301,7 +301,12 @@ def test_fog_stalls_after_one_gallon_and_shared_water_is_not_proof(dsn):
         await controller_rows(conn, noon + 75 * MIN, noon + 82 * MIN, 3.0)
         assert await judge_fog_water(conn) is None
         await relay_run(conn, noon + 73 * MIN, 1, "mister_center")
-        assert "cannot be measured" in (await judge_fog_water(conn))["message"]
+        assert await judge_fog_water(conn) is None
+        # A counter that stays flat although a mister ran as well is a warning.
+        await relay_run(conn, noon + 90 * MIN, 10)
+        await relay_run(conn, noon + 93 * MIN, 1, "mister_center")
+        await controller_rows(conn, noon + 89 * MIN, noon + 102 * MIN, 3.0)
+        assert (await judge_fog_water(conn))["details"]["gallons"] == 0
 
     scenario(dsn, body)
 
@@ -332,8 +337,8 @@ def test_fog_replays_the_sixty_day_distribution_through_the_meter_query(dsn):
                 await controller_rows(conn, at - MIN, at, 0.0)
                 if minutes != 7:  # the single gap
                     await controller_rows(conn, at + MIN, at + (minutes + 2) * MIN, float(gallons))
-                row = await conn.fetchrow(cov.FOG_WATER_SQL, ["fog", *cov.WET_RELAYS])
-                assert row["shared"] == shared and row["minutes"] == minutes
+                row = await conn.fetchrow(cov.FOG_WATER_SQL)
+                assert row["minutes"] == minutes
                 assert row["gallons"] == (None if minutes == 7 else gallons)
                 checked += count
                 if cov.fog_without_water_alert(row):
