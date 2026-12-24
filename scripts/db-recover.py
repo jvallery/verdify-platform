@@ -855,7 +855,8 @@ class Recovery:
         command = says["archive_command"]
         if says["in_recovery"] or not says["newest_climate_row"]:
             raise Stop("the database is still a recovery, or it has no readings")
-        if archive is None and (says["archive_mode"] != "off" or command != "/bin/false"):
+        # With archive_mode off the server reports its command as "(disabled)", whatever was set.
+        if archive is None and (says["archive_mode"] != "off" or command not in ("(disabled)", "/bin/false")):
             raise Stop("the rehearsal's server could write to an archive")
         if archive and (says["archive_mode"] != "on" or f" {archive} %p" not in command):
             raise Stop(f"the database does not write its log under {archive}")
