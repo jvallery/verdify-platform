@@ -1602,11 +1602,8 @@ async def outcome_kpi(target_date: str = "") -> str:
             FROM fn_realized_solar_night_dryout($1::date, $1::date, $2)
             ORDER BY episode_started_at
             """
-        # #498: the migration-202 single-day function, not the whole-window
-        # view — v_climate_action_daily_scorecard evaluates the effectiveness
-        # fan-out (fn_equip_at/fn_setpoint_at per action row) at ~6 min of DB
-        # CPU per call; the function is byte-identical for one Denver-local
-        # date and prunes to that day's chunks (~5 s measured in prod).
+        # #498: the function reads one Denver-local date and prunes to that
+        # day's chunks (~5 s measured in prod).
         actions_sql = """
             SELECT climate_action,
                    decisions,
@@ -2480,7 +2477,6 @@ async def outcome_kpi(target_date: str = "") -> str:
                     "fn_climate_action_daily_scorecard",
                     "v_water_attribution_daily",
                     "v_energy_estimate_reconciliation",
-                    "v_resource_accounting_health",
                     "v_dli_daily",
                     "dli_validity_intervals",
                     "climate",
@@ -3717,9 +3713,9 @@ async def crop_lifecycle(crop_id: int) -> str:
 # IRRIGATION WRITES (VD-64, #1177; VD-61, #1174)
 # ═══════════════════════════════════════════════════════════════
 # Thin adapters over verdify_services.irrigation.writes: the same validation, refusal codes and activity row as the
-# operator API's API-IRR-03 to -08 and -13, and the same JSON. The actor comes only from current_actor(). None of them
-# reads plan_delivery_log or planner_trigger_ledger, so a water write never satisfies or fails a trigger. verdify_services
-# and mcp.types are imported inside the functions: CI loads this module under a FastMCP stub without the MCP runtime.
+# operator API's API-IRR-03 to -08 and -13, and the same JSON. The actor comes only from current_actor().
+# verdify_services and mcp.types are imported inside the functions: CI loads this module under a FastMCP stub without the
+# MCP runtime.
 
 ScheduleLineId = Literal["L01", "L02", "L04", "L05", "L06", "L07", "L08", "L09", "L10"]
 MisterLineId = Literal["L04", "L07", "L09"]

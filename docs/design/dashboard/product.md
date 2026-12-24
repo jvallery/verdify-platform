@@ -328,7 +328,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 #### US-NOW-02 · Trouble shows on every page
 *P1, P4 · MVP · every page.* As the owner-operator, I want every page to tell me when the ingestor, the controller, the device writer or the planner is in trouble, so that I know whether to trust what I am about to read or change.
 - A banner shows on every page for the ingestor or controller state (US-NOW-06), while settings are not reaching the controller ("Settings not reaching the controller since HH:MM (N differ)", raised by the writer's stuck-delivery alert) and while dashboard writes are off; the Activity nav item shows the one open-alert count (US-ACT-02).
-- Now's tiles show data age, the writer's health as the setpoints pipeline age (`v_data_pipeline_health` source `setpoints`), Iris's last required trigger (OK, late or failed, from `v_planner_trigger_health`) and the alerts that need someone.
+- Now's tiles show data age, the writer's health as the setpoints pipeline age, Iris's last required trigger (OK, late or failed) and the alerts that need someone.
 - A state the API cannot read shows "unknown", never healthy; each banner and tile links to the page that explains it.
 
 #### US-NOW-03 · What is running now
@@ -447,7 +447,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-PLN-04 · Planned against confirmed
 *P1 · Later · Plan.* As the owner-operator, I want each past transition classed against what the device confirmed, so that I can trust the plan is really executing.
-- Each transition shows its class from `fn_plan_transition_audit` (matched, already at value, guardrailed, missed, mismatched) with push and confirm latency.
+- Each transition shows its class (matched, already at value, guardrailed, missed, mismatched) with push and confirm latency.
 - A transition not yet confirmed reads "pending", never "matched".
 
 #### US-PLN-05 · Ask Iris to replan now, with a note
@@ -471,7 +471,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-WAT-03 · Watering minutes by zone and cause
 *P1, P2 · MVP · Water.* As the owner-operator, I want watering minutes per zone per day split by cause and chemistry, so that I know each zone got the water I intended.
-- `v_irrigation_minutes_daily` (API-IRR-10) gives valve-open minutes, pulses and gallons per America/Denver day for wall, center, south and west (fog on its own), stacked by cause (`vpd`, `schedule`, `run_now`, `feed`, `prewet`, `flush`, `fallback`, `unknown`) with clean below fertilizer and each zone's cap as a tick; today, 7 and 30 days.
+- API-IRR-10 gives valve-open minutes, pulses and gallons per America/Denver day for wall, center, south and west (fog on its own), stacked by cause (`vpd`, `schedule`, `run_now`, `feed`, `prewet`, `flush`, `fallback`, `unknown`) with clean below fertilizer and each zone's cap as a tick; today, 7 and 30 days.
 - Minutes come from the relay runs already recorded (`v_water_relay_runs`) and ship before the firmware, with history back to 2025-08-05, the first wet-relay row (before the engine, L04 and fog count as `vpd` and L01 as `unknown`); 23- and 25-hour days are correct.
 - Today and any day with an ingestor outage are marked partial; an outage shows as a gap, never as zero, and nothing is back-filled.
 
@@ -643,7 +643,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-ACT-02 · Open alerts
 *P1, P2 · MVP · Activity.* As a caretaker, I want the open alerts in plain words with their age, so that I know what needs someone.
-- API-14 lists every `v_open_alerts` row by severity (critical, warning, info), then age, with a plain title, zone or line, first seen and the current value where the alert has one; repeats of one alert type and sensor show as one row with a count and first and last seen, acknowledged ones collapse into "Acknowledged, still open (N)", and "recently resolved" covers the last 24 h. The nav, Now, Activity, API-02 `alerts`, API-14 and MCP `alerts` share one open-alert count: these rows nobody has acknowledged (disposition `open`), repeats counted once; a probe that stays offline keeps one row and auto-resolves after a set period (Round 2b C).
+- API-14 lists every open alert by severity (critical, warning, info), then age, with a plain title, zone or line, first seen and the current value where the alert has one; repeats of one alert type and sensor show as one row with a count and first and last seen, acknowledged ones collapse into "Acknowledged, still open (N)", and "recently resolved" covers the last 24 h. The nav, Now, Activity, API-02 `alerts`, API-14 and MCP `alerts` share one open-alert count: these rows nobody has acknowledged (disposition `open`), repeats counted once; a probe that stays offline keeps one row and auto-resolves after a set period (Round 2b C).
 - "No open alerts" shows only when the read succeeded, the ingestor heartbeat is fresh and the newest `climate` row is at most 300 s old. With the heartbeat stale, Now's "Needs someone" and the alert list read "In-app alerts may be missing: ingestor not running since HH:MM"; with the controller not reporting, "In-app alerts may be missing: no data since HH:MM"; a failed read shows "Alerts unavailable".
 
 #### US-ACT-03 · Alert detail in place

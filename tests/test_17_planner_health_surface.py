@@ -95,14 +95,6 @@ def mcp_server():
                 sys.modules[name] = previous
 
 
-class _Transaction:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_args):
-        return False
-
-
 class _ReadyConnection:
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
@@ -119,107 +111,6 @@ class _ReadyConnection:
 
     def terminate(self):
         self.closed = True
-
-
-class _RequiredTunableConnection:
-    def __init__(self, event_type="SUNRISE") -> None:
-        self.event_type = event_type
-        self.executed: list[tuple[str, tuple[object, ...]]] = []
-        self.closed = False
-
-    def transaction(self):
-        return _Transaction()
-
-    async def fetchrow(self, sql: str, *_args):
-        if "FROM plan_delivery_log" in sql:
-            return {
-                "id": 1,
-                "trigger_id": "00000000-0000-0000-0000-000000000001",
-                "event_type": self.event_type,
-                "event_label": "Morning planning cycle",
-                "status": "pending",
-                "instance": "local",
-            }
-        assert "FROM planner_trigger_ledger" in sql
-        return {
-            "id": 2,
-            "trigger_id": "00000000-0000-0000-0000-000000000001",
-            "plan_delivery_log_id": 1,
-            "event_type": self.event_type,
-            "status": "delivered",
-            "expected_action": "set_plan",
-        }
-
-    async def fetchval(self, sql: str, *args):
-        if "INSERT INTO setpoint_plan" in sql:
-            raise AssertionError(f"setpoint write reached after wrong action: {sql}")
-        self.executed.append((sql, args))
-        return 1 if "UPDATE plan_delivery_log" in sql else 2
-
-    async def execute(self, sql: str, *args):
-        self.executed.append((sql, args))
-
-    async def close(self):
-        self.closed = True
-
-
-class _RequiredAckConnection:
-    def __init__(self, event_type: str = "SUNSET") -> None:
-        self.executed: list[tuple[str, tuple[object, ...]]] = []
-        self.closed = False
-        self.event_type = event_type
-
-    def transaction(self):
-        return _Transaction()
-
-    async def fetchrow(self, sql: str, *_args):
-        if "FROM plan_delivery_log" in sql:
-            return {
-                "id": 1,
-                "trigger_id": "00000000-0000-0000-0000-000000000001",
-                "event_type": self.event_type,
-                "event_label": f"{self.event_type.title()} planning cycle",
-                "instance": "local",
-                "status": "pending",
-            }
-        if "FROM planner_trigger_ledger" in sql:
-            return {
-                "id": 2,
-                "trigger_id": "00000000-0000-0000-0000-000000000001",
-                "plan_delivery_log_id": 1,
-                "event_type": self.event_type,
-                "status": "delivered",
-                "expected_action": "set_plan",
-            }
-        assert "UPDATE plan_delivery_log" in sql
-        return {
-            "id": 1,
-            "event_type": self.event_type,
-            "instance": "local",
-            "delivered_at": datetime.now(UTC),
-            "status": "neutral_fallback",
-        }
-
-    async def fetchval(self, sql: str, *args):
-        self.executed.append((sql, args))
-        return 1 if "UPDATE plan_delivery_log" in sql else 2
-
-    async def close(self):
-        self.closed = True
-
-
-class _AttemptConnection:
-    def __init__(self, delivery: dict, ledger: dict | None) -> None:
-        self.delivery = delivery
-        self.ledger = ledger
-        self.queries: list[str] = []
-
-    async def fetchrow(self, sql: str, *_args):
-        self.queries.append(sql)
-        if "FROM plan_delivery_log" in sql:
-            return self.delivery
-        assert "FROM planner_trigger_ledger" in sql
-        return self.ledger
 
 
 def _hermes_config_documents() -> tuple[dict, dict, str]:

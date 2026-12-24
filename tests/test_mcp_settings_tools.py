@@ -271,7 +271,7 @@ def test_trigger_and_instance_reach_only_the_activity_detail(server, writes, ope
     )
     assert writes.calls[0][-1] == {"trigger_id": TRIGGER_ID, "planner_instance": "local"}
     source = inspect.getsource(inspect.unwrap(server.set_setting))
-    for table in ("plan_delivery_log", "planner_trigger_ledger", "setpoint_plan", "setpoint_changes"):
+    for table in ("planner_trigger_ledger", "setpoint_plan", "setpoint_changes"):
         assert table not in source
 
 

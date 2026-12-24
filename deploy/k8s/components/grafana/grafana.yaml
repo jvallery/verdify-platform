@@ -289,11 +289,6 @@ spec:
             - name: dashboards-1
               mountPath: /etc/grafana/provisioning/dashboards/json/bucket1
               readOnly: true
-            # bucket2: band tuning plus the blinded-safe v2 experiment board
-            # (#252/#587) — additive, separate ConfigMap.
-            - name: dashboards-2
-              mountPath: /etc/grafana/provisioning/dashboards/json/bucket2
-              readOnly: true
             # bucket3: legacy dashboard UIDs still embedded by lab.verdify.ai.
             - name: dashboards-3
               mountPath: /etc/grafana/provisioning/dashboards/json/bucket3
@@ -420,9 +415,6 @@ spec:
         - name: dashboards-1
           configMap:
             name: verdify-grafana-dashboards-1
-        - name: dashboards-2
-          configMap:
-            name: verdify-grafana-dashboards-2
         - name: dashboards-3
           configMap:
             name: verdify-grafana-dashboards-3

@@ -406,79 +406,13 @@
       "description": "Current ESP32 controller state rendered through numeric value mappings so Grafana static images do not drop string-only stats."
     },
     {
-      "id": 904,
-      "type": "stat",
-      "title": "Cost",
-      "gridPos": {
-        "h": 3,
-        "w": 3,
-        "x": 15,
-        "y": 0
-      },
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 2,
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#73BF69",
-                "value": null
-              },
-              {
-                "color": "#FDD835",
-                "value": 5
-              },
-              {
-                "color": "#EF5350",
-                "value": 15
-              }
-            ]
-          }
-        }
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "graphMode": "none",
-        "colorMode": "background_solid",
-        "textMode": "value_and_name",
-        "justifyMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT now() AS time, cost_total AS \"Cost\" FROM v_cost_today",
-          "format": "table",
-          "refId": "A"
-        }
-      ],
-      "description": "Shows current or recent operating cost for this subsystem."
-    },
-    {
       "id": 905,
       "type": "stat",
       "title": "Interior DLI",
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 18,
+        "w": 5,
+        "x": 15,
         "y": 0
       },
       "datasource": {
@@ -543,8 +477,8 @@
       "title": "Alerts",
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 21,
+        "w": 4,
+        "x": 20,
         "y": 0
       },
       "datasource": {
@@ -1772,58 +1706,6 @@
           "showLegend": true,
           "calcs": []
         }
-      },
-      "transparent": true
-    },
-    {
-      "id": 910,
-      "type": "table",
-      "title": "Latest Hydro Reading",
-      "gridPos": {
-        "h": 5,
-        "w": 24,
-        "x": 0,
-        "y": 50
-      },
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false,
-          "reducer": [
-            "sum"
-          ],
-          "countRows": false,
-          "fields": ""
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT\n  to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI') AS \"Sample MDT\",\n  concat('pH ', ph, ' / EC ', ec_us_cm, ' / TDS ', tds_ppm) AS \"Chemistry\",\n  water_temp_f AS \"Water F\",\n  battery_pct AS \"Battery %\",\n  CASE\n    WHEN ph_in_range AND ec_in_range AND temp_in_range AND battery_ok THEN 'OK'\n    ELSE concat_ws(', ',\n      CASE WHEN NOT ph_in_range THEN 'pH' END,\n      CASE WHEN NOT ec_in_range THEN 'EC' END,\n      CASE WHEN NOT temp_in_range THEN 'temp' END,\n      CASE WHEN NOT battery_ok THEN 'battery' END\n    )\n  END AS \"Attention\"\nFROM v_hydro_status",
-          "format": "table",
-          "refId": "A"
-        }
-      ],
-      "description": "Shows the latest hydroponic water-quality and system readings.",
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            },
-            "inspect": false
-          }
-        },
-        "overrides": []
       },
       "transparent": true
     }

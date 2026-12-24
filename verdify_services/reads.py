@@ -648,10 +648,9 @@ def superseded_at(plan_row: Mapping[str, Any], full_plans: Sequence[tuple[dateti
     """Whether a full Iris plan's row (not ``iris-oneshot-*``) no longer applied at its own time.
 
     ``full_plans`` is the (``created_at``, ``plan_id``) of every full plan, ascending: a newer one written at or
-    before the row's ``ts`` replaced the row's plan, since ``v_active_plan`` reads only the effective plan. The
-    row's own plan never counts: before set_plan wrote both in one transaction (the last such plan is from
-    2026-04), a plan's journal row can be up to 54 s newer than its waypoints. One-shots and forecast-rule rows
-    are never superseded this way.
+    before the row's ``ts`` replaced the row's plan. The row's own plan never counts: before set_plan wrote both in
+    one transaction (the last such plan is from 2026-04), a plan's journal row can be up to 54 s newer than its
+    waypoints. One-shots and forecast-rule rows are never superseded this way.
     """
     plan_id = plan_row["plan_id"]
     if plan_row["source"] != "iris" or str(plan_id).startswith("iris-oneshot-"):
@@ -966,9 +965,8 @@ SELECT d.date,
  GROUP BY d.date, d.starts, d.ends, d.first_ts, d.last_ts, d.moved_unseen
 """
 
-# The open leak rows and the stuck-delivery flag, from alert_log under v_open_alerts'
-# own predicate: the rows alerts.open_count (the one count, Round 2b C) merges. The
-# leak's one sensor keeps the oldest open row's id, its merged row's id in API-14.
+# The open leak rows and the stuck-delivery flag, from the rows that alerts.open_count (the one count, Round 2b C)
+# merges. The leak's one sensor keeps the oldest open row's id, its merged row's id in API-14.
 _ALERT_FACTS_SQL = f"""
 SELECT (SELECT id FROM alert_log WHERE ({alerts.OPEN_PREDICATE}) AND alert_type = 'leak_detected'
          ORDER BY ts, id LIMIT 1) AS leak_alert_id,

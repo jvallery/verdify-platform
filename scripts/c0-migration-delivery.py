@@ -685,6 +685,15 @@ SUCCESSOR_340 = "340-true-charts.sql"
 SUCCESSOR_340_SHA256 = "600e1ced1eab7c49ad4c3d963eca81f2aa43f27f189e385581e6b29549c5863d"
 SUCCESSOR_340_DIGESTS = SUCCESSOR_339_DIGESTS
 SUCCESSOR_340_MCP_DIGEST = SUCCESSOR_339_MCP_DIGEST
+# Exact341 (#2230): views, functions and tables that nothing reads leave, and the digest function names less. All three
+# seals move. It follows 340.
+SUCCESSOR_341 = "341-objects-without-a-reader.sql"
+SUCCESSOR_341_SHA256 = "208b2f2df4d2ff7b01c2dcda123da0b55a78520a290989729c85558d234fb034"
+SUCCESSOR_341_DIGESTS = {
+    "verdify_api_runtime_login": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "verdify_ingestor_runtime_login": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
+}
+SUCCESSOR_341_MCP_DIGEST = "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -784,6 +793,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_338,
         SUCCESSOR_339,
         SUCCESSOR_340,
+        SUCCESSOR_341,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -870,6 +880,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_338_SHA256,
                 SUCCESSOR_339_SHA256,
                 SUCCESSOR_340_SHA256,
+                SUCCESSOR_341_SHA256,
             ),
             strict=True,
         ):
@@ -1204,6 +1215,7 @@ COMMIT;"""
         (SUCCESSOR_338, SUCCESSOR_338_DIGESTS),
         (SUCCESSOR_339, SUCCESSOR_339_DIGESTS),
         (SUCCESSOR_340, SUCCESSOR_340_DIGESTS),
+        (SUCCESSOR_341, SUCCESSOR_341_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1381,6 +1393,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_339_MCP_DIGEST
         if SUCCESSOR_340 in later:
             expected_mcp = SUCCESSOR_340_MCP_DIGEST
+        if SUCCESSOR_341 in later:
+            expected_mcp = SUCCESSOR_341_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

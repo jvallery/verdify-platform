@@ -29,12 +29,9 @@ the underlying raw observations. It does not authenticate transport itself.
 
 ## Deprecated SQL
 
-Legacy `fn_band_trace`, `fn_band_setpoint_provenance`,
-`fn_band_timeline`, and their views remain for compatibility. Their
-crop/actual/firmware names are not a semantic guarantee. `fn_setpoint_at`
-likewise does not confirm delivery; timeline helpers can use planned/default
-fallbacks. Do not use those labels for crop-outcome or firmware-consumption
-claims.
+Legacy `fn_band_timeline` remains for compatibility. Its crop/actual/firmware
+names are not a semantic guarantee, and it can use planned/default fallbacks.
+Do not use those labels for crop-outcome or firmware-consumption claims.
 
 ## Grafana reconstruction panels
 

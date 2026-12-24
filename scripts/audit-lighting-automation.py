@@ -312,11 +312,10 @@ def static_checks(audit: Audit) -> None:
                 "fn_lighting_minutes_policy",
                 "v_lighting_minutes_status_now",
                 "v_lighting_traceability_now",
-                "v_lighting_qualified_minutes_daily",
             )
         ),
         "database lighting traceability surfaces",
-        "qualified-minutes policy, status, and daily DB surfaces are defined",
+        "qualified-minutes policy and status DB surfaces are defined",
         "migration 126 is missing one or more qualified-minutes lighting surfaces",
     )
     recommendation_migration = read(REPO_ROOT / "db" / "migrations" / "122-lighting-lux-threshold-recommendation.sql")
@@ -447,8 +446,7 @@ def static_checks(audit: Audit) -> None:
     )
     titles = {panel.get("title") for panel in greenhouse_lighting.get("panels", [])}
     audit.check(
-        {"Main Light Circuit", "Lutron Circuit State", "Lighting Decision Context", "Daily Lutron Circuit Runtime"}
-        <= titles,
+        {"Main Light Circuit", "Lutron Circuit State", "Lighting Decision Context"} <= titles,
         "legacy lighting dashboard labels",
         "greenhouse-lighting dashboard labels are circuit-aware",
         "greenhouse-lighting still has stale single-light labels",

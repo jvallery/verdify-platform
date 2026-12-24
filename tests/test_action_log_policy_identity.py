@@ -151,10 +151,9 @@ def test_fallback_logs_once_across_ticks(monkeypatch, caplog):
 
 
 def test_af2a_the_action_log_band_edges_come_from_the_band_source():
-    """RULINGS AF2(a): fn_setpoint_at is a settings ledger read; the four edges come from fn_band_setpoints."""
+    """RULINGS AF2(a): the four edges come from fn_band_setpoints."""
     template = ingestor._CLIMATE_ACTION_LOG_INSERT_TEMPLATE
     band = template.split("band AS (", 1)[1].split("INSERT INTO", 1)[0]
-    assert "fn_setpoint_at" not in template
     for edge, column in (
         ("temp_low", "temp_low_f"),
         ("temp_high", "temp_high_f"),

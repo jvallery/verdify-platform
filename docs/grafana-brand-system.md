@@ -70,7 +70,7 @@ Series colors are not forced into the site palette. They stay domain-coded:
 - Mister zone runtime uses the same south/west/center mister colors as VPD-control overlays.
 - Resource Use electric cost, greenhouse load, daytime/night watts, and kWh/day summaries use electric green. Powerwall coverage and AI/GPU compute remain separate mint/host-coded signals.
 - Planning Quality compliance/stress series must not inherit VPD purple just because the panel title mentions VPD. Temperature compliance/stress is heat orange, VPD compliance/stress is purple, total compliance is green, and total stress is fault red.
-- Planning Quality accuracy/tradeoff panels use the same semantics: compliance green, temperature MAE orange, VPD MAE purple, stress red, cost green, water blue, mister water purple, and mister runtime rose.
+- Planning Quality tradeoff panels use the same semantics: compliance green, stress red, cost green, water blue, mister water purple, and mister runtime rose.
 - Crop stress stats use a three-way semantic set: VPD stress is purple, heat stress is heat orange, and cold stress is cool blue.
 
 ## Commands

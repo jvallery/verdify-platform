@@ -148,7 +148,7 @@ and waits for durable confirmation. While it owns a pass the stage reads
 
 After the ingestor restarts on a VD-62 image, with no operator action:
 
-- `v_data_pipeline_health` `setpoints` age falls below 600 s;
+- the newest `setpoint_changes` row is less than 600 s old;
 - `dispatcher_stage` reads `ordinary` once convergence finishes;
 - the ingestor logs no `blocked_stage` or `blocked_broad_restore` line:
 

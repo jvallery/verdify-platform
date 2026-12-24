@@ -14,7 +14,7 @@ kind: Component
 #                               interactive Grafana plus the cached PNG split
 #   - generated/provisioning-cm.yaml: datasource (uid verdify-tsdb ->
 #                               verdify-db:5432) + dashboard provider ConfigMap
-#   - generated/dashboards-cm-{0,1,2,3}.yaml: provisioned public dashboards
+#   - generated/dashboards-cm-{0,1,3}.yaml: provisioned public dashboards
 #                               (split to stay under the 1MiB limit)
 #
 # Upstream Grafana, image-renderer, and nginx images are immutable-digest-pinned
@@ -30,7 +30,6 @@ resources:
   - generated/provisioning-cm.yaml
   - generated/dashboards-cm-0.yaml
   - generated/dashboards-cm-1.yaml
-  - generated/dashboards-cm-2.yaml
   - generated/dashboards-cm-3.yaml
   - band-curve-refresh-cronjob.yaml
 

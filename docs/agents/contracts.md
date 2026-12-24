@@ -30,7 +30,7 @@ Edit the source, then regenerate.
 
 ## Database objects being retired
 
-Database objects of the retired experiment platform, digital twin and plan cycle are dropped one migration per release, each after an archive is written to the NAS dump volume (PVC `verdify-db-dumps`, subdirectory `archive/`) and checked. Everything the public site reads stays until the site is rebuilt: the plan and forecast tables, their views and functions, and the experiment objects behind its embedded panels.
+Database objects of retired parts are dropped one migration per release, each after an archive is written to the NAS dump volume (PVC `verdify-db-dumps`, subdirectory `archive/`) and checked ([drop-archives.md](../runbooks/drop-archives.md)). Six tables of the retired experiment platform are left: the start-up checks of the logins name them, every recorded write reads two of them (`fn_mcp_armed_assignment_context()`, called in `verdify_services/activity.py`), and a dead branch of the ingestor reads three.
 
 ## Focused commands
 

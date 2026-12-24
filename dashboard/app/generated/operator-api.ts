@@ -663,7 +663,7 @@ export interface paths {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** Minutes, pulses and gallons per day by zone, line or cause (v_irrigation_minutes_daily), up to 400 days */
+        /** Minutes, pulses and gallons per day by zone, line or cause, up to 400 days */
         readonly get: operations["API-IRR-10"];
         readonly put?: never;
         readonly post?: never;
@@ -2735,7 +2735,7 @@ export interface components {
             readonly start_at: string;
         };
         readonly Now: {
-            /** @description The one open-alert count every surface shows (nav, Now, Activity, API-14, MCP alerts): the unacknowledged (disposition open) v_open_alerts rows with repeats of one alert_type and sensor_id counted once (a merged row counts while any of its repeats is unacknowledged), by severity. It equals the rows with status open that API-14 returns (verdify_services.alerts.open_count) */
+            /** @description The one open-alert count every surface shows (nav, Now, Activity, API-14, MCP alerts): the unacknowledged (disposition open) alert rows with repeats of one alert_type and sensor_id counted once (a merged row counts while any of its repeats is unacknowledged), by severity. It equals the rows with status open that API-14 returns (verdify_services.alerts.open_count) */
             readonly alerts: {
                 readonly critical: number;
                 readonly info: number;
@@ -2842,7 +2842,7 @@ export interface components {
             readonly server_time: string;
             /** @description The greenhouse snapshot (#1346): the newest 3-5 sentence summary the local Cortex model wrote from the current conditions (CronJob verdify-greenhouse-brief); null when none was written in the last 2 h */
             readonly snapshot?: components["schemas"]["Snapshot"] | null;
-            /** @description Device writer health (Round 2 #1): the writer-health tile and the stuck-delivery banner. age_s is the setpoints pipeline age (v_data_pipeline_health source setpoints: the newest setpoint push or device-reported change). stuck is true while the setpoint_delivery_stuck alert is open. differing counts settings whose effective value has differed from the newest readback for more than 10 min, leaving out clamped ones */
+            /** @description Device writer health (Round 2 #1): the writer-health tile and the stuck-delivery banner. age_s is the setpoints pipeline age (the newest setpoint push or device-reported change). stuck is true while the setpoint_delivery_stuck alert is open. differing counts settings whose effective value has differed from the newest readback for more than 10 min, leaving out clamped ones */
             readonly writer: {
                 readonly age_s: number | null;
                 readonly differing: number;
@@ -4321,7 +4321,7 @@ export interface operations {
                 /** @description next_cursor from the previous page */
                 readonly cursor?: components["parameters"]["Cursor"];
                 readonly limit?: components["parameters"]["Limit"];
-                /** @description open (default) = every v_open_alerts row, acknowledged ones included. recent = open plus those resolved in the last 24 h. Repeats of one alert_type and sensor_id come back as one row with count and first and last seen; a merged row has status open while any of its repeats is unacknowledged. The rows with status open are the one open-alert count (API-02 alerts.open) */
+                /** @description open (default) = every alert that is not resolved or suppressed, acknowledged ones included. recent = open plus those resolved in the last 24 h. Repeats of one alert_type and sensor_id come back as one row with count and first and last seen; a merged row has status open while any of its repeats is unacknowledged. The rows with status open are the one open-alert count (API-02 alerts.open) */
                 readonly status?: "open" | "recent";
             };
             readonly header?: never;

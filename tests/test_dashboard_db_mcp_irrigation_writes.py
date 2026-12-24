@@ -59,12 +59,6 @@ PLANNER = "local"
 # The plan tables (kept, written by nothing since climate refactor 4.2) beyond the writes test's subset, from
 # db/schema.sql in dependency order.
 PLAN_OBJECTS = (
-    ("plan_delivery_log", "TABLE"),
-    ("plan_delivery_log_id_seq", "SEQUENCE"),
-    ("plan_delivery_log_id_seq", "SEQUENCE OWNED BY"),
-    ("plan_delivery_log id", "DEFAULT"),
-    ("plan_delivery_log plan_delivery_log_pkey", "CONSTRAINT"),
-    ("plan_delivery_log plan_delivery_log_trigger_id_key", "CONSTRAINT"),
     ("planner_trigger_ledger", "TABLE"),
     ("planner_trigger_ledger_id_seq", "SEQUENCE"),
     ("planner_trigger_ledger_id_seq", "SEQUENCE OWNED BY"),
@@ -74,20 +68,11 @@ PLAN_OBJECTS = (
     ("plan_journal_one_effective_per_greenhouse", "INDEX"),
     ("normalize_param_name(text)", "FUNCTION"),
     ("normalize_plan_param()", "FUNCTION"),
-    ("normalize_plan_delivery_terminal_state()", "FUNCTION"),
     ("normalize_planner_trigger_terminal_state()", "FUNCTION"),
-    ("plan_delivery_log trg_normalize_plan_delivery_terminal_state", "TRIGGER"),
     ("planner_trigger_ledger trg_normalize_planner_trigger_terminal_state", "TRIGGER"),
     ("setpoint_plan trg_normalize_plan_param", "TRIGGER"),
 )
-# A stand-in for fn_setpoint_at, which 259's grants name; db/schema.sql's body would pull in the whole band function
-# chain.
-FN_SETPOINT_AT = """
-CREATE FUNCTION public.fn_setpoint_at(p_param text, p_ts timestamptz) RETURNS double precision
-    LANGUAGE sql STABLE AS $$ SELECT NULL::double precision $$;
-GRANT EXECUTE ON FUNCTION public.fn_setpoint_at(text, timestamptz) TO verdify_mcp_runtime;
-"""
-PLAN_RELATIONS = ("plan_delivery_log", "plan_journal", "planner_trigger_ledger", "setpoint_plan")
+PLAN_RELATIONS = ("plan_journal", "planner_trigger_ledger", "setpoint_plan")
 
 
 @pytest.fixture()
@@ -713,12 +698,11 @@ def plan_tables(seeds, monkeypatch):  # noqa: F811
     async def install():
         conn = await connect()
         try:
-            if await conn.fetchval("SELECT to_regclass('public.plan_delivery_log') IS NULL"):
+            if await conn.fetchval("SELECT to_regclass('public.planner_trigger_ledger') IS NULL"):
                 sections = support.schema_sections()
                 await conn.execute("SET ROLE verdify")
                 try:
                     await conn.execute("\n".join(sections[(name, kind, "public")] for name, kind in PLAN_OBJECTS))
-                    await conn.execute(FN_SETPOINT_AT)
                 finally:
                     await conn.execute("RESET ROLE")
                 relations = ", ".join(f"public.{name}" for name in PLAN_RELATIONS)
@@ -738,40 +722,28 @@ def plan_tables(seeds, monkeypatch):  # noqa: F811
 
 
 def pending_sunrise() -> str:
-    """A delivered SUNRISE trigger: a pending plan_delivery_log row and its delivered ledger row."""
+    """A delivered SUNRISE trigger, as its ledger row."""
     trigger_id = str(uuid.uuid4())
-    [delivery] = sql(
-        "INSERT INTO public.plan_delivery_log (event_type, event_label, status, instance, trigger_id) "
-        "VALUES ('SUNRISE', 'fixture', 'pending', $1, $2::uuid) RETURNING id",
-        PLANNER,
-        trigger_id,
-    )
     sql(
         "INSERT INTO public.planner_trigger_ledger (event_type, instance, expected_at, due_at, delivered_at, status, "
-        "expected_action, plan_delivery_log_id, trigger_id) "
-        "VALUES ('SUNRISE', $1, now(), now() + interval '1 hour', now(), 'delivered', 'set_plan', $2, $3::uuid) "
+        "expected_action, trigger_id) "
+        "VALUES ('SUNRISE', $1, now(), now() + interval '1 hour', now(), 'delivered', 'set_plan', $2::uuid) "
         "RETURNING id",
         PLANNER,
-        delivery["id"],
         trigger_id,
     )
     return trigger_id
 
 
-def trigger_state() -> tuple[list[dict], list[dict]]:
-    columns = "status, terminal_action, resulting_plan_id"
-    delivery = sql(f"SELECT {columns} FROM public.plan_delivery_log")
-    ledger = sql(f"SELECT {columns} FROM public.planner_trigger_ledger")
-    return [dict(row) for row in delivery], [dict(row) for row in ledger]
+def trigger_state() -> list[dict]:
+    ledger = sql("SELECT status, terminal_action, resulting_plan_id FROM public.planner_trigger_ledger")
+    return [dict(row) for row in ledger]
 
 
-def test_water_writes_with_a_run_id_leave_a_pending_delivery_and_every_plan_table_alone(tools, plan_tables):
+def test_water_writes_with_a_run_id_leave_a_pending_trigger_and_every_plan_table_alone(tools, plan_tables):
     trigger_id = pending_sunrise()
     pending = trigger_state()
-    assert pending == (
-        [{"status": "pending", "terminal_action": None, "resulting_plan_id": None}],
-        [{"status": "delivered", "terminal_action": None, "resulting_plan_id": None}],
-    )
+    assert pending == [{"status": "delivered", "terminal_action": None, "resulting_plan_id": None}]
     audit = {"trigger_id": trigger_id, "planner_instance": PLANNER}
 
     made = answer(
@@ -807,4 +779,4 @@ def test_a_water_write_does_not_look_its_trigger_up(tools, plan_tables):
     # No delivery has this id: the tool stores it in the activity detail and asks nothing of the trigger tables.
     answer(as_caller(tools, STEWARD, tools.irrigation_run("L01", trigger_id="not-a-delivered-trigger")))
     assert activity_rows()[-1]["detail"]["trigger_id"] == "not-a-delivered-trigger"
-    assert trigger_state() == ([], [])
+    assert trigger_state() == []

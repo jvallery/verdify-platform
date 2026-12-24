@@ -67,7 +67,6 @@ READS_OBJECTS = (
     ("setpoint_clamps", "TABLE"),
     ("plan_journal", "TABLE"),
     ("plan_journal plan_journal_pkey", "CONSTRAINT"),
-    ("v_active_plan", "VIEW"),
     ("crop_band_anchors", "TABLE"),
     ("sensor_registry", "TABLE"),
     ("sensor_registry sensor_registry_pkey", "CONSTRAINT"),
@@ -81,7 +80,6 @@ SHARED_READS = (
     "setpoint_clamps",
     "setpoint_snapshot",
     "system_state",
-    "v_active_plan",
 )
 # VD-74's other reads: M1's and M4's relations, which 280 and 281 grant the MCP duty themselves.
 DASHBOARD_ONLY_READS = ("activity_log", "v_desired_state_current", "v_irrigation_day_coverage")

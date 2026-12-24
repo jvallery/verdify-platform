@@ -109,9 +109,8 @@ it.
 - **The band and the drying cost limit.** Owner only (`OWNER_ONLY_PARAMS`): written only from the dashboard under
   the owner's own sign-in. The house band has no agent write tool; `band_profile` and `band_profile_preview` read it
   and evaluate a draft.
-- **Plans.** Nothing writes `plan_journal`, `setpoint_plan`, `plan_delivery_log` or `planner_trigger_ledger`, every
-  `setpoint_plan` row is inactive, and no read or push treats a plan as in force. The tables stay because the public
-  site reads them (plan section 8.10).
+- **Plans.** Nothing writes `plan_journal`, `setpoint_plan` or `planner_trigger_ledger`, every `setpoint_plan` row is
+  inactive, and no read or push treats a plan as in force. The tables stay as the record of the stored plans.
 
 ## 5. Health
 

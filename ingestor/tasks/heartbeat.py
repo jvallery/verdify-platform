@@ -13,8 +13,7 @@ The planner is a daily reviewer (plan section 7). Every 60 s this task:
 5. probes the MCP Service (``mcp_unreachable``).
 
 The trigger matrix, the solar milestones, the plan ledger, the delivery log, the forecast-deviation trigger and the
-context-gather script are retired; nothing here writes plan_journal, setpoint_plan, plan_delivery_log or
-planner_trigger_ledger.
+context-gather script are retired; nothing here writes plan_journal, setpoint_plan or planner_trigger_ledger.
 """
 
 from datetime import date

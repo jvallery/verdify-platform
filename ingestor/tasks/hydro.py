@@ -14,7 +14,7 @@ inside the task's 270 s watchdog and its 300 s cadence. Only a HydroProbeError
 or OSError is retried; a decode or validation failure would fail the same way
 again. A cycle that never reads logs one warning with the last error class,
 the Tuya error code and the attempt count, never the message, and writes
-nothing, so the columns age in ``v_data_pipeline_health``.
+nothing, so the columns age.
 """
 
 import time

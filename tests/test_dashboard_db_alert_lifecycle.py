@@ -3,10 +3,10 @@
 Replays the 30-day soil-probe flap fixture, a long-offline probe and its
 return, the per-column rows from before the change, the leak lifecycle and a
 missed watering whose line is switched off and on through the owning alert code
-(alert_lifecycle_harness) into a real alert_log, then reads v_open_alerts. The
+(alert_lifecycle_harness) into a real alert_log, then reads the open rows. The
 reservoir alert's query is run into its rule.
-alert_log, its sequence, trg_alert_log_updated_at, v_open_alerts, climate and
-equipment_state come from db/schema.sql's own DDL in a private schema. The
+alert_log, its sequence, trg_alert_log_updated_at, climate and equipment_state
+come from db/schema.sql's own DDL in a private schema. The
 monitor runs as a role holding exactly the ingestor login's migration-217
 alert_log grants, so a write outside them fails here.
 Runs only against VERDIFY_ISOLATED_TEST_DSN (a fresh server per file in the
@@ -33,6 +33,7 @@ from alert_lifecycle_harness import (
 )
 
 from verdify_schemas.alerts import RESERVOIR_CRITICAL_RANGE, RESERVOIR_RANGE
+from verdify_services.alerts import OPEN_PREDICATE
 
 asyncpg = pytest.importorskip("asyncpg")
 
@@ -53,13 +54,13 @@ SCHEMA_DDL = (
     ("ALTER TABLE ONLY public.alert_log ALTER COLUMN id SET DEFAULT", ";\n"),
     ("ALTER TABLE ONLY public.alert_log\n    ADD CONSTRAINT alert_log_pkey", ";\n"),
     ("CREATE TRIGGER trg_alert_log_updated_at", ";\n"),
-    ("CREATE VIEW public.v_open_alerts AS", ";\n"),
     ("CREATE TABLE public.climate (", ";\n"),
     ("CREATE TABLE public.equipment_state (", ";\n"),
 )
-ONE_COUNT = """
+ONE_COUNT = f"""
     SELECT count(*) FROM (
-        SELECT alert_type, zone FROM v_open_alerts GROUP BY alert_type, zone HAVING bool_or(disposition = 'open')
+        SELECT alert_type, zone FROM alert_log WHERE {OPEN_PREDICATE}
+         GROUP BY alert_type, zone HAVING bool_or(disposition = 'open')
     ) groups
 """
 
@@ -159,7 +160,9 @@ async def flap_replay(ns, conn) -> None:
     assert row["resolved_at"] is None and row["disposition"] == "open" and row["zone"] == "west"
     assert row["details"]["count"] == 30 and seen(row) == local(29, 8)
     assert row["updated_at"] > row["created_at"]  # trg_alert_log_updated_at on the re-opens
-    open_rows = await conn.fetch("SELECT alert_type, sensor_id, zone, disposition FROM v_open_alerts")
+    open_rows = await conn.fetch(
+        f"SELECT alert_type, sensor_id, zone, disposition FROM alert_log WHERE {OPEN_PREDICATE}"
+    )
     assert [(r["alert_type"], r["sensor_id"], r["disposition"]) for r in open_rows] == [
         ("soil_sensor_offline", "soil.west", "open")
     ]
@@ -172,7 +175,8 @@ async def long_offline_and_return(ns, conn) -> None:
         await soil_cycle(ns, conn, local(day, 8, 5), silent=SOUTH)
     [row] = await rows(conn, "soil.south_1")
     assert row["resolution"] == "auto-resolved: probe offline longer than 7 days" and row["resolved_by"] == "system"
-    assert row["details"]["long_offline"] is True and await conn.fetchval("SELECT count(*) FROM v_open_alerts") == 0
+    assert row["details"]["long_offline"] is True
+    assert await conn.fetchval(f"SELECT count(*) FROM alert_log WHERE {OPEN_PREDICATE}") == 0
     await soil_cycle(ns, conn, local(9, 8), silent=SOUTH)
     assert await rows(conn, "soil.south_1") == [row]  # still offline: untouched
     await soil_cycle(ns, conn, local(10, 12))
@@ -207,7 +211,7 @@ async def deploy_cycle(ns, conn) -> None:
     assert old["resolution"] == "auto-resolved: probe offline longer than 7 days" and old["details"]["long_offline"]
     await soil_cycle(ns, conn, now + timedelta(minutes=5), silent=WEST, extra=raised)
     assert len(await rows(conn, "climate.rh_south")) == 1
-    open_rows = await conn.fetch("SELECT sensor_id FROM v_open_alerts")
+    open_rows = await conn.fetch(f"SELECT sensor_id FROM alert_log WHERE {OPEN_PREDICATE}")
     assert [r["sensor_id"] for r in open_rows] == ["soil.west"]
 
 
@@ -264,15 +268,16 @@ async def leak_lifecycle(ns, conn) -> None:
         row["id"],
     )
     await leak_cycle(ns, conn)
-    assert await conn.fetchval("SELECT disposition FROM v_open_alerts WHERE id = $1", row["id"]) == "acknowledged"
+    [row] = await rows(conn, "equipment.leak_detected")
+    assert row["resolved_at"] is None and row["disposition"] == "acknowledged"
     await conn.execute(
         "UPDATE alert_log SET resolved_at = now(), resolved_by = 'jason', resolution = 'hose', "
         "disposition = 'resolved' WHERE id = $1",
         row["id"],
     )
     await leak_cycle(ns, conn)
-    assert len(await rows(conn, "equipment.leak_detected")) == 1
-    assert await conn.fetchval("SELECT count(*) FROM v_open_alerts WHERE alert_type = 'leak_detected'") == 0
+    [row] = await rows(conn, "equipment.leak_detected")
+    assert row["resolved_at"] is not None
 
 
 async def missed_run_on_a_line_switched_off_and_on(ns, conn) -> None:
