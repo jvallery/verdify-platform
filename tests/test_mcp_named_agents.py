@@ -431,7 +431,7 @@ class TestRequestActor:
         assert server.request_actor("iris") == actor(source="iris", name="iris")
         assert server.request_actor("agent", "steward") == actor(source="agent:steward", name="steward")
         assert server.request_actor("admin") == actor(source="agent:admin", name="admin")
-        for audience in ("experiment", "observer", None):
+        for audience in ("observer", None):
             assert server.request_actor(audience) is None
         assert server.request_actor("agent", None) is None
         with pytest.raises(dataclasses.FrozenInstanceError):
@@ -472,19 +472,6 @@ class TestRequestActor:
         monkeypatch.setenv("VERDIFY_MCP_AUTH_MODE", mode)
         monkeypatch.setitem(server.mcp._functions, "climate", climate)
         _as_caller(server, monkeypatch, "fixture-unknown-token" if mode == "log" else STEWARD_TOKEN)
-        assert _run(server.mcp.call_tool("climate", {})) == "ok"
-        assert seen == [None]
-
-    def test_experiment_audience_has_no_actor(self, server, monkeypatch):
-        seen = []
-
-        async def climate():
-            seen.append(server.current_actor())
-            return "ok"
-
-        monkeypatch.setenv("VERDIFY_MCP_TOKEN_EXPERIMENT", "fixture-experiment-token")
-        monkeypatch.setitem(server.mcp._functions, "climate", climate)
-        _as_caller(server, monkeypatch, "fixture-experiment-token")
         assert _run(server.mcp.call_tool("climate", {})) == "ok"
         assert seen == [None]
 

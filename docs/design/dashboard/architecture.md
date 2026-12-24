@@ -297,9 +297,6 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
 - **Fences unchanged:** registry clamp (`_coerce_registry_value`), physics invariants (`_validate_physics`),
   the VPD-high moisture guardrails (clamps recorded in `setpoint_clamps`), heap deferral, the writer Lease and
   `VERDIFY_DEVICE_WRITE_ENABLED`.
-- **Holds.** In `_experiment_hold_failure` (`ingestor/esp32_push.py`) desired values pass
-  `component_authority_hold` and wait out `component_bundle_hold`. Both are left over from the retired experiment
-  (#2188).
 - **Reboots:** after a reconnect `_last_pushed` is reseeded from that connection's `cfg_*` and native
   Number/Switch readbacks (`dispatcher.py:815-850`), so a value the reboot reset is re-sent within one pass.
   `RECONNECT_UNOBSERVED_RESTORE_PARAMS` is empty today.
@@ -309,8 +306,8 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
   which the next 5 s `irrigation_sync` pass reads: dispatch in seconds, confirmation 30-90 s later (`cfg_*` sensors
   every 30 s, snapshots every 60 s). A lost wake waits for the 300 s pass.
 - **Never the NOTIFY fast path.** `trg_setpoint_notify` on `setpoint_changes` (`db/migrations/055-realtime-sync.sql`)
-  skips the physics invariants, moisture guardrails, heap deferral and the 12-command limit (the Lease, the
-  device-write gate and the experiment holds still apply), and the next pass would overwrite the value anyway.
+  skips the physics invariants, moisture guardrails, heap deferral and the 12-command limit (the Lease and the
+  device-write gate still apply), and the next pass would overwrite the value anyway.
   No dashboard, operator API or MCP login gets INSERT on `setpoint_changes`; a database test asserts it. VD-65
   keeps the ingestor's `forecast_actions` task and takes it off the fast path: its
   `v_runtime_setpoint_changes_write` inserts go, its `setpoint_plan` rows (source `preemptive`) stay, and each plan
@@ -334,10 +331,7 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
   per-circuit lighting), the direct-wet window, the safety limits and the mister defaults. No block resolves the
   per-circuit offsets, solar phasing and out-of-service switches, so their release, like a legacy shared value's on
   per-circuit firmware, goes to the registry default, which is also the controller's boot value. A release to the
-  registry default goes out with source `band`; it waits out a component bundle as a
-  desired value does, but only a desired value passes `component_authority_hold`. A held value is fenced only once
-  its hold ends, so no clamp row claims a guardrail held it. A command counts as a desired value (source `manual`,
-  past `component_authority_hold`, no plan trigger) or a release only when it carries the value the desired-state
+  registry default goes out with source `band`. A command counts as a desired value (source `manual`, no plan trigger) or a release only when it carries the value the desired-state
   step resolved: a drift-probe, C1 target or C1 restore value for the same field does not. When a desired value
   wins, the plan's clamp audits for that parameter are dropped. Before M1 is applied, or without its grant, the pass
   runs without desired state (a warning, logged once); any other read error fails the pass, so a transient error

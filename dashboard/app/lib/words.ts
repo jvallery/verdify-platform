@@ -277,7 +277,7 @@ const LIGHT_TARGET = {
  * `relay_stuck` (#2187). Old rows keep them, so each keeps a title marked "(retired check)" and a sentence that says so.
  */
 const HISTORICAL = [
-  "forecast_deviation", "forecast_action_alert", "component_experiment_integrity", "plan_context_failed", "plan_not_delivered",
+  "forecast_deviation", "forecast_action_alert", "plan_context_failed", "plan_not_delivered",
   "planner_band_ownership_drift", "planner_evaluation_missed", "planner_gateway_delivery_failed", "planner_plan_horizon_missing",
   "planner_required_plan_missed", "planner_stale", "planner_trigger_sla_timeout", "planner_tunable_range_drift", "relay_stuck", "safety_invalid",
   "tunable_zero_variance", "vent_moisture_capacity_limit", "vent_vpd_moisture_gap", "vpd_stress",
@@ -356,7 +356,6 @@ const ALERT_TYPE = {
   // The retired checks (HISTORICAL_ALERT_TYPES): old rows still read.
   forecast_deviation: "Weather left the forecast (retired check)",
   forecast_action_alert: "The forecast crossed a watch limit (retired check)",
-  component_experiment_integrity: "A trial needed attention (retired check)",
   plan_context_failed: "Settings writer could not read its inputs (retired check)",
   plan_not_delivered: "Written settings did not arrive (retired check)",
   planner_band_ownership_drift: "Settings writer touched the band (retired check)",
@@ -447,7 +446,6 @@ const ALERT_ABOUT = {
   home_assistant_refused: "Until Home Assistant accepts the greenhouse's token again, nothing records whether the lamps are really on, and switching them on Lights may fail.",
   forecast_deviation: RETIRED_CHECK,
   forecast_action_alert: RETIRED_CHECK,
-  component_experiment_integrity: RETIRED_CHECK,
   plan_context_failed: RETIRED_CHECK,
   plan_not_delivered: RETIRED_CHECK,
   planner_band_ownership_drift: RETIRED_CHECK,

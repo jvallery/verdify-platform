@@ -7,14 +7,8 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import get_args
 
 import pytest
-
-from verdify_schemas.alerts import (
-    ComponentExperimentIntegrityReason,
-    ComponentExperimentObservationTruth,
-)
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "db/migrations/215-experiment-v2-ops-observability.sql"
@@ -223,22 +217,6 @@ def test_ops_function_alerts_terminal_expiry_and_preexposure_faults():
     ):
         assert reason in body
     assert "experiment_v2_preexposure_mismatch_epochs" in body
-
-
-def test_migration_alert_reasons_and_typed_schema_stay_reconciled():
-    db_reason_branches = tuple(reason for reason, _severity in DB_INTEGRITY_BRANCHES)
-    unique_db_reasons = tuple(dict.fromkeys(db_reason_branches))
-    schema_reasons = get_args(ComponentExperimentIntegrityReason)
-
-    assert schema_reasons == unique_db_reasons
-    assert {
-        "expired_work_not_terminal",
-        "confirmed_baseline_recovery_missing",
-    } <= set(schema_reasons)
-
-
-def test_migration_observation_truth_and_typed_producer_stay_reconciled():
-    assert get_args(ComponentExperimentObservationTruth) == _db_observation_truth_values(EFFECTIVE_OPS_BODY)
 
 
 def test_alert_contract_comes_from_the_latest_ordered_migration_definition():
