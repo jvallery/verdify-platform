@@ -40,6 +40,7 @@ from verdify_schemas.alerts import (
     HeatManualOverrideAlert,
     HeatNoPowerAlert,
     HeatStagingInversionAlert,
+    HomeAssistantRefusedAlert,
     HouseBandDriftAlert,
     HouseColdAlert,
     HouseTempBandDriftAlert,
@@ -402,6 +403,7 @@ CASES = {
         McpUnreachableAlert,
         {"url": "http://verdify-mcp:8000/mcp", "consecutive_failures": 3},
     ),
+    "home_assistant_refused": (HomeAssistantRefusedAlert, {"status_code": 401}),
     "forecast_action_alert": (
         ForecastActionAlert,
         {

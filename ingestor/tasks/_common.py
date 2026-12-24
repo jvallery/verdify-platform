@@ -292,8 +292,19 @@ def _ha_state(states: dict[str, dict], eid: str) -> HAEntityState | None:
         return None
 
 
+class HARefused(Exception):
+    """Home Assistant answered 401 or 403: it does not accept the sign-in. Carries the status code only."""
+
+    def __init__(self, status_code: int):
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+
+
 def _fetch_ha_entity(token: str, entity_id: str) -> dict | None:
-    """Fetch a single HA entity state (blocking — run in executor for batch)."""
+    """Fetch a single HA entity state (blocking — run in executor for batch).
+
+    None for a missing name, a timeout and any other error; a refused sign-in raises ``HARefused``.
+    """
     url = f"{HA_URL}/api/states/{entity_id}"
     req = urllib.request.Request(
         url,
@@ -305,12 +316,18 @@ def _fetch_ha_entity(token: str, entity_id: str) -> dict | None:
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        status_code = exc.code
+        exc.close()
     except Exception:
         return None
+    if status_code in (401, 403):
+        raise HARefused(status_code)
+    return None
 
 
 def _fetch_ha_batch(token: str, entity_ids: list[str]) -> dict[str, dict]:
-    """Fetch multiple HA entity states (blocking)."""
+    """Fetch multiple HA entity states (blocking). A refused sign-in ends the batch at its first request."""
     results = {}
     for eid in entity_ids:
         data = _fetch_ha_entity(token, eid)
@@ -806,6 +823,7 @@ __all__ = [
     "SOIL_DRYOUT_MIN_SAMPLES",
     "_expected_firmware_version",
     "_ha_state",
+    "HARefused",
     "_fetch_ha_entity",
     "_fetch_ha_batch",
     "LEAK_TRIGGER_GPM",

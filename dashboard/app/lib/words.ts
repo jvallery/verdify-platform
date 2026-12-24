@@ -353,6 +353,7 @@ const ALERT_TYPE = {
   irrigation_run_missed: "A scheduled watering was missed",
   irrigation_line_faulted: "A mister zone faulted",
   mcp_unreachable: "The reviewer's tools are not answering",
+  home_assistant_refused: "Home Assistant refuses the sign-in",
   // The retired checks (HISTORICAL_ALERT_TYPES): old rows still read.
   forecast_deviation: "Weather left the forecast (retired check)",
   forecast_action_alert: "The forecast crossed a watch limit (retired check)",
@@ -445,6 +446,7 @@ const ALERT_ABOUT = {
   irrigation_run_missed: "A scheduled run was reported missed, its valve opened but the meter showed too little water, or no outcome arrived for it.",
   irrigation_line_faulted: "The controller latched a mister zone off after its watchdog tripped.",
   mcp_unreachable: "The service that gives the reviewer its tools failed several checks in a row.",
+  home_assistant_refused: "Until Home Assistant accepts the greenhouse's token again, nothing records whether the lamps are really on, and switching them on Lights may fail.",
   forecast_deviation: RETIRED_CHECK,
   forecast_action_alert: RETIRED_CHECK,
   component_experiment_integrity: RETIRED_CHECK,
@@ -576,6 +578,11 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
     "If it does not follow, Home Assistant or the lamps' switch does not answer. Check that both have power.",
     "Until they answer, the lamps stay as they are, day and night.",
     "If both run but Lights says Not reported, Home Assistant refuses the greenhouse's sign-in: make a new token. The controller still switches the lamps.",
+  ] },
+  home_assistant_refused: { steps: [
+    "Make a new token in Home Assistant and put it in the greenhouse's secret. The warning ends by itself within minutes.",
+    "If the message says 403, Home Assistant has blocked the greenhouse's address: remove it from its list of blocked addresses and start Home Assistant again. The warning then ends within an hour.",
+    "The climate, the watering and the controller go on without it.",
   ] },
   soil_sensor_offline: { steps: [
     "Check the probe's cable, and that it sits firmly in the soil.",
