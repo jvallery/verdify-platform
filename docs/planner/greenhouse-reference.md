@@ -147,9 +147,9 @@ measured watts are from October 21 to December 23, 2026
   16, 2026, between 9:45 and 14:15 MST, its best 15 minutes show 0.41 to 0.47 of the light on the roof, and by the
   maker's sheets the glazing lets 0.50 to 0.57 through. Before and after these hours shadows fall on the roof station
   itself, so the share can be much higher and says nothing about the meter. Over the whole of these days the meter got
-  0.28 to 0.30, because shadows cross it. From November 25 to December 1 it got only about 0.21. Why the share rose is
-  not known, so do not compare the days before December 7 with the days after. After dark all lamps together add only
-  about 1 umol/m2/s there.
+  0.28 to 0.30, because shadows cross it. From November 25 to December 1 it got only about 0.21, and from December 2 to
+  6 only 0.10 to 0.16. Why the share rose on December 7 is not known, so do not compare the days before it with the days
+  after. After dark all lamps together add only about 1 umol/m2/s there.
 - **Older light meter** (analog, `climate.lux`), which decides nothing: lux = volts at the pin x 5/3.3 x 65,535/5. A
   reading of 0 means 2,820 lx or less, because its input cannot show less. It can be off by about 1,200 lx plus 20%.
   Stored values above 0 are 2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware built after December 24,
