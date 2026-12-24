@@ -315,16 +315,16 @@
       "component": "postgres-exporter",
       "kind": "service",
       "installed": {
-        "version": "v0.19.1",
-        "digest": "sha256:e96064f876226d94bb6ce48a4c4b3dd76edba91168ec1ab024e5c4b959310b0f",
+        "version": "v0.21.1",
+        "digest": "sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
         "image": "registry.vallery.net/jvallery/mirror-quay-io-prometheuscommunity-postgres-exporter",
         "source": "deploy/k8s/base/db-exporter.yaml (Deployment verdify-db-exporter)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-23"
       },
       "upstream": {
         "project": "https://github.com/prometheus-community/postgres_exporter/releases",
-        "latest": "v0.21.0",
-        "checked": "2026-11-18"
+        "latest": "v0.21.1",
+        "checked": "2026-12-23"
       },
       "support": {
         "policy": "rolling",
