@@ -89,6 +89,7 @@ The rules began on November 16, 2026. By December 22, 2026 the greenhouse had ne
 | All four wall probes | It takes the temperature from the sensor in its own case, less 1.6 F. Fog, mist and drying stop. |
 | That sensor too | It goes by the outdoor temperature. Without that, it switches all climate machines off. |
 | The home automation server | The lamps cannot be switched. They are the only part that needs another computer. |
+| The light meter in the greenhouse | The lamps go by the weather station on the roof. Without that too, they stay on through their hours. |
 | The controller itself | Nothing heats the greenhouse. There is no thermostat behind it. |
 
 By December 22, 2026 the greenhouse had never frozen, as far as we know: the lowest reading at any wall was 40.1 F. Until December 24, 2026 the probes gave no reading below 32 F, so after a freeze the controller would have kept the gas furnace off. Its new software of that day reads them below 32 F too.

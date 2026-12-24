@@ -50,15 +50,15 @@ This gas is calculated from the run time of the furnace, not measured.
 
 ## Light
 
-There are two circuits, the main lamps and the lamps over the shelves. In December 2026 both went on when it was darker than 40,000 lux outdoors, and off above 48,000. The main lamps could run from 7 AM to 8 PM, the shelf lamps from 7 AM to 10 PM. Up to December 22 the lamps took about half of the electricity of 2026, and a good third of that of December, when the heater works most.
+There are two circuits, the main lamps and the lamps over the shelves. In December 2026 the main lamps could run from 7 AM to 8 PM, the shelf lamps from 7 AM to 10 PM. In these hours both go on when it gets dark, and off when the sun is strong enough. Until December 26, 2026 the weather station on the roof decided that, with limits of 40,000 and 48,000 lux. Since December 27, 2026 the light meter in the greenhouse decides. There the same two limits are 175 and 210 micromoles per square meter a second. A micromole is a millionth of a mol. Up to December 22 the lamps took about half of the electricity of 2026, and a good third of that of December, when the heater works most.
 
 <figure class="media-figure"><a href="/static/photos/interior-cannas-hydro-growlights.jpg"><img src="/static/photos/interior-cannas-hydro-growlights.jpg" alt="Rows of bright tube lamps over yellow canna lilies, with a hydroponic rack full of green plants beside them." loading="lazy" style="object-position: top"></a><figcaption>The lamps over canna lilies and the rack, March 2024.</figcaption></figure>
 
-A light meter adds up the light of each day.
+The same light meter adds up the light of each day.
 
 <!-- block: light -->
 
-This meter hardly sees the lamps. After dark in December 2026, with all lamps on, it showed at most 1 micromole per square meter a second, and in the sun of a clear day about 550. A micromole is a millionth of a mol. So the lamps light what stands below them, but not the place of the meter. What [the orchids](/plants) get from sun and lamps together was not measured by December 23, 2026.
+This meter hardly sees the lamps. After dark in December 2026, with all lamps on, it showed at most 1 micromole per square meter a second, and in the sun of a clear day about 550. So the lamps cannot switch themselves off, and every night the controller checks that this is still so. It also means that the lamps light what stands below them, but not the place of the meter. What [the orchids](/plants) get from sun and lamps together was not measured by December 23, 2026.
 
 ## What would save money
 

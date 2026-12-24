@@ -38,8 +38,9 @@ One of them watches the heat, since 23 December 2026: the gas furnace has been s
 
 ## What nobody is told
 
-- **A lamp that stays dark while its switch is on.** The lamps have no power meter, and the indoor light reading is not reliable enough to judge by. When a lamp's switch does not follow the controller, or no reading of it has come for 3 hours, the dashboard warns (`lamps_not_following`).
+- **A lamp that stays dark while its switch is on.** The lamps have no power meter, and the light meter in the house hardly sees them: after dark all of them together add about 1 micromole there. When a lamp's switch does not follow the controller, or no reading of it has come for 3 hours, the dashboard warns (`lamps_not_following`).
 - **A vent that does not move.** Nothing reports its position.
+- **A light meter in the house that fails.** When it is silent, the lamps go by the weather station on the roof, and the Lights page says so. When it sticks at 0, nobody notices: the lamps then stay on through their hours, for about $10 more a month.
 - **Plants that do badly.** The sensors measure the air, the water and the soil, not the leaves.
 
 ## To change an alert

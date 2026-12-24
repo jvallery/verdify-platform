@@ -220,7 +220,7 @@ The explorer keeps its window controls, layers, added metrics, events, CSV and t
 | Drying | VPD against the band with the drying line; price against limit; the drying decision |
 | Outdoor | Outdoor temperature, humidity, wind, light, rain |
 | Water and soil | Water lanes, soil moisture per zone, flow |
-| Light | Outdoor light, the two circuits |
+| Light | The light in the house and on the roof, the two circuits |
 | Controller | Free memory with its limits, loop time, storage writes, Wi-Fi |
 | Hydroponics | pH, conductivity, water temperature |
 
