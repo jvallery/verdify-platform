@@ -1,0 +1,25 @@
+-- 347: the nightly dump and the daily base backup get logins of their own. Until now both signed in as the owner of the
+-- database, a superuser, although neither has to change anything.
+-- - verdify_db_dump_runtime_login is a member of pg_read_all_data. pg_dump and pg_dumpall --no-role-passwords give the
+--   same files with it as with the owner. A table that a later migration adds is covered without a grant.
+--   That role also reads pg_authid with the SCRAM hashes of the passwords. PostgreSQL has no smaller right that covers
+--   everything a dump needs, and the passwords are 64 random characters.
+-- - verdify_db_base_backup_runtime_login reads the server's settings and statistics and may start and stop a backup, set a
+--   restore point and switch the log file: what barman-cloud-backup checks for. It can read no table.
+-- The maintenance bootstrap sets both passwords from their own Secrets after this file and before the release changes
+-- the two CronJobs, and it checks at every release that neither login has gained a right.
+-- No seal moves: the digests read only the roles of the api, the ingestor and MCP.
+-- Rollback: the CronJobs of an older release sign in as the owner again; the two logins may stay.
+SET LOCAL search_path = pg_catalog, public, pg_temp;
+LOCK TABLE public.schema_migrations, public.runtime_ordinary_login_attestation_receipts,
+    public.mcp_runtime_boundary_receipt IN SHARE ROW EXCLUSIVE MODE;
+DO $predecessor$
+BEGIN
+    -- 346 is not final yet: its name, its sha256 and the three seals come here with it. Until then nothing runs this file.
+    RAISE EXCEPTION '347 refuses an unqualified predecessor';
+END $predecessor$;
+
+CREATE ROLE verdify_db_dump_runtime_login LOGIN IN ROLE pg_read_all_data;
+CREATE ROLE verdify_db_base_backup_runtime_login LOGIN IN ROLE pg_read_all_settings, pg_read_all_stats;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_backup_start(text, boolean), pg_catalog.pg_backup_stop(boolean),
+    pg_catalog.pg_switch_wal(), pg_catalog.pg_create_restore_point(text) TO verdify_db_base_backup_runtime_login;

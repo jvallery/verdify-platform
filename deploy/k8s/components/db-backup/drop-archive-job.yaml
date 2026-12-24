@@ -4,8 +4,8 @@
 # procedure and the record of every archive.
 #
 # READ-ONLY ON THE DATABASE: it reads with pg_dump, pg_dumpall --roles-only and SELECT, inside one exported
-# READ ONLY snapshot, and every session runs with default_transaction_read_only=on. It uses the database owner
-# login that verdify-db-backup uses (no other login can read every object a drop removes); the read-only session
+# READ ONLY snapshot, and every session runs with default_transaction_read_only=on. It uses the database owner's
+# login (it is run by hand, a few times a year, for a drop that needs the owner anyway); the read-only session
 # setting is what keeps it from writing. It writes only archive/ on the verdify-db-dumps volume, under a hidden
 # staging name until its manifest verifies, and never deletes or overwrites an archive.
 #

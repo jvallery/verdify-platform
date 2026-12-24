@@ -23,7 +23,8 @@ spec = importlib.util.spec_from_file_location(
 )
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-REQUIRED = (*module.DUTIES, module.EXPORTER_DUTY)  # only the dashboard login's password may be missing
+# Only the dashboard login's password may be missing.
+REQUIRED = (*module.DUTIES, module.EXPORTER_DUTY, *module.BACKUP_DUTIES)
 
 
 @pytest.fixture
@@ -53,7 +54,7 @@ def fake_psql(monkeypatch, *, nulls=None, refused=None):
     return calls
 
 
-def test_initial_install_is_atomic_fixed_two_and_private(configured):
+def test_initial_install_is_atomic_fixed_and_private(configured):
     calls = fake_psql(configured)
     module.bootstrap()
     [(user, commands, kwargs)] = [c for c in calls if c[2].get("transactional")]
@@ -85,7 +86,7 @@ def test_matching_existing_verifiers_are_never_reinstalled(configured):
 
 
 def test_wrong_existing_credential_blocks_missing_peer_install(configured):
-    state = {"verdify_matview_refresh_runtime_login": False, EXPORTER_LOGIN: True}
+    state = {**maintenance_states(True), "verdify_matview_refresh_runtime_login": False}
     calls = fake_psql(configured, nulls=state, refused="verdify_matview_refresh_runtime_login")
     with pytest.raises(module.BootstrapError):
         module.bootstrap()
@@ -143,8 +144,8 @@ def test_bad_custody_has_no_database_effect(configured, bad):
     [
         {},
         {"verdify_matview_refresh_runtime_login": True},
-        {"verdify_matview_refresh_runtime_login": True, EXPORTER_LOGIN: None},
-        {"verdify_matview_refresh_runtime_login": True, EXPORTER_LOGIN: 1},
+        {**{"verdify_" + d + "_runtime_login": True for d in REQUIRED}, EXPORTER_LOGIN: None},
+        {**{"verdify_" + d + "_runtime_login": True for d in REQUIRED}, EXPORTER_LOGIN: 1},
     ],
 )
 def test_missing_null_or_nonboolean_metadata_never_grants_install(configured, state):
@@ -169,7 +170,7 @@ def test_a_missing_or_empty_dashboard_value_skips_only_that_duty(configured, cap
     [(_, commands, _)] = [c for c in calls if c[2].get("transactional")]
     assert commands[1:] == ["\\password verdify_" + d + "_runtime_login" for d in REQUIRED]
     out = capsys.readouterr().out
-    assert "2 exact logins attested" in out and "dashboard duty skipped" in out
+    assert "4 exact logins attested" in out and "dashboard duty skipped" in out
 
 
 def test_a_dashboard_value_is_set_only_while_null_then_attested_as_the_login(configured, capsys):
@@ -188,7 +189,7 @@ def test_a_dashboard_value_is_set_only_while_null_then_attested_as_the_login(con
     assert calls[attested[0]][1] == ["SELECT verdify_dashboard_runtime.fn_attest_login()"]
     assert DASHBOARD_VALUE not in str([c[1] for c in calls])
     out = capsys.readouterr().out
-    assert "3 exact logins attested" in out and "skipped" not in out and DASHBOARD_VALUE not in out
+    assert "5 exact logins attested" in out and "skipped" not in out and DASHBOARD_VALUE not in out
 
 
 def test_a_dashboard_value_with_a_set_password_is_attested_and_never_reinstalled(configured):
@@ -339,6 +340,8 @@ def test_only_the_refresh_and_the_initial_hook_receive_new_custody():
         "DB_ADMIN_PASSWORD",
         "MATVIEW_REFRESH_DB_PASSWORD",
         "DB_EXPORTER_DB_PASSWORD",
+        "DB_DUMP_DB_PASSWORD",
+        "DB_BASE_BACKUP_DB_PASSWORD",
         "DASHBOARD_DB_PASSWORD",
     }
     # Only the dashboard login's reference is optional: without its Secret the hook still runs and skips that duty.
@@ -351,7 +354,7 @@ def test_only_the_refresh_and_the_initial_hook_receive_new_custody():
 
 
 def test_the_exporter_has_its_own_login_and_no_other_right(configured):
-    calls = fake_psql(configured, nulls={"verdify_matview_refresh_runtime_login": False, EXPORTER_LOGIN: True})
+    calls = fake_psql(configured, nulls={**maintenance_states(), EXPORTER_LOGIN: True})
     module.bootstrap()
     [(_, commands, _)] = [c for c in calls if c[2].get("transactional")]
     assert commands[1:] == ["\\password " + EXPORTER_LOGIN]
@@ -375,6 +378,32 @@ def test_the_exporter_has_its_own_login_and_no_other_right(configured):
     # Nothing in the exporter reads another credential, and it has no CPU limit.
     assert [name for name, e in env.items() if "valueFrom" in e] == ["DATA_SOURCE_PASS"]
     assert set(container["resources"]["limits"]) == {"memory"}
+
+
+@pytest.mark.parametrize(
+    ("duty", "manifest", "user"),
+    [("db_dump", "backup-cronjob.yaml", "DB_USER"), ("db_base_backup", "base-backup-cronjob.yaml", "PGUSER")],
+)
+def test_each_backup_job_has_its_own_login_and_never_the_owner(configured, duty, manifest, user):
+    login = "verdify_" + duty + "_runtime_login"
+    calls = fake_psql(configured, nulls={**maintenance_states(), login: True})
+    module.bootstrap()
+    [(_, commands, _)] = [c for c in calls if c[2].get("transactional")]
+    assert commands[1:] == ["\\password " + login]
+    assert [c[1] for c in calls if c[0] == login] == [["SELECT " + module.backup_sql(duty)]]
+    assert module.backup_sql(duty) in module.contract_sql()
+    documents = yaml.safe_load_all((ROOT / "deploy/k8s/components/db-backup" / manifest).read_text())
+    [job] = [d for d in documents if d["kind"] == "CronJob"]
+    [container] = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+    env = {e["name"]: e for e in container["env"]}
+    assert env[user] == {"name": user, "value": login}
+    secret = {"name": login.removesuffix("_login").replace("_", "-") + "-db", "key": "password"}
+    assert env["PGPASSWORD"]["valueFrom"] == {"secretKeyRef": secret}
+    hook = yaml.safe_load(
+        (ROOT / "deploy/k8s/components/runtime-role-boundary/maintenance-bootstrap-job.yaml").read_text()
+    )
+    custody = {e["name"]: e for e in hook["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert custody[duty.upper() + "_DB_PASSWORD"]["valueFrom"] == env["PGPASSWORD"]["valueFrom"]
 
 
 def maintenance_image_scripts(dockerfile):
