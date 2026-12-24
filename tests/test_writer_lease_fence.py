@@ -24,12 +24,14 @@ A1 (never-two) is the hard life-safety gate.
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+import yaml
 
 _INGESTOR_PATH = str(Path(__file__).resolve().parents[1] / "ingestor")
 if _INGESTOR_PATH not in sys.path:
@@ -325,3 +327,18 @@ def test_F_push_gate_consults_lease(monkeypatch):
         assert shared.writer_lease_held() is False
     finally:
         shared.writer_lease = saved
+
+
+def test_the_cluster_grants_the_calls_of_the_fence_and_nothing_else():
+    """The three requests of WriterLease: read the one lease, replace it, create it when it is missing."""
+    source = Path(wl.__file__).read_text()
+    assert sorted(re.findall(r'_request\(\s*"([A-Z]+)"', source)) == ["GET", "POST", "PUT"]
+    documents = yaml.safe_load_all(
+        (Path(__file__).resolve().parents[1] / "deploy/k8s/base/ingestor-rbac.yaml").read_text()
+    )
+    [role] = [x for x in documents if x["kind"] == "Role"]
+    leases = {"apiGroups": ["coordination.k8s.io"], "resources": ["leases"]}
+    assert role["rules"] == [
+        {**leases, "verbs": ["create"]},
+        {**leases, "resourceNames": [wl.LEASE_NAME], "verbs": ["get", "update"]},
+    ]
