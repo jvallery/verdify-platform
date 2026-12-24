@@ -1,6 +1,10 @@
 # The house is cold
 
-If you smell gas, go outside and call a professional.
+**If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds, or if somebody in there has a headache or feels
+dizzy:** touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.
+Leave the plants where they are. No reading on the dashboard shows that the air is safe.
+
+Only without these signs:
 
 1. Check that the greenhouse has power (one breaker feeds all of it), that the gas is on and that the vent in the north
    wall is shut. The controller switches the heaters by itself.

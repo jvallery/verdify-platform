@@ -479,12 +479,13 @@ const VALUE_NOT_TAKEN: AlertSteps = { steps: [
  */
 const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>> = {
   temp_safety: { page: HOUSE_IS_COLD, steps: [
+    "If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.",
     "Too cold: check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut.",
     "Too hot: see whether both fans run and the vent is open. If a fan stands still, check its breaker.",
     "Too hot, and cooler outside: let the outside air in by hand as well.",
   ] },
   house_cold: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, go outside and call a professional.",
+    "If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.",
     "Check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut. The controller switches the heaters by itself.",
     "If the house stays under 55 °F, carry the plants that hang in the middle indoors.",
     "Under 40 °F, carry the pots along the south and west walls too.",
@@ -562,7 +563,7 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
     "The gas furnace heats meanwhile.",
   ] },
   furnace_saturated: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, go outside and call a professional.",
+    "If you smell gas, see smoke, or a smoke or carbon monoxide alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so.",
     "Look whether the furnace burns. If it does not, check that the gas is on and that the furnace has power.",
     "Get the furnace repaired before the next cold night: the electric heater alone holds the house only in mild weather.",
   ] },
