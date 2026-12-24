@@ -47,8 +47,8 @@ the pair was dumped (`audit` lines of earlier restores print it as
 `timescaledb_version`). A dump restores only into the same extension version,
 so the restore creates exactly that version and every Timescale check takes it
 as the psql variable `timescale_version`; a pair restored under the wrong
-version fails. The Job runs the drill's image, which ships the 2.25.2 and
-2.29.2 libraries. Production moved to 2.29.2 at 2026-12-01 00:03Z (#1830):
+version fails. The Job runs the drill's image, which ships the 2.25.2, 2.29.2 and
+2.29.3 libraries. Production moved to 2.29.2 at 2026-12-01 00:03Z (#1830):
 pairs dumped before then restore with `--timescale-version 2.25.2`, later
 ones with `2.29.2`.
 
