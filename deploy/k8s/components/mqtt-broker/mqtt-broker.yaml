@@ -152,10 +152,6 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/component: ingestor
-        # Cross-namespace subscribers: any verdify env namespace.
-        - namespaceSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: verdify
       ports:
         - protocol: TCP
           port: 1883

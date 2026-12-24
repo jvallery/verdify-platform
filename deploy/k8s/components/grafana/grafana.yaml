@@ -465,12 +465,12 @@ spec:
   policyTypes: ["Ingress"]
   ingress:
     - from:
-        # tier-2 verdify-traefik + in-namespace callers.
-        - podSelector: {}
-        # shared apps Traefik (tier-1 forward) if it ever targets us directly.
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik-apps
+        # graphs.verdify.ai comes through verdify-traefik; the api asks Grafana which public dashboards there are.
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [api, edge-traefik]
       ports:
         - protocol: TCP
           port: 3000
