@@ -411,7 +411,7 @@ def test_firmware_lighting_telemetry_fails_closed_when_time_invalid():
     assert 'id(gl_main_decision_epoch).publish_state("invalid")' in controls
     assert 'id(gl_grow_decision_epoch).publish_state("invalid")' in controls
     lighting_text_block = hardware[hardware.index("id: gl_main_state_text") : hardware.index("id: ts_lead_fan")]
-    assert lighting_text_block.count("update_interval: never") == 4
+    assert lighting_text_block.count("update_interval: never") == 5
     assert 'id: controller_time_epoch\n    name: "Controller Time Epoch"' in sensors
     assert 'id: gl_main_decision_epoch\n    name: "GL Main Decision Epoch"' in sensors
     assert 'id: gl_grow_decision_epoch\n    name: "GL Grow Decision Epoch"' in sensors
