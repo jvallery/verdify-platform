@@ -60,6 +60,32 @@ spec:
           # #436 (tests/test_20_vision_src_sync.py fences it out).
           imagePullSecrets:
             - name: zot-origin-cluster-pull
+          initContainers:
+            # The database refuses a new pod for its first seconds, seldom for up to a minute (base/networkpolicy.yaml).
+            - name: wait-for-db
+              image: ghcr.io/verdifyconsultancy/verdify-ingestor
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  attempt=0
+                  until pg_isready -t 3 -h verdify-db -p 5432 -U verdify; do
+                    attempt=$((attempt + 1))
+                    [ "${attempt}" -lt 45 ] || { echo "[wait-for-db] the database did not answer" >&2; exit 1; }
+                    sleep 2
+                  done
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: "25m"
+                  memory: "32Mi"
+                limits:
+                  cpu: "250m"
+                  memory: "128Mi"
           containers:
             - name: vision
               # Canonical image-name KEY only (never pulled as-is): the

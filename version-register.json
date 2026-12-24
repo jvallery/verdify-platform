@@ -146,13 +146,13 @@
     {
       "component": "verdify-timescaledb",
       "kind": "runtime",
-      "notes": "First-party build on timescale/timescaledb:2.29.2-pg16 (sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef). Support date is PostgreSQL 16's end of life. Rebuilt with barman-cloud and libxml2 2.13.9-r2 (#1548, #1932), then with OpenSSL 3.5.10-r0 (#2042) and the Alpine security updates of 2026-12-21 (#2152).",
+      "notes": "First-party build on timescale/timescaledb:2.29.3-pg16 (sha256:d8091e4777b08a574afbe766118b5a062d2785e9e4ee6d617ed7da2e01e09acd) with PostgreSQL 16.16 (#2390), barman-cloud (#1548) and the Alpine security updates of its build. Support date is PostgreSQL 16's end of life.",
       "installed": {
-        "version": "timescaledb 2.29.2-pg16",
-        "digest": "sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348",
+        "version": "timescaledb 2.29.3-pg16",
+        "digest": "sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb",
-        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
-        "read_at": "2026-12-21"
+        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, archive, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, MCP, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
+        "read_at": "2026-12-26"
       },
       "upstream": {
         "project": "https://github.com/timescale/timescaledb/releases",
@@ -315,16 +315,16 @@
       "component": "postgres-exporter",
       "kind": "service",
       "installed": {
-        "version": "v0.19.1",
-        "digest": "sha256:e96064f876226d94bb6ce48a4c4b3dd76edba91168ec1ab024e5c4b959310b0f",
+        "version": "v0.21.1",
+        "digest": "sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
         "image": "registry.vallery.net/jvallery/mirror-quay-io-prometheuscommunity-postgres-exporter",
         "source": "deploy/k8s/base/db-exporter.yaml (Deployment verdify-db-exporter)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-23"
       },
       "upstream": {
         "project": "https://github.com/prometheus-community/postgres_exporter/releases",
-        "latest": "v0.21.0",
-        "checked": "2026-11-18"
+        "latest": "v0.21.1",
+        "checked": "2026-12-23"
       },
       "support": {
         "policy": "rolling",

@@ -81,7 +81,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: wait-for-db
-          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348
+          image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27
           command:
             - sh
             - -c

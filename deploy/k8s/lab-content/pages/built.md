@@ -66,5 +66,5 @@ The refusal is strict, for better and worse. On December 22, 2026 two unresolved
 ## What we would do again, and what not
 
 - **Again: the rules next to the machines.** Networks and servers fail. The climate goes on without them.
-- **Not again: a planner before a check that its plans arrive.** [What the AI did, and what it does now](/ai) tells that story.
+- **Not again: a planner before a check that its plans arrive.** [The page about the AI](/ai) tells that story.
 - **Not again: trust in a switch.** In May 2026 a fertilizer valve opened 45 times and passed almost no water, and no program noticed. [Water](/water) tells that one.

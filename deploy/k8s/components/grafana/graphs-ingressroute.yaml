@@ -3,10 +3,9 @@
 # Claimed ONLY by the dedicated verdify-traefik (tier-2) instance:
 #   - entryPoints: [verdify-web]   -> an entryPoint only IT defines
 #   - label traefik-tier=verdify   -> matches its --labelselector
-# The shared apps Traefik (tier-1) forwards every *.verdify.ai host (except the
-# explicit exclusions) to verdify-traefik:80, which then routes here. This is the
-# graphs.verdify.ai rule that the tier-2 routes table left staged-but-blocked
-# pending this Grafana Service.
+# The shared apps Traefik (tier-1) forwards graphs.verdify.ai to verdify-traefik:80,
+# by a route that is kept outside this repository (#2237), and this route leads on
+# to Grafana.
 #
 # strip-identity-headers mirrors the other tier-2 routes: the public edge trusts
 # no inbound forward-auth identity. Grafana exposes only approved native public shares without sign-in.

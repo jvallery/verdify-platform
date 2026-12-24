@@ -50,8 +50,10 @@ DEFAULT_KEY_FILE = "/vcortex-brief/api_key.txt"
 DEADLINE_S = 90.0
 CONNECT_TIMEOUT_S = 5.0
 DB_CONNECT_TIMEOUT_S = 10.0
-# A new pod's first outbound connections can be refused or dropped for about 12 s after it starts. A connect that
-# fails before anything is sent is retried every CONNECT_RETRY_DELAY_S until CONNECT_RETRY_WINDOW_S has passed.
+# A new pod's first outbound connections can be refused or dropped until the cluster's network rules know its
+# address: a few seconds, seldom up to a minute. A connect that fails before anything is sent is retried every
+# CONNECT_RETRY_DELAY_S until its window has passed. The database comes first, so its window covers that minute.
+DB_CONNECT_RETRY_WINDOW_S = 90.0
 CONNECT_RETRY_WINDOW_S = 20.0
 CONNECT_RETRY_DELAY_S = 2.0
 MAX_TOKENS = 300
@@ -405,10 +407,10 @@ class Answer:
 
 
 async def retry_connect[T](
-    what: str, attempt: Callable[[], Awaitable[T]], retryable: tuple[type[BaseException], ...]
+    what: str, attempt: Callable[[], Awaitable[T]], retryable: tuple[type[BaseException], ...], window_s: float
 ) -> T:
-    """Run ``attempt`` and retry only a ``retryable`` connect failure, for CONNECT_RETRY_WINDOW_S after the first try."""
-    deadline = time.monotonic() + CONNECT_RETRY_WINDOW_S
+    """Run ``attempt`` and retry only a ``retryable`` connect failure, for ``window_s`` after the first try."""
+    deadline = time.monotonic() + window_s
     tries = 1
     while True:
         try:
@@ -439,7 +441,9 @@ async def call_cortex(
 
     try:
         # HTTPX raises these two before the request is sent, so a retry cannot ask Cortex twice.
-        response = await retry_connect("Cortex", post, (httpx.ConnectError, httpx.ConnectTimeout))
+        response = await retry_connect(
+            "Cortex", post, (httpx.ConnectError, httpx.ConnectTimeout), CONNECT_RETRY_WINDOW_S
+        )
     except httpx.HTTPError as exc:
         return Answer(None, int((time.monotonic() - started) * 1000), None, None, f"transport: {type(exc).__name__}")
     finally:
@@ -606,7 +610,7 @@ async def connect(env: Mapping[str, str]) -> asyncpg.Connection:
 
     # The run's first outbound connection. OSError covers a refused or unreachable socket, a failed name lookup
     # and a connect timeout; a refused login is a PostgresError and is not retried.
-    conn = await retry_connect("database", attempt, (OSError, asyncpg.CannotConnectNowError))
+    conn = await retry_connect("database", attempt, (OSError, asyncpg.CannotConnectNowError), DB_CONNECT_RETRY_WINDOW_S)
     if await conn.fetchval(ATTEST_SQL) is not True:
         await conn.close()
         raise RuntimeError(f"the database connection did not attest as {DASHBOARD_LOGIN}")
