@@ -51,7 +51,7 @@ This list describes the weeks up to December 22, 2026. The worst comes first, an
 6. **Evenings.** From 4 to 8 PM the greenhouse was inside its band 56% of the time, in the other hours 82%. The orchid mist ran until about 7 PM, long after sunset, into air that cools and can hold less water. On the only two evenings with the new rules and without that mist it was about 95%. On December 23, 2026 the pauses of the mist were halved, so that it ends in the afternoon.
 7. **Nobody was told.** For 209 days, until May 23, 2026, the electric heater gave no heat when the controller switched it on. It worked only for about four days in March, by its own hand switch. The controller's clock was wrong on 87 days of the summer that followed. No message reported either: the programs checked that a relay was on, not that heat arrived.
 
-The repairs, in order, are in [a public list of issues](https://github.com/jvallery/verdify-platform/issues/2179).
+The repairs are on the maintainer's work list. What has been finished is in [the public repository](https://github.com/jvallery/verdify-platform/pulls?q=is%3Apr+is%3Amerged).
 
 <figure class="media-figure"><a href="/static/photos/tzone-sensor-north.jpg"><img src="/static/photos/tzone-sensor-north.jpg" alt="A slim gray probe clipped to a wooden beam, next to water pipes and valves." loading="lazy"></a><figcaption>One of the four wall probes, on the north wall. Undated.</figcaption></figure>
 
