@@ -39,82 +39,7 @@ dump="${BACKUP_DIR}/${BACKUP_STEM}.dump"
 roles="${BACKUP_DIR}/${BACKUP_STEM}.roles.sql"
 echo "[restore-pair] verified backup=${BACKUP_STEM} dump_sha256=$(sha256sum -- "${dump}" | awk '{print $1}')"
 
-# The CNPG mode connects only to the already-owned local primary postmaster.
-# Its caller must first bind the exact Kubernetes Cluster/Pod UID and image;
-# these inner guards never permit the production database or a remote DSN.
-if [ "${RESTORE_SERVER_MODE:-standalone}" = cnpg ]; then
-  stage="${CNPG_RESTORE_CUSTODY:?}"
-  custody_mode="$(stat -c '%u:%a' "${stage}")"
-  if [[ ! "${stage}" =~ ^/var/lib/postgresql/data/restore-custody(-[a-z0-9]{8,32})?$ ]] \
-      || [ "$(cd "${stage}" && pwd -P)" != "${stage}" ] \
-      || { [ "${custody_mode}" != '26:700' ] && [ "${custody_mode}" != '26:2700' ]; } \
-      || [ "${RESTORE_WORK_DIR:-}" != "${stage}/work" ]; then
-    echo '[restore-pair] FATAL: exact private writable CNPG custody required' >&2
-    exit 1
-  fi
-  if [ "$(id -u)" != 26 ] || [ "${PGHOST}" != /controller/run ] || [ "${PGPORT}" != 5432 ] \
-      || [ "${owner}" != verdify ] \
-      || [ "${CNPG_ROLE_HELPER:-}" != "${stage}/scripts/cnpg-restore-role-parity.py" ] \
-      || [ "${CNPG_ACL_HELPER:-}" != "${stage}/scripts/cnpg-source-database-acl.py" ]; then
-    echo '[restore-pair] FATAL: CNPG local rehearsal identity required' >&2
-    exit 1
-  fi
-  # Exclusive scratch allocation keeps every prior attempt intact.
-  mkdir -m 700 "${RESTORE_WORK_DIR}"
-  work_dir="${RESTORE_WORK_DIR}"
-  export PGUSER=postgres
-  empty_oid="${CNPG_EMPTY_DATABASE_OID:-0}"
-  if [[ ! "$empty_oid" =~ ^[0-9]+$ ]]; then
-    echo '[restore-pair] FATAL: invalid empty database OID' >&2
-    exit 1
-  fi
-  psql -X -v ON_ERROR_STOP=1 -v empty_oid="$empty_oid" -d postgres <<'SQL' >/dev/null
-SET verdify.empty_database_oid TO :'empty_oid';
-DO $guard$ BEGIN
- IF current_setting('cluster_name') NOT IN ('verdify-cnpg-rehearsal','verdify-cnpg-s2')
-    OR current_setting('server_version_num')::int<>160013
-    OR pg_is_in_recovery()
-    OR EXISTS(SELECT 1 FROM pg_database WHERE datname='verdify_rehearsal'
-       AND (current_setting('cluster_name')<>'verdify-cnpg-s2'
-            OR oid::text<>current_setting('verdify.empty_database_oid')))
-    OR EXISTS(SELECT 1 FROM pg_database WHERE datname NOT IN
-               ('postgres','template0','template1','rehearsal_bootstrap','verdify_rehearsal')) THEN
-   RAISE EXCEPTION 'CNPG import refuses target identity or nonempty cluster';
- END IF;
-END $guard$;
-SQL
-  pg_dumpall --roles-only --no-role-passwords --no-security-labels \
-    > "${work_dir}/roles.before.sql" 2>"${work_dir}/roles-before.stderr"
-  bootstrap_args=()
-  if [ "${CNPG_BOOTSTRAP_GRANTOR_PROFILE:-}" = cnpg-source-bootstrap-grantor-v1 ]; then
-    psql -X -qAt -v ON_ERROR_STOP=1 -d postgres -c "SELECT json_build_object('oid',oid::int,'name',rolname,'superuser',rolsuper) FROM pg_roles WHERE oid=10" > "${work_dir}/bootstrap-identity.json"
-    bootstrap_args=(--bootstrap-identity "${work_dir}/bootstrap-identity.json" --source-witness "${CNPG_SOURCE_WITNESS:?}" --source-witness-sha256 "${CNPG_SOURCE_WITNESS_SHA256:?}")
-  elif [ -n "${CNPG_BOOTSTRAP_GRANTOR_PROFILE:-}" ]; then
-    echo '[restore-pair] FATAL: unsupported bootstrap grantor profile' >&2
-    exit 1
-  fi
-  management_args=()
-  if [ -n "${CNPG_MANAGEMENT_BEFORE:-}" ]; then
-    [ "${CNPG_MANAGEMENT_BEFORE}" = "${stage}/management-before.sql" ]
-    management_args=(--management-before "${CNPG_MANAGEMENT_BEFORE}" --management-before-sha256 "${CNPG_MANAGEMENT_BEFORE_SHA256:?}")
-  fi
-  completed_args=()
-  if [ "${CNPG_COMPLETED_ROLE_REPLAY:-}" = role-complete-native-verified-v1 ]; then
-    completed_args=(--completed-role-replay)
-  elif [ -n "${CNPG_COMPLETED_ROLE_REPLAY:-}" ]; then
-    echo '[restore-pair] FATAL: unknown completed-role continuation' >&2
-    exit 1
-  fi
-  prefix_args=()
-  if [ -n "${CNPG_ROLE_PREFIX_CUSTODY:-}" ]; then
-    [ "${CNPG_ROLE_PREFIX_CUSTODY}" = "${stage}/role-prefix-custody.json" ]
-    [ "${CNPG_ROLE_PREFIX_CURRENT:?}" = "${stage}/role-prefix-current.sql" ]
-    prefix_args=(--role-prefix-custody "${CNPG_ROLE_PREFIX_CUSTODY}" --role-prefix-current "${CNPG_ROLE_PREFIX_CURRENT}")
-  fi
-  python3 "${CNPG_ROLE_HELPER}" --source "${roles}" --current "${work_dir}/roles.before.sql" \
-    "${management_args[@]}" "${prefix_args[@]}" "${completed_args[@]}" "${bootstrap_args[@]}" --replay "${work_dir}/roles.replay.sql"
-elif [ "${RESTORE_SERVER_MODE:-standalone}" = standalone ]; then
-  work_dir="$(mktemp -d "${TMPDIR:-/tmp}/verdify-restore.XXXXXXXX")"
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/verdify-restore.XXXXXXXX")"
 # The TimescaleDB image can run as backup-plane uid 999 without a passwd entry.
 if ! getent passwd "$(id -u)" >/dev/null 2>&1; then
   printf 'postgres:x:%s:%s:postgres:/tmp:/bin/sh\n' "$(id -u)" "$(id -g)" > "${work_dir}/nss_passwd"
@@ -137,46 +62,12 @@ cleanup() {
 }
 trap cleanup EXIT
 awk -v bootstrap="CREATE ROLE ${owner};" '$0 != bootstrap { print }' "${roles}" > "${work_dir}/roles.replay.sql"
-else
-  echo '[restore-pair] FATAL: unsupported server mode' >&2
-  exit 1
-fi
 if ! psql -X -v ON_ERROR_STOP=1 -d postgres -f "${work_dir}/roles.replay.sql" \
     >"${work_dir}/roles.stdout" 2>"${work_dir}/roles.stderr"; then
   echo "[restore-pair] FATAL: role replay failed; raw SQL output withheld" >&2
   exit 1
 fi
-if [ "${RESTORE_SERVER_MODE:-standalone}" = cnpg ]; then
-  pg_dumpall --roles-only --no-role-passwords --no-security-labels \
-    > "${work_dir}/roles.after-replay.sql" 2>"${work_dir}/roles-after-replay.stderr"
-  python3 "${CNPG_ROLE_HELPER}" --source "${roles}" --current "${work_dir}/roles.after-replay.sql" "${bootstrap_args[@]}"
-fi
-if [ "${RESTORE_SERVER_MODE:-standalone}" = cnpg ] && [ "${CNPG_EMPTY_DATABASE_OID:-0}" != 0 ]; then
-  [ "${CNPG_COMPLETED_ROLE_REPLAY:-}" = role-complete-native-verified-v1 ]
-  psql -X -v ON_ERROR_STOP=1 -v empty_oid="${CNPG_EMPTY_DATABASE_OID}" -d "${PGDATABASE}" <<'SQL' >/dev/null
-SET verdify.empty_database_oid TO :'empty_oid';
-DO $empty_guard$ BEGIN
- IF current_setting('cluster_name')<>'verdify-cnpg-s2' OR current_database()<>'verdify_rehearsal'
- OR (SELECT oid::text FROM pg_database WHERE datname=current_database())<>current_setting('verdify.empty_database_oid')
- OR (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database())<>'verdify'
- OR EXISTS(SELECT 1 FROM pg_extension WHERE extname<>'plpgsql')
- OR EXISTS(SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public','information_schema') AND nspname !~ '^pg_')
- OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public')
- OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public')
- OR EXISTS(SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public')
- OR EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()) THEN
-   RAISE EXCEPTION 'empty database continuation refuses nonempty or unbound target';
- END IF;
-END $empty_guard$;
-SQL
-else
-  createdb -O "${owner}" "${PGDATABASE}"
-fi
-if [ "${RESTORE_SERVER_MODE:-standalone}" = cnpg ]; then
-  python3 "${CNPG_ACL_HELPER}" --source "${CNPG_SOURCE_WITNESS:?}" \
-    --sha256 "${CNPG_SOURCE_WITNESS_SHA256:?}" --output "${work_dir}/source-database-acl.sql"
-  psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" -f "${work_dir}/source-database-acl.sql" >/dev/null
-fi
+createdb -O "${owner}" "${PGDATABASE}"
 psql -X -v ON_ERROR_STOP=1 -d "${PGDATABASE}" \
   -c "SET ROLE \"${owner}\"; CREATE EXTENSION IF NOT EXISTS timescaledb VERSION '${TIMESCALE_VERSION}'" >/dev/null
 if [ "$(psql -X -qAt -d "${PGDATABASE}" -c "SELECT extversion FROM pg_extension WHERE extname='timescaledb'")" \
@@ -264,9 +155,7 @@ if ! pg_dumpall --roles-only --no-role-passwords --no-security-labels \
 fi
 awk '$1 != "\\restrict" && $1 != "\\unrestrict" { print }' "${roles}" > "${work_dir}/roles.source.canonical"
 awk '$1 != "\\restrict" && $1 != "\\unrestrict" { print }' "${work_dir}/roles.restored.sql" > "${work_dir}/roles.restored.canonical"
-if [ "${RESTORE_SERVER_MODE:-standalone}" = cnpg ]; then
-  python3 "${CNPG_ROLE_HELPER}" --source "${roles}" --current "${work_dir}/roles.restored.sql" "${bootstrap_args[@]}" --restore-summary
-elif ! cmp -s "${work_dir}/roles.source.canonical" "${work_dir}/roles.restored.canonical"; then
+if ! cmp -s "${work_dir}/roles.source.canonical" "${work_dir}/roles.restored.canonical"; then
   echo "[restore-pair] FATAL: role attributes, settings or memberships differ source_sha256=$(sha256sum "${work_dir}/roles.source.canonical" | awk '{print $1}') restored_sha256=$(sha256sum "${work_dir}/roles.restored.canonical" | awk '{print $1}')" >&2
   exit 1
 else
@@ -276,9 +165,7 @@ echo "[restore-pair] matview_refresh_rounds=${round}"
 psql -X -qAt -v ON_ERROR_STOP=1 -v role_source=paired-password-free-backup \
   -d "${PGDATABASE}" -f "${AUDIT_SQL}"
 if [ -n "${V2_INTERFACE_SQL:-}" ]; then
-  if [ "${V2_INTERFACE_SQL}" != /scripts/qualify-v2-restored-interface.sql ] \
-      && { [ "${RESTORE_SERVER_MODE:-standalone}" != cnpg ] \
-           || [ "${V2_INTERFACE_SQL}" != "${stage}/scripts/qualify-v2-restored-interface.sql" ]; }; then
+  if [ "${V2_INTERFACE_SQL}" != /scripts/qualify-v2-restored-interface.sql ]; then
     echo "[restore-pair] FATAL: unrecognized v2 interface audit path" >&2
     exit 1
   fi
@@ -291,12 +178,11 @@ if [ -n "${V2_INTERFACE_SQL:-}" ]; then
   echo "${first_interface}"
   echo "[restore-pair] PASS: restored v2 interface/role boundary (no assignment or setter call)"
 fi
-if [ "${RESTORE_SERVER_MODE:-standalone}" = standalone ]; then
-  # Leave a copy that can go into service: under its real name, without the two jobs that a copy from before
-  # 2026-12-23T01:03Z brings back and that delete climate and energy readings after 365 days, and with new login
-  # receipts. A receipt seals the database's name and the roles' OIDs, so the old ones fit only the old cluster.
-  psql -X -qAt -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE ${PGDATABASE} RENAME TO ${source_database}"
-  psql -X -qAt -v ON_ERROR_STOP=1 -d "${source_database}" <<'SQL'
+# Leave a copy that can go into service: under its real name, without the two jobs that a copy from before
+# 2026-12-23T01:03Z brings back and that delete climate and energy readings after 365 days, and with new login
+# receipts. A receipt seals the database's name and the roles' OIDs, so the old ones fit only the old cluster.
+psql -X -qAt -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE ${PGDATABASE} RENAME TO ${source_database}"
+psql -X -qAt -v ON_ERROR_STOP=1 -d "${source_database}" <<'SQL'
 SET client_min_messages = warning;
 SELECT public.remove_retention_policy('public.climate', if_exists => true),
        public.remove_retention_policy('public.energy', if_exists => true) \g /dev/null
@@ -309,15 +195,14 @@ UNION ALL
 SELECT '[restore-pair] new receipt verdify_mcp_runtime_login ' || encode(boundary_sha256, 'hex')
   FROM public.mcp_runtime_boundary_receipt;
 SQL
-  # What the API, the ingestor and the MCP server check on every connection, each as its own login.
-  for service in api:fn_runtime_attest_ordinary_login ingestor:fn_runtime_attest_ordinary_login mcp:fn_mcp_runtime_attest_ordinary_login; do
-    accepted="$(psql -X -qAt -v ON_ERROR_STOP=1 -U "verdify_${service%%:*}_runtime_login" -d "${source_database}" \
-      -c "SELECT current_user = session_user AND current_setting('search_path') = 'pg_catalog, public, pg_temp' AND public.${service#*:}()")"
-    if [ "${accepted}" != t ]; then
-      echo "[restore-pair] FATAL: the login check of ${service%%:*} failed" >&2
-      exit 1
-    fi
-  done
-  echo "[restore-pair] logged in as api ingestor mcp"
-fi
+# What the API, the ingestor and the MCP server check on every connection, each as its own login.
+for service in api:fn_runtime_attest_ordinary_login ingestor:fn_runtime_attest_ordinary_login mcp:fn_mcp_runtime_attest_ordinary_login; do
+  accepted="$(psql -X -qAt -v ON_ERROR_STOP=1 -U "verdify_${service%%:*}_runtime_login" -d "${source_database}" \
+    -c "SELECT current_user = session_user AND current_setting('search_path') = 'pg_catalog, public, pg_temp' AND public.${service#*:}()")"
+  if [ "${accepted}" != t ]; then
+    echo "[restore-pair] FATAL: the login check of ${service%%:*} failed" >&2
+    exit 1
+  fi
+done
+echo "[restore-pair] logged in as api ingestor mcp"
 echo "[restore-pair] PASS: paired logical restore and bounded audit complete"

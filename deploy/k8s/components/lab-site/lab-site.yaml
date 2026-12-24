@@ -260,10 +260,8 @@ metadata:
     app.kubernetes.io/part-of: verdify
     app.kubernetes.io/component: lab-site
 spec:
-  # ClusterIP — the public front door is the shared apps Traefik via the per-env
-  # IngressRoute (dev: lab.k3s.verdify.ai; prod: lab.verdify.ai; staging:
-  # lab-staging.vallery.net). No per-app LoadBalancer (the ADR-15 anti-pattern);
-  # same as www/planner/mcp.
+  # ClusterIP: the way in is verdify-traefik's route verdify-t2-lab. No per-app
+  # LoadBalancer (the ADR-15 anti-pattern).
   type: ClusterIP
   selector:
     app.kubernetes.io/component: lab-site
