@@ -391,7 +391,7 @@ const ALERT_ABOUT = {
   firmware_version_mismatch: "The firmware the controller reports is not the release pinned for it.",
   heap_pressure_critical: "The controller's free memory fell below 15 kB, the critical line of its hardware budget.",
   heap_pressure_warning: "The controller's free memory fell below 30 kB, the warning line of its hardware budget.",
-  heat_manual_override: "Over 1,000 W was drawn for 15 minutes with both heat relays off, so a heater may have been switched on by hand.",
+  heat_manual_override: "Over 1,000 W was drawn for 15 minutes with both heat relays off, so something draws power that the controller did not switch on. Leave it to a technician.",
   heat_no_power: "Heat 1 was on for 15 minutes while the meter read under 500 W.",
   relay_pair_forbidden: "The gas furnace ran with the vent open, or a fan ran with the vent closed, for 5 minutes.",
   outdoor_source_none: "Neither the weather station nor the intake probe gave an outdoor reading for 15 minutes, so the controller cannot dry with outdoor air.",
@@ -473,32 +473,37 @@ const VALUE_NOT_TAKEN: AlertSteps = { steps: [
   "See on Controller whether it is connected, and on Data which value is waiting.",
   "If it is connected and still does not take the value, restart it on Controller.",
 ] };
+/** The first step wherever a step sends somebody into the greenhouse to look at heat or air. */
+const SAFETY_FIRST =
+  "If you smell gas, see fire or smoke, a smoke or CO alarm sounds, or somebody in there has a headache or feels dizzy: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Without these signs, go in only where a working carbon monoxide alarm hangs. No such alarm, or not sure: stay out, leave the plants, and call the maintainer or a technician.";
 /**
  * What to do first, for every alert that rings the phone (docs/observability/alerts.md) and a few warnings. A step is
  * something to do in the greenhouse or to read on this dashboard; `page` is the file in docs/runbooks that says more.
  */
 const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>> = {
   temp_safety: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on, and go in only where a working carbon monoxide alarm hangs.",
+    SAFETY_FIRST,
     "Too cold: see whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
     "Too hot: see whether both fans run and the vent is open. If a fan stands still, leave its plug and breaker to a technician.",
     "Too hot, and cooler outside: let the outside air in by hand as well.",
   ] },
   house_cold: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on, and go in only where a working carbon monoxide alarm hangs.",
+    SAFETY_FIRST,
     "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician. The controller switches the heaters by itself.",
     "If the house stays under 55 °F, carry the plants that hang in the middle indoors.",
     "Under 40 °F, carry the pots along the south and west walls too.",
     "If no heater runs, or no new readings arrive here, the controller may be dead. The page below leads on from there.",
   ] },
   sensor_fault: { page: HOUSE_IS_COLD, steps: [
+    SAFETY_FIRST,
     "The gas furnace stays off until a reading returns; only the electric heater helps. On a cold night be ready to carry plants indoors.",
     "All indoor probes hang on one cable. See whether it is undamaged outside the white boxes. Leave the boxes shut: they hold mains voltage.",
     "Restart the controller on Controller.",
   ] },
   case_sensor_only: { steps: [
+    SAFETY_FIRST,
     "The house is held on the probe in the controller's case. Fog, misters and drying wait.",
-    "Check the cable to the wall probes.",
+    "See whether the cable to the wall probes is undamaged. Leave the white boxes shut: they hold mains voltage.",
     "Restart the controller on Controller.",
   ] },
   outdoor_none_indoor_degraded: { steps: [
@@ -559,17 +564,17 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   ] },
   // Warnings: they do not ring.
   heat_no_power: { steps: [
-    "Only the controller switches the electric heater; there is no switch for it by hand. Leave its connection, plug and breaker to a technician.",
+    "Only the controller starts the electric heater. The power switch at the heater's connection does not start it and stays on: do not touch it. Leave its plug and breaker to a technician.",
     "The gas furnace heats meanwhile.",
   ] },
   furnace_saturated: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, see fire or smoke, or a smoke or CO alarm sounds: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Only without these signs go on, and go in only where a working carbon monoxide alarm hangs.",
+    SAFETY_FIRST,
     "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
     "Get the furnace repaired before the next cold night: the electric heater alone holds the house only in mild weather.",
   ] },
   sensor_offline: { steps: [
     "See on Data which probe or feed is silent, and since when.",
-    "A probe: check its cable. The house goes on with the others.",
+    "A probe: see whether its cable is undamaged, and leave the white boxes shut. The house goes on with the others.",
     "The weather or the forecast: it comes back by itself.",
   ] },
   lamps_not_following: { steps: [

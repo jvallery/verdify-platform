@@ -18,8 +18,9 @@ with its first lines about gas, smoke and the carbon monoxide alarm, before you 
 
 **Heat by hand, if nothing else heats**
 
-There is no switch for it: both heaters hang on the controller's relays (the owner, December 24, 2026). Carry the plants
-out, as [The house is cold](house-is-cold.md) says. Do not work the levers in the lower box yourself, even with someone
+Nobody can: both heaters hang on the controller's relays (the owner, December 24, 2026). The power switch at the electric
+heater's connection does not start it. It stays on: do not touch it. Carry the plants out, under the conditions at the top
+of [The house is cold](house-is-cold.md). Do not work the levers in the lower box yourself, even with someone
 watching.
 
 For the technician: the green board in the lower box has 16 small levers, which the maker put there to switch the relays
@@ -81,7 +82,8 @@ Take photos before you loosen a wire. Each wire goes to the same place on the sp
 - The water valves get 24 volts from the transformer at the bottom right of the lower box, marked PS-AC2440D. If no
   valve opens but everything else works, look there.
 - The upper box holds five more relays, without moving parts, for the fans, the vent, the fogger and the electric
-  heater. They stay there. When one breaks, its machine can stay on: switch that machine off at its plug or breaker.
+  heater. They stay there. When one breaks, its machine can stay on: the technician switches that machine off at its plug
+  or breaker.
 
 This comes from the firmware, the maker's [circuit plan](https://www.kincony.com/download/E16P-schematic.pdf) and photos
 of April 7, 2026. The photos confirm relays 12 to 16 by the colors of their wires. Nobody has checked the others at the
