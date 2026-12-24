@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
+import functools
 import importlib.util
 import json
 import re
@@ -237,13 +238,18 @@ class Recovery:
         cluster.may = REHEARSED if rehearsal else LIVE
         self.name = REHEARSAL if rehearsal else PRODUCTION
         self.asked = ordinal
+        self.unread: dict[str, str] = {}
         self.target: str | None = None  # of the copy: `stop` and `start` go on only with the copy of this moment
         self.production = cluster.need("statefulset", PRODUCTION)
-        self.before = self.claims()
         self.job = f"{self.name}-recovery-{self.ordinal}"
         self.names_job = f"{self.job}-names"
 
     # ---- what is there -------------------------------------------------------------------------------------------
+    @functools.cached_property
+    def before(self) -> dict[str, tuple]:
+        """The claims as this step found them. Every step but `writers` reads them in `safe`, before its first change."""
+        return self.claims()
+
     @staticmethod
     def first(statefulset: dict) -> int:
         return (statefulset["spec"].get("ordinals") or {}).get("start", 0)
@@ -270,7 +276,15 @@ class Recovery:
             if not re.fullmatch(rf"db-data-({PRODUCTION}|{REHEARSAL})-\d+", name):
                 continue
             volume = claim["spec"].get("volumeName")
-            held = self.c.need("pv", volume) if volume else None
+            held = None
+            if volume:
+                # A volume that is gone or cannot be read is a fault of this claim. `fit` decides whether it matters.
+                self.unread.pop(name, None)
+                try:
+                    if (held := self.c.get("pv", volume)) is None:
+                        self.unread[name] = f"its volume {volume} is not there"
+                except Stop as exc:
+                    self.unread[name] = f"its volume {volume} cannot be read: {exc}"
             found[name] = (
                 claim["metadata"]["uid"],
                 volume,
@@ -284,14 +298,20 @@ class Recovery:
 
     def safe(self, needed: set[str] | None = None) -> None:
         """What must hold before anything is changed. ``needed``: the claims that matter, if not all of them."""
+        found = self.before
         for name in {PRODUCTION, self.name}:
             statefulset = self.c.get("statefulset", name)
-            if statefulset and statefulset["spec"].get("persistentVolumeClaimRetentionPolicy") != KEEP:
-                raise Stop(f"nothing was changed: {name} does not keep its claims")
-        if self.in_use() not in self.before:
+            if statefulset and (fault := self.loses(statefulset)):
+                raise Stop(f"nothing was changed: {fault}")
+        if needed is None and self.in_use() not in found:
             raise Stop(f"nothing was changed: the claim {self.in_use()} is not there")
-        self.fit(set(self.before) if needed is None else needed)
+        self.fit(set(found) if needed is None else needed)
         self.no_sync()
+
+    @staticmethod
+    def loses(statefulset: dict) -> str:
+        keeps = statefulset["spec"].get("persistentVolumeClaimRetentionPolicy") == KEEP
+        return "" if keeps else f"the StatefulSet {statefulset['metadata']['name']} does not keep its claims"
 
     def in_use(self) -> str:
         return f"db-data-{PRODUCTION}-{self.first(self.production)}"
@@ -304,6 +324,8 @@ class Recovery:
                 fault = f"{name} has an owner, or it is being deleted"
             elif volume is None and name != self.in_use():
                 continue  # a claim that no copy has used yet
+            elif name in self.unread:
+                fault = f"{name}: {self.unread[name]}"
             elif REHEARSAL in name and phase == "Bound" and holder == uid:
                 continue  # its class does not keep volumes, and nothing here ends the claim
             elif phase != "Bound" or policy != "Retain" or holder != uid:
@@ -343,8 +365,11 @@ class Recovery:
     def unchanged(self) -> None:
         after = self.claims()
         for name, was in self.before.items():
-            if after.get(name) != was and was[1] is not None:
-                raise Stop(f"LOOK AT ONCE: {name} was {was} and is {after.get(name)}")
+            now = after.get(name)
+            if was[1] is not None and now is not None and was[3] is None:
+                was, now = (*was[:2], was[6]), (*now[:2], now[6])  # its volume was a fault already, and named
+            if now != was and was[1] is not None:
+                raise Stop(f"LOOK AT ONCE: {name} was {was} and is {now}")
         say("the claims are as before: " + ", ".join(f"{n} on {w[1]}" for n, w in sorted(self.before.items()) if w[1]))
 
     def pods(self, statefulset: str) -> list[dict]:
@@ -414,7 +439,7 @@ class Recovery:
             raise Stop(f"nothing was changed: the class {name} does not keep its volumes")
 
     def stop(self, back: bool = False) -> None:
-        self.safe({self.in_use(), self.claim()} if back else None)
+        self.safe({self.claim()} if back else None)
         self.kept(back)
         if not back:
             say(f"the database will write its log under the name {self.next_archive()}")
@@ -724,7 +749,7 @@ class Recovery:
     def start(self, image: str, back: bool, archive: str | None) -> None:
         if not IMAGE.fullmatch(image):
             raise Stop("nothing was changed: the image is named by its digest")
-        self.safe({self.in_use(), self.claim()} if back else None)
+        self.safe({self.claim()} if back else None)
         if back and (archive is None or self.asked is None or self.rehearsal):
             raise Stop("nothing was changed: --return needs --ordinal and --archive, and there is none in a rehearsal")
         self.kept(back, stopped=back)
@@ -850,9 +875,8 @@ class Recovery:
         return first, archive
 
     def writers(self) -> None:
-        # Also the way out of a `stop` that ended early. So it needs a database that runs and no sync, and only names the
-        # fault that made `stop` end: the services must not stay away for a volume that is not in use.
-        self.fit(set())
+        """Also the way out of a `stop` that ended early. It needs a database that runs and no sync, and nothing else: the
+        services must not stay away for a volume that is not in use. The claims are looked at afterwards."""
         self.no_sync()
         first, _ = self.running()
         self.c.psql(f"{PRODUCTION}-{first}", "SELECT 1")
@@ -867,8 +891,13 @@ class Recovery:
             return ", ".join(f"{n} {has[n]} of {count}" for n, count in WRITERS.items() if has[n] != count)
 
         self.c.wait("the services are ready", 600, ready)
-        self.unchanged()
-        say(f"the services run. {BASE_BACKUP} stays suspended until Git and the cluster name the new claim")
+        say(f"the services run. {BASE_BACKUP} stays suspended until Git and the cluster name the claim in use")
+        if fault := self.loses(self.production):
+            say(f"REPAIR THIS AFTERWARDS: {fault}")
+        try:
+            self.fit(set())
+        except Stop as exc:
+            say(f"REPAIR THIS AFTERWARDS: the claims cannot be read: {exc}")
 
     def git(self, checkout: Path) -> None:
         """Writes into the files of a checkout what runs now. It commits nothing."""

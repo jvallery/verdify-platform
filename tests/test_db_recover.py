@@ -293,6 +293,7 @@ LATE = {
     "the new volume is not kept": lambda o: o[NEW_VOLUME]["spec"].update(persistentVolumeReclaimPolicy="Delete"),
     "the old volume is not kept": lambda o: o["PersistentVolume", f"pvc-of-{OLD_CLAIM}"]["spec"].update(
         persistentVolumeReclaimPolicy="Delete"),
+    "the new volume is gone": lambda o: o.pop(NEW_VOLUME),
     "the new claim is another": lambda o: o[NEW_CLAIM]["metadata"].update(uid="another"),
     "a sync began": lambda o: o["Application", "verdify-prod-dark"].update(operation={}, status={
         "operationState": {"phase": "Running"}}),
@@ -324,15 +325,63 @@ def test_a_change_during_the_wait_leaves_the_database_running(cluster, change):
     assert {n: cluster.o["Deployment", n]["spec"]["replicas"] for n in tool.WRITERS} == tool.WRITERS
 
 
+def its_volume(claim, fault):
+    def change(cluster):
+        if fault == "is gone":
+            del cluster.o["PersistentVolume", f"pvc-of-{claim}"]
+        elif fault == "cannot be read":
+            cluster.silent = (f"get pv pvc-of-{claim}",)
+        else:
+            cluster.o["PersistentVolume", f"pvc-of-{claim}"]["spec"]["persistentVolumeReclaimPolicy"] = "Delete"
+
+    return change
+
+
+FAULTS = ["is gone", "cannot be read", "is not kept"]
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+@pytest.mark.parametrize("name", ["copy", "stop", "start"])
+def test_forward_every_claim_counts(cluster, name, fault):
+    step(cluster, "copy", TARGET, None, None)
+    if name == "start":
+        step(cluster, "stop")
+    cluster.sent.clear()
+    its_volume("db-data-verdify-db-1", fault)(cluster)
+    args = {"copy": (TARGET, None, None), "start": (IMAGE, False, None)}.get(name, ())
+    with pytest.raises(tool.Stop, match="nothing was changed: db-data-verdify-db-1"):
+        step(cluster, name, *args, ordinal=2 if name == "copy" else 1)
+    assert cluster.sent == []
+
+
+def test_the_way_back_works_when_the_new_claim_is_gone(cluster):
+    recovered(cluster)
+    del cluster.o[NEW_CLAIM], cluster.o[NEW_VOLUME]
+    step(cluster, "stop", True, ordinal=0)
+    step(cluster, "start", IMAGE, True, "verdify-db", ordinal=0)
+    assert [name for kind, name in cluster.o if kind == "Pod"] == ["verdify-db-0"]
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_a_fault_of_the_new_volume_is_no_reason_to_stay_on_it(cluster, fault, capsys):
+    recovered(cluster)
+    its_volume("db-data-verdify-db-1", fault)(cluster)
+    step(cluster, "stop", True, ordinal=0)
+    step(cluster, "start", IMAGE, True, "verdify-db", ordinal=0)
+    step(cluster, "writers")
+    assert "REPAIR THIS AFTERWARDS: db-data-verdify-db-1" in capsys.readouterr().out
+    assert [name for kind, name in cluster.o if kind == "Pod"] == ["verdify-db-0"]
+
+
+@pytest.mark.parametrize("fault", FAULTS)
 @pytest.mark.parametrize("old_is_wrong", [False, True])
-def test_a_fault_of_the_unused_copy_does_not_hold_up_the_way_back(cluster, old_is_wrong, capsys):
+def test_a_fault_of_the_unused_copy_does_not_hold_up_the_way_back(cluster, old_is_wrong, fault, capsys):
     """After a `start` that ended early the database is at 0 on the old claim, and only that claim matters."""
     step(cluster, "copy", TARGET, None, None)
     step(cluster, "stop")
-    cluster.o[NEW_VOLUME]["spec"]["persistentVolumeReclaimPolicy"] = "Delete"
-    if old_is_wrong:  # and a fault of the old claim still counts
-        cluster.o["PersistentVolume", f"pvc-of-{OLD_CLAIM}"]["spec"]["persistentVolumeReclaimPolicy"] = "Delete"
-        with pytest.raises(tool.Stop, match="must be Bound and Retain"):
+    its_volume(OLD_CLAIM if old_is_wrong else "db-data-verdify-db-1", fault)(cluster)
+    if old_is_wrong:  # a fault of the claim that is needed still counts
+        with pytest.raises(tool.Stop, match=f"nothing was changed: {OLD_CLAIM}"):
             step(cluster, "start", IMAGE, True, "verdify-db", ordinal=0)
         return
     step(cluster, "start", IMAGE, True, "verdify-db", ordinal=0)
@@ -538,12 +587,12 @@ UNSAFE = {
 }
 
 
-OF_A_VOLUME = list(UNSAFE)[:6]
+OF_A_VOLUME = [*list(UNSAFE)[:6], "the volume is not known", "the claims are not known"]
 
 
 @pytest.mark.parametrize("reason", UNSAFE)
 @pytest.mark.parametrize("name", ["stop", "copy", "start", "writers", "after", "rehearsed copy"])
-def test_nothing_is_changed_when_the_old_volume_is_not_safe(cluster, reason, name):
+def test_nothing_is_changed_when_the_old_volume_is_not_safe(cluster, reason, name, capsys):
     if name in ("start", "stop"):
         step(cluster, "copy", TARGET, None, None)
     if name == "start":
@@ -555,6 +604,7 @@ def test_nothing_is_changed_when_the_old_volume_is_not_safe(cluster, reason, nam
         # The database runs, and its services must not stay away for this. They come back and the fault is named.
         step(cluster, name)
         assert {(verb, kind) for verb, kind, _ in cluster.sent} == {("patch", "Deployment"), ("patch", "CronJob")}
+        assert "REPAIR THIS AFTERWARDS" in capsys.readouterr().out
         return
     with pytest.raises(tool.Stop):
         step(cluster, name.split()[-1], *args.get(name, ()), rehearsal="rehearsed" in name)
