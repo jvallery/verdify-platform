@@ -160,6 +160,7 @@ class Fake(tool.Cluster):
             "event": "verdify_pitr_drill_receipt",
             "result": "pass",
             "logins": "api ingestor mcp",
+            "target_epoch": 1766188800 + 365 * 86400,
             **self.receipt,
         }
         counts = {"event": "verdify_pitr_drill_counts", "timescaledb_version": "2.29.2"}
@@ -202,7 +203,9 @@ def cluster(production, monkeypatch):
 
 
 def step(cluster, name, *args, rehearsal=False, ordinal=None):
-    return getattr(tool.Recovery(cluster, rehearsal, ordinal), name)(*args)
+    recovery = tool.Recovery(cluster, rehearsal, ordinal)
+    recovery.target = TARGET
+    return getattr(recovery, name)(*args)
 
 
 TARGET = "2026-12-20T00:00:00+00:00"
@@ -284,6 +287,112 @@ def test_production_goes_on_when_the_new_claim_is_not_fit(cluster, reason):
     assert cluster.sent == [] and ("Pod", "verdify-db-0") in cluster.o
 
 
+LATE = {
+    "a backup between two tries": lambda o: o.update({("Job", "backup-1"): {
+        "metadata": {"name": "backup-1", "ownerReferences": [{"name": "verdify-db-backup"}]}, "status": {"failed": 1}}}),
+    "the new volume is not kept": lambda o: o[NEW_VOLUME]["spec"].update(persistentVolumeReclaimPolicy="Delete"),
+    "the old volume is not kept": lambda o: o["PersistentVolume", f"pvc-of-{OLD_CLAIM}"]["spec"].update(
+        persistentVolumeReclaimPolicy="Delete"),
+    "the new claim is another": lambda o: o[NEW_CLAIM]["metadata"].update(uid="another"),
+    "a sync began": lambda o: o["Application", "verdify-prod-dark"].update(operation={}, status={
+        "operationState": {"phase": "Running"}}),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("change", LATE)
+def test_a_change_during_the_wait_leaves_the_database_running(cluster, change):
+    step(cluster, "copy", TARGET, None, None)
+    recovery, wait = tool.Recovery(cluster, False), cluster.wait
+    recovery.target = TARGET
+
+    def meddle(what, seconds, missing):
+        wait(what, seconds, missing)
+        if "the writers" in what:
+            LATE[change](cluster.o)
+
+    cluster.wait = meddle
+    with pytest.raises(tool.Stop, match="the database was not: .*`writers` starts them again"):
+        recovery.stop()
+    assert ("Pod", "verdify-db-0") in cluster.o and ("patch", "StatefulSet", "verdify-db") not in cluster.sent
+
+
+def test_a_job_has_ended_only_with_its_condition():
+    done = [{"type": "Complete", "status": "True"}]
+    assert tool.Recovery.over({"status": {"conditions": done}})
+    assert not tool.Recovery.over({"status": {"active": 0, "failed": 1}}) and not tool.Recovery.over({})
+
+
+JOB = ("Job", "verdify-db-recovery-1")
+WRONG_COPY = {
+    "the claim was made again": lambda o: o[NEW_CLAIM]["metadata"].update(uid="newer") or o[NEW_VOLUME]["spec"].update(
+        claimRef={"uid": "newer"}),
+    "no mark of the claim": lambda o: o[JOB]["metadata"].pop("annotations"),
+    "of another moment": lambda o: o[JOB]["metadata"]["annotations"].update({tool.COPY_TARGET: "2026-12-19T00:00:00+00:00"}),
+    "not finished": lambda o: o[JOB].update(status={"succeeded": 1}),
+    "on another claim": lambda o: o[JOB]["spec"]["template"]["spec"].update(volumes=[
+        {"name": "restore-data", "persistentVolumeClaim": {"claimName": "db-data-verdify-db-2"}},
+        {"name": "other", "persistentVolumeClaim": {"claimName": "db-data-verdify-db-1"}}]),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("wrong", [*WRONG_COPY, "the log names another moment"])
+@pytest.mark.parametrize("name", ["stop", "start"])
+def test_only_the_copy_of_this_number_claim_and_moment_counts(cluster, name, wrong):
+    step(cluster, "copy", TARGET, None, None)
+    if name == "start":
+        step(cluster, "stop")
+    cluster.sent.clear()
+    if wrong in WRONG_COPY:
+        WRONG_COPY[wrong](cluster.o)
+    else:
+        cluster.receipt = {"target_epoch": 1}
+    with pytest.raises(tool.Stop):
+        step(cluster, name, *((IMAGE, False, None) if name == "start" else ()))
+    assert cluster.sent == []
+
+
+@pytest.mark.parametrize("job", ["verdify-db-recovery-1", "verdify-backup-pair-restore-recovery-1"])
+def test_the_job_of_another_number_is_refused(cluster, job):
+    step(cluster, "copy", TARGET, None, None)
+    step(cluster, "copy", TARGET, None, None, ordinal=2)
+    cluster.sent.clear()
+    recovery = tool.Recovery(cluster, False, 2)
+    recovery.target, recovery.job = TARGET, job
+    with pytest.raises(tool.Stop, match="is not a Job for the number 2"):
+        recovery.stop()
+    assert cluster.sent == []
+
+
+def test_a_start_that_ended_before_its_first_change_goes_back_to_where_it_was(cluster):
+    before = copy.deepcopy(cluster.o)
+    step(cluster, "copy", TARGET, None, None)
+    with pytest.raises(tool.Stop, match="is the claim in use"):
+        step(cluster, "start", IMAGE, True, "verdify-db", ordinal=0)  # the database runs
+    step(cluster, "stop")
+    with pytest.raises(tool.Stop, match="has the image"):
+        step(cluster, "start", IMAGE[:-1] + "b", False, None)
+    with pytest.raises(tool.Stop, match="go on with start --return"):
+        step(cluster, "stop", True, ordinal=0)
+    step(cluster, "start", IMAGE, True, "verdify-db", ordinal=0)
+    assert [name for kind, name in cluster.o if kind == "Pod"] == ["verdify-db-0"]
+    old_is_untouched(cluster, before)
+
+
+@pytest.mark.parametrize("args", [["stop"], ["start", "--image", IMAGE]])
+def test_the_command_line_wants_the_moment_again(args):
+    with pytest.raises(SystemExit):
+        tool.main([*args, "--kubectl", "false"])
+
+
+def test_production_goes_on_when_the_names_in_the_archive_are_not_known(cluster):
+    step(cluster, "copy", TARGET, None, None)
+    cluster.sent.clear()
+    cluster.names = []
+    with pytest.raises(tool.Stop, match="names is not known"):
+        step(cluster, "stop")
+    assert cluster.sent == []
+
+
 def test_a_class_that_does_not_keep_volumes_is_refused(cluster):
     cluster.o["StorageClass", "longhorn-v1-workspace-rwo"]["reclaimPolicy"] = "Delete"
     with pytest.raises(tool.Stop, match="does not keep its volumes"):
@@ -363,9 +472,11 @@ def test_a_nightly_set_goes_onto_the_new_claim(cluster, tmp_path):
     used = [v["persistentVolumeClaim"]["claimName"] for v in job["volumes"] if "persistentVolumeClaim" in v]
     assert sorted(used) == ["db-data-verdify-db-1", "verdify-db-dumps"]
     recovery = tool.Recovery(cluster, False)
+    recovery.target = TARGET
     recovery.job = "verdify-backup-pair-restore-recovery-1"
     recovery.stop()
     recovery = tool.Recovery(cluster, False)
+    recovery.target = TARGET
     recovery.job = "verdify-backup-pair-restore-recovery-1"
     recovery.start(IMAGE, False, None)
     with pytest.raises(tool.Stop, match="a nightly set is not rehearsed here"):
@@ -523,6 +634,7 @@ def test_a_change_of_the_rehearsals_claim_during_a_step_is_seen(cluster, step_na
     if step_name == "end":
         step(cluster, "start", IMAGE, False, None, rehearsal=True)
     recovery = tool.Recovery(cluster, True)
+    recovery.target = TARGET
     settle = cluster.settle
 
     def meddle(body):
@@ -638,16 +750,21 @@ def test_git_gets_the_number_the_claim_and_the_archive_name_and_the_render_is_co
     old = cluster.o.pop(("PersistentVolume", f"pvc-of-{OLD_CLAIM}"))
     old["spec"]["csi"]["volumeHandle"] = f"pvc-of-{OLD_CLAIM}"
     cluster.o["PersistentVolume", "pvc-59fe138d-1cc4-4aac-bfcb-3d332f847411"] = old
+    # The first copy failed and its claim stays. The second went into service.
+    cluster.receipt = {"result": "fail"}
+    with pytest.raises(tool.Stop, match="verdify-db-recovery-1 HAS FAILED"):
+        step(cluster, "copy", TARGET, None, None)
+    cluster.receipt = {}
     for name, args in (("copy", (TARGET, None, None)), ("stop", ()), ("start", (image, False, None))):
-        step(cluster, name, *args)
+        step(cluster, name, *args, ordinal=2)
     with pytest.raises(
-        tool.Stop, match="DO NOT SYNC: the StatefulSet does not begin at 1.*would copy db-data-verdify-db-0"
+        tool.Stop, match="DO NOT SYNC: the StatefulSet does not begin at 2.*would copy db-data-verdify-db-0"
     ):
         step(cluster, "render", checkout)
     step(cluster, "git", checkout)
     step(cluster, "render", checkout)
     names = [o["metadata"]["name"] for o in objects(checkout) if o["kind"] == "PersistentVolumeClaim"]
-    assert {OLD_CLAIM, "db-data-verdify-db-1"} <= set(names)
+    assert {OLD_CLAIM, "db-data-verdify-db-1", "db-data-verdify-db-2"} <= set(names)
     step(cluster, "git", checkout)  # a second time changes nothing more
     step(cluster, "render", checkout)
     # What the sync brings: now the base backup reads the new volume and may run.

@@ -10,9 +10,10 @@ claim and its volume stay as they are, and no pod mounts them.
     db-recover.py copy --target 2026-12-26T21:14:00+00:00     the archive's copy, straight onto the new claim. The old
                                                               database may still run, or be lost
     db-recover.py copy --nightly FILE                         or a nightly set, as render-backup-pair-restore-job.py wrote it
-    db-recover.py stop                                        only when the copy is good and both volumes are kept:
+    db-recover.py stop --target THE-SAME                      only when the copy is good and both volumes are kept:
                                                               the writers and the CronJobs, then the database
-    db-recover.py start --image NAME@sha256:DIGEST            the database on that claim, with its checks
+    db-recover.py start --target THE-SAME --image NAME@sha256:DIGEST
+                                                              the database on that claim, with its checks
     db-recover.py writers                                     the services and the CronJobs, but not the base backup
     db-recover.py git --checkout DIR                          writes the new number, claim and archive name into Git's files
     db-recover.py render --checkout DIR                       does the render say what runs? Before the first sync
@@ -110,6 +111,8 @@ def claims_in(body) -> set[str]:
 
 RESTORE = r"verdify-backup-pair-restore-[a-z0-9-]+"
 # What each mode may send: kind and whole name. "mounts" is what a created Job may mount.
+COPY_CLAIM, COPY_TARGET = "verdify.ai/copy-for-claim-uid", "verdify.ai/copy-of"
+NIGHTLY_JOB = "verdify-backup-pair-restore-recovery-"
 LIVE = {
     ("create", "PersistentVolumeClaim"): rf"db-data-{PRODUCTION}-[1-9]\d*",
     ("create", "Job"): rf"{PRODUCTION}-recovery-\d+(-names)?|{BASE_BACKUP}-recovery-\d+-\d+|{RESTORE}",
@@ -234,6 +237,7 @@ class Recovery:
         cluster.may = REHEARSED if rehearsal else LIVE
         self.name = REHEARSAL if rehearsal else PRODUCTION
         self.asked = ordinal
+        self.target: str | None = None  # of the copy: `stop` and `start` go on only with the copy of this moment
         self.production = cluster.need("statefulset", PRODUCTION)
         self.before = self.claims()
         self.job = f"{self.name}-recovery-{self.ordinal}"
@@ -300,11 +304,18 @@ class Recovery:
                 )
         self.no_sync()
 
-    def kept(self, back: bool) -> None:
-        """The claim to go to: there, bound, its volume its own and kept, and a good copy on it. Before anything stops."""
+    def kept(self, back: bool, stopped: bool = False) -> None:
+        """The claim to go to: there, bound, its volume its own and kept, and a good copy on it. Before anything stops.
+
+        ``stopped``: the database may be at 0 on this very claim. So it is after a `start` that ended before its first
+        change, and then `start --return` begins it again where it was."""
         name = self.claim()
         if self.ordinal == self.first(self.production) and not self.rehearsal:
-            raise Stop(f"nothing was changed: {name} is the claim in use")
+            if not (stopped and self.production["spec"]["replicas"] == 0):
+                raise Stop(
+                    f"nothing was changed: {name} is the claim in use. If the database is at 0 there, go on with"
+                    " start --return; if only the services are stopped, with writers"
+                )
         uid, _, phase, _, policy, holder, owned = self.before.get(name) or (None,) * 7
         good = uid and phase == "Bound" and holder == uid and not owned and (policy == "Retain" or self.rehearsal)
         if not good:
@@ -396,6 +407,8 @@ class Recovery:
     def stop(self, back: bool = False) -> None:
         self.safe()
         self.kept(back)
+        if not back:
+            say(f"the database will write its log under the name {self.next_archive()}")
         statefulset = self.c.need("statefulset", PRODUCTION)
         say("stopping the writers and the CronJobs")
         for name in WRITERS:
@@ -405,9 +418,9 @@ class Recovery:
 
         def quiet() -> str:
             jobs = [
-                f"the Job {job['metadata']['name']} runs"
+                f"the Job {job['metadata']['name']} has not ended"
                 for job in self.c.get("jobs")["items"]
-                if (job.get("status") or {}).get("active")
+                if not self.over(job)
                 and any(o["name"] in CRONJOBS for o in job["metadata"].get("ownerReferences") or [])
             ]
             left = [
@@ -415,17 +428,31 @@ class Recovery:
             ]
             return ", ".join(jobs + left)
 
-        self.c.wait("the writers and the running Jobs of the CronJobs end", 1800, quiet)
-        first = self.first(statefulset)
         try:
-            self.c.psql(f"{PRODUCTION}-{first}", "CHECKPOINT")
+            self.c.wait("the writers and the running Jobs of the CronJobs end", 1800, quiet)
+            first = self.first(statefulset)
+            try:
+                self.c.psql(f"{PRODUCTION}-{first}", "CHECKPOINT")
+            except Stop as exc:
+                say(f"no checkpoint, the database does not answer: {exc}")
+            # The wait can take half an hour, so all of it is read again: both claims with their volumes, Jobs, syncs.
+            self.no_sync()
+            if left := quiet():
+                raise Stop(left)
+            self.unchanged()
         except Stop as exc:
-            say(f"no checkpoint, the database does not answer: {exc}")
-        self.no_sync()
+            why = str(exc).removeprefix("nothing was changed: ")
+            raise Stop(f"the writers are stopped, the database was not: {why}. `writers` starts them again") from exc
         self.scale("statefulset", PRODUCTION, 0)
         self.c.wait("the database's pod goes", 600, lambda: self.states(PRODUCTION))
         self.unchanged()
         say("the writers and the database are stopped. From now on nobody syncs until the pull request is merged")
+
+    @staticmethod
+    def over(job: dict) -> bool:
+        """Between two tries a Job has no active pod, and still it has not ended."""
+        conditions = (job.get("status") or {}).get("conditions") or []
+        return any(c["type"] in ("Complete", "Failed") and c["status"] == "True" for c in conditions)
 
     def scale(self, kind: str, name: str, count: int) -> None:
         self.c.patch(kind, name, [{"op": "replace", "path": "/spec/replicas", "value": count}])
@@ -527,6 +554,7 @@ class Recovery:
             raise Stop("nothing was changed: the image is named by its digest")
         bodies = self.nightly(nightly) if nightly else [self.copy_body(target, archive, image)]
         self.job = bodies[-1]["metadata"]["name"]
+        self.job_of_this_number()
         if self.c.get("pvc", self.claim()) or self.c.get("job", self.job):
             raise Stop(
                 f"nothing was changed: {self.claim()} or {self.job} is there already. Take the next number with --ordinal"
@@ -535,6 +563,11 @@ class Recovery:
         say(longhorn_room.require_room(self.c.kubectl, self.storage_class(source), self.size(source)))
         self.class_keeps(source)
         self.c.create(self.claim_body(source))
+        # The Job says for which claim it was made, by uid, and for which moment. `stop` and `start` compare.
+        uid = self.c.need("pvc", self.claim())["metadata"]["uid"]
+        marks = {COPY_CLAIM: uid, COPY_TARGET: "nightly" if nightly else target}
+        bodies[-1]["metadata"].setdefault("annotations", {}).update(marks)
+        self.target = None if nightly else target
         self.c.create(self.names_body())
         for body in bodies:
             self.c.create(body)
@@ -572,18 +605,32 @@ class Recovery:
                     found.append(row)
         return found
 
+    def job_of_this_number(self) -> None:
+        if self.job not in (f"{self.name}-recovery-{self.ordinal}", f"{NIGHTLY_JOB}{self.ordinal}"):
+            raise Stop(f"nothing was changed: {self.job} is not a Job for the number {self.ordinal}")
+
     def passed(self) -> dict:
-        """The receipt of the copy on this number's claim. It must have passed with the three logins."""
+        """The receipt of the copy: this number's Job, on this very claim, of this moment, passed with the three logins."""
+        self.job_of_this_number()
         job = self.c.need("job", self.job)
-        claims = [
-            (v.get("persistentVolumeClaim") or {}).get("claimName") for v in job["spec"]["template"]["spec"]["volumes"]
+        volumes = job["spec"]["template"]["spec"]["volumes"]
+        places = [
+            (v.get("persistentVolumeClaim") or {}).get("claimName") for v in volumes if v["name"] == "restore-data"
         ]
-        if not (job.get("status") or {}).get("succeeded") or self.claim() not in claims:
+        if not (job.get("status") or {}).get("succeeded") or not self.over(job) or places != [self.claim()]:
             raise Stop(f"{self.job} has not made a copy on {self.claim()}")
-        if (
-            "[restore-pair] PASS: paired logical restore and bounded audit complete"
-            in self.c.logs(self.job).splitlines()
-        ):
+        marks = job["metadata"].get("annotations") or {}
+        if marks.get(COPY_CLAIM) != self.c.need("pvc", self.claim())["metadata"]["uid"]:
+            raise Stop(f"{self.job} was made for another claim than the {self.claim()} that is there now")
+        nightly = self.job.startswith(NIGHTLY_JOB)
+        if marks.get(COPY_TARGET) != ("nightly" if nightly else self.target):
+            raise Stop(
+                f"{self.job} is the copy of {marks.get(COPY_TARGET)}, asked was {self.target}: give its --target"
+            )
+        if nightly:
+            good = "[restore-pair] PASS: paired logical restore and bounded audit complete"
+            if good not in self.c.logs(self.job).splitlines():
+                raise Stop(f"the log of {self.job} does not show a good restore")
             return {"nightly set": "pass"}
         receipts, counts = (self.events(self.job, f"verdify_pitr_drill_{kind}") for kind in ("receipt", "counts"))
         if not receipts or not counts:
@@ -591,6 +638,8 @@ class Recovery:
         receipt = receipts[-1]
         if receipt.get("result") != "pass" or receipt.get("logins") != "api ingestor mcp":
             raise Stop(f"the copy is not good: {json.dumps(receipt)}")
+        if receipt.get("target_epoch") != int(dt.datetime.fromisoformat(self.target).timestamp()):
+            raise Stop(f"the log of {self.job} shows a copy of {receipt.get('target')}, not of {self.target}")
         keys = ("backup", "target", "last_replayed_xact", "rpo_seconds", "rto_seconds", "step_seconds")
         extra = {key: counts[-1].get(key) for key in ("timescaledb_version", "latest_migration")}
         return {**{key: receipt.get(key) for key in keys}, **extra}
@@ -669,7 +718,7 @@ class Recovery:
         self.safe()
         if back and (archive is None or self.asked is None or self.rehearsal):
             raise Stop("nothing was changed: --return needs --ordinal and --archive, and there is none in a rehearsal")
-        self.kept(back)
+        self.kept(back, stopped=back)
         if not back:
             archive = None if self.rehearsal else self.next_archive()
         if self.rehearsal:
@@ -813,7 +862,6 @@ class Recovery:
         """Writes into the files of a checkout what runs now. It commits nothing."""
         first, archive = self.running()
         claim = f"db-data-{PRODUCTION}-{first}"
-        volume = self.c.need("pvc", claim)["spec"]["volumeName"]
         k8s = checkout / "deploy/k8s"
 
         def change(name: str, *pairs: tuple[str, str]) -> None:
@@ -839,19 +887,17 @@ class Recovery:
         change(backup, (rf"(claimName: )db-data-{PRODUCTION}-\d+$", rf"\g<1>{claim}"), server)
         change(drill, server)
         overlay = k8s / "overlays/prod"
-        held = [
-            f
-            for f in overlay.glob("db-data*-protected-pvc.yaml")
-            if yaml.safe_load(f.read_text())["metadata"]["name"] == claim
-        ]
-        if not held:
-            source = self.c.need("pvc", claim)
-            body = self.claim_body_for_git(claim, volume, source)
-            name = f"db-data-{first}-protected-pvc.yaml"
-            head = "# The database's claim since a recovery (docs/runbooks/db-backup-pair-restore.md). Production data, never a target\n"
+        held = {yaml.safe_load(f.read_text())["metadata"]["name"] for f in overlay.glob("db-data*-protected-pvc.yaml")}
+        # Every claim of the database that has a volume, so also that of a copy that was not used.
+        for held_by, was in sorted(self.before.items()):
+            if held_by in held or REHEARSAL in held_by or was[1] is None:
+                continue
+            body = self.claim_body_for_git(held_by, was[1], self.c.need("pvc", held_by))
+            name = f"db-data-{held_by.rsplit('-', 1)[1]}-protected-pvc.yaml"
+            head = "# A claim of the database since a recovery (docs/runbooks/db-backup-pair-restore.md). Production data, never a\n"
             (overlay / name).write_text(
                 head
-                + "# of a prune or a rollback, like the claims before it.\n"
+                + "# target of a prune or a rollback, like the claims before it.\n"
                 + yaml.safe_dump(body, sort_keys=False)
             )
             change("overlays/prod/kustomization.yaml", (r"^(  - db-data-protected-pvc\.yaml\n)", rf"\g<1>  - {name}\n"))
@@ -956,12 +1002,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("step", choices=sorted({*STEPS["live"], *STEPS["rehearsal"]}))
     parser.add_argument("--rehearsal", action="store_true", help="on a StatefulSet and a claim of its own")
     parser.add_argument("--ordinal", type=int, help="the number of the new pod (default: the next one)")
-    parser.add_argument("--target", help="copy: the moment, ISO 8601 with an offset")
+    parser.add_argument("--target", help="copy, stop, start: the moment of the copy, ISO 8601 with an offset")
     parser.add_argument("--from-archive", help="copy: the archive name to read (default: the drill's)")
     parser.add_argument(
         "--nightly", type=Path, help="copy: the file of render-backup-pair-restore-job.py, not --target"
     )
-    parser.add_argument("--copy-job", help="start: the Job that made the copy (default: that of --target)")
+    parser.add_argument("--copy-job", help="stop, start: the Job that made the copy (default: that of --target)")
     parser.add_argument("--image", help="copy: the image that makes the copy; start: the image the database must have")
     parser.add_argument(
         "--return", dest="back", action="store_true", help="stop, start: to a claim that was in use before"
@@ -979,13 +1025,15 @@ def main(argv: list[str] | None = None) -> int:
         "git": ["checkout"],
         "render": ["checkout"],
     }.get(args.step, [])
+    if args.step in ("stop", "start") and not args.back and not args.copy_job:
+        needed = [*needed, "target"]
     if any(getattr(args, name) is None for name in needed):
         parser.error(f"{args.step} needs --{' --'.join(needed)}")
     begin = time.monotonic()
     try:
         # After the switch the database's number is the new one; only `copy` and `check` look for the next.
         recovery = Recovery(Cluster(shlex.split(args.kubectl), args.poll), args.rehearsal, args.ordinal)
-        recovery.job = args.copy_job or recovery.job
+        recovery.job, recovery.target = args.copy_job or recovery.job, args.target
         extra = {
             "copy": lambda: (args.target, args.from_archive, args.image, args.nightly),
             "stop": lambda: (args.back,),

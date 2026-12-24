@@ -341,19 +341,21 @@ recover copy --target "$T"
 It ends with the receipt of the copy, the names in the archive, and the backup schedules of the two volumes side by side.
 If the log says that recovery ended before the target, the archive does not reach that far: take a minute before the last
 completed transaction it shows. If it says that climate telemetry is stale, take a minute at most 15 minutes after the last
-reading. A second try takes the next number, `--ordinal 2`, here and in the steps after it: a claim that was used once is
+reading. A second try takes the next number, `--ordinal 2`, here and in `stop` and `start`: a claim that was used once is
 never used again, and the first one stays.
 
 After an earlier recovery the archive has more than one name. The CronJob `verdify-db-pitr-drill` holds the one in use, and
 that is what is read. For a moment before that recovery, name the older one: `--from-archive verdify-db`.
 
-**3. Stop the writers, then the database.** The step first checks that the copy is good and that the new claim and its
+**3. Stop the writers, then the database.** The step first checks that the copy is good, that it is the one of `$T` made for
+this very claim, and that the new claim and its
 volume are kept; if not, it changes nothing and production goes on. The writers are still stopped before the database;
 copying earlier does not replace that. A clean stop also sends the last WAL to the archive. The step waits until no Job of
-the six CronJobs runs, which can take five minutes.
+the six CronJobs runs, which can take five minutes. Then it reads the claims, the volumes and the syncs once more. If it
+stops there, the database still runs, and `recover writers` starts the services again.
 
 ```sh
-recover stop
+recover stop --target "$T"
 ```
 
 **4. Start the database on the new claim.** `$IMAGE` must be the image the StatefulSet has. If the copy needs another one,
@@ -361,7 +363,7 @@ because the recovery goes back to before an update, change it now, while no pod 
 verdify-prod set image statefulset/verdify-db postgres="$IMAGE"`.
 
 ```sh
-recover start --image "$IMAGE"
+recover start --target "$T" --image "$IMAGE"
 ```
 
 It gives the server the next free name in the archive, `verdify-db-2` after `verdify-db`, sets the number, starts the pod
@@ -393,7 +395,7 @@ recover git --checkout .
 git diff
 ```
 
-It writes the number, the new claim with its volume and its protection, the new archive name and the base backup's claim.
+It writes the number, every new claim with its volume and its protection (also that of a copy that failed), the new archive name and the base backup's claim.
 The old claim stays in Git. Merge it, then compare the render at the merge commit with what runs, and sync only when this
 passes:
 
@@ -412,7 +414,9 @@ recover after
 
 If step 2 said that the backup schedules are not the same, they are brought into line in the storage repository now.
 
-**8. The way back** to the old volume:
+**8. The way back** to the old volume. If step 4 stopped before it changed the number, the database is at 0 where it was:
+then only the second command. `kubectl --context vallery -n verdify-prod get statefulset verdify-db -o
+jsonpath='{.spec.ordinals.start}'` prints nothing or `0` in that case.
 
 ```sh
 recover stop --return --ordinal 0
@@ -425,8 +429,8 @@ volume that an update has changed does not work with the image from before the u
 until the database is proven. Its removal, and that of its backups, is a decision and a step of its own, outside this
 repository.
 
-**Rehearsal.** `recover check --rehearsal`, `recover copy --rehearsal --target "$T"`, `recover start --rehearsal --image
-"$IMAGE"` and `recover end --rehearsal` go the same way beside production, on the StatefulSet `verdify-db-rehearsal` and a
+**Rehearsal.** `recover check --rehearsal`, `recover copy --rehearsal --target "$T"`, `recover start --rehearsal
+--target "$T" --image "$IMAGE"` and `recover end --rehearsal` go the same way beside production, on the StatefulSet `verdify-db-rehearsal` and a
 claim of its own. That server has no archive, no Secret and no network. Its StatefulSet, claim and volume stay afterwards;
 `end` prints their names.
 
@@ -451,8 +455,8 @@ recover copy --nightly set.yaml
 kubectl --context vallery -n verdify-prod logs job/verdify-backup-pair-restore-recovery-1 | tail -8
 ```
 
-**In step 4** name the Job: `recover start --image "$IMAGE" --copy-job verdify-backup-pair-restore-recovery-1`. The new
-cluster's WAL names start again from the beginning; the new name in the archive, which every start gets, keeps them apart.
+**In steps 3 and 4** name the Job: `recover stop --copy-job verdify-backup-pair-restore-recovery-1`, then
+`recover start --image "$IMAGE" --copy-job verdify-backup-pair-restore-recovery-1`. The new cluster's WAL names start again from the beginning; the new name in the archive, which every start gets, keeps them apart.
 
 **After step 4** the new cluster gets what the old one had: a rule for logins over the network, the tuned
 settings that matter most (read on 23 December 2026), the owner's password and planner statistics.
