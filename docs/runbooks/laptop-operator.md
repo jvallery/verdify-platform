@@ -148,7 +148,7 @@ serving. Do not pause otherwise: a paused API also fails any scheduled job that 
 
 **How the counts come back.** The sync is not what restores them. `scripts/prod-sync-paused.py` reads the three
 replica counts from the render, scales the three to 0, submits the full sync and restores each to its Git count as
-soon as the PreSync hooks are done or the operation ends (30 minutes at most), whatever the outcome. The restore also
+soon as the migrate hook has succeeded or the operation ends (30 minutes at most), whatever the outcome. The restore also
 runs when the script stops on an error, on Ctrl-C or on SIGTERM; it tries all three even when one fails, and exits
 non-zero naming any it could not restore. A sync that fails or stops in any wave therefore leaves the three at their
 Git counts; the later waves only re-apply the same counts. `tests/test_prod_sync_paused.py` runs it against the
