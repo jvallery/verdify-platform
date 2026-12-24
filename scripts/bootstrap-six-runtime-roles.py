@@ -1872,6 +1872,29 @@ def sealed_sql_341():
     )
 
 
+SHORT_LEDGERS_MIGRATION = (
+    342,
+    "342-short-ledgers.sql",
+    "781d1eea32f1cb76d9f381e05df3792cc91fba1f3cb804f65408d11a57b28c34",
+)
+# #2204: the ingestor's ledgers keep 35 days, and slow queries are recorded for the owner. The seals stay 341's.
+SUCCESSOR_342 = SUCCESSOR_341
+
+
+def sealed_sql_342():
+    # Keep every 341 predicate and bind the exact 342 runner stamp with its seals.
+    predecessor = sealed_sql_341()
+    current = seal_profile_sql(341, SUCCESSOR_341)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(342, SUCCESSOR_342), 1)
+        + " AND "
+        + ledger_row_sql(*SHORT_LEDGERS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""
