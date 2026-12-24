@@ -2266,7 +2266,6 @@ components:
         reason: {type: [string, 'null']}
         state: {anyOf: [{$ref: '#/components/schemas/ReadbackState'}, {type: 'null'}], description: Readback outcome of a setting or program write}
         confirmed_at: {type: [string, 'null'], format: date-time}
-        experiment_id: {type: [string, 'null'], format: uuid, description: 'Set when the write landed while an experiment was armed; nothing is refused'}
         request_id: {type: [string, 'null'], format: uuid, description: The Idempotency-Key or MCP request_id}
     ActivityPage:
       allOf:

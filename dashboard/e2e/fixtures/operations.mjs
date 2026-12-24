@@ -976,7 +976,7 @@ const READS = {
 
 // ---------------------------------------------------------------------------------------------------- writes
 function activity(world, entry) {
-  world.activity.push({ id: nextId(world.activity), state: null, confirmed_at: null, experiment_id: null, ...entry, reason: entry.reason ?? null, request_id: entry.request_id ?? null });
+  world.activity.push({ id: nextId(world.activity), state: null, confirmed_at: null, ...entry, reason: entry.reason ?? null, request_id: entry.request_id ?? null });
 }
 /** A server-side snap: the nearest multiple of `step`, ties to even, kept inside [min, max]. */
 export function snap(value, step, min, max) {

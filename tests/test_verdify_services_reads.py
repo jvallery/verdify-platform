@@ -185,12 +185,11 @@ def test_a_humidify_burst_is_held_only_by_a_named_fog_block(reason, fog_on, held
     assert reads.humidify_held_reason(reason, fog_on) == held
 
 
-def test_now_reads_no_plan_no_mode_and_no_experiment():
+def test_now_reads_no_plan_and_no_mode():
     for gone in ("_PLAN_IN_FORCE_SQL", "_REQUIRED_TRIGGER_SQL", "_ACTIVE_PLAN_SQL", "_SETTING_PLANS_SQL", "plan"):
         assert not hasattr(reads, gone), gone
-    # Release C: Now reads neither the mode nor the review's alert, and the writer check no armed experiment.
+    # Release C: Now reads neither the mode nor the review's alert.
     assert "daily_review_missed" not in reads._ALERT_FACTS_SQL
-    assert "fn_mcp_armed_assignment_context" not in reads._CLOCK_SQL
     assert "mode_reason" not in reads._NOW_NEWEST_ENTITIES and "mode_reason" not in reads.REASON_ENTITIES
 
 

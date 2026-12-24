@@ -311,7 +311,7 @@ def test_every_relation_and_function_the_services_name_is_granted():
     # The scan itself sees the reads and writes it guards, so it can never pass by finding nothing.
     assert {"climate", "system_state", "activity_log"} <= wanted["select"]
     assert "activity_log" in wanted["insert"]
-    assert "fn_mcp_armed_assignment_context" in functions
+    assert "fn_irrigation_minutes_daily" in functions
 
 
 # ── The bootstrap and the C0 readback ───────────────────────────────────────

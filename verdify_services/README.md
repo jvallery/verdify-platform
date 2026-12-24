@@ -95,12 +95,10 @@ result = await activity.recorded_write(
    hash returns `WriteResult(value=await load(conn, row), replayed=True)` and appends nothing; another hash
    raises `request_id_reused` (422, not retryable). Idempotency is per source and lives only on the activity
    row (R7).
-4. `experiment_id` is `SELECT experiment_id FROM fn_mcp_armed_assignment_context()`, None when nothing is
-   armed. Nothing is refused because an experiment is armed.
-5. `value, detail = await perform(conn)` writes the domain row. `detail` names it as `ref: {table, id}` so a
+4. `value, detail = await perform(conn)` writes the domain row. `detail` names it as `ref: {table, id}` so a
    replay can `load` it, plus the before and after values the Activity screen shows. Then `append` writes
-   the activity row with the request id, the hash and the experiment id, and the transaction commits.
-6. A concurrent duplicate that hits `UNIQUE (source, request_id)` rolls back and runs step 3 again in a new
+   the activity row with the request id and the hash, and the transaction commits.
+5. A concurrent duplicate that hits `UNIQUE (source, request_id)` rolls back and runs step 3 again in a new
    transaction, where it replays (or is refused). A write whose checks read what an earlier write stored passes
    `lock`, so its duplicate waits before step 3, replays there and never meets those checks.
 
@@ -118,12 +116,11 @@ arguments, so a concurrent duplicate that got there first still replays.
 
 ## The log: `activity.append` and `activity.list`
 
-- `append(conn, actor, *, action, target, detail=None, reason=None, request_id=None, request_sha256=None,
-  experiment_id=None) -> int` inserts one row validated through `verdify_schemas.activity.ActivityLogRow`
-  and returns its id. Actions: `setting.write`, `setting.release`, `plan.write`, `alert.ack`,
-  `alert.resolve`, `irrigation.*`, `light.on`, `light.off`; extend `ACTIVITY_ACTION_PATTERN` there for a new
-  kind of write. A write with a request id uses `recorded_write`, which stores the id and the hash together.
-  The log takes a reason of any length, as its column does (Iris's unchanged `set_tunable` is never
+- `append(conn, actor, *, action, target, detail=None, reason=None, request_id=None, request_sha256=None)`
+  inserts one row validated through `verdify_schemas.activity.ActivityLogRow` and returns its id (an int).
+  Actions: `setting.write`, `setting.release`, `plan.write`, `alert.ack`, `alert.resolve`, `irrigation.*`,
+  `light.on`, `light.off`; extend `ACTIVITY_ACTION_PATTERN` there for a new kind of write. A write with a
+  request id uses `recorded_write`, which stores the id and the hash together. The log takes a reason of any length, as its column does (Iris's unchanged `set_tunable` is never
   refused, R5); `recorded_write` refuses one over 500 characters with `invalid_request`, as the REST
   bodies do, and one holding a NUL, which PostgreSQL text cannot store.
 - `list(conn, *, source=None, actor=None, action=None, target=None, from_=None, to=None, limit=50,
@@ -133,9 +130,7 @@ arguments, so a concurrent duplicate that got there first still replays.
   `next_cursor`, an opaque base64url of its last (`ts`, `id`). `ActivityEntry.state` and `confirmed_at` stay
   None here; the settings service fills them for setting writes.
 
-The connection's login needs SELECT and INSERT on `activity_log`, USAGE on its sequence and EXECUTE on
-`fn_mcp_armed_assignment_context()`: the MCP login has them (migrations 259 and 280); the dashboard login
-gets them in M2.
+The connection's login needs SELECT and INSERT on `activity_log` and USAGE on its sequence.
 
 ## Settings: `settings`
 
@@ -163,7 +158,7 @@ caller's `extra_detail`. Nothing writes `setpoint_changes`; the `desired_state` 
 those at or after the request count. A desired value confirms by `readback_matches()`, a plan value (or, with no
 desired row and no plan, the dispatcher's newest push) by `readback_values_equivalent()`. A clamp after the
 request holds the setting while the newest readback does not confirm it. `state_reason` (`clamped`,
-`experiment`, `deferred`, `push_failed`, `writer_down`, `controller_not_reporting`, `no_match`) carries its
+`deferred`, `push_failed`, `writer_down`, `controller_not_reporting`, `no_engine`, `no_match`) carries its
 `since`; the two ages come from `reads.reporting()`. An `irrigation_site` row reads back through the program
 (#1155): a write stays `requested` until the confirmed push whose `sha256` starts with the `irr_program_id` hash has
 `site_desired_at` at or after it, then reads `confirmed` with the value from that record; a write of the value that
@@ -215,10 +210,9 @@ a resolve for its alert type; only an unknown id or text holding a NUL is refuse
 
 The login needs SELECT on `alert_log`, `setpoint_snapshot`, `equipment_state`, `setpoint_changes`, `setpoint_clamps`, `system_state`, `climate`, `crop_band_anchors`,
 `desired_state` and `v_desired_state_current`, UPDATE on the `alert_log` ack and resolve columns and the three
-`crop_band_anchors` columns, and EXECUTE on `fn_current_season()` and `fn_mcp_armed_assignment_context()`
-(the experiment check every read and write makes): migrations 259, 261 and 280 grant the MCP login all of
-them, and M2 (#1179) and its successor the dashboard login. The `irrigation_site` rows also read `irrigation_push`
-(M3, #1153, both logins).
+`crop_band_anchors` columns, and EXECUTE on `fn_current_season()`: migrations 259, 261 and 280 grant the MCP
+login all of them, and M2 (#1179) and its successor the dashboard login. The `irrigation_site` rows also read
+`irrigation_push` (M3, #1153, both logins).
 
 ## Route modules and images
 
@@ -233,7 +227,7 @@ them, and M2 (#1179) and its successor the dashboard login. The `irrigation_site
   OpenAPI, the request hash, every `recorded_write` branch against an in-memory connection, `list`, and the
   import and image boundaries.
 - `tests/test_dashboard_db_services.py` (the campaign step's private TimescaleDB): replay,
-  `request_id_reused`, the experiment stamp, a concurrent duplicate, atomicity and `list` as the MCP login.
+  `request_id_reused`, a concurrent duplicate, atomicity and `list` as the MCP login.
 - `verdify_schemas/tests/test_activity.py`: the row models against migration 280.
 - `tests/test_verdify_services_settings.py` and `tests/test_verdify_services_alerts.py` (in
   `scripts/ci-local.sh`): validation, snapping, the read-only list, the state precedence and each reason's

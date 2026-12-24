@@ -143,13 +143,11 @@ class BridgeDB:
         return "SELECT 1"
 
     async def fetchval(self, sql, *args):
-        if sql == activity.ARMED_EXPERIMENT_SQL:
-            return None
         if sql == writes._ENGINE_SQL:
             assert args == ("vallery", "irr_engine")
             return self.engine
         assert sql.startswith("INSERT INTO public.activity_log") and self.pending is not None
-        greenhouse_id, source, actor, action, target, detail, reason, request_id, request_sha256, experiment_id = args
+        greenhouse_id, source, actor, action, target, detail, reason, request_id, request_sha256 = args
         if request_id is not None and any(
             row["source"] == source and row["request_id"] == request_id for row in self.visible("activity")
         ):
@@ -170,7 +168,6 @@ class BridgeDB:
                 "reason": reason,
                 "request_id": request_id,
                 "request_sha256": request_sha256,
-                "experiment_id": experiment_id,
             }
         )
         return self.next_id

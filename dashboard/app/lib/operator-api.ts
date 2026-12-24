@@ -373,7 +373,7 @@ const alert = z.object({
 const alertPage = z.object({ ...page, items: z.array(alert) });
 const activityEntry = z.object({
   id: int, ts: text, actor, action: text, target: text, detail: record.optional(), reason: maybe(text), state: maybe(readbackState), confirmed_at: maybe(text),
-  experiment_id: maybe(text), request_id: maybe(text),
+  request_id: maybe(text),
 });
 const activityPage = z.object({ ...page, items: z.array(activityEntry) });
 const lightCommand = z.object({ light: code, state: code, result: code, activity_id: int });

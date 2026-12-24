@@ -1,6 +1,6 @@
 """Activity log and desired-state rows: the two tables of migration 280 (VD-30).
 
-- ActivityLogRow  → activity_log  (one row per write: who, what, why, the request id and the armed experiment)
+- ActivityLogRow  → activity_log  (one row per write: who, what, why and the request id)
 - DesiredStateRow → desired_state (one row per setting write; the newest row per param wins)
 
 ``ACTOR_SOURCE_PATTERN`` is the R4 source vocabulary and the OpenAPI ``Actor.source`` pattern:
@@ -56,7 +56,6 @@ class ActivityLogRow(BaseModel):
     reason: str | None = None
     request_id: UUID | None = None
     request_sha256: bytes | None = Field(default=None, min_length=32, max_length=32)
-    experiment_id: UUID | None = None
 
     @model_validator(mode="after")
     def _request_id_and_hash_together(self) -> ActivityLogRow:

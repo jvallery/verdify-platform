@@ -9,6 +9,7 @@ PostgreSQL. Problem, Actor and ActivityPage are checked against the committed Op
 import ast
 import asyncio
 import json
+import re
 import sys
 import uuid
 from datetime import UTC, date, datetime, time, timedelta, timezone
@@ -300,8 +301,7 @@ class FakeTransaction:
 class FakeConnection:
     """Just enough asyncpg for verdify_services.activity: committed rows, the open transaction's rows, a race."""
 
-    def __init__(self, *, armed=None):
-        self.armed = armed
+    def __init__(self):
         self.activity: list[dict] = []
         self.domain: list[dict] = []
         self.pending: dict | None = None
@@ -357,38 +357,27 @@ class FakeConnection:
 
     async def fetchval(self, sql, *args):
         self.sql.append(sql)
-        if sql == activity.ARMED_EXPERIMENT_SQL:
-            return self.armed
         if sql == irrigation_writes._ENGINE_SQL:
             return self.engine
-        assert sql.startswith("INSERT INTO public.activity_log") and self.pending is not None
-        greenhouse_id, source, actor, action, target, detail, reason, request_id, request_sha256, experiment_id = args
-        if request_id is not None and self.race is not None:
+        assert self.pending is not None
+        columns, values = re.fullmatch(
+            r"INSERT INTO public\.activity_log \((.+?)\) VALUES \((.+)\) RETURNING id", sql
+        ).groups()
+        # Each column takes the value of its own placeholder, as PostgreSQL would bind them.
+        numbers = [int(value.removeprefix("$").split("::")[0]) for value in values.split(", ")]
+        new = dict(zip(columns.split(", "), (args[number - 1] for number in numbers), strict=True))
+        assert set(new) == set(ActivityLogRow.model_fields) - {"id", "ts"}
+        if new["request_id"] is not None and self.race is not None:
             self.activity.append(self.race)
             self.race = None
-        if request_id is not None and any(
-            row["source"] == source and row["request_id"] == request_id for row in self.visible()
+        if new["request_id"] is not None and any(
+            (row["source"], row["request_id"]) == (new["source"], new["request_id"]) for row in self.visible()
         ):
             raise asyncpg.exceptions.UniqueViolationError.new(
                 {"C": "23505", "M": "duplicate key value", "n": activity.REQUEST_KEY_CONSTRAINT}
             )
         self.next_id += 1
-        self.pending["activity"].append(
-            {
-                "id": self.next_id,
-                "greenhouse_id": greenhouse_id,
-                "ts": NOW,
-                "source": source,
-                "actor": actor,
-                "action": action,
-                "target": target,
-                "detail": json.loads(detail),
-                "reason": reason,
-                "request_id": request_id,
-                "request_sha256": request_sha256,
-                "experiment_id": experiment_id,
-            }
-        )
+        self.pending["activity"].append({**new, "id": self.next_id, "ts": NOW, "detail": json.loads(new["detail"])})
         return self.next_id
 
     async def fetch(self, sql, *args):
@@ -453,7 +442,7 @@ def test_a_write_without_a_request_id_stores_its_row_and_one_activity_row_in_one
         "reason": "dry afternoon",
     }
     assert row["detail"] == {"ref": {"table": "desired_state", "id": 1}, "value": 1.55, "requested": 1.53}
-    assert row["request_id"] is None and row["request_sha256"] is None and row["experiment_id"] is None
+    assert row["request_id"] is None and row["request_sha256"] is None
     assert not any("WHERE source = $1 AND request_id = $2" in sql for sql in conn.sql)  # no replay read
     assert result.rest_headers() == {} and result.mcp_payload() == {"id": 1, "value": 1.55}
 
@@ -468,13 +457,12 @@ def test_a_keyed_write_stores_its_request_id_and_hash():
 
 
 def test_a_replay_returns_the_stored_object_marked_replayed_and_appends_nothing():
-    conn, calls = FakeConnection(armed=uuid.uuid4()), []
+    conn, calls = FakeConnection(), []
     key = uuid.uuid4()
     first = write(conn, calls, request_id=key)
     again = write(conn, calls, request=dict(reversed(list(REQUEST.items()))), request_id=key)
     assert again.replayed is True and again.value == first.value
     assert calls == ["perform"] and len(conn.activity) == 1 and len(conn.domain) == 1
-    assert conn.sql.count(activity.ARMED_EXPERIMENT_SQL) == 1  # a replay reads no experiment
     assert again.rest_headers() == {"Idempotency-Replayed": "true"}
     assert again.rest_json() == first.rest_json() == {"id": 1, "value": 1.55}
     assert again.mcp_payload() == {"id": 1, "value": 1.55, "replayed": True}
@@ -504,15 +492,6 @@ def test_a_request_id_applies_once_per_source():
     assert [row["source"] for row in conn.activity] == ["agent:steward", "dashboard"]
 
 
-def test_an_armed_experiment_is_stamped_on_the_activity_row_and_nothing_is_refused():
-    experiment = uuid.uuid4()
-    conn, calls = FakeConnection(armed=experiment), []
-    assert write(conn, calls).replayed is False
-    conn.armed = None
-    write(conn, calls)
-    assert [row["experiment_id"] for row in conn.activity] == [experiment, None]
-
-
 def concurrent_row(key: uuid.UUID, request: dict) -> dict:
     return {
         "id": 7,
@@ -526,7 +505,6 @@ def concurrent_row(key: uuid.UUID, request: dict) -> dict:
         "reason": None,
         "request_id": key,
         "request_sha256": activity.request_hash("API-10", "mister_engage_kpa", request),
-        "experiment_id": None,
     }
 
 
@@ -743,7 +721,6 @@ def record(row_id: int, ts: datetime, *, source="agent:steward", actor="steward"
         "reason": None,
         "request_id": None,
         "request_sha256": None,
-        "experiment_id": None,
     }
 
 

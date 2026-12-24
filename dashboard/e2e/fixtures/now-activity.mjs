@@ -41,7 +41,7 @@ export const FIXTURES = {
   // The log over three days, for its day headers: today's writes, one yesterday and one on Friday.
   "activity-days": (world) => {
     const at = clock(world.now);
-    const entry = (row) => ({ detail: {}, reason: null, state: null, confirmed_at: null, experiment_id: null, request_id: null, ...row });
+    const entry = (row) => ({ detail: {}, reason: null, state: null, confirmed_at: null, request_id: null, ...row });
     world.activity = [
       ...world.activity,
       entry({ id: 30, ts: iso(at("18:20", -1)), actor: JASON, action: "irrigation.run", target: "L01", detail: { minutes: 10 }, reason: "Hand check" }),

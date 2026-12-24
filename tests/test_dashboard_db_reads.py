@@ -4,15 +4,12 @@ The CI campaign step starts a fresh server for each
 tests/test_dashboard_db_*.py file and sets VERDIFY_ISOLATED_TEST_DSN; without
 it this file skips. It builds a private schema from db/schema.sql's own DDL
 for every table and view the reads touch, migration 280's desired_state and
-v_desired_state_current, migration 283's irrigation_line, irrigation_command and
-irrigation_ledger (running[].cause, #1155), and migration 259's
-fn_mcp_armed_assignment_context() over stand-ins for the two experiment tables
-db/schema.sql predates (with a public stand-in that answers from it, because
-verdify_services.settings names the public function). The reads run as a role
-holding only SELECT on those relations and EXECUTE on that function (a subset of
-what M2b, #1233, and migration 283 grant the dashboard login), so a read of
-anything else fails here. The reads measure every age from the server's now(),
-so each fixture is placed relative to it.
+v_desired_state_current, and migration 283's irrigation_line, irrigation_command
+and irrigation_ledger (running[].cause, #1155). The reads run as a role holding
+only SELECT on those relations (a subset of what M2b, #1233, and migration 283
+grant the dashboard login), so a read of anything else fails here. The reads
+measure every age from the server's now(), so each fixture is placed relative to
+it.
 """
 
 from __future__ import annotations
@@ -60,24 +57,11 @@ SCHEMA_DDL = (
 MIGRATION_DDL = (
     ("db/migrations/280-desired-state-activity-log.sql", "CREATE TABLE public.desired_state (", ");\n"),
     ("db/migrations/280-desired-state-activity-log.sql", "CREATE VIEW public.v_desired_state_current AS", ";\n"),
-    (
-        "db/migrations/259-mcp-ordinary-runtime-boundary.sql",
-        "CREATE FUNCTION public.fn_mcp_armed_assignment_context()",
-        "$body$;\n",
-    ),
     ("db/migrations/280-desired-state-activity-log.sql", "CREATE TABLE public.activity_log (", ");\n"),
     ("db/migrations/283-irrigation-tables.sql", "CREATE TABLE public.irrigation_line (", ");\n"),
     ("db/migrations/283-irrigation-tables.sql", "CREATE TABLE public.irrigation_command (", ");\n"),
     ("db/migrations/283-irrigation-tables.sql", "CREATE TABLE public.irrigation_ledger (", ");\n"),
 )
-# Only the columns fn_mcp_armed_assignment_context() reads (migration 207 made the real ones).
-EXPERIMENT_STAND_INS = f"""
-CREATE TABLE {SCHEMA}.control_experiments (
-    experiment_id uuid PRIMARY KEY, greenhouse_id text NOT NULL DEFAULT 'vallery',
-    status text NOT NULL, armed_at timestamptz);
-CREATE TABLE {SCHEMA}.control_assignments (
-    assignment_id uuid PRIMARY KEY, experiment_id uuid NOT NULL, status text NOT NULL, valid_range tstzrange NOT NULL);
-"""
 READ_TABLES = (
     "climate",
     "diagnostics",
@@ -96,30 +80,7 @@ READ_TABLES = (
     "activity_log",  # API-13: a grow light's timed manual switch (manual_until) is its newest light.on/off row
 )
 READ_VIEWS = ("v_desired_state_current",)
-ALL_TABLES = (*READ_TABLES, "desired_state", "control_experiments", "control_assignments", "irrigation_line")
-# verdify_services.settings (API-07's lanes, VD-55) checks for an armed experiment through
-# activity.ARMED_EXPERIMENT_SQL, which names public.fn_mcp_armed_assignment_context(): a
-# stand-in there answers from this schema's copy, and remove() drops only the stand-in.
-STAND_IN = "vd54 reads stand-in"
-PUBLIC_ARMED_CONTEXT = f"""
-DO $stand_in$ BEGIN
-    IF to_regprocedure('public.fn_mcp_armed_assignment_context()') IS NULL THEN
-        CREATE FUNCTION public.fn_mcp_armed_assignment_context()
-        RETURNS TABLE (experiment_id uuid, greenhouse_id text, assignment_id uuid)
-        LANGUAGE sql STABLE AS $body$ SELECT * FROM {SCHEMA}.fn_mcp_armed_assignment_context() $body$;
-        COMMENT ON FUNCTION public.fn_mcp_armed_assignment_context() IS '{STAND_IN}';
-        REVOKE ALL ON FUNCTION public.fn_mcp_armed_assignment_context() FROM PUBLIC;
-    END IF;
-END $stand_in$;
-GRANT EXECUTE ON FUNCTION public.fn_mcp_armed_assignment_context() TO {ROLE};
-"""
-DROP_STAND_IN = f"""
-DO $stand_in$ BEGIN
-    IF obj_description(to_regprocedure('public.fn_mcp_armed_assignment_context()'), 'pg_proc') = '{STAND_IN}' THEN
-        DROP FUNCTION public.fn_mcp_armed_assignment_context();
-    END IF;
-END $stand_in$;
-"""
+ALL_TABLES = (*READ_TABLES, "desired_state", "irrigation_line")
 
 
 def extract(text: str, start: str, end: str) -> str:
@@ -133,7 +94,6 @@ def ddl() -> list[str]:
     statements = [extract(schema, start, end) for start, end in SCHEMA_DDL]
     # Now (API-02) reads the controller-health columns 314 and 315 added after the dump.
     statements.append(support.diagnostics_health_columns_sql(SCHEMA))
-    statements.append(EXPERIMENT_STAND_INS)
     statements.extend(extract((ROOT / path).read_text(), start, end) for path, start, end in MIGRATION_DDL)
     return statements
 
@@ -145,17 +105,14 @@ async def install(conn) -> None:
     await conn.execute(
         f"""
         DO $$ BEGIN CREATE ROLE {ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-        REVOKE ALL ON FUNCTION {SCHEMA}.fn_mcp_armed_assignment_context() FROM PUBLIC;
         GRANT USAGE ON SCHEMA {SCHEMA} TO {ROLE};
         GRANT SELECT ON {", ".join(f"{SCHEMA}.{name}" for name in (*READ_TABLES, *READ_VIEWS))} TO {ROLE};
-        GRANT EXECUTE ON FUNCTION {SCHEMA}.fn_mcp_armed_assignment_context() TO {ROLE};
         """
     )
-    await conn.execute(PUBLIC_ARMED_CONTEXT)
 
 
 async def remove(conn) -> None:
-    await conn.execute(f"RESET ROLE; {DROP_STAND_IN}")
+    await conn.execute("RESET ROLE")
     await conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
     await conn.execute(
         f"DO $$ BEGIN DROP OWNED BY {ROLE}; DROP ROLE {ROLE}; EXCEPTION WHEN undefined_object THEN NULL; END $$"
