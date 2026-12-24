@@ -173,6 +173,7 @@ def test_a_row_the_database_refuses_is_no_outage_and_blocks_nothing(db):
         asyncpg.UndefinedTableError("a migration is at work"),
         asyncpg.InsufficientPrivilegeError("a migration is at work"),
         asyncpg.InternalServerError("timescaledb: already loaded with a different version"),
+        asyncpg.OutdatedSchemaCacheError("a migration changed a type"),
     ],
     ids=lambda error: type(error).__name__,
 )

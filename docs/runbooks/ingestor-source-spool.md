@@ -399,3 +399,5 @@ controller's decision once a minute, and the readings of the reservoir probe. Th
 on disk only while it cannot take them. It is on with `VERDIFY_SOURCE_SPOOL_ENABLED=1` and has room for two days. The
 rows are stored under their own time after the climate queue is empty. `ingestor_spool_health` reports it as `history`,
 which is normally 0 rows. An ingestor from before this queue does not read the file: go back only when it is empty.
+A probe reading taken while climate rows still wait can land on a minute up to five minutes old, and the next reading
+can replace it there.

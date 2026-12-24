@@ -63,7 +63,8 @@ def database_at_fault(exc: BaseException, conn: asyncpg.Connection | None) -> bo
             exc,
             asyncpg.DataError | asyncpg.IntegrityConstraintViolationError | asyncpg.WithCheckOptionViolationError,
         )
-    return isinstance(exc, OSError)  # TimeoutError and a refused connection
+    # The driver's stale idea of a type that a migration changed; TimeoutError and a refused connection.
+    return isinstance(exc, asyncpg.InternalClientError | OSError)
 
 
 async def write(pool: asyncpg.Pool, kind: str, observed_at: datetime, payload: dict, store: Store) -> None:
