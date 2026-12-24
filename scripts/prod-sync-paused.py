@@ -21,7 +21,7 @@ the restore counts as a miss for that Deployment, and the restore goes on to the
 
 Step 5 also runs on any exit after step 3 begins: an error, Ctrl-C (SIGINT), SIGTERM, a closed terminal (SIGHUP) or
 the wait limit. A restore never stops at one failing Deployment: it tries all three, tries those that
-failed again for --restore-for seconds, and exits non-zero naming each one it could not restore.
+failed again for --restore-for seconds, and exits non-zero naming each one it could not restore. Status 2 or 3 says that it stopped before the scale to 0.
 
 Usage, from a checkout at the release commit:
     .venv/bin/python scripts/prod-sync-paused.py --revision <exact-main-sha> --operator <name>
@@ -86,6 +86,10 @@ def git_counts(render: str) -> dict[str, int]:
 
 RUN_ID = "prod-sync-paused-run"  # names the id of one run in the operation's info
 SUBMIT_ATTEMPTS = 5
+MIGRATION_SECONDS = 60.0  # no sync starts with less than this of the wait limit left
+REFUSED = "The request is invalid"  # the API server's answer (422) to a patch whose test failed
+UNKNOWN = "NOT KNOWN whether the sync was submitted; read the Application before you repeat"
+NOTHING_SCALED = 3  # exit status: stopped before the scale to 0, so there is nothing to give back
 RESTORE_PAUSE = 2.0  # seconds between two rounds of the restore
 
 
@@ -201,20 +205,29 @@ class Guard:
         """Read the Application after the scale and patch against that resourceVersion; retry on a conflict.
 
         Scaling the three makes them OutOfSync, so Argo CD rewrites the Application's status and its resourceVersion
-        moves: a version read before the scale fails the patch's test. Each failed attempt, the last one too, is
-        followed by a look whether it reached the API server although its kubectl call failed.
+        moves: a version read before the scale fails the patch's test. Only an attempt that the API server itself has
+        refused is made again. After any other failure it may have arrived: then the operation with our id is ours, and
+        without one nobody knows, so nothing is sent a second time. Every call and pause ends before the deadline.
         """
         last = ""
+        unclear = False
+        started = time.monotonic()
+        enough = min(MIGRATION_SECONDS, (deadline - started) / 2)
         for attempt in range(SUBMIT_ATTEMPTS + 1):
-            app = self.application()
+            try:
+                app = self.application(timeout=self.left(deadline))
+            except (GuardError, ValueError) as error:
+                raise GuardError(f"{UNKNOWN if unclear else 'the sync was not submitted'}: {error}") from error
             if self.ours(app):
                 return
+            if unclear:
+                raise GuardError(f"{UNKNOWN}: {last}")
             if self.running(app):
                 raise GuardError("an operation started on the Application meanwhile; not submitting")
             if attempt == SUBMIT_ATTEMPTS:
                 break
-            if time.monotonic() >= deadline:
-                raise GuardError(f"wait limit reached and the sync was not submitted: {last or 'no attempt was made'}")
+            if deadline - time.monotonic() < enough:
+                raise GuardError(f"too little of the wait limit is left, and the sync was not submitted: {last}")
             value = {
                 "info": [{"name": RUN_ID, "value": self.run_id}],
                 "initiatedBy": {"username": operator},
@@ -227,14 +240,28 @@ class Guard:
             ]
             try:
                 self.run(
-                    "patch", "application", APPLICATION, "-n", ARGO_NAMESPACE, "--type", "json", "-p", json.dumps(patch)
+                    "patch",
+                    "application",
+                    APPLICATION,
+                    "-n",
+                    ARGO_NAMESPACE,
+                    "--type",
+                    "json",
+                    "-p",
+                    json.dumps(patch),
+                    timeout=self.left(deadline),
                 )
                 return
             except GuardError as error:
                 last = str(error)
                 say(f"submit attempt failed, reading the Application again: {last}")
-                time.sleep(1)
+                unclear = REFUSED not in last
+                time.sleep(min(1.0, self.left(deadline)))
         raise GuardError(f"the sync was not submitted after {SUBMIT_ATTEMPTS} attempts: {last}")
+
+    @staticmethod
+    def left(deadline: float) -> float:
+        return max(0.0, deadline - time.monotonic())
 
     def wait_for_migrations(self, deadline: float, poll: float) -> str:
         phase = ""
@@ -319,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
         say(guard.wait_for_migrations(deadline, args.poll))
     except GuardError as error:
         say(f"stopped: {error}")
-        status = 1
+        status = 1 if guard.armed else NOTHING_SCALED
     except KeyboardInterrupt:
         say("interrupted")
         status = 130

@@ -61,6 +61,9 @@ if args[:2] == ["get", "application"]:
         "status": state["app_status"],
     }
     print(json.dumps(app))
+elif args[:2] == ["patch", "application"] and state["hang_patch"]:
+    save()
+    time.sleep(600)
 elif args[:2] == ["patch", "application"]:
     patch = json.loads(args[args.index("-p") + 1])
     if state["conflicts"] > 0:
@@ -69,7 +72,7 @@ elif args[:2] == ["patch", "application"]:
     if patch[0] != {"op": "test", "path": "/metadata/resourceVersion", "value": str(state["rv"])}:
         state["rejected"] += 1
         save()
-        sys.exit("The request is invalid: testing value /metadata/resourceVersion failed")
+        sys.exit("The request is invalid: the server rejected our request due to an error in our request")
     state["app_status"] = state["after_submit"]
     # Argo CD copies the operation into operationState once it runs, and keeps it there when it is over.
     state["app_status"]["operationState"]["operation"] = {**patch[2]["value"], **state["runs_as"]}
@@ -205,6 +208,7 @@ def stub(tmp_path, checkout, git_counts, short_render):
             "operation": None,
             "lose_patch_reply": faults.get("lose_patch_reply", False),
             "hang_scale_zero": faults.get("hang_scale_zero", False),
+            "hang_patch": faults.get("hang_patch", False),
             "hang_table": faults.get("hang_table", False),
         }
         (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
@@ -264,7 +268,7 @@ def test_the_submit_tests_the_version_read_after_the_scale(stub, git_counts):
 
 
 def test_a_conflict_on_submit_is_retried_with_a_fresh_read(stub, git_counts):
-    path, command = stub(FAILED, conflicts=2)
+    path, command = stub(FAILED, conflicts=2, max_wait="60")
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     state = read(path)
@@ -274,7 +278,7 @@ def test_a_conflict_on_submit_is_retried_with_a_fresh_read(stub, git_counts):
 
 
 def test_a_submit_that_keeps_conflicting_restores_without_a_sync(stub, git_counts):
-    path, command = stub(FAILED, conflicts=99)
+    path, command = stub(FAILED, conflicts=99, max_wait="60")
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 1
     assert "not submitted after 5 attempts" in proc.stderr
@@ -392,7 +396,7 @@ def test_a_running_operation_is_refused_before_anything_is_scaled(stub, git_coun
     state["app_status"] = {"operationState": {"phase": "Running"}}
     path.write_text(json.dumps(state), encoding="utf-8")
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert proc.returncode == 1
+    assert proc.returncode == 3  # so that a caller does not touch the three either
     assert not any("scale" in call for call in read(path)["calls"])
     assert read(path)["replicas"] == git_counts
 
@@ -489,7 +493,7 @@ def test_the_wait_limit_counts_from_the_moment_the_three_go_down(stub, git_count
     path, command = stub(STALLED, conflicts=3, max_wait="1")
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 1
-    assert "wait limit reached and the sync was not submitted" in proc.stderr
+    assert "too little of the wait limit is left, and the sync was not submitted" in proc.stderr
     state = read(path)
     assert "submitted" not in state
     assert_paused_then_restored(state, git_counts)
@@ -509,4 +513,26 @@ def test_an_operation_that_is_not_the_submitted_full_sync_ends_the_wait(stub, gi
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 1
     assert reason in proc.stderr
+    assert_paused_then_restored(read(path), git_counts)
+
+
+def test_a_lost_reply_without_a_trace_is_never_sent_again(stub, git_counts):
+    """Ours was accepted and is over, and what the Application shows now does not carry our id."""
+    path, command = stub(FAILED, lose_patch_reply=True, ends_at_once=True, runs_as={"info": []}, max_wait="60")
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 1
+    assert "NOT KNOWN whether the sync was submitted" in proc.stderr
+    state = read(path)
+    assert state["submits"] == 1
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_a_submit_that_hangs_ends_with_the_wait_limit(stub, git_counts):
+    """The calls of the submit get what is left of the limit, not their whole time."""
+    path, command = stub(FAILED, hang_patch=True, max_wait="4", call_timeout="60")
+    started = time.monotonic()
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=50)
+    assert time.monotonic() - started < 30
+    assert proc.returncode == 1
+    assert "NOT KNOWN whether the sync was submitted" in proc.stderr
     assert_paused_then_restored(read(path), git_counts)
