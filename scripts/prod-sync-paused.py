@@ -7,9 +7,12 @@ were what brought them back, so a sync that stopped at an early wave left them a
 
 1. reads each Deployment's replica count from the production render (the counts in Git);
 2. refuses unless no operation is running on the Application;
-3. scales the three to 0 and submits the full sync at the exact revision (the atomic patch of section 2);
-4. waits until the migrate hook has succeeded or the operation ends, at most --max-wait seconds. An ordinary sync
-   runs the hooks after it with the three up, so the pause does not wait for them;
+3. scales the three to 0 and submits the full sync at the exact revision (the atomic patch of section 2). The
+   operation carries an id of this run, so that a sync whose reply was lost is found again, running or over, and
+   nobody else's is taken for it;
+4. waits until the migrate hook has succeeded or the operation ends, at most --max-wait seconds from the scale to 0.
+   An ordinary sync runs the hooks after it with the three up, so the pause does not wait for them. When the limit
+   is reached before the sync is submitted, it is not submitted: its migration would meet the running API;
 5. restores each of the three to its Git count, whatever the outcome.
 
 It refuses before any change unless the checkout is at --revision with no change under deploy/k8s, so the counts
@@ -17,8 +20,8 @@ are the release's. Every kubectl call has a request timeout and a process timeou
 the restore counts as a miss for that Deployment, and the restore goes on to the next.
 
 Step 5 also runs on any exit after step 3 begins: an error, Ctrl-C (SIGINT), SIGTERM, a closed terminal (SIGHUP) or
-the wait limit. A restore never stops at one failing Deployment: it tries all three and exits non-zero naming each one
-it could not restore.
+the wait limit. A restore never stops at one failing Deployment: it tries all three, tries those that
+failed again for --restore-for seconds, and exits non-zero naming each one it could not restore.
 
 Usage, from a checkout at the release commit:
     .venv/bin/python scripts/prod-sync-paused.py --revision <exact-main-sha> --operator <name>
@@ -35,6 +38,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import yaml
@@ -80,7 +84,9 @@ def git_counts(render: str) -> dict[str, int]:
     return counts
 
 
+RUN_ID = "prod-sync-paused-run"  # names the id of one run in the operation's info
 SUBMIT_ATTEMPTS = 5
+RESTORE_PAUSE = 2.0  # seconds between two rounds of the restore
 
 
 def check_checkout(overlay: Path, revision: str) -> None:
@@ -106,6 +112,7 @@ class Guard:
         self.counts = counts
         self.call_timeout = call_timeout
         self.armed = False
+        self.run_id = uuid.uuid4().hex
 
     def run(self, *args: str, check: bool = True, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
         """One kubectl call, bounded twice: the API request and the process itself."""
@@ -123,28 +130,38 @@ class Guard:
         result = self.run("get", "application", APPLICATION, "-n", ARGO_NAMESPACE, "-o", "json", timeout=timeout)
         return json.loads(result.stdout)
 
-    def restore(self) -> list[str]:
-        """Raise each paused Deployment to its Git count; try all three; return the ones not restored."""
-        failed: list[str] = []
-        for name in PAUSED:
-            want = self.counts[name]
-            try:
-                live_text = self.run(
-                    "-n", NAMESPACE, "get", "deploy", name, "-o", "jsonpath={.spec.replicas}"
-                ).stdout.strip()
-                live = int(live_text) if live_text else 0
-                if live < want:
-                    self.run("-n", NAMESPACE, "scale", "deploy", name, f"--replicas={want}")
-                    say(f"restored {name} to {want} (was {live})")
-            except (GuardError, ValueError) as error:
-                say(f"could not restore {name} to {want}: {error}")
-                failed.append(name)
+    def restore(self, restore_for: float) -> list[str]:
+        """Raise each paused Deployment to its Git count: all three once, then the failed ones again until the time is up.
+
+        Returns the ones not restored.
+        """
+        deadline = time.monotonic() + restore_for
+        failed = [name for name in PAUSED if not self.restore_one(name)]
+        while failed and time.monotonic() < deadline:
+            time.sleep(min(RESTORE_PAUSE, max(0.0, deadline - time.monotonic())))
+            say(f"trying again: {', '.join(failed)}")
+            failed = [name for name in failed if not self.restore_one(name)]
         return failed
 
-    def restore_or_report(self) -> int:
+    def restore_one(self, name: str) -> bool:
+        want = self.counts[name]
+        try:
+            live_text = self.run(
+                "-n", NAMESPACE, "get", "deploy", name, "-o", "jsonpath={.spec.replicas}"
+            ).stdout.strip()
+            live = int(live_text) if live_text else 0
+            if live < want:
+                self.run("-n", NAMESPACE, "scale", "deploy", name, f"--replicas={want}")
+                say(f"restored {name} to {want} (was {live})")
+        except (GuardError, ValueError) as error:
+            say(f"could not restore {name} to {want}: {error}")
+            return False
+        return True
+
+    def restore_or_report(self, restore_for: float) -> int:
         if not self.armed:
             return 0
-        failed = self.restore()
+        failed = self.restore(restore_for)
         try:
             table = self.run("-n", NAMESPACE, "get", "deploy", *PAUSED, check=False)
             say(table.stdout.rstrip() or table.stderr.rstrip())
@@ -160,40 +177,51 @@ class Guard:
         state = (app.get("status") or {}).get("operationState")
         return app.get("operation") is not None or (state is not None and state.get("phase") not in TERMINAL)
 
-    @staticmethod
-    def ours(app: dict, revision: str, operator: str) -> bool:
-        operation = (
-            app.get("operation") or ((app.get("status") or {}).get("operationState") or {}).get("operation") or {}
-        )
-        return (operation.get("sync") or {}).get("revision") == revision and (operation.get("initiatedBy") or {}).get(
-            "username"
-        ) == operator
+    def ours(self, app: dict) -> bool:
+        """Whether this run submitted the Application's operation, requested, running or over.
+
+        Raises when it is ours and not the full sync without prune that was submitted.
+        """
+        state = (app.get("status") or {}).get("operationState") or {}
+        operation = app.get("operation") or state.get("operation") or {}
+        if {"name": RUN_ID, "value": self.run_id} not in (operation.get("info") or []):
+            return False
+        sync = operation.get("sync") or {}
+        if sync.get("resources") or sync.get("prune"):
+            raise GuardError(f"our operation is not a full sync without prune: {json.dumps(sync)}")
+        return True
 
     def precheck(self) -> None:
         if self.running(self.application()):
             raise GuardError("an operation is running on the Application; inspect it before submitting another")
 
-    def submit(self, revision: str, operator: str) -> None:
+    def submit(self, revision: str, operator: str, deadline: float) -> None:
         """Read the Application after the scale and patch against that resourceVersion; retry on a conflict.
 
         Scaling the three makes them OutOfSync, so Argo CD rewrites the Application's status and its resourceVersion
-        moves: a version read before the scale fails the patch's test.
+        moves: a version read before the scale fails the patch's test. Each failed attempt, the last one too, is
+        followed by a look whether it reached the API server although its kubectl call failed.
         """
         last = ""
-        for _ in range(SUBMIT_ATTEMPTS):
+        for attempt in range(SUBMIT_ATTEMPTS + 1):
             app = self.application()
+            if self.ours(app):
+                return
             if self.running(app):
-                if self.ours(app, revision, operator):
-                    return  # an earlier attempt reached the API server although its kubectl call failed
                 raise GuardError("an operation started on the Application meanwhile; not submitting")
+            if attempt == SUBMIT_ATTEMPTS:
+                break
+            if time.monotonic() >= deadline:
+                raise GuardError(f"wait limit reached and the sync was not submitted: {last or 'no attempt was made'}")
+            value = {
+                "info": [{"name": RUN_ID, "value": self.run_id}],
+                "initiatedBy": {"username": operator},
+                "sync": {"revision": revision, "prune": False},
+            }
             patch = [
                 {"op": "test", "path": "/metadata/resourceVersion", "value": app["metadata"]["resourceVersion"]},
                 {"op": "add", "path": "/status/operationState", "value": None},
-                {
-                    "op": "add",
-                    "path": "/operation",
-                    "value": {"initiatedBy": {"username": operator}, "sync": {"revision": revision, "prune": False}},
-                },
+                {"op": "add", "path": "/operation", "value": value},
             ]
             try:
                 self.run(
@@ -206,18 +234,20 @@ class Guard:
                 time.sleep(1)
         raise GuardError(f"the sync was not submitted after {SUBMIT_ATTEMPTS} attempts: {last}")
 
-    def wait_for_migrations(self, max_wait: float, poll: float) -> str:
-        deadline = time.monotonic() + max_wait
+    def wait_for_migrations(self, deadline: float, poll: float) -> str:
+        phase = ""
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return f"wait limit of {max_wait:g} s reached"
+                return f"wait limit reached (phase {phase or 'not started'})"
             try:
                 app = self.application(timeout=remaining)
             except (GuardError, ValueError) as error:
                 say(f"could not read the Application, still waiting: {error}")
                 time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
                 continue
+            if not self.ours(app):
+                raise GuardError("the operation on the Application is no longer the one submitted here")
             state = (app.get("status") or {}).get("operationState") or {}
             phase = state.get("phase") or ""
             resources = (state.get("syncResult") or {}).get("resources") or []
@@ -225,8 +255,6 @@ class Guard:
                 return f"operation ended {phase}"
             if any(r.get("name") == MIGRATE_HOOK and r.get("hookPhase") == "Succeeded" for r in resources):
                 return "migrate hook done"
-            if time.monotonic() >= deadline:
-                return f"wait limit of {max_wait:g} s reached (phase {phase or 'not started'})"
             time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
 
 
@@ -245,11 +273,17 @@ def main(argv: list[str] | None = None) -> int:
         "--max-wait",
         type=float,
         default=120.0,
-        help="seconds to wait for the migrate hook (default %(default)g). The API needs about 40 s more to answer "
+        help="seconds from the scale to 0 to the restore, if the migrate hook is not done before (default %(default)g). The API needs about 40 s more to answer "
         "again, and the alert for a dead route rings after 3 minutes",
     )
     parser.add_argument("--poll", type=float, default=10.0)
     parser.add_argument("--call-timeout", type=float, default=20.0, help="seconds allowed for each kubectl call")
+    parser.add_argument(
+        "--restore-for",
+        type=float,
+        default=180.0,
+        help="seconds in which a Deployment that could not be restored is tried again (default %(default)g)",
+    )
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("--revision must be a full 40-character commit")
@@ -271,10 +305,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         guard.precheck()
         guard.armed = True
+        deadline = time.monotonic() + args.max_wait
         guard.run("-n", NAMESPACE, "scale", "deploy", *PAUSED, "--replicas=0")
-        guard.submit(args.revision, args.operator)
+        guard.submit(args.revision, args.operator, deadline)
         say("sync submitted; waiting for the migrate hook")
-        say(guard.wait_for_migrations(args.max_wait, args.poll))
+        say(guard.wait_for_migrations(deadline, args.poll))
     except GuardError as error:
         say(f"stopped: {error}")
         status = 1
@@ -288,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         # No signal may cut the restore short; every kubectl call in it is time-bounded instead.
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(signum, signal.SIG_IGN)
-        restore_status = guard.restore_or_report()
+        restore_status = guard.restore_or_report(args.restore_for)
     return status or restore_status
 
 

@@ -148,14 +148,15 @@ serving. Do not pause otherwise: a paused API also fails any scheduled job that 
 
 **How the counts come back.** The sync is not what restores them. `scripts/prod-sync-paused.py` reads the three
 replica counts from the render, scales the three to 0, submits the full sync and restores each to its Git count as
-soon as the migrate hook has succeeded or the operation ends, and after two minutes in any case: the API needs about
-40 seconds more to answer again, and the alert for a dead route rings after three minutes. For a migration that is
-known to take longer, give `--max-wait <seconds>`: a login check that meets its locks can make the hook fail, and then
-nothing has changed. The restore also runs when the script stops on an error, on Ctrl-C or on SIGTERM; it tries all
-three even when one fails, and exits non-zero naming any it could not restore. A sync that fails or stops in any wave
-therefore leaves the three at their Git counts; the later waves only re-apply the same counts.
-`tests/test_prod_sync_paused.py` runs it against the production render for a failed sync, a stalled sync, Ctrl-C,
-SIGTERM and a failing Deployment.
+soon as the migrate hook has succeeded or the operation ends, and two minutes after the scale in any case: the API
+needs about 40 seconds more to answer again, and the alert for a dead route rings after three minutes. For a migration
+that is known to take longer, give `--max-wait <seconds>`: a login check that meets its locks can make the hook fail,
+and then nothing has changed. The restore also runs when the script stops on an error, on Ctrl-C or on SIGTERM; it
+tries all three even when one fails, tries the failed ones again for three minutes, and exits non-zero naming any it
+could not restore. The operation carries an id of the run, so a sync whose reply was lost is found again and not sent
+twice. A sync that fails or stops in any wave therefore leaves the three at their Git counts; the later waves only
+re-apply the same counts. `tests/test_prod_sync_paused.py` runs it against the production render for a failed sync, a
+stalled sync, Ctrl-C, SIGTERM and a failing Deployment.
 
 The procedure for a full sync whose hook takes such locks:
 

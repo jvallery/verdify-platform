@@ -71,10 +71,15 @@ elif args[:2] == ["patch", "application"]:
         save()
         sys.exit("The request is invalid: testing value /metadata/resourceVersion failed")
     state["app_status"] = state["after_submit"]
+    # Argo CD copies the operation into operationState once it runs, and keeps it there when it is over.
+    state["app_status"]["operationState"]["operation"] = {**patch[2]["value"], **state["runs_as"]}
     state["submitted"] = patch
+    state["submits"] = state.get("submits", 0) + 1
     state["rv"] += 1
     if state["lose_patch_reply"]:
-        state["operation"] = patch[2]["value"]  # applied, but the reply never reached the caller
+        # Applied, but the reply never reached the caller. A sync that fails at once is over before the next read.
+        if not state["ends_at_once"]:
+            state["operation"] = patch[2]["value"]
         save()
         sys.exit("Unable to connect to the server: net/http: request canceled")
     save()
@@ -86,6 +91,8 @@ elif args[:3] == ["-n", "verdify-prod", "scale"]:
             sys.exit("scale refused")
         state["replicas"][name] = replicas
     state["rv"] += 1  # the Deployments go OutOfSync and Argo CD rewrites the Application's status
+    if replicas == 0:
+        state["operation"] = state["starts_meanwhile"]
     save()
     if replicas == 0 and state["hang_scale_zero"]:
         time.sleep(600)
@@ -94,7 +101,9 @@ elif args[:4] == ["-n", "verdify-prod", "get", "deploy"] and "-o" in args:
     save()
     if name in state["hang_get"]:
         time.sleep(600)
-    if name in state["fail_get"]:
+    if name in state["fail_get"] or state["fail_get_once"].pop(name, None):
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        save()
         sys.exit("get refused")
     print(state["replicas"][name], end="")
 elif args[:4] == ["-n", "verdify-prod", "get", "deploy"]:
@@ -188,7 +197,11 @@ def stub(tmp_path, checkout, git_counts, short_render):
             "after_submit": after_submit,
             "fail_get": faults.get("fail_get", []),
             "hang_get": faults.get("hang_get", []),
+            "fail_get_once": dict.fromkeys(faults.get("fail_get_once", []), True),
             "fail_scale": [],
+            "starts_meanwhile": faults.get("starts_meanwhile"),
+            "runs_as": faults.get("runs_as", {}),
+            "ends_at_once": faults.get("ends_at_once", False),
             "operation": None,
             "lose_patch_reply": faults.get("lose_patch_reply", False),
             "hang_scale_zero": faults.get("hang_scale_zero", False),
@@ -213,6 +226,8 @@ def stub(tmp_path, checkout, git_counts, short_render):
             faults.get("max_wait", "5"),
             "--call-timeout",
             faults.get("call_timeout", "20"),
+            "--restore-for",
+            faults.get("restore_for", "1"),
         ]
         return tmp_path / "state.json", command
 
@@ -404,3 +419,67 @@ def test_a_hung_summary_still_ends_with_not_restored(stub, git_counts, own_time)
     assert proc.returncode == 1
     assert "Traceback" not in proc.stderr
     assert proc.stderr.rstrip().splitlines()[-1].startswith("NOT RESTORED: verdify-api")
+
+
+def test_a_restore_that_fails_once_is_tried_again(stub, git_counts):
+    """The API server can be away for the one second in which a Deployment is given back."""
+    path, command = stub(FAILED, fail_get_once=list(PAUSED), restore_for="60")
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "NOT RESTORED" not in proc.stderr
+    assert_paused_then_restored(read(path), git_counts)
+
+
+@pytest.mark.parametrize("conflicts", [0, 4])
+def test_a_lost_reply_of_a_sync_that_is_over_already_is_not_sent_again(stub, git_counts, conflicts):
+    """With four conflicts before it, the lost reply is that of the last attempt."""
+    path, command = stub(FAILED, lose_patch_reply=True, ends_at_once=True, conflicts=conflicts, max_wait="60")
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "operation ended Failed" in proc.stderr
+    state = read(path)
+    assert state["submits"] == 1
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_a_sync_of_the_same_operator_and_commit_is_not_taken_for_ours(stub, git_counts, checkout):
+    """Somebody else starts one between the check and the submit, and only for one object."""
+    other = {
+        "initiatedBy": {"username": "test"},
+        "sync": {"revision": checkout[1], "resources": [{"kind": "ConfigMap", "name": "x"}]},
+    }
+    path, command = stub(FAILED, starts_meanwhile=other)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 1
+    assert "an operation started on the Application meanwhile" in proc.stderr
+    state = read(path)
+    assert "submitted" not in state
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_the_wait_limit_counts_from_the_moment_the_three_go_down(stub, git_counts):
+    """Conflicts cost a second each. After the limit no sync starts: its migration would meet the running API."""
+    path, command = stub(STALLED, conflicts=3, max_wait="1")
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 1
+    assert "wait limit reached and the sync was not submitted" in proc.stderr
+    state = read(path)
+    assert "submitted" not in state
+    assert_paused_then_restored(state, git_counts)
+
+
+@pytest.mark.parametrize(
+    ("runs_as", "reason"),
+    [
+        ({"sync": {"resources": [{"kind": "ConfigMap", "name": "x"}]}}, "not a full sync without prune"),
+        ({"sync": {"prune": True}}, "not a full sync without prune"),
+        ({"info": []}, "no longer the one submitted here"),
+    ],
+)
+def test_an_operation_that_is_not_the_submitted_full_sync_ends_the_wait(stub, git_counts, runs_as, reason):
+    """A sync of named objects runs no hook, so nothing of it is worth waiting for."""
+    path, command = stub(STALLED, runs_as=runs_as, max_wait="60")
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 1
+    assert reason in proc.stderr
+    assert_paused_then_restored(read(path), git_counts)
