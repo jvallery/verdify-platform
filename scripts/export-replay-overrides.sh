@@ -7,10 +7,14 @@
 # (see docs/plans/firmware-stabilization-plan.md — the plan file at
 # .claude-agents/iris-dev/plans/yo-iris-dev-you-help-humming-stonebraker.md).
 #
-# Usage: ./scripts/export-replay-overrides.sh [days]  (default: all history)
+# Usage: ./scripts/export-replay-overrides.sh [days]
+#   Without days, or with 0, a packed export that is already in OUTDIR is continued: its rows stay as they are, and the
+#   newer ones follow. The database cannot make the old rows again: it keeps the readbacks of the settings for 90 days
+#   and the events with the outdoor age for 35 days (342). Rows that were not exported in time have no settings, or hold
+#   an estimate of the age.
 set -euo pipefail
 
-DAYS=${1:-0}  # 0 = all history
+DAYS=${1:-0}  # 0 = continue the export in OUTDIR, or all history
 # OUTDIR is env-overridable so Makefile targets can pin output directly into
 # the firmware worktree's test/data/. Default preserves the original location
 # for standalone invocations from the main repo.
@@ -18,10 +22,18 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUTDIR=${OUTDIR:-"$SCRIPT_DIR/../firmware/test/data"}
 mkdir -p "$OUTDIR"
 OUTFILE="$OUTDIR/replay_overrides.csv"
+LAST=""  # the time of the last row that is kept
 
 if [ "$DAYS" -eq 0 ]; then
     WHERE="c.temp_avg IS NOT NULL AND c.vpd_avg IS NOT NULL AND c.rh_avg IS NOT NULL"
-    echo "Exporting all history from climate + occupancy + equipment_state + mode_reason..."
+    if [ -f "$OUTFILE.gz" ]; then
+        LAST=$(gzip -cd "$OUTFILE.gz" | tail -n 1 | cut -f 1)
+        [[ "$LAST" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}\ [0-9:.]+\+00$ ]] || { echo "no time in the last row of $OUTFILE.gz" >&2; exit 1; }
+        WHERE="c.ts > TIMESTAMPTZ '$LAST' AND $WHERE"
+        echo "Exporting what came after $LAST..."
+    else
+        echo "Exporting all history from climate + occupancy + equipment_state + mode_reason..."
+    fi
 else
     WHERE="c.ts >= now() - interval '${DAYS} days' AND c.temp_avg IS NOT NULL AND c.vpd_avg IS NOT NULL AND c.rh_avg IS NOT NULL"
     echo "Exporting last ${DAYS} days..."
@@ -200,7 +212,7 @@ echo "  reading setpoint readback batches..."
 # actual climate row (the seed) plus the batches after it. Readbacks are stored
 # on change (#1662), so each batch is merged into the configuration in force.
 SETPOINT_ARGS=(--climate "$TMP_ROOT/climate.tsv")
-if [ "$DAYS" -eq 0 ]; then SETPOINT_ARGS+=(--all-history); fi
+if [ "$DAYS" -eq 0 ] && [ -z "$LAST" ]; then SETPOINT_ARGS+=(--all-history); fi
 SETPOINT_SQL=$(python3 "$SCRIPT_DIR/replay_setpoint_export.py" "${SETPOINT_ARGS[@]}")
 verdify_psql -c "$SETPOINT_SQL" > "$TMP_ROOT/setpoints.tsv"
 
@@ -281,8 +293,9 @@ COPY (
 " > "$TMP_ROOT/outdoor-device.tsv"
 
 echo "  merging ordered sources locally..."
-python3 - "$TMP_ROOT" "$OUTFILE" "$SCRIPT_DIR" <<'PY'
+python3 - "$TMP_ROOT" "$OUTFILE" "$SCRIPT_DIR" "${LAST:+$OUTFILE.gz}" <<'PY'
 import csv
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -443,6 +456,9 @@ try:
             extrasaction="ignore",
         )
         writer.writeheader()
+        if sys.argv[4]:
+            with gzip.open(sys.argv[4], "rt", newline="") as kept:
+                writer.writerows(csv.DictReader(kept, delimiter="\t"))
 
         for climate in climate_rows:
             ts = climate["ts"]
