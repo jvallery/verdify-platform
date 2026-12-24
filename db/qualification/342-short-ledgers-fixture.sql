@@ -78,24 +78,27 @@ BEGIN
     END IF;
 END $rows$;
 
--- The oldest day that can still be stored again keeps its relay figures, and the day before it is refused.
+-- The day 31 days back keeps its relay figures and its share of counter samples, and the day 34 days back is refused.
+-- For the two days in between it depends on the hour and on a change of the clock.
 DO $record$
 DECLARE
-    v_day constant date := (now() AT TIME ZONE 'America/Denver')::date - 32;
+    v_day constant date := (now() AT TIME ZONE 'America/Denver')::date - 31;
     v_before jsonb;
     v_after jsonb;
 BEGIN
-    SELECT jsonb_agg(to_jsonb(d) - 'computed_at' ORDER BY d.equipment) INTO v_before
+    SELECT jsonb_agg(to_jsonb(d) - 'computed_at' ORDER BY d.equipment)
+           || to_jsonb((SELECT r.counter_sample_pct FROM public.daily_record r WHERE r.date = v_day)) INTO v_before
       FROM public.daily_relay_record d WHERE d.date = v_day;
     PERFORM public.fn_daily_record_store(v_day);
-    SELECT jsonb_agg(to_jsonb(d) - 'computed_at' ORDER BY d.equipment) INTO v_after
+    SELECT jsonb_agg(to_jsonb(d) - 'computed_at' ORDER BY d.equipment)
+           || to_jsonb((SELECT r.counter_sample_pct FROM public.daily_record r WHERE r.date = v_day)) INTO v_after
       FROM public.daily_relay_record d WHERE d.date = v_day;
     IF v_before IS NULL OR v_before IS DISTINCT FROM v_after THEN
-        RAISE EXCEPTION 'storing % again changed its relay figures from % to %', v_day, v_before, v_after;
+        RAISE EXCEPTION 'storing % again changed its figures from % to %', v_day, v_before, v_after;
     END IF;
     BEGIN
-        PERFORM public.fn_daily_record_store(v_day - 1);
-        RAISE EXCEPTION 'the day before % was stored again without all of its samples', v_day;
+        PERFORM public.fn_daily_record_store(v_day - 3);
+        RAISE EXCEPTION '% was stored again without all of its samples', v_day - 3;
     EXCEPTION WHEN invalid_parameter_value THEN
         NULL;
     END;
@@ -146,7 +149,7 @@ SELECT 'QUALIFY native_fixture ' || json_build_object(
         'the_oldest_and_newest_event_of_each_ledger_are_refused_as_repeats',
         'every_row_of_35_days_is_back_and_nothing_older',
         'the_daily_job_runs_once_a_day_and_deletes_nothing_more',
-        'the_oldest_day_keeps_its_relay_figures_and_the_day_before_is_refused',
+        'a_day_31_back_keeps_its_figures_and_a_day_34_back_is_refused',
         'only_the_owner_reads_the_statistics_and_the_ledgers',
         'every_login_passes_its_check'),
     'ledgers', (SELECT json_object_agg(c.relname, json_build_object(
