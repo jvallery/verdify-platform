@@ -358,9 +358,13 @@ def test_the_reviewer_sees_its_earlier_proposals_beside_the_band_in_force():
     context["band"] = {"band_temp_low_sm": 71.8, "band_vpd_high_sm": 1.49}
     assert _input(**context)[heading].splitlines()[2:] == ["|2026-12-06|no|band_temp_low_sm 69.8 (now 71.8)|"]
 
-    applied = {"day": date(2026, 11, 19), "anchors": {"band_vpd_high_sm": 1.49, "band_temp_target_sm": 80.5}}
+    applied = {"day": date(2026, 11, 19), "anchors": {"band_vpd_high_sm": 1.49}}
     assert _input(band=context["band"], proposals=[applied])[heading].splitlines()[2:] == [
-        "|2026-11-19|yes|band_vpd_high_sm 1.49 (now 1.49), band_temp_target_sm 80.5|"
+        "|2026-11-19|yes|band_vpd_high_sm 1.49 (now 1.49)|"
+    ]
+    applied["anchors"]["band_temp_target_sm"] = 80.5  # a value that the band read does not hold
+    assert _input(band=context["band"], proposals=[applied])[heading].splitlines()[2:] == [
+        "|2026-11-19|-|band_vpd_high_sm 1.49 (now 1.49), band_temp_target_sm 80.5|"
     ]
     assert _input(proposals=[applied])[heading].splitlines()[2].split("|")[2] == "-"  # the band could not be read
     assert _input(proposals=[])[heading] == "None."
@@ -380,3 +384,19 @@ def test_the_drying_minutes_have_one_total_and_leave_the_runtime_to_the_record()
     ]
     assert note.startswith("How long drying ran is drying_h in the daily record")
     assert _input(drying={})["The law's drying record (minutes with drying wanted)"] == "Drying was not wanted."
+
+
+def test_the_defaults_of_a_failed_band_read_are_not_shown_as_the_band_in_force(monkeypatch):
+    from tasks import band_anchors
+
+    def shown(origin):
+        async def read(conn):
+            return {"band_temp_low_sm": 71.8}, origin
+
+        monkeypatch.setattr(band_anchors, "crop_band_anchor_values", read)
+        conn = Conn(fetchrow={"last_day": None, "days": None})
+        return asyncio.run(heartbeat.gather_review_context(conn, date(2026, 12, 15))).get("band")
+
+    assert shown(band_anchors.ANCHOR_ORIGIN_DB) == {"band_temp_low_sm": 71.8}
+    assert shown(band_anchors.ANCHOR_ORIGIN_TABLE_ERROR) is None
+    assert shown(band_anchors.ANCHOR_ORIGIN_TABLE_ABSENT) is None

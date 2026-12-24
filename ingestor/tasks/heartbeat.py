@@ -354,7 +354,7 @@ SELECT review_date, (band_proposal->'anchors')::text AS anchors
 
 async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> dict:
     """The record a review reads (contracts/reviewer.md). Each part degrades to "not available" on its own."""
-    from .band_anchors import crop_band_anchor_values
+    from .band_anchors import ANCHOR_ORIGIN_DB, crop_band_anchor_values
 
     context: dict = {}
     try:
@@ -366,8 +366,9 @@ async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> 
     except asyncpg.PostgresError as exc:
         log.warning("review context: daily record read failed: %s", type(exc).__name__)
     try:
-        band, _origin = await crop_band_anchor_values(conn)
-        context["band"] = band
+        band, origin = await crop_band_anchor_values(conn)
+        if origin == ANCHOR_ORIGIN_DB:  # otherwise these are the registry's defaults, not the band in force
+            context["band"] = band
     except Exception as exc:  # the band reader degrades on its own; a failure here only drops the section
         log.warning("review context: band read failed: %s", type(exc).__name__)
     try:

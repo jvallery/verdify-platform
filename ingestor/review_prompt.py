@@ -341,12 +341,15 @@ def _proposals_text(proposals: Sequence[Mapping[str, Any]] | None, band: Mapping
     for proposal in proposals:
         anchors = proposal["anchors"]
         known = [name for name in anchors if name in band]
-        in_force = all(abs(band[name] - anchors[name]) < 0.005 for name in known)
+        if any(abs(band[name] - anchors[name]) >= 0.005 for name in known):
+            in_force = "no"
+        else:
+            in_force = "yes" if len(known) == len(anchors) else "-"
         values = ", ".join(
             f"{name} {_fmt(value)}" + (f" (now {_fmt(band[name])})" if name in band else "")
             for name, value in anchors.items()
         )
-        rows.append((proposal["day"], "-" if not known else "yes" if in_force else "no", values))
+        rows.append((proposal["day"], in_force, values))
     return _table(("review of", "in force", "proposed"), rows)
 
 
