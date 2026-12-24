@@ -191,6 +191,23 @@ def test_a_database_that_cannot_write_just_now_costs_no_row(db, error):
     assert history_spool.spool().backlog()[0] == 2
 
 
+def test_a_long_queue_is_stored_in_several_short_passes(db, monkeypatch):
+    clock = iter(range(100))
+    monkeypatch.setattr(history_spool.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(history_spool, "DRAIN_S", 3)
+
+    async def play():
+        db.away = True
+        for minute in range(4):
+            await history_spool.write(db, "hydro", T0 + timedelta(minutes=minute), {"hydro_ph": 6.1}, hydro.store_late)
+        db.away = False
+        assert await history_spool.drain(db, {"hydro": (None, hydro.store_late)}) == 2
+        assert await history_spool.drain(db, {"hydro": (None, hydro.store_late)}) == 2
+
+    asyncio.run(play())
+    assert times(db, "climate", 1) == minutes(0, 1, 2, 3)
+
+
 def test_a_mistake_in_the_program_does_not_hold_up_the_rows_behind_it(db):
     async def wrong_call(_conn, _at, _payload):
         raise asyncpg.InterfaceError("the server expects 2 arguments for this query, 3 were passed")

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +28,9 @@ log = logging.getLogger("ingestor.history")
 # Two days of an outage: 2,880 decisions, 576 power samples and 576 probe readings.
 MAX_ROWS = 4032
 DB_WAIT_S = 10.0
-DRAIN_ROWS = 200
+# A pass begins no new row after DRAIN_S. The first decision on a new connection takes seconds, so one row may take longer.
+DRAIN_S = 5.0
+DRAIN_WAIT_S = 30.0
 
 # Stores one payload under the time at which it was observed.
 Store = Callable[[asyncpg.Connection, datetime, dict], Awaitable[object]]
@@ -98,8 +101,11 @@ async def drain(pool: asyncpg.Pool, stores: Mapping[str, tuple[str | None, Store
 
     async def oldest() -> int:
         stored = 0
+        end = time.monotonic() + DRAIN_S
         async with pool.acquire() as conn:
-            for kind, identity, event in spool().rows()[:DRAIN_ROWS]:
+            for kind, identity, event in spool().rows():
+                if time.monotonic() >= end:
+                    break
                 try:
                     table, store = stores[kind]
                     at = datetime.fromisoformat(event["observed_at"])
@@ -115,6 +121,6 @@ async def drain(pool: asyncpg.Pool, stores: Mapping[str, tuple[str | None, Store
                 spool().acknowledge([identity])
         return stored
 
-    stored = await within(DB_WAIT_S, oldest())
+    stored = await within(DRAIN_WAIT_S, oldest())
     log.info("%d waiting rows stored", stored)
     return stored
