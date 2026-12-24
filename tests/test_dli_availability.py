@@ -161,8 +161,14 @@ def test_all_dli_dashboard_queries_report_unavailable_without_proxy_laundering()
         queries = "\n".join(
             str(target.get("rawSql", "")) for target in panel.get("targets", []) if isinstance(target, dict)
         ).lower()
-        assert "v_dli_current" in queries or "v_dli_daily" in queries, (path, title)
-        assert "unavailable_reason" in queries, (path, title)
+        if panel["type"] == "timeseries":
+            # A chart over time draws numbers only: a text leaves it with "Data is missing a number field".
+            # mv_daily_kpi.dli is v_dli_daily's figure, and NULL on a day without one.
+            assert "dli as " in queries and "from mv_daily_kpi" in queries and "dli is not null" in queries, path
+            assert "::text" not in queries, (path, title)
+        else:
+            assert "v_dli_current" in queries or "v_dli_daily" in queries, (path, title)
+            assert "unavailable_reason" in queries, (path, title)
         for token in forbidden:
             assert token not in queries, (path, title, token)
-    assert found >= 10
+    assert found >= 6

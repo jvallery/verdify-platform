@@ -24,11 +24,11 @@ A small computer on the wall of the greenhouse decides the climate by itself. On
 
 ## The band
 
-The band is the range in which the greenhouse should stay. It has four lines: the lowest and the highest temperature, and the lowest and the highest drying power of the air. The owner sets each line for sunrise, solar noon, sunset and solar midnight, which makes 16 values. The controller draws a smooth curve through them, so the band follows the sun and the length of the day.
+The band is the range in which the greenhouse should stay. It has four lines: the lowest and the highest temperature, which we call the low line and the high line, and the lowest and the highest drying power of the air, the low and the high drying line. The owner sets each line for four moments: sunrise, solar noon (when the sun is highest), sunset and solar midnight (half a day after solar noon). That makes 16 values. The controller draws a smooth curve through them, so the band follows the sun and the length of the day.
 
 <!-- block: band-values -->
 
-Only the owner, signed in, can change these values. No program and no AI does. The editor refuses a band narrower than 6.5 F or 0.35 kPa, because in a narrower one heating and cooling, or drying and fogging, could work against each other.
+Only the owner, signed in, can change these values. No other software and no AI does. The editor refuses a band narrower than 6.5 F or 0.35 kPa, because in a narrower one heating and cooling, or drying and fogging, could work against each other.
 
 ### Drying power
 
@@ -48,19 +48,19 @@ Drying power is how strongly the air pulls water out of the leaves. It is measur
 | 8. Too hot | at 100 F | below 100 F | Vent open, both fans on, both heaters off, whatever the band says. |
 | 9. Too cold | at 40 F | above 40 F | Both heaters on, vent shut, fans, fog and mist off, whatever the band says. |
 
-Fog and mist wait while the greenhouse is below its low line. The fogger also waits while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
+Fog and mist wait while the greenhouse is below its low line. They also wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
 
-Drying costs heat, so rule 7 has conditions. The dew point outdoors must be at least 3 F lower than indoors, the greenhouse at least 1.5 F above its low line, the furnace off, and nothing being cooled. The heat lost for each kilogram of water must also stay under a limit that the owner sets: 0.7 kWh, unless he changes it.
+Drying costs heat, so rule 7 has conditions. The dew point outdoors must be at least 3 F lower than indoors, the greenhouse at least 1.5 F above its low line, the furnace off, and nothing being cooled. The heat lost for each kilogram of water must also stay under a limit that the owner sets. On December 22, 2026 it was 0.7 kWh.
 
 The code is public, and you can read [the rules as the controller runs them](https://github.com/jvallery/verdify-platform/blob/main/firmware/lib/climate_law.h).
 
 ## The rules at work
 
-Look at the waves in the green line. In the cold months each one is a run of the furnace.
+Look at the waves in the green line. In the cold months each one is a run of the furnace. The yellow area is the sun: it shows only when the sun was stronger or weaker, so it has no scale.
 
 <iframe class="home-panel-card__iframe" title="Temperature against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=30&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
-The second chart shows drying power for the same hours. Low is humid, high is dry.
+The second chart shows drying power, VPD in its legend, for the same hours. Low is humid, high is dry. The space below zero only holds the bars of the machines.
 
 <iframe class="home-panel-card__iframe" title="Drying power against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=31&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
@@ -76,7 +76,7 @@ A person can start the fogger or the fans by hand for a limited time. Rules 8 an
 
 ## What it does not do
 
-The controller makes no plan, uses no forecast, does not learn and does not change its own numbers. We tried a perfect forecast in a simulation: heating, cooling or drying in advance would have saved at most 0.02 therm of gas a day, less than two cents. The best use we found, a little less electric heat before and during sunshine, would have saved less than ten cents a day, and most of that needs no forecast. Until November 16, 2026 an AI wrote plans for the controller. We measured [what the AI did](/ai) and took it out.
+The controller makes no plan, uses no forecast, does not learn and does not change its own numbers. We tried a perfect forecast in a simulation: heating, cooling or drying in advance would have saved less than two cents of gas a day. The best use we found, a little less electric heat before and during sunshine, would have saved less than ten cents a day, and most of that needs no forecast. Until November 16, 2026 an AI wrote plans for the controller. We measured [what the AI did](/ai) and took it out.
 
 The rules are young. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
 
@@ -89,13 +89,13 @@ The rules are young. By December 22, 2026 the greenhouse had never needed rules 
 | All four wall probes | It takes the temperature from the sensor in its own case, less 1.6 F. Fog, mist and drying stop. |
 | That sensor too | It goes by the outdoor temperature. Without that, it switches all climate machines off. |
 | The home automation server | The lamps cannot be switched. They are the only part that needs another computer. |
-| All heat, until the greenhouse freezes | Below 32 F the air probes give no reading. The controller would then keep the gas furnace off, even after the gas or the power came back. |
+| All heat, until the greenhouse freezes | With the software of December 23, 2026 no air probe gives a reading below 32 F, not even the one in the controller's case. The controller then keeps the gas furnace off, even after the gas or the power comes back. |
 | The controller itself | Nothing heats the greenhouse. There is no thermostat behind it. |
 
-As far as we know the greenhouse has never frozen: up to December 22, 2026 the lowest reading at any wall was 40.1 F. In the next program for the controller the probes will work below 32 F too.
+As far as we know the greenhouse has never frozen: up to December 22, 2026 the lowest reading at any wall was 40.1 F. On December 23, 2026 new software with which the probes also work below 32 F was ready, but not yet loaded.
 
 When the greenhouse stays below 55 F for 15 minutes, falls below 40 F or rises above 100 F, the owner gets a message on the phone. Since December 23, 2026 another message comes earlier: when the furnace is on and the greenhouse still gets colder. If the gas fails in winter, no rule can hold the band: by our calculation the electric heater alone keeps the greenhouse only about 6 F above outdoors.
 
 ## One number for the whole greenhouse
 
-The rules use one temperature and one drying power for the whole greenhouse: the average of four probes, one on each wall. That is a weakness, because [each wall has its own climate](/greenhouse). The south probe also hangs in the warm air of the furnace. In more than 500 furnace starts with the vent shut, from November 19 to December 21, 2026, it rose 7.7 F on average within 17 minutes, and the other three rose 2.4 F. It lifts the average by about 1.8 F, so the furnace stops too early for the other walls. [What works and what does not](/record) shows the result, wall by wall.
+The rules use one temperature and one drying power for the whole greenhouse. On December 23, 2026 that was still the average of four probes, one on each wall. It was a weakness, because [each wall has its own climate](/greenhouse). The south probe also hangs in the warm air of the furnace. In more than 500 furnace starts with the vent shut, from November 19 to December 21, 2026, it rose 7.7 F on average within 17 minutes, and the other three rose 2.4 F. It lifted the average by about 1.8 F, so the furnace stopped too early for the other walls. The new software goes by the middle value of the probes instead. [What works and what does not](/record) shows the result, wall by wall.

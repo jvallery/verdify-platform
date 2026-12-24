@@ -7576,7 +7576,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "A simple cost anchor chart for explaining what one hour of action actually costs.",
+          "description": "What one hour of each machine costs at 11.1 cents a kWh, 83 cents a therm and 0.48 cents a gallon. Measured: the heater (1,434 watts) and the fogger (771 watts and 52 gallons). By their labels: the furnace (75,000 BTU, probably less) and the lamps (1,446 watts).",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -7628,7 +7628,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "\nSELECT action, value FROM (\n  SELECT 'Electric heat (1 hr)'::text AS action, 0.167::double precision AS value\n  UNION ALL SELECT 'Gas heat (1 hr)', 0.623\n  UNION ALL SELECT 'Fog (1 hr)', 0.182\n  UNION ALL SELECT 'Lights (1 hr)', 0.161\n  UNION ALL SELECT 'Hot day total', 2.52\n) s\n",
+              "rawSql": "SELECT action, value FROM (\n  SELECT 'Electric heat (1 hr)'::text AS action, (1.434 * 0.111)::double precision AS value\n  UNION ALL SELECT 'Gas heat (1 hr)', 0.75 * 0.83\n  UNION ALL SELECT 'Fog (1 hr)', 0.771 * 0.111 + 52 * 0.00484\n  UNION ALL SELECT 'Lights (1 hr)', 1.446 * 0.111\n) s",
               "refId": "A",
               "sql": {
                 "columns": [
@@ -9408,7 +9408,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Contract 2: fractions of scored house-average readings against historical desired setpoints. Not duration-weighted, fixed-panel crop outcomes or confirmed firmware consumption. Coverage is unverified; no center probe is measured.",
+          "description": "For each day, the share of the readings in which the average of the four wall probes was inside the band that the owner sets: for temperature, for drying power (VPD, the vapor pressure deficit), and for both together. The last point is an unfinished day.",
           "fieldConfig": {
             "defaults": {
               "unit": "percent",
@@ -9460,7 +9460,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Temp Compliance %"
+                  "options": "Temperature"
                 },
                 "properties": [
                   {
@@ -9475,7 +9475,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "VPD Compliance %"
+                  "options": "Drying power (VPD)"
                 },
                 "properties": [
                   {
@@ -9490,7 +9490,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Total Compliance %"
+                  "options": "Both together"
                 },
                 "properties": [
                   {
@@ -9537,7 +9537,7 @@ data:
               "format": "time_series",
               "rawQuery": true,
               "editorMode": "code",
-              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time,\n       temp_compliance_pct AS \"Temp Compliance %\",\n       vpd_compliance_pct AS \"VPD Compliance %\",\n       compliance_pct AS \"Total Compliance %\"\nFROM v_planner_performance\nWHERE $__timeFilter((date + time '12:00')::timestamptz)\nORDER BY date"
+              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time,\n       temp_compliance_pct AS \"Temperature\",\n       vpd_compliance_pct AS \"Drying power (VPD)\",\n       compliance_pct AS \"Both together\"\nFROM v_planner_performance\nWHERE $__timeFilter((date + time '12:00')::timestamptz)\nORDER BY date"
             }
           ],
           "title": "Share of Each Day Inside the Band",
@@ -12422,7 +12422,7 @@ data:
       },
       "timepicker": {},
       "timezone": "browser",
-      "title": "Site: Evidence \u2014 Planning Quality",
+      "title": "Site: Evidence \u2014 Time Inside the Band",
       "uid": "site-evidence-planning-quality",
       "version": 4,
       "weekStart": "",
@@ -14084,125 +14084,28 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Interior crop DLI in mol/m\u00b2/d from the canopy PAR quantum sensor, or Unavailable \u2014 <reason> without full PPFD coverage. No outdoor proxy or correction is presented as crop evidence.",
+          "description": "The light that plants can use, added up over each day, from the PAR meter in the house (since November 24, 2026). A day without a bar is unavailable: it is not over yet, or the meter had gaps.",
           "fieldConfig": {
             "defaults": {
               "color": {
-                "mode": "palette-classic"
+                "mode": "fixed",
+                "fixedColor": "#FDD835"
               },
               "custom": {
-                "axisBorderShow": false,
-                "axisCenteredZero": false,
-                "axisColorMode": "text",
-                "axisLabel": "mol/m\u00b2/day",
-                "axisPlacement": "auto",
-                "drawStyle": "line",
-                "fillOpacity": 10,
-                "gradientMode": "none",
-                "hideFrom": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                },
-                "lineInterpolation": "smooth",
-                "lineWidth": 3,
-                "pointSize": 3,
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "lineWidth": 1,
+                "barWidthFactor": 0.7,
+                "barMaxWidth": 40,
                 "showPoints": "never",
-                "spanNulls": true,
-                "stacking": {
-                  "group": "A",
-                  "mode": "none"
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
+                "axisSoftMin": 0,
+                "axisPlacement": "auto",
+                "axisColorMode": "text"
               },
               "decimals": 1,
-              "mappings": [],
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 80
-                  }
-                ]
-              },
               "unit": "mol/m\u00b2/d"
             },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Sensor DLI"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FFA726",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 2
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Estimated Actual DLI"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "yellow",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 3
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Target DLI"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#8C8C8C",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "dash": [
-                        4,
-                        4
-                      ],
-                      "fill": "dash"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 2
-                  }
-                ]
-              }
-            ]
+            "overrides": []
           },
           "gridPos": {
             "h": 8,
@@ -14231,84 +14134,11 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, COALESCE(round(crop_dli_mol_m2_day::numeric, 1)::text || ' mol/m\u00b2/d', initcap(availability) || ' \u2014 ' || unavailable_reason) AS \"Interior DLI\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "A",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "time_series",
-              "rawQuery": true,
-              "rawSql": "SELECT now() AS time, provenance || ' \u00b7 ' || validity_revision AS \"DLI Provenance\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "B",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "time_series",
-              "rawQuery": true,
-              "rawSql": "SELECT now() AS time, valid_from::text || ' \u2192 ' || COALESCE(valid_to::text, 'open') AS \"DLI Validity\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "C",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
+              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time, dli AS \"Light sum\"\nFROM mv_daily_kpi WHERE $__timeFilter((date + time '12:00')::timestamptz) AND dli IS NOT NULL ORDER BY date",
+              "refId": "A"
             }
           ],
-          "title": "Interior DLI",
+          "title": "Daily Light Sum in the House (DLI)",
           "type": "timeseries",
           "transparent": true
         },
@@ -18852,7 +18682,7 @@ data:
               "format": "time_series",
               "rawQuery": true,
               "refId": "K",
-              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time"
+              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time"
             },
             {
               "datasource": {
@@ -18946,7 +18776,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "(SELECT ts AS time, outdoor_temp_f AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     temp_f::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < now() + interval '72 hours'\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+              "rawSql": "(SELECT ts AS time, outdoor_temp_f AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     temp_f::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
               "refId": "B",
               "sql": {
                 "columns": [
@@ -20355,7 +20185,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
               "refId": "K"
             },
             {
@@ -20450,7 +20280,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "(SELECT ts AS time,\n     (0.6108 * EXP(17.27 * ((outdoor_temp_f-32)/1.8) / (((outdoor_temp_f-32)/1.8)+237.3)) * (1.0 - outdoor_rh_pct/100.0))::float AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     vpd_kpa::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < now() + interval '72 hours'\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+              "rawSql": "(SELECT ts AS time,\n     (0.6108 * EXP(17.27 * ((outdoor_temp_f-32)/1.8) / (((outdoor_temp_f-32)/1.8)+237.3)) * (1.0 - outdoor_rh_pct/100.0))::float AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     vpd_kpa::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
               "refId": "B",
               "sql": {
                 "columns": [
@@ -20732,7 +20562,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Interior DLI in mol/m²/d from the canopy PAR quantum sensor, or unavailable with its reason without full PPFD coverage. Solar irradiance and grow-light relay bars remain independent observational signals.",
+          "description": "Strength of the sun at the weather station on the roof with its forecast, and when each grow light circuit is on.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -20794,78 +20624,6 @@ data:
                   {
                     "id": "custom.axisLabel",
                     "value": "W/m²"
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "DLI Today"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FFA726",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 2
-                  },
-                  {
-                    "id": "unit",
-                    "value": "mol/m²"
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "left"
-                  },
-                  {
-                    "id": "custom.axisLabel",
-                    "value": "mol/m²"
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "DLI Target"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#56A64B",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 1
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        8,
-                        4
-                      ]
-                    }
-                  },
-                  {
-                    "id": "unit",
-                    "value": "mol/m²"
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "left"
-                  },
-                  {
-                    "id": "custom.axisLabel",
-                    "value": "mol/m²"
                   }
                 ]
               },
@@ -21167,34 +20925,6 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, COALESCE(round(crop_dli_mol_m2_day::numeric, 1)::text || ' mol/m²/d', initcap(availability) || ' — ' || unavailable_reason) AS \"Interior DLI\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "A",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
               "rawSql": "SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Irradiance\" FROM climate WHERE $__timeFilter(ts) AND solar_irradiance_w_m2 IS NOT NULL ORDER BY ts",
               "refId": "B",
               "sql": {
@@ -21223,35 +20953,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT now() AS time, provenance || ' · ' || validity_revision AS \"DLI Provenance\" FROM v_dli_current WHERE greenhouse_id = 'vallery'",
-              "refId": "C",
-              "sql": {
-                "columns": [
-                  {
-                    "parameters": [],
-                    "type": "function"
-                  }
-                ],
-                "groupBy": [
-                  {
-                    "property": {
-                      "type": "string"
-                    },
-                    "type": "groupBy"
-                  }
-                ],
-                "limit": 50
-              }
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
-              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC) ORDER BY time",
+              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC) ORDER BY time",
               "refId": "E",
               "sql": {
                 "columns": [
@@ -21294,7 +20996,7 @@ data:
               "refId": "F"
             }
           ],
-          "title": "Light Evidence — Interior DLI",
+          "title": "Sun on the Roof and Grow Lights",
           "type": "timeseries",
           "transparent": true
         },
