@@ -19,6 +19,14 @@ BEGIN
     RAISE EXCEPTION '347 refuses an unqualified predecessor';
 END $predecessor$;
 
+-- pg_read_all_data covers no large objects: a single one would make every nightly dump fail. There is none today.
+DO $large_objects$
+BEGIN
+    IF EXISTS(SELECT 1 FROM pg_largeobject_metadata) THEN
+        RAISE EXCEPTION '347 refuses a database with large objects: the dump login could not read them';
+    END IF;
+END $large_objects$;
+
 CREATE ROLE verdify_db_dump_runtime_login LOGIN IN ROLE pg_read_all_data;
 CREATE ROLE verdify_db_base_backup_runtime_login LOGIN IN ROLE pg_read_all_settings, pg_read_all_stats;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_backup_start(text, boolean), pg_catalog.pg_backup_stop(boolean),
