@@ -242,6 +242,26 @@ def main():
                 "deployable": False,
             }
         )
+        # Temporary #1967 proof. Rebuild the same generated project, with exactly the two prior headers.
+        baseline = "71b58844969a67c55b4e0cfb9a2cba4202e5d019"
+        after = binary.read_bytes()
+        for header in ("greenhouse_logic.h", "greenhouse_types.h"):
+            old = subprocess.check_output(["git", "show", f"{baseline}:firmware/lib/{header}"], cwd=root)
+            (firmware / "lib" / header).write_bytes(old)
+        subprocess.run(cmd + ["compile", str(config)], cwd=tree, env=env, check=True)
+        before = binary.read_bytes()
+        print(
+            "1967 OTA comparison",
+            len(before),
+            hashlib.sha256(before).hexdigest(),
+            len(after),
+            hashlib.sha256(after).hexdigest(),
+            flush=True,
+        )
+        if before != after:
+            raise RuntimeError("1967: the two OTA images differ")
+        for header in ("greenhouse_logic.h", "greenhouse_types.h"):
+            (firmware / "lib" / header).write_bytes(files[f"firmware/lib/{header}"])
         # Real generated API service regression: config-valid C++ must
         # fail actual compilation. Reuse only this private dummy build.
         text = config.read_text()
