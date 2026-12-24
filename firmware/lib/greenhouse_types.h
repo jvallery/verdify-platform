@@ -602,9 +602,8 @@ inline int choose_climate_candidate_index(
 // qualified light minutes: natural lux above the circuit threshold OR actual
 // switch-on time. Natural and switch light are counted once via OR semantics.
 struct LightingInputs {
-    float natural_lux;      // Plant-control lux; caller may use Tempest or indoor fallback.
-    float exterior_lux;     // Tempest outdoor lux, only valid for occupancy when fresh.
-    bool exterior_lux_fresh;
+    float lux;              // The light the lamps go by, as lux on the roof (lamp_light()).
+    bool lux_known;         // false: no light meter reports. The clock decides then, and a person gets no light.
     int local_hour;         // 0-23, from SNTP
     bool occupied;          // Occupancy enables lux-gated task-light demand.
     // #295: on-chip ephemeris (minutes local). When solar_phasing is enabled
@@ -642,7 +641,7 @@ struct LightingSetpoints {
     // photoperiod window too. Only the MAIN (people) light sets it; the GROW
     // circuit keeps false, so its occupancy light stays inside the window and the
     // Vandas keep their dark period (invariant 23). The lux gate is unchanged: a
-    // bright room or no fresh exterior lux lights nothing.
+    // bright house or an unknown light lights nothing.
     bool occupancy_any_hour = false;
 };
 
@@ -667,7 +666,7 @@ struct LightingDecision {
     bool natural_qualified;
     bool lux_below_on_threshold;
     bool lux_below_off_threshold;
-    bool exterior_lux_available;
+    bool lux_known;
     bool occupancy_task_light_demand;
     bool plant_supplement_demand;
     bool out_of_service;        // #295: circuit flagged dead → switch-ON credits no light

@@ -1,9 +1,8 @@
 """The two light meters in the house: the PAR quantum sensor on the probe bus, and the older analog lux meter.
 
-The PAR meter (#1184) is telemetry only. Until it is fitted (or while it is silent) the
-controller skips its polls, the sensor reads unavailable after its timeout, and
-the post-OTA sensor sweep warns instead of failing, so an unfitted meter never
-rolls back a flash.
+The lamps go by the PAR meter (#1184, #2369), and nothing else does. While it is silent the controller skips its
+polls, the sensor reads unavailable after its timeout, the lamps go by the roof station, and the post-OTA sensor
+sweep warns instead of failing, so a silent meter never rolls back a flash.
 
 The analog meter's reading loses nothing to the converter's floor.
 """
@@ -66,9 +65,11 @@ def test_canopy_ppfd_reads_the_par_probe_and_times_out_when_absent():
     assert "- timeout: 300s" in sensor
 
 
-def test_no_control_logic_reads_the_par_meter():
+def test_only_the_lamps_go_by_the_par_meter():
+    controls = (ROOT / "firmware/greenhouse/controls.yaml").read_text()
+    lamps = controls[controls.index("/*** B6 ") : controls.index("// Log a concise summary at debug level.")]
+    assert lamps.count("id(canopy_ppfd)") == controls.count("canopy_ppfd") == 1
     for path in [
-        ROOT / "firmware/greenhouse/controls.yaml",
         ROOT / "firmware/greenhouse/tunables.yaml",
         ROOT / "firmware/greenhouse/globals.yaml",
         *sorted((ROOT / "firmware/lib").glob("*.h")),

@@ -372,7 +372,7 @@ inline bool check_22_center_burst_no_feed_hold(const TraceRow& r, ReportFn repor
 // day, i.e. it must leave >=6h of guaranteed dark. This is a CONFIG-level
 // property over LightingSetpoints, not a per-climate-row check (the replay
 // corpus carries no lighting columns). It sweeps all 24 local hours under the
-// worst-case assumption that the greenhouse is occupied with low exterior lux
+// worst-case assumption that the greenhouse is occupied and dark
 // at EVERY hour (the worst case for the occupancy task-light branch that M14
 // gated) and counts how many hours `evaluate_lighting` would permit the light.
 // Pre-M14 the occupancy branch omitted in_window, so an all-occupied day could
@@ -386,9 +386,8 @@ inline bool check_23_min_dark(const LightingSetpoints& sp_in,
     int permitted_hours = 0;
     for (int hour = 0; hour < 24; hour++) {
         LightingInputs in{};
-        in.natural_lux = 0.0f;          // pitch dark indoors
-        in.exterior_lux = 0.0f;         // pitch dark outdoors → exterior_lux_below_on
-        in.exterior_lux_fresh = true;   // fresh so the occupancy branch is eligible
+        in.lux = 0.0f;                  // pitch dark
+        in.lux_known = true;            // known, so the occupancy branch is eligible
         in.local_hour = hour;
         in.occupied = true;             // edge-case: someone present every hour
         LightingState st = initial_lighting_state();
