@@ -115,6 +115,24 @@ def test_health_answers_without_the_retired_score():
     assert not {"compliance_pct", "planner_score"} & checks.keys()
 
 
+@pytest.mark.parametrize("age", [299, 300, 301, None])
+def test_health_and_ingestor_agree_when_the_last_climate_reading_expires(age):
+    api = load_api()
+
+    class ClimatePool(Pool):
+        async def fetchval(self, statement, *_args):
+            if statement in (api.CLIMATE_AGE_RECENT_SQL, api.CLIMATE_AGE_SQL):
+                return age
+            if statement == api.LAW_STATE_AGE_SQL:
+                return 5
+            return await super().fetchval(statement, *_args)
+
+    api.pool = ClimatePool()
+    answer = ask(api, "GET", "/health").json()
+    expected = ("ok", "ok") if age == 299 else ("degraded", "stale")
+    assert (answer["status"], answer["checks"]["service_ingestor"]) == expected
+
+
 def test_the_address_hash_is_the_same_in_every_pod_and_keyed_with_the_forms_own_secret(monkeypatch):
     monkeypatch.setenv("VERDIFY_TURNSTILE_SECRET", "one")
     pods = [load_api(), load_api()]

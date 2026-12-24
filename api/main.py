@@ -711,7 +711,9 @@ async def health():
         if age is None:
             age = await conn.fetchval(CLIMATE_AGE_SQL)
         checks["climate_age_seconds"] = age
-        if age is None or age > 300:
+        fresh = age is not None and age < 300
+        checks["service_ingestor"] = "ok" if fresh else "stale"
+        if not fresh:
             overall = "degraded"
 
         action_age = await conn.fetchval("SELECT extract(epoch FROM now() - max(ts))::int FROM climate_action_log")
@@ -740,10 +742,8 @@ async def health():
         checks["greenhouse_mode"] = mode
 
     # Service health inferred from data freshness (API runs inside Docker — no systemctl/host access)
-    climate_age = checks.get("climate_age_seconds", 999)
     action_age = checks.get("climate_action_log_age_seconds", 999)
     action_proof_missing = checks.get("climate_action_log_proof_missing", "missing")
-    checks["service_ingestor"] = "ok" if isinstance(climate_age, (int, float)) and climate_age < 300 else "stale"
     checks["service_climate_action_log"] = (
         "ok" if isinstance(action_age, (int, float)) and action_age < 300 and not action_proof_missing else "stale"
     )
