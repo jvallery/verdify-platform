@@ -78,6 +78,8 @@ resources:
   - limitrange.yaml
   # The namespace's one ResourceQuota, sized in resourcequota.yaml.
   - resourcequota.yaml
+  # Only while the migrate hook is armed for a first-command migration (#2390).
+  - migrate-pause-check.yaml
 
 # verdify-mqtt fan-out broker (#113) — referenced as a Component, NOT added to
 # base, so future overlays must opt in explicitly. It runs in PROD ONLY.
@@ -285,7 +287,7 @@ images:
     digest: sha256:35d86718ca0aea84af0c663099912b7c6de03e3ec555422704afe8443b815818
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:4fabfdeae635b4e4071a0eb267a95f5f6e911625141b87915557a77f2a48843c
+    digest: sha256:DIGEST-OF-THE-MIGRATE-IMAGE-WITH-343
   # The grow-light writer. The #399 HA call allowlist confines this prod-only writer to the declared
   # main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream

@@ -1,0 +1,91 @@
+# Before a first-command migration (#2390), the armed migrate hook reads that verdify-api, verdify-mcp and
+# verdify-operator-api are at 0 replicas (scripts/first-command-guard.py, VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS).
+# It may only get those three Deployments, by name.
+# Like the c0 boundary contract ConfigMap, these four are PreSync hooks at wave -1: every sync creates them before the
+# migrate Job (wave 0), which runs as this service account. Without them the hook cannot start, and without the read
+# the guard refuses.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: verdify-migrate
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: migrate
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: verdify-migrate-pause-check
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: migrate
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["verdify-api", "verdify-mcp", "verdify-operator-api"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: verdify-migrate-pause-check
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: migrate
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: verdify-migrate-pause-check
+subjects:
+  - kind: ServiceAccount
+    name: verdify-migrate
+---
+# The Kubernetes API is asked at 10.43.0.1:443. kube-proxy translates that to an API server on port 6443 before the
+# policy is evaluated. An API server is a host and not a pod, so the rule admits that one port on the private range
+# (as deploy/k8s/descheduler/egress-kube-api.yaml does).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-migrate-apiserver-egress
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: migrate
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: migrate
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 6443
