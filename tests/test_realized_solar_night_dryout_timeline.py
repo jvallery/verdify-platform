@@ -1,7 +1,7 @@
 """Full 46-column parity for the migration277 readback timeline.
 
 These twenty synthetic cases mirror the retained native private-PG qualification.
-The existing private_pg fixture runs only when CNPG_TEST_PG_BIN is supplied by
+The existing private_pg fixture runs only when SCORECARD_TEST_PG_BIN is supplied by
 admitted native CI. No production connection or full migration runner is used.
 Synthetic helper cardinality and solar fixtures do not certify actual installed
 helpers, genuine episode results, authenticated MCP transport, or device safety.

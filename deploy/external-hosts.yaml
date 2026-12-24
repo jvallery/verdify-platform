@@ -15,7 +15,6 @@ hosts:
   github.com: {scope: build, decision: "#1351 D3 build-time; also repository links and OCI source labels"}
   raw.githubusercontent.com: {scope: reference, decision: "Quartz citations plugin locale URL; the plugin is not enabled"}
   apt.postgresql.org: {scope: build, decision: "#1351 D3 build-time package index"}
-  packagecloud.io: {scope: build, decision: "#1351 D3 build-time package index"}
   www.postgresql.org: {scope: build, decision: "#1351 D3 build-time (PGDG signing key, CI containment qualification)"}
   nodejs.org: {scope: reference, decision: "Quartz CLI documentation link"}
   # lab.verdify.ai visitors' browsers (#1351 row 8, accepted for now) and Quartz's optional plugins.

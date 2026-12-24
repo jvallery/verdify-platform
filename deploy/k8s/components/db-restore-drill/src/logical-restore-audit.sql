@@ -18,10 +18,7 @@ DECLARE
   ];
 BEGIN
   IF current_database() <> 'verdify_rehearsal'
-     OR (current_setting('listen_addresses') <> ''
-          AND NOT (current_setting('cluster_name') IN ('verdify-cnpg-rehearsal', 'verdify-cnpg-s2')
-                   AND current_setting('server_version_num')::integer = 160013
-                   AND inet_client_addr() IS NULL AND NOT pg_is_in_recovery())) THEN
+     OR current_setting('listen_addresses') <> '' THEN
     RAISE EXCEPTION 'logical restore audit requires socket-only verdify_rehearsal';
   END IF;
   IF (SELECT pg_get_userbyid(datdba) FROM pg_database
