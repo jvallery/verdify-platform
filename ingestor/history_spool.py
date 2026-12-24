@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
@@ -45,8 +46,21 @@ def enabled() -> bool:
 def spool() -> SourceSpool:
     global _spool
     if _spool is None:
-        state_dir = Path(os.environ.get("STATE_DIR", "/srv/verdify/state"))
-        _spool = SourceSpool(state_dir / "spool" / "history-v1.sqlite", max_rows=MAX_ROWS)
+        path = Path(os.environ.get("STATE_DIR", "/srv/verdify/state")) / "spool" / "history-v1.sqlite"
+        try:
+            _spool = SourceSpool(path, max_rows=MAX_ROWS)
+        except sqlite3.OperationalError:  # a full disk or a lock: the file itself may be good
+            raise
+        except sqlite3.DatabaseError as exc:
+            # A host that lost power can leave a file that SQLite does not read. This queue is a side line: it is put
+            # aside and begins anew, so that it never stops the only writer to the controller.
+            aside = path.with_name(f"{path.name}.damaged-{int(time.time())}")
+            for part in ("", "-journal"):
+                old = path.with_name(path.name + part)
+                if old.exists():
+                    old.rename(aside.with_name(aside.name + part))
+            log.error("history queue unreadable (%s), kept as %s", type(exc).__name__, aside.name)
+            _spool = SourceSpool(path, max_rows=MAX_ROWS)
     return _spool
 
 

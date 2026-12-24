@@ -260,3 +260,29 @@ def test_without_a_state_volume_the_error_is_raised_as_before(db, monkeypatch):
     db.away = True
     with pytest.raises(ConnectionRefusedError):
         asyncio.run(one_minute(db, 0))
+
+
+def test_a_damaged_queue_file_is_put_aside_and_stops_nothing(db, tmp_path, caplog):
+    folder = tmp_path / "state" / "spool"
+    folder.mkdir(parents=True)
+    (folder / "history-v1.sqlite").write_bytes(b"no database at all " * 100)
+
+    async def play():
+        ingestor._report_spool_health()
+        db.away = True
+        await one_minute(db, 0)
+        assert history_spool.spool().backlog()[0] == 3
+
+    asyncio.run(play())
+    [aside] = folder.glob("history-v1.sqlite.damaged-*")
+    assert aside.read_bytes().startswith(b"no database at all")
+    assert "history queue unreadable" in caplog.text
+
+
+def test_a_queue_that_cannot_be_opened_does_not_end_the_health_report(db, monkeypatch, caplog):
+    def no_space():
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(history_spool, "spool", no_space)
+    ingestor._report_spool_health()
+    assert "ingestor_spool_health_failed queue=history" in caplog.text

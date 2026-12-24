@@ -3744,8 +3744,12 @@ def _report_spool_health() -> None:
         "equipment": _source_spool,
         "climate": _climate_event_spool,
         "observational": _observation_spool.queue if _observation_spool is not None else None,
-        "history": history_spool.spool() if history_spool.enabled() else None,
+        "history": None,
     }
+    try:
+        queues["history"] = history_spool.spool() if history_spool.enabled() else None
+    except Exception as exc:
+        log.error("ingestor_spool_health_failed queue=history reason=%s", type(exc).__name__)
     for name, queue in queues.items():
         if queue is None:
             continue
