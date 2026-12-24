@@ -264,7 +264,7 @@ def test_an_agents_switch_write_is_attributed_and_shows_in_activity(server, dsn)
     assert owner(dsn, api_17).model_dump(mode="json")["items"] == page["items"]
 
 
-@pytest.mark.parametrize("arguments", [{"value": 90.0}, {"release": True}], ids=["write", "release"])
+@pytest.mark.parametrize("arguments", [{"value": 150.0}, {"release": True}], ids=["write", "release"])
 @pytest.mark.parametrize("who", ["steward", "iris"])
 def test_an_agents_climate_write_or_release_is_forbidden_and_stores_nothing(server, dsn, arguments, who):  # noqa: F811
     person_holds_manual(dsn)
@@ -276,10 +276,10 @@ def test_an_agents_climate_write_or_release_is_forbidden_and_stores_nothing(serv
 
 
 def test_settings_reads_the_catalog_and_history_as_the_mcp_login(server, dsn):  # noqa: F811
-    person_holds_manual(dsn, 90.0)
+    person_holds_manual(dsn, 150.0)
     answer = body(asyncio.run(server.settings(param=PARAM)))
     ((row),) = answer["items"]
-    assert (row["applied_from"], row["min"], row["max"], row["step"]) == ("manual", 30.0, 300.0, 30.0)
+    assert (row["applied_from"], row["min"], row["max"], row["step"]) == ("manual", 120.0, 1800.0, 30.0)
     assert row["desired"]["manual"] is True
     assert [item["param"] for item in body(asyncio.run(server.settings(manual_only=True)))["items"]] == [PARAM]
     in_band = body(asyncio.run(server.settings(group="band_in_force")))["items"]
@@ -288,7 +288,7 @@ def test_settings_reads_the_catalog_and_history_as_the_mcp_login(server, dsn):  
     start = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
     end = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
     history = body(asyncio.run(server.settings(param=PARAM, since=start, until=end)))
-    assert [item["value"] for item in history["desired"]] == [90.0]
+    assert [item["value"] for item in history["desired"]] == [150.0]
     assert {"from", "to", "readback", "plan"} <= set(history)
 
     bad = asyncio.run(server.settings(param="not_a_setting", since=start, until=end))
