@@ -53,6 +53,8 @@ ENV ESPHOME_ESP_IDF_PREFIX=/opt/verdify-esp-idf
 # wifi, the encrypted api and json are in this configuration for the managed
 # components they need: they are the firmware's four (mdns, noise-c, libsodium and
 # arduinojson), so the image has those copies too.
+# Two Python packages are raised. The framework keeps urllib3 below 2, which has
+# fixable findings; 2.8.0 is the first release that fixes them all.
 # The framework keeps cryptography below 45, which has fixable findings; it is
 # raised to ESPHome's own version. The second compile starts from an empty build
 # directory, uses the raised version and stands behind a dead proxy: it fails when
@@ -80,10 +82,11 @@ RUN set -eux; \
       sleep 30; \
     done; \
     idf_python=/opt/verdify-esp-idf/penvs/5.5.4/bin/python; \
-    uv pip install --no-cache-dir --python "$idf_python" cryptography==50.0.2; \
+    uv pip install --no-cache-dir --python "$idf_python" cryptography==50.0.2 urllib3==2.8.0; \
     rm -rf /tmp/esp-idf-bake/.esphome; \
     http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
       esphome compile /tmp/esp-idf-bake/bake.yaml; \
     "$idf_python" -c "import importlib.metadata as m; assert m.version('cryptography') == '50.0.2', m.version('cryptography')"; \
+    "$idf_python" -c "import importlib.metadata as m; assert m.version('urllib3') == '2.8.0', m.version('urllib3')"; \
     rm -rf /tmp/esp-idf-bake /opt/verdify-esp-idf/ccache /root/.cache; \
     chmod -R a+rwX /opt/verdify-esp-idf

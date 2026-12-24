@@ -385,6 +385,7 @@ class EsphomeCiImageTest(unittest.TestCase):
         steps = [
             "esphome compile /tmp/esp-idf-bake/bake.yaml && break",
             '--python "$idf_python" cryptography==50.0.2',
+            "urllib3==2.8.0;",
             "rm -rf /tmp/esp-idf-bake/.esphome",
             # The compile that proves the image: nothing can be downloaded any more.
             "http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9",
