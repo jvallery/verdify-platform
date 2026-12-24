@@ -1,5 +1,5 @@
 -- 346 (#2370, #2365, #2410): what no program writes or reads any more since #2415 leaves the database: 19 tables, a
--- daily job, eleven functions, two views, four columns, the carbon dioxide in two views and the extension vector.
+-- daily job, eleven functions, two views, five columns, the carbon dioxide in two views and the extension vector.
 -- - No DROP says CASCADE, so an object that stays and depends on one that goes stops the migration. PostgreSQL does not
 --   see a name in the text of a function or in a job; the block after the drops looks there.
 -- - weather_forecast_archive and daily_climate_metric_revisions grew until this file ran. Their rows younger than the
