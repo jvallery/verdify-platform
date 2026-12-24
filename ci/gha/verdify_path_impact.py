@@ -81,7 +81,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/topology.py",
     "verdify_schemas/tunable_registry.py",
     "verdify_schemas/tunables.py",
-    "verdify_schemas/views.py",
 )
 # Check flags beside the profile flags. They select the PR
 # checks that run on the exact checkout, not image builds; every fallback sets them all.

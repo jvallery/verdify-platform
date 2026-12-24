@@ -40,18 +40,12 @@ _WRITE_PREFIXES = (
 )
 
 _SQL_FUNCTION_CALL_RE = re.compile(r"\b(?:public\.)?(fn_[a-z0-9_]+)\s*\(", re.IGNORECASE)
-_READ_ONLY_RUNTIME_FUNCTIONS = {
-    "fn_runtime_assert_protocol_v1",
-    "fn_runtime_v1_arm_resolutions",
-    "fn_runtime_power_30m",
-}
 _MUTATING_FUNCTION_VERBS = (
     "admit_",
     "append_",
     "claim_",
     "close_",
     "create_",
-    "experiment_transition",
     "freeze_",
     "lease_",
     "materialize_",
@@ -68,17 +62,11 @@ def _calls_mutating_function(query: str) -> bool:
     """Return true for SELECT-based mutation entry points.
 
     PostgreSQL functions can write even when the outer statement starts with
-    SELECT.  The ordinary runtime boundary intentionally funnels shared-table
-    writes through ``fn_runtime_v1_*`` functions, so shadow mode must classify
-    those calls as writes across execute *and* fetch-family methods.
+    SELECT, so shadow mode must classify those calls as writes across execute
+    *and* fetch-family methods.
     """
     for match in _SQL_FUNCTION_CALL_RE.finditer(query):
-        function_name = match.group(1).lower()
-        if function_name in _READ_ONLY_RUNTIME_FUNCTIONS:
-            continue
-        if function_name.startswith("fn_runtime_v1_"):
-            return True
-        suffix = function_name.removeprefix("fn_runtime_").removeprefix("fn_")
+        suffix = match.group(1).lower().removeprefix("fn_runtime_").removeprefix("fn_")
         if suffix.startswith(_MUTATING_FUNCTION_VERBS):
             return True
     return False

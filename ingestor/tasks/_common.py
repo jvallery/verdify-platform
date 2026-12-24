@@ -50,7 +50,6 @@ from verdify_schemas import (
     EquipmentStateEvent,
     HAEntityState,
     OpenMeteoForecastResponse,
-    PlanDeliveryLogRow,
     SetpointChange,
     build_validation_failed_envelope,
 )
@@ -159,9 +158,9 @@ BAND_DRIVEN_PARAMS = CROP_BAND_REG | LIGHTING_POLICY_PARAMS | LIGHTING_CIRCUIT_L
 # operator ACKNOWLEDGES such an alert, closing it later as 'resolved' is a lie
 # (nothing recovered — the probe still isn't there) and re-emitting it floods
 # the open backlog (the ~92% orphan population in B10). For these we reach
-# disposition='suppressed' instead: it leaves the canonical open set (v_open_alerts,
-# db-group) without falsely claiming recovery, and it carries the operator's prior
-# acknowledgement forward. Genuine transient recoveries still resolve normally.
+# disposition='suppressed' instead: it leaves the open set without falsely
+# claiming recovery, and it carries the operator's prior acknowledgement
+# forward. Genuine transient recoveries still resolve normally.
 SUPPRESSIBLE_ALERT_TYPES = frozenset(
     {
         "irrigation_feedback_gap",  # missing/stuck center+south probe feedback (HW-gated)
@@ -192,10 +191,6 @@ def _probe_offline_resolve_days(raw: str | None) -> int:
 
 
 PROBE_OFFLINE_RESOLVE_DAYS = _probe_offline_resolve_days(os.environ.get("VERDIFY_PROBE_OFFLINE_RESOLVE_DAYS"))
-
-
-# VPD-high stress alert threshold (hours/day above the served house band, v_stress_hours_today).
-VPD_STRESS_FLOOR_H = 0.5
 
 
 # ── Soil dryout (issue #40) ──────────────────────────────────────────────
@@ -764,7 +759,6 @@ __all__ = [
     "EquipmentStateEvent",
     "HAEntityState",
     "OpenMeteoForecastResponse",
-    "PlanDeliveryLogRow",
     "SetpointChange",
     "CROP_BAND_REG",
     "LEGACY_SHARED_LIGHTING_REG",
@@ -792,7 +786,6 @@ __all__ = [
     "SUPPRESSIBLE_ALERT_TYPES",
     "PROBE_OFFLINE_ALERT_TYPES",
     "PROBE_OFFLINE_RESOLVE_DAYS",
-    "VPD_STRESS_FLOOR_H",
     "SOIL_DRYOUT_MIN_DURATION_H",
     "SOIL_DRYOUT_PROBES",
     "SOIL_DRYOUT_TARGETS_SQL",

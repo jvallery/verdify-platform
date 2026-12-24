@@ -107,15 +107,13 @@ def test_write_sql_classifier_flags_mutations_and_passes_reads():
     assert shared._is_write_sql("DELETE FROM alert_log")
     assert shared._is_write_sql("WITH y AS (SELECT 1) INSERT INTO x SELECT * FROM y")
     assert shared._is_write_sql("COPY climate FROM STDIN")
-    assert shared._is_write_sql("SELECT fn_runtime_v1_create_assignment($1::uuid)")
-    assert shared._is_write_sql("SELECT public.fn_record_device_snapshot($1)")
-    assert shared._is_write_sql("SELECT * FROM fn_runtime_refresh_materialized_views()")
+    assert shared._is_write_sql("SELECT public.fn_record_climate_source_event($1)")
+    assert shared._is_write_sql("SELECT * FROM fn_runtime_materialize_water_meter_events($1, $2)")
 
     assert not shared._is_write_sql("SELECT max(ts) FROM climate")
     assert not shared._is_write_sql("  SELECT 1")
     assert not shared._is_write_sql("WITH y AS (SELECT 1) SELECT * FROM y")
     assert not shared._is_write_sql("-- comment\nSELECT 1")
-    assert not shared._is_write_sql("SELECT * FROM fn_runtime_v1_arm_resolutions($1::uuid)")
     assert not shared._is_write_sql("SELECT * FROM fn_runtime_power_30m($1, $2, $3)")
 
 
@@ -161,10 +159,10 @@ def test_shadow_pool_suppresses_select_function_mutations_across_fetch_methods(m
 
     async def _run():
         async with pool.acquire() as c:
-            rows = await c.fetch("SELECT * FROM fn_runtime_v1_experiment_transition($1, $2, $3, $4, $5)")
-            row = await c.fetchrow("SELECT * FROM fn_runtime_v1_lease_delivery($1, $2)")
-            value = await c.fetchval("SELECT fn_runtime_v1_record_device_snapshot($1, $2)")
-            readable = await c.fetch("SELECT * FROM fn_runtime_v1_arm_resolutions($1)")
+            rows = await c.fetch("SELECT * FROM fn_runtime_materialize_water_meter_events($1, $2)")
+            row = await c.fetchrow("SELECT * FROM fn_record_climate_source_event($1, $2)")
+            value = await c.fetchval("SELECT fn_record_equipment_counter_sample($1, $2)")
+            readable = await c.fetch("SELECT * FROM fn_runtime_power_30m($1, $2)")
         return rows, row, value, readable
 
     rows, row, value, readable = asyncio.run(_run())
@@ -174,7 +172,7 @@ def test_shadow_pool_suppresses_select_function_mutations_across_fetch_methods(m
     assert value is None
     assert readable == []
     assert conn.fetchrow_calls == []
-    assert conn.fetchval_calls == ["SELECT * FROM fn_runtime_v1_arm_resolutions($1)"]
+    assert conn.fetchval_calls == ["SELECT * FROM fn_runtime_power_30m($1, $2)"]
 
 
 def test_shadow_pool_allows_reads_that_use_execute(monkeypatch):

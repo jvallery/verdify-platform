@@ -1,8 +1,8 @@
 """Migration 289's alert silences on a private PostgreSQL: the campaign step.
 
 alert_silence, its seeds and its one grant come from 289's own statements between its seal
-blocks; alert_log, its sequence, trg_alert_log_updated_at, v_open_alerts, climate and
-equipment_state from db/schema.sql's own DDL, all in a private schema. The monitor runs as a
+blocks; alert_log, its sequence, trg_alert_log_updated_at, climate and equipment_state from
+db/schema.sql's own DDL, all in a private schema. The monitor runs as a
 role holding exactly 289's SELECT on alert_silence and the ingestor login's migration-217
 alert_log grants, so a read or write outside them fails here. Covers the seeds, the CHECK that
 refuses a leak_detected silence, the read-only grant, the monitor's read (unexpired rows only),
@@ -174,13 +174,12 @@ async def silenced_dryout(ns, conn) -> None:
         f"suppressed: alert_silence {silence_id} until "
     )
     assert closed["resolution"].endswith(" UTC (reorganizing)")
-    assert await conn.fetchval("SELECT count(*) FROM v_open_alerts") == 0
     assert await as_ingestor(conn, cycle(now)) == {"new": 0, "escalated": 0, "resolved": 0, "suppressed": 0}
     assert await conn.fetchval("SELECT count(*) FROM alert_log") == 1
     # The silence ends: the rule applies again with no further action.
     await conn.execute("UPDATE alert_silence SET until = now() - interval '1 second' WHERE id = $1", silence_id)
     assert (await as_ingestor(conn, cycle(now + timedelta(seconds=1))))["new"] == 1
-    assert await conn.fetchval("SELECT count(*) FROM v_open_alerts WHERE alert_type = 'soil_dryout'") == 1
+    assert await conn.fetchval("SELECT count(*) FROM alert_log WHERE resolved_at IS NULL") == 1
 
 
 def test_alert_silences_on_postgres():

@@ -8,7 +8,6 @@ how the current homepage equipment overlay was arrived at.
 
 Companion docs (don't duplicate them here):
 - `docs/grafana-brand-system.md` — palette, series colors, embed brand rules.
-- `docs/grafana-panel-catalog.md` — inventory of every dashboard + panel.
 
 Everything below is **visualization only — non-control-path**. Editing graphs
 never touches the device, DB writes, or the planner; it is safe to iterate live
@@ -22,11 +21,11 @@ within the normal autonomy policy. (It still goes to prod, so verify renders.)
 grafana/dashboards/<name>.json        ← SOURCE OF TRUTH (hand-edited)
         │  scripts/gen-grafana-dashboard-cms.py   (refresh CM data keys)
         ▼
-deploy/k8s/components/grafana/generated/dashboards-cm-{0,1,2}.yaml   ← ConfigMaps
+deploy/k8s/components/grafana/generated/dashboards-cm-{0,1,3}.yaml   ← ConfigMaps
         │  ArgoCD app `verdify-prod-dark` (manual-sync) / SSA apply
         ▼
 Grafana pod (ns verdify-prod, deploy/verdify-grafana)
-  • dashboards dir-mounted at /etc/grafana/provisioning/dashboards/json/bucket{0..3}
+  • dashboards dir-mounted at /etc/grafana/provisioning/dashboards/json/bucket{0,1,3}
   • provider config (provisioning-cm.yaml) updateIntervalSeconds: 300  ← reload cadence
   • anonymous org role = Viewer (public, no login); admin login requires the
     out-of-band verdify-grafana-secrets/GRAFANA_ADMIN_PASSWORD prerequisite

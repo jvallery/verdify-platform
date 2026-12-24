@@ -68,8 +68,6 @@ SCHEMA_DDL = (
     ("ALTER SEQUENCE public.crop_band_anchors_id_seq OWNED BY", ";\n"),
     ("ALTER TABLE ONLY public.crop_band_anchors ALTER COLUMN id SET DEFAULT", ";\n"),
     ("CREATE FUNCTION public.fn_current_season()", "$$;\n"),
-    ("CREATE VIEW public.v_active_plan AS", ";\n"),
-    ("CREATE VIEW public.v_open_alerts AS", ";\n"),
 )
 MIGRATION_DDL = (
     (MIGRATION_280, "CREATE TABLE public.desired_state (", ");\n"),
@@ -101,7 +99,6 @@ MCP_READS = (
     "setpoint_plan",
     "setpoint_snapshot",
     "system_state",
-    "v_active_plan",
     "v_desired_state_current",
 )
 MCP_FUNCTIONS = ("public.fn_mcp_armed_assignment_context()", "public.fn_current_season()")

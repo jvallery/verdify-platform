@@ -241,7 +241,7 @@ class AlertLog:
         return [row for row in self.rows if row["alert_type"] == alert_type and row["sensor_id"] == sensor_id]
 
     def open_view(self) -> list[dict]:
-        """v_open_alerts: resolved_at IS NULL AND disposition <> 'suppressed'."""
+        """verdify_services.alerts.OPEN_PREDICATE."""
         return [row for row in self.rows if row["resolved_at"] is None and row["disposition"] != "suppressed"]
 
     def one_count(self) -> int:
