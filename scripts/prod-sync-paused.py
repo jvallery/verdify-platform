@@ -86,7 +86,9 @@ def git_counts(render: str) -> dict[str, int]:
 
 RUN_ID = "prod-sync-paused-run"  # names the id of one run in the operation's info
 SUBMIT_ATTEMPTS = 5
-MIGRATION_SECONDS = 60.0  # no sync starts with less than this of the wait limit left
+MIGRATION_SECONDS = (
+    60.0  # no sync starts with less of the wait limit left than this, or than half of what the scale left
+)
 REFUSED = "The request is invalid"  # the API server's answer (422) to a patch whose test failed
 UNKNOWN = "NOT KNOWN whether the sync was submitted; read the Application before you repeat"
 NOTHING_SCALED = 3  # exit status: stopped before the scale to 0, so there is nothing to give back
@@ -183,23 +185,35 @@ class Guard:
         state = (app.get("status") or {}).get("operationState")
         return app.get("operation") is not None or (state is not None and state.get("phase") not in TERMINAL)
 
-    def ours(self, app: dict) -> bool:
-        """Whether this run submitted the Application's operation, requested, running or over.
-
-        Raises when it is ours and not the full sync without prune that was submitted.
-        """
+    def with_our_id(self, app: dict) -> dict | None:
+        """The Application's operation, requested, running or over, if it carries the id of this run."""
         state = (app.get("status") or {}).get("operationState") or {}
         operation = app.get("operation") or state.get("operation") or {}
-        if {"name": RUN_ID, "value": self.run_id} not in (operation.get("info") or []):
+        return operation if {"name": RUN_ID, "value": self.run_id} in (operation.get("info") or []) else None
+
+    def ours(self, app: dict, revision: str) -> bool:
+        """Whether this run submitted the Application's operation.
+
+        Raises when it is ours and not the full sync without prune, at this commit, that was submitted.
+        """
+        operation = self.with_our_id(app)
+        if operation is None:
             return False
         sync = operation.get("sync") or {}
         if sync.get("resources") or sync.get("prune"):
             raise GuardError(f"our operation is not a full sync without prune: {json.dumps(sync)}")
+        if sync.get("revision") != revision:
+            raise GuardError(f"our operation is at the commit {sync.get('revision')}, not at {revision}")
         return True
 
     def precheck(self) -> None:
-        if self.running(self.application()):
+        app = self.application()
+        if self.running(app):
             raise GuardError("an operation is running on the Application; inspect it before submitting another")
+        if self.with_our_id(app) is not None:
+            raise GuardError(
+                f"the id {self.run_id} was used before: its sync would be taken for this one. Give a new id"
+            )
 
     def submit(self, revision: str, operator: str, deadline: float) -> None:
         """Read the Application after the scale and patch against that resourceVersion; retry on a conflict.
@@ -218,7 +232,7 @@ class Guard:
                 app = self.application(timeout=self.left(deadline))
             except (GuardError, ValueError) as error:
                 raise GuardError(f"{UNKNOWN if unclear else 'the sync was not submitted'}: {error}") from error
-            if self.ours(app):
+            if self.ours(app, revision):
                 return
             if unclear:
                 raise GuardError(f"{UNKNOWN}: {last}")
@@ -263,7 +277,7 @@ class Guard:
     def left(deadline: float) -> float:
         return max(0.0, deadline - time.monotonic())
 
-    def wait_for_migrations(self, deadline: float, poll: float) -> str:
+    def wait_for_migrations(self, revision: str, deadline: float, poll: float) -> str:
         phase = ""
         while True:
             remaining = deadline - time.monotonic()
@@ -275,7 +289,7 @@ class Guard:
                 say(f"could not read the Application, still waiting: {error}")
                 time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
                 continue
-            if not self.ours(app):
+            if not self.ours(app, revision):
                 raise GuardError("the operation on the Application is no longer the one submitted here")
             state = (app.get("status") or {}).get("operationState") or {}
             phase = state.get("phase") or ""
@@ -307,7 +321,9 @@ def main(argv: list[str] | None = None) -> int:
         help="seconds from the scale to 0 to the restore, if the migrate hook is not done before (default %(default)g). The API needs about 40 s more to answer "
         "again, and the alert for a dead route rings after 3 minutes",
     )
-    parser.add_argument("--run-id", default="", help="the id that the operation carries (default: a random one)")
+    parser.add_argument(
+        "--run-id", default="", help="the id that the operation carries, a new one for each run (default: a random one)"
+    )
     parser.add_argument("--poll", type=float, default=10.0)
     parser.add_argument("--call-timeout", type=float, default=20.0, help="seconds allowed for each kubectl call")
     parser.add_argument(
@@ -343,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         guard.run("-n", NAMESPACE, "scale", "deploy", *PAUSED, "--replicas=0")
         guard.submit(args.revision, args.operator, deadline)
         say("sync submitted; waiting for the migrate hook")
-        say(guard.wait_for_migrations(deadline, args.poll))
+        say(guard.wait_for_migrations(args.revision, deadline, args.poll))
     except GuardError as error:
         say(f"stopped: {error}")
         status = 1 if guard.armed else NOTHING_SCALED

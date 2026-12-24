@@ -370,6 +370,22 @@ def test_the_caller_can_name_the_run_to_find_its_operation(stub):
     assert read(path)["submitted"][2]["value"]["info"] == [{"name": "prod-sync-paused-run", "value": "saturday-1"}]
 
 
+@pytest.mark.parametrize("same_commit", [True, False])
+def test_an_id_that_was_used_before_is_refused_before_anything_is_scaled(stub, git_counts, checkout, same_commit):
+    """The finished operation of the first run would be taken for the second one's, and nothing would be synced."""
+    path, command = stub(FAILED)
+    state = read(path)
+    sync = {"revision": checkout[1] if same_commit else "0" * 40, "prune": False}
+    info = [{"name": "prod-sync-paused-run", "value": "saturday-1"}]
+    state["app_status"] = {"operationState": {"phase": "Succeeded", "operation": {"info": info, "sync": sync}}}
+    path.write_text(json.dumps(state), encoding="utf-8")
+    proc = subprocess.run([*command, "--run-id", "saturday-1"], capture_output=True, text=True, check=False)
+    assert proc.returncode == 3, proc.stderr
+    assert "the id saturday-1 was used before" in proc.stderr
+    state = read(path)
+    assert "submitted" not in state and not any("scale" in call for call in state["calls"])
+
+
 def test_one_failing_deployment_does_not_stop_the_others(stub, git_counts):
     path, command = stub(FAILED, fail_get=["verdify-api"])
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -504,6 +520,7 @@ def test_the_wait_limit_counts_from_the_moment_the_three_go_down(stub, git_count
     [
         ({"sync": {"resources": [{"kind": "ConfigMap", "name": "x"}]}}, "not a full sync without prune"),
         ({"sync": {"prune": True}}, "not a full sync without prune"),
+        ({"sync": {"revision": "0" * 40}}, "our operation is at the commit " + "0" * 40),
         ({"info": []}, "no longer the one submitted here"),
     ],
 )
