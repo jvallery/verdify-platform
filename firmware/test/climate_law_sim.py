@@ -11,11 +11,13 @@ and runs both over the weather year 2025-11-16 to 2026-11-15 for both house mode
 and summer parameters), at the default drying cost limit and its range, with one, three and no mister zones, and in
 the degraded conditions (no outdoor data, no clock, a clock 117 minutes fast). The reference is given the generated
 constants (verdify_schemas/climate_law.yaml) as its edge.* and dwell.* settings, so a changed constant is compared
-like for like. Every output row of the port must equal the reference's, character for character.
+like for like, and the rule adopted after the published figures (warm_to_dry, #2186). Every output row of the port must
+equal the reference's, character for character.
 
 It also runs the reference with its own defaults and compares the law's monthly rows with the published results
 (docs/reviews/control-review-2026-11-15/results/plan_scenarios.csv): both in band within 0.5 point and relay starts
-within 5 %. That ties this harness and its forcing file to the figures in the plan.
+within 5 %. That ties this harness and its forcing file to the figures in the plan. Beside each of these months it
+prints what the firmware's law gives.
 
 The forcing (firmware/test/data/climate_law_forcing.f32.xz) is the review's forcing.bin with the columns the
 simulator reads for these runs, stored as float32 (lossless for every column: the source values are float32) and the
@@ -113,6 +115,7 @@ REFERENCE_CONSTANTS = {
     "dwell.vent_off": K.VENT_MIN_OFF_S,
     "dwell.fog_on": K.FOG_MIN_ON_S,
     "dwell.fog_off": K.FOG_MIN_OFF_S,
+    "edge.warm_to_dry": 1,  # no constant: a rule of the firmware's law (#2186) that the reference has off by default
 }
 
 # band_edge_controller.h for the port build: the reference's structs, its controller renamed out of the way, and an
@@ -300,8 +303,9 @@ def compare(
     span: tuple[int, int, int],
     *,
     full: bool,
-) -> tuple[list[str], int, int]:
-    """The port against the reference for one pair of runs: the lines to print, the failures, the trace minutes."""
+) -> tuple[list[str], int, int, str]:
+    """The port against the reference for one pair of runs: the lines to print, the failures, the trace minutes and the
+    port's rows."""
     params, canopy = SETS[set_name][season]
     ref_kv = {**REFERENCE_CONSTANTS, **SCENARIOS[name]}
     lines = []
@@ -328,7 +332,7 @@ def compare(
             if la != lb:
                 lines.append(f"  ref : {la}\n  port: {lb}")
                 break
-    return lines, failures, rows - 1
+    return lines, failures, rows - 1, b
 
 
 def season_rows(text: str, season: str) -> list[dict]:
@@ -366,9 +370,10 @@ def main() -> int:
         pairs = [(name, set_name, season) for name in SCENARIOS for set_name in SETS for season in spans]
         compared = 0
         traced_minutes = 0
-        for lines, failed, minutes in pool.map(
-            lambda pair: compare(ref, port, forcing, *pair, spans[pair[2]], full=args.full), pairs
-        ):
+        firmware = {}
+        results = pool.map(lambda pair: compare(ref, port, forcing, *pair, spans[pair[2]], full=args.full), pairs)
+        for pair, (lines, failed, minutes, port_rows) in zip(pairs, results, strict=True):
+            firmware[pair] = port_rows
             compared += 1
             traced_minutes += minutes
             failures += failed
@@ -388,6 +393,7 @@ def main() -> int:
                 lambda case: run(published, forcing, "law", *SETS[case[0]][case[1]], winter_span, {}), cases
             )
             for (set_name, season), out in zip(cases, outputs, strict=True):
+                now = {r["period"]: r for r in season_rows(firmware["law", set_name, season], season)}
                 for r in season_rows(out, season):
                     p = published_rows.get((set_name, r["period"]))
                     if p is None:
@@ -402,6 +408,12 @@ def main() -> int:
                             f"FAIL published {set_name} {r['period']}: both {r['both_in_pct']} vs "
                             f"{p['both_in_pct']}, starts {r['starts_day']} vs {p['starts_day']}"
                         )
+                    n = now[r["period"]]
+                    print(
+                        f"published law -> firmware's law, {set_name} {r['period']}: both in band {r['both_in_pct']} -> "
+                        f"{n['both_in_pct']} %, furnace starts {r['heat2_starts_day']} -> {n['heat2_starts_day']} a day, "
+                        f"gas {r['therms_day']} -> {n['therms_day']} therms a day"
+                    )
             print(f"reference vs published monthly law rows: {checked} months checked")
             if checked < 24:
                 failures += 1
