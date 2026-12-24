@@ -52,7 +52,8 @@ titles, legend and tooltip. A cached PNG or healthy old revision is insufficient
 
 The `site-home` panels 30, 31 and 40 draw only the two edges of the band from
 `v_band_curve`, the full low..high range at which the controller acts. They have
-plain titles and no line in the middle; the check refuses a chart that draws one.
+plain titles and no line in the middle; the check refuses a query that draws one
+from `v_band_curve` or reads a `_target`.
 
 The two other `site-home` cached-curve panels have a separate reconstruction contract:
 

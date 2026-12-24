@@ -36,6 +36,11 @@ BAND_QUERIES = [
 ]
 BAND_AREAS = {"Band High": "Band Low", "Reconstructed High": "Reconstructed Low"}
 BAND_EDGES = {*BAND_AREAS, *BAND_AREAS.values()}
+BAND_LOOK = {
+    "color": {"fixedColor": "#73BF69", "mode": "fixed"},
+    "custom.lineWidth": 0,
+    "custom.gradientMode": "none",
+}
 # Areas between two lines that are no band of the climate.
 OTHER_AREAS = {"Reference +1", "Main OFF Threshold", "Grow OFF Threshold", "Min", "Gusts"}
 RECONSTRUCTION_NOTE = "Not frozen historical crop targets, crop-outcome compliance, or observed firmware consumption."
@@ -147,7 +152,7 @@ def test_a_machine_chart_without_the_state_at_both_ends_is_refused(old, new):
 
 
 def _band_errors(panel: dict) -> list[str]:
-    """What is wrong with the band of a chart: its source, its names, or that a reader cannot see them."""
+    """What is wrong with the band of a chart: its source, its names, its look, or a line in the middle."""
     queries = [" ".join(target.get("rawSql", "").split()) for target in panel["targets"]]
     props = {
         override["matcher"].get("options"): {prop["id"]: prop.get("value") for prop in override["properties"]}
@@ -173,8 +178,15 @@ def _band_errors(panel: dict) -> list[str]:
         ):
             errors.append(f"{name} is hidden")
     for high, low in BAND_AREAS.items():
-        if high in names and props.get(high, {}).get("custom.fillBelowTo") != low:
+        if high not in names:
+            continue
+        area = props.get(high, {})
+        if area.get("custom.fillBelowTo") != low or not area.get("custom.fillOpacity"):
             errors.append(f"no area from {low} to {high}")
+        if not BAND_LOOK.items() <= area.items() or props.get(low, {}).get("custom.lineWidth") != 0:
+            errors.append("the band has another color, a gradient or a line at its edge")
+        if any("_target" in query for query in queries):
+            errors.append("a target is drawn beside the band")
     reconstructed = any("Reconstructed" in name for name in names)
     if reconstructed or names & BAND_EDGES:
         if not panel["options"]["legend"].get("showLegend") or panel["options"]["tooltip"].get("mode") != "multi":
@@ -216,8 +228,16 @@ def test_every_band_comes_from_the_served_band_and_says_so():
         ("site-climate", 30, {'"showLegend": true': '"showLegend": false'}),
         ("site-climate", 30, {'"mode": "multi"': '"mode": "none"'}),
         ("site-climate", 30, {'"value": "Reconstructed Low"': '"value": "Outdoor"'}),
+        ("site-climate", 30, {'"custom.fillOpacity", "value": 22': '"custom.fillOpacity", "value": 0'}),
+        ("site-climate", 30, {"#73BF69": "#F44336"}),
+        ("site-climate", 30, {'"custom.lineWidth", "value": 0': '"custom.lineWidth", "value": 4'}),
         ("site-climate", 31, {"projected_vpd": "projected_temp", "fn_band_timeline(": "fn_other_band("}),
         ("site-home", 30, {"v_band_curve": "setpoint_snapshot"}),
+        (
+            "site-home",
+            30,
+            {'"targets": [': '"targets": [{"rawSql": "SELECT ts, temp_target FROM setpoint_snapshot"}, '},
+        ),
         ("site-home", 31, {"v_band_curve": "setpoint_snapshot"}),
         ("site-home", 40, {"temp_low AS": "temp_target AS middle, temp_low AS"}),
         ("site-home", 41, {"v_band_curve": "setpoint_snapshot"}),
