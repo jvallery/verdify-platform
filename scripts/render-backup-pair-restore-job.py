@@ -39,7 +39,7 @@ def render(
     scripts = {script: (ROOT / "scripts" / script).read_text() for script in SCRIPT_NAMES}
     source_digest = hashlib.sha256("".join(scripts.values()).encode()).hexdigest()
     # The scheduled drill's image: it ships every TimescaleDB library a pair can
-    # have been dumped at (2.25.2 and 2.29.2).
+    # have been dumped at (2.25.2, 2.29.2 and 2.29.3).
     drill = yaml.safe_load((ROOT / "deploy/k8s/components/db-restore-drill/restore-drill-cronjob.yaml").read_text())
     image = drill["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["image"]
     configmap = {
