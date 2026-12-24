@@ -1,0 +1,497 @@
+"""scripts/db-recover.py (#2390): a recovered copy goes into service on a new claim, and nothing is ever deleted.
+
+The script runs against a stand-in that keeps the objects in memory and moves them on as the controllers would.
+"""
+
+import copy
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+from conftest import rendered_objects
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("db_recover", ROOT / "scripts/db-recover.py")
+tool = importlib.util.module_from_spec(SPEC)
+sys.modules["db_recover"] = tool
+SPEC.loader.exec_module(tool)
+
+IMAGE = "registry.example/db@sha256:" + "a" * 64
+OLD_CLAIM = "db-data-verdify-db-0"
+KINDS = {"applications.argoproj.io": "Application", "jobs": "Job", "pods": "Pod", "pv": "PersistentVolume"}
+KINDS |= {
+    "pvc": "PersistentVolumeClaim",
+    "statefulset": "StatefulSet",
+    "deployment": "Deployment",
+    "cronjob": "CronJob",
+}
+KINDS |= {"job": "Job", "pod": "Pod", "volumes.longhorn.io": "Volume"}
+
+
+@pytest.fixture(scope="module")
+def production():
+    wanted = {"StatefulSet", "Deployment", "CronJob"}
+    return {(o["kind"], o["metadata"]["name"]): o for o in rendered_objects() if o["kind"] in wanted}
+
+
+class Fake(tool.Cluster):
+    def __init__(self, production):
+        super().__init__(["kubectl"], poll=0)
+        self.o = copy.deepcopy(production)
+        self.sent, self.silent, self.receipt, self.names = [], (), {}, ["verdify-db"]
+        self.answers, self.logins = {}, "t"
+        for (kind, name), body in self.o.items():
+            body["metadata"]["uid"] = f"uid-{kind}-{name}"
+            if kind == "Deployment":
+                self.settle(body)
+        database = self.o["StatefulSet", "verdify-db"]
+        database["spec"]["persistentVolumeClaimRetentionPolicy"] = dict(tool.KEEP)
+        self.server(database)["image"] = IMAGE
+        self.volume(OLD_CLAIM, "longhorn-v1-workspace-rwo", "standard-d")
+        self.settle(database)
+        self.o["Application", "verdify-prod-dark"] = {
+            "metadata": {"name": "verdify-prod-dark"},
+            "spec": {"syncPolicy": {"syncOptions": []}},
+            "status": {"operationState": {"phase": "Succeeded"}},
+        }
+
+    server = staticmethod(tool.Recovery.server)
+
+    def volume(self, claim, storage_class, group):
+        self.o.setdefault(
+            ("PersistentVolumeClaim", claim),
+            {"kind": "PersistentVolumeClaim", "metadata": {"name": claim, "uid": f"uid-{claim}"}, "spec": {
+                "accessModes": ["ReadWriteOnce"], "volumeMode": "Filesystem", "storageClassName": storage_class,
+                "resources": {"requests": {"storage": "50Gi"}}}},
+        )  # fmt: skip
+        body, name = self.o["PersistentVolumeClaim", claim], f"pvc-of-{claim}"
+        body["spec"]["volumeName"], body["status"] = name, {"phase": "Bound"}
+        holder = {"uid": body["metadata"]["uid"], "name": claim}
+        spec = {"persistentVolumeReclaimPolicy": "Retain", "claimRef": holder, "csi": {"volumeHandle": name}}
+        self.o["PersistentVolume", name] = {"metadata": {"name": name, "uid": f"uid-{name}"}, "spec": spec}
+        labels = {f"recurring-job-group.longhorn.io/{group}": "enabled"}
+        self.o["Volume", name] = {"metadata": {"name": name, "labels": labels}}
+
+    def settle(self, body):
+        """What the controllers do after a change."""
+        name, count = body["metadata"]["name"], body["spec"].get("replicas", 1)
+        if body["kind"] == "Deployment":
+            body["status"] = {"replicas": count, "readyReplicas": count}
+        if body["kind"] == "StatefulSet":
+            for key in [
+                k for k, p in self.o.items() if k[0] == "Pod" and p["metadata"]["ownerReferences"][0]["name"] == name
+            ]:
+                del self.o[key]
+            if count:
+                pod = f"{name}-{tool.Recovery.first(body)}"
+                spec = copy.deepcopy(body["spec"]["template"]["spec"])
+                spec["volumes"] = [*spec.get("volumes", []), {"persistentVolumeClaim": {"claimName": f"db-data-{pod}"}}]
+                status = {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}
+                owner = [{"kind": "StatefulSet", "name": name}]
+                self.o["Pod", pod] = {
+                    "metadata": {"name": pod, "ownerReferences": owner},
+                    "spec": spec,
+                    "status": status,
+                }
+
+    def _run(self, args, stdin=None, timeout=45):
+        line = " ".join(args)
+        if any(word in line for word in self.silent):
+            raise tool.Stop("no answer")
+        verb, rest = args[2], args[3:]
+        if verb == "get":
+            kind = KINDS[rest[0]]
+            if rest[1] != "-o":
+                found = self.o.get((kind, rest[1]))
+                return json.dumps(found) if found else ""
+            return json.dumps({"items": [body for (k, _), body in self.o.items() if k == kind]})
+        if verb == "logs":
+            return self.log(rest[0].removeprefix("job/"))
+        if verb == "exec":
+            return self.sql(rest[0], rest)
+        if verb == "create":
+            body = json.loads(stdin)
+            if "--dry-run=server" not in rest:
+                self.sent.append(("create", body["kind"], body["metadata"]["name"]))
+                self.created(body)
+            return ""
+        assert verb == "patch", line  # nothing else may ever be sent
+        kind, name = KINDS[rest[0]], rest[1]
+        self.sent.append(("patch", kind, name))
+        self.patched(self.o[kind, name], json.loads(rest[rest.index("-p") + 1]))
+        return ""
+
+    def created(self, body):
+        key = body["kind"], body["metadata"]["name"]
+        assert key not in self.o
+        body["metadata"]["uid"] = "uid-" + key[1]
+        self.o[key] = body
+        if body["kind"] == "PersistentVolumeClaim":
+            body["status"] = {"phase": "Pending"}
+        if body["kind"] == "Job":
+            for volume in body["spec"]["template"]["spec"]["volumes"]:
+                claim = (volume.get("persistentVolumeClaim") or {}).get("claimName")
+                body_of = self.o.get(("PersistentVolumeClaim", claim))
+                if body_of and not body_of["spec"].get("volumeName"):
+                    self.volume(claim, "", "standard")
+            good = self.receipt.get("result", "pass") == "pass"
+            kind = "Complete" if good else "Failed"
+            body["status"] = {"succeeded": int(good), "conditions": [{"type": kind, "status": "True"}]}
+
+    def log(self, job):
+        if job.endswith("-names"):
+            return json.dumps({"event": "verdify_archive_names", "names": self.names})
+        receipt = {
+            "event": "verdify_pitr_drill_receipt",
+            "result": "pass",
+            "logins": "api ingestor mcp",
+            **self.receipt,
+        }
+        counts = {"event": "verdify_pitr_drill_counts", "timescaledb_version": "2.29.2"}
+        return f"[pitr-drill] pass\n{json.dumps(counts)}\n{json.dumps(receipt)}"
+
+    def sql(self, pod, rest):
+        assert ("Pod", pod) in self.o, pod
+        if "attest" in rest[-1]:
+            return self.logins
+        if "json_build_object" not in rest[-1]:
+            return ""
+        args = self.server({"spec": {"template": {"spec": self.o["Pod", pod]["spec"]}}})["args"]
+        setting = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in args if "=" in a}
+        says = {"in_recovery": False, "newest_climate_row": "2026-12-26", "archive_mode": setting["archive_mode"]}
+        return json.dumps(
+            {**says, "archive_command": setting["archive_command"], "timeline": "00000002", **self.answers}
+        )
+
+    def patched(self, body, operations):
+        for op in operations:
+            *way, last = op["path"].strip("/").split("/")
+            at = body
+            for part in way:
+                at = at[int(part)] if isinstance(at, list) else at[part]
+            last = int(last) if isinstance(at, list) else last
+            if op["op"] == "test":
+                if (at[last] if isinstance(at, list) else at.get(last)) != op["value"]:
+                    raise tool.Stop("the server refused: test failed")
+            else:
+                at[last] = op["value"]
+        if body.get("kind") in ("StatefulSet", "Deployment"):
+            self.settle(body)
+
+
+@pytest.fixture
+def cluster(production, monkeypatch):
+    monkeypatch.setattr(tool.longhorn_room, "require_room", lambda *args: "room")
+    monkeypatch.setattr(tool.time, "sleep", lambda _: None)
+    return Fake(production)
+
+
+def step(cluster, name, *args, rehearsal=False, ordinal=None):
+    return getattr(tool.Recovery(cluster, rehearsal, ordinal), name)(*args)
+
+
+TARGET = "2026-12-20T00:00:00+00:00"
+
+
+def old_is_untouched(cluster, before):
+    keys = [
+        ("PersistentVolumeClaim", OLD_CLAIM),
+        ("PersistentVolume", f"pvc-of-{OLD_CLAIM}"),
+        ("Volume", f"pvc-of-{OLD_CLAIM}"),
+    ]
+    assert [cluster.o[key] for key in keys] == [before[key] for key in keys]
+    assert {verb for verb, *_ in cluster.sent} <= {"create", "patch"}
+    assert not [s for s in cluster.sent if s[0] == "patch" and s[1].startswith("PersistentVolume")]
+
+
+def recovered(cluster):
+    for name, args in (("check", ()), ("stop", ()), ("copy", (TARGET, None, None)), ("start", (IMAGE, False, None))):
+        step(cluster, name, *args)
+
+
+def test_the_whole_way_keeps_the_old_claim_and_ends_on_the_new_one(cluster):
+    before = copy.deepcopy(cluster.o)
+    recovered(cluster)
+    database = cluster.o["StatefulSet", "verdify-db"]
+    assert database["spec"]["ordinals"] == {"start": 1} and database["spec"]["replicas"] == 1
+    assert [name for kind, name in cluster.o if kind == "Pod"] == ["verdify-db-1"]
+    # The new server writes its log under a name that nobody has used.
+    (command,) = [a for a in cluster.server(database)["args"] if a.startswith("archive_command=")]
+    assert command.endswith(" s3://verdify-db-archive/barman verdify-db-2 %p")
+    claim = cluster.o["PersistentVolumeClaim", "db-data-verdify-db-1"]
+    assert claim["metadata"]["annotations"] == tool.PROTECTED and "ownerReferences" not in claim["metadata"]
+    assert claim["spec"]["storageClassName"] == "longhorn-v1-workspace-rwo"
+    step(cluster, "writers")
+    counts = {name: cluster.o["Deployment", name]["spec"]["replicas"] for name in tool.WRITERS}
+    assert counts == tool.WRITERS
+    active = {n for n in tool.CRONJOBS if not cluster.o["CronJob", n]["spec"]["suspend"]}
+    assert active == set(tool.CRONJOBS) - {tool.BASE_BACKUP}
+    old_is_untouched(cluster, before)
+    # Until Git names the new claim, the base backup would copy the old files.
+    with pytest.raises(tool.Stop, match="nothing was changed: verdify-db-base-backup would copy db-data-verdify-db-0"):
+        step(cluster, "after")
+    assert cluster.o["CronJob", tool.BASE_BACKUP]["spec"]["suspend"] is True
+
+
+def test_the_writers_counts_are_those_in_git(production):
+    assert {n: production["Deployment", n]["spec"]["replicas"] for n in tool.WRITERS} == tool.WRITERS
+
+
+def test_the_way_back_to_the_old_volume(cluster):
+    before = copy.deepcopy(cluster.o)
+    recovered(cluster)
+    step(cluster, "stop")
+    with pytest.raises(tool.Stop, match="--return needs"):
+        step(cluster, "start", IMAGE, True, None, ordinal=0)
+    step(cluster, "start", IMAGE, True, "verdify-db", ordinal=0)
+    assert [name for kind, name in cluster.o if kind == "Pod"] == ["verdify-db-0"]
+    (command,) = [a for a in cluster.server(cluster.o["StatefulSet", "verdify-db"])["args"] if "archive_command=" in a]
+    assert command.endswith(" verdify-db %p")
+    old_is_untouched(cluster, before)
+
+
+def test_a_second_try_takes_the_next_number(cluster):
+    step(cluster, "stop")
+    cluster.receipt = {"result": "fail"}
+    with pytest.raises(tool.Stop, match="HAS FAILED"):
+        step(cluster, "copy", TARGET, None, None)
+    with pytest.raises(tool.Stop, match="has not made a copy"):
+        step(cluster, "start", IMAGE, False, None)
+    cluster.receipt = {}
+    with pytest.raises(tool.Stop, match="there already. Take the next number"):
+        step(cluster, "copy", TARGET, None, None)
+    cluster.names = ["verdify-db", "verdify-db-2"]
+    step(cluster, "copy", TARGET, None, None, ordinal=2)
+    step(cluster, "start", IMAGE, False, None, ordinal=2)
+    assert [name for kind, name in cluster.o if kind == "Pod"] == ["verdify-db-2"]
+    assert any(a.endswith(" verdify-db-3 %p") for a in cluster.server(cluster.o["StatefulSet", "verdify-db"])["args"])
+
+
+def test_a_nightly_set_goes_onto_the_new_claim(cluster, tmp_path):
+    render = [
+        sys.executable,
+        str(ROOT / "scripts/render-backup-pair-restore-job.py"),
+        "--backup-stem",
+        "verdify-20261226T091700Z",
+    ]
+    done = subprocess.run(
+        [*render, "--run-id", "recovery-1", "--timescale-version", "2.29.2"], capture_output=True, text=True, check=True
+    )
+    file = tmp_path / "set.yaml"
+    file.write_text(done.stdout)
+    before = copy.deepcopy(cluster.o)
+    step(cluster, "stop")
+    passed = "[restore-pair] PASS: paired logical restore and bounded audit complete"
+    cluster.logs = lambda job: cluster.log(job) if job.endswith("-names") else passed
+    step(cluster, "copy", None, None, None, file)
+    job = cluster.o["Job", "verdify-backup-pair-restore-recovery-1"]["spec"]["template"]["spec"]
+    used = [v["persistentVolumeClaim"]["claimName"] for v in job["volumes"] if "persistentVolumeClaim" in v]
+    assert sorted(used) == ["db-data-verdify-db-1", "verdify-db-dumps"]
+    recovery = tool.Recovery(cluster, False)
+    recovery.job = "verdify-backup-pair-restore-recovery-1"
+    recovery.start(IMAGE, False, None)
+    old_is_untouched(cluster, before)
+
+
+def edit(path, value):
+    def change(cluster):
+        kind, name, *way, last = path
+        at = cluster.o[kind, name]
+        for part in way:
+            at = at.setdefault(part, {})
+        at[last] = value
+
+    return change
+
+
+STATEFULSET, CLAIM = ("StatefulSet", "verdify-db"), ("PersistentVolumeClaim", OLD_CLAIM)
+VOLUME, APP = ("PersistentVolume", f"pvc-of-{OLD_CLAIM}"), ("Application", "verdify-prod-dark")
+UNSAFE = {
+    "scaled claims go": edit((*STATEFULSET, "spec", "persistentVolumeClaimRetentionPolicy", "whenScaled"), "Delete"),
+    "claims go with it": edit((*STATEFULSET, "spec", "persistentVolumeClaimRetentionPolicy", "whenDeleted"), "Delete"),
+    "the claim is owned": edit((*CLAIM, "metadata", "ownerReferences"), [{"kind": "StatefulSet"}]),
+    "the claim is going": edit((*CLAIM, "metadata", "deletionTimestamp"), "now"),
+    "the volume goes": edit((*VOLUME, "spec", "persistentVolumeReclaimPolicy"), "Delete"),
+    "another holds the volume": edit((*VOLUME, "spec", "claimRef", "uid"), "other"),
+    "a sync runs": edit((*APP, "status", "operationState", "phase"), "Running"),
+    "a sync waits": edit((*APP, "operation"), {"sync": {}}),
+    "syncs by itself": edit((*APP, "spec", "syncPolicy", "automated"), {}),
+    "the volume is not known": lambda cluster: setattr(cluster, "silent", ("get pv ",)),
+    "Argo CD is silent": lambda cluster: setattr(cluster, "silent", ("argocd",)),
+    "the claims are not known": lambda cluster: setattr(cluster, "silent", ("get pvc",)),
+}
+
+
+@pytest.mark.parametrize("reason", UNSAFE)
+@pytest.mark.parametrize("name", ["stop", "copy", "start", "writers", "after", "rehearsed copy"])
+def test_nothing_is_changed_when_the_old_volume_is_not_safe(cluster, reason, name):
+    if name in ("start", "copy"):
+        step(cluster, "stop")
+    if name == "start":
+        step(cluster, "copy", TARGET, None, None)
+    cluster.sent.clear()
+    UNSAFE[reason](cluster)
+    args = {"copy": (TARGET, None, None), "rehearsed copy": (TARGET, None, None), "start": (IMAGE, False, None)}
+    with pytest.raises(tool.Stop):
+        step(cluster, name.split()[-1], *args.get(name, ()), rehearsal="rehearsed" in name)
+    assert cluster.sent == []
+
+
+@pytest.mark.parametrize("missing", ["the pod runs", "base backup is active", "another image", "no copy"])
+def test_start_refuses_what_does_not_fit(cluster, missing):
+    if missing != "the pod runs":
+        step(cluster, "stop")
+        if missing != "no copy":
+            step(cluster, "copy", TARGET, None, None)
+    else:
+        cluster.volume("db-data-verdify-db-1", "x", "standard")
+    if missing == "base backup is active":
+        cluster.o["CronJob", tool.BASE_BACKUP]["spec"]["suspend"] = False
+    cluster.sent.clear()
+    with pytest.raises(tool.Stop):
+        step(cluster, "start", IMAGE.replace("a", "b") if missing == "another image" else IMAGE, False, None)
+    assert cluster.sent == []
+
+
+@pytest.mark.parametrize(
+    "answers", [{"in_recovery": True}, {"newest_climate_row": None}, {"archive_command": "x verdify-db %p"}]
+)
+def test_a_wrong_answer_of_the_new_database_stops_the_way(cluster, answers):
+    step(cluster, "stop")
+    step(cluster, "copy", TARGET, None, None)
+    cluster.answers = answers
+    with pytest.raises(tool.Stop):
+        step(cluster, "start", IMAGE, False, None)
+
+
+def test_nothing_else_can_be_sent(cluster):
+    for verb, kind in (
+        ("delete", "job"),
+        ("patch", "pvc"),
+        ("patch", "pv"),
+        ("create", "PersistentVolume"),
+        ("scale", "x"),
+    ):
+        with pytest.raises(tool.Stop, match="not something this script does"):
+            cluster.send(verb, kind, "x", {})
+    text = (ROOT / "scripts/db-recover.py").read_text()
+    code = text.split('"""', 2)[2]
+    assert not re.search(r"""["' ]delete["' ,]""", code)
+    assert code.count("subprocess.run") == 2  # _run, and kustomize
+
+
+def test_the_rehearsal_touches_nothing_of_production(cluster):
+    before = copy.deepcopy(cluster.o)
+    for name, args in (("check", ()), ("copy", (TARGET, None, None)), ("start", (IMAGE, False, None)), ("end", ())):
+        step(cluster, name, *args, rehearsal=True)
+    for key, body in before.items():
+        assert cluster.o[key] == body, key
+    assert {name for _, _, name in cluster.sent} == {
+        "verdify-db-rehearsal", "db-data-verdify-db-rehearsal-1", "verdify-db-rehearsal-recovery-1", "verdify-db-rehearsal-recovery-1-names",
+    }  # fmt: skip
+    # It took the same way: made at 0 without a number, then begun at 1.
+    server = cluster.o["StatefulSet", "verdify-db-rehearsal"]
+    assert server["spec"]["ordinals"] == {"start": 1} and server["spec"]["replicas"] == 0
+    assert ("PersistentVolumeClaim", "db-data-verdify-db-rehearsal-1") in cluster.o
+
+
+def test_nothing_of_production_selects_the_rehearsals_server(cluster):
+    server = tool.Recovery(cluster, True).rehearsal_body(IMAGE)
+    labels = server["spec"]["template"]["metadata"]["labels"]
+    assert labels["app.kubernetes.io/component"] == "db-restore-drill"
+
+    def matches(selector):
+        wanted = selector.get("matchLabels") or {}
+        rules = selector.get("matchExpressions") or []
+        inside = {
+            "In": lambda e: labels.get(e["key"]) in e["values"],
+            "NotIn": lambda e: labels.get(e["key"]) not in e["values"],
+        }
+        inside |= {"Exists": lambda e: e["key"] in labels, "DoesNotExist": lambda e: e["key"] not in labels}
+        return all(labels.get(k) == v for k, v in wanted.items()) and all(inside[e["operator"]](e) for e in rules)
+
+    policies, seen = [], 0
+    for body in rendered_objects():
+        kind, name, spec = body["kind"], body["metadata"]["name"], body.get("spec") or {}
+        if kind == "Service" and spec.get("selector"):
+            seen += 1
+            assert not matches({"matchLabels": spec["selector"]}), name
+        if kind == "PodDisruptionBudget" or (kind in ("Deployment", "StatefulSet")):
+            seen += 1
+            assert not matches(spec["selector"]), name
+        if kind == "NetworkPolicy" and matches(spec["podSelector"]):
+            policies.append(name)
+            assert not spec.get("ingress") and not spec.get("egress"), name
+    assert seen > 20 and "verdify-db-restore-drill-deny-all" in policies
+    pod = server["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    assert "secret" not in json.dumps(pod).lower().replace("imagepullsecrets", "")
+    assert container["args"][-4:] == ["-c", "archive_mode=off", "-c", "archive_command=/bin/false"]
+    assert not [a for a in container["args"] if "barman" in a] and "-c -c" not in " ".join(container["args"])
+    assert container["args"].count("-c") == len([a for a in container["args"] if "=" in a])
+    assert "annotations" not in server["metadata"]  # Argo CD's tracking mark must not come along
+    assert pod["automountServiceAccountToken"] is False
+
+
+def test_the_copy_gets_the_archives_read_only_key_and_the_new_claim_only(cluster):
+    body = tool.Recovery(cluster, False).copy_body(TARGET, "verdify-db-2", IMAGE)
+    pod = body["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    assert [v["persistentVolumeClaim"]["claimName"] for v in pod["volumes"] if "persistentVolumeClaim" in v] == [
+        "db-data-verdify-db-1"
+    ]
+    values = {e["name"]: e.get("value") for e in container["env"]}
+    assert values["PITR_TARGET_TIME"] == TARGET and values["ARCHIVE_SERVER_NAME"] == "verdify-db-2"
+    assert "s3-writer" not in json.dumps(body)
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    shutil.copytree(ROOT / "deploy", tmp_path / "deploy")
+    return tmp_path
+
+
+def test_git_gets_the_number_the_claim_and_the_archive_name_and_the_render_is_compared(cluster, checkout):
+    # The live objects are those of this render, so the image is the render's here.
+    image = cluster.server(rendered_database(checkout))["image"]
+    cluster.server(cluster.o["StatefulSet", "verdify-db"])["image"] = image
+    cluster.o["PersistentVolumeClaim", OLD_CLAIM]["spec"]["volumeName"] = "pvc-59fe138d-1cc4-4aac-bfcb-3d332f847411"
+    old = cluster.o.pop(("PersistentVolume", f"pvc-of-{OLD_CLAIM}"))
+    old["spec"]["csi"]["volumeHandle"] = f"pvc-of-{OLD_CLAIM}"
+    cluster.o["PersistentVolume", "pvc-59fe138d-1cc4-4aac-bfcb-3d332f847411"] = old
+    for name, args in (("stop", ()), ("copy", (TARGET, None, None)), ("start", (image, False, None))):
+        step(cluster, name, *args)
+    with pytest.raises(
+        tool.Stop, match="DO NOT SYNC: the StatefulSet does not begin at 1.*would copy db-data-verdify-db-0"
+    ):
+        step(cluster, "render", checkout)
+    step(cluster, "git", checkout)
+    step(cluster, "render", checkout)
+    names = [o["metadata"]["name"] for o in objects(checkout) if o["kind"] == "PersistentVolumeClaim"]
+    assert {OLD_CLAIM, "db-data-verdify-db-1"} <= set(names)
+    step(cluster, "git", checkout)  # a second time changes nothing more
+    step(cluster, "render", checkout)
+    # What the sync brings: now the base backup reads the new volume and may run.
+    for body in objects(checkout):
+        if (body["kind"], body["metadata"]["name"]) == ("CronJob", tool.BASE_BACKUP):
+            cluster.o["CronJob", tool.BASE_BACKUP] = body
+    step(cluster, "after")
+    assert cluster.o["CronJob", tool.BASE_BACKUP]["spec"]["suspend"] is False
+
+
+def objects(checkout):
+    done = subprocess.run(
+        ["kustomize", "build", str(checkout / "deploy/k8s/overlays/prod")], capture_output=True, text=True, check=True
+    )
+    return [body for body in yaml.safe_load_all(done.stdout) if body]
+
+
+def rendered_database(checkout):
+    (body,) = [o for o in objects(checkout) if (o["kind"], o["metadata"]["name"]) == ("StatefulSet", "verdify-db")]
+    return body
