@@ -8,15 +8,19 @@ diagnostics are in `grafana/provisioning/dashboards/json/`.
 
 ## Change a chart
 
-1. Edit the JSON file of the board. Keep its formatting, so that the diff shows only your change. An edit in
+1. Run `make setup` once. It makes the `.venv` that the commands use.
+2. Edit the JSON file of the board. Keep its formatting, so that the diff shows only your change. An edit in
    Grafana itself cannot be saved.
-2. Try a changed query with the rights of Grafana (see "What a query may read").
-3. Run `python scripts/gen-grafana-dashboard-cms.py`. It copies the boards into the ConfigMaps in
-   `deploy/k8s/components/grafana/generated/`. Never edit those by hand.
-   `python scripts/gen-grafana-dashboard-cms.py --check` says whether they match, and CI runs it.
-4. Run `tests/test_13_grafana_band_traceability.py`, `tests/test_15_lab_site_followup.py` and
-   `tests/test_grafana_saved_public.py`.
-5. Commit the board and the ConfigMaps together.
+3. Try a changed query with the rights of Grafana (see "What a query may read").
+4. Run `.venv/bin/python scripts/gen-grafana-dashboard-cms.py`. It copies the boards into the ConfigMaps in
+   `deploy/k8s/components/grafana/generated/`. Never edit those by hand. `make grafana-cm-check` says whether they
+   match, and CI checks it too.
+5. Run the tests of the charts:
+   ```bash
+   .venv/bin/python -m pytest -q tests/test_13_grafana_band_traceability.py tests/test_15_lab_site_followup.py \
+     tests/test_grafana_saved_public.py
+   ```
+6. Commit the board and the ConfigMaps together.
 
 A new chart gets a panel id that no other chart of its board has, and every query in it its own `refId`.
 A new board needs its file name as a key in one of the ConfigMaps (`new-board.json: ""`); the script fills it in.
@@ -34,8 +38,8 @@ curl -s -o chart.png "https://api.verdify.ai/render/d-solo/<uid>/<uid>?orgId=1&p
 
 - `from` and `to` are `now-7d`, `now%2B24h` (the plus sign must be written as `%2B`) or milliseconds since 1970.
 - The width is 320 to 1600, the height 80 to 1600, the theme `light` or `dark`.
-- A picture takes about 10 seconds. Ask for one at a time: 429 means that the renderer is busy, 422 that the chart is
-  not on the list or a value is not allowed.
+- A picture takes 10 to 35 seconds, and the renderer stops after 45. Ask for one at a time: 429 means that it is
+  busy, 422 that the chart is not on the list or a value is not allowed.
 - The same path on graphs.verdify.ai keeps a picture for 5 minutes, so it can show the chart before your change.
 
 Look at the range that the page uses and at a short one. A machine that ran for a minute shows only in a short range.
@@ -61,8 +65,8 @@ Grafana signs in as `verdify_grafana_runtime_login`. It reads views and function
 `verdify_grafana_runtime`, and no table. Most are in the schema `verdify_grafana_runtime`, which is searched before
 `public`. A chart that needs anything else needs a migration first, or it shows an error.
 
-A query is stopped after 15 seconds, and ten run at a time. To try one, write real times instead of Grafana's `$__`
-macros and take on the rights of the login:
+A query is stopped after 15 seconds, and ten run at a time. With access to the cluster, `scripts/verdify-db.sh prod`
+opens psql. There, write real times instead of Grafana's `$__` macros and take on the rights of the login:
 
 ```sql
 BEGIN READ ONLY;
@@ -118,7 +122,8 @@ The panel has no background of its own (`transparent`), and a single number colo
 
 A chart takes the band from `v_band_curve` ("Band Low", "Band High") or, in the older charts, from `fn_band_timeline`
 ("Reconstructed Low", "Reconstructed High"). There is no line in the middle, because the controller acts at the edges.
-`tests/test_13_grafana_band_traceability.py` holds the allowed queries and refuses any other source.
+`tests/test_13_grafana_band_traceability.py` holds the allowed queries. It refuses any other
+source, another look of the band, and a target beside it.
 [band-traceability-contract.md](band-traceability-contract.md) says what each source proves.
 
 ## Energy, gas, water and money
