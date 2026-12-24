@@ -27,7 +27,7 @@ static const uint32_t dt_ms = 1000;
 static const SolarTimes sv2_solar{440, 719, 998};  // December 22: from 7:20 to 16:38
 
 struct Now { bool valid; int hour, minute; time_t timestamp; bool is_valid() const { return valid; } };
-struct Clock { bool valid = true; int hour = 12; Now now() const { return {valid, hour, 0, 0}; } };
+struct Clock { bool valid = true; int hour = 12, minute = 0; Now now() const { return {valid, hour, minute, 0}; } };
 static Clock clock_, *sntp_time = &clock_;
 
 struct Client { uint32_t connection_id; size_t syncing; };
@@ -73,7 +73,9 @@ int main(int argc, char** argv) {
     else if (step == "house-bright") meter_.state = 400.0f;
     else if (step == "house-silent") meter_.state = NAN;
     else if (step == "roof-silent") station = false;
-    else if (step == "evening") clock_.hour = 18;
+    else if (step == "roof-limit-300") outdoor_staleness_max_s = 300;
+    else if (step.find(':') == 2) { clock_.hour = std::stoi(step); clock_.minute = std::stoi(step.substr(3)); }
+    else if (step == "person") greenhouse_occupied = true;
     else if (step == "no-clock") clock_.valid = false;
     else if (step == "main-over") gl_main_sunset_hour = 12;  // it is 12:00
     else if (step == "main-shows-on") main_.state = true;
@@ -164,9 +166,9 @@ def test_a_lost_command_goes_out_once_more_but_not_during_a_manual_hold(controll
         ("dark", "roof", "on"),
         ("bright roof-silent", "clock", "on"),
         # After dark only the lamps can light the meter. It does not count then, whatever the roof says.
-        ("evening house-bright dark", "roof", "on"),
-        ("evening house-bright roof-silent", "clock", "on"),
-        ("evening house-dark bright", "house", "on"),
+        ("18:00 house-bright dark", "roof", "on"),
+        ("18:00 house-bright roof-silent", "clock", "on"),
+        ("18:00 house-dark bright", "house", "on"),
     ),
 )
 def test_the_lamps_go_by_the_meter_in_the_house_then_the_roof_then_the_clock(controller, meters, light, lamps):
@@ -181,4 +183,22 @@ def test_the_controller_says_a_new_light_at_once_and_repeats_it_every_five_minut
         f"{second} by {light}"
         for second, light in ((1001, "roof"), (1301, "roof"), (1401, "clock"), (1701, "clock"), (1901, "house"))
     ]
+    # The setting for the oldest reading of the roof counts, here 300 s instead of 600.
+    assert controller("dark roof-limit-300 10 roof-silent 400", light=True)[1:] == ["301 by roof", "311 by clock"]
     assert controller("house-dark no-clock 1000", light=True) == []
+
+
+def test_the_average_and_the_verdict_of_the_evening_last_from_pass_to_pass(controller):
+    # From 400 down to 4 the average needs 25 minutes and 12 seconds to fall below 175.
+    assert controller(f"house-bright {CONNECT} 40 house-dark 3000")[-2:] == ["1556 main on", "1556 grow on"]
+    # Dark begins at 17:08. What the meter sees then counts for the next day too.
+    said = controller("17:07 house-bright dark 10 17:08 10 12:00 10", light=True)
+    assert said == ["1 by house", "11 by roof"]
+
+
+@pytest.mark.parametrize(
+    ("meters", "main"), (("house-dark bright", "on"), ("house-bright dark", "off"), ("roof-silent", "off"))
+)
+def test_a_person_gets_light_when_it_is_dim_but_not_when_no_light_is_known(controller, meters, main):
+    # The hours of the main lamps are over, so only the person can switch them on.
+    assert f"34 main {main}" in controller(f"main-over {meters} person {CONNECT} 40")
