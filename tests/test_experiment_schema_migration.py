@@ -313,6 +313,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "342-short-ledgers.sql",
         # TimescaleDB 2.29.3 and pgvector 0.8.7 on the image with PostgreSQL 16.16, forward only.
         "343-timescaledb-2-29-3.sql",
+        # Three more rights to read for the ingestor.
+        "344-stored-run-times.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

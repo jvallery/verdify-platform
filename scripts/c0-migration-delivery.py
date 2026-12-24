@@ -707,6 +707,15 @@ SUCCESSOR_343 = "343-timescaledb-2-29-3.sql"
 SUCCESSOR_343_SHA256 = "9dd9225297da83ec7faf86b9c8233e8b99075958c6f0f9c0a73fff9201922610"
 SUCCESSOR_343_DIGESTS = SUCCESSOR_342_DIGESTS
 SUCCESSOR_343_MCP_DIGEST = "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
+# Exact344 (#2410, #2193): the ingestor's role may read the stored run times, the trust marks of the sensors and the
+# water of each watering. The ordinary seals hash these grants. It follows 343.
+SUCCESSOR_344 = "344-stored-run-times.sql"
+SUCCESSOR_344_SHA256 = "606afe33cb82f1c7140117b6a1eb45616b47d8f0e5c95aafee21b3244dff6076"
+SUCCESSOR_344_DIGESTS = {
+    "verdify_api_runtime_login": "0000000000000000000000000000000000000000000000000000000000000000",
+    "verdify_ingestor_runtime_login": "1111111111111111111111111111111111111111111111111111111111111111",
+}
+SUCCESSOR_344_MCP_DIGEST = SUCCESSOR_343_MCP_DIGEST
 # The TimescaleDB version before 323, then the migrations that move it, in order, and the version after each.
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_UPDATES = (
@@ -813,6 +822,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_341,
         SUCCESSOR_342,
         SUCCESSOR_343,
+        SUCCESSOR_344,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -902,6 +912,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_341_SHA256,
                 SUCCESSOR_342_SHA256,
                 SUCCESSOR_343_SHA256,
+                SUCCESSOR_344_SHA256,
             ),
             strict=True,
         ):
@@ -1241,6 +1252,7 @@ COMMIT;"""
         (SUCCESSOR_341, SUCCESSOR_341_DIGESTS),
         (SUCCESSOR_342, SUCCESSOR_342_DIGESTS),
         (SUCCESSOR_343, SUCCESSOR_343_DIGESTS),
+        (SUCCESSOR_344, SUCCESSOR_344_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1424,6 +1436,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_342_MCP_DIGEST
         if SUCCESSOR_343 in later:
             expected_mcp = SUCCESSOR_343_MCP_DIGEST
+        if SUCCESSOR_344 in later:
+            expected_mcp = SUCCESSOR_344_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

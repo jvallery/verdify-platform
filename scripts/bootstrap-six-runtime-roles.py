@@ -1921,6 +1921,33 @@ def sealed_sql_343():
     )
 
 
+INGESTOR_READS_MIGRATION = (
+    344,
+    "344-stored-run-times.sql",
+    "606afe33cb82f1c7140117b6a1eb45616b47d8f0e5c95aafee21b3244dff6076",
+)
+# #2410, #2193: three relations that the ingestor's role may read. The ordinary seals hash the grants on them.
+SUCCESSOR_344 = {
+    **SUCCESSOR_343,
+    "api": "0000000000000000000000000000000000000000000000000000000000000000",
+    "ingestor": "1111111111111111111111111111111111111111111111111111111111111111",
+}
+
+
+def sealed_sql_344():
+    # Keep every 343 predicate and bind the exact 344 runner stamp with its seals.
+    predecessor = sealed_sql_343()
+    current = seal_profile_sql(343, SUCCESSOR_343)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(344, SUCCESSOR_344), 1)
+        + " AND "
+        + ledger_row_sql(*INGESTOR_READS_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""
