@@ -64,8 +64,8 @@ g++ -MM "$@" && tr -s ' \\\\' '\\n' < "$program" >> "$USED" && cp "$SIMULATOR" "
 SIMULATOR = """\
 #!/bin/sh
 for word; do case "$word" in trace=*) printf 'minute\\n0\\n' > "${word#trace=}" ;; esac; done
-echo period,temp_min_f,temp_max_f,days,fan1_h_day,fan2_h_day,both_in_pct,starts_day
-for period in 2025-12 2026-06 ALL; do echo "$period,60,80,30,1,1,50,10"; done
+echo period,temp_min_f,temp_max_f,days,fan1_h_day,fan2_h_day,both_in_pct,starts_day,heat2_starts_day,therms_day
+for period in 2025-12 2026-06 ALL; do echo "$period,60,80,30,1,1,50,10,5,1"; done
 """
 
 
@@ -138,7 +138,7 @@ def test_the_receipt_of_the_quick_form_says_quick(tmp_path, monkeypatch):
     harness = load(HARNESS)
     monkeypatch.setattr(harness, "expand_forcing", lambda dest: None)
     monkeypatch.setattr(harness, "build", lambda work: (None, None, None))
-    monkeypatch.setattr(harness, "compare", lambda *args, full: ([], 0, 1))
+    monkeypatch.setattr(harness, "compare", lambda *args, full: ([], 0, 1, ""))
     monkeypatch.setattr(sys, "argv", [HARNESS, "--quick", "--receipt", str(tmp_path / "receipt")])
     assert harness.main() == 0
     assert (tmp_path / "receipt").read_text() == "mode=quick runs=36 months_checked=0\n"

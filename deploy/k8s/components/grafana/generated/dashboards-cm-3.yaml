@@ -4193,7 +4193,7 @@ data:
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "mol/m\u00b2/d",
+              "unit": "mol/m²/d",
               "decimals": 1,
               "color": {
                 "mode": "thresholds"
@@ -4321,7 +4321,7 @@ data:
         {
           "id": 961,
           "type": "text",
-          "title": "Camera 1 \u2014 South / Center",
+          "title": "Camera 1 — South / Center",
           "gridPos": {
             "h": 10,
             "w": 12,
@@ -4330,14 +4330,14 @@ data:
           },
           "options": {
             "mode": "html",
-            "content": "<div style=\"height:100%;display:flex;align-items:center;justify-content:center;background:#0b0f14;border-radius:8px;overflow:hidden;position:relative;\"><img src=\"https://api.verdify.ai/api/v1/public/cameras/greenhouse_1/latest.jpg?h=1080\" style=\"width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.25);background:#111;\" onerror=\"this.style.display='none';this.nextElementSibling.style.display='block'\"><div style=\"display:none;padding:24px;color:#bbb\">Camera 1 unavailable</div><div style=\"position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;padding:3px 7px;border-radius:4px;font-size:12px;\">greenhouse_1 \u00b7 high-res source snapshot</div></div>"
+            "content": "<div style=\"height:100%;display:flex;align-items:center;justify-content:center;background:#0b0f14;border-radius:8px;overflow:hidden;position:relative;\"><img src=\"https://api.verdify.ai/api/v1/public/cameras/greenhouse_1/latest.jpg?h=1080\" style=\"width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.25);background:#111;\" onerror=\"this.style.display='none';this.nextElementSibling.style.display='block'\"><div style=\"display:none;padding:24px;color:#bbb\">Camera 1 unavailable</div><div style=\"position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;padding:3px 7px;border-radius:4px;font-size:12px;\">greenhouse_1 · high-res source snapshot</div></div>"
           },
           "description": "Public-safe proxy for greenhouse_1 high-resolution source-stream snapshot. Uses API cache headers; refreshes with dashboard."
         },
         {
           "id": 962,
           "type": "text",
-          "title": "Camera 2 \u2014 East / Hydro",
+          "title": "Camera 2 — East / Hydro",
           "gridPos": {
             "h": 10,
             "w": 12,
@@ -4346,7 +4346,7 @@ data:
           },
           "options": {
             "mode": "html",
-            "content": "<div style=\"height:100%;display:flex;align-items:center;justify-content:center;background:#0b0f14;border-radius:8px;overflow:hidden;position:relative;\"><img src=\"https://api.verdify.ai/api/v1/public/cameras/greenhouse_2/latest.jpg?h=1080\" style=\"width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.25);background:#111;\" onerror=\"this.style.display='none';this.nextElementSibling.style.display='block'\"><div style=\"display:none;padding:24px;color:#bbb\">Camera 2 unavailable</div><div style=\"position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;padding:3px 7px;border-radius:4px;font-size:12px;\">greenhouse_2 \u00b7 high-res source snapshot</div></div>"
+            "content": "<div style=\"height:100%;display:flex;align-items:center;justify-content:center;background:#0b0f14;border-radius:8px;overflow:hidden;position:relative;\"><img src=\"https://api.verdify.ai/api/v1/public/cameras/greenhouse_2/latest.jpg?h=1080\" style=\"width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.25);background:#111;\" onerror=\"this.style.display='none';this.nextElementSibling.style.display='block'\"><div style=\"display:none;padding:24px;color:#bbb\">Camera 2 unavailable</div><div style=\"position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;padding:3px 7px;border-radius:4px;font-size:12px;\">greenhouse_2 · high-res source snapshot</div></div>"
           },
           "description": "Public-safe proxy for greenhouse_2 high-resolution source-stream snapshot. Uses API cache headers; refreshes with dashboard."
         },
@@ -6830,7 +6830,7 @@ data:
           "title": "ESP32 WiFi RSSI",
           "gridPos": {
             "h": 6,
-            "w": 8,
+            "w": 12,
             "x": 0,
             "y": 47
           },
@@ -6916,8 +6916,8 @@ data:
           "title": "ESP32 Heap Health",
           "gridPos": {
             "h": 6,
-            "w": 8,
-            "x": 8,
+            "w": 12,
+            "x": 12,
             "y": 47
           },
           "datasource": {
@@ -7013,119 +7013,6 @@ data:
             }
           ],
           "description": "Heap trend and fragmentation indicators. Values are KB from ESP32 diagnostics."
-        },
-        {
-          "id": 21,
-          "type": "timeseries",
-          "title": "Controller Timers & Relief",
-          "gridPos": {
-            "h": 6,
-            "w": 8,
-            "x": 16,
-            "y": 47
-          },
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "mode": "palette-classic"
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineInterpolation": "linear",
-                "barAlignment": 0,
-                "lineWidth": 1,
-                "fillOpacity": 12,
-                "gradientMode": "none",
-                "spanNulls": true,
-                "showPoints": "never",
-                "pointSize": 5,
-                "stacking": {
-                  "mode": "none",
-                  "group": "A"
-                },
-                "axisPlacement": "auto",
-                "axisLabel": "",
-                "axisColorMode": "text",
-                "scaleDistribution": {
-                  "type": "linear"
-                },
-                "hideFrom": {
-                  "tooltip": false,
-                  "viz": false,
-                  "legend": false
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  }
-                ]
-              },
-              "unit": "s"
-            }
-          },
-          "options": {
-            "tooltip": {
-              "mode": "multi",
-              "sort": "none"
-            },
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull"
-              ]
-            }
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), vpd_watch_timer_s AS \"VPD Watch\" FROM diagnostics WHERE $__timeFilter(ts) AND vpd_watch_timer_s IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "A"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), sealed_timer_s AS \"Sealed\" FROM diagnostics WHERE $__timeFilter(ts) AND sealed_timer_s IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "B"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), mist_backoff_timer_s AS \"Mist Backoff\" FROM diagnostics WHERE $__timeFilter(ts) AND mist_backoff_timer_s IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "C"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), relief_cycle_count AS \"Relief Cycles\" FROM diagnostics WHERE $__timeFilter(ts) AND relief_cycle_count IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "D"
-            }
-          ],
-          "description": "FSM timer visibility: watch dwell, sealed mist duration, backoff, and thermal relief cycling."
         },
         {
           "id": 33,
@@ -9646,7 +9533,7 @@ data:
             "colorMode": "value",
             "graphMode": "none"
           },
-          "description": "Current indoor light level from ESP32 ADC",
+          "description": "Light at the older, analog meter in the house. 0 means 2,820 lx or less. Until the first controller update that also reports which light meter the lamps use, readings above 0 are 2,820 lx too low.",
           "transparent": true
         },
         {
@@ -9770,7 +9657,7 @@ data:
         {
           "id": 6,
           "type": "stat",
-          "title": "Est. PPFD",
+          "title": "Canopy PPFD",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
@@ -9787,7 +9674,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), lux * 0.0185 AS v FROM climate WHERE lux IS NOT NULL ORDER BY ts DESC LIMIT 1",
+              "rawSql": "SELECT $__time(ts), ppfd_umol_m2_s AS v FROM climate WHERE ppfd_umol_m2_s IS NOT NULL ORDER BY ts DESC LIMIT 1",
               "format": "time_series",
               "refId": "A"
             }
@@ -9824,7 +9711,7 @@ data:
             "colorMode": "value",
             "graphMode": "area"
           },
-          "description": "Indoor lux \u00d7 0.0185 (sunlight spectrum conversion)"
+          "description": "Light that plants use, measured by the PAR meter in the house (since November 24, 2026)"
         },
         {
           "id": 7,
@@ -9902,7 +9789,7 @@ data:
           "id": 9,
           "type": "timeseries",
           "title": "Indoor Lux, Outdoor Lux & Solar Altitude",
-          "description": "Indoor light (sensor), outdoor light (Tempest), and sun angle on one chart. Shows how sun position drives outdoor light, and how glazing transmission reduces it to indoor levels.",
+          "description": "Light at the older, analog meter in the house, light on the roof (Tempest) and sun angle. The glazing and the shadows on the meter keep the indoor line lower. 0 means 2,820 lx or less, because the controller's input cannot show less. From March 16, 2026 until the first controller update that also reports which light meter the lamps use, readings above 0 are 2,820 lx too low.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
@@ -9919,7 +9806,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL AND lux > 0\nORDER BY ts",
+              "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL\nORDER BY ts",
               "format": "time_series",
               "refId": "A"
             },
@@ -10567,7 +10454,7 @@ data:
           "id": 14,
           "type": "timeseries",
           "title": "Solar Altitude vs Indoor Lux",
-          "description": "Correlation between sun angle and indoor light. Shows how glazing angle affects transmission at different sun positions.",
+          "description": "Sun angle and the light at the older, analog meter in the house. Shadows cross that meter at fixed hours, so its light does not simply follow the sun. 0 means 2,820 lx or less. From March 16, 2026 until the first controller update that also reports which light meter the lamps use, readings above 0 are 2,820 lx too low.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"

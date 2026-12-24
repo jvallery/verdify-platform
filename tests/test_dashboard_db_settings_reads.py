@@ -385,7 +385,7 @@ def test_a_plan_in_force_is_never_shown_or_applied_since_climate_refactor_4_2(ds
             "iris-vd55-48",
             written,
             status="effective",
-            rows=[(written, "mister_engage_delay_s", 48.75), (t0 + 3 * H, "mister_engage_delay_s", 60.0)],
+            rows=[(written, "outdoor_staleness_max_s", 648.75), (t0 + 3 * H, "outdoor_staleness_max_s", 660.0)],
             active=True,
         )
         await waypoints(
@@ -395,10 +395,10 @@ def test_a_plan_in_force_is_never_shown_or_applied_since_climate_refactor_4_2(ds
             [(t0 - 10 * MIN, "sw_gl_main_solar_phasing", 1.0)],
             source="preemptive",
         )
-        await snapshot(conn, t0 - 1 * MIN, "mister_engage_delay_s", 48.75)
+        await snapshot(conn, t0 - 1 * MIN, "outdoor_staleness_max_s", 648.75)
 
         rows = {item.param: item for item in (await as_role(conn, MCP_ROLE, reads.settings_rows)).items}
-        delay = rows["mister_engage_delay_s"]
+        delay = rows["outdoor_staleness_max_s"]
         # The plan rows stay, but no plan applies: no plan block (release C), and the source is never plan.
         assert delay.desired is None and delay.applied_from != "plan" and "plan" not in delay.model_dump()
         assert rows["sw_gl_main_solar_phasing"].applied_from != "plan"

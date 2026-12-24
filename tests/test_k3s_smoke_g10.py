@@ -32,7 +32,7 @@ from verdify_schemas.component_executor import CANONICAL_FIELD_ORDER
 from verdify_schemas.tunable_registry import LIVE_WIRE_FIELDS, REGISTRY
 
 # Step 3 expects the canonical fields the controller still reads back (review F1). Release 4 (shape B) keeps the
-# 48-slot layout frozen with five live settings; the other 43 slots are reserved and never read back.
+# 48-slot layout frozen with two live settings; the other 46 slots are reserved and never read back.
 READBACK_FIELDS = sum(1 for name in CANONICAL_FIELD_ORDER if name in LIVE_WIRE_FIELDS)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -334,8 +334,8 @@ def test_dashboard_smoke_prints_only_check_lines_and_fails_closed(tmp_path, mock
         ["--role", "viewer"],
         ["--lights"],
         ["--revert"],
-        ["--param", "mister_engage_delay_s"],
-        ["--sweep", "--param", "mister_engage_delay_s"],
+        ["--param", "outdoor_staleness_max_s"],
+        ["--sweep", "--param", "outdoor_staleness_max_s"],
         ["--sweep", "--role", "operator"],
         ["--sweep", "--lights"],
         ["--agent-write"],
@@ -343,10 +343,10 @@ def test_dashboard_smoke_prints_only_check_lines_and_fails_closed(tmp_path, mock
         ["--agent-write", "Bad Name"],
         ["--agent-write", "orbit", "--role", "operator"],
         ["--agent-write", "orbit", "--lights"],
-        ["--agent-write", "orbit", "--param", "mister_engage_delay_s"],  # an agent sets only an operator switch (4.2)
+        ["--agent-write", "orbit", "--param", "outdoor_staleness_max_s"],  # an agent sets only an operator switch (4.2)
         ["--agent-write", "orbit", "--param", "sw_occupancy_inhibit"],  # its one step lets the misters run on a person
         ["--role", "operator", "--lights", "--revert"],
-        ["--role", "operator", "--lights", "--param", "mister_engage_delay_s"],
+        ["--role", "operator", "--lights", "--param", "outdoor_staleness_max_s"],
         ["--role", "operator", "--param", "Bad-Param"],
     ],
 )
@@ -442,8 +442,8 @@ class FakeDashboard:
         self.me_writes = options.get("writes_enabled", True)
         self.base_value = options.get("device", 60.0)
         self.rows = {
-            "mister_engage_delay_s": {
-                "param": "mister_engage_delay_s",
+            "outdoor_staleness_max_s": {
+                "param": "outdoor_staleness_max_s",
                 "kind": "numeric",
                 "control_class": options.get("control_class", "planner_policy"),
                 "writable": True,
@@ -887,7 +887,7 @@ def test_sweep_gets_every_read_as_the_viewer_and_writes_nothing(tmp_path):
     assert any(target.startswith("/api/v1/band?zone=house&from=") for target in targets)
     assert not any("zone=south" in target or "zone_vpd_" in target for target in targets)  # release C
     assert any(target.startswith("/api/v1/series?metric=climate.temp_avg&from=") for target in targets)
-    assert any(target.startswith("/api/v1/settings/mister_engage_delay_s/history?from=") for target in targets)
+    assert any(target.startswith("/api/v1/settings/outdoor_staleness_max_s/history?from=") for target in targets)
     assert any(target.startswith("/api/v1/irrigation/runs?from=") for target in targets)
     # The parity read runs inside a verdify-mcp pod.
     assert any(call[:4] == ["-n", "verdify-prod", "exec", "-i"] and "deploy/verdify-mcp" in call for call in kube_calls)
@@ -957,7 +957,7 @@ def test_operator_leg_writes_one_step_confirms_releases_and_lists_both(tmp_path)
     assert (write["role"], write["method"], write["path"]) == (
         "operator",
         "PUT",
-        "/api/v1/settings/mister_engage_delay_s",
+        "/api/v1/settings/outdoor_staleness_max_s",
     )
     assert write["body"] == {"value": 90.0, "manual": True, "reason": "R2 live check"}
     assert (release["role"], release["method"]) == ("operator", "DELETE")
@@ -967,11 +967,11 @@ def test_operator_leg_writes_one_step_confirms_releases_and_lists_both(tmp_path)
     for line in (
         "PASS  a viewer's same API-10 is refused forbidden (403)",
         "PASS  the viewer's API-10 added no desired row (200)",
-        "PASS  API-10 writes mister_engage_delay_s one grid step, manual, and answers requested (200)",
-        "PASS  API-09 reads mister_engage_delay_s confirmed",
-        "PASS  API-11 releases mister_engage_delay_s (200)",
-        "PASS  API-09 reads mister_engage_delay_s released (200)",
-        "PASS  the device leaves the check's mister_engage_delay_s once it is released",
+        "PASS  API-10 writes outdoor_staleness_max_s one grid step, manual, and answers requested (200)",
+        "PASS  API-09 reads outdoor_staleness_max_s confirmed",
+        "PASS  API-11 releases outdoor_staleness_max_s (200)",
+        "PASS  API-09 reads outdoor_staleness_max_s released (200)",
+        "PASS  the device leaves the check's outdoor_staleness_max_s once it is released",
         "PASS  API-17 lists setting.write, then setting.release, source dashboard, actor dashboard-smoke (200)",
         "PASS  INT-02 deletes the operator session (204)",
         "PASS  INT-02 deletes the viewer session (204)",
@@ -991,7 +991,7 @@ def test_operator_leg_steps_down_at_the_max(tmp_path):
 
 MANUAL_ROW = {
     "id": 9,
-    "param": "mister_engage_delay_s",
+    "param": "outdoor_staleness_max_s",
     "value": 120.0,
     "manual": True,
     "state": "confirmed",
@@ -1034,11 +1034,11 @@ def test_operator_leg_releases_a_write_that_never_confirms(tmp_path):
     result, _, _ = run_leg(tmp_path, world, "--role", "operator", **WAIT_ENDS)
     assert result.returncode == 1
     assert (
-        "FAIL  API-09 reads mister_engage_delay_s confirmed within 0.4 s (last read not_confirmed, no_match)"
+        "FAIL  API-09 reads outdoor_staleness_max_s confirmed within 0.4 s (last read not_confirmed, no_match)"
         in result.stdout
     )
     assert world.calls_writing()[-1]["method"] == "DELETE"
-    assert "PASS  API-11 releases mister_engage_delay_s (200)" in result.stdout
+    assert "PASS  API-11 releases outdoor_staleness_max_s (200)" in result.stdout
 
 
 @needs_node
@@ -1048,7 +1048,7 @@ def test_operator_leg_never_releases_another_writers_row(tmp_path):
     assert result.returncode == 1
     assert "another writer's, so it stays" in result.stdout
     assert [call["method"] for call in world.calls_writing()] == ["PUT", "PUT"]
-    assert world.rows["mister_engage_delay_s"]["desired"]["actor"]["name"] == "jason"
+    assert world.rows["outdoor_staleness_max_s"]["desired"]["actor"]["name"] == "jason"
 
 
 @needs_node
@@ -1065,7 +1065,7 @@ def test_operator_leg_fails_when_the_device_stays_on_the_checks_value(tmp_path):
     world = FakeDashboard(device_stays=True)
     result, _, _ = run_leg(tmp_path, world, "--role", "operator", **WAIT_ENDS)
     assert result.returncode == 1
-    assert "FAIL  the device leaves the check's mister_engage_delay_s within 0.4 s" in result.stdout
+    assert "FAIL  the device leaves the check's outdoor_staleness_max_s within 0.4 s" in result.stdout
 
 
 @needs_node
@@ -1082,11 +1082,11 @@ def test_revert_leg_goes_up_back_and_reverts_then_releases(tmp_path):
     assert len({call["key"] for call in writes}) == 4
     assert "PASS  API-12 names the desired row before the newest (200)" in result.stdout
     assert (
-        "PASS  API-10 writes mister_engage_delay_s back to that row (Revert), manual, and answers requested (200)"
+        "PASS  API-10 writes outdoor_staleness_max_s back to that row (Revert), manual, and answers requested (200)"
         in result.stdout
     )
-    assert result.stdout.count("PASS  API-09 reads mister_engage_delay_s confirmed") == 3
-    assert "PASS  API-09 reads mister_engage_delay_s released (200)" in result.stdout
+    assert result.stdout.count("PASS  API-09 reads outdoor_staleness_max_s confirmed") == 3
+    assert "PASS  API-09 reads outdoor_staleness_max_s released (200)" in result.stdout
 
 
 @needs_node
@@ -1097,7 +1097,7 @@ def test_setting_legs_step_from_a_plan_value_off_the_grid(tmp_path):
     result, _, _ = run_leg(tmp_path, world, "--role", "operator")
     assert result.returncode == 0, result.stdout + result.stderr
     assert world.calls_writing()[1]["body"]["value"] == 90.0
-    assert "PASS  the device leaves the check's mister_engage_delay_s once it is released" in result.stdout
+    assert "PASS  the device leaves the check's outdoor_staleness_max_s once it is released" in result.stdout
 
     world = FakeDashboard(device=device)
     result, _, _ = run_leg(tmp_path, world, "--role", "operator", "--revert")

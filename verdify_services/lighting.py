@@ -9,12 +9,12 @@ One entry per America/Denver day the window touches, up to now, for each circuit
   day's end (or now). ``lux_off`` is the threshold plus the hysteresis.
 - ``qualified_min``: ``v_lighting_minutes_status_now``'s rule for any day, not only today. Each minute from the start
   hour to the cutoff (or now) counts once when the minute's mean Tempest outdoor lux is at or above the ON threshold or
-  the light was on during it. The decision reads the Tempest, never the dead indoor sensor, so a minute with no outdoor
-  reading counts only if the light was on.
+  the light was on during it. The decision reads the Tempest (the light meter in the house only until the Tempest has
+  first reported after a controller start), so a minute with no outdoor reading counts only if the light was on.
 
 Everything is read from tables the dashboard login already reads (no view or grant of its own: the lighting views take
-30 s for a few days and are not granted), in one read-only transaction with the 10 s statement timeout. DLI has no
-source until the PAR meter (#1184; ADR-0008), so it is not here.
+30 s for a few days and are not granted), in one read-only transaction with the 10 s statement timeout. The daily light
+sum is not here: it comes from the PAR meter (#1184; ADR-0008) and is the metric ``daily.dli_mol_m2_day``.
 """
 
 from __future__ import annotations

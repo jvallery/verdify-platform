@@ -1056,7 +1056,7 @@ def intake_only_alert(row: Mapping | None) -> dict | None:
 
 # The note's third row ("Bus watchdog restarts | uptime resets, logs | none | warning on two restarts within an
 # hour") is not built: the host cannot tell a sensor-bus watchdog restart from any other software restart. Every
-# restart path (the bus watchdog, the doubly blind restart, an OTA, the restart button, the heap guard) goes through
+# restart path (the bus watchdog, the doubly blind restart, an OTA, the restart button) goes through
 # esp_restart()/App.safe_reboot(), so Reset Reason reads "Software reset" for all of them, and the watchdog's
 # ESP_LOGE line is written just before the restart and is not stored (esp32_logs holds WARN lines only). The missing
 # reading is a restart cause the controller keeps across the restart and publishes after boot. Note also that the
@@ -1136,7 +1136,7 @@ def furnace_alert(row: Mapping | None) -> dict | None:
 # while it cannot be stored. Such a restart counts as one, and where the count stays the same, a running time shorter
 # than before or than the silence shows it. The firmware version is the newest non-NULL one before the boot (from 24 h
 # before the silence) and the first after it (to 30 min after the row): the same version before and after is an
-# unplanned restart, whatever the reset reason (the heap guard, the bus watchdog and the restart button all report
+# unplanned restart, whatever the reset reason (the bus watchdog and the restart button both report
 # "Software reset"); a changed version is a flash and stays quiet. A restart whose version after the boot is not stored
 # yet, or with none stored before it, is not judged (the next pass judges it once the version arrives).
 REBOOT_WINDOW_MIN = 60

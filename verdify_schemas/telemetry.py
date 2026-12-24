@@ -57,10 +57,11 @@ DliAvailability = Literal["available", "unavailable"]
 class DliEvidence(BaseModel):
     """Availability-bearing interior crop DLI contract (ADR-008 / #435).
 
-    A numeric value is legal only when an operator-validated source interval is
-    available.  While the physical interior sensor is broken, every active
-    producer emits ``None`` plus reason, provenance, revision, and interval.
-    Legacy proxy numbers live only in explicitly forensic DB surfaces.
+    A numeric value is legal only on a day with enough readings, inside an
+    interval in which the source counts as measured (``dli_validity_intervals``).
+    The source is the PAR meter; its first reading is of 24 November 2026. For
+    every other day each producer gives ``None`` with the reason, the provenance,
+    the revision and the interval.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -146,7 +147,7 @@ class ClimateRow(BaseModel):
     dli_today: float | None = None
     ppfd: float | None = None
     dli_par_today: float | None = None
-    # Canopy PAR meter (#1184, migration 307): ESPHome canopy_ppfd, absent until the meter is fitted.
+    # PAR meter (#1184, migration 307): ESPHome canopy_ppfd, measuring since 24 November 2026.
     ppfd_umol_m2_s: float | None = Field(default=None, ge=0)
 
     # Water
@@ -179,7 +180,6 @@ class ClimateRow(BaseModel):
     solar_azimuth_deg: float | None = None
 
     # Hydroponics (YINMIK)
-    co2_ppm: float | None = Field(default=None, ge=0)
     hydro_ph: float | None = Field(default=None, ge=0, le=14)
     hydro_ec_us_cm: float | None = Field(default=None, ge=0)
     hydro_water_temp_f: float | None = None
@@ -257,14 +257,7 @@ class Diagnostics(BaseModel):
     probe_health: str | None = None
     reset_reason: str | None = None
     firmware_version: str | None = None
-    # FW-10 + OBS-3 additions
     active_probe_count: int | None = Field(default=None, ge=0, le=4)
-    relief_cycle_count: int | None = Field(default=None, ge=0)
-    vent_latch_timer_s: int | None = Field(default=None, ge=0, le=1800)
-    sealed_timer_s: int | None = Field(default=None, ge=0)
-    vpd_watch_timer_s: int | None = Field(default=None, ge=0)
-    mist_backoff_timer_s: int | None = Field(default=None, ge=0)
-    vent_mist_assist_active: int | None = Field(default=None, ge=0, le=1)
     effective_heat_target_f: float | None = Field(default=None, ge=0, le=120)
     effective_cool_stage2_delta_f: float | None = Field(default=None, ge=0, le=30)
     effective_vpd_hysteresis_kpa: float | None = Field(default=None, ge=0, le=5)

@@ -43,9 +43,9 @@ AGENT = Actor.agent("steward")
 SWITCH = "sw_occupancy_inhibit"
 KPA = "mister_hysteresis_kpa"  # controller_safety, step 0.01, bounds 0.05-0.5 kPa, cfg readback (release 4, #1633)
 POLICY = (
-    "outdoor_staleness_max_s"  # controller_safety (operator, AR42), one of the five live policy-wire fields, step 30 s
+    "outdoor_staleness_max_s"  # controller_safety (operator, AR42), one of the two live policy-wire fields, step 30 s
 )
-DELAY = "mister_engage_delay_s"  # planner_policy, step 30 s
+DELAY = "gl_main_min_off_s"  # scheduled_policy, step 30 s
 PRESSURE = "site_pressure_hpa"  # controller_safety, not a policy field, step 1 hPa
 ECON = "sw_occupancy_inhibit"  # a switch read back through its equipment_state mirror (the third flash kept it)
 
@@ -1381,14 +1381,14 @@ def test_an_agent_may_change_only_an_operator_switch(actor):
     db = FakeDB()
     for param in ("sw_occupancy_inhibit", "sw_gl_main_out_of_service", "sw_gl_grow_out_of_service"):
         assert write(db, actor, param, 0, False).value.param == param
-    for param, value in ((POLICY, 660.0), (KPA, 0.14), ("sw_direct_wet_gate_enabled", 0)):
+    for param, value in ((POLICY, 660.0), (KPA, 0.14)):
         with pytest.raises(ServiceError) as excinfo:
             write(db, actor, param, value, False)
         assert (refusal(excinfo).code, refusal(excinfo).status) == ("forbidden", 403)
         with pytest.raises(ServiceError) as excinfo:
             release(db, actor, param)
         assert refusal(excinfo).code == "forbidden"
-    assert not [row for row in db.desired if row["param"] in (POLICY, KPA, "sw_direct_wet_gate_enabled")]
+    assert not [row for row in db.desired if row["param"] in (POLICY, KPA)]
 
 
 def test_the_operator_and_a_system_actor_still_write_a_climate_setting():
@@ -1414,7 +1414,7 @@ CONTROL_SOURCES = (
 
 
 def test_every_setting_with_no_control_reader_is_a_live_registry_row():
-    assert len(settings.NO_CONTROL_READER) == 6 + 16 + 8 + 3 + 8
+    assert len(settings.NO_CONTROL_READER) == 3 + 16 + 8 + 3 + 8
     for name in settings.NO_CONTROL_READER:
         assert name in REGISTRY, name
         assert REGISTRY[name].control_class != "retired", name
@@ -1423,7 +1423,7 @@ def test_every_setting_with_no_control_reader_is_a_live_registry_row():
 def test_effect_comes_from_the_registry_and_the_reviewed_list():
     assert settings.setting_effect("mister_on_s") == "none"  # retired
     assert settings.setting_effect("zone_priority_east") == "none"  # retired
-    assert settings.setting_effect("mister_engage_delay_s") == "none"
+    assert settings.setting_effect("mister_hysteresis_kpa") == "none"
     assert settings.setting_effect("band_vpd_target_mid") == "none"
     assert settings.setting_effect("band_vpd_low_mid") == "controller"  # the law reads the edges
     assert settings.setting_effect("dry_cost_limit_kwh_per_kg") == "controller"
@@ -1437,9 +1437,6 @@ def test_effect_comes_from_the_registry_and_the_reviewed_list():
 @pytest.mark.parametrize(
     "global_id",
     [
-        "mister_engage_delay_s",
-        "mister_min_off_s",
-        "direct_wet_gate_enabled",
         "mister_hysteresis_kpa",
         "direct_wet_min_temp_f",
     ],
@@ -1450,7 +1447,6 @@ def test_no_control_source_reads_a_global_on_the_list(global_id):
     for path in CONTROL_SOURCES:
         text = path.read_text()
         assert f"id({global_id})" not in text, (path.name, global_id)
-        assert f"kPF_{global_id}" not in text or path.name.startswith("policy_"), (path.name, global_id)
 
 
 def test_the_zone_curves_and_house_targets_reach_only_published_telemetry():

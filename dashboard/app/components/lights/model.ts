@@ -3,7 +3,7 @@
  * Lights (screens section 4.1, parity L-01 to L-09): the pure shaping of the Lights page. Each circuit as the switch
  * reports it against what the controller wants, its timer, whether the last switch was confirmed, its twelve settings in
  * four groups and its last seven days. The words here are the page's own; every code the API sends goes through
- * `words()`. No daily light integral: the house has no light sensor that can support one.
+ * `words()`. No daily light integral: no lamp is switched by it, and Graphs draws it from the PAR meter.
  */
 import type { DailyBarDay } from "../../charts/daily-bars";
 import { dateShift, formatValue, localDate, localDayStart, shortTime } from "../../lib/format";

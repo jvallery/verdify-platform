@@ -85,8 +85,8 @@ def test_the_guardrails_are_marked_and_state_the_controller_rule():
 
 
 def test_the_served_text_is_the_entry_without_its_refs():
-    served = setting_help("mister_engage_delay_s")
-    entry = HELP["mister_engage_delay_s"]
+    served = setting_help("outdoor_staleness_max_s")
+    entry = HELP["outdoor_staleness_max_s"]
     assert served is not None
     body = served.model_dump(mode="json")
     assert set(body) == {"summary", "effect", "raise", "lower", "caution", "guardrail"}

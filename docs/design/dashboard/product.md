@@ -517,7 +517,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-WAT-11 · Mist windows
 *P1 · MVP · Water.* As the owner-operator, I want mist schedules on schedule-member zones, so that misters water on a timer as well as on VPD.
-- A mist schedule takes weekdays, start, pulse length (`on_s` 10–90 s), pulses (`count` 1–60) and gap (`gap_s` 30–600 s, never shorter than `mister_min_off_s` at run time), for example a dawn drench at sunrise + 15 min, 8 × 60 s with 60 s gaps.
+- A mist schedule takes weekdays, start, pulse length (`on_s` 10–90 s), pulses (`count` 1–60) and gap (`gap_s` 30–600 s, never shorter than 45 s at run time), for example a dawn drench at sunrise + 15 min, 8 × 60 s with 60 s gaps.
 - Scheduled and VPD pulses alternate on the one mister manifold and share SAF-4, the soft budget and the zone's duty cap less its VPD reserve (center 120 − 60, south 45 − 15, west 45 − 15 min); the editor shows today's projected minutes against them.
 - A pulse is skipped on measured RH ≥ 90 % (`sched_mist_rh_max_pct`), a dew-margin breach, confirmed occupancy or L03 open; a missing sensor reading does not block (D-IRP-02); pulses still undelivered 60 min after the last planned one end the window `short`.
 

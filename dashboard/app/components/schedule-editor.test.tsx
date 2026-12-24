@@ -413,12 +413,12 @@ test("the line's kind picks the fields, their min and max from API-IRR-02 bounds
   expect(labels()).toEqual(["Run"]);
   expect(hint("Run")).toBe("Allowed 1–120 min · step 1");
   expect(fertTitle()).toBe(false);
-  // mister: pulses, with the mister_min_off_s hint and the fallback box.
+  // mister: pulses, with the 45 s hint and the fallback box.
   setLine("L04");
   expect(labels()).toEqual(["Pulse", "Pulses", "Gap between pulses"]);
   expect(hint("Pulse")).toBe("Allowed 10–90 s · step 1");
   expect(hint("Pulses")).toBe("Allowed 1–60 · step 1");
-  expect(hint("Gap between pulses")).toBe("Allowed 30–600 s · step 1 · The controller never pulses closer than mister_min_off_s");
+  expect(hint("Gap between pulses")).toBe("Allowed 30–600 s · step 1 · The controller leaves at least 45 s between two pulses of a line");
   expect(inDrawer().queryByLabelText("Only if VPD sensing is degraded")).not.toBeNull();
   // fert_drip: feed minutes, prewet and flush on its clean partner.
   setLine("L06");

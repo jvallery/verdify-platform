@@ -40,7 +40,7 @@ static_assert(MIST_S2 == 3, "MistStage order changed — update MIST_NAMES, inva
 // IRR-3/IRR-4 center-zone time-anchored cadence override. NONE = use the
 // normal center pulse cadence; DAWN/MIDDAY = the controls.yaml center pulse
 // uses the denser dawn/midday on/gap instead. Center-zone only — never alters
-// west/south/east. Owned by this code (determine_mode), read by controls.yaml.
+// west/south/east.
 enum CenterBurst { CENTER_BURST_NONE, CENTER_BURST_DAWN, CENTER_BURST_MIDDAY };
 
 inline constexpr const char* CENTER_BURST_NAMES[] = {"none", "dawn_rehydrate", "midday_drench"};
@@ -281,7 +281,8 @@ static constexpr uint32_t STATE_SENTINEL = 0xBEEF0042;
 // prevent accidental re-use). Same for the former `1800000` vent-latch
 // timeout and the `5.0f` safety_max seal margin.
 
-// ── Persistent control state ──
+// Only mist_stage supplies the display label. Keep the existing layout and initializer
+// until the controller settings change, so this cleanup does not move static data.
 struct ControlState {
     uint32_t sentinel;
     Mode mode;
@@ -292,70 +293,25 @@ struct ControlState {
     uint32_t vpd_watch_timer_ms;
     uint32_t mist_stage_timer_ms;
     uint32_t relief_cycle_count;
-    uint32_t vent_latch_timer_ms;  // FW-8: tracks time in relief-exhausted VENTILATE latch
-    // OBS-1e (Sprint 16 patch): set by determine_mode() R2-3 dry-override path
-    // on cycles where the firmware forces a SEAL the planner's dwell hadn't
-    // yet sanctioned. Read by evaluate_overrides() — cannot be reconstructed
-    // post-hoc because R2-3 mutates vpd_watch_timer_ms in the same cycle.
+    uint32_t vent_latch_timer_ms;
     bool dry_override_active;
-    // Sprint-9 P1#7: Stage-2 heater latch. Set when temp < Tlow - dH2.
-    // Cleared when temp >= Tlow + heat_hysteresis (S1 satisfied). Prevents
-    // gas-valve rapid cycling in the hysteresis band between the two
-    // thresholds. Managed by determine_mode; read by resolve_equipment.
     bool heat2_latched;
-    // BC-8 (ADR0003 §6.5): cooling-fan stage-2 latch, symmetric twin of
-    // heat2_latched. Set when temp ≥ temp_high + cool_stage2_over_high_f; cleared
-    // when temp drops below that minus cool_stage2_exit_hysteresis_f. Holds in the
-    // hysteresis band so the second fan cannot chatter (the 90s relay min-off floor
-    // is a time dwell, not a temperature hysteresis). Managed by determine_mode;
-    // read by resolve_equipment (const) — same contract as heat2_latched.
     bool fan2_latched;
-    // BC-13 (ADR0003 §6.4): DEHUM_VENT heat-assist min-dwell timer (accrues only
-    // while continuously in the too-wet dehum direction) + the resolve_equipment-
-    // visible armed flag. Managed by determine_mode; read by resolve_equipment (const).
     uint32_t dehum_heat_assist_timer_ms;
     bool dehum_heat_assist_active;
-    // Sprint-15: telemetry flag — set true on each cycle the summer-vent
-    // gate is actively suppressing a VPD-seal entry. Read by
-    // evaluate_overrides() and surfaced via OverrideFlags. No persisted
-    // timer; freshly evaluated each cycle.
     bool override_summer_vent;
-    // Sprint-15.1 fix 8: which branch of determine_mode() chose the
-    // current mode. Short string literal — no heap allocation. Read by
-    // controls.yaml for the `gh_mode_reason` text sensor. Defaults to
-    // a benign literal on initial_state so consumers can safely publish
-    // before determine_mode has run.
     const char* last_mode_reason;
-    // Phase-2: monotonic tick count (ms, saturating) at which the most
-    // recent mode transition was accepted. Drives the dwell gate —
-    // new mode proposals within dwell_gate_ms of this timestamp are
-    // held (unless safety preempts). Updated by determine_mode on each
-    // non-held transition. Initialized to 0 which means "already past
-    // dwell at boot" so the first real decision isn't gated.
     uint32_t last_transition_tick_ms;
-    // band-first controller: lockout after a sealed humidification attempt times out.
-    // During this window the firmware suppresses new SEALED_MIST entries while
-    // still allowing normal temp/dehum control.
     uint32_t mist_backoff_timer_ms;
-    // band-first controller: moisture assist while the temp band requires VENTILATE but
-    // VPD is also above band. controls.yaml uses this to allow directional
-    // misters during vent cooling without pretending the mode is SEALED_MIST.
     bool vent_mist_assist_active;
-    // IRR-3/IRR-4: which (if any) time-anchored CENTER-zone cadence override is
-    // active this cycle. Freshly evaluated every cycle by determine_mode from
-    // center_burst_decision(); never persisted across a reset. controls.yaml
-    // reads it to swap the center pulse ON/GAP for the denser dawn/midday
-    // cadence. CENTER_BURST_NONE on safety/fault/blocked cycles.
     CenterBurst center_burst;
-    // #1365 night dry-out pulse machine. Managed by determine_mode; read by
-    // resolve_equipment (const). RAM only: a reboot starts a fresh night budget.
-    uint8_t  dryout_phase;            // NightDryoutPhase (greenhouse_logic.h)
-    uint32_t dryout_timer_ms;         // time in the current PULSE or REST phase
-    float    dryout_hold_temp_f;      // the temperature heat1 holds through PULSE + REST
-    bool     dryout_reheat_active;    // heat1 reheat wanted this cycle (the pulse's own reheat)
-    float    dryout_reheat_wh;        // tonight's heat1 reheat estimate (Wh)
-    uint32_t dryout_pulse_count;      // pulses started tonight
-    const char* dryout_reason;        // why the dry-out is (not) pulsing; telemetry/log only
+    uint8_t  dryout_phase;
+    uint32_t dryout_timer_ms;
+    float    dryout_hold_temp_f;
+    bool     dryout_reheat_active;
+    float    dryout_reheat_wh;
+    uint32_t dryout_pulse_count;
+    const char* dryout_reason;
 };
 
 struct RelayOutputs {
@@ -365,24 +321,6 @@ struct RelayOutputs {
     bool fan2;
     bool fog;
     bool vent;
-};
-
-// ── Relay conflict arbitration (#370) ─────────────────────────────────────
-// The one place the controller resolves equipment conflicts between the
-// requested relay table and the relays' PHYSICAL state (dwell timers keep a
-// relay in its old state after the request flips). arbitrate_relay_conflicts()
-// (greenhouse_logic.h) applies, in order: the fan->vent hold, the
-// heat<->air-exchange suppression, the heat-stage rule and the heater force-offs. controls.yaml applies its result unchanged.
-struct RelayArbitration {
-    RelayOutputs out;          // the arbitrated request handed to set_relay
-    bool fan_requires_vent;    // a fan runs or is wanted: vent held open (force_on)
-    bool fan_vent_hold;        // ...and the request had the vent closed
-    bool heat_vent_block;      // heat suppressed: vent open or opening
-    bool heat_fan_block;       // heat suppressed: a fan running or wanted
-    bool heat_stage_block;     // heat2 suppressed: heat1 not available
-    bool force_heat_off;       // heat1 + heat2 forced off past their min-on dwell
-    bool force_heat2_off;      // heat2 forced off past its min-on dwell
-    const char* block_reason;  // first rule that changed the request, "" if none
 };
 
 // ── Manual runs (RULINGS AB12, AD1) ──────────────────────────────────────
@@ -493,26 +431,6 @@ inline constexpr const char* CLIMATE_MOISTURE_ZONE_NAMES[] = {
     "all"
 };
 
-struct ClimateCandidateProjection {
-    ClimateAction action;
-    bool safety_ok;
-    const char* blocked_reason;
-    float projected_temp_error_f;
-    float projected_vpd_error_kpa;
-    float resource_cost;
-    float relay_churn_cost;
-    float confidence;
-    float prior_action_hold_preference;
-    // ── Firmware-v2 normalized arbitration (owner's "equality statement") ──
-    // Raw °F and kPa are incomparable units, so candidates are ordered by
-    // BAND-NORMALIZED error (error / band half-width). vpd_axis_leads is set
-    // per cycle from the CURRENT normalized deltas: whichever axis is further
-    // from its band (in band-widths) is compared first.
-    float norm_temp_error = 0.0f;
-    float norm_vpd_error = 0.0f;
-    bool  vpd_axis_leads = false;
-};
-
 struct ClimateResourceCostEstimate {
     float water_gal;
     float electric_kwh;
@@ -547,64 +465,14 @@ struct ClimateActionDecision {
     uint32_t moisture_heat_assist_timer_ms;
 };
 
-inline bool climate_candidate_precedes(
-    const ClimateCandidateProjection& a,
-    const ClimateCandidateProjection& b
-) noexcept {
-    // Firmware-v2: order by band-normalized error, leading axis chosen by the
-    // larger CURRENT normalized delta (a and b carry the same vpd_axis_leads,
-    // set once per cycle in evaluate_climate_decision). Falls back to the raw
-    // lexicographic ordering when normalization was not populated (legacy
-    // callers/tests construct projections with zero norms).
-    const bool has_norms = (a.norm_temp_error != 0.0f || a.norm_vpd_error != 0.0f
-                         || b.norm_temp_error != 0.0f || b.norm_vpd_error != 0.0f);
-    if (has_norms) {
-        const float a1 = a.vpd_axis_leads ? a.norm_vpd_error  : a.norm_temp_error;
-        const float b1 = b.vpd_axis_leads ? b.norm_vpd_error  : b.norm_temp_error;
-        const float a2 = a.vpd_axis_leads ? a.norm_temp_error : a.norm_vpd_error;
-        const float b2 = b.vpd_axis_leads ? b.norm_temp_error : b.norm_vpd_error;
-        if (a1 != b1) return a1 < b1;
-        if (a2 != b2) return a2 < b2;
-    } else {
-        if (a.projected_temp_error_f != b.projected_temp_error_f) {
-            return a.projected_temp_error_f < b.projected_temp_error_f;
-        }
-        if (a.projected_vpd_error_kpa != b.projected_vpd_error_kpa) {
-            return a.projected_vpd_error_kpa < b.projected_vpd_error_kpa;
-        }
-    }
-    // BC-4 (band-compliance regime): resource_cost / relay_churn_cost are NO
-    // LONGER arbitration tiebreakers — cost/energy is not a driver here, band
-    // tracking is. After band-normalized error, the only tiebreak is the
-    // hold-preference (prefer the prior action), which is anti-chatter, not
-    // cost. Relay wear is bounded by per-relay min-on/off dwell, not by biasing
-    // the climate decision toward cheaper/idler actions.
-    return a.prior_action_hold_preference > b.prior_action_hold_preference;
-}
-
-inline int choose_climate_candidate_index(
-    const ClimateCandidateProjection* candidates,
-    std::size_t count
-) noexcept {
-    int selected = -1;
-    for (std::size_t i = 0; i < count; i++) {
-        if (!candidates[i].safety_ok) continue;
-        if (selected < 0 || climate_candidate_precedes(candidates[i], candidates[selected])) {
-            selected = static_cast<int>(i);
-        }
-    }
-    return selected;
-}
-
 // ── Supplemental lighting state machines ───────────────────────────────
 // Each Lutron circuit is evaluated independently. The crop/DLI policy can seed
 // both circuits with a default photoperiod, but runtime control is based on
 // qualified light minutes: natural lux above the circuit threshold OR actual
 // switch-on time. Natural and switch light are counted once via OR semantics.
 struct LightingInputs {
-    float natural_lux;      // Plant-control lux; caller may use Tempest or indoor fallback.
-    float exterior_lux;     // Tempest outdoor lux, only valid for occupancy when fresh.
-    bool exterior_lux_fresh;
+    float lux;              // The light the lamps go by, as lux on the roof (lamp_light()).
+    bool lux_known;         // false: no light meter reports. The clock decides then, and a person gets no light.
     int local_hour;         // 0-23, from SNTP
     bool occupied;          // Occupancy enables lux-gated task-light demand.
     // #295: on-chip ephemeris (minutes local). When solar_phasing is enabled
@@ -642,7 +510,7 @@ struct LightingSetpoints {
     // photoperiod window too. Only the MAIN (people) light sets it; the GROW
     // circuit keeps false, so its occupancy light stays inside the window and the
     // Vandas keep their dark period (invariant 23). The lux gate is unchanged: a
-    // bright room or no fresh exterior lux lights nothing.
+    // bright house or an unknown light lights nothing.
     bool occupancy_any_hour = false;
 };
 
@@ -667,7 +535,7 @@ struct LightingDecision {
     bool natural_qualified;
     bool lux_below_on_threshold;
     bool lux_below_off_threshold;
-    bool exterior_lux_available;
+    bool lux_known;
     bool occupancy_task_light_demand;
     bool plant_supplement_demand;
     bool out_of_service;        // #295: circuit flagged dead → switch-ON credits no light
@@ -711,24 +579,6 @@ inline LightingState initial_lighting_state() {
         .last_reason = "init"
     };
 }
-
-// ── OBS-1e: firmware silent-override audit (Sprint 16) ──
-// Each flag captures a specific firmware-side decision that negates or
-// blocks planner intent without going through a planner-visible channel.
-// Evaluated after determine_mode() by evaluate_overrides(); published to
-// ingestor as a comma-separated string, routed to override_events table.
-struct OverrideFlags {
-    bool occupancy_blocks_equipment; // occupancy inhibit active while quiet equipment was wanted
-    bool fog_gate_rh;                // fog wanted but in.rh_pct > fog_rh_ceiling
-    bool fog_gate_temp;              // fog wanted but in.temp_f < fog_min_temp
-    bool fog_gate_window;            // fog wanted but outside fog_window_start/end
-    bool relief_cycle_breaker;       // seal wanted but relief_cycle_count maxed → forced VENTILATE
-    bool seal_blocked_temp;          // seal wanted but within 5°F of safety_max
-    bool vpd_dry_override;           // firmware sealed for VPD safety without planner dwell
-    bool summer_vent_active;         // sprint-15 gate suppressed a VPD-seal in favor of VENTILATE
-    bool vent_mist_assist;           // band-first controller VENTILATE is carrying concurrent mister demand
-    bool fog_heat_assist;            // band-first controller SEALED_MIST_FOG is humidifying while heat maintains temp
-};
 
 // ── Saturating addition (prevents uint32_t overflow at 49.7 days) ──
 inline uint32_t sat_add(uint32_t a, uint32_t b) noexcept {
@@ -856,7 +706,7 @@ inline Setpoints default_setpoints() {
     };
 }
 
-// Caller must invoke before passing setpoints to determine_mode().
+// Validate limits before use.
 // This function is NOT called automatically — the contract is explicit.
 //
 // Sprint-9 P2#8: extended with relational asserts so one mis-entered HA

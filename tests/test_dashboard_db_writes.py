@@ -44,7 +44,7 @@ from verdify_services import activity  # noqa: E402
 KPA = "outdoor_staleness_max_s"  # release 4 (#1633): a setting that remains (name kept)
 SETTING = f"/v1/settings/{KPA}"
 BAND = "band_vpd_target_sm"
-SWITCH = "sw_direct_wet_gate_enabled"  # a live switch (the third flash retired sw_economiser_enabled)
+SWITCH = "sw_gl_main_solar_phasing"  # a live switch
 
 # alert_log's foreign key needs the greenhouse row.
 PREPARE = "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"

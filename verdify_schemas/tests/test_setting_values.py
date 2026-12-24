@@ -103,13 +103,13 @@ def test_snap_rejects_non_finite_values_and_bad_steps(value: float, step: float 
     [
         ("mister_hysteresis_kpa", 0.234, 0.23),
         ("site_pressure_hpa", 845.4, 845.0),
-        ("mister_engage_delay_s", 48.75, 60.0),
+        ("outdoor_staleness_max_s", 648.75, 660.0),
         ("gl_main_lux_threshold", 120, 100.0),  # off-grid min stays reachable
         ("gl_grow_lux_threshold", 250, 100.0),  # 0.5 steps → 0, clamped up to the min 100
         ("band_vpd_low_sr", 0.734, 0.73),  # anchors snap to the push quanta
         ("band_temp_low_sr", 61.26, 61.3),
         ("zone_priority_center", 2.4, 2.0),
-        ("sw_direct_wet_gate_enabled", 1, 1.0),
+        ("sw_gl_main_solar_phasing", 1, 1.0),
         ("feed_start_hour", 7.3, 7.3),  # no entity, no step
     ],
 )
@@ -160,10 +160,6 @@ def test_readback_abs_tolerance_covers_only_the_second_based_params() -> None:
         ("dry_cost_limit_kwh_per_kg", 0.75, 0.75, True),
         ("dry_cost_limit_kwh_per_kg", 0.7501, 0.75, True),
         ("dry_cost_limit_kwh_per_kg", 0.70, 0.75, False),
-        ("mister_engage_delay_s", 44.0, 45.0, True),
-        ("mister_engage_delay_s", 43.0, 45.0, False),
-        ("mister_min_off_s", 59.0, 59.75, True),
-        ("mister_min_off_s", 57.0, 59.75, False),
         ("site_pressure_hpa", 840.0, 845.0, True),
         ("dry_cost_limit_kwh_per_kg", None, 0.75, False),
         ("dry_cost_limit_kwh_per_kg", "n/a", 0.75, False),
@@ -209,10 +205,9 @@ def test_binary32_ulp_rejects_values_binary32_cannot_hold(x: float) -> None:
     ("param", "value", "tolerance"),
     [
         ("site_pressure_hpa", 845.0, 0.5),  # half of step 1
-        ("mister_min_off_s", 30.0, 2.5),  # half of step 5 beats the 1 s tolerance
-        ("mister_engage_delay_s", 60.0, 15.0),
+        ("outdoor_staleness_max_s", 660.0, 15.0),
         ("band_vpd_low_sr", 0.73, 0.005),  # anchor push quantum 0.01
-        ("sw_direct_wet_gate_enabled", 1.0, 0.5),
+        ("sw_gl_main_solar_phasing", 1.0, 0.5),
         ("feed_start_hour", 1.6, 2.0**-23),  # no step: the binary32 ULP
         ("not_a_setting", 1.6, 2.0**-23),
     ],
@@ -234,12 +229,12 @@ def test_readback_tolerance(param: str, value: float, tolerance: float) -> None:
         ("feed_start_hour", _float32(1.6), 1.6, True),
         ("not_a_setting", 1.600000023841858, 1.6, True),
         ("feed_start_hour", _next_float32(1.6), 1.6, False),
-        ("mister_engage_delay_s", 30.0, 60.0, False),
-        ("mister_engage_delay_s", 44.0, 45.0, True),
+        ("outdoor_staleness_max_s", 630.0, 660.0, False),
+        ("outdoor_staleness_max_s", 659.0, 660.0, True),
         ("band_vpd_low_sr", _float32(0.73), 0.73, True),
         ("band_vpd_low_sr", _float32(0.74), 0.73, False),
-        ("sw_direct_wet_gate_enabled", 1.0, 0.0, False),
-        ("sw_direct_wet_gate_enabled", True, 1.0, True),
+        ("sw_gl_main_solar_phasing", 1.0, 0.0, False),
+        ("sw_gl_main_solar_phasing", True, 1.0, True),
         # Missing, non-numeric, non-finite or out-of-range sides never match.
         ("site_pressure_hpa", None, 845.0, False),
         ("site_pressure_hpa", 845.0, None, False),

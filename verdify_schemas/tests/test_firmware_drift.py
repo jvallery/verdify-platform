@@ -57,7 +57,7 @@ def _esphome_slug(name: str) -> str:
     Lowercase, then replace each character outside [a-z0-9_-] with `_`
     individually: hyphens survive and underscores are neither collapsed nor
     trimmed ("Cfg On-Chip Band Enabled" → `cfg_on-chip_band_enabled`,
-    "Vent Latch Timer (s)" → `vent_latch_timer__s_`).
+    "Water Flow (gpm)" → `water_flow__gpm_`).
     """
     return re.sub(r"[^a-z0-9_-]", "_", name.lower())
 
@@ -574,8 +574,10 @@ def _id_writes(code: str) -> set[str]:
 
 
 def _firmware_yaml_docs() -> dict[str, dict]:
-    paths = [REPO_ROOT / "firmware" / "greenhouse.yaml", REPO_ROOT / "firmware" / "greenhouse-recovery.yaml"]
-    paths += sorted((REPO_ROOT / "firmware" / "greenhouse").glob("*.yaml"))
+    paths = [
+        REPO_ROOT / "firmware" / "greenhouse.yaml",
+        *sorted((REPO_ROOT / "firmware" / "greenhouse").glob("*.yaml")),
+    ]
     return {path.name: yaml.safe_load(path.read_text()) or {} for path in paths}
 
 
@@ -874,7 +876,6 @@ def test_heap_recovery_coalesces_diagnostics_and_records_loop_high_water():
     assert "if(climate_continuous_diag_due && strcmp(last_climate_moisture_exchange" in controls
     assert "if (climate_band_diag_due)" in controls
     assert "climate_diag_republish" not in controls
-    assert "if(++ctl_diag_ctr >= 60)" in controls
 
     # No extra entity is needed: loop timing and heap fragmentation share one
     # allocation-free, low-rate log packet after the 15-minute boot transient.
@@ -913,7 +914,7 @@ def test_zone_choice_reads_zone_vpd_through_peer_fallback():
     root_yaml = (REPO_ROOT / "firmware" / "greenhouse.yaml").read_text()
     raw_reads = ("id(vpd_south).state", "id(vpd_west).state", "id(vpd_east).state")
 
-    # The header ships in the image; greenhouse-recovery.yaml packages this file.
+    # The header ships in the image.
     includes = re.findall(r"^\s*-\s+(lib/[A-Za-z0-9_]+\.h)\s*$", root_yaml, re.M)
     assert "lib/zone_vpd.h" in includes
     assert includes.index("lib/greenhouse_solar.h") < includes.index("lib/zone_vpd.h")

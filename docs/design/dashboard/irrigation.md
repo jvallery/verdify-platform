@@ -177,7 +177,7 @@ humidification minutes.
 | `days` | A set of weekdays (at least one) | |
 | `start` | `clock` HH:MM local, or `sunrise`, `solar_noon` or `sunset` ± 0-240 min | The device computes solar times itself (`firmware/lib/greenhouse_solar.h`); the week view uses the same calculation in `verdify_schemas/solar.py`, which `ingestor/solar.py` re-exports, with each date's UTC offset at local noon. A start is the first moment the America/Denver clock reads it that day: a time in the spring-forward gap runs when the clock jumps past it, a repeated fall-back time runs the first time, and a solar start past midnight (sunset + 240 in June) runs early the next morning |
 | `on_s` | Drips 10-7200; misters 10-90 | Valve-open seconds per run or pulse. Fertilizer lines: the feed seconds |
-| `count`, `gap_s` | Misters: 1-60 pulses, 30-600 s apart. Drips: 1 and 0 | At run time a mister gap is never shorter than `mister_min_off_s` |
+| `count`, `gap_s` | Misters: 1-60 pulses, 30-600 s apart. Drips: 1 and 0 | At run time a mister gap is never shorter than 45 s |
 | `prewet_s`, `flush_s` | 0-1800 each; fertilizer lines only | Clean water on the partner line before and after the feed. Set `flush_s` to the line's measured fill time |
 | `degraded_only` | bool; L04, L07, L09 | See D-IRP-12. It follows `vpd_member`, not `schedule_member` |
 | `label`, `manual` | | `manual` as for lines (§4.2) |
@@ -249,10 +249,10 @@ Examples (illustrative):
 | Zone duty (`daily_cap_min`, L04/L07/L09) | 120 / 45 / 45 min | Every pulse on the zone, whatever its origin | That zone |
 | VPD reserve (`vpd_reserve_min`) | 60 / 15 / 15 min | n/a | Scheduled pulses once the minutes used reach the cap minus the reserve |
 | Drip line cap (`daily_cap_min`) | L01 60, L05 30 min; fertilizer lines none | Every run, prewet and flush included | That line |
-| Re-fire fence `mister_min_off_s` | 45 s (Iris tunable) | n/a | Any pulse on the same zone |
+| Re-fire fence `MISTER_MIN_OFF_S` | 45 s (compiled) | n/a | Any pulse on the same zone |
 
 The cap counters and the per-line daily runtime counters reset at local midnight. They live in an RTC
-no-init block, so a soft reset (heap guard, WiFi reboot loop) keeps them. The block carries a magic
+no-init block, so a soft reset (a restart, a panic, the watchdog) keeps them. The block carries a magic
 number, a layout version, the local day and a CRC32. On power-on, or a bad magic, version or CRC, the
 whole block is zeroed; a new local day zeroes only the daily counters. Counters are integers (seconds
 and centi-gallons), so they are never NaN, and SAF-4 still trips after a power cut.
@@ -417,7 +417,7 @@ points the design left open, as the wiring settles them:
 - **Zone fence.** An engine pulse that closes, a VPD release and a stop stamp the zone's off time when
   they happen. The next tick's relay sample stamps only the closes the engine did not see (a mist prewet
   or flush, a relay closed outside an engine call), so a window's pulses run `max(gap_s,
-  mister_min_off_s)` apart and `irr_state` does not change between them.
+  45)` apart and `irr_state` does not change between them.
 - **Runs not yet open.** A run whose relay cannot open yet (a drip waiting for a VPD pulse or fog to end,
   a feed waiting for fog, a flush that opens at the next tick) is published as `w=<line>,man`, with the
   VPD pulse's end when one holds the manifold, never as a `d=` or `m=` token with no start time.
@@ -433,7 +433,7 @@ points the design left open, as the wiring settles them:
 - **Climate inputs.** Each second the climate loop writes the engine's inputs: SENSOR_FAULT and
   SAFETY_COOL from the mode, degraded sensing (the average probes out for 300 s straight, so a reboot
   inside a due window never counts, #1271), the VPD emergency, the
-  measured RH and the dew margin, the soft budget, `mister_min_off_s`, confirmed occupancy, the VPD source
+  measured RH and the dew margin, the soft budget, the 45 s rest of a line, confirmed occupancy, the VPD source
   per zone and the climate-yield demand (fog or VPD mist that only a drip holds back). None reads the
   leak. The RH and the dew margin come from one measured pair: the average probes, else the
   controller-case probe while it answers, never the loop's fabricated fallback values. With neither the
@@ -498,7 +498,7 @@ in `firmware/test/test_irrigation_program.cpp` on the golden vectors.
 | # | Change | Where | What |
 |---|---|---|---|
 | F1 | Engine | New `firmware/lib/irrigation_program.h` and `firmware/greenhouse/irrigation_engine.yaml` (5 s loop) | Decodes and validates the program; due test; claims; manifold arbitration; caps; fertilizer sequence; resume rules. Replaces the job machine (`controls.yaml:2307-2650`), the weekly-feed commissioning gate and its state machine (`irrigation_policy.h:125-513`; the save-then-sync journal pattern is reused for fertilizer runs), and the boot-time zeroing of the legacy schedule globals and wall-feed journal recovery (`firmware/greenhouse.yaml:95-156`). The globals themselves go with their `cfg_*` readbacks in F13 |
-| F2 | Program services | `irrigation_engine.yaml` | `irr_program_begin(len, sha256_hex)`, `irr_program_chunk(offset, data_hex)` (at most 192 B), `irr_program_commit()`. The same staged shape as the policy engine (`firmware/greenhouse/policy_engine.yaml:34-146`). A failed commit keeps the old program and publishes its reject code in `irr_state`: `bad_length`, `bad_magic`, `bad_hash`, `bad_header`, `bad_line` or `bad_slot` (VD-36) |
+| F2 | Program services | `irrigation_engine.yaml` | `irr_program_begin(len, sha256_hex)`, `irr_program_chunk(offset, data_hex)` (at most 192 B), `irr_program_commit()`. A failed commit keeps the old program and publishes its reject code in `irr_state`: `bad_length`, `bad_magic`, `bad_hash`, `bad_header`, `bad_line` or `bad_slot` (VD-36) |
 | F3 | Published job state | 3 text sensors, published on change only, never with per-tick progress, in the grammar VD-36 freezes in `verdify_schemas/irrigation.py` | `irr_program_id`: `h=<first 16 hex of sha256> src=nvs\|rom`; under `src=rom` it reads `h=0000000000000000`, so every desired program differs and is pushed. `irr_state` (at most 255 chars): the active run on each manifold (line, cause, slot, start and planned end; a `degraded_only` run carries cause `fallback`, which is its fallback flag); the waiting or blocked reason for each due run; faulted mister zones with each back-off or latch end time; the VPD source per zone; the last push reject. Past 255 chars the `w=` (waiting or blocked) tokens drop first. It is published before a relay opens, so every ON edge has a cause. `irr_events`: the newest 8 outcomes, kept in the RTC block, each `<seq>,<device_idx>,<slot>,<local_day>,<outcome>[,<reason>]`, with a u16 sequence and slot 0 for run-now; a reboot ends a feed `short` with reason `rst`. Enables and flags are not echoed; the program hash proves them |
 | F4 | Run-now, stop, clear | `irr_command(cmd, line, on_s, count, gap_s, prewet_s, flush_s)` | `run`, `stop` (one line, or 255 for all; never heap-deferred) and `clear_fault` (a mister latch). A run on a running line is refused (`line_busy`), so a repeated send never starts a second run. Pauses are program data, so they survive reboots |
 | F5 | Per-line enables | Relay guards, `hardware.yaml:410-642` | Every wet relay guard checks one engine grant instead of the per-origin tokens. The unconditional `turn_off()` on L06, L08 and L10, and the per-tick fertilizer off in `controls.yaml:1081-1083`, become per-line enables. L03 opens only during a fertilizer run |

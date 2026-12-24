@@ -27,8 +27,6 @@ AlertType = Literal[
     "band_device_db_divergence",
     "esp32_push_failed",
     "esp32_reboot",
-    "firmware_relief_ceiling",
-    "firmware_vent_latched",
     "firmware_version_mismatch",
     "forecast_deviation",
     "heap_pressure_critical",
@@ -112,8 +110,6 @@ ALERT_TYPES: tuple[str, ...] = (
     "band_device_db_divergence",
     "esp32_push_failed",
     "esp32_reboot",
-    "firmware_relief_ceiling",
-    "firmware_vent_latched",
     "firmware_version_mismatch",
     "forecast_deviation",
     "heap_pressure_critical",
@@ -503,15 +499,6 @@ class HouseBandDriftDetails(_DetailsBase):
     band_target: float = Field(..., ge=0)
     wet_frac: float = Field(..., ge=0, le=1)
     dry_frac: float = Field(..., ge=0, le=1)
-
-
-class FirmwareReliefCeilingDetails(_DetailsBase):
-    relief_cycle_count: int = Field(..., ge=0)
-    ceiling_default: int = Field(..., ge=1)
-
-
-class FirmwareVentLatchedDetails(_DetailsBase):
-    vent_latch_timer_s: int = Field(..., ge=0)
 
 
 class FirmwareVersionMismatchDetails(_DetailsBase):
@@ -1145,16 +1132,6 @@ class IrrigationFeedbackGapAlert(_AlertBase):
     details: IrrigationFeedbackGapDetails
 
 
-class FirmwareReliefCeilingAlert(_AlertBase):
-    alert_type: Literal["firmware_relief_ceiling"]
-    details: FirmwareReliefCeilingDetails
-
-
-class FirmwareVentLatchedAlert(_AlertBase):
-    alert_type: Literal["firmware_vent_latched"]
-    details: FirmwareVentLatchedDetails
-
-
 class FirmwareVersionMismatchAlert(_AlertBase):
     alert_type: Literal["firmware_version_mismatch"]
     details: FirmwareVersionMismatchDetails
@@ -1391,8 +1368,6 @@ AlertEnvelopeUnion = Annotated[
     | BandDeviceDbDivergenceAlert
     | ESP32PushFailedAlert
     | ESP32RebootAlert
-    | FirmwareReliefCeilingAlert
-    | FirmwareVentLatchedAlert
     | FirmwareVersionMismatchAlert
     | ForecastDeviationAlert
     | HeapPressureCriticalAlert

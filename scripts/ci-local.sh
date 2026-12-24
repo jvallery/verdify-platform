@@ -12,7 +12,7 @@
 #   container-publish -> image builds run in GitHub Actions build.yml on ARC
 #                        (Kaniko -> zot origin; docs/runbooks/prod-promotion.md)
 #
-# Gates that needed a PR event (replay-diff vs merge-base, fire-and-forget on
+# Gates that needed a PR event (fire-and-forget on
 # the tunables diff) run in DIFF MODE when CI_BASE_REF is set:
 #   CI_BASE_REF=<sha|ref> scripts/ci-local.sh
 #
@@ -55,7 +55,7 @@ record_failure() {
 # and the shards of `pure-logic` side by side (ci/gha/side_by_side.py), so no
 # test may depend on how fast it runs; that file says how to write a time limit.
 #   containment-firmware  firmware native tests and the diff-scoped gates
-#                         (rules 6, 7, firmware replay diff); the private
+#                         (rules 6, 7, climate law replay); the private
 #                         component containment proof retired with experiment
 #                         generation 2 (#1649)
 #   pure-logic            the pure-logic / contract pytest list; with
@@ -103,7 +103,7 @@ if in_part rest; then
   $PY -m pytest -q tests/test_03_ingestor.py
 
   step "device write gate"
-  $PY -m pytest -q tests/test_device_write_gate.py tests/test_replay_outdoor_device_age.py tests/test_replay_setpoint_export.py tests/test_replay_accepted_threshold.py
+  $PY -m pytest -q tests/test_device_write_gate.py tests/test_replay_outdoor_device_age.py tests/test_replay_setpoint_export.py
 fi
 
 if in_part pure-logic; then
@@ -387,7 +387,6 @@ if in_part pure-logic; then
     tests/test_verdify_services_soil.py
     tests/test_climate_law_year.py
     tests/test_apply_migrations_runner.py
-    tests/test_replay_outdoor_coverage.py
   )
   if [ -n "${PURE_LOGIC_SHARD:-}" ]; then
     # shellcheck disable=SC2207 # no file name has a space
@@ -495,9 +494,6 @@ if in_part rest; then
 
   step "config-revision annotations match verdify-config sources (#587)"
   bash scripts/gen-config-revision.sh --check
-
-  step "policy consumer manifest drift (Lane E, #586)"
-  $PY scripts/gen-policy-consumer-manifest.py --check
 fi
 
 if in_part containment-firmware; then
@@ -514,20 +510,13 @@ if in_part containment-firmware; then
     SIM_PID=$!
   fi
 
-  step "firmware native tests: policy engine + §8.10 recovery-image proof (#586), zone VPD fallback, climate logic, replay invariants"
-  # Tranche 2 (#586): the policy engine and its journal are on the control path
-  # of every consumer read, and the recovery image must provably not resume or
-  # actuate an experiment. Both suites are small native binaries (< 5 s).
+  step "firmware native tests: zone VPD fallback, climate logic, irrigation program, replay invariants"
   # The peer-probe zone VPD fallback, the climate logic, the gap log and the
   # replay-corpus checks run here and gate every full run; "ci / firmware-logic"
   # is an aggregate of these parts since the CI audit (C2, #1716). Later suites
   # append their make targets to this list.
   if command -v g++ >/dev/null; then
-    make test-policy-engine test-policy-recovery test-zone-vpd test-greenhouse-logic test-running-alone test-gap-log firmware-invariants test-irrigation-program test-climate-law climate-law-replay
-    # The override evaluator over the recorded corpus (formerly the registry firmware-logic step).
-    gzip -cd firmware/test/data/replay_overrides.csv.gz > "${TMPDIR:-/tmp}/verdify-replay-overrides-ci.csv"
-    (cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_overrides test/replay_overrides.cpp)
-    ./firmware/test/replay_overrides "${TMPDIR:-/tmp}/verdify-replay-overrides-ci.csv" | tail -30
+    make test-zone-vpd test-greenhouse-logic test-running-alone test-gap-log test-irrigation-program test-climate-law climate-law-replay
   else
     echo "SKIP: g++ not available on this host (required in the CI image)"
   fi
@@ -621,23 +610,6 @@ if in_part containment-firmware && [ -n "${CI_BASE_REF:-}" ]; then
   # #391: the retired ci.yml job grepped the bare word 'service' and
   # false-passed on ~every PR body. The structural contract lives in the guard.
   bash scripts/check-service-restart-drift.sh "$BASE" HEAD
-
-  step "firmware replay-diff trigger check vs ${BASE}"
-  CHANGED=$(git diff --name-only "$BASE" HEAD -- 'firmware/lib/*.h' 'firmware/lib/*.cpp' \
-    firmware/greenhouse/controls.yaml firmware/greenhouse/tunables.yaml firmware/greenhouse/globals.yaml)
-  if [ -n "$CHANGED" ]; then
-    # A reviewed, accepted divergence (firmware/test/replay-accepted-divergence.json)
-    # applies only while its logic_sha256 equals these exact firmware-logic files;
-    # any later firmware edit changes the hash and the threshold returns to 0.
-    REPLAY_THRESHOLD="${THRESHOLD_PCT:-$($PY scripts/replay-accepted-threshold.py)}"
-    THRESHOLD_PCT="$REPLAY_THRESHOLD" bash scripts/firmware-replay-diff.sh "$BASE" HEAD
-    if git diff --name-only "$BASE" HEAD -- firmware/lib/greenhouse_solar.h | grep -q .; then
-      REPLAY_EMIT_BAND_DERIVE=1 THRESHOLD_PCT="${BAND_THRESHOLD_PCT:-0}" \
-        bash scripts/firmware-replay-diff.sh "$BASE" HEAD
-    fi
-  else
-    echo "no firmware-logic diff; replay gates not required"
-  fi
 fi
 
 trap - ERR

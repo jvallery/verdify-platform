@@ -219,6 +219,13 @@ text_sensor:
     entity_category: diagnostic
     update_interval: never
 
+  # #2369: by which light the lamps go: house, roof or clock. Published by the lamp block on change and every 5 minutes.
+  - platform: template
+    id: gl_light_source
+    name: "GL Light Source"
+    entity_category: diagnostic
+    update_interval: never
+
   - platform: template
     id: ts_lead_fan
     name: "Lead Fan"

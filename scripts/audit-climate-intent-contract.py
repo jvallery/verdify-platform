@@ -35,7 +35,6 @@ SINGLE_PATH_POLICY_FILES = (
     REPO_ROOT / "docs" / "firmware-climate-intent-controller-final-design-2026-05-24.md",
     REPO_ROOT / "firmware" / "greenhouse" / "tunables.yaml",
     REPO_ROOT / "firmware" / "greenhouse" / "globals.yaml",
-    REPO_ROOT / "scripts" / "firmware-dwell-preview.sh",
 )
 FORBIDDEN_SINGLE_PATH_TERMS = ("shadow", "canary")
 

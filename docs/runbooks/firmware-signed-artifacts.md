@@ -358,7 +358,7 @@ and erases its fallback slot, so a speculative one gives up any automatic revert
 | Temperature | `temp_avg` under 55 F, or under 58 F for 10 minutes. If both heaters read ON, get a person instead: a reboot will not help |
 | Heat | Both heaters off for 10 minutes with `temp_target_delta_f` under -3 |
 | Water | An ON edge on a drip, fertilizer, south or west relay under a no-water rule: send the Stop first (Stop all water, or a `stop` row in `irrigation_command` from an unattended session), then roll back |
-| Log | `Blocked ungranted`, `Blocked center_mister`, `Mister watchdog`, `Heap-guard`, `ALL probes silent` or `No probe update` |
+| Log | `Blocked ungranted`, `Blocked center_mister`, `Mister watchdog`, `Heap-guard` (builds up to 1b062c2f), `No probe answered` or `No indoor temperature and no outdoor reading` |
 | Sweep | A FAIL that survives one re-run with the device connected |
 | Dark | No diagnostics row for 10 minutes in the first hour, or 30 minutes after it, with the ingestor heartbeat fresh and the ingestor retrying |
 
