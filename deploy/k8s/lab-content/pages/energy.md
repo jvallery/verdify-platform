@@ -12,19 +12,21 @@ aliases:
   - economics
 ---
 
-A day in December 2026 cost about 11 dollars, almost four times as much as a day in summer. Heat makes the difference. Gas for the furnace is the largest single item of the year, and it is also the number we trust least, because it is calculated and not measured.
+From December 1 to 22, 2026 a day cost about 11 dollars, almost four times as much as a day in summer. Heat makes the difference. Gas for the furnace is the largest single item of the year, and it is also the number we trust least, because it is calculated and not measured.
 
 <!-- block: months-use -->
 
-The gallons are the same as on [Water](/water), which also says which months are not exact. One false run is in the machine hours: about 13 of the kilowatt hours for fogger, fans and vent in September 2026 belong to 17 hours of fog that never happened. [The data page](/data) lists the days with such errors.
+The gallons are the same as on [Water](/water), which also says which months are not exact. False runs are in the machine hours: about 13 of the kilowatt hours for fogger, fans and vent in September 2026 belong to 17 hours of fog that never happened. [The data page](/data) lists the days with such errors.
 
 ## What is measured and what is calculated
 
-Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. On the 61 days with a full reading from October 21 to December 22, 2026 the calculation gave 3% more than the meter.
+Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. On the 61 days with a full reading from October 21 to December 22, 2026 the calculation gave 2 to 3% more than the meter. Most of that is a fault of the metering: while the electric heater runs, the meter takes off what the fogger, the vent and standby use on the same line, about 0.7 kWh a day.
 
-The lamps are on no meter. The table takes the watts on their labels and the hours they were on. Even their number was uncertain in December 2026: one list of the equipment counted 34 lamps over the shelves, another 15. The table goes by 34. With 15, the lamps would use about two fifths of the electricity instead of half.
+The lamps are on no meter. The table takes the watts on their labels and the hours they were on: 15 main lamps of 42 watts and 34 lamps of 24 watts over the shelves and the hydroponic rack. These numbers are from the owner's list of the equipment.
 
-Gas is the weakest number. The table takes the furnace at its label, 75,000 BTU an hour. That is probably too much, because in the thin air up here the burner gives about a fifth less. How much heat reaches the greenhouse is not settled either: our estimates run from about 30,000 to about 60,000 BTU for each hour of burning. The rest is gas that was never burned, or heat that was lost on the way. How much of each, only a reading of the gas meter can tell.
+Gas is the weakest number. It is counted in therms, the unit on the gas bill: one is 100,000 BTU. The table takes the furnace at its label, 75,000 BTU an hour. That is probably too much, because in the thin air up here the burner gives about a fifth less. How much heat reaches the greenhouse is not settled either: our estimates run from about 30,000 to about 60,000 BTU for each hour of burning. The rest is gas that was never burned, or heat that was lost on the way. How much of each, only a reading of the gas meter can tell.
+
+The water for the mist runs through a heater that burns gas too. None of these numbers counts that gas.
 
 ## Heat
 
@@ -32,7 +34,7 @@ The electric heater goes first. That is the owner's choice, because it does not 
 
 The furnace warms the greenhouse twelve times as fast, 19.4 F an hour against 1.65. So it works in short burns. From November 19 to December 21, 2026 it started 43 times a day and typically burned for about 11.5 minutes.
 
-The new rules need more gas than the old ones. In the same weather the furnace runs two to three hours a day longer than it did before November 16, 2026, by our estimate. The extra hours go hand in hand with fog, mist and the open vent. Water takes up heat when it evaporates, and then the vent lets the warm, damp air out and cold air in. [What works and what does not](/record) shows what the greenhouse gets in return.
+The rules need more gas than the ones before them. From November 19 to December 21, 2026 the furnace ran two to three hours a day longer than it would have under the old rules in the same weather, by our estimate. The extra hours went hand in hand with fog, mist and the open vent. Water takes up heat when it evaporates, and then the vent lets the warm, damp air out and cold air in. [What works and what does not](/record) shows what the greenhouse gets in return.
 
 Look for the cold days in the next chart: gas moves the cost most.
 
@@ -48,7 +50,7 @@ This gas is calculated from the run time of the furnace, not measured.
 
 ## Light
 
-There are two circuits, the main lamps and the lamps over the shelves. In December 2026 both went on when it was darker than 40,000 lux outdoors, and off above 48,000. The main lamps could run from 7 AM to 8 PM, the shelf lamps from 7 AM to 10 PM. Together they took about half of the electricity of 2026, and a good third in December, when the heater works most.
+There are two circuits, the main lamps and the lamps over the shelves. In December 2026 both went on when it was darker than 40,000 lux outdoors, and off above 48,000. The main lamps could run from 7 AM to 8 PM, the shelf lamps from 7 AM to 10 PM. Up to December 22 the lamps took about half of the electricity of 2026, and a good third of that of December, when the heater works most.
 
 <figure class="media-figure"><a href="/static/photos/interior-cannas-hydro-growlights.jpg"><img src="/static/photos/interior-cannas-hydro-growlights.jpg" alt="Rows of bright tube lamps over yellow canna lilies, with a hydroponic rack full of green plants beside them." loading="lazy" style="object-position: top"></a><figcaption>The lamps over canna lilies and the rack, March 2024.</figcaption></figure>
 
@@ -56,12 +58,12 @@ A light meter adds up the light of each day.
 
 <!-- block: light -->
 
-This meter hardly sees the lamps. After dark in December 2026, with all lamps on, it showed at most 1 micromole per square meter a second, and in the sun of a clear day about 550. A micromole is a millionth of a mol. So the lamps light what stands below them, but not the place of the meter. By December 22, 2026 nobody had recorded where that place is, so the light that [the orchids](/plants) get may be quite different.
+This meter hardly sees the lamps. After dark in December 2026, with all lamps on, it showed at most 1 micromole per square meter a second, and in the sun of a clear day about 550. A micromole is a millionth of a mol. So the lamps light what stands below them, but not the place of the meter. What [the orchids](/plants) get from sun and lamps together was not measured by December 23, 2026.
 
 ## What would save money
 
-On December 22, 2026 three ways to save were still open. We name no amounts, because nobody had checked them.
+On December 22, 2026 we saw three ways to save. We name no amounts, because nobody had checked them.
 
-- End the orchid mist in the afternoon. Water that evaporates after sunset costs heat twice: once to evaporate it, and once to warm the outside air that replaces the damp air.
+- End the orchid mist in the afternoon. Water that evaporates after sunset costs heat twice: once to evaporate it, and once to warm the outside air that replaces the damp air. That was done the next day.
 - Do not run the fogger while the vent is open to dry the greenhouse.
 - Read the gas meter while only the furnace burns. That takes a few minutes and would correct the largest number on this page.

@@ -138,7 +138,7 @@ Write to us about corrections, technical questions, press or an idea for working
 
 ## Who we are
 
-<figure class="media-figure"><a href="/static/photos/jason-and-james.jpeg"><img src="/static/photos/jason-and-james.jpeg" alt="Jason and James Vallery side by side in the greenhouse, in front of the open controller box and the water valves." loading="lazy"></a><figcaption>Jason and James Vallery in the greenhouse. Undated.</figcaption></figure>
+<figure class="media-figure"><a href="/static/photos/jason-and-james-2.jpeg"><img src="/static/photos/jason-and-james-2.jpeg" alt="Jason and James Vallery side by side in the greenhouse, in front of the open controller box and the water valves." loading="lazy"></a><figcaption>Jason and James Vallery in the greenhouse. Undated.</figcaption></figure>
 
 Verdify began as a greenhouse that Jason Vallery and his son James built together, and the two of them run it. In the photo they stand in front of the open box of the controller, the small computer that switches the fans, the heaters and the valves.
 
@@ -156,7 +156,7 @@ The name is spoken VER-duh-fy. The greenhouse stands in Longmont, Colorado.
 
 One sentence that is correct: "Verdify is a 367-square-foot greenhouse in Longmont, Colorado, whose rules, readings and code are public."
 
-An AI does not run it. One planned the climate until November 16, 2026, and [the page about the AI](/ai) says what came of that. Since then the controller has kept the climate by [fixed rules](https://lab.verdify.ai/climate), and an AI writes a review once a day.
+An AI does not run it. One planned the climate until November 16, 2026, and [the page about the AI](/ai) says what came of that. Since then the controller has kept the climate by [fixed rules](/climate), and an AI writes a review once a day.
 
 If you quote a number from this site, please quote its date too, because many numbers here change every day. If you find a mistake, here or in print, tell us with the form above. The address of the page and the sentence that is wrong are enough.
 

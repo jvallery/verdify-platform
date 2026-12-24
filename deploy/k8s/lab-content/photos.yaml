@@ -75,10 +75,10 @@ interior-cannas-hydro-growlights.jpg:
   bytes: 523347
   sha256: 25e3d5f8b66c16d26523112206f148e3ad6cfddbd83828dabb2f9c30d51c541b
 
-jason-and-james.jpeg:
+jason-and-james-2.jpeg:
   pages: [/start/contact]
   alt: Jason and James Vallery side by side in the greenhouse, in front of the open controller box and the water valves.
-  width: 1600
+  width: 1365
   height: 1412
-  bytes: 342011
-  sha256: ab0ec90fdc2415e712ad04ee7fe2e265c997c24bfd4b3ea2fef7090ddd25b736
+  bytes: 335023
+  sha256: 91211ee934ba50b2689a563486f269965ea6053b903a294f9d5b6593673760ff

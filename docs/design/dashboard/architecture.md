@@ -855,8 +855,8 @@ and axe at 320, 768 and 1440 px. Builds, browser suites and the CI database run 
 `pnpm test:browser` is the one command for the two browser rows: it runs the guard (`e2e/verify-browser-tools.mjs`,
 which refuses anything but the CI image's closure), renders the settings fixture, builds the app, because the dashboard
 step does not, and then runs Playwright with three workers, each with its own fixture API, BFF and ingress
-(`playwright.config.ts`), because one fixture API holds one state. Each of the two CI browser jobs runs its half of the
-suite (`--shard=1/2` and `--shard=2/2`). Chromium runs the whole suite; WebKit runs the 360 and 390 px checks and the
+(`playwright.config.ts`), because one fixture API holds one state. Each of the four CI browser jobs runs its part of the
+suite (`--shard=1/4` to `--shard=4/4`), cut so that the parts take the same time. Chromium runs the whole suite; WebKit runs the 360 and 390 px checks and the
 viewer check, because phones run Safari. The operator half of the role check expects a write control only on the routes
 that hold one (`WRITE_ROUTES` in `e2e/routes.ts`): Graphs, its scorecard, Plan and More write nothing, and neither does
 Equipment until VD-16.

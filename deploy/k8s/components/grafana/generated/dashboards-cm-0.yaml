@@ -9408,7 +9408,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Contract 2: fractions of scored house-average readings against historical desired setpoints. Not duration-weighted, fixed-panel crop outcomes or confirmed firmware consumption. Coverage is unverified; no center probe is measured.",
+          "description": "For each day, the share of the readings in which the average of the four wall probes was inside the band that the owner sets: for temperature, for drying power (VPD, the vapor pressure deficit), and for both together. The last point is an unfinished day.",
           "fieldConfig": {
             "defaults": {
               "unit": "percent",
@@ -9460,7 +9460,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Temp Compliance %"
+                  "options": "Temperature"
                 },
                 "properties": [
                   {
@@ -9475,7 +9475,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "VPD Compliance %"
+                  "options": "Drying power (VPD)"
                 },
                 "properties": [
                   {
@@ -9490,7 +9490,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Total Compliance %"
+                  "options": "Both together"
                 },
                 "properties": [
                   {
@@ -9537,7 +9537,7 @@ data:
               "format": "time_series",
               "rawQuery": true,
               "editorMode": "code",
-              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time,\n       temp_compliance_pct AS \"Temp Compliance %\",\n       vpd_compliance_pct AS \"VPD Compliance %\",\n       compliance_pct AS \"Total Compliance %\"\nFROM v_planner_performance\nWHERE $__timeFilter((date + time '12:00')::timestamptz)\nORDER BY date"
+              "rawSql": "SELECT (date + time '12:00')::timestamptz AS time,\n       temp_compliance_pct AS \"Temperature\",\n       vpd_compliance_pct AS \"Drying power (VPD)\",\n       compliance_pct AS \"Both together\"\nFROM v_planner_performance\nWHERE $__timeFilter((date + time '12:00')::timestamptz)\nORDER BY date"
             }
           ],
           "title": "Share of Each Day Inside the Band",
@@ -12168,7 +12168,7 @@ data:
       },
       "timepicker": {},
       "timezone": "browser",
-      "title": "Site: Evidence \u2014 Planning Quality",
+      "title": "Site: Evidence \u2014 Time Inside the Band",
       "uid": "site-evidence-planning-quality",
       "version": 4,
       "weekStart": "",
@@ -18428,7 +18428,7 @@ data:
               "format": "time_series",
               "rawQuery": true,
               "refId": "K",
-              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time"
+              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time"
             },
             {
               "datasource": {
@@ -18522,7 +18522,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "(SELECT ts AS time, outdoor_temp_f AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     temp_f::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < now() + interval '72 hours'\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+              "rawSql": "(SELECT ts AS time, outdoor_temp_f AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     temp_f::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
               "refId": "B",
               "sql": {
                 "columns": [
@@ -19931,7 +19931,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
               "refId": "K"
             },
             {
@@ -20026,7 +20026,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "(SELECT ts AS time,\n     (0.6108 * EXP(17.27 * ((outdoor_temp_f-32)/1.8) / (((outdoor_temp_f-32)/1.8)+237.3)) * (1.0 - outdoor_rh_pct/100.0))::float AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     vpd_kpa::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < now() + interval '72 hours'\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+              "rawSql": "(SELECT ts AS time,\n     (0.6108 * EXP(17.27 * ((outdoor_temp_f-32)/1.8) / (((outdoor_temp_f-32)/1.8)+237.3)) * (1.0 - outdoor_rh_pct/100.0))::float AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     vpd_kpa::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
               "refId": "B",
               "sql": {
                 "columns": [
@@ -20699,7 +20699,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC) ORDER BY time",
+              "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC) ORDER BY time",
               "refId": "E",
               "sql": {
                 "columns": [

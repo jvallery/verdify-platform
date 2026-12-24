@@ -69,6 +69,7 @@ AlertType = Literal[
     "power_meter_stale",
     "fan_fog_power_mismatch",
     "fog_without_water",
+    "lamps_not_following",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -154,6 +155,7 @@ ALERT_TYPES: tuple[str, ...] = (
     "power_meter_stale",
     "fan_fog_power_mismatch",
     "fog_without_water",
+    "lamps_not_following",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -844,6 +846,13 @@ class FogWithoutWaterDetails(_DetailsBase):
     gallons: float = Field(..., ge=0)
 
 
+class LampsNotFollowingDetails(_DetailsBase):
+    # The circuits that no reading since their command agrees with, and what they still are; the circuits without any
+    # reading for 3 hours.
+    still: dict[str, Literal["on", "off"]]
+    unread: list[str]
+
+
 class DailyRecordMissingDetails(_DetailsBase):
     # After 06:00 America/Denver, yesterday's daily_record and/or daily_band_compliance row is absent.
     day: str
@@ -896,6 +905,11 @@ class FanFogPowerMismatchAlert(_AlertBase):
 class FogWithoutWaterAlert(_AlertBase):
     alert_type: Literal["fog_without_water"]
     details: FogWithoutWaterDetails
+
+
+class LampsNotFollowingAlert(_AlertBase):
+    alert_type: Literal["lamps_not_following"]
+    details: LampsNotFollowingDetails
 
 
 class DailyRecordMissingAlert(_AlertBase):
@@ -995,6 +1009,8 @@ class FurnaceSaturatedDetails(_DetailsBase):
     on_fraction: float = Field(..., ge=0, le=1)
     house_f: float
     band_low_f: float
+    # vp#2368: the last hour's mean outdoors (F). None: no outdoor reading, or a row from before this field.
+    outdoor_f: float | None = None
 
 
 class ReviewerWroteClimateAlert(_AlertBase):
@@ -1455,6 +1471,7 @@ AlertEnvelopeUnion = Annotated[
     | PowerMeterStaleAlert
     | FanFogPowerMismatchAlert
     | FogWithoutWaterAlert
+    | LampsNotFollowingAlert
     | DailyRecordMissingAlert
     | HouseTempBandDriftAlert
     | RelayStartsHighAlert

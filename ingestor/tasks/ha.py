@@ -392,7 +392,7 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
         # traceability can prove physical state after OTA even if a relay held.
         for eid, equip in _LIGHT_ENTITIES.items():
             ha = _ha_state(states, eid)
-            if ha is None:
+            if ha is None or not ha.is_available:  # an unreachable switch is not a lamp that is off
                 continue
             is_on = ha.state == "on"
             changed = new_state.get(eid) != is_on

@@ -86,7 +86,8 @@ DASHBOARD_FIXTURE_INPUTS = (
 # checks that run on the exact checkout, not image builds; every fallback sets them all.
 CHECKS = {
     # The dashboard package, its contract, the sources its words table reads, and the
-    # Python packages that render its settings fixture (group dashboard-fixture).
+    # Python packages that render its settings fixture (group dashboard-fixture), and
+    # the scripts the jobs run, so that a change of those is tried before it merges.
     "dashboard-check": (
         "dashboard/**",
         "docs/design/dashboard/openapi/**",
@@ -94,6 +95,8 @@ CHECKS = {
         *DASHBOARD_FIXTURE_INPUTS,
         "pyproject.toml",
         "uv.lock",
+        "ci/gha/dashboard*.sh",
+        "ci/gha/lib.sh",
     ),
     # The ESPHome secretless compile: the firmware tree, the compile program and
     # its job image, and the CI plumbing that runs it. (The firmware logic suites

@@ -151,15 +151,16 @@ test("the routes: every v2 view, the old paths that redirect, SCR-09 through /au
   expect(paths).not.toContain("/more");
 });
 
-test("in band: the shell reads API-01 and API-02 once each, shows no banner, and every route renders one h1", async () => {
+// A test for each page: they are the first to open the pages, which on a busy worker took nearly the whole limit of one test.
+test.each(SCREENS)("in band, %s shows no banner and renders one h1", async (path) => {
   serve("in-band");
-  for (const [path] of SCREENS) {
-    mount(path); await advance(0);
-    expect(banners(), path).toEqual([]);
-    expect(screen.getAllByRole("heading", { level: 1 }), path).toHaveLength(1);
-    cleanup();
-  }
-  requests = [];
+  mount(path); await advance(0);
+  expect(banners()).toEqual([]);
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+});
+
+test("in band: the shell reads API-01 and API-02 once each", async () => {
+  serve("in-band");
   mount("/climate"); await advance(0);
   // The shell's own reads beside the page's: API-01 and API-02 once each, and Search's settings read waits until Search
   // opens.
