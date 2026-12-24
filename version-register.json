@@ -375,16 +375,16 @@
       "component": "esphome",
       "kind": "tool",
       "installed": {
-        "version": "2026.11.1",
+        "version": "2026.12.2",
         "digest": "sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
-        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
-        "read_at": "2026-12-22"
+        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:f3f2d2d5b1dd3baed58d9e465b8971515a1af4cf008d6fbaf988fa12d677eaab)",
+        "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
-        "latest": "2026.11.3",
-        "checked": "2026-12-12"
+        "latest": "2026.12.2",
+        "checked": "2026-12-24"
       },
       "support": {
         "policy": "rolling",
@@ -435,16 +435,16 @@
       "component": "nodejs-24",
       "kind": "runtime",
       "installed": {
-        "version": "24.22.3-trixie-slim",
-        "digest": "sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4",
+        "version": "24.24.0-trixie-slim",
+        "digest": "sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6",
         "image": "docker.io/library/node",
-        "source": "dashboard/Dockerfile (FROM node:24.22.3-trixie-slim); dashboard/package.json engines 24.22.3",
+        "source": "dashboard/Dockerfile (FROM node:24.24.0-trixie-slim); dashboard/package.json engines 24.22.3",
         "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://nodejs.org/en/about/previous-releases",
-        "latest": "24.22.3 on 24; 26.13.1 newest",
-        "checked": "2026-11-18"
+        "latest": "24.24.0-trixie-slim on this line; 26.15.1-trixie-slim newest",
+        "checked": "2026-12-24"
       },
       "support": {
         "until": "2028-04-30",

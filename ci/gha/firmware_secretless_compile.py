@@ -9,8 +9,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "2026.11.1"
-IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
+VERSION = "2026.12.2"
+IMAGE = "ghcr.io/esphome/esphome@sha256:f3f2d2d5b1dd3baed58d9e465b8971515a1af4cf008d6fbaf988fa12d677eaab"
 # The one accepted toolchain (#1990): the upstream index the job image is built on. The report
 # records it with the installed version.
 ACCEPTED_TOOLCHAINS = {VERSION: IMAGE}

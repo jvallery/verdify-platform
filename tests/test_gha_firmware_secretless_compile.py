@@ -199,10 +199,10 @@ class FirmwareProfileTest(unittest.TestCase):
 
     def test_only_2026_11_1_compiles_on_platformio_and_is_recorded(self):
         # #1990: 2026.6.5 is no longer accepted; the receipt names 2026.11.1 and its upstream index.
-        self.assertEqual(MODULE.VERSION, "2026.11.1")
+        self.assertEqual(MODULE.VERSION, "2026.12.2")
         self.assertEqual(
             MODULE.IMAGE,
-            "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
+            "ghcr.io/esphome/esphome@sha256:f3f2d2d5b1dd3baed58d9e465b8971515a1af4cf008d6fbaf988fa12d677eaab",
         )
         self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, {"2026.11.1": MODULE.IMAGE})
         receipt = self.invoke(version="2026.11.1")

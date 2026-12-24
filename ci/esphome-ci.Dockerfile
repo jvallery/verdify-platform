@@ -21,10 +21,10 @@
 # change, build.yml builds verdifyconsultancy/verdify-esphome-ci (path impact,
 # profile esphome-ci); repin the ci-esphome job_image in estate-ci runners.yaml.
 #
-# Base: ESPHome 2026.11.1 (#1989), the zot mirror of the upstream index digest
+# Base: ESPHome 2026.12.2 (#1989), the zot mirror of the upstream index digest
 # (estate-ci mirrors.txt). Copies nothing from the repository.
 # ============================================================================
-FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f
+FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:f3f2d2d5b1dd3baed58d9e465b8971515a1af4cf008d6fbaf988fa12d677eaab
 
 ENV PLATFORMIO_CORE_DIR=/opt/verdify-platformio
 
