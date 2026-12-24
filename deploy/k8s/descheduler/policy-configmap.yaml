@@ -2,7 +2,7 @@
 #
 # Goal: keep the multi-replica STATELESS verdify surfaces (www/lab/api/mcp/planner,
 # and edge-traefik) spread across nodes after node events — WITHOUT EVER evicting
-# the device-writer ingestor or ANY singleton (ingestor/grafana/hermes/mqtt/db/CNPG).
+# the device-writer ingestor or ANY singleton (ingestor/grafana/hermes/mqtt/db).
 #
 # ============================================================================
 # FOUR INDEPENDENT EXCLUSION LAYERS (any one alone would protect the singletons;
@@ -19,14 +19,13 @@
 #
 #  L2 — PRIORITY CEILING (DefaultEvictor.priorityThreshold.value: 100001):
 #       Only pods with priority <= 100000 (estate-app and below, vp#1546) are candidates. The
-#       armed ingestor runs at priorityClass `verdify-device-writer` (900000000)
-#       and data-critical (CNPG) at 800000000 — both far ABOVE the ceiling, so
-#       they are excluded by priority even if (impossibly) they were also labelled.
+#       armed ingestor and the database run at priorityClass `estate-production`
+#       (1000000) — far ABOVE the ceiling, so they are excluded by priority even
+#       if (impossibly) they were also labelled.
 #
 #  L3 — NAMESPACE SCOPE (per-plugin namespaces.include: [verdify-prod]):
-#       Plugins only ever consider pods in verdify-prod. The CNPG cluster
-#       (verdify-db-cnpg), observability, auth, kube-system, and every other ns are
-#       out of scope entirely.
+#       Plugins only ever consider pods in verdify-prod. Observability, auth,
+#       kube-system, and every other ns are out of scope entirely.
 #
 #  L4 — PDB RESPECT + maxNoOfPodsToEvictPerNode:1 (cannot break availability):
 #       The descheduler evicts via the eviction subresource, which the API server

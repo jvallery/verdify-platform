@@ -42,7 +42,7 @@ class Column(NamedTuple):
 MACHINES = {
     "heater": (
         "heat1",
-        "the electric heater was switched on. It gave no heat before May 23, 2026.",
+        "the electric heater was switched on. Before May 23, 2026 this gave no heat.",
         "s.runtime_heat1_min / 60",
     ),
     "furnace": ("heat2", "the gas furnace was switched on", "s.runtime_heat2_min / 60"),
@@ -116,7 +116,8 @@ HOURLY = (
         "readings",
         "",
         "Number of readings of the house, normally 30 until March 22, 2026 and 60 since. With few readings the hour is "
-        "incomplete.",
+        "incomplete. In 14 hours from June to September 2026 there are up to 674, because several were stored each "
+        "minute; that hardly changes the means.",
         "count(temp_avg)",
         0,
     ),

@@ -56,11 +56,11 @@ The code is public, and you can read [the rules as the controller runs them](htt
 
 ## The rules at work
 
-Look at the waves in the green line. In the cold months each one is a run of the furnace.
+Look at the waves in the green line. In the cold months each one is a run of the furnace. The yellow area is the sun: it shows only when the sun was stronger or weaker, so it has no scale.
 
 <iframe class="home-panel-card__iframe" title="Temperature against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=30&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
-The second chart shows drying power for the same hours. Low is humid, high is dry.
+The second chart shows drying power, VPD in its legend, for the same hours. Low is humid, high is dry. The space below zero only holds the bars of the machines.
 
 <iframe class="home-panel-card__iframe" title="Drying power against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=31&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
