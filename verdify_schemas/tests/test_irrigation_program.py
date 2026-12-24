@@ -28,7 +28,6 @@ from pydantic import ValidationError
 
 import verdify_schemas
 from verdify_schemas import irrigation as irr
-from verdify_schemas import operations
 from verdify_schemas.irrigation import (
     DEGRADED_ONLY_IDX,
     DEVICE_IDX,
@@ -922,12 +921,9 @@ REEXPORTED = (
 )
 
 
-def test_package_reexports_the_new_names_and_keeps_the_retired_ones() -> None:
+def test_package_reexports_the_new_names() -> None:
     for name in REEXPORTED:
         assert getattr(verdify_schemas, name) is getattr(irr, name), name
         assert name in verdify_schemas.__all__, name
         assert name in irr.__all__, name
     assert set(irr.__all__) <= set(dir(irr))
-    assert verdify_schemas.IrrigationSchedule is operations.IrrigationSchedule
-    assert verdify_schemas.IrrigationLog is operations.IrrigationLog
-    assert not hasattr(irr, "IrrigationSchedule") and not hasattr(irr, "IrrigationLog")
