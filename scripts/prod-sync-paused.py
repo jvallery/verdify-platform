@@ -8,8 +8,8 @@ were what brought them back, so a sync that stopped at an early wave left them a
 1. reads each Deployment's replica count from the production render (the counts in Git);
 2. refuses unless no operation is running on the Application;
 3. scales the three to 0 and submits the full sync at the exact revision (the atomic patch of section 2);
-4. waits until every PreSync hook is done (the first result of a later phase appears) or the operation ends, at
-   most --max-wait seconds;
+4. waits until the migrate hook has succeeded or the operation ends, at most --max-wait seconds. An ordinary sync
+   runs the hooks after it with the three up, so the pause does not wait for them;
 5. restores each of the three to its Git count, whatever the outcome.
 
 It refuses before any change unless the checkout is at --revision with no change under deploy/k8s, so the counts
@@ -41,6 +41,7 @@ NAMESPACE = "verdify-prod"
 APPLICATION = "verdify-prod-dark"
 ARGO_NAMESPACE = "argocd"
 PAUSED = ("verdify-api", "verdify-mcp", "verdify-operator-api")
+MIGRATE_HOOK = "verdify-migrate"
 TERMINAL = {"Succeeded", "Failed", "Error"}
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -195,7 +196,7 @@ class Guard:
                 time.sleep(1)
         raise GuardError(f"the sync was not submitted after {SUBMIT_ATTEMPTS} attempts: {last}")
 
-    def wait_past_presync(self, max_wait: float, poll: float) -> str:
+    def wait_for_migrations(self, max_wait: float, poll: float) -> str:
         deadline = time.monotonic() + max_wait
         while True:
             remaining = deadline - time.monotonic()
@@ -212,9 +213,8 @@ class Guard:
             resources = (state.get("syncResult") or {}).get("resources") or []
             if phase in TERMINAL:
                 return f"operation ended {phase}"
-            # Argo CD lists the namespace it manages as a plain object of the PreSync phase, before the hooks end.
-            if any(not r.get("hookType") and r.get("syncPhase") != "PreSync" for r in resources):
-                return "PreSync hooks done"
+            if any(r.get("name") == MIGRATE_HOOK and r.get("hookPhase") == "Succeeded" for r in resources):
+                return "migrate hook done"
             if time.monotonic() >= deadline:
                 return f"wait limit of {max_wait:g} s reached (phase {phase or 'not started'})"
             time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
@@ -256,8 +256,8 @@ def main(argv: list[str] | None = None) -> int:
         guard.armed = True
         guard.run("-n", NAMESPACE, "scale", "deploy", *PAUSED, "--replicas=0")
         guard.submit(args.revision, args.operator)
-        print("sync submitted; waiting for the PreSync hooks", file=sys.stderr)
-        print(guard.wait_past_presync(args.max_wait, args.poll), file=sys.stderr)
+        print("sync submitted; waiting for the migrate hook", file=sys.stderr)
+        print(guard.wait_for_migrations(args.max_wait, args.poll), file=sys.stderr)
     except GuardError as error:
         print(f"stopped: {error}", file=sys.stderr)
         status = 1

@@ -108,13 +108,19 @@ else:
     sys.exit(f"unexpected kubectl {args}")
 """
 
-# The namespace comes first and is no hook, as in the release of December 23, 2026.
-HOOKS_ONLY = [
-    {"kind": "Namespace", "name": "verdify-prod", "status": "Synced", "hookPhase": "Succeeded", "syncPhase": "PreSync"},
-    {"kind": "Job", "name": "verdify-migrate", "hookType": "PreSync", "hookPhase": "Succeeded", "syncPhase": "PreSync"},
-]
-FAILED = {"operationState": {"phase": "Failed", "syncResult": {"resources": HOOKS_ONLY}}}
-STALLED = {"operationState": {"phase": "Running", "syncResult": {"resources": HOOKS_ONLY}}}
+
+def hook(name: str, phase: str) -> dict:
+    return {"kind": "Job", "name": name, "hookType": "PreSync", "hookPhase": phase, "syncPhase": "PreSync"}
+
+
+def operation(phase: str, *hooks: dict) -> dict:
+    # The namespace comes first and is no hook, as in the releases of December 23, 2026.
+    namespace = {"kind": "Namespace", "name": "verdify-prod", "hookPhase": "Succeeded", "syncPhase": "PreSync"}
+    return {"operationState": {"phase": phase, "syncResult": {"resources": [namespace, *hooks]}}}
+
+
+FAILED = operation("Failed", hook("verdify-migrate", "Failed"))
+STALLED = operation("Running", hook("verdify-migrate", "Running"))
 # Seconds after which a call that hangs (for 600 s) is given up. The calls that answer start a Python within the
 # same limit, so it leaves them room on a busy machine.
 CUT_OFF = "10"
@@ -270,21 +276,14 @@ def test_a_stalled_sync_is_restored_at_the_wait_limit(stub, git_counts):
     assert_paused_then_restored(read(path), git_counts)
 
 
-def test_restore_happens_once_presync_is_done_while_the_sync_still_runs(stub, git_counts):
-    running = {
-        "operationState": {
-            "phase": "Running",
-            "syncResult": {
-                "resources": [*HOOKS_ONLY, {"kind": "Deployment", "name": "verdify-api", "syncPhase": "Sync"}]
-            },
-        }
-    }
-    path, command = stub(running, max_wait="120")
+def test_restore_happens_once_the_migrations_are_done_while_the_other_hooks_still_run(stub, git_counts):
+    others = hook("verdify-runtime-role-bootstrap", "Running")
+    path, command = stub(operation("Running", hook("verdify-migrate", "Succeeded"), others), max_wait="120")
     started = time.monotonic()
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert time.monotonic() - started < 60
-    assert "PreSync hooks done" in proc.stderr
+    assert "migrate hook done" in proc.stderr
     assert_paused_then_restored(read(path), git_counts)
 
 
