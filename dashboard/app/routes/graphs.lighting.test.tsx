@@ -120,8 +120,7 @@ test("/lights/history: the light in the house, on the roof and solar radiation o
   expect(document.querySelector("[data-equipment=occupancy]")).not.toBeNull();
   expect(document.querySelectorAll(".stack-shade").length).toBeGreaterThan(0);
   const notes = [...document.querySelectorAll(".gr-notes li")].map(text);
-  expect(notes[0]).toMatch(/^The lights go by the light meter in the house, by its average over about half an hour · it reads [\d.]+ µmol\/m²\/s at Nov 2, 10:42$/);
-  expect(notes[1]).toBe("Before December 27, 2026 they went by the weather station on the roof, as they still do while that meter cannot be used");
+  expect(notes[0]).toBe("Since December 27, 2026 the lights go by the light meter in the house, by its average over about half an hour; before that, by the weather station on the roof, which still stands in while that meter cannot be used");
   expect(notes).toEqual(expect.arrayContaining(["Shaded: the photoperiod window · Main 07:00–20:00 · Grow 07:00–22:00", "Occupancy turns the main lights on at any hour; the grow lights keep their photoperiod"]));
   const card = screen.getByRole("region", { name: "Light minutes by day" });
   expect(card.querySelectorAll("tbody tr")).toHaveLength(2);
@@ -130,14 +129,6 @@ test("/lights/history: the light in the house, on the roof and solar radiation o
   // Every range link stays on this page.
   expect([...document.querySelectorAll<HTMLAnchorElement>(".gr-toolbar a[href]")].map((link) => link.getAttribute("href")).every((href) => href!.startsWith("/lights/history"))).toBe(true);
   expect(text(document.querySelector(".page-status"))).toMatch(/today Main \d+ of 780 light min, Grow \d+ of 900 light min$/);
-});
-
-test("a window in the past gives no reading as now's", async () => {
-  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
-  vi.stubGlobal("matchMedia", media({ fine: true }));
-  setTokens();
-  await open("/lights/history?from=2026-10-20&to=2026-10-21");
-  expect(text(document.querySelector(".gr-notes li"))).toBe("The lights go by the light meter in the house, by its average over about half an hour");
 });
 
 test("the server render draws no greenhouse data and no style attribute", () => {

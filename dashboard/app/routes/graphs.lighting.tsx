@@ -4,7 +4,6 @@ import { useSearchParams } from "react-router";
 import { ChartStack, type StackPanel } from "../charts/chart-stack";
 import { EquipmentLanes, MANUAL_LEAD_S } from "../charts/equipment-lanes";
 import { RangeToolbar } from "../charts/range-toolbar";
-import { clockTime, localDay } from "../charts/time-axis";
 import { buildTimeSeriesModel, chartNotes } from "../charts/time-series";
 import type { SettingSteps, XRange } from "../charts/types";
 import { chartLinks } from "../charts/uplot-chart";
@@ -14,7 +13,7 @@ import { ResolutionLine, elapsedText } from "../components/graphs/resolution-lin
 import { Page } from "../components/layout/page";
 import { PageHeader } from "../components/layout/page-header";
 import { Panel, PanelError } from "../components/panel";
-import { dateShift, dayTitle, formatValue, wallClockInstant } from "../lib/format";
+import { dateShift, dayTitle, wallClockInstant } from "../lib/format";
 import { forecastSpan } from "../lib/graph-overlay";
 import { GRAPH_POLL_MS, readFailure, slotRead, useGraphClock, useWindowReads, type WindowRead } from "../lib/graph-reads";
 import { windowWords } from "../lib/graph-story";
@@ -240,8 +239,6 @@ export default function GraphsLighting() {
   const previous = window && now !== null ? stepSpec(spec, window, -1, now) : null;
   const next = window && now !== null ? stepSpec(spec, window, 1, now) : null;
   const zoomOut = window && now !== null ? zoomOutSpec(spec, window, now) : null;
-  const multiDay = window !== null && localDay(window.x.from) !== localDay(window.x.to - 1);
-  const latest = houseRead.data ? [...(houseRead.data.series[HOUSE_KEY]?.avg ?? [])].reverse().find((value) => value !== null && value !== undefined) ?? null : null;
 
   return <Page className="lights-history">
     <PageHeader view="lights-history" status={status} />
@@ -255,8 +252,7 @@ export default function GraphsLighting() {
     {failed.length > 0 && <PanelError thing="part of this window" text={registry.error !== null && !catalog ? "Couldn't load the metric list." : "Couldn't load part of this window."}
       onRetry={() => { for (const read of failed) read.refetch(); }} />}
     {window && <ul className="chart-notes gr-notes" aria-label="About this window">
-      <li>The lights go by the light meter in the house, by its average over about half an hour{window.live && latest !== null && now !== null ? ` · it reads ${formatValue(latest, "µmol/m²/s")} at ${clockTime(now, multiDay)}` : ""}</li>
-      <li>Before December 27, 2026 they went by the weather station on the roof, as they still do while that meter cannot be used</li>
+      <li>Since December 27, 2026 the lights go by the light meter in the house, by its average over about half an hour; before that, by the weather station on the roof, which still stands in while that meter cannot be used</li>
       {shadeNote && <li>{shadeNote}</li>}
       <li>Occupancy turns the main lights on at any hour; the grow lights keep their photoperiod</li>
       {notes.map((note) => <li key={note} className={note.includes("STALE") ? "chart-note-stale" : undefined}>{note}</li>)}
