@@ -276,6 +276,11 @@ def test_a_stalled_sync_is_restored_at_the_wait_limit(stub, git_counts):
     assert_paused_then_restored(read(path), git_counts)
 
 
+def test_without_an_option_the_three_come_back_before_the_route_alert_rings():
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=True)
+    assert "(default 120)" in " ".join(proc.stdout.split())
+
+
 def test_restore_happens_once_the_migrations_are_done_while_the_other_hooks_still_run(stub, git_counts):
     others = hook("verdify-runtime-role-bootstrap", "Running")
     path, command = stub(operation("Running", hook("verdify-migrate", "Succeeded"), others), max_wait="120")
