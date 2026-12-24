@@ -419,8 +419,8 @@ _ha_prev_state: dict = {}
 _HA_STATE_FILE = STATE_DIR / "ha-sensor-sync-state.json"
 
 
-async def update_latest_climate_row(conn, columns: dict) -> bool:
-    """Overlay validated columns onto the newest ESP32 climate row of the last 5 minutes.
+async def update_latest_climate_row(conn, columns: dict, at: datetime | None = None) -> bool:
+    """Overlay validated columns onto the newest ESP32 climate row of the last 5 minutes (before ``at``, if given).
 
     The one overlay statement ha_sensor_sync and hydro_probe_sync share (VD-70).
     Callers validate the values with ClimateRow first; the column names come
@@ -429,9 +429,15 @@ async def update_latest_climate_row(conn, columns: dict) -> bool:
     unknown = set(columns) - set(ClimateRow.model_fields)
     if unknown:
         raise ValueError(f"not climate columns: {sorted(unknown)}")
-    latest = await conn.fetchval(
-        "SELECT ts FROM climate WHERE ts > now() - interval '5 minutes' AND temp_avg IS NOT NULL ORDER BY ts DESC LIMIT 1"
-    )
+    if at is None:
+        latest = await conn.fetchval(
+            "SELECT ts FROM climate WHERE ts > now() - interval '5 minutes' AND temp_avg IS NOT NULL ORDER BY ts DESC LIMIT 1"
+        )
+    else:
+        latest = await conn.fetchval(
+            "SELECT ts FROM climate WHERE ts > $1::timestamptz - interval '5 minutes' AND ts <= $1 AND temp_avg IS NOT NULL ORDER BY ts DESC LIMIT 1",
+            at,
+        )
     if not latest:
         return False
     parts, vals = [], []

@@ -229,7 +229,9 @@ async def _apply_resource_cost_gate(
     therms: float | None,
     water_gal: float | None,
 ) -> tuple[float | None, float | None, float | None, float | None]:
-    """Persist only costs whose underlying evidence is scoring-eligible."""
+    """Persist only costs whose underlying evidence is scoring-eligible.
+
+    water_gal is planning water, and None for a day whose water is not scored: both callers have read that already."""
     energy_available = bool(
         await conn.fetchval(
             """
@@ -240,19 +242,9 @@ async def _apply_resource_cost_gate(
             target_day,
         )
     )
-    water_available = bool(
-        await conn.fetchval(
-            """
-            SELECT available_for_scoring
-            FROM v_water_attribution_daily
-            WHERE date = $1 AND greenhouse_id = 'vallery'
-            """,
-            target_day,
-        )
-    )
     electric_cost = round(kwh * 0.111, 2) if energy_available and kwh is not None else None
     gas_cost = round(therms * 0.83, 2) if therms is not None else None
-    water_cost = round(water_gal * 0.00484, 2) if water_available and water_gal is not None else None
+    water_cost = round(water_gal * 0.00484, 2) if water_gal is not None else None
     total_cost = (
         round(electric_cost + gas_cost + water_cost, 2)
         if electric_cost is not None and gas_cost is not None and water_cost is not None

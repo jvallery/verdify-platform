@@ -19,6 +19,7 @@ nothing, so the columns age in ``v_data_pipeline_health``.
 
 import time
 
+import history_spool
 import hydro_probe
 
 from ._common import (
@@ -75,8 +76,13 @@ async def hydro_probe_sync(pool: asyncpg.Pool) -> None:
         _log_failure(exc, attempts)
         return
 
-    async with pool.acquire() as conn:
-        written = await update_latest_climate_row(conn, columns)
+    written = True
+
+    async def store(conn, _observed_at, values: dict) -> None:
+        nonlocal written
+        written = await update_latest_climate_row(conn, values)
+
+    await history_spool.write(pool, "hydro", datetime.now(UTC), columns, store)
     if not written:
         log.warning("hydro_probe source=tuya_local skipped: no recent climate row")
         return
@@ -85,6 +91,12 @@ async def hydro_probe_sync(pool: asyncpg.Pool) -> None:
         *(_fmt(columns.get(column)) for column in _LOGGED_COLUMNS),
         attempts,
     )
+
+
+async def store_late(conn, observed_at: datetime, columns: dict) -> None:
+    """A reading that waited on disk goes to the climate row of its own minute."""
+    if not await update_latest_climate_row(conn, columns, observed_at):
+        log.warning("hydro_probe reading of %s dropped: no climate row in the five minutes before it", observed_at)
 
 
 def _log_failure(exc: Exception, attempts: int) -> None:

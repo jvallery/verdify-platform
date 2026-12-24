@@ -391,3 +391,13 @@ unfenced, old-generation, and stale cached fields, and uses the latest included
 callback time as the snapshot timestamp. An unchanged native observation set is
 not accepted again. Reconnects and flush retries cannot relabel old fields as
 current observations. Snapshot retry preserves its accepted UUID/time/generation.
+
+## Rows that wait only during an outage
+
+`history-v1.sqlite` holds three kinds of rows that nobody can read again from their source: power samples, the
+controller's decision once a minute, and the readings of the reservoir probe. They go to the database at once and wait
+on disk only while it cannot take them. It is on with `VERDIFY_SOURCE_SPOOL_ENABLED=1` and has room for two days. The
+rows are stored under their own time after the climate queue is empty. `ingestor_spool_health` reports it as `history`,
+which is normally 0 rows. An ingestor from before this queue does not read the file: go back only when it is empty.
+A probe reading taken while climate rows still wait can land on a minute up to five minutes old, and the next reading
+can replace it there.

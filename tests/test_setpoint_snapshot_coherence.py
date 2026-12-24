@@ -54,7 +54,10 @@ def test_publisher_second_executemany_is_exact_reviewed_fw4_confirmation_sql():
     assert "sc.ts > now() - interval '7 days'" in query
     assert "NOT EXISTS" in query and "newer.ts > sc.ts" in query
     expected = json.loads((ROOT / "tests/fixtures/setpoint-snapshot-confirmation.json").read_text())
-    assert query == expected["confirmation_sql"]
+    # The one line that is not in the reviewed text. It follows from sc.ts (7 days) and newer.ts > sc.ts, so it changes no
+    # result; it keeps the database out of the older chunks.
+    limit = "                                     AND newer.ts > now() - interval '7 days'\n"
+    assert query.count(limit) == 1 and query.replace(limit, "") == expected["confirmation_sql"]
     assert isinstance(calls[1].args[1], ast.ListComp)
     assert isinstance(calls[1].args[1].generators[0].iter, ast.Name)
     assert calls[1].args[1].generators[0].iter.id == "snapshot_rows"

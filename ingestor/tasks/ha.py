@@ -7,8 +7,8 @@ surface so every `from tasks import X` still resolves.
 
 import os
 
-from shelly_energy import INSERT_SQL as SHELLY_INSERT_SQL
-from shelly_energy import WRITE_FIELDS
+import history_spool
+from shelly_energy import store_sample
 from shelly_modbus import build_sample as build_modbus_sample
 from shelly_modbus import read_registers, unavailable_sample
 
@@ -324,8 +324,7 @@ async def shelly_sync(pool: asyncpg.Pool) -> None:
         # Preserve a gap row on transport/identity/protocol failure; never attach
         # a new observation clock to cached HA watts or an old successful read.
         sample = unavailable_sample(datetime.now(UTC))
-    async with pool.acquire() as conn:
-        await conn.execute(SHELLY_INSERT_SQL, *(getattr(sample, field) for field in WRITE_FIELDS))
+    await history_spool.write(pool, "energy", sample.ts, sample.model_dump(mode="json"), store_sample)
     _shelly_previous_sources = tuple(
         source if quality == "ok" else previous
         for source, quality, previous in zip(
@@ -369,6 +368,44 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     new_state = dict(_ha_prev_state)
     occupancy_observations: list[tuple[bool, datetime, datetime | None]] = []
 
+    # Occupancy → latched system_state + ESP32 occupancy switch. The Frigate
+    # sensor through HA is the only input (decisions Round 2b A). Every poll
+    # that sees it available is an observation: ON re-extends the latch from
+    # the poll time, capped at OCCUPANCY_VISIT_MAX_MIN after the ON edge
+    # (HA last_changed); OFF releases at once. An unavailable sensor records
+    # nothing, so expire_occupancy_latch() below ends the hold
+    # OCCUPANCY_LATCH_MIN after the last ON poll.
+    for eid, entity in _OCCUPANCY_ENTITIES.items():
+        ha = _ha_state(states, eid)
+        if ha is None or not ha.is_available:
+            continue
+        val = "occupied" if ha.state == "on" else "empty"
+        key = f"occupancy_{entity}"
+        if new_state.get(key) != val:
+            log.info("Occupancy: %s (via HA)", val)
+        if val == "empty":
+            occupancy_observations.append((False, now, None))
+        elif ha.last_changed is not None:
+            occupancy_observations.append((True, now, ha.last_changed))
+        elif new_state.get(key) != val:
+            # No ON edge from HA: latch once from this first ON poll and
+            # let later ON polls leave it to expire (no unbounded hold).
+            occupancy_observations.append((True, now, now))
+        new_state[key] = val
+
+    # First, because the mist hold and its end do not wait for the database.
+    try:
+        for occupied, observed_at, visit_started_at in occupancy_observations:
+            await sync_occupancy_state(
+                pool,
+                occupied,
+                "ha_sensor_sync",
+                observed_at=observed_at,
+                visit_started_at=visit_started_at,
+            )
+    finally:
+        await expire_occupancy_latch(pool, "ha_sensor_sync")
+
     async with pool.acquire() as conn:
         # Hydro probe → climate, merged into the latest ESP32 climate row.
         climate_cols = {}
@@ -410,41 +447,6 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
             if changed:
                 log.info("Light: %s → %s", equip, "ON" if is_on else "OFF")
             new_state[eid] = is_on
-
-        # Occupancy → latched system_state + ESP32 occupancy switch. The Frigate
-        # sensor through HA is the only input (decisions Round 2b A). Every poll
-        # that sees it available is an observation: ON re-extends the latch from
-        # the poll time, capped at OCCUPANCY_VISIT_MAX_MIN after the ON edge
-        # (HA last_changed); OFF releases at once. An unavailable sensor records
-        # nothing, so expire_occupancy_latch() below ends the hold
-        # OCCUPANCY_LATCH_MIN after the last ON poll.
-        for eid, entity in _OCCUPANCY_ENTITIES.items():
-            ha = _ha_state(states, eid)
-            if ha is None or not ha.is_available:
-                continue
-            val = "occupied" if ha.state == "on" else "empty"
-            key = f"occupancy_{entity}"
-            if new_state.get(key) != val:
-                log.info("Occupancy: %s (via HA)", val)
-            if val == "empty":
-                occupancy_observations.append((False, now, None))
-            elif ha.last_changed is not None:
-                occupancy_observations.append((True, now, ha.last_changed))
-            elif new_state.get(key) != val:
-                # No ON edge from HA: latch once from this first ON poll and
-                # let later ON polls leave it to expire (no unbounded hold).
-                occupancy_observations.append((True, now, now))
-            new_state[key] = val
-
-    for occupied, observed_at, visit_started_at in occupancy_observations:
-        await sync_occupancy_state(
-            pool,
-            occupied,
-            "ha_sensor_sync",
-            observed_at=observed_at,
-            visit_started_at=visit_started_at,
-        )
-    await expire_occupancy_latch(pool, "ha_sensor_sync")
 
     _ha_prev_state = new_state
     _HA_STATE_FILE.write_text(json.dumps(new_state))
