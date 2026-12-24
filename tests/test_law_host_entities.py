@@ -54,6 +54,7 @@ def isolated_state(monkeypatch):
     monkeypatch.setattr(ingestor.shared, "transport_generation", 0)
     monkeypatch.setattr(ingestor, "_observation_spool_enabled", lambda: False)
     monkeypatch.setattr(ingestor.state, "system", {})
+    monkeypatch.setattr(ingestor.state, "climate", {})
     monkeypatch.setattr(ingestor.state, "diagnostics", {})
     monkeypatch.setattr(ingestor.state, "pending_states", [])
     monkeypatch.setattr(ingestor.state, "key_to_object_id", {})
@@ -135,14 +136,17 @@ def test_band_source_takes_the_corridor():
         *((timer, "sensor", 0.0) for timer in ("vpd_watch_timer_s", "mist_backoff_timer_s", "vent_mist_assist_active")),
         ("policy_identity", "text", "none"),
         ("policy_engine_active", "binary", False),
+        ("co___ppm_", "sensor", 3100.0),
+        ("co__plausible", "sensor", 1.0),
     ],
 )
 def test_what_only_an_older_controller_publishes_is_dropped_without_a_word(object_id, kind, value, caplog):
-    """The host changes before the controller (#2188), and the older firmware can come back."""
+    """The host changes before the controller (#2188, #2365), and the older firmware can come back."""
     ingestor.state.key_to_object_id[1] = object_id
     ingestor.state.key_to_type[1] = kind
     ingestor.on_state_change(SimpleNamespace(key=1, state=value))
-    assert (ingestor.state.diagnostics, ingestor.state.pending_states, caplog.records) == ({}, [], [])
+    stored = (ingestor.state.climate, ingestor.state.diagnostics, ingestor.state.pending_states)
+    assert (stored, caplog.records) == (({}, {}, []), [])
 
 
 # ── phase 3: the law's state record, drying meter and constants hash ─────

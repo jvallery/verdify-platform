@@ -164,11 +164,6 @@ def test_a_soil_probe_out_of_the_soil_is_stored_as_null():
     assert all((row["soil_moisture_west"], row["soil_ec_west"]) == (100.0, 0.0) for row in rows)
 
 
-def test_the_stuck_co2_sensor_is_not_stored():
-    assert not ingestor._record_climate_sensor("co___ppm_", 3128.5)
-    assert ingestor.state.climate == {}
-
-
 def test_legacy_jsonl_is_preserved_and_blocks_activation(tmp_path, monkeypatch):
     legacy = tmp_path / "legacy.jsonl"
     legacy.write_text('{"ts":"2000-01-01T00:00:00Z","temp_avg":72}\n')

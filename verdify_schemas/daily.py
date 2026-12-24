@@ -1,7 +1,6 @@
 """DailySummaryRow — 1:1 onto the daily_summary DB row.
 
-61-field rollup. The ingestor validates each daily row through it before the
-write.
+The ingestor validates each daily row through it before the write.
 """
 
 from __future__ import annotations
@@ -28,7 +27,6 @@ class DailySummaryRow(BaseModel):
     vpd_min: float | None = None
     vpd_avg: float | None = None
     vpd_max: float | None = None
-    co2_avg: float | None = None
     outdoor_temp_min: float | None = None
     outdoor_temp_max: float | None = None
 

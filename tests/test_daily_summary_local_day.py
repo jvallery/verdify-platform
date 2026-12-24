@@ -10,6 +10,7 @@ v_equipment_runtime_daily).
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -37,6 +38,42 @@ def test_live_refresh_rewrites_every_transition_cycle_column():
         assert re.search(rf"\b{col}=\$\d+", block), f"daily_summary_live does not write {col}"
     for eq in ("fan1", "fan2", "heat1", "heat2", "fog", "vent"):
         assert f'cycles.get("{eq}")' in block, f"{eq} cycles must come from the transition view, NULL when absent"
+
+
+# The columns whose value is not read from the row of the same name.
+CALCULATED = {
+    "date": "target_day",
+    "runtime_grow_light_min": "gl_min",
+    "kwh_estimated": "kwh",
+    "therms_estimated": "therms",
+    "cost_electric": "None",
+    "cost_gas": "cg",
+    "cost_water": "None",
+    "cost_total": "None",
+    "water_used_gal": "water_gal",
+    "mister_water_gal": "mister_water_gal",
+    "min_dp_margin_f": "min_margin_f",
+    "dp_risk_hours": "risk_hours",
+    "cycles_grow_light": "grow_light_main",
+}
+
+
+def test_live_refresh_writes_each_value_to_its_own_column():
+    """The update numbers its values by hand, so taking one out must not move the others (#2365)."""
+    refresh = next(n for n in ast.parse(DAILY).body if getattr(n, "name", "") == "_refresh_daily_summary_for_date")
+    calls = [node.args for node in ast.walk(refresh) if isinstance(node, ast.Call) and node.args]
+    sql, *values = next(args for args in calls if "temp_min=$2" in str(getattr(args[0], "value", "")))
+    columns = re.findall(r"(\w+) ?= ?\$(\d+)", sql.value)
+    assert sorted(int(number) for _, number in columns) == list(range(1, len(values) + 1))
+    source = {"runtime": "rt.get", "cycles": "cycles.get"}
+    for column, number in columns:
+        value = ast.unparse(values[int(number) - 1])
+        if column in CALCULATED:
+            assert re.search(rf"\b{CALCULATED[column]}\b", value), (column, value)
+            continue
+        kind, _, name = column.partition("_")
+        read = f"{source[kind]}('{re.sub('_(min|h)$', '', name)}'" if kind in source else f"climate['{column}']"
+        assert value.startswith(read), (column, value)
 
 
 def test_grow_light_daily_yesterday_is_the_local_day():
