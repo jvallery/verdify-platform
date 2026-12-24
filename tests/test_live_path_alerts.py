@@ -102,6 +102,13 @@ def test_temp_safety_pages_below_40_and_above_100(monkeypatch, temp_f, expected)
     assert envelope["message"].startswith(expected) and envelope["metric_value"] == temp_f
 
 
+@pytest.mark.parametrize(("reading", "stays"), [(None, True), ({"ts": NOW, "temp_avg": 60.0}, False)])
+def test_an_open_temp_safety_alert_closes_on_a_reading_and_not_on_silence(monkeypatch, reading, stays):
+    conn = Conn(row={TEMP_SQL: reading} if reading else None)
+    assert "temp_safety" not in monitor_pass(monkeypatch, conn)
+    assert ("temp_safety" in conn.preserved) is stays
+
+
 HOUSE_SQL = "ts >= now() - interval '20 minutes'"
 
 
