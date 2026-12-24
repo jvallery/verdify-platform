@@ -56,7 +56,7 @@ def test_base_backup_reads_the_database_volume_read_only(rendered):
     assert claims == {"db-data": {"claimName": f"db-data-verdify-db-{first}", "readOnly": True}}
     mounts = {m["name"]: m for m in container["volumeMounts"]}
     assert mounts["db-data"]["readOnly"] is True
-    assert _secret_refs(container) == {"verdify-app-secrets", "verdify-db-archive-s3-writer"}
+    assert _secret_refs(container) == {"verdify-db-base-backup-runtime-db", "verdify-db-archive-s3-writer"}
     script = container["command"][-1]
     assert "barman-cloud-backup " in script and "barman-cloud-backup-delete" in script
     env = {e["name"]: e.get("value") for e in container["env"]}
