@@ -94,12 +94,6 @@ class TestDiagnostics:
             reset_reason="Software reset",
             firmware_version="2026.4.18",
             active_probe_count=4,
-            relief_cycle_count=0,
-            vent_latch_timer_s=0,
-            sealed_timer_s=0,
-            vpd_watch_timer_s=60,
-            mist_backoff_timer_s=0,
-            vent_mist_assist_active=0,
             effective_heat_target_f=68.1,
             effective_cool_stage2_delta_f=3.0,
             effective_vpd_hysteresis_kpa=0.3,
@@ -118,14 +112,6 @@ class TestDiagnostics:
     def test_rejects_probe_count_over_4(self):
         with pytest.raises(ValidationError):
             Diagnostics(ts=NOW, active_probe_count=5)
-
-    def test_rejects_vent_latch_above_1800(self):
-        with pytest.raises(ValidationError):
-            Diagnostics(ts=NOW, vent_latch_timer_s=5000)
-
-    def test_rejects_vent_mist_assist_above_one(self):
-        with pytest.raises(ValidationError):
-            Diagnostics(ts=NOW, vent_mist_assist_active=2)
 
     def test_rejects_negative_effective_control_value(self):
         with pytest.raises(ValidationError):

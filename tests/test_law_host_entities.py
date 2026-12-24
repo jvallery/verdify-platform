@@ -128,6 +128,23 @@ def test_band_source_takes_the_corridor():
     assert ingestor.state.diagnostics["band_source"] == "corridor"
 
 
+@pytest.mark.parametrize(
+    ("object_id", "kind", "value"),
+    [
+        *((timer, "sensor", 0.0) for timer in ("relief_cycle_count", "vent_latch_timer_s", "sealed_timer_s")),
+        *((timer, "sensor", 0.0) for timer in ("vpd_watch_timer_s", "mist_backoff_timer_s", "vent_mist_assist_active")),
+        ("policy_identity", "text", "none"),
+        ("policy_engine_active", "binary", False),
+    ],
+)
+def test_what_only_an_older_controller_publishes_is_dropped_without_a_word(object_id, kind, value, caplog):
+    """The host changes before the controller (#2188), and the older firmware can come back."""
+    ingestor.state.key_to_object_id[1] = object_id
+    ingestor.state.key_to_type[1] = kind
+    ingestor.on_state_change(SimpleNamespace(key=1, state=value))
+    assert (ingestor.state.diagnostics, ingestor.state.pending_states, caplog.records) == ({}, [], [])
+
+
 # ── phase 3: the law's state record, drying meter and constants hash ─────
 
 

@@ -29,7 +29,7 @@ Sources:
 - So it ships in the third flash, as RULINGS Q3 assumes, and only if that build shows static DRAM at or below phase 2's 114,128 B and a per-minute lowest free heap of at least 16 KB through reconnects.
 - If it does not, ship a 12-hour horizon (about 7 KB) instead.
 
-**Interim rollback rule (U4).** Confirm it with one addition: roll back on any restart after the OTA restart, not just a reset reason other than a software reset, because the heap guard and the bus watchdog both restart as "Software reset".
+**Interim rollback rule (U4).** Confirm it with one addition: roll back on any restart after the OTA restart, not just a reset reason other than a software reset, because the bus watchdog restarts as "Software reset" too.
 
 ## 1. The device's limits
 
@@ -46,7 +46,7 @@ Sources:
 | NVS | Confirmed on the device: otadata 0x9000/0x2000, phy_init 0xB000/0x1000, app0 0x10000/0x1C0000, app1 0x1D0000/0x1C0000, nvs 0x390000/0x6D000 (446,464 B = 436 KB, 109 pages). `nvs_get_stats`: 13,734 entries in total, 2,179 used (16 %), 11,555 free, 5 namespaces. Flash chip id 0x5E4016, 4,194,304 B. This is ESPHome's generated ESP-IDF 4 MB table, not a 20 KB Arduino table. | [F] the controller's `flash_profile` log lines (`esp32_logs`, every 15 min) on the fifth flash 2026.11.18.0103.edd30c2d, first read 2026-11-18T01:38:15Z |
 | OTA slot vs image | image 1,109,259 B of 1,835,008 B (60.4%), 725,749 B headroom; two slots; `enable_ota_rollback: true` | [F] log and config dump |
 | Task stacks | loop task 8,192 B (`loop_task_stack_size: 8192`). The API, the UDP listener, Modbus (UART), the interval lambdas and the 1 s control lambda all run in the loop task. lwIP tcpip task 3,072 B, WiFi task about 3.5 KB, event loop 2,304 B. | loop task [F] config dump; the rest [D] |
-| Watchdogs | task watchdog 5 s and interrupt watchdog 300 ms. Our guards: the heap guard restarts when free < 20 KB for 3 min (`greenhouse.yaml` around line 680); the heap pressure flag sets below 15 KB; the bus watchdog restarts when no probe answered for 3,600 s. | IDF values [D]; ours [F] |
+| Watchdogs | task watchdog 5 s and interrupt watchdog 300 ms. Our guards: the heap pressure flag sets below 15 KB and restarts nothing; the bus watchdog restarts when no probe answered for 3,600 s. | IDF values [D]; ours [F] |
 | Loop time | worst control pass per 15 min: 9.8-24.5 ms over 928 samples since 11-07, 0 overruns | [F] `heap_profile` lines |
 
 ## 2. What the firmware uses today
@@ -55,11 +55,12 @@ Sources:
 
 | Build | Image | DRAM | .bss | .data | IRAM | Source |
 |---|---|---|---|---|---|---|
-| running 2026.11.7.0133.9517acb6 | 1,110,451 B | 114,968 B | 98,432 | 16,384 | 79,035 | [F] job 128247867601 |
+| 2026.11.7.0133.9517acb6 (ran in November 2026) | 1,110,451 B | 114,968 B | 98,432 | 16,384 | 79,035 | [F] job 128247867601 |
 | phase 2 (#1703, ccbc2702) | 1,109,259 B | 114,128 B | 97,576 | 16,400 | 79,035 | [F] ccbc2702 compile job |
-| recovery image (phase 2) | 1,104,139 B | 114,128 B | | | | [F] a7626f27 recovery job |
+| 2026.12.23.0945.1b062c2f | 1,031,143 B | 100,140 B | not read | not read | not read | [F] its signed build of 23 December 2026 |
+| the same without the policy engine (#2188) | 1,015,440 B | 91,068 B | not read | not read | not read | [F] the compile check of #2381 |
 
-Phase 2 is 840 B smaller in static RAM than the running build.
+Phase 2 is 840 B smaller in static RAM than the build that ran in November. The policy engine held 9,072 B, which is now free for the heap.
 
 **Entities (phase 2 YAML)** [F, counted from the YAML]:
 - 317 sensors (most of them `cfg_*` readbacks), 105 numbers, 50 text sensors, 42 switches, 22 binary sensors: **536 entities**;
@@ -138,14 +139,13 @@ Margins we accept:
 - 69 `restore_value` globals (`globals.yaml`), including the 8 relay counters;
 - 42 switches with a restore mode (30 `RESTORE_DEFAULT_OFF`, 12 `RESTORE_DEFAULT_ON`);
 - the irrigation engine's claims record (120 B, at most 24 a day, `irrigation_program.h` around line 634) and program record (616 B, on a program change);
-- the policy journal (two alternating copies of up to 1,282 B, each written with a forced `sync()`, on each policy commit, `policy_journal_esphome.h` line 51);
 - coming in the law: the doubly blind flag and the drying cost limit (FW-LAW lists them).
 
 **How writes happen:**
 - ESPHome writes changed preferences once per flash interval. That is 60 s by default [D]; the YAML sets no `preferences:` block [F].
 - On ESP32 it skips a blob whose stored bytes are unchanged [D, ESPHome esp32 preferences]. So only real changes write.
-- The claims, the program and the policy journal force a `sync()`.
-- No flash write runs in a loop [F, read]: the only `sync()` calls are the claims, the program and the journal; the counters are saved hourly (600 s first).
+- The claims and the program force a `sync()`.
+- No flash write runs in a loop [F, read]: the only `sync()` calls are the claims and the program; the counters are saved hourly (600 s first).
 
 **Measured rate.** `setpoint_changes`, 30 days, confirmed rows: 17,574 (586 a day) across 138 parameters [F]. Rows whose value differs from the parameter's previous value: **10,035, or 335 a day** [F]. The leaders are `vpd_target_west` (55.7 a day), the other three zone VPD targets (38-43), and the mister and fog timings (12-18). Not all of them are persisted, so this is an upper bound.
 
@@ -156,13 +156,11 @@ Margins we accept:
 | setting changes: 335 x 3 entries (index + header + data for a small blob) | 1,005 |
 | relay counters: up to 8 x 24 x 3 | 576 |
 | claims: 24 x 6 | 144 |
-| policy journal: assume 100 commits a day (upper bound) x 43 | 4,300 |
-| **total** | **about 6,000 entries = about 192 KB a day** |
+| **total** | **about 1,725 entries = about 55 KB a day** |
 
-- NVS partition [F] 436 KB = 109 pages; wear levelling rotates writes across all pages. So each page is erased about every 436 / 192 = **2.3 days**.
-- SPI NOR rated **100,000** erase cycles [E, typical datasheet for this flash class]. Life is 100,000 x 2.3 days, about **630 years**.
-- The 20 KB case (5 pages, about 29 years) is ruled out: the device has the 436 KB partition (section 2, confirmed 2026-11-18). Beyond concern.
-- If one writer ever dominates it is the policy journal (43 entries per commit). Bound its commits, not the settings.
+- NVS partition [F] 436 KB = 109 pages; wear levelling rotates writes across all pages. So each page is erased about every **7.8 days**.
+- SPI NOR rated **100,000** erase cycles [E, typical datasheet for this flash class]. Life is 100,000 x 7.8 days, about **2,100 years**.
+- The 20 KB case is ruled out: the device has the 436 KB partition (section 2, confirmed 2026-11-18). Beyond concern.
 
 **OTA.** Each flash rewrites one slot: about 1.1 MB, about 272 sector erases, spread over that slot's sectors. At one flash a day, 100,000 cycles last about 270 years per sector. No concern.
 
@@ -206,10 +204,10 @@ Margins we accept:
 | Read at B+10, 20, 30, 45, 60 | Roll back when |
 |---|---|
 | `reset_reason` | not "Software reset" at B+10 (an OTA restarts as a software reset) |
-| `uptime` | **any drop after B+10**: a restart after the OTA restart. The heap guard and the bus watchdog restart as "Software reset" too, so the reason alone is not enough. |
+| `uptime` | **any drop after B+10**: a restart after the OTA restart. The bus watchdog restarts as "Software reset" too, so the reason alone is not enough. |
 | `heap_min_free` (since boot) | < **6 KB** after the post-flash reconnect burst. Confirmed: the running build's mark is 8.5 KB and the phase 2 flash gives the baseline. October builds reached 1.4-2.3 KB without a reset, so 6 KB is a regression line, not a crash line. |
 | `heap_largest_free_block` | < 16 KB at B+60: not a rollback by itself, but the rollback OTA would then be refused by the pre-OTA floor; restart first if a rollback follows |
-| `heap_free` | < 25 KB at two consecutive reads (the heap guard's own threshold is 20 KB for 3 min) |
+| `heap_free` | < 25 KB at two consecutive reads |
 | `wifi_signal` | information only (compare with the pre-flash value) |
 
 The phase 2 flash records all six at B+60 as the baseline for the law flash.
@@ -218,9 +216,7 @@ The phase 2 flash records all six at B+60 as the baseline for the law flash.
 
 The answer, in numbers; the design is the gap log design v2 (#1712).
 
-**Correction to section 4.** The policy journal has had **no delivery attempts in 30 days**
-[F, `policy_delivery_attempts`], so its share is 0, not the 100 commits a day assumed above. Today's writers come to
-**about 1,725 NVS entries (55 KB) a day** [E from F rates], not 6,000.
+Today's writers come to **about 1,725 NVS entries (55 KB) a day** [E from F rates] (section 4).
 
 | Case (436 KB nvs, 100,000 erase cycles [DS]) | Written a day | Sector erases a day | Each sector erased every | Life |
 |---|---|---|---|---|

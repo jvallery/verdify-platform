@@ -1,7 +1,6 @@
 # irrigation_engine.yaml — the irrigation engine on the controller (irrigation §5 F1-F5, F11, F14;
 # VD-45, #1160). The engine is lib/irrigation_program.h; the device glue (RTC block, NVS, relay
-# grants, publishing) is lib/irrigation_engine_esphome.h, the way policy_engine.yaml serves the
-# policy engine.
+# grants, publishing) is lib/irrigation_engine_esphome.h.
 #
 # Heap budget (#428): five api services with tight argument surfaces, three text sensors
 # published on change only (update_interval: never), static buffers (the 584 B staging record,

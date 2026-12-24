@@ -121,7 +121,6 @@ from verdify_schemas.experiment_config import (
     policy_device_id,
     policy_vector_mode,
 )
-from verdify_schemas.policy_transport import POLICY_IDENTITY_SENSOR
 from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
 from verdify_schemas.tunable_registry import get as get_tunable
@@ -2526,8 +2525,7 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
             """INSERT INTO v_runtime_diagnostics_write (
                    ts, wifi_rssi, heap_bytes, heap_min_free_kb, heap_largest_free_block_kb,
                    uptime_s, probe_health, reset_reason,
-                   firmware_version, active_probe_count, relief_cycle_count, vent_latch_timer_s,
-                   sealed_timer_s, vpd_watch_timer_s, mist_backoff_timer_s, vent_mist_assist_active,
+                   firmware_version, active_probe_count,
                    effective_heat_target_f, effective_cool_stage2_delta_f,
                    effective_vpd_hysteresis_kpa, effective_dehum_aggressive_kpa,
                    controller_time_epoch, controller_local_hour, sntp_valid, sntp_miss_count,
@@ -2538,7 +2536,7 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
                )
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
                        $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,
-                       $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39)""",
+                       $28, $29, $30, $31, $32, $33)""",
             ts,
             diag.wifi_rssi,
             diag.heap_bytes,
@@ -2549,12 +2547,6 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
             diag.reset_reason,
             diag.firmware_version,
             diag.active_probe_count,
-            diag.relief_cycle_count,
-            diag.vent_latch_timer_s,
-            diag.sealed_timer_s,
-            diag.vpd_watch_timer_s,
-            diag.mist_backoff_timer_s,
-            diag.vent_mist_assist_active,
             diag.effective_heat_target_f,
             diag.effective_cool_stage2_delta_f,
             diag.effective_vpd_hysteresis_kpa,
@@ -2596,12 +2588,6 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
             "reset_reason": diag.reset_reason,
             "firmware_version": diag.firmware_version,
             "active_probe_count": diag.active_probe_count,
-            "relief_cycle_count": diag.relief_cycle_count,
-            "vent_latch_timer_s": diag.vent_latch_timer_s,
-            "sealed_timer_s": diag.sealed_timer_s,
-            "vpd_watch_timer_s": diag.vpd_watch_timer_s,
-            "mist_backoff_timer_s": diag.mist_backoff_timer_s,
-            "vent_mist_assist_active": diag.vent_mist_assist_active,
             "effective_heat_target_f": diag.effective_heat_target_f,
             "effective_cool_stage2_delta_f": diag.effective_cool_stage2_delta_f,
             "effective_vpd_hysteresis_kpa": diag.effective_vpd_hysteresis_kpa,
@@ -3585,13 +3571,6 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
             val = val or ""
             shared.note_irrigation_readback(obj_id, val, source_generation, source_observed_at)
         elif not val:
-            return
-
-        # Lane C/E contract v2 (#586): the ONE aggregated policy-identity echo.
-        # Its raw payload is cached in shared.policy_readback and never becomes
-        # a climate column.
-        if obj_id == POLICY_IDENTITY_SENSOR:
-            shared.policy_readback[POLICY_IDENTITY_SENSOR] = val
             return
 
         # #1633 release 3: the gap-log replay lines (contracts gap-log section 9), never a system_state row.

@@ -25,7 +25,7 @@ ENTRIES: dict[str, HelpEntry] = {
         raise_="More misting is allowed each day before the cap stops it.",
         lower="The cap stops misting and fog earlier on dry days, saving water but risking dry stress.",
         refs=(
-            "firmware/greenhouse/controls.yaml::id(mister_water_today) >= pol(verdify_policy::kPF_mister_water_budget_gal",
+            "firmware/greenhouse/controls.yaml::id(mister_water_today) >= id(mister_water_budget_gal)",
             "firmware/greenhouse/controls.yaml::irr_in.soft_budget_centigal",
         ),
     ),
