@@ -390,6 +390,11 @@ test("every enum value of the climate law, daily record, review and system schem
   expectWorded("sending", SENDING_CODES.filter((code) => code !== "paced"));
   expectWorded("data_gap_reason", ["controller_connection_lost", "ingestor_restart", "ingestor_process_restart"]);
   expectWorded("data_gap_status", ["snapshot_taken", "snapshot_incomplete", "pending", "partial", "backfilled", "unrecoverable", "ignored"]);
+  // Why a day has no value: v_dli_daily's unavailable_reason (migration 309, with fn_dli_source_invalid_reason and the validity ledger), then water_reason.
+  expectWorded("day_reason", [
+    "source_day_incomplete", "source_coverage_low", "source_reading_missing", "source_reading_nonfinite", "source_reading_negative", "source_reading_out_of_range",
+    "interior_light_sensor_broken", "validity_contract_missing", "partial_day", "unavailable", "incomplete",
+  ]);
 });
 
 test("the drying checks are worded in the order the law refuses, as the contract lists them", () => {
@@ -405,7 +410,7 @@ test("the law's refusals and states read as the owner would say them, with no in
   expect(words("gap_log", "not_armed_yet")).toBe("not armed yet");
   expect(words("gap_log", "nvs_full")).toBe("off: storage is full");
   // No internal service or device names in the new families' words.
-  const families = ["law_rule", "law_lane", "drying_refusal", "drying_check", "band_source", "gap_log", "review_failure", "delivery_source", "data_gap_reason", "data_gap_status"];
+  const families = ["law_rule", "law_lane", "drying_refusal", "drying_check", "band_source", "gap_log", "review_failure", "delivery_source", "data_gap_reason", "data_gap_status", "day_reason"];
   for (const family of families) {
     for (const text of Object.values(WORDS[family])) expect(text, `${family}: ${text}`).not.toMatch(/hermes|iris|esp32|ingestor|nvs|dispatcher|vanda|orchid/i);
   }

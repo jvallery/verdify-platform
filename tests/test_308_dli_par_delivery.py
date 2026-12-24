@@ -227,7 +227,7 @@ def test_grants_reach_the_dashboard_duty_only():
 def test_the_registry_keys_daily_dli_on_v_dli_daily():
     binding = series.METRICS["daily.dli_mol_m2_day"]
     assert (binding.label, binding.group, binding.unit, binding.provenance, binding.zone) == (
-        "DLI",
+        "Daily light sum (DLI)",
         "light",
         "mol/m²/d",
         "DERIVED",

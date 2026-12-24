@@ -1394,13 +1394,12 @@ inline float lighting_dli_increment(
     bool grow_out_of_service = false
 ) noexcept {
     constexpr float LUX_TO_PPFD = 0.0185f;
-    constexpr float INDOOR_LDR_CORRECTION = 3.5f;
     constexpr float TEMPEST_TO_PLANT_LUX = 0.16f;
     constexpr float MAIN_LIGHT_DLI_PER_HOUR = 0.3485f;
     constexpr float GROW_LIGHT_DLI_PER_HOUR = 0.4515f;
 
     const float indoor_equiv = (std::isfinite(indoor_lux) && indoor_lux > 10.0f)
-        ? indoor_lux * INDOOR_LDR_CORRECTION
+        ? indoor_lux
         : 0.0f;
     const float tempest_equiv = (std::isfinite(tempest_lux) && tempest_lux > 10.0f)
         ? tempest_lux * TEMPEST_TO_PLANT_LUX
@@ -1416,15 +1415,15 @@ inline float lighting_dli_increment(
 }
 
 inline DliEvidence interior_dli_evidence(float /*forensic_proxy_accumulator*/) noexcept {
-    // ADR-008 / #435: no arithmetic or outdoor proxy can repair a broken
-    // interior sensor.  Keep the internal accumulator only for forensics and
-    // publish an unavailable value until a new operator-validated revision is
-    // implemented.  NAN maps to an unavailable ESPHome numeric sensor state;
-    // the companion text sensors carry the full reason/provenance contract.
+    // ADR-008 / #435: the controller measures no light sum.  The database makes
+    // it from the canopy PAR meter (v_dli_daily).  Keep the internal
+    // accumulator only for forensics and publish an unavailable value.
+    // NAN maps to an unavailable ESPHome numeric sensor state; the companion
+    // text sensors carry the full reason/provenance contract.
     return {
         .value_mol_m2_day = NAN,
         .available = false,
-        .unavailable_reason = "interior_light_sensor_broken",
+        .unavailable_reason = "summed_in_database_from_par_meter",
         .provenance = "legacy_invalid_exterior_proxy_plus_fixture_estimate",
         .validity_revision = "dli-validity-v1",
         .valid_from = "2024-01-01T00:00:00Z",

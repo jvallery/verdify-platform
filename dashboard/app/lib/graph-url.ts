@@ -16,7 +16,7 @@
  *   (`PRESETS`). An old id (`water-soil`) redirects to its v2 name (`legacyPresetHref`).
  * - `set=<param>`, repeated: settings drawn as steps. No `set` draws none (decisions 2026-11-05); `set=` alone is none.
  * - `m=<key>`, repeated: added metrics (API-03 keys, `daily.*` included, D-UX-04), at most 8 metrics per window. A key
- *   the law retired (the targets, the plan counts, the reservoir battery, any daily light integral) drops with a notice.
+ *   the law retired (the targets, the plan counts, the reservoir battery) drops with a notice.
  * - `outdoor=0` hides the outdoor and forecast overlay; `events=people,iris,…` shows only those event sources on the
  *   rail (`events=` alone none, no `events` all); `env=0` hides the min–max envelope; `cmp=day|week` draws yesterday or
  *   last week dashed.
@@ -64,6 +64,8 @@ export const LANES_TEXT = "Equipment lanes cover at most 31 days. Narrow the ran
 export const LAW_TEXT = "The law's record covers at most 31 days at a time. Narrow the range to see it";
 /** API-03's group for the daily keys (`v_daily_scorecard`): one point per day, in panels of their own (D-UX-04). */
 export const DAILY_GROUP = "daily";
+/** A key with one point per day: that group's, and the PAR meter's daily light sum, which API-03 lists under light. */
+const isDaily = (metric: Pick<MetricDef, "key">) => metric.key.startsWith("daily.");
 /** The forecast keys draw through the outdoor layer, dashed past now, never as an added trace (#1138). */
 export const isForecastKey = (key: string): boolean => key.startsWith("forecast.");
 /** The three climate units' panel names; any other panel is named by its metrics. */
@@ -79,14 +81,13 @@ export const CLIMATE_PANEL_IDS: readonly string[] = Object.values(PANEL_IDS);
 /**
  * Why API-03 still lists a key that no longer means anything here (words.md section 3, design-system section 5), in
  * words; null for a key that draws. The law holds a band, so the controller's targets are gone; the daily review replaced
- * the plan counts; the reservoir meter runs on mains power; the house has no light sensor that can support a daily light
- * integral. The picker leaves these out, and a link that names one drops it with this notice.
+ * the plan counts; the reservoir meter runs on mains power. The picker leaves these out, and a link that names one drops
+ * it with this notice.
  */
 export function retiredReason(metric: Pick<MetricDef, "key" | "group">): string | null {
   if (metric.group === "targets") return "the controller follows the band alone";
   if (metric.key.startsWith("daily.iris_")) return "the daily review replaced it";
   if (metric.key === "climate.hydro_battery_pct") return "not reported: the meter runs on mains power";
-  if (/(^|[._])dli([._]|$)|light_integral/.test(metric.key)) return "the house has no light sensor that can support a daily light integral";
   return null;
 }
 
@@ -122,7 +123,7 @@ export const PRESETS = [
   { id: "drying", label: "Drying", climate: ["vpd"], pick: none, lanes: false, extra: "drying" },
   { id: "outdoor", label: "Outdoor", climate: [], pick: outdoorKey, lanes: false, extra: null },
   { id: "water", label: "Water and soil", climate: [], pick: (metric) => metric.group === "water and soil" && !hydroKey(metric), lanes: ["water", "flag"], extra: null },
-  { id: "light", label: "Light", climate: [], pick: (metric) => metric.group === "light", lanes: ["light"], lanesName: "The two circuits", extra: null },
+  { id: "light", label: "Light", climate: [], pick: (metric) => metric.group === "light" && !isDaily(metric), lanes: ["light"], lanesName: "The two circuits", extra: null },
   { id: "controller", label: "Controller", climate: [], pick: none, lanes: false, extra: "controller" },
   { id: "hydroponics", label: "Hydroponics", climate: [], pick: hydroKey, lanes: false, extra: null },
 ] as const satisfies readonly PresetDef[];
@@ -371,7 +372,6 @@ export function settingProblem(row: Setting, units: readonly string[]): string |
   return units.includes(unit) ? null : `no chart in ${unit || "its unit"}`;
 }
 
-const isDaily = (metric: MetricDef) => metric.group === DAILY_GROUP;
 /** The units in panel order: temperature, VPD and RH first, then the rest as first seen. */
 function panelUnits(metrics: readonly MetricDef[]): string[] {
   const units = unique(metrics.map((metric) => metric.unit));

@@ -244,7 +244,8 @@ Existing components are restyled in place; their names and props stay unless a r
 - A chart reserves its height before its data arrives.
 - A daily chart draws today, a day still in progress, lighter and labels it "so far"; a day with no record is a
   gap, never a zero. A mean line covers complete days only.
-- Daily light integral is not charted: the house has no light sensor that can support it.
+- The daily light integral comes from the PAR meter (since November 24, 2026). Graphs draws it from the metric picker, one
+  point per day (`daily.dli_mol_m2_day`); no other page shows it.
 
 New kinds for v2, each a pure `build…` model, an options function and the shared tooltip, table and CSV:
 

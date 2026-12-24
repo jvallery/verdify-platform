@@ -463,13 +463,13 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         _LIGHT,
         "µmol/m²/s",
         zone="house",
-        note="DFRobot SEN0641 quantum sensor at canopy height (#1184)",
+        note="DFRobot SEN0641 quantum sensor at canopy height (#1184); the lamps hardly reach it",
     ),
     # Daily light integral from that PPFD (migration 308): one value per completed America/Denver day, null with
     # v_dli_daily's reason until a whole day is covered.
     MetricBinding(
         key="daily.dli_mol_m2_day",
-        label="DLI",
+        label="Daily light sum (DLI)",
         group=_LIGHT,
         unit="mol/m²/d",
         provenance="DERIVED",
@@ -479,7 +479,8 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         ),
         cadence_s=DAY_S,
         zone="house",
-        note="Canopy PPFD integrated over the local day (#1184); a day needs 98 % PPFD coverage",
+        note="Canopy PPFD integrated over the local day (#1184), nearly all of it sunlight, because the lamps hardly reach "
+        "the meter; a day needs 98 % PPFD coverage",
     ),
     _climate("outdoor_lux", "Outdoor illuminance", _LIGHT, "lx", note=_TEMPEST),
     _climate(
