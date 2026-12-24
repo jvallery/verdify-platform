@@ -13,9 +13,11 @@ throwaway space, passes the drill's checks, and then serves on a socket only:
 WAL archiving off, TimescaleDB background workers off, no Service, no
 service-account token, and as its only Secret the archive's read-only key. It
 makes no claim, no volume and no snapshot, so nothing stays behind and nothing
-has to be deleted but the Job, whose pod takes the copy with it. The Job asks
-for its space, so it does not start on a machine without room. The tool refuses
-to start it unless every NetworkPolicy that selects it lets nothing in and
+has to be deleted but the Job, whose pod takes the copy with it. The tool asks
+every machine how much of its disk is really free, takes the emptiest, and
+refuses if that one would be more than four fifths full with the copy, so that no other pod is
+evicted. It also refuses
+unless every NetworkPolicy that selects it lets nothing in and
 nothing out but DNS and the archive. The copy is production at that moment, with
 the same OIDs (a logical restore gives new OIDs and cannot measure the seals).
 Then one read-only session on production
@@ -856,6 +858,23 @@ def require_isolated(policies: Sequence[dict], labels: dict[str, str]) -> list[s
     return names
 
 
+def roomy_machine(nodes: Sequence[dict], disk_of) -> str:
+    """The machine with the most free disk that takes the copy and stays at least a fifth empty."""
+    size, best = int(COPY_SPACE.removesuffix("Gi")) << 30, ("", 0)
+    for node in nodes:
+        spec, conditions = node.get("spec") or {}, node["status"].get("conditions") or []
+        closed = spec.get("unschedulable") or any(t["effect"] != "PreferNoSchedule" for t in spec.get("taints") or [])
+        if closed or not any(c["type"] == "Ready" and c["status"] == "True" for c in conditions):
+            continue
+        disk = disk_of(node["metadata"]["name"])
+        free = int(disk["availableBytes"])
+        if free - size >= int(disk["capacityBytes"]) // 5 and free > best[1]:
+            best = (node["metadata"]["labels"]["kubernetes.io/hostname"], free)
+    if not best[0]:
+        raise QualificationError(f"no machine has {COPY_SPACE} of throwaway space to spare")
+    return best[0]
+
+
 def copy_job(run_id: str, source: dict) -> dict:
     """The Job ``verdify-qualify-copy-<run_id>``: the archive drill, and after its last check a server on its copy."""
     spec = copy.deepcopy(source["job"])
@@ -897,6 +916,8 @@ def copy_job(run_id: str, source: dict) -> dict:
     container["resources"]["requests"]["ephemeral-storage"] = COPY_SPACE
     space["emptyDir"]["sizeLimit"] = COPY_SPACE
     pod["enableServiceLinks"] = False
+    pod.pop("affinity", None)
+    pod["nodeSelector"] = {"kubernetes.io/hostname": source["machine"]}
     spec.update(backoffLimit=0, activeDeadlineSeconds=COPY_DEADLINE_SECONDS, ttlSecondsAfterFinished=600)
     spec["template"]["metadata"] = {"labels": dict(COPY_LABELS)}
     metadata = {"name": f"{COPY_NAME}-{run_id}", "labels": dict(COPY_LABELS)}
@@ -960,7 +981,13 @@ class DisposableCopy:
         job = self._get("cronjob", COPY_CRONJOB)["spec"]["jobTemplate"]["spec"]
         if job["template"]["metadata"]["labels"].get("app.kubernetes.io/component") != COPY_COMPONENT:
             raise QualificationError(f"{COPY_CRONJOB} has another component than {COPY_COMPONENT}")
-        return {"image": container["image"], "job": job}
+
+        def disk(name: str) -> dict:
+            text = _kubectl(self.kubectl, self.namespace, "get", "--raw", f"/api/v1/nodes/{name}/proxy/stats/summary")
+            return json.loads(text)["node"]["fs"]
+
+        machine = roomy_machine(self._get("nodes")["items"], disk)
+        return {"image": container["image"], "job": job, "machine": machine}
 
     def __enter__(self) -> list[str]:
         try:

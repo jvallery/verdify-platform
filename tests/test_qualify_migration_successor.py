@@ -718,6 +718,7 @@ DRILL = ROOT / "deploy/k8s/components/db-pitr-drill"
 SOURCE = {
     "image": "registry.example/verdify-timescaledb@sha256:" + "a" * 64,
     "job": yaml.safe_load((DRILL / "pitr-drill-cronjob.yaml").read_text())["spec"]["jobTemplate"]["spec"],
+    "machine": "m1",
 }
 
 
@@ -731,6 +732,7 @@ def test_the_copy_is_the_archive_drill_which_then_serves_on_a_socket():
     assert "serviceAccountName" not in pod and pod["restartPolicy"] == "Never"
     labels = spec["template"]["metadata"]["labels"]
     assert labels["app.kubernetes.io/component"] == "db-pitr-drill"  # never "db": no Service and no production policy
+    assert pod["nodeSelector"] == {"kubernetes.io/hostname": "m1"} and "affinity" not in pod
     (container,) = pod["containers"]
     assert container["image"] == SOURCE["image"]
     # The space is the pod's own, and asked for: nothing of the copy outlives the Job.
@@ -760,6 +762,26 @@ def test_a_drill_that_could_leave_or_write_something_is_refused(change):
         pod["automountServiceAccountToken"] = True
     with pytest.raises(qualifier.QualificationError, match="verdify-db-pitr-drill"):
         qualifier.copy_job("r1", source)
+
+
+def machine(name, ready="True", **spec):
+    labels = {"kubernetes.io/hostname": name}
+    status = {"conditions": [{"type": "Ready", "status": ready}]}
+    return {"metadata": {"name": name, "labels": labels}, "spec": spec, "status": status}
+
+
+def test_the_copy_goes_where_the_most_disk_is_really_free():
+    gib = 1 << 30
+    free = {"a": 80, "b": 100, "full": 65, "closed": 130, "tainted": 130, "down": 130}
+
+    def disk(name):
+        return {"capacityBytes": 140 * gib, "availableBytes": free[name] * gib}
+
+    taint = {"key": "k", "effect": "NoSchedule"}
+    shut = [machine("closed", unschedulable=True), machine("tainted", taints=[taint]), machine("down", ready="Unknown")]
+    assert qualifier.roomy_machine([machine("a"), machine("b"), *shut], disk) == "b"
+    with pytest.raises(qualifier.QualificationError, match="no machine has 40Gi"):
+        qualifier.roomy_machine([machine("full"), *shut], disk)  # 25 GiB of 140 would be left
 
 
 def test_no_claim_volume_or_snapshot_is_named_in_what_the_tool_sends():
@@ -924,6 +946,8 @@ def test_a_run_creates_and_ends_one_job_whatever_happens(monkeypatch, phase):
         "cronjob": {"spec": {"jobTemplate": {"spec": SOURCE["job"]}}},
         "networkpolicy": {"items": [DRILL_ONLY, ARCHIVE, LOCAL_ONLY]},
         "pods": {"items": [pod]},
+        "nodes": {"items": [machine("m1")]},
+        "--raw": {"node": {"fs": {"capacityBytes": 100 << 30, "availableBytes": 90 << 30}}},
     }
 
     def kubectl(prefix, namespace, verb, *args, stdin=None):
