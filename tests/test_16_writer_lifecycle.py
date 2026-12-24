@@ -480,6 +480,73 @@ async def test_lease_is_rechecked_after_pacing_inside_physical_lock(monkeypatch)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["lease", "reconnect"])
+async def test_a_write_that_waits_for_the_physical_lock_asks_again_when_it_gets_it(monkeypatch, fault):
+    """An irrigation program can hold the lock. What was true before the wait does not count after it."""
+    lease = {"held": True}
+    calls: list[int] = []
+
+    async def command(key, _value):
+        calls.append(key)
+
+    _install_number_client(command)
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    esp32_push._reset_queue_for_loop(asyncio.get_running_loop())
+    lock = esp32_push._PUSH_LOCK
+    async with lock:
+        task = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number")]))
+        while not lock._waiters:  # the write passed its first check and waits
+            assert not task.done()
+            await asyncio.sleep(0)
+        if fault == "lease":
+            lease["held"] = False
+        else:
+            shared.transport_generation = 5
+    result = await asyncio.wait_for(task, timeout=60)
+
+    assert calls == []
+    assert result.outcomes[0].status == "failed"
+    assert result.outcomes[0].reason == (
+        "writer_lease_not_held" if fault == "lease" else "transport_generation_changed"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_write_queued_behind_a_lost_lifecycle_store_ends_without_a_send(monkeypatch):
+    """The writer blocks itself, and nobody who already waited in its queue waits forever."""
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls: list[int] = []
+
+    async def command(key, _value):
+        calls.append(key)
+
+    _install_number_client(command)
+    monkeypatch.setattr(esp32_push, "_LIFECYCLE_CALLBACK_ATTEMPTS", 1)
+
+    async def on_state(outcomes):
+        if outcomes[0].status == "sent":
+            entered.set()
+            await release.wait()
+            raise ConnectionError("lifecycle store is gone")
+
+    first = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number")], on_state=on_state))
+    await asyncio.wait_for(entered.wait(), timeout=60)
+    waiting = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_2", 2.0, "number")]))
+    while not esp32_push._REQUESTS:
+        assert not waiting.done()
+        await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(first, timeout=60)
+    result = await asyncio.wait_for(waiting, timeout=60)
+
+    assert calls == [1]
+    assert result.failed_count == 1
+    assert result.outcomes[0].reason == "lifecycle_persistence_unavailable"
+    assert shared.recently_pushed_values == {}
+    assert shared.writer_fatal_event.is_set()
+
+
+@pytest.mark.asyncio
 async def test_round_robin_pause_lets_urgent_request_overtake_long_batch():
     calls: list[int] = []
     first_quantum = asyncio.Event()

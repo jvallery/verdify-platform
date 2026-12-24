@@ -170,3 +170,67 @@ def test_transaction_fences_reconnect_mid_sequence(monkeypatch):
     assert not result.ok
     assert result.failure.reason == "transport_generation_changed"
     assert len(order) == 1
+
+
+@pytest.mark.parametrize("moment", ["during_the_first_call", "while_it_paces"])
+def test_transaction_stops_when_the_writer_lease_is_lost_on_the_way(monkeypatch, moment):
+    """The lease is asked again before every call, after the pause: a writer that lost it sends nothing more."""
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    lease = {"held": True}
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    order: list = []
+
+    async def scenario():
+        client = _install_client(order)
+
+        async def execute_service(service, payload):
+            order.append(("service", service, dict(payload)))
+            if moment == "during_the_first_call":
+                lease["held"] = False
+
+        async def pace():
+            if order and moment == "while_it_paces":
+                lease["held"] = False
+
+        client.execute_service = execute_service
+        monkeypatch.setattr(esp32_push, "_pace_command", pace)
+        return await push_policy_transaction(
+            [PolicyServiceCall("irr_program_begin", {}), PolicyServiceCall("irr_program_commit", {})]
+        )
+
+    result = asyncio.run(scenario())
+    assert not result.ok
+    assert result.failure.index == 1
+    assert result.failure.reason == "writer_lease_not_held"
+    assert [entry[1] for entry in order] == ["svc-irr_program_begin"]
+
+
+@pytest.mark.parametrize("fault", ["error", "no_answer"])
+def test_transaction_stops_at_the_call_that_fails(monkeypatch, fault):
+    """No later call goes out, and a call without an answer counts as unknown, not as sent."""
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    monkeypatch.setattr(esp32_push, "_COMMAND_TIMEOUT_S", 0.01 if fault == "no_answer" else 60)
+    order: list = []
+
+    async def scenario():
+        client = _install_client(order)
+
+        async def execute_service(service, payload):
+            order.append(("service", service, dict(payload)))
+            if service == "svc-irr_program_chunk":
+                if fault == "error":
+                    raise RuntimeError("injected")
+                await asyncio.Event().wait()
+
+        client.execute_service = execute_service
+        return await push_policy_transaction(
+            [PolicyServiceCall(name, {}) for name in ("irr_program_begin", "irr_program_chunk", "irr_program_commit")]
+        )
+
+    result = asyncio.run(scenario())
+    assert not result.ok
+    assert result.failure.index == 1
+    assert result.failure.reason == (
+        "command_error:RuntimeError" if fault == "error" else "command_timeout_outcome_unknown"
+    )
+    assert [entry[1] for entry in order] == ["svc-irr_program_begin", "svc-irr_program_chunk"]
