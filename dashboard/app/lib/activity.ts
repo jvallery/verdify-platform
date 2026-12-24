@@ -145,7 +145,7 @@ const ALERT_VIEW: Readonly<Record<string, ViewId>> = {
   leak_detected: "water-today", irrigation_fence_breach: "water-today", irrigation_run_missed: "water-today", irrigation_line_faulted: "water-today",
   irrigation_feedback_gap: "water-today",
   soil_dryout: "water-soil", soil_sensor_offline: "water-soil", reservoir_out_of_range: "hydro-overview",
-  lighting_cfg_threshold_drift: "lights-overview",
+  lighting_cfg_threshold_drift: "lights-overview", lamps_not_following: "lights-overview",
 };
 /** A type this build does not know goes by its category; `system` names too many things to send it anywhere. */
 const CATEGORY_VIEW: Readonly<Record<string, ViewId>> = { climate: "climate-law", equipment: "system-equipment", sensor: "system-data", water: "water-today" };

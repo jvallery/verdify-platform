@@ -3,8 +3,8 @@
 # These IngressRoutes are claimed ONLY by the dedicated verdify-traefik instance:
 #   - label traefik-tier=verdify        -> matches its --labelselector
 #   - entryPoints: [verdify-web]        -> an entryPoint only IT defines
-# The shared apps Traefik never builds routers for these (it has no `verdify-web`
-# entryPoint), so there is no double-claim with the tier-1 forwarder below.
+# The routes that lead the hosts from the shared apps Traefik to this one are kept
+# outside this repository (#2237).
 #
 # Each route targets the existing verdify-prod ClusterIP Service on its Service
 # .spec.ports[].port (Traefik kubernetescrd resolves against the Service port):

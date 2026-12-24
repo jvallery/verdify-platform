@@ -45,6 +45,7 @@ from verdify_schemas.alerts import (
     IrrigationFenceBreachAlert,
     IrrigationLineFaultedAlert,
     IrrigationRunMissedAlert,
+    LampsNotFollowingAlert,
     LawConstantsMismatchAlert,
     LawStateStaleAlert,
     LeakDetectedAlert,
@@ -285,6 +286,7 @@ CASES = {
     "power_meter_stale": (PowerMeterStaleAlert, {"channels": ["ch1"], "age_s": {"ch1": None}}),
     "fan_fog_power_mismatch": (FanFogPowerMismatchAlert, {"watts": {"fan 1": [0.0, 0.0]}}),
     "fog_without_water": (FogWithoutWaterAlert, {"day": "2026-02-12", "minutes": 14.3, "gallons": 0.0}),
+    "lamps_not_following": (LampsNotFollowingAlert, {"still": {"main lights": "on"}, "unread": ["grow lights"]}),
     "daily_record_missing": (DailyRecordMissingAlert, {"day": "2026-11-15", "missing": ["record"]}),
     "house_temp_band_drift": (
         HouseTempBandDriftAlert,

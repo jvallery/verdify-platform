@@ -55,8 +55,8 @@ these stages concurrently with production writer or migration changes.
 1. Preserve production UID/node/digest, enabled limits, exact accepted queue
    identities/lineage and a consistent SQLite backup. Use SQLite backup or a
    quiescent archive including journals, never a racing raw database copy.
-2. Run the existing climate and observational insert-only SQL fixtures on the
-   current-schema disposable #396 restore, never production. Join actual
+2. Run the existing climate and observational insert-only SQL fixtures on a
+   disposable restore of the current schema, never production. Join actual
    PostgreSQL immutable UUID/hash, duplicate rejection, source-time confirmation
    and ordinary-login capability results with the source tests; a fake pool is
    not this database acceptance proof. Preserve all failed receipts.

@@ -61,13 +61,14 @@ SENSORS = (
     | SOIL
     | {column: name for column, name, *_ in TANK.values()}
 )
+UNITS = {column: unit for column, _, unit, *_ in TANK.values()} | {"water_total_gal": " gallons"}
 
 # One method for every month: kilowatts (for the furnace therms an hour) times the minutes each machine ran. Heater,
-# fogger, fans and vent as the electricity meter saw them, lamps and furnace by their labels.
+# fogger, fans and vent as measured (docs/planner/greenhouse-reference.md), lamps and furnace by their labels.
 USE = """
-    sum(CASE WHEN date >= '2026-05-23' THEN runtime_heat1_min * 1.45 ELSE 0 END) / 60 AS heater,
+    sum(CASE WHEN date >= '2026-05-23' THEN runtime_heat1_min * 1.434 ELSE 0 END) / 60 AS heater,
     sum(runtime_grow_light_main_min * 0.63 + runtime_grow_light_grow_min * 0.816) / 60 AS lamps,
-    sum((runtime_fan1_min + runtime_fan2_min) * 0.0945 + runtime_vent_min * 0.023 + runtime_fog_min * 0.775) / 60
+    sum((runtime_fan1_min + runtime_fan2_min) * 0.094 + runtime_vent_min * 0.024 + runtime_fog_min * 0.771) / 60
         AS air,
     sum(runtime_heat2_min * 0.75) / 60 AS therms"""
 DOLLARS = {"kwh": 0.111, "therm": 0.83, "gallon": 0.00484}
@@ -178,7 +179,8 @@ class Run:
                 fault = f"no reading since {moment(last)}" if last else "no reading so far"
             elif row["low"] == row["high"] and last - datetime.fromisoformat(row["first"]) > timedelta(days=6):
                 changed = self.last_time(f"{column} <> {row['value']}")
-                fault = f"always {num(row['value'], 1).removesuffix('.0')}"
+                unit = UNITS.get(column, " F" if "temp" in column else "%")
+                fault = f"always {num(row['value'], 1).removesuffix('.0')}{unit}"
                 fault += f" since {day(changed)}" if changed else ""
             state[column] = (row and row["value"], fault)
         return state
@@ -213,10 +215,12 @@ class Run:
 
     @cached_property
     def water(self) -> list[dict]:
-        """The gallons of 12 months."""
+        """The gallons of 12 months. On a day without water and without a measurement nothing was recorded."""
         return self.rows(f"""
             SELECT date_trunc('month', date)::date AS month, count(*) AS days, sum(gallons) AS gallons
-              FROM lab_water_day WHERE {self.months()} GROUP BY 1 ORDER BY 1""")
+              FROM lab_water_day
+             WHERE {self.months()} AND (gallons > 0 OR date IN (SELECT date FROM daily_summary WHERE {MEASURED}))
+             GROUP BY 1 ORDER BY 1""")
 
     def days(self, count: int) -> str:
         """The SQL condition for that many days up to the last finished one."""
@@ -286,7 +290,9 @@ def attention(run: Run) -> str:
         lines.append(f"**Readings:** none since {moment(run.last_reading)}.")
     for key, since in run.tank_out.items():
         _, name, unit, digits, low, high = TANK[key]
-        lines.append(f"**{name}:** {num(run.tank[key], digits)}{unit}, {since}. It should be {low:,} to {high:,}.")
+        lines.append(
+            f"**{name}:** {num(run.tank[key], digits)}{unit}, {since}. It should be {low:,} to {high:,}{unit}."
+        )
     week = run.now.date() - timedelta(days=6)
     for row in run.rows(f"""
         SELECT kind, zone, count(*) FILTER (WHERE result = 'missed' AND date >= '{week}') AS missed,
@@ -443,11 +449,11 @@ def tank_soil(run: Run) -> str:
         reading = "none" if value is None else num(value, digits) + unit
         fine = "unknown" if value is None else "in range"
         state = f"not usable: {fault}" if fault else run.tank_out.get(key, fine)
-        lines.append((name, reading, f"{low:,} to {high:,}", state))
+        lines.append((name, reading, f"{low:,} to {high:,}{unit}", state))
     for column, name in SOIL.items():
         value, fault = run.sensors[column]
         reading = "none" if value is None else pct(value)
-        lines.append((name, reading, "", f"not usable: {fault}" if fault else "usable"))
+        lines.append((name, reading, "not set", f"not usable: {fault}" if fault else "usable"))
     times = [("Last reading", run.last_reading), ("Tank", run.tank.get("ts"))]
     times = " ".join(f"{name}: {moment(when)}." for name, when in times if when)
     return block(

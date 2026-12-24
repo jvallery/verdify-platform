@@ -124,6 +124,32 @@ def test_a_day_of_fog_without_a_gallon_raises():
     assert cov.fog_without_water_alert(None) is None
 
 
+def circuit(lamp="grow_light_main", **seen):
+    row = {"wanted_on": False, "told_at": "20:00", "read_at": "Sun 20:16", "waited_min": 16.0, "read_age_min": 1.0}
+    return {"lamp": lamp, **row, "followed": False, **seen}
+
+
+def test_lamps_that_do_not_follow_or_do_not_answer_raise_one_warning():
+    env = valid(cov.lamps_alert([circuit(), circuit("grow_light_grow", wanted_on=True)]))
+    assert env.alert_type == "lamps_not_following"
+    assert env.details == {"still": {"main lights": "on", "grow lights": "off"}, "unread": []}
+    assert "main lights: told off at 20:00, still on; grow lights: told on at 20:00, still off" in env.message
+    assert cov.lamps_alert([circuit(followed=True), circuit(waited_min=14.0)]) is None
+    # 116 minutes without a reading, as on 29 November 2026, is not enough; 3 hours are.
+    assert cov.lamps_alert([circuit(waited_min=-5.0, read_age_min=116.0)]) is None
+    env = valid(
+        cov.lamps_alert([circuit(read_age_min=181.0), circuit("grow_light_grow", read_at=None, read_age_min=None)])
+    )
+    assert env.details == {"still": {}, "unread": ["main lights", "grow lights"]}
+    assert env.message == (
+        "Lamps do not report (main lights: no reading since Sun 20:16; grow lights: no reading for two days)"
+    )
+    # No command in two days: nothing to follow, but the readings are still expected.
+    quiet = {"wanted_on": None, "told_at": None, "waited_min": None, "followed": None}
+    assert cov.lamps_alert([circuit(**quiet)]) is None
+    assert cov.lamps_alert([circuit(**quiet, read_age_min=181.0)])["details"]["unread"] == ["main lights"]
+
+
 def test_yesterdays_record_missing_after_six_raises():
     row = {"after_six": True, "day": date(2026, 11, 15), "record": False, "compliance": True}
     env = valid(cov.daily_record_alert(row))

@@ -1,10 +1,12 @@
 # Derived TimescaleDB runtime for verdify-prod (fleet control-plane #5787, Wave 2.5 item 1.1).
 #
-# PostgreSQL 16.15 and TimescaleDB 2.29.2 (timescale/timescaledb:2.29.2-pg16, the
-# linux/amd64 manifest pinned below; #1544, STD-OPS-01: 16.11 missed the 16.12-16.15
-# security fixes). Same PG major, so the data directory is reused. The image also
-# ships timescaledb-2.25.2.so, so the live extension keeps loading at 2.25.2 after the
-# restart until the separate ALTER EXTENSION timescaledb UPDATE step (asserted below).
+# PostgreSQL 16.16 and TimescaleDB 2.29.3 (timescale/timescaledb:2.29.3-pg16, the
+# linux/amd64 manifest pinned below; #2390, STD-OPS-01). Same PG major, so the data
+# directory is reused. The two move together: before 2.29.3 every TimescaleDB background
+# job fails on PostgreSQL 16.16. The image also ships the libraries of 2.29.2 and 2.25.2
+# (asserted below): the live extension keeps loading at 2.29.2 after the restart until the
+# separate ALTER EXTENSION timescaledb UPDATE step, and a dump opens only with the version
+# it was written with (docs/runbooks/db-backup-pair-restore.md).
 # Changes:
 #   * Remove the bundled Go tools timescaledb-parallel-copy and timescaledb-tune
 #     (Critical findings in Go stdlib 1.22.4/1.24.6 and pgx v5.7.2). Nothing in this
@@ -15,15 +17,15 @@
 #     only when the container starts as uid 0; every consumer in verdify-prod runs
 #     runAsNonRoot as uid 999 or 1000, so it is never executed. This image can no
 #     longer start as root; run it as uid 999 (postgres).
-#   * Apply the Alpine 3.21 security updates to every installed apk package
+#   * Apply the Alpine security updates to every installed apk package
 #     (OpenSSL CVE-2026-31789 fixed in 3.3.7-r0, plus the musl, zlib and libxml2
 #     Highs from the 2026-11-07 estate scan, #1458). PostgreSQL and TimescaleDB are
 #     built from source under /usr/local and are not apk packages, so their
 #     versions are unchanged (asserted below).
 #   * The upgrade must reach OpenSSL 3.5.10-r0 (CVE-2026-107494, CVE-2026-124709;
-#     #2042), which the base's Alpine 3.23 main repository carries; the build fails
+#     #2042), which the base's Alpine main repository carries; the build fails
 #     rather than ship an older libssl3 or libcrypto3. A rebuild must not move
-#     PostgreSQL (16.15) or the default TimescaleDB extension version (2.29.2):
+#     PostgreSQL (16.16) or the default TimescaleDB extension version (2.29.3):
 #     both are asserted, so an upgrade of either is a separate, deliberate change.
 #   * Add barman-cloud (barman 3.20.1, #1548) for point-in-time recovery:
 #     verdify-db runs barman-cloud-wal-archive as its archive_command, the
@@ -35,7 +37,7 @@
 # Built by .github/workflows/build.yml job timescaledb (on a change to this file, or a
 # workflow_dispatch whose base predates it) and hand-pinned by digest; the pin job never
 # moves it, because repinning verdify-db restarts the database (#1458).
-FROM docker.io/timescale/timescaledb:2.29.2-pg16@sha256:343e54b05d0b039b5867cf054a6422d595f598af93b94507d61f9addd4815fef
+FROM docker.io/timescale/timescaledb:2.29.3-pg16@sha256:d8091e4777b08a574afbe766118b5a062d2785e9e4ee6d617ed7da2e01e09acd
 
 RUN set -eux; \
     apk upgrade --no-cache; \
@@ -44,10 +46,11 @@ RUN set -eux; \
     test ! -e /usr/local/bin/timescaledb-tune; \
     test ! -e /usr/local/bin/gosu; \
     if command -v gosu; then exit 1; fi; \
+    test -e /usr/local/lib/postgresql/timescaledb-2.29.3.so; \
     test -e /usr/local/lib/postgresql/timescaledb-2.29.2.so; \
     test -e /usr/local/lib/postgresql/timescaledb-2.25.2.so; \
-    grep -qxF "default_version = '2.29.2'" /usr/local/share/postgresql/extension/timescaledb.control; \
-    postgres --version | grep -qxF 'postgres (PostgreSQL) 16.15'; \
+    grep -qxF "default_version = '2.29.3'" /usr/local/share/postgresql/extension/timescaledb.control; \
+    postgres --version | grep -qxF 'postgres (PostgreSQL) 16.16'; \
     for pkg in libssl3 libcrypto3; do \
         v="$(apk list --installed "$pkg" | awk '{print $1}' | sed "s/^$pkg-//")"; \
         test -n "$v"; \
@@ -74,7 +77,7 @@ RUN set -eux; \
         "$tool" --version | grep -qx "$tool $BARMAN_VERSION"; \
     done; \
     python3 -c 'import boto3, psycopg2, dateutil, barman.clients.cloud_backup, barman.clients.cloud_restore'; \
-    postgres --version | grep -qxF 'postgres (PostgreSQL) 16.15'; \
-    grep -qxF "default_version = '2.29.2'" /usr/local/share/postgresql/extension/timescaledb.control
+    postgres --version | grep -qxF 'postgres (PostgreSQL) 16.16'; \
+    grep -qxF "default_version = '2.29.3'" /usr/local/share/postgresql/extension/timescaledb.control
 
 ENV NO_TS_TUNE=true

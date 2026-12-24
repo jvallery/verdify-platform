@@ -340,10 +340,15 @@ def test_furnace_on_for_a_whole_hour_reads_the_outdoor_mean(dsn):
         await conn.execute(
             "INSERT INTO equipment_state (ts, equipment, state) VALUES ($1, 'heat2', true)", t0 - 90 * MIN
         )
+        # Nobody has said where the outdoor temperature comes from: it does not count.
+        assert cov.furnace_alert(await conn.fetchrow(cov.FURNACE_SQL)) is None
+        await state(conn, t0 - 50 * MIN, "outdoor_source", "station")
+        await state(conn, t0 - 5 * MIN, "outdoor_source", "station")
         env = cov.furnace_alert(await conn.fetchrow(cov.FURNACE_SQL))
         assert env["severity"] == "warning" and env["details"]["on_fraction"] == 1.0
         assert 34.9 < env["details"]["outdoor_f"] < 35.1
-        await conn.execute("UPDATE climate SET outdoor_temp_f = NULL")
+        # The station was silent for a part of the hour: the controller repeated an old value.
+        await state(conn, t0 - 30 * MIN, "outdoor_source", "intake")
         assert cov.furnace_alert(await conn.fetchrow(cov.FURNACE_SQL)) is None
 
     scenario(dsn, body)

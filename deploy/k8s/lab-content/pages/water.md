@@ -27,7 +27,7 @@ The table counts valves, not water. Only the water meter can tell whether any ar
 
 After November 17, 2026 the wall pots got no automatic water until December 23. In the 36 days up to November 17 the orchids had got less than 9 minutes of mist in all, and on the next day a new program for them began: 60 bursts a day with pauses of 8 minutes. The bursts take only 20 minutes in all, but with the pauses the program held the line for 8 hours and 12 minutes. The run for the wall pots was due inside that time. It waited an hour and gave up, 20 times until December 21. The fertilizer run for the same pots, due on the other days, was missed 15 times in the same way.
 
-It was no secret. The dashboard showed every missed run, and 28 of 34 daily reviews by [the AI](/ai) named them. But nobody got a message, and no review found the cause.
+It was no secret. The dashboard showed every missed run, and 28 of the 34 daily reviews that [the AI](/ai) wrote for November 18 to December 21, 2026 named them. But nobody got a message, and no review found the cause.
 
 On December 22, 2026 the wall run got a new time, 40 minutes before the mist. The program editor checks each change against a whole year and warns when two programs can meet. Two missed runs in a row raise an urgent alert, and it ends only after a later run with water at the meter. The first run at the new time brought 38 gallons on December 23, 2026. On that day the pauses of the mist were also halved, to 4 minutes, so that it ends in the afternoon.
 
@@ -71,9 +71,9 @@ In summer the water is mostly for cooling: from May to September 2026 fog and mi
 
 Up to December 23, 2026 the fogger took too much water. When it ran alone, from November 18 to December 21, 2026, the meter counted 0.87 gallons a minute, or 52 an hour. The maker builds this machine for 4 to 34 gallons an hour, and with less water its drops are finer. In 25 runs with the vent closed, from December 2 to 22, 2026, only about a twentieth of the water was in the air afterwards. The rest probably ended on the floor. On December 23, 2026 the next step was to turn the water down to about a third.
 
-We found no hidden leak: in the same weeks a machine explains every gallon that passed the meter between 10 PM and 6 AM.
+We found no hidden leak: in the 35 nights before our audit of December 22, 2026 the meter counted one gallon while every valve was closed.
 
-The chart shows the flow of the last seven days against the sun. When the wall pots get water, a tall peak stands in the morning. The low waves are fog and orchid mist.
+The chart shows the flow of the last seven days against the sun. When the wall pots get water, a tall peak stands in the morning. The other waves are fog and orchid mist: low in winter, high on hot days.
 
 <iframe class="home-panel-card__iframe" title="Water flow against the sun, last 7 days" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=128&theme=light&from=now-7d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 

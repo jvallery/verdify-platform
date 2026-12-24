@@ -151,7 +151,7 @@
         "version": "timescaledb 2.29.2-pg16",
         "digest": "sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb",
-        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
+        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, archive, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, MCP, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
         "read_at": "2026-12-21"
       },
       "upstream": {
@@ -315,16 +315,16 @@
       "component": "postgres-exporter",
       "kind": "service",
       "installed": {
-        "version": "v0.19.1",
-        "digest": "sha256:e96064f876226d94bb6ce48a4c4b3dd76edba91168ec1ab024e5c4b959310b0f",
+        "version": "v0.21.1",
+        "digest": "sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
         "image": "registry.vallery.net/jvallery/mirror-quay-io-prometheuscommunity-postgres-exporter",
         "source": "deploy/k8s/base/db-exporter.yaml (Deployment verdify-db-exporter)",
-        "read_at": "2026-11-18"
+        "read_at": "2026-12-23"
       },
       "upstream": {
         "project": "https://github.com/prometheus-community/postgres_exporter/releases",
-        "latest": "v0.21.0",
-        "checked": "2026-11-18"
+        "latest": "v0.21.1",
+        "checked": "2026-12-23"
       },
       "support": {
         "policy": "rolling",
@@ -416,7 +416,7 @@
       "kind": "runtime",
       "installed": {
         "version": "3.13-slim (floating minor tag)",
-        "digest": "sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534",
+        "digest": "sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f",
         "image": "python",
         "source": "api/Dockerfile, mcp/Dockerfile, ingestor/Dockerfile, scripts/Dockerfile.setpoint-server (FROM python:3.13-slim); pyproject.toml requires-python >=3.12",
         "read_at": "2026-12-23"

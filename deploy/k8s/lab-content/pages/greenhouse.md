@@ -44,7 +44,7 @@ In winter the south wall is warm and dry, and the other three are cool and damp.
 
 In summer it is the other way around. On the afternoons of June and July 2026 the north wall was the hottest and driest, with 87.2 F on average, because the hot outside air comes in there. Fog and mist cooled that air on its way to the fans in the south, and the south wall had 81.5 F, almost 4 F less than outdoors.
 
-The chart shows the last three days at three of the walls. Look at the line of the south wall: it jumps with every burn of the furnace.
+The chart shows the last three days at three of the walls. In the cold months the line of the south wall jumps with every burn of the furnace.
 
 <iframe class="home-panel-card__iframe" title="Temperature at the south, east and west walls, last 3 days" src="https://graphs.verdify.ai/d-solo/site-climate/?orgId=1&panelId=11&theme=light&from=now-72h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
@@ -73,4 +73,4 @@ If you want to build something like this, here are the makes. The controller is 
 
 Once a minute the database stores the temperature and humidity at each wall, the weather outside, the moisture in two pots and the light at one place. The pH, salt level and temperature in the tank of the rack come every five minutes. A water meter counts whole gallons, an electricity meter covers the heater, the fans, the vent and the fogger, but not the lamps, and two cameras take pictures.
 
-On December 23, 2026 two sensors could not be trusted: the probe in the pot at the west wall, and one for carbon dioxide in the air, which is no longer stored. [The data page](/data) says why, and lists every gap and wrong value that we know of.
+On December 23, 2026 two sensors could not be trusted: the probe in the pot at the west wall, and one for carbon dioxide in the air, which is no longer stored. [The data page](/data) says why, and lists every gap and wrong value that we knew of on that day.

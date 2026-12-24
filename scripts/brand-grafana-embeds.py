@@ -158,11 +158,9 @@ EXPECTED_STAT_COLORS = {
     "Indoor VPD": BRAND["violet"],
 }
 EXPECTED_SERIES_COLORS = {
-    "Temp Compliance %": BRAND["heat"],
     "Temp compliance": BRAND["heat"],
-    "VPD Compliance %": BRAND["violet"],
     "VPD compliance": BRAND["violet"],
-    "Total Compliance %": BRAND["leaf"],
+    "Both together": BRAND["leaf"],
     "Compliance %": BRAND["leaf"],
     "Both-axis compliance": BRAND["leaf"],
     "Temp Stress Hours": BRAND["heat"],
