@@ -64,7 +64,8 @@ def pin_expected_version(kube: list[str], version: str, submit: bool) -> dict:
         raise ValueError("invalid firmware version")
     kube_exec = kube + ["-n", "verdify-prod", "exec"]
     psql = ["psql", "-U", "verdify", "-d", "verdify", "-XAtc", LIVE_VERSION_SQL]
-    live = subprocess.check_output(kube_exec + ["verdify-db-0", "-c", "postgres", "--"] + psql, text=True).strip()
+    database = ["statefulset/verdify-db", "-c", "postgres", "--"]
+    live = subprocess.check_output(kube_exec + database + psql, text=True).strip()
     if live != version:
         raise ValueError(f"controller reports {live or 'no version'}, not {version}: pin refused")
     ingestor = ["deploy/verdify-ingestor", "-c", "ingestor", "--"]
