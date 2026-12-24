@@ -299,6 +299,10 @@ The copy goes on a new volume and the old one is kept, so every step can be undo
 runs the greenhouse by itself, except the lights ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). Alerts
 will fire.
 
+**Agents do not run steps 3 and 4 as they stand, by hand or in a script.** Step 4 deletes two volume claims, one of them the
+database's, and so does a new try of step 3. A person with that right runs them. A way that deletes no claim is in
+preparation (#2390) and will replace them.
+
 Nobody may sync `verdify-prod-dark` before step 6: a sync starts the writers. Work in one `bash`, on a new branch from
 `main`, with `kubectl`, `jq` and `perl`.
 
