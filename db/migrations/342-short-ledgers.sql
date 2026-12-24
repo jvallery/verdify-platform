@@ -16,10 +16,14 @@
 -- - pg_stat_statements comes with nothing for PUBLIC, because the start-up check of the equipment collector refuses a
 --   login that can read any relation in public.
 -- The ledgers are locked from their LOCK until the commit, for one to three minutes. The ingestor waits, and its
--- readings stay in its queue. No login check reads a ledger, so this file needs no pause of the API and MCP.
--- Do not run it while a dump runs. A query that began before the commit finds the ledgers empty, so the dump would miss
--- these rows without an error. Keep clear of :02 and :32 as well: a daily record that waits for the lock stores today
--- without its counter samples, and only the next one, half an hour later, stores it right.
+-- readings stay in its queue. Only climate_action_log has no queue: its minute rows for that time are missing. A daily
+-- record that waits for the lock stores its days right. No login check reads a ledger, so this file needs no pause of
+-- the API and MCP.
+-- Do not run it
+-- - while a dump runs. A dump that began first keeps the ledgers locked, and this file gives up after 30 seconds. A
+--   dump that waits for this file ends with an error, because the indexes on its list are gone.
+-- - when a watering begins or ends within the next five minutes. The events of its valve wait at a ledger, so a
+--   watering that begins and ends inside the lock is recorded with 0 seconds.
 -- No seal moves: no login may read a ledger, run the new job or read pg_stat_statements.
 -- Rollback: every older image works with this schema. The older rows come back only from the archive.
 SET LOCAL search_path = pg_catalog, public, pg_temp;
@@ -107,7 +111,7 @@ CREATE OR REPLACE TRIGGER trg_equipment_state_source_receipts_immutable
     BEFORE UPDATE ON public.equipment_state_source_receipts
     FOR EACH ROW EXECUTE FUNCTION public.fn_equipment_state_source_receipts_immutable();
 
--- The daily job leaves 1,400 to 26,000 dead rows in a table. By default the space is freed only when a fifth of a table
+-- The daily job leaves 1,400 to 35,000 dead rows in a table. By default the space is freed only when a fifth of a table
 -- is dead, which takes a week, and the files would grow until then.
 ALTER TABLE public.equipment_counter_samples
     SET (autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 1000);
@@ -166,10 +170,10 @@ COMMENT ON FUNCTION public.fn_daily_record_store(date) IS
     'Recompute one America/Denver day of the daily record (310): daily_relay_record for every relay of '
     'fn_daily_record_relays and the daily_record row, about 15 s. It refuses a day more than 32 days back, because the '
     'relay samples are kept for 35 days (342). Operator backfill, as verdify, not while the band-curve-refresh CronJob '
-    'runs (it stores newest first): SELECT public.fn_daily_record_store(d::date) FROM generate_series(CURRENT_DATE, '
-    'CURRENT_DATE - 32, ''-1 day'') d.';
+    'runs (it stores newest first): SELECT public.fn_daily_record_store((now() AT TIME ZONE ''America/Denver'')::date '
+    '- k) FROM generate_series(0, 31) k.';
 
--- The server loads the library already, so it has counted since its last start.
+-- The server loads the library already and keeps its counts over a restart, so there is something to read at once.
 CREATE EXTENSION pg_stat_statements SCHEMA public;
 REVOKE ALL ON public.pg_stat_statements, public.pg_stat_statements_info FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.pg_stat_statements(boolean), public.pg_stat_statements_info(),

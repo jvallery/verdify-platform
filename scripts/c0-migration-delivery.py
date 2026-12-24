@@ -697,7 +697,7 @@ SUCCESSOR_341_MCP_DIGEST = "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2
 # Exact342 (#2204): the ingestor's four ledgers keep 35 days, and the owner can read which queries are slow. No login
 # may read either, so no seal moves. It follows 341.
 SUCCESSOR_342 = "342-short-ledgers.sql"
-SUCCESSOR_342_SHA256 = "8d20cb62aafaffb0f202ee2b46037ee8ca3efa2011a8df4be7062dd5563cec1a"
+SUCCESSOR_342_SHA256 = "b100e04266d42d4951d1e26aac2a40f4bf9b425736cc1d1617c365c20ce3607f"
 SUCCESSOR_342_DIGESTS = SUCCESSOR_341_DIGESTS
 SUCCESSOR_342_MCP_DIGEST = SUCCESSOR_341_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"

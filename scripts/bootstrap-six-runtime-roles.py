@@ -1875,7 +1875,7 @@ def sealed_sql_341():
 SHORT_LEDGERS_MIGRATION = (
     342,
     "342-short-ledgers.sql",
-    "8d20cb62aafaffb0f202ee2b46037ee8ca3efa2011a8df4be7062dd5563cec1a",
+    "b100e04266d42d4951d1e26aac2a40f4bf9b425736cc1d1617c365c20ce3607f",
 )
 # #2204: the ingestor's ledgers keep 35 days, and slow queries are recorded for the owner. The seals stay 341's.
 SUCCESSOR_342 = SUCCESSOR_341
