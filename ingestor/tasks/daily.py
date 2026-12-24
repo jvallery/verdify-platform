@@ -141,7 +141,7 @@ async def _daily_record_day(conn: asyncpg.Connection, target_day) -> DailyRecord
 
 
 _RUNTIME_DAY_SQL = """
-    SELECT equipment, on_minutes, cycles, is_deploy_gate_eligible, is_complete_day
+    SELECT equipment, on_minutes, cycles, is_deploy_gate_eligible, observed_through
     FROM {source}
     WHERE day = $1 AND greenhouse_id = $2
 """
@@ -151,21 +151,23 @@ async def _equipment_runtime_day(conn: asyncpg.Connection, target_day, *, wait_f
     """Each relay's run time and starts of a local day, from the stored copy of v_equipment_runtime_daily (#2410).
 
     The view works through every day before it returns one, which takes about 40 s. verdify-band-curve-refresh renews
-    the copy at :02 and :32. The view answers only when the copy is behind: it lacks the day, or holds a finished day
-    as unfinished. With ``wait_for_copy`` that counts from an hour after the midnight concerned, because the run right
-    after midnight always comes before the copy's next renewal, and the run half an hour later sets it right.
+    the copy at :02 and :32, and ``observed_through`` says up to when a renewal counted. The view answers only when the
+    copy is behind: it lacks the day, or does not reach the day's end or, before that, the present. With
+    ``wait_for_copy`` it may be an hour old, so one missed renewal costs nothing and a refresh that stands still does
+    not freeze today's figures. A finished day has that hour too: the run right after midnight comes before the copy's
+    next renewal, and the run half an hour later sets it right.
     """
     rows = await conn.fetch(_RUNTIME_DAY_SQL.format(source="mv_equipment_runtime_daily"), target_day, GREENHOUSE_ID)
     clock = await conn.fetchrow(
         """
-        SELECT now() >= $1::date::timestamp AT TIME ZONE 'America/Denver' + $2::interval AS begun,
-               now() >= ($1::date + 1)::timestamp AT TIME ZONE 'America/Denver' + $2::interval AS finished
+        SELECT $1::date::timestamp AT TIME ZONE 'America/Denver' AS day_start,
+               least(($1::date + 1)::timestamp AT TIME ZONE 'America/Denver', now() - $2::interval) AS due
         """,
         target_day,
         _td(hours=1) if wait_for_copy else _td(0),
     )
-    behind = clock["begun"] if not rows else clock["finished"] and not all(row["is_complete_day"] for row in rows)
-    if not behind:
+    reaches = min((row["observed_through"] for row in rows), default=clock["day_start"])
+    if reaches >= clock["due"]:
         return rows
     log.warning("stored run times of %s are behind: computing the day", target_day)
     return await conn.fetch(_RUNTIME_DAY_SQL.format(source="v_equipment_runtime_daily"), target_day, GREENHOUSE_ID)
