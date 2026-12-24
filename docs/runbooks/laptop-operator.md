@@ -116,13 +116,14 @@ scripts/climate-law-report.py --before 2026-10-17 2026-11-13 --after 2026-11-18 
 ### Qualifying a migration: on a disposable copy
 
 `scripts/qualify-migration-successor.py` runs its rolled-back probe, final and after sessions on a disposable physical
-copy of `verdify-db` by default (`--target copy`): a VolumeSnapshot of the database volume restored to a new claim,
-under a PostgreSQL Job isolated by the restore drill's deny-all NetworkPolicy, deleted at the end of the run whether it
-passes or fails. Production sees one read-only session (`application_name` `verdify-qualify-readback`) that confirms
-the copy's migration ledger and seal digests equal production's. A qualification needs no quiet window and no
-Deployment scaled down; it takes 5 to 10 minutes, most of it the volume clone. Afterwards,
-`kubectl -n verdify-prod get job,pvc,volumesnapshot -l app.kubernetes.io/name=verdify-qualify-copy` lists nothing;
-if a run was killed before its own clean-up, delete the objects it names, by exact name. The final session also runs
+copy of `verdify-db` by default (`--target copy`). The copy comes from the backup archive: a Job made from
+`verdify-db-pitr-drill` recovers it into its pod's own throwaway space and then serves it on a socket, with the archive's
+read-only key and no way to anything but DNS and the archive. It takes the machine with the most free disk, and refuses
+when 40 GiB there would leave less than a fifth free. Production sees one read-only session (`application_name`
+`verdify-qualify-readback`) that confirms the copy's migration ledger and seal digests equal production's. The copy is
+production ten minutes ago, so wait at least that long after a migration. A qualification needs no quiet window and no
+Deployment scaled down; the copy takes about five minutes. The run ends its Job, and the copy goes with it: it makes no
+claim, volume or snapshot. The final session also runs
 the compressed-chunk reader check (`db/qualification/compressed-chunk-readers.sql`) and refuses a migration that
 leaves a runtime login unable to read a compressed hypertable. `--target production` runs the sessions on production
 itself, as before; it takes exclusive locks there, so use it only when no copy can be made, and only inside the
