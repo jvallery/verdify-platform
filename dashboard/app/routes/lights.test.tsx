@@ -65,6 +65,16 @@ test("Home Assistant down: the switches read stale and the page says the lights 
   expect(text(checks.querySelector("[data-light=main]"))).toMatch(/Not reported.*has not reported for 11/);
 });
 
+test("the page says by which light the lights go now, and nothing it does not know", async () => {
+  await open();
+  const source = () => text(panel("How they are switched").querySelector("[data-light-source]"));
+  expect(source()).toMatch(/^The lights go by the light meter in the house now\. .*If it is silent for five minutes, the weather station on the roof takes over; /);
+  cleanup();
+  stopFixtureApi();
+  await open({ fixture: "controller-not-reporting" });
+  expect(source()).toBe("The controller has not said by which light the lights go.");
+});
+
 test("an operator turns a light on for 30 minutes: one API-20 with those minutes", async () => {
   const api = await open({ fixture: "lights-confirmed" });
   const hand = panel("By hand");
@@ -87,6 +97,10 @@ test("the twelve settings of each circuit open their drawer on Settings", async 
   expect(links.map((link) => link.getAttribute("href"))).toContain("/settings?edit=gl_main_lux_threshold");
   expect([...main.querySelectorAll("h4")].map(text)).toEqual(["Window", "Daylight thresholds", "Hold times", "Out of service"]);
   expect(text(main.querySelector("[data-param=gl_main_lux_threshold]"))).toBe("On when daylight is below40,000 lx");
+  // What the two limits are at the light meter in the house, once under the daylight thresholds of each circuit (#2369).
+  expect([...settings.querySelectorAll(".lights-setting-group > p")].map((line) => [line.closest<HTMLElement>("[data-group]")!.dataset.group, text(line)])).toEqual(
+    Array.from({ length: 2 }, () => ["daylight", "These are lux on the roof. At the light meter in the house the light goes on below 175 and off from 210 micromoles per square meter and second."]),
+  );
 });
 
 test("a viewer reads every block and has no write control", async () => {
@@ -107,7 +121,7 @@ test("a failed equipment read shows its error with Retry in each circuit, and th
 
 test("no daily light integral and no retired word in the page", async () => {
   await open();
-  expect(text(document.body)).not.toMatch(/DLI|[Dd]aily light integral|[Tt]arget|[Pp]lanner|\b[Mm]ode\b|[Tt]unable/);
+  expect(text(document.body)).not.toMatch(/DLI|PPFD|[Hh]ysteresis|[Dd]aily light integral|[Tt]arget|[Pp]lanner|\b[Mm]ode\b|[Tt]unable/);
 });
 
 test("the server render draws no greenhouse data", () => {

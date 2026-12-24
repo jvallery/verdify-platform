@@ -49,7 +49,13 @@ scripts/verdify-db.sh prod -c "SELECT * FROM fn_band_setpoints(now());"
 scripts/verdify-db.sh prod -c "SELECT kind, review_date, status, failure, written_at FROM planner_review ORDER BY requested_at DESC LIMIT 7;"
 # The greenhouse in two periods, compared on days with about the same weather: a Markdown report (#2120)
 scripts/climate-law-report.py --before 2026-10-17 2026-11-13 --after 2026-11-18 2026-12-23
+# The queries that cost the database the most time, and since when it counts them. Only the owner may read this
+scripts/verdify-db.sh prod -c "SELECT usename, calls, round(total_exec_time / 1000) AS seconds, round(mean_exec_time) AS mean_ms, left(query, 90) AS query FROM pg_stat_statements JOIN pg_user ON usesysid = userid ORDER BY total_exec_time DESC LIMIT 10;"
+scripts/verdify-db.sh prod -c "SELECT stats_reset FROM pg_stat_statements_info;"
 ```
+
+Never grant a service login anything on `pg_stat_statements`: the ingestor refuses to start when its equipment collector
+can read a table or view in `public`.
 
 ## 2. CI/CD: merge builds, the image pull request releases, the gated sync deploys
 

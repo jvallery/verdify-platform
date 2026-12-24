@@ -923,7 +923,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Per-circuit lighting traceability. Policy columns come from confirmed/readback lighting policy, desired columns come from the latest non-ESP32 setpoint row, cfg columns come from ESP32 cfg_* readbacks, and physical switch is the HA/Lutron equipment state.",
+      "description": "Each light circuit now: the minutes of light wanted today, whether somebody is in, the switch, the controller's own reason, and by which light the controller goes: the light meter in the house, the weather station on the roof while that one cannot be used, or the clock. Cfg says whether the controller's settings match the policy, FW whether its decision is fresh.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1064,30 +1064,6 @@
                 "value": 70
               }
             ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Qual"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 65
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Remain"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 70
-              }
-            ]
           }
         ]
       },
@@ -1117,7 +1093,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT\n  light_key AS \"Circuit\",\n  target_light_minutes AS \"Target\",\n  qualified_light_minutes AS \"Qual\",\n  remaining_light_minutes AS \"Remain\",\n  round(exterior_lux)::int AS \"Ext lux\",\n  CASE WHEN occupancy_active THEN 'YES' ELSE 'NO' END AS \"Occ\",\n  CASE\n    WHEN occupancy_lux_demand THEN 'TASK'\n    WHEN plant_supplement_demand THEN 'PLANT'\n    ELSE 'OFF'\n  END AS \"Demand\",\n  CASE WHEN actual_on THEN 'ON' ELSE 'OFF' END AS \"Switch\",\n  firmware_reason AS \"Reason\",\n  CASE WHEN policy_matches_cfg THEN 'MATCH' ELSE 'DRIFT' END AS \"Cfg\",\n  CASE WHEN firmware_decision_fresh THEN 'FRESH' ELSE 'STALE' END AS \"FW\"\nFROM v_lighting_traceability_now\nORDER BY light_key",
+          "rawSql": "SELECT\n  light_key AS \"Circuit\",\n  target_light_minutes AS \"Target\",\n  CASE WHEN occupancy_active THEN 'YES' ELSE 'NO' END AS \"Occ\",\n  CASE WHEN actual_on THEN 'ON' ELSE 'OFF' END AS \"Switch\",\n  firmware_reason AS \"Reason\",\n  (SELECT value FROM system_state WHERE entity = 'gl_light_source' AND ts >= now() - interval '10 minutes' ORDER BY ts DESC LIMIT 1) AS \"Goes by\",\n  CASE WHEN policy_matches_cfg THEN 'MATCH' ELSE 'DRIFT' END AS \"Cfg\",\n  CASE WHEN firmware_decision_fresh THEN 'FRESH' ELSE 'STALE' END AS \"FW\"\nFROM v_lighting_traceability_now\nORDER BY light_key",
           "refId": "A"
         }
       ],
@@ -1130,7 +1106,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Tempest observed lux and forecast solar-derived lux against each Lutron circuit's planner-managed ON/OFF lighting band. The shaded bands are the firmware hysteresis zones: ON below the lower threshold, hold until the upper threshold.",
+      "description": "The light on the roof, measured and forecast, against the two limits of each light circuit: on below the lower one, off from the upper one. Since December 27, 2026 the lights go by the light meter in the house, so the points where a light is expected on are only an estimate from the roof.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1448,7 +1424,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Direct canopy-level PPFD from the DFRobot SEN0641 (400\u2013700 nm).",
+      "description": "The light that plants use, from the PAR meter in the house (DFRobot SEN0641), in micromoles per square meter and second. The lights go by it since December 27, 2026, by its average over about half an hour.",
       "fieldConfig": {
         "defaults": {
           "custom": {

@@ -13,7 +13,7 @@ which pushes the latched state to the controller at once. The poll stays as the
 fallback when the broker or this subscriber is down.
 
 The lights themselves stay with their one writer, the controller (#399): its
-lighting policy turns a circuit on for occupancy when the outdoor lux is below
+lighting policy turns a circuit on for occupancy when its light (#2369) is below
 that circuit's ``gl_*_lux_threshold`` inside its photoperiod window
 (``occupancy_lux_low``), and returns it to its automatic decision when the latch
 clears, ``OCCUPANCY_LATCH_MIN`` (15 min) after the last sighting. This module only

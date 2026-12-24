@@ -111,7 +111,7 @@ const RUN_OUTCOME = {
 const VPD_SOURCE = {
   own: "VPD from its own probe",
   peer: "VPD from peer probes",
-  house: "VPD from the house average",
+  house: "VPD from the house reading",
 } as const satisfies Record<VpdSource, string>;
 
 /** `IrrigationLine.fault` (D-IRP-19): the mister watchdog's back-off or latch; its end time follows the words. */
@@ -207,7 +207,7 @@ const FOG_BLOCK_REASON = {
   wet_taper: "Wetting tapered off for the time of day",
   rh_ceiling: "Humidity at the fog ceiling",
   temp_low: "Too cold to fog",
-  vent_interlock: "Waiting for the vent to close",
+  vent_interlock: "Held while the house dries, and for 10 minutes after",
   relay_min_off: "Fog resting between runs",
   sensor_fault: "No indoor reading: equipment off",
   fert_master: "The fertilizer line is open",
@@ -225,7 +225,7 @@ const MOISTURE_BLOCK_REASON = {
   pulse_gap: "Resting between mist pulses",
   leak_detected: "Held: water flowing with every Verdify valve closed",
   water_budget: "Misting held: today's soft water budget is used",
-  vent_interlock: "Waiting for the vent to close",
+  vent_interlock: "Held while the house dries, and for 10 minutes after",
   no_humidity_demand: "Humidity in band: no misting needed",
   no_vpd_demand: "VPD in band: no misting needed",
   engage_delay: "Waiting out the misting engage delay",
@@ -254,15 +254,22 @@ const LIGHT_RESULT = {
 const LIGHT_REASON = {
   auto_disabled: "Automation off",
   time_invalid: "Controller clock not set: lights held off",
-  occupancy_lux_low: "On: someone is in and it is dark outside",
+  occupancy_lux_low: "On: someone is in and it is dark",
   occupancy_hysteresis_hold: "On: someone is in, holding until it is brighter",
   plant_lux_low: "On: too dark for the plants",
   plant_hysteresis_hold: "On: plant light, holding until it is brighter",
   outside_window: "Off: outside the light window",
-  occupancy_lux_unavailable: "Off: someone is in, outdoor light level unknown",
+  occupancy_lux_unavailable: "Off: someone is in, light level unknown",
   lux_sufficient: "Off: enough daylight",
   minutes_met: "Off: today's light minutes are met",
 } as const;
+
+/** `Equipment.light_source`: by which light the lamps go ("The lights go by … now"). */
+const LIGHT_SOURCE = {
+  house: "the light meter in the house",
+  roof: "the weather station on the roof",
+  clock: "the clock",
+} as const satisfies Record<NonNullable<Schemas["Equipment"]["light_source"]>, string>;
 
 /** The target API-20 records (`activity_log.target`), as an Activity row names it. */
 const LIGHT_TARGET = {
@@ -294,8 +301,6 @@ const ALERT_TYPE = {
   band_device_db_divergence: "The controller's band differs from the saved band",
   esp32_push_failed: "A value could not be sent to the controller",
   esp32_reboot: "Controller restarted",
-  firmware_relief_ceiling: "Heat relief venting hit its limit",
-  firmware_vent_latched: "The controller is holding the vent open",
   firmware_version_mismatch: "The controller is not on the expected firmware",
   heap_pressure_critical: "Controller memory critically low",
   heap_pressure_warning: "Controller memory low",
@@ -320,7 +325,7 @@ const ALERT_TYPE = {
   relay_counter_mismatch: "Relay counters and the daily record disagree",
   utility_out_of_baseline: "Yesterday's utility use was unusual",
   drying_refused_all_day: "Drying refused all day on price",
-  probes_disagree: "Wall probes disagree",
+  probes_disagree: "One wall probe differs",
   owner_value_changed: "An owner's value changed on the controller",
   outdoor_none_indoor_degraded: "No outdoor reading and too few indoor probes",
   outdoor_intake_only: "Outdoor air read from the intake probe only",
@@ -386,8 +391,6 @@ const ALERT_ABOUT = {
   band_device_db_divergence: "The edges the controller reports differ from the band the owner saved, by more than 1 °F or 0.10 kPa, on its newest records.",
   esp32_push_failed: "The host tried to send a value to the controller and the send failed.",
   esp32_reboot: "The controller restarted without new firmware; three restarts reported within an hour make it critical.",
-  firmware_relief_ceiling: "The controller reported two or more heat relief vents in a row.",
-  firmware_vent_latched: "The controller reported the vent held open for 10 minutes or more.",
   firmware_version_mismatch: "The firmware the controller reports is not the release pinned for it.",
   heap_pressure_critical: "The controller's free memory fell below 15 kB, the critical line of its hardware budget.",
   heap_pressure_warning: "The controller's free memory fell below 30 kB, the warning line of its hardware budget.",
@@ -412,7 +415,7 @@ const ALERT_ABOUT = {
   relay_counter_mismatch: "Yesterday the controller's own counters and the stored record differed by more than 2 starts or 10 %, or by more than 30 min of run time.",
   utility_out_of_baseline: "Yesterday's electricity, gas or water was over 1.5 times the usual high of the last 30 days, or the meter covered under 70 % of the day.",
   drying_refused_all_day: "Yesterday the house wanted drying, and every time drying was refused because it cost more than the limit.",
-  probes_disagree: "The wall temperature probes were more than 12 °F apart for 30 minutes.",
+  probes_disagree: "A wall temperature probe was more than 12 °F from the middle value of the four for 2 hours.",
   owner_value_changed: "A value the owner set was confirmed, then the controller reported a different value for 15 minutes.",
   outdoor_none_indoor_degraded: "For 10 minutes there was no outdoor reading and fewer than four indoor probes answered.",
   outdoor_intake_only: "The weather station was silent for 30 minutes, so the controller reads outdoor air from the intake probe.",
@@ -881,6 +884,23 @@ const DATA_GAP_STATUS = {
   unrecoverable: "lost",
   ignored: "set aside",
 } as const;
+/**
+ * `SeriesColumns.reason` (API-04): why a day of a `daily.*` key has no value. The light sum sends `v_dli_daily`'s
+ * `unavailable_reason`, the water used `v_daily_scorecard`'s `water_reason`; the time in band sends words already.
+ */
+const DAY_REASON = {
+  source_day_incomplete: "the day is not over yet",
+  source_coverage_low: "the PAR meter reported for less than 98% of the day",
+  source_reading_missing: "no reading from the PAR meter",
+  source_reading_nonfinite: "the light sum cannot be right",
+  source_reading_negative: "the light sum cannot be right",
+  source_reading_out_of_range: "the light sum cannot be right",
+  interior_light_sensor_broken: "no usable light meter at that time",
+  validity_contract_missing: "not recorded whether the light meter was usable",
+  partial_day: "the day is not over yet",
+  unavailable: "no reading from the water meter",
+  incomplete: "the day's water record is incomplete",
+} as const;
 
 /**
  * `DataContinuity.probes[].sensor`: the probes API-36 ages (`PROBES` of verdify_services/system_health.py, as
@@ -902,7 +922,8 @@ const PROBE = {
   "climate.intake_rh": "Intake relative humidity",
   "climate.outdoor_temp_f": "Outdoor temperature",
   "climate.outdoor_rh_pct": "Outdoor relative humidity",
-  "climate.lux": "Indoor light",
+  "climate.lux": "Light in the house, older meter",
+  "climate.ppfd_umol_m2_s": "Light in the house",
   "climate.soil_moisture_south_1": "South Wall soil moisture",
   "climate.soil_temp_south_1": "South Wall soil temperature",
   "climate.soil_ec_south_1": "South Wall soil EC",
@@ -954,6 +975,7 @@ export const WORDS: { readonly [family: string]: { readonly [code: string]: stri
   moisture_block_reason: MOISTURE_BLOCK_REASON,
   light_result: LIGHT_RESULT,
   light_reason: LIGHT_REASON,
+  light_source: LIGHT_SOURCE,
   light_target: LIGHT_TARGET,
   alert_type: ALERT_TYPE,
   alert_about: ALERT_ABOUT,
@@ -995,17 +1017,18 @@ export const WORDS: { readonly [family: string]: { readonly [code: string]: stri
   delivery_source: DELIVERY_SOURCE,
   data_gap_reason: DATA_GAP_REASON,
   data_gap_status: DATA_GAP_STATUS,
+  day_reason: DAY_REASON,
   probe: PROBE,
   flow_table: FLOW_TABLE,
   sending: SENDING,
 };
 export type WordFamily = "state_reason" | "alert_severity" | "alert_status" | "alert_category" | "problem_code" | "line_state" | "fog_block_reason"
-  | "moisture_block_reason" | "light_result" | "light_reason" | "light_target" | "alert_type" | "alert_about" | "equipment" | "run_by_hand" | "band_verdict"
+  | "moisture_block_reason" | "light_result" | "light_reason" | "light_source" | "light_target" | "alert_type" | "alert_about" | "equipment" | "run_by_hand" | "band_verdict"
   | "activity_action" | "irrigation_field" | "unit" | "run_outcome" | "fallback_window" | "vpd_source" | "line_fault" | "program_reject" | "occurrence_reason"
   | "law_rule" | "law_signal" | "law_direction" | "law_hold" | "law_relay" | "relay_state" | "law_lane" | "law_lane_group" | "drying_state" | "drying_verdict"
   | "drying_refusal" | "drying_check" | "limit_source" | "outdoor_source" | "band_source" | "gap_log" | "review_status" | "review_kind"
   | "review_failure" | "proposal_state" | "relay_comparison" | "setting_effect" | "delivery_status" | "delivery_source" | "data_gap_reason"
-  | "data_gap_status" | "probe" | "flow_table" | "sending";
+  | "data_gap_status" | "day_reason" | "probe" | "flow_table" | "sending";
 
 /** True when the table has words for `code` in `family`. */
 export function hasWords(family: string, code: string): boolean {

@@ -16,10 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from verdify_schemas.tunable_registry import (
-    BAND_OWNED_REG,
     CROP_BAND_REG,
-    PLANNER_PUSHABLE_REG,
-    SCHEDULED_POLICY_REG,
 )
 
 INGESTOR_PATH = str(Path(__file__).resolve().parent.parent / "ingestor")
@@ -202,52 +199,8 @@ def test_manual_overlay_source_classification_still_precedes_band_source():
     assert tasks._dispatch_source("mister_all_kpa", {}, {"mister_all_kpa"}) == "manual"
 
 
-def test_live_active_plan_params_are_pushable():
-    """The current planner surface should only contain params the dispatcher
-    knows how to handle. This catches stale setpoint_plan rows that still have
-    ESPHome routes but are not part of any known dispatcher contract.
-
-    A param is "known" if it is planner-pushable, a crop-band/band-owned context
-    param, or a schedule-layer policy param. After the gl_*/irrig_*/direct_wet_*
-    reclassification (planner_pushable -> scheduled_policy), the day/fert masks
-    and per-circuit lighting knobs live in SCHEDULED_POLICY_REG, not
-    PLANNER_PUSHABLE_REG, but they still have legitimate dispatcher routes, so
-    they must be tolerated here rather than flagged as stale orphans.
-    """
-
-    result = subprocess.run(
-        [
-            "docker",
-            "exec",
-            "-i",
-            "verdify-timescaledb",
-            "psql",
-            "-U",
-            "verdify",
-            "-d",
-            "verdify",
-            "-t",
-            "-A",
-            "-c",
-            "COPY (SELECT DISTINCT parameter FROM v_active_plan ORDER BY 1) TO STDOUT",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=True,
-    )
-    active = {line.strip() for line in result.stdout.splitlines() if line.strip()}
-
-    known = set(PLANNER_PUSHABLE_REG) | set(SCHEDULED_POLICY_REG) | set(BAND_OWNED_REG)
-    assert sorted(active - known) == []
-
-
 def test_live_active_plan_has_no_band_owned_rows():
-    """Crop-band params are dispatcher-owned context, not planner waypoints.
-
-    Query setpoint_plan directly rather than v_active_plan so stale active rows
-    from older plans cannot hide behind a newer clean plan.
-    """
+    """Crop-band params are dispatcher-owned context, not planner waypoints."""
     band_sql = ",".join(
         "'" + param.replace("'", "''") + "'"
         for param in sorted(p for p in CROP_BAND_REG if p.startswith("temp_") or p in {"vpd_low", "vpd_high"})

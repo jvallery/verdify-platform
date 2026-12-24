@@ -685,6 +685,21 @@ SUCCESSOR_340 = "340-true-charts.sql"
 SUCCESSOR_340_SHA256 = "600e1ced1eab7c49ad4c3d963eca81f2aa43f27f189e385581e6b29549c5863d"
 SUCCESSOR_340_DIGESTS = SUCCESSOR_339_DIGESTS
 SUCCESSOR_340_MCP_DIGEST = SUCCESSOR_339_MCP_DIGEST
+# Exact341 (#2230): views, functions and tables that nothing reads leave, and the digest function names less. All three
+# seals move. It follows 340.
+SUCCESSOR_341 = "341-objects-without-a-reader.sql"
+SUCCESSOR_341_SHA256 = "22b5283a6ad5c44642bd40c0fd1f09ac258cc80ae45191652bdfc0b214090cf0"
+SUCCESSOR_341_DIGESTS = {
+    "verdify_api_runtime_login": "2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea",
+    "verdify_ingestor_runtime_login": "8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832",
+}
+SUCCESSOR_341_MCP_DIGEST = "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
+# Exact342 (#2204): the ingestor's four ledgers keep 35 days, and the owner can read which queries are slow. No login
+# may read either, so no seal moves. It follows 341.
+SUCCESSOR_342 = "342-short-ledgers.sql"
+SUCCESSOR_342_SHA256 = "781d1eea32f1cb76d9f381e05df3792cc91fba1f3cb804f65408d11a57b28c34"
+SUCCESSOR_342_DIGESTS = SUCCESSOR_341_DIGESTS
+SUCCESSOR_342_MCP_DIGEST = SUCCESSOR_341_MCP_DIGEST
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_AFTER_323 = "2.29.2"
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
@@ -784,6 +799,8 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_338,
         SUCCESSOR_339,
         SUCCESSOR_340,
+        SUCCESSOR_341,
+        SUCCESSOR_342,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -870,6 +887,8 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_338_SHA256,
                 SUCCESSOR_339_SHA256,
                 SUCCESSOR_340_SHA256,
+                SUCCESSOR_341_SHA256,
+                SUCCESSOR_342_SHA256,
             ),
             strict=True,
         ):
@@ -1204,6 +1223,8 @@ COMMIT;"""
         (SUCCESSOR_338, SUCCESSOR_338_DIGESTS),
         (SUCCESSOR_339, SUCCESSOR_339_DIGESTS),
         (SUCCESSOR_340, SUCCESSOR_340_DIGESTS),
+        (SUCCESSOR_341, SUCCESSOR_341_DIGESTS),
+        (SUCCESSOR_342, SUCCESSOR_342_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1381,6 +1402,10 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_339_MCP_DIGEST
         if SUCCESSOR_340 in later:
             expected_mcp = SUCCESSOR_340_MCP_DIGEST
+        if SUCCESSOR_341 in later:
+            expected_mcp = SUCCESSOR_341_MCP_DIGEST
+        if SUCCESSOR_342 in later:
+            expected_mcp = SUCCESSOR_342_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

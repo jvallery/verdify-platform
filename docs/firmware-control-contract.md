@@ -56,16 +56,13 @@ never the firmware globals.
 **The drying cost limit.** `dry_cost_limit_kwh_per_kg`, 0 to 1.5 in steps of 0.05, default 0.7. The controller
 clamps the stored value to the range and uses the compiled default when it cannot be read
 (`climate_law::dry_cost_limit()`), and publishes its readback after restore at boot. The dispatcher sends it only to
-a controller that publishes that readback.
+a controller that publishes that readback. A drying run starts only within the limit, and only within it does the gas
+furnace warm the house for a run (#2186, [`firmware-fsm-spec.md`](firmware-fsm-spec.md) section 4.3).
 
 **Settings the controller reads for climate.** The band anchors, the drying cost limit,
 `manual_override_timeout_min` and the manual run latches, `sw_occupancy_inhibit` with the occupancy state, and the
 soft water budget (`mister_water_budget_gal`, irrigation's). The on-chip band switch `sw_onchip_band_enabled` is
 read-only on the host. Every other value the climate path reads is compiled.
-
-**The policy wire.** The 48-slot policy vector layout stays frozen in `verdify_schemas/policy_vector.py` so that the
-generated firmware files do not change: 5 slots are live settings and 43 are reserved, never written, read or
-shown. Nothing sends a policy vector.
 
 ## 4. Who may write
 
@@ -206,8 +203,40 @@ that went out while Home Assistant was not ready is treated the same way: the de
 when it is ready, but not while a manual light hold runs. Nothing else is repeated, because a loop would fight a
 person's own switch. The rule is `lamp_command_due()` in `firmware/lib/greenhouse_logic.h`.
 
-After a start in full sun both lamps burn for up to a minute and a half. Until the weather station has reported, the
-light sensor in the house counts, and it reads far too low; a lamp then stays on for at least 120 s.
+After a start in full sun both lamps can burn for up to a minute and a half. If the clock is set before a light meter
+has reported, the lamps go by the clock (9.4), and the decision "on" stands for at least 120 s. The first 30 s of them
+pass before Home Assistant is ready for a command.
+
+### 9.4 The light the lamps go by (#2369)
+
+Every second the controller makes one light value for both circuits, for the plants and for a person alike
+(`lamp_light()` in `firmware/lib/greenhouse_logic.h`). The first of these that counts gives it:
+
+| `gl_light_source` | Counts | The light |
+|---|---|---|
+| `house` | The PAR meter in the house, while it reads and has passed its last evening check. Five minutes without an answer, or a value outside 0 to 2,500 umol/m2/s, is no reading. | A running average (first order, 30 minutes), as lux on the roof: 175 umol/m2/s are 40,000 lux. After a restart or a silence it starts with the first reading. |
+| `roof` | The weather station, while its last value is at most `outdoor_staleness_max_s` (600 s) old. A higher setting changes nothing: the controller forgets every outdoor reading after 600 s. | That value |
+| `clock` | Neither counts | None. A circuit burns through its window until its light minutes are met, and a person alone gets no light. |
+
+The settings stay lux on the roof. `gl_<c>_lux_threshold` (40,000) is 175 umol/m2/s at the meter in the house, and
+threshold plus `gl_<c>_lux_hysteresis` (48,000) is 210. The factor and the 30 minutes come from the stored minutes of
+November 25 to December 23, 2026, played through the old rule and this one. The lamps stay off because of the sun for
+2.0 hours a day under both, and switch 2.6 times a day instead of 7.4: shadows cross the place where the meter hangs,
+and the average passes over them.
+
+**The evening check.** The lamps shine on the meter too. After dark it showed 1 with all of them on, and 0 with the
+shelf lamps alone; to switch themselves off by day they would have to add 35, the distance between the two limits. From
+half an hour after sunset to half an hour before sunrise the controller keeps the highest reading. Above 12, a third of
+that distance, the meter does not count until a later night shows less. This finds a meter that is stuck at a high
+value too, but not one that is stuck at 0: the lamps then burn through their window. A restart forgets the last night.
+
+The check sees only lamps that still burn when it begins. With the hours of December 23, 2026 the shelf lamps do so all
+year, until 10 PM. The main lamps do not from April 7 to September 4: they go off at 8 PM, before it begins. In these
+months it cannot see them, unless somebody comes in after dark, and an earlier verdict against the meter ends. Little
+would follow: with the light of June 2026 and main lamps that add 60 at the meter, the sun would switch the lamps 3
+times a day, at most 6 (calculated; by the roof station 13 times, at most 38).
+
+`gl_light_source` is published on change and every 5 minutes.
 
 ## 10. Literals outside the constants file
 
@@ -220,4 +249,5 @@ light sensor in the house counts, and it reads far too low; a lamp then stays on
 | Gap log format, ring size, arming and stopping gates, replay conditions | `firmware/lib/gap_log.h` | Named constants, host-tested in `firmware/test/test_gap_log.cpp` |
 | Manual run minutes (1 to 120) | `greenhouse_logic.h` (`manual_override_minutes()`) | The same range as the registry row and the service |
 | Psychrometric constants of the law | `climate_law.yaml` | Compiled with the law |
+| The light the lamps go by (section 9.4): 175 umol/m2/s for 40,000 lux, the average over 30 minutes, the evening limit of 12 | `greenhouse_logic.h` | Named constants, host-tested in `firmware/test/test_greenhouse_logic.cpp` |
 | Irrigation engine and lighting numbers | `irrigation_program.h`, lighting settings | Unchanged subsystems |

@@ -109,18 +109,6 @@ class TestSchema:
         )
         assert int(val) == 1, "setpoint_clamps is not a hypertable"
 
-    def test_override_activity_view_queryable(self):
-        val = db_query("SELECT count(*) FROM v_override_activity_24h")
-        assert val is not None
-
-    def test_clamp_activity_view_queryable(self):
-        val = db_query("SELECT count(*) FROM v_clamp_activity_24h")
-        assert val is not None
-
-    def test_plan_transition_audit_function_exists(self):
-        val = db_query("SELECT to_regprocedure('fn_plan_transition_audit(text,interval,interval)')::text")
-        assert val == "fn_plan_transition_audit(text,interval,interval)"
-
     def test_setpoint_clamps_carries_plan_transition_metadata(self):
         val = db_query(
             "SELECT count(*) FROM information_schema.columns "
@@ -338,28 +326,6 @@ class TestHeapPressureObservability:
         assert "bool force_on,bool force_off=false" in body
         assert "check_16_heat2_requires_heat1" in invariants
 
-    def test_band_first_open_vent_fog_assist_not_blocked_by_generic_interlock(self):
-        body = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
-        assert "open_vent_fog_assist" in body
-        assert "open_vent_mister_assist" in body
-        assert "open_vent_fog_assist_permitted(mode, relay_out)" in body
-        assert (
-            "polb(verdify_policy::kPF_sw_fog_closes_vent, id(fog_closes_vent)) && vent_is_open && !open_vent_fog_assist"
-            in body
-        )
-        assert (
-            "open_vent_mister_assist || !polb(verdify_policy::kPF_sw_mister_closes_vent, id(mister_closes_vent)) || !vent_is_open"
-            in body
-        )
-
-    def test_greenhouse_state_refresh_registered(self):
-        migration = (REPO_ROOT / "db/migrations/098-greenhouse-state-refresh.sql").read_text()
-        assert "CREATE OR REPLACE FUNCTION refresh_greenhouse_state" in migration
-        assert "CREATE OR REPLACE VIEW v_greenhouse_state" in migration
-        assert "interval '14 days'" in migration
-        assert "Compatibility no-op" in migration
-        assert "ORDER BY equipment, ts DESC, state ASC" in migration
-
     def test_alert_monitor_refreshes_existing_alert_payloads(self):
         body = _tasks_source()
         # 2026-07-11 audit: validation failures must degrade to a fallback
@@ -379,7 +345,7 @@ class TestHeapPressureObservability:
 
 
 class TestBandFirstControlDiagnostics:
-    """band-first controller timers and assist flags must be observable."""
+    """The controller's own control diagnostics, and the columns that keep the history of the retired ones."""
 
     def test_migration_094_applied(self):
         cols = db_query(
@@ -390,28 +356,11 @@ class TestBandFirstControlDiagnostics:
         )
         assert cols == "mist_backoff_timer_s,sealed_timer_s,vent_mist_assist_active,vpd_watch_timer_s"
 
-    def test_firmware_declares_band_first_diagnostic_sensors(self):
-        body = (REPO_ROOT / "firmware/greenhouse/sensors.yaml").read_text()
-        assert "id: ctl_sealed_timer_s" in body
-        assert "id: ctl_vpd_watch_timer_s" in body
-        assert "id: ctl_mist_backoff_timer_s" in body
-        assert "id: ctl_vent_mist_assist_active" in body
-
-    def test_controls_publishes_band_first_diagnostics_and_assist_override(self):
+    def test_controls_publishes_assist_override(self):
         body = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
-        assert "ctl_state.vent_mist_assist_active" in body
         assert 'add("vent_mist_assist")' in body
         # C-m6 (package 4.3): the fog heat assist tag went with the old mode machine.
         assert 'add("fog_heat_assist")' not in body
-        assert "id(ctl_mist_backoff_timer_s).publish_state(" in body
-        assert "id(ctl_vent_mist_assist_active).publish_state(" in body
-
-    def test_entity_map_and_ingestor_route_band_first_diagnostics(self):
-        entity_map = (REPO_ROOT / "ingestor/entity_map.py").read_text()
-        ingestor = (REPO_ROOT / "ingestor/ingestor.py").read_text()
-        for col in ("sealed_timer_s", "vpd_watch_timer_s", "mist_backoff_timer_s", "vent_mist_assist_active"):
-            assert f'"{col}": "{col}"' in entity_map
-            assert col in ingestor
 
     def test_effective_control_diagnostics_are_persisted(self):
         cols = db_query(
@@ -450,17 +399,6 @@ class TestContractDriftGuardrails:
         tasks_source = _tasks_source()
         assert "fn_band_setpoints(now())" in tasks_source
         assert "param in BAND_DRIVEN_PARAMS" in tasks_source
-
-    def test_alert_monitor_covers_obs3_relief_and_latch(self):
-        tasks_source = _tasks_source()
-        assert '"alert_type": "firmware_relief_ceiling"' in tasks_source
-        assert '"alert_type": "firmware_vent_latched"' in tasks_source
-        assert 'sensor_id": "diag.relief_cycle_count"' in tasks_source
-        assert 'sensor_id": "diag.vent_latch_timer_s"' in tasks_source
-        assert "relief >= 2" in tasks_source
-        assert "relief >= 3" in tasks_source
-        assert "latch >= 600" in tasks_source
-        assert "latch >= 1200" in tasks_source
 
     def test_alert_monitor_checks_expected_firmware_pin(self):
         config_source = (REPO_ROOT / "ingestor" / "config.py").read_text()
@@ -509,25 +447,6 @@ class TestContractDriftGuardrails:
         assert "(vent_is_open || willVent)" in controls_source
         assert "willHeat1 = false;" in controls_source
         assert "willHeat2 = false;" in controls_source
-
-    def test_fan_vent_interlock_does_not_blanket_block_vented_moisture(self):
-        controls_source = (REPO_ROOT / "firmware" / "greenhouse" / "controls.yaml").read_text()
-        assert "vent_blocks_moisture" not in controls_source
-        assert "open_vent_fog_assist" in controls_source
-        assert "open_vent_mister_assist" in controls_source
-        assert (
-            "polb(verdify_policy::kPF_sw_fog_closes_vent, id(fog_closes_vent)) && vent_is_open && !open_vent_fog_assist"
-            in controls_source
-        )
-        assert (
-            "const bool mister_vent_ok = open_vent_mister_assist || !polb(verdify_policy::kPF_sw_mister_closes_vent, id(mister_closes_vent)) || !vent_is_open;"
-            in controls_source
-        )
-        assert (
-            "((mode == SEALED_MIST) && fsm_escalated_to_misters) || ctl_state.vent_mist_assist_active;"
-            in controls_source
-        )
-        assert "bool humidity_demand = climate_wet_assist_demand && mister_vent_ok;" in controls_source
 
     def test_post_boot_readback_repair_covers_static_and_planner_paths(self):
         ingestor_source = (REPO_ROOT / "ingestor" / "ingestor.py").read_text()
@@ -678,10 +597,6 @@ class TestSprint18Wiring:
     """Sprint 18: deterministic dispatch — DI-1, PL-5, FW-2, FW-3, OBS-3."""
 
     TASKS_PATH = REPO_ROOT / "ingestor" / "tasks.py"
-    SENSORS_PATH = REPO_ROOT / "firmware" / "greenhouse" / "sensors.yaml"
-    CONTROLS_PATH = REPO_ROOT / "firmware" / "greenhouse" / "controls.yaml"
-    ENTITY_MAP_PATH = REPO_ROOT / "ingestor" / "entity_map.py"
-    INGESTOR_PATH = REPO_ROOT / "ingestor" / "ingestor.py"
 
     @staticmethod
     def _read(path: Path) -> str:
@@ -708,26 +623,6 @@ class TestSprint18Wiring:
         # None of the old magic numbers should survive as standalone dead-band checks.
         for stale in ["abs(last - val) < 0.1", "abs(last - val) < 0.05", "abs(last - val) < 0.02"]:
             assert stale not in body, f"DI-1 left behind an old absolute dead-band check: {stale}"
-
-    # ── PL-5: replan dampening ──
-    def test_pl5_sigma_gate_present(self):
-        body = self._read(self.TASKS_PATH)
-        assert "SIGMA_MULTIPLIER" in body, "PL-5 σ-gate constant must be defined"
-        assert "SIGMA_HISTORY_DAYS" in body, "PL-5 σ-history window constant must be defined"
-        assert "STDDEV(delta)" in body, "PL-5 must compute STDDEV over forecast_deviation_log"
-
-    # ── FW-2: oscillation views ──
-    def test_fw2_view_v_daily_oscillation(self):
-        from conftest import db_query
-
-        val = db_query("SELECT to_regclass('v_daily_oscillation')::text")
-        assert val == "v_daily_oscillation", "FW-2: v_daily_oscillation view missing"
-
-    def test_fw2_view_summary(self):
-        from conftest import db_query
-
-        val = db_query("SELECT to_regclass('v_daily_oscillation_summary')::text")
-        assert val == "v_daily_oscillation_summary", "FW-2: v_daily_oscillation_summary view missing"
 
     # ── FW-3: physics invariants ──
     def test_fw3_invariants_table_defined(self):
@@ -763,31 +658,6 @@ class TestSprint18Wiring:
         )
         assert cols == "relief_cycle_count,vent_latch_timer_s", (
             f"OBS-3 migration 082 did not apply cleanly (got: {cols!r})"
-        )
-
-    def test_obs3_sensors_declared(self):
-        body = self._read(self.SENSORS_PATH)
-        assert "id: ctl_relief_cycle_count" in body, "OBS-3: ctl_relief_cycle_count sensor missing"
-        assert "id: ctl_vent_latch_timer_s" in body, "OBS-3: ctl_vent_latch_timer_s sensor missing"
-
-    def test_obs3_controls_publishes_state(self):
-        body = self._read(self.CONTROLS_PATH)
-        assert "id(ctl_relief_cycle_count).publish_state(" in body, (
-            "OBS-3: controls.yaml must publish relief_cycle_count every cycle"
-        )
-        assert "id(ctl_vent_latch_timer_s).publish_state(" in body, (
-            "OBS-3: controls.yaml must publish vent_latch_timer_s every cycle"
-        )
-
-    def test_obs3_entity_map_routes(self):
-        body = self._read(self.ENTITY_MAP_PATH)
-        assert '"relief_cycle_count": "relief_cycle_count"' in body
-        assert '"vent_latch_timer_s": "vent_latch_timer_s"' in body
-
-    def test_obs3_ingestor_writes_columns(self):
-        body = self._read(self.INGESTOR_PATH)
-        assert "relief_cycle_count" in body and "vent_latch_timer_s" in body, (
-            "OBS-3: ingestor INSERT must cover new columns"
         )
 
 
@@ -1060,7 +930,7 @@ class TestEntityMapCoverage:
     """
 
     # Every non-switch param the dispatcher emits from static code paths. The
-    # planner-driven tactical knobs come from v_active_plan and are too dynamic
+    # planner-driven tactical knobs come from setpoint_plan and are too dynamic
     # to fully enumerate here — but ANY new static addition should extend this
     # set AND be cross-checked against PARAM_TO_ENTITY.
     STATIC_PARAMS = frozenset(
@@ -1121,7 +991,7 @@ class TestPlannerToDispatcherE2E:
     """TE-2 (Sprint 19): seed a setpoint_plan row → run dispatcher → assert a
     setpoint_changes row lands with source='plan' and the correct value.
 
-    Exercises the full v_active_plan → setpoint_dispatcher → DB path.
+    Exercises the full setpoint_plan → setpoint_dispatcher → DB path.
     Mocks push_to_esp32 so the test doesn't drive real hardware.
     """
 

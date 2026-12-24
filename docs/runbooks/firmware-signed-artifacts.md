@@ -248,7 +248,7 @@ use `diagnostics.ts - uptime_s`, because rows lag by 33-37 s on OTA boots.
 | B+2 min | `bash scripts/k3s-smoke.sh device-monitor` | EXACTLY ONE. UNKNOWN naming a Job pod: re-run after 60-90 s. ZERO: re-sample 60 s later. More than one is a real failure that a firmware rollback does not fix |
 | B+2 min | `system_state` `climate_law_state` and `climate_law_constants` | Rows newer than B; the constants hash equals the release's, and no `law_constants_mismatch` row opens |
 | B+3 min | Ingestor log | `seeded=` and `writer_dispatch reason=transport_reconnect`. For 5 minutes, no `ValidationError` or `row failed schema validation` |
-| B+5 min | `climate_action_log` `relay_truth` | heat1 true within about a minute of B if the house is under band low + 3.5 F (the law's `heat1_on_above_low_f`); the furnace waits one minimum off time (300 s) after a boot. Do not use `v_equipment_now`: the reboot's OFF edge is dropped, so it keeps showing heat ON |
+| B+5 min | `climate_action_log` `relay_truth` | heat1 true within about a minute of B if the house is under band low + 3.5 F (the law's `heat1_on_above_low_f`); the furnace waits one minimum off time (300 s) after a boot. Do not use `equipment_state`: the reboot's OFF edge is dropped, so its newest row keeps showing heat ON |
 | B+5 to 10 min | `system_state` `dispatcher_stage` rows after B | `paced ...`, then `ordinary`. `held:readbacks` past 5 minutes: read `missing_params` in the ingestor log. An older `ordinary` row proves nothing |
 | Uptime 360 s or more | `bash scripts/sensor-health-sweep.sh --since '10 minutes' --expected-fw "$V"`, with `--no-water` under a no-water rule | Zero FAIL. This is the decisive sweep: before 360 s a value from before the boot can still read fresh |
 | B+10 min | Newest `setpoint_snapshot` against the desired values | Pushed values confirmed, none mismatched |
@@ -357,7 +357,7 @@ and erases its fallback slot, so a speculative one gives up any automatic revert
 | Temperature | `temp_avg` under 55 F, or under 58 F for 10 minutes. If both heaters read ON, get a person instead: a reboot will not help |
 | Heat | Both heaters off for 10 minutes with `temp_target_delta_f` under -3 |
 | Water | An ON edge on a drip, fertilizer, south or west relay under a no-water rule: send the Stop first (Stop all water, or a `stop` row in `irrigation_command` from an unattended session), then roll back |
-| Log | `Blocked ungranted`, `Blocked center_mister`, `Mister watchdog`, `Heap-guard`, `ALL probes silent` or `No probe update` |
+| Log | `Blocked ungranted`, `Blocked center_mister`, `Mister watchdog`, `No probe answered` or `No indoor temperature and no outdoor reading` |
 | Sweep | A FAIL that survives one re-run with the device connected |
 | Dark | No diagnostics row for 10 minutes in the first hour, or 30 minutes after it, with the ingestor heartbeat fresh and the ingestor retrying |
 

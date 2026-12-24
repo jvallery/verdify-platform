@@ -16,7 +16,8 @@ import { EmptyState, Panel, type PanelState } from "../panel";
 import { Segmented } from "../segmented";
 import { LightButtons, manualUntil, type LightControl } from "../equipment/light-controls";
 import {
-  CIRCUITS, HAND_MINUTES, circuitSettings, completeMean, hasLightSettings, intentWords, minutesOnDays, mismatch, settingHref, stateWord, switchCheck, switchStale, todayOf, windowText,
+  CIRCUITS, HAND_MINUTES, circuitSettings, completeMean, hasLightSettings, houseLimitsText, intentWords, lightSourceText, minutesOnDays, mismatch, settingHref, stateWord, switchCheck,
+  switchStale, todayOf, windowText,
   type Circuit, type HandMinutes, type LightItem,
 } from "./model";
 
@@ -96,11 +97,17 @@ export function ByHandPanel({ controls, items, equipment, minutes, setMinutes, n
 }
 
 // ---------------------------------------------------------------------------------------------------- how they are switched
-/** How they are switched (L-09): through Home Assistant, what happens when it is down, and whether each switch confirmed. */
-export function SwitchingPanel({ items, equipment, now }: { items: readonly (LightItem | undefined)[]; equipment: PanelRead<unknown>; now: number }) {
+/**
+ * How they are switched (L-09): through Home Assistant, what happens when it is down, by which light the controller goes
+ * now and what happens when that meter fails (#2369), and whether each switch confirmed.
+ */
+export function SwitchingPanel({ items, source, equipment, now }: {
+  items: readonly (LightItem | undefined)[]; source: string | null | undefined; equipment: PanelRead<unknown>; now: number;
+}) {
   const state = readState(equipment);
   return <Panel title="How they are switched" thing="the switches" state={state} onRetry={equipment.retry}>
     <p>The controller decides; Home Assistant switches the Lutron switches. If Home Assistant or the network is down, the lights stay as they are until it is back.</p>
+    <p data-light-source={source ?? ""}>{lightSourceText(source)}</p>
     <ul className="lights-checks">
       {CIRCUITS.map((circuit, index) => {
         const check = switchCheck(items[index], now);
@@ -116,17 +123,21 @@ export function SwitchingPanel({ items, equipment, now }: { items: readonly (Lig
 // ---------------------------------------------------------------------------------------------------- settings
 const PENDING: Readonly<Record<string, "requested" | "not_confirmed">> = { requested: "requested", not_confirmed: "not_confirmed" };
 
-/** The twelve settings of each circuit (L-05, L-06) in four groups; each row opens that setting's drawer on Settings. */
-export function SettingsPanel({ items, read }: { items: readonly Setting[] | null; read: PanelRead<unknown> }) {
+/**
+ * The twelve settings of each circuit (L-05, L-06) in four groups; each row opens that setting's drawer on Settings.
+ * Under the daylight thresholds stands what they are at the light meter in the house (API-22's newest day).
+ */
+export function SettingsPanel({ items, circuits, read }: { items: readonly Setting[] | null; circuits: readonly (LightingCircuit | null)[]; read: PanelRead<unknown> }) {
   const base = readState(read);
   const state: PanelState = base === "ready" && !hasLightSettings(items) ? "empty" : base;
+  const limits = circuits.map((circuit) => houseLimitsText(todayOf(circuit)));
   return <Panel title="Settings" thing="the light settings" state={state} onRetry={read.retry} link={{ to: "/settings", label: "All settings" }}
     empty={<EmptyState message="The light settings are not served." />}
     foot="Values as the controller reports them. Open a setting to see its history or change it.">
     <div className="l-cols-2 lights-settings">
-      {CIRCUITS.map((circuit) => <section key={circuit.light} aria-label={`${circuit.name} settings`}>
+      {CIRCUITS.map((circuit, index) => <section key={circuit.light} aria-label={`${circuit.name} settings`}>
         <h3>{circuit.name}</h3>
-        {circuitSettings(circuit.light, items).map(({ group, rows }) => <div key={group.key} className="lights-setting-group">
+        {circuitSettings(circuit.light, items).map(({ group, rows }) => <div key={group.key} className="lights-setting-group" data-group={group.key}>
           <h4 className="eyebrow">{group.title}</h4>
           <ul className="lights-setting-rows">
             {rows.map((row) => <li key={row.param}>
@@ -136,6 +147,7 @@ export function SettingsPanel({ items, read }: { items: readonly Setting[] | nul
               </Link>
             </li>)}
           </ul>
+          {group.key === "daylight" && limits[index] && <p className="meta">{limits[index]}</p>}
         </div>)}
       </section>)}
     </div>

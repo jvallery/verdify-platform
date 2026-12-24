@@ -4178,79 +4178,13 @@ data:
           "description": "Current ESP32 controller mode and lead fan from v_greenhouse_now."
         },
         {
-          "id": 904,
-          "type": "stat",
-          "title": "Cost",
-          "gridPos": {
-            "h": 3,
-            "w": 3,
-            "x": 15,
-            "y": 0
-          },
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "currencyUSD",
-              "decimals": 2,
-              "color": {
-                "mode": "thresholds"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#FDD835",
-                    "value": 5
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 15
-                  }
-                ]
-              }
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "graphMode": "none",
-            "colorMode": "background_solid",
-            "textMode": "value_and_name",
-            "justifyMode": "auto"
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT now() AS time, cost_total AS \"Cost\" FROM v_cost_today",
-              "format": "table",
-              "refId": "A"
-            }
-          ],
-          "description": "Shows current or recent operating cost for this subsystem."
-        },
-        {
           "id": 905,
           "type": "stat",
           "title": "Interior DLI",
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 18,
+            "w": 5,
+            "x": 15,
             "y": 0
           },
           "datasource": {
@@ -4315,8 +4249,8 @@ data:
           "title": "Alerts",
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 21,
+            "w": 4,
+            "x": 20,
             "y": 0
           },
           "datasource": {
@@ -6304,7 +6238,7 @@ data:
               },
               "gridPos": {
                 "h": 8,
-                "w": 8,
+                "w": 12,
                 "x": 0,
                 "y": 18
               },
@@ -6442,8 +6376,8 @@ data:
               },
               "gridPos": {
                 "h": 8,
-                "w": 8,
-                "x": 8,
+                "w": 12,
+                "x": 12,
                 "y": 18
               },
               "targets": [
@@ -6536,68 +6470,6 @@ data:
                   "placement": "bottom"
                 }
               }
-            },
-            {
-              "id": 15,
-              "type": "gauge",
-              "title": "Fan Balance Ratio",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 8,
-                "w": 8,
-                "x": 16,
-                "y": 18
-              },
-              "targets": [
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT now() AS time,\n  CASE WHEN SUM(runtime_fan1_min) + SUM(runtime_fan2_min) = 0 THEN 50\n       ELSE ROUND(100.0 * SUM(runtime_fan1_min) / (SUM(runtime_fan1_min) + SUM(runtime_fan2_min)), 1)\n  END AS \"Fan 1 %\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours'))",
-                  "format": "table",
-                  "refId": "A"
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "percent",
-                  "min": 0,
-                  "max": 100,
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "orange",
-                        "value": null
-                      },
-                      {
-                        "color": "green",
-                        "value": 40
-                      },
-                      {
-                        "color": "orange",
-                        "value": 60
-                      }
-                    ]
-                  }
-                }
-              },
-              "options": {
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "/^C$/",
-                  "values": false
-                },
-                "showThresholdLabels": false,
-                "showThresholdMarkers": true
-              },
-              "transformations": []
             }
           ]
         },
@@ -7712,7 +7584,7 @@ data:
           "title": "ESP32 WiFi RSSI",
           "gridPos": {
             "h": 6,
-            "w": 8,
+            "w": 12,
             "x": 0,
             "y": 47
           },
@@ -7798,8 +7670,8 @@ data:
           "title": "ESP32 Heap Health",
           "gridPos": {
             "h": 6,
-            "w": 8,
-            "x": 8,
+            "w": 12,
+            "x": 12,
             "y": 47
           },
           "datasource": {
@@ -7895,119 +7767,6 @@ data:
             }
           ],
           "description": "Heap trend and fragmentation indicators. Values are KB from ESP32 diagnostics."
-        },
-        {
-          "id": 21,
-          "type": "timeseries",
-          "title": "Controller Timers & Relief",
-          "gridPos": {
-            "h": 6,
-            "w": 8,
-            "x": 16,
-            "y": 47
-          },
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "mode": "palette-classic"
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineInterpolation": "linear",
-                "barAlignment": 0,
-                "lineWidth": 1,
-                "fillOpacity": 12,
-                "gradientMode": "none",
-                "spanNulls": true,
-                "showPoints": "never",
-                "pointSize": 5,
-                "stacking": {
-                  "mode": "none",
-                  "group": "A"
-                },
-                "axisPlacement": "auto",
-                "axisLabel": "",
-                "axisColorMode": "text",
-                "scaleDistribution": {
-                  "type": "linear"
-                },
-                "hideFrom": {
-                  "tooltip": false,
-                  "viz": false,
-                  "legend": false
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  }
-                ]
-              },
-              "unit": "s"
-            }
-          },
-          "options": {
-            "tooltip": {
-              "mode": "multi",
-              "sort": "none"
-            },
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull"
-              ]
-            }
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), vpd_watch_timer_s AS \"VPD Watch\" FROM diagnostics WHERE $__timeFilter(ts) AND vpd_watch_timer_s IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "A"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), sealed_timer_s AS \"Sealed\" FROM diagnostics WHERE $__timeFilter(ts) AND sealed_timer_s IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "B"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), mist_backoff_timer_s AS \"Mist Backoff\" FROM diagnostics WHERE $__timeFilter(ts) AND mist_backoff_timer_s IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "C"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), relief_cycle_count AS \"Relief Cycles\" FROM diagnostics WHERE $__timeFilter(ts) AND relief_cycle_count IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "D"
-            }
-          ],
-          "description": "FSM timer visibility: watch dwell, sealed mist duration, backoff, and thermal relief cycling."
         },
         {
           "id": 23,
@@ -8764,57 +8523,6 @@ data:
           ],
           "description": "Mister runtime by zone; useful for confirming south-first/west-second prioritization and center underperformance.",
           "transparent": true
-        },
-        {
-          "id": 910,
-          "type": "table",
-          "title": "Equipment Now",
-          "gridPos": {
-            "h": 7,
-            "w": 24,
-            "x": 0,
-            "y": 61
-          },
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "options": {
-            "showHeader": true,
-            "cellHeight": "sm",
-            "footer": {
-              "show": false,
-              "reducer": [
-                "sum"
-              ],
-              "countRows": false,
-              "fields": ""
-            }
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT equipment, CASE WHEN state THEN 'ON' ELSE 'OFF' END AS status, to_char(since AT TIME ZONE 'America/Denver', 'HH:MI AM') AS since, ROUND(seconds_ago/60.0) AS min_ago FROM v_equipment_now WHERE equipment IN ('heat1','heat2','fan1','fan2','fog','vent','mister_south','mister_west','mister_center','grow_light_main','grow_light_grow','drip_wall','drip_center') ORDER BY state DESC, equipment",
-              "format": "table",
-              "refId": "A"
-            }
-          ],
-          "description": "Shows the current on/off state of major greenhouse equipment.",
-          "transparent": true,
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "align": "auto",
-                "cellOptions": {
-                  "type": "auto"
-                },
-                "inspect": false
-              }
-            }
-          }
         }
       ],
       "annotations": {
@@ -9244,79 +8952,13 @@ data:
           "description": "Current ESP32 controller state rendered through numeric value mappings so Grafana static images do not drop string-only stats."
         },
         {
-          "id": 904,
-          "type": "stat",
-          "title": "Cost",
-          "gridPos": {
-            "h": 3,
-            "w": 3,
-            "x": 15,
-            "y": 0
-          },
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "unit": "currencyUSD",
-              "decimals": 2,
-              "color": {
-                "mode": "thresholds"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#FDD835",
-                    "value": 5
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 15
-                  }
-                ]
-              }
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "graphMode": "none",
-            "colorMode": "background_solid",
-            "textMode": "value_and_name",
-            "justifyMode": "auto"
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT now() AS time, cost_total AS \"Cost\" FROM v_cost_today",
-              "format": "table",
-              "refId": "A"
-            }
-          ],
-          "description": "Shows current or recent operating cost for this subsystem."
-        },
-        {
           "id": 905,
           "type": "stat",
           "title": "Interior DLI",
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 18,
+            "w": 5,
+            "x": 15,
             "y": 0
           },
           "datasource": {
@@ -9381,8 +9023,8 @@ data:
           "title": "Alerts",
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 21,
+            "w": 4,
+            "x": 20,
             "y": 0
           },
           "datasource": {
@@ -10612,58 +10254,6 @@ data:
             }
           },
           "transparent": true
-        },
-        {
-          "id": 910,
-          "type": "table",
-          "title": "Latest Hydro Reading",
-          "gridPos": {
-            "h": 5,
-            "w": 24,
-            "x": 0,
-            "y": 50
-          },
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "options": {
-            "showHeader": true,
-            "cellHeight": "sm",
-            "footer": {
-              "show": false,
-              "reducer": [
-                "sum"
-              ],
-              "countRows": false,
-              "fields": ""
-            }
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT\n  to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI') AS \"Sample MDT\",\n  concat('pH ', ph, ' / EC ', ec_us_cm, ' / TDS ', tds_ppm) AS \"Chemistry\",\n  water_temp_f AS \"Water F\",\n  battery_pct AS \"Battery %\",\n  CASE\n    WHEN ph_in_range AND ec_in_range AND temp_in_range AND battery_ok THEN 'OK'\n    ELSE concat_ws(', ',\n      CASE WHEN NOT ph_in_range THEN 'pH' END,\n      CASE WHEN NOT ec_in_range THEN 'EC' END,\n      CASE WHEN NOT temp_in_range THEN 'temp' END,\n      CASE WHEN NOT battery_ok THEN 'battery' END\n    )\n  END AS \"Attention\"\nFROM v_hydro_status",
-              "format": "table",
-              "refId": "A"
-            }
-          ],
-          "description": "Shows the latest hydroponic water-quality and system readings.",
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "align": "auto",
-                "cellOptions": {
-                  "type": "auto"
-                },
-                "inspect": false
-              }
-            },
-            "overrides": []
-          },
-          "transparent": true
         }
       ],
       "templating": {
@@ -10717,7 +10307,7 @@ data:
           },
           "gridPos": {
             "h": 3,
-            "w": 3,
+            "w": 4,
             "x": 0,
             "y": 1
           },
@@ -10777,8 +10367,8 @@ data:
           },
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 3,
+            "w": 4,
+            "x": 4,
             "y": 1
           },
           "targets": [
@@ -10824,7 +10414,7 @@ data:
             "colorMode": "value",
             "graphMode": "none"
           },
-          "description": "Current indoor light level from ESP32 ADC",
+          "description": "Light at the older, analog meter in the house. 0 means 2,820 lx or less. Until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
           "transparent": true
         },
         {
@@ -10837,8 +10427,8 @@ data:
           },
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 6,
+            "w": 4,
+            "x": 8,
             "y": 1
           },
           "targets": [
@@ -10887,66 +10477,6 @@ data:
           "description": "Tempest weather station illuminance"
         },
         {
-          "id": 4,
-          "type": "stat",
-          "title": "Transmission",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "gridPos": {
-            "h": 3,
-            "w": 3,
-            "x": 9,
-            "y": 1
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), transmission_pct AS v FROM v_light_transmission ORDER BY ts DESC LIMIT 1",
-              "format": "time_series",
-              "refId": "A"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "percent",
-              "decimals": 1,
-              "color": {
-                "mode": "fixed",
-                "fixedColor": "#FDD835"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 80
-                  }
-                ]
-              }
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ]
-            },
-            "colorMode": "value",
-            "graphMode": "none"
-          },
-          "description": "Indoor lux / outdoor lux \u00d7 100",
-          "transparent": true
-        },
-        {
           "id": 5,
           "type": "stat",
           "title": "Sun Altitude",
@@ -10956,7 +10486,7 @@ data:
           },
           "gridPos": {
             "h": 3,
-            "w": 3,
+            "w": 4,
             "x": 12,
             "y": 1
           },
@@ -11008,15 +10538,15 @@ data:
         {
           "id": 6,
           "type": "stat",
-          "title": "Est. PPFD",
+          "title": "Canopy PPFD",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 15,
+            "w": 4,
+            "x": 16,
             "y": 1
           },
           "targets": [
@@ -11025,7 +10555,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), lux * 0.0185 AS v FROM climate WHERE lux IS NOT NULL ORDER BY ts DESC LIMIT 1",
+              "rawSql": "SELECT $__time(ts), ppfd_umol_m2_s AS v FROM climate WHERE ppfd_umol_m2_s IS NOT NULL ORDER BY ts DESC LIMIT 1",
               "format": "time_series",
               "refId": "A"
             }
@@ -11062,7 +10592,7 @@ data:
             "colorMode": "value",
             "graphMode": "area"
           },
-          "description": "Indoor lux \u00d7 0.0185 (sunlight spectrum conversion)"
+          "description": "Light that plants use, measured by the PAR meter in the house (since November 24, 2026)"
         },
         {
           "id": 7,
@@ -11074,8 +10604,8 @@ data:
           },
           "gridPos": {
             "h": 3,
-            "w": 3,
-            "x": 18,
+            "w": 4,
+            "x": 20,
             "y": 1
           },
           "targets": [
@@ -11124,69 +10654,6 @@ data:
           "description": "Grow light main relay state"
         },
         {
-          "id": 8,
-          "type": "stat",
-          "title": "Circuit Hours",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "gridPos": {
-            "h": 3,
-            "w": 3,
-            "x": 21,
-            "y": 1
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT now() AS time, ROUND(SUM(COALESCE(main_light_hours,0) + COALESCE(grow_light_circuit_hours,0))::numeric, 1) AS v FROM v_lighting_daily WHERE $__timeFilter(ts)",
-              "format": "table",
-              "refId": "A"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "suffix:h",
-              "decimals": 1,
-              "color": {
-                "mode": "fixed",
-                "fixedColor": "#26A69A"
-              },
-              "custom": {
-                "axisLabel": "Hours"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 80
-                  }
-                ]
-              }
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ]
-            },
-            "colorMode": "value",
-            "graphMode": "none"
-          },
-          "description": "Total grow light runtime in selected period",
-          "transparent": true
-        },
-        {
           "type": "row",
           "title": "Indoor Light",
           "gridPos": {
@@ -11203,7 +10670,7 @@ data:
           "id": 9,
           "type": "timeseries",
           "title": "Indoor Lux, Outdoor Lux & Solar Altitude",
-          "description": "Indoor light (sensor), outdoor light (Tempest), and sun angle on one chart. Shows how sun position drives outdoor light, and how glazing transmission reduces it to indoor levels.",
+          "description": "Light at the older, analog meter in the house, light on the roof (Tempest) and sun angle. The glazing and the shadows on the meter keep the indoor line lower. 0 means 2,820 lx or less, because the controller's input cannot show less. From March 16, 2026 until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
@@ -11220,7 +10687,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL AND lux > 0\nORDER BY ts",
+              "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL\nORDER BY ts",
               "format": "time_series",
               "refId": "A"
             },
@@ -11853,7 +11320,7 @@ data:
         },
         {
           "type": "row",
-          "title": "Transmission & Correlation",
+          "title": "Correlation",
           "gridPos": {
             "h": 1,
             "w": 24,
@@ -11865,99 +11332,18 @@ data:
           "options": {}
         },
         {
-          "id": 13,
-          "type": "timeseries",
-          "title": "Light Transmission (%)",
-          "description": "Indoor lux / outdoor lux \u00d7 100. Shows how much outdoor light reaches the sensor through glazing, structure, and obstructions.",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 0,
-            "y": 23
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), transmission_pct AS \"Transmission %\"\nFROM v_light_transmission\nWHERE $__timeFilter(ts)\nORDER BY ts",
-              "format": "time_series",
-              "refId": "A"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "percent",
-              "min": 0,
-              "max": 50,
-              "color": {
-                "mode": "fixed",
-                "fixedColor": "#FDD835"
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineWidth": 2,
-                "fillOpacity": 15,
-                "showPoints": "never",
-                "spanNulls": true,
-                "lineInterpolation": "linear",
-                "axisColorMode": "text",
-                "axisPlacement": "auto",
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Transmission %"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FDD835",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "options": {
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            },
-            "legend": {
-              "calcs": [],
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true
-            }
-          },
-          "transparent": true
-        },
-        {
           "id": 14,
           "type": "timeseries",
           "title": "Solar Altitude vs Indoor Lux",
-          "description": "Correlation between sun angle and indoor light. Shows how glazing angle affects transmission at different sun positions.",
+          "description": "Sun angle and the light at the older, analog meter in the house. Shadows cross that meter at fixed hours, so its light does not simply follow the sun. 0 means 2,820 lx or less. From March 16, 2026 until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
           "gridPos": {
             "h": 8,
-            "w": 12,
-            "x": 12,
+            "w": 24,
+            "x": 0,
             "y": 23
           },
           "targets": [
@@ -12662,131 +12048,12 @@ data:
         },
         {
           "type": "row",
-          "title": "Daily Trends",
-          "gridPos": {
-            "h": 1,
-            "w": 24,
-            "x": 0,
-            "y": 37
-          },
-          "collapsed": false,
-          "panels": [],
-          "options": {}
-        },
-        {
-          "id": 18,
-          "type": "timeseries",
-          "title": "Daily Lutron Circuit Runtime",
-          "description": "Hours of grow light operation per day from daily_summary",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 24,
-            "x": 0,
-            "y": 47
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT ts AS time, main_light_hours AS \"Main Light Hours\"\nFROM v_lighting_daily\nWHERE $__timeFilter(ts) AND main_light_hours > 0\nORDER BY ts",
-              "format": "time_series",
-              "refId": "A"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT ts AS time, grow_light_circuit_hours AS \"Grow Light Hours\"\nFROM v_lighting_daily\nWHERE $__timeFilter(ts) AND grow_light_circuit_hours > 0\nORDER BY ts",
-              "format": "time_series",
-              "refId": "B"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "color": {
-                "mode": "fixed",
-                "fixedColor": "#FDD835"
-              },
-              "custom": {
-                "axisSoftMin": 0,
-                "drawStyle": "bars",
-                "fillOpacity": 15,
-                "lineWidth": 2,
-                "barMaxWidth": 20,
-                "spanNulls": true,
-                "lineInterpolation": "linear",
-                "showPoints": "never",
-                "axisLabel": "Hours",
-                "axisColorMode": "text",
-                "axisPlacement": "auto",
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Main Light Hours"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#73BF69",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Grow Light Hours"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#2196F3",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "options": {
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            },
-            "legend": {
-              "calcs": [],
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true
-            }
-          },
-          "transparent": true
-        },
-        {
-          "type": "row",
           "title": "Solar Forecast",
           "gridPos": {
             "h": 1,
             "w": 24,
             "x": 0,
-            "y": 46
+            "y": 37
           },
           "collapsed": false,
           "panels": [],
@@ -12924,24 +12191,6 @@ data:
             }
           },
           "transparent": true
-        },
-        {
-          "collapsed": false,
-          "gridPos": {
-            "h": 1,
-            "w": 24,
-            "x": 0,
-            "y": 55
-          },
-          "id": 20,
-          "panels": [],
-          "title": "REVIEW \u2014 Sensor Truth & Story Graphs",
-          "type": "row",
-          "options": {},
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          }
         }
       ],
       "templating": {

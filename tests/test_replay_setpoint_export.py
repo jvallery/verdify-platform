@@ -8,9 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-import test_public_band_lineage as original
-
-isolated_pg = original.isolated_pg
+from test_scorecard_semantics import isolated_pg as isolated_pg
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("replay_setpoint_export", ROOT / "scripts/replay_setpoint_export.py")

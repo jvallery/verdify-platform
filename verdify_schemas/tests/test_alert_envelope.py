@@ -28,8 +28,6 @@ from verdify_schemas.alerts import (
     ESP32PushFailedAlert,
     ESP32RebootAlert,
     FanFogPowerMismatchAlert,
-    FirmwareReliefCeilingAlert,
-    FirmwareVentLatchedAlert,
     FirmwareVersionMismatchAlert,
     FogWithoutWaterAlert,
     ForecastActionAlert,
@@ -203,14 +201,6 @@ CASES = {
     "esp32_reboot": (
         ESP32RebootAlert,
         {"uptime_s": 42.0, "reset_reason": "Task WDT", "restarts_60m": 1, "firmware_version": "2026.11.16.a"},
-    ),
-    "firmware_relief_ceiling": (
-        FirmwareReliefCeilingAlert,
-        {"relief_cycle_count": 3, "ceiling_default": 3},
-    ),
-    "firmware_vent_latched": (
-        FirmwareVentLatchedAlert,
-        {"vent_latch_timer_s": 1200},
     ),
     "firmware_version_mismatch": (
         FirmwareVersionMismatchAlert,

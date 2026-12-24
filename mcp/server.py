@@ -1176,7 +1176,11 @@ async def mcp_ready(_request):
 
 @mcp.tool()
 async def climate() -> str:
-    """Get current greenhouse climate readings (temp, VPD, RH, dew point, zone sensors, outdoor)."""
+    """Get current greenhouse climate readings (temp, VPD, RH, dew point, zone sensors, outdoor).
+
+    lux is the older light meter in the house; 0 means 2,820 lx or less. Until the first firmware built after
+    December 24, 2026, readings above 0 are 2,820 lx too low.
+    """
     conn = await _db()
     try:
         row = await conn.fetchrow("""
@@ -1246,7 +1250,7 @@ async def scorecard(target_date: str = "", include_realized_dryout: bool = False
     (migration 309, #1623) has ONE temperature/VPD measurement basis: the dynamic
     served house band (band_house_* audit rows). compliance_pct /
     temp_compliance_pct / vpd_compliance_pct are the shares of 5-minute
-    house-average buckets inside that band (migration 290's daily_band_compliance;
+    house-reading buckets inside that band (migration 290's daily_band_compliance;
     the database writes them). Stress hours are the hours below or above that band
     per axis and can overlap. They are not fixed-panel crop outcomes; coverage is
     unverified and no center probe is measured. Never widen the served band to
@@ -1560,11 +1564,8 @@ async def outcome_kpi(target_date: str = "") -> str:
             FROM fn_realized_solar_night_dryout($1::date, $1::date, $2)
             ORDER BY episode_started_at
             """
-        # #498: the migration-202 single-day function, not the whole-window
-        # view — v_climate_action_daily_scorecard evaluates the effectiveness
-        # fan-out (fn_equip_at/fn_setpoint_at per action row) at ~6 min of DB
-        # CPU per call; the function is byte-identical for one Denver-local
-        # date and prunes to that day's chunks (~5 s measured in prod).
+        # #498: the function reads one Denver-local date and prunes to that
+        # day's chunks (~5 s measured in prod).
         actions_sql = """
             SELECT climate_action,
                    decisions,
@@ -2438,7 +2439,6 @@ async def outcome_kpi(target_date: str = "") -> str:
                     "fn_climate_action_daily_scorecard",
                     "v_water_attribution_daily",
                     "v_energy_estimate_reconciliation",
-                    "v_resource_accounting_health",
                     "v_dli_daily",
                     "dli_validity_intervals",
                     "climate",
@@ -3523,7 +3523,7 @@ async def band_profile_preview(
     control law's minimum widths anywhere in the day), night_floor (the law's drying line, vpd_low plus its drying
     margin, under the night floor anywhere in the night; guardrails carries the numbers); warning: overshoot,
     dewpoint_unreached), the night heat estimate for both, the expected night VPD,
-    measured (the last 24 h of the house average on t) and forecast (outdoor). Unknown values are null, never 0.
+    measured (the last 24 h of the house reading on t) and forecast (outdoor). Unknown values are null, never 0.
 
     There is no band write tool: the band is operator-owned and is saved on the dashboard (Control → Band). Refusals
     return the Problem JSON with isError: invalid_request (day), unknown_target (an anchor that is not a house band
@@ -3675,9 +3675,9 @@ async def crop_lifecycle(crop_id: int) -> str:
 # IRRIGATION WRITES (VD-64, #1177; VD-61, #1174)
 # ═══════════════════════════════════════════════════════════════
 # Thin adapters over verdify_services.irrigation.writes: the same validation, refusal codes and activity row as the
-# operator API's API-IRR-03 to -08 and -13, and the same JSON. The actor comes only from current_actor(). None of them
-# reads plan_delivery_log or planner_trigger_ledger, so a water write never satisfies or fails a trigger. verdify_services
-# and mcp.types are imported inside the functions: CI loads this module under a FastMCP stub without the MCP runtime.
+# operator API's API-IRR-03 to -08 and -13, and the same JSON. The actor comes only from current_actor().
+# verdify_services and mcp.types are imported inside the functions: CI loads this module under a FastMCP stub without the
+# MCP runtime.
 
 ScheduleLineId = Literal["L01", "L02", "L04", "L05", "L06", "L07", "L08", "L09", "L10"]
 MisterLineId = Literal["L04", "L07", "L09"]

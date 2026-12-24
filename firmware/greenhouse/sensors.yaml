@@ -232,11 +232,11 @@ sensor:
     state_class: measurement
     accuracy_decimals: 0
     lambda: |-
-      // ADC baseline offset: 0.142V at 12dB attenuation = 2820 lux phantom reading.
-      // Subtract offset voltage before scaling.  Confirmed by 72h of nighttime data
-      // reading a constant 2820 lux while Tempest reads 0.
-      float v = id(lux_raw_v).state - 0.142f;
-      if (v < 0.0f) v = 0.0f;
+      // 0.1425 V: ESP-IDF reports raw count 0 at 12 dB as 142 mV. It means "2,820 lx or less", not an offset, and is sent as 0.
+      // 5/3.3: the board divides the meter's 5 V down to 3.3 V at the pin.
+      // 65535/5: the meter's range, 0 to 65,535 lx as 0 to 5 V (assumed). No factor: on grey days it agrees with the PAR meter.
+      const float v = id(lux_raw_v).state;
+      if (v < 0.1425f) return 0.0f;
       return v * (5.0f/3.3f) * (65535.0f/5.0f);
     filters:
       - clamp:
@@ -702,9 +702,10 @@ sensor:
       - timeout: 300s
 
   # PAR quantum sensor at canopy height (#1184, par_probe at address 10):
-  # function 03, holding register 0x0000, 1 count = 1 µmol/m²/s. Telemetry only;
-  # no control logic reads it. While the meter is absent or silent the value is
-  # unavailable (timeout) and the interior DLI entities keep ADR-0008's reason.
+  # function 03, holding register 0x0000, 1 count = 1 µmol/m²/s. The lamps go by
+  # it (#2369, lamp_light()), no other control does. While the meter is absent or
+  # silent the value is unavailable (timeout), and the lamps go by the roof station.
+  # The database makes the light sum from it (v_dli_daily).
   - platform: modbus_controller
     id: canopy_ppfd
     name: "Canopy PPFD"
@@ -745,7 +746,7 @@ sensor:
   # Outdoor weather — now sourced from Tempest UDP (see external_sensors.yaml)
   # Legacy HA imports removed. Tempest sensors: tempest_outdoor_temp, tempest_outdoor_rh, tempest_illuminance
 
-  # Expose Tempest illuminance as outdoor reference for grow light automation
+  # The weather station's light. The lamps go by it while the meter in the house does not count (lamp_light()).
   - platform: template
     id: outdoor_illuminance
     name: "Outdoor Illuminance"
@@ -878,63 +879,6 @@ sensor:
       if(ok(id(last_south_ms), id(south_wall_temperature).state, id(south_wall_humidity).state, id(vpd_south).state)) n++;
       if(ok(id(last_east_ms), id(east_wall_temperature).state, id(east_wall_humidity).state, id(vpd_east).state)) n++;
       return (float)n;
-
-  # OBS-3 (Sprint 18): firmware control-state exposure for planner feedback.
-  # ControlState.relief_cycle_count and vent_latch_timer_ms are firmware-
-  # internal breaker state — when they're nonzero the firmware is
-  # silently refusing to seal (max_relief_cycles hit) or latched in
-  # VENTILATE (post-relief timeout). The planner needs to see this to
-  # know her seal requests are being rejected; see Sprint 16's OBS-1e
-  # for the "silent overrides invisible to the planner" origin story.
-  #
-  # These are lambda-less push sensors: controls.yaml main interval lambda
-  # calls publish_state() on them at the end of each determine_mode()
-  # cycle. Unit for vent_latch is seconds (ms in firmware state divided
-  # by 1000 at publish time, for human readability in Grafana + MCP).
-  - platform: template
-    id: ctl_relief_cycle_count
-    name: "Relief Cycle Count"
-    entity_category: diagnostic
-    accuracy_decimals: 0
-
-  # Sprint 19 followup: rename from "Vent Latch Timer (s)" — the parens
-  # slugified the object_id to vent_latch_timer__s_ (double underscore,
-  # trailing underscore), which didn't match entity_map.py's
-  # "vent_latch_timer_s" key, so the value never reached the DB column.
-  # Unit is already expressed by unit_of_measurement.
-  - platform: template
-    id: ctl_vent_latch_timer_s
-    name: "Vent Latch Timer s"
-    entity_category: diagnostic
-    unit_of_measurement: "s"
-    accuracy_decimals: 0
-
-  - platform: template
-    id: ctl_sealed_timer_s
-    name: "Sealed Timer s"
-    entity_category: diagnostic
-    unit_of_measurement: "s"
-    accuracy_decimals: 0
-
-  - platform: template
-    id: ctl_vpd_watch_timer_s
-    name: "VPD Watch Timer s"
-    entity_category: diagnostic
-    unit_of_measurement: "s"
-    accuracy_decimals: 0
-
-  - platform: template
-    id: ctl_mist_backoff_timer_s
-    name: "Mist Backoff Timer s"
-    entity_category: diagnostic
-    unit_of_measurement: "s"
-    accuracy_decimals: 0
-
-  - platform: template
-    id: ctl_vent_mist_assist_active
-    name: "Vent Mist Assist Active"
-    entity_category: diagnostic
-    accuracy_decimals: 0
 
   - platform: template
     id: controller_local_hour
@@ -1300,16 +1244,8 @@ sensor:
 ################################################################################
 # 7. CONFIGURATION / SET‑POINT OUTPUTS  – entity_category fixed to “diagnostic”
 #
-# Readback truth decision (tranche 2, #586, audit §8.9): cfg_* readbacks of
-# policy wire fields are DEVICE-CONFIRMED TRUTH — while an experiment manifest
-# is armed they report the ACTIVE policy value (verdify_policy::policy_read /
-# _read_b), i.e. exactly what the control tick consumes; while inactive they
-# report the legacy global, unchanged from pre-Lane-E behavior. The
-# cfg_first_pull_ok NAN guard applies only to the legacy path: it exists to
-# avoid echoing unconfirmed NVS defaults as registry truth, whereas an armed
-# policy value is engine truth independent of any registry push, so it is
-# never blanked (guards on migrated readbacks are `!cfg_first_pull_ok &&
-# !policy_experiment_active()`).
+# The cfg_first_pull_ok NAN guard exists to avoid echoing unconfirmed NVS
+# defaults as registry truth.
 ################################################################################
 
   # ─── Temperature band & hysteresis (°F) ────────────────────────────────
@@ -1406,9 +1342,9 @@ sensor:
 
   # --------------------------------------------------------------------------
   # 8. DLI — availability-bearing interior crop evidence (B5 / ADR-008)
-  # The physical interior sensor is broken.  Keep the legacy proxy accumulator
-  # internal for forensics, but publish NAN until an operator validates a
-  # replacement sensor.  Companion text sensors below carry reason/provenance.
+  # The database makes the light sum from the canopy PAR meter (v_dli_daily).
+  # Keep the legacy proxy accumulator internal for forensics, but publish NAN.
+  # Companion text sensors below carry reason/provenance.
   # --------------------------------------------------------------------------
   - platform: template
     id: dli_sensor
@@ -1508,8 +1444,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return (float)verdify_policy::policy_read(verdify_policy::kPF_mister_engage_delay_s, id(mister_engage_delay_s));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return (float)id(mister_engage_delay_s);
 
   # ─── Sprint-15: summer thermal-driven vent gate readbacks ─────────
   # 5 tunable readbacks + 2 live outdoor readings firmware compares
@@ -1526,8 +1462,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return (float)verdify_policy::policy_read(verdify_policy::kPF_outdoor_staleness_max_s, id(outdoor_staleness_max_s));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return (float)id(outdoor_staleness_max_s);
 
   # Periodic consumed-config samples: switch callbacks deduplicate unchanged values.
   - platform: template
@@ -1538,8 +1474,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return verdify_policy::policy_read_b(verdify_policy::kPF_sw_direct_wet_gate_enabled, id(direct_wet_gate_enabled)) ? 1.0f : 0.0f;
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return id(direct_wet_gate_enabled) ? 1.0f : 0.0f;
 
   # Live outdoor readings (firmware exposes the values it's actually
   # comparing). Useful for Iris to see whether the gate is data-poor
@@ -1593,8 +1529,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return (float)verdify_policy::policy_read(verdify_policy::kPF_mister_min_off_s, id(mister_min_off_s));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return (float)id(mister_min_off_s);
 
   - platform: template
     id: cfg_mister_water_budget_gal
@@ -1605,8 +1541,8 @@ sensor:
     entity_category: diagnostic
     update_interval: 30s
     lambda: |-
-      if (!id(cfg_first_pull_ok) && !verdify_policy::policy_experiment_active()) return NAN;
-      return verdify_policy::policy_read(verdify_policy::kPF_mister_water_budget_gal, id(mister_water_budget_gal));
+      if (!id(cfg_first_pull_ok)) return NAN;
+      return id(mister_water_budget_gal);
 
   - platform: template
     id: cfg_gl_main_target_light_minutes

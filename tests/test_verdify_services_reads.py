@@ -192,10 +192,6 @@ def test_now_reads_no_plan_no_mode_and_no_experiment():
     assert "daily_review_missed" not in reads._ALERT_FACTS_SQL
     assert "fn_mcp_armed_assignment_context" not in reads._CLOCK_SQL
     assert "mode_reason" not in reads._NOW_NEWEST_ENTITIES and "mode_reason" not in reads.REASON_ENTITIES
-    # Settings, Now and API-09 read no active plan (climate refactor 4.2).
-    for path in ("verdify_services/settings.py", "verdify_services/reads.py"):
-        code = "\n".join(line for line in (ROOT / path).read_text().splitlines() if not line.lstrip().startswith("#"))
-        assert "FROM v_active_plan" not in code, path
 
 
 # ── the leak: flow_stopped_at() is the shared VD-72 rule ────────────────────
@@ -624,7 +620,7 @@ def test_routes_call_the_services_and_validate_days(monkeypatch):
         "auto_reason": None,
     }
     empty = {"code": None, "since": None, "observed_at": None}
-    assert (body["fog_block_reason"], body["moisture_block_reason"]) == (empty, empty)
+    assert (body["fog_block_reason"], body["moisture_block_reason"], body["light_source"]) == (empty, empty, None)
     assert "mode_reason" not in body
     assert client.get("/v1/water/daily").json() == {"from": "2026-11-01", "to": "2026-11-02", "days": []}
     assert client.get("/v1/water/daily?days=90").status_code == 200
@@ -680,9 +676,14 @@ def test_equipment_reads_the_two_reasons_in_its_snapshot():
                 {"key": "grow_light_main", "reason": "plant_hysteresis_hold"},
                 {"key": "grow_light_grow", "reason": None},
             ],
+            reads._NEWEST_STATES_SQL: [{"entity": "gl_light_source", "value": "house", "ts": AT}],
         }
     )
     result = asyncio.run(reads.equipment(conn))
+    # By which light the lamps go (#2369): the controller says it every five minutes, so ten bound the read.
+    assert result.light_source == "house"
+    said = next(args for sql, args in conn.sent if sql == reads._NEWEST_STATES_SQL)
+    assert said == (["gl_light_source"], timedelta(minutes=10))
     # Each light's controller reason (#1335), while the controller reports.
     reasons = {item.equipment: item.auto_reason for item in result.items if item.group == "light"}
     assert reasons == {"grow_light_main": "plant_hysteresis_hold", "grow_light_grow": None}
@@ -715,9 +716,31 @@ def test_equipment_reads_the_two_reasons_in_its_snapshot():
     assert [error.message for error in errors] == []
 
 
+@pytest.mark.parametrize(
+    ("value", "climate_s", "light"),
+    [("roof", 20, "roof"), ("clock", 20, "clock"), ("roof", 301, None), ("candle", 20, None), (None, 20, None)],
+)
+def test_equipment_says_by_which_light_the_lamps_go_only_while_the_controller_does(value, climate_s, light):
+    clock = {"heartbeat_at": AT, "climate_at": AT - timedelta(seconds=climate_s), "at": AT}
+    answers = dict.fromkeys(
+        (
+            reads._EQUIPMENT_TRACKS_SQL,
+            reads._EQUIPMENT_NEWEST_SQL,
+            reads._SYSTEM_TRACKS_SQL,
+            reads._SYSTEM_NEWEST_SQL,
+            reads._LIGHT_TIMERS_SQL,
+            reads._LIGHT_REASONS_SQL,
+        ),
+        [],
+    )
+    newest = [{"entity": "gl_light_source", "value": value, "ts": AT}]
+    conn = ReadsConn({**answers, reads._REPORTING_SQL: [clock], reads._NEWEST_STATES_SQL: newest})
+    assert asyncio.run(reads.equipment(conn)).light_source == light
+
+
 def test_the_reasons_are_controller_entities_the_ingestor_writes():
     from_map = (ROOT / "ingestor/entity_map.py").read_text()
-    for entity in reads.REASON_ENTITIES:
+    for entity in (*reads.REASON_ENTITIES, reads.LIGHT_SOURCE_ENTITY):
         assert f'"{entity}": "{entity}"' in from_map, entity
 
 
@@ -1106,7 +1129,7 @@ def test_settings_rows_read_no_plan_block_and_add_the_band_in_force(monkeypatch)
     assert rows["band_west_vpd_high"].readback.reason == reads.NO_BAND_ROW
     assert rows["band_house_temp_low"].readback.value == 75.0
     sent = dict(conn.sent)
-    assert not any("setpoint_plan" in sql or "v_active_plan" in sql for sql in sent)
+    assert not any("setpoint_plan" in sql for sql in sent)
     zones, roles, params, window = sent[reads._BAND_IN_FORCE_SQL]
     assert (len(zones), params[0], params[-1], window) == (
         30,
@@ -1226,7 +1249,7 @@ def test_activity_page_fills_the_readback_state_of_setting_writes_only(monkeypat
 def test_the_one_open_alert_count_is_alerts_open_count():
     assert reads.AlertCounts is alerts.AlertCounts
     assert reads.Now.model_fields["alerts"].annotation is alerts.AlertCounts
-    assert "v_open_alerts" not in reads._ALERT_FACTS_SQL and alerts.OPEN_PREDICATE in reads._ALERT_FACTS_SQL
+    assert alerts.OPEN_PREDICATE in reads._ALERT_FACTS_SQL
     assert not hasattr(reads, "_ALERTS_SQL")
 
 

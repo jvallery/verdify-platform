@@ -154,8 +154,6 @@ spec:
             # ESP32 Noise PSK. DEVICE-AFFECTING (handoff §6) — sealing/rotating
             # this is gated on exact-target validation and must never trigger
             # a re-flash. Referenced by name only; never a value in this tree.
-            # NOTE: ingestor.py also reads esp32_api_key from the greenhouses DB
-            # row which OVERRIDES this env (ingestor.py:1987-1993).
             - name: ESP32_API_KEY
               valueFrom:
                 secretKeyRef:

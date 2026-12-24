@@ -62,15 +62,13 @@ READS_OBJECTS = (
     ("setpoint_clamps", "TABLE"),
     ("plan_journal", "TABLE"),
     ("plan_journal plan_journal_pkey", "CONSTRAINT"),
-    ("v_active_plan", "VIEW"),
     ("crop_band_anchors", "TABLE"),
     ("diagnostics", "TABLE"),
 )
 # 259 grants these to the MCP duty; VD-74 grants them, and the rest below, to the dashboard duty.
 STAND_IN_GRANTS = """
 GRANT SELECT ON public.alert_log, public.climate, public.equipment_state, public.setpoint_changes,
-    public.setpoint_clamps, public.setpoint_snapshot, public.system_state, public.v_active_plan,
-    public.diagnostics TO verdify_mcp_runtime, verdify_dashboard_runtime;
+    public.setpoint_clamps, public.setpoint_snapshot, public.system_state, public.diagnostics TO verdify_mcp_runtime, verdify_dashboard_runtime;
 GRANT SELECT ON public.v_desired_state_current, public.v_irrigation_day_coverage TO verdify_dashboard_runtime;
 GRANT SELECT, INSERT ON public.activity_log TO verdify_dashboard_runtime;
 GRANT USAGE ON SEQUENCE public.activity_log_id_seq TO verdify_dashboard_runtime;

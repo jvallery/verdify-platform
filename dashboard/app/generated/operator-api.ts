@@ -663,7 +663,7 @@ export interface paths {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** Minutes, pulses and gallons per day by zone, line or cause (v_irrigation_minutes_daily), up to 400 days */
+        /** Minutes, pulses and gallons per day by zone, line or cause, up to 400 days */
         readonly get: operations["API-IRR-10"];
         readonly put?: never;
         readonly post?: never;
@@ -803,7 +803,7 @@ export interface paths {
         };
         /**
          * The grow lights by day: on time, starts, the policy in force and qualified light minutes against target
-         * @description Graphs → Lighting (#1357). One entry per America/Denver day the window touches, up to now, for main and grow: on time and starts from the Lutron readback over the whole day; the controller's readback of its ON threshold, hysteresis, start hour, cutoff hour and target light minutes in force at the day's end; and the qualified light minutes, v_lighting_minutes_status_now's rule for every day: each minute from the start hour to the cutoff (or now) counts once when its mean Tempest outdoor lux is at or above the ON threshold or the light was on. No DLI until the PAR meter (#1184). Windows up to 31 days.
+         * @description Graphs → Lighting (#1357). One entry per America/Denver day the window touches, up to now, for main and grow: on time and starts from the Lutron readback over the whole day; the controller's readback of its ON threshold, hysteresis, start hour, cutoff hour and target light minutes in force at the day's end; and the qualified light minutes, by the controller's rule: each minute from the start hour to the cutoff (or now) counts once when the light the lamps went by was at or above the ON threshold or the light was on. That light is the running average of the meter in the house, or the roof's while the controller says so (gl_light_source) and on the days before it said anything (docs/firmware-control-contract.md, section 9.4). The daily light sum is not here: API-04 serves it as daily.dli_mol_m2_day, from the PAR meter (#1184). Windows up to 31 days.
          */
         readonly get: operations["API-22"];
         readonly put?: never;
@@ -1495,7 +1495,7 @@ export interface components {
                 readonly vpd_min_kpa: number;
             };
             readonly law_lines: components["schemas"]["BandLawLines"];
-            /** @description The last 24 h of the measured house average on t, by America/Denver clock time: a step before now holds today's 10-min bucket, a later step yesterday's */
+            /** @description The last 24 h of the measured house reading on t, by America/Denver clock time: a step before now holds today's 10-min bucket, a later step yesterday's */
             readonly measured: {
                 /** @description Per step, the bucket its values come from; null if none */
                 readonly at: readonly (number | null)[];
@@ -2008,6 +2008,11 @@ export interface components {
                  */
                 readonly state: "on" | "off" | "unknown";
             }[];
+            /**
+             * @description By which light the lamps go: the light meter in the house, the weather station on the roof while that one is silent or failed its evening check, or the clock while neither counts (gl_light_source, #2369); null while the controller is not reporting or has not said it for ten minutes
+             * @enum {string|null}
+             */
+            readonly light_source?: "house" | "roof" | "clock" | null;
             /** @description What holds the misters off */
             readonly moisture_block_reason?: components["schemas"]["ReasonState"];
         };
@@ -2114,7 +2119,7 @@ export interface components {
             readonly vpd_member?: boolean | null;
             readonly vpd_reserve_min?: number | null;
             /**
-             * @description Own probe, peer mean or house average (D-IRP-13)
+             * @description Own probe, peer mean or house reading (D-IRP-13)
              * @enum {string|null}
              */
             readonly vpd_source?: "own" | "peer" | "house" | null;
@@ -2548,13 +2553,13 @@ export interface components {
                     readonly date: string;
                     /** @description OFF threshold: ON plus the hysteresis */
                     readonly lux_off: number | null;
-                    /** @description ON threshold, outdoor lux */
+                    /** @description ON threshold, lux on the roof */
                     readonly lux_on: number | null;
                     /** @description Seconds the Lutron readback was on in the day */
                     readonly on_s: number;
                     /** @description Today: counted up to now */
                     readonly partial: boolean;
-                    /** @description Minutes in the window with enough outdoor light or the light on; null without a policy readback */
+                    /** @description Minutes in the window with enough light or the light on; null without a policy readback */
                     readonly qualified_min: number | null;
                     /** @description The photoperiod window's start, local hour; null without a readback */
                     readonly start_hour: number | null;
@@ -2562,6 +2567,10 @@ export interface components {
                     readonly starts: number;
                     /** @description Target qualified light minutes */
                     readonly target_min: number | null;
+                    /** @description The OFF threshold, the same way */
+                    readonly umol_off: number | null;
+                    /** @description The ON threshold as the light meter in the house counts it, µmol/m²/s: 175 are 40,000 lux on the roof */
+                    readonly umol_on: number | null;
                     /** @description Minutes of the window counted so far */
                     readonly window_min: number | null;
                 }[];
@@ -2715,7 +2724,7 @@ export interface components {
             readonly start_at: string;
         };
         readonly Now: {
-            /** @description The one open-alert count every surface shows (nav, Now, Activity, API-14, MCP alerts): the unacknowledged (disposition open) v_open_alerts rows with repeats of one alert_type and sensor_id counted once (a merged row counts while any of its repeats is unacknowledged), by severity. It equals the rows with status open that API-14 returns (verdify_services.alerts.open_count) */
+            /** @description The one open-alert count every surface shows (nav, Now, Activity, API-14, MCP alerts): the unacknowledged (disposition open) alert rows with repeats of one alert_type and sensor_id counted once (a merged row counts while any of its repeats is unacknowledged), by severity. It equals the rows with status open that API-14 returns (verdify_services.alerts.open_count) */
             readonly alerts: {
                 readonly critical: number;
                 readonly info: number;
@@ -2822,7 +2831,7 @@ export interface components {
             readonly server_time: string;
             /** @description The greenhouse snapshot (#1346): the newest 3-5 sentence summary the local Cortex model wrote from the current conditions (CronJob verdify-greenhouse-brief); null when none was written in the last 2 h */
             readonly snapshot?: components["schemas"]["Snapshot"] | null;
-            /** @description Device writer health (Round 2 #1): the writer-health tile and the stuck-delivery banner. age_s is the setpoints pipeline age (v_data_pipeline_health source setpoints: the newest setpoint push or device-reported change). stuck is true while the setpoint_delivery_stuck alert is open. differing counts settings whose effective value has differed from the newest readback for more than 10 min, leaving out clamped ones */
+            /** @description Device writer health (Round 2 #1): the writer-health tile and the stuck-delivery banner. age_s is the setpoints pipeline age (the newest setpoint push or device-reported change). stuck is true while the setpoint_delivery_stuck alert is open. differing counts settings whose effective value has differed from the newest readback for more than 10 min, leaving out clamped ones */
             readonly writer: {
                 readonly age_s: number | null;
                 readonly differing: number;
@@ -4259,7 +4268,7 @@ export interface operations {
                 /** @description next_cursor from the previous page */
                 readonly cursor?: components["parameters"]["Cursor"];
                 readonly limit?: components["parameters"]["Limit"];
-                /** @description open (default) = every v_open_alerts row, acknowledged ones included. recent = open plus those resolved in the last 24 h. Repeats of one alert_type and sensor_id come back as one row with count and first and last seen; a merged row has status open while any of its repeats is unacknowledged. The rows with status open are the one open-alert count (API-02 alerts.open) */
+                /** @description open (default) = every alert that is not resolved or suppressed, acknowledged ones included. recent = open plus those resolved in the last 24 h. Repeats of one alert_type and sensor_id come back as one row with count and first and last seen; a merged row has status open while any of its repeats is unacknowledged. The rows with status open are the one open-alert count (API-02 alerts.open) */
                 readonly status?: "open" | "recent";
             };
             readonly header?: never;

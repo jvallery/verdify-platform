@@ -3,12 +3,8 @@
 Every grower/operator action lands in one of these:
 - Treatment: pesticide / fungicide / fertigation application with rate + PHI/REI
 - Harvest: yield event with weight, count, revenue
-- IrrigationLog / IrrigationSchedule: retired compatibility rows. Canonical
-  irrigation state is v_irrigation_schedule_current plus
-  v_irrigation_fertigation_runs.
-- LabResult: full nutrient panel from external lab
+- IrrigationLog / IrrigationSchedule: retired compatibility rows
 - MaintenanceLog: equipment service, cost, next-due
-- ConsumablesLog: inventory (fertilizer, growing media, pest control)
 """
 
 from __future__ import annotations
@@ -159,11 +155,7 @@ class IrrigationLog(BaseModel):
 
 
 class IrrigationSchedule(BaseModel):
-    """Retired compatibility row.
-
-    Canonical current schedule state is v_irrigation_schedule_current, sourced
-    from active-plan values and ESP32 observed/readback state.
-    """
+    """Retired compatibility row."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -177,38 +169,6 @@ class IrrigationSchedule(BaseModel):
     notes: str | None = None
     created_at: AwareDatetime | None = None
     updated_at: AwareDatetime | None = None
-
-
-class LabResult(BaseModel):
-    """lab_results table row — full nutrient panel from an external lab."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: int | None = None
-    ts: AwareDatetime | None = None
-    greenhouse_id: str = "vallery"
-    sample_type: str = Field(..., min_length=1)
-    zone: str | None = None
-    crop_id: int | None = None
-    lab_name: str | None = None
-    sampled_at: DateType | None = None
-    ph: float | None = Field(default=None, ge=0, le=14)
-    ec_ms_cm: float | None = Field(default=None, ge=0)
-    n_pct: float | None = Field(default=None, ge=0)
-    p_pct: float | None = Field(default=None, ge=0)
-    k_pct: float | None = Field(default=None, ge=0)
-    ca_pct: float | None = Field(default=None, ge=0)
-    mg_pct: float | None = Field(default=None, ge=0)
-    fe_ppm: float | None = Field(default=None, ge=0)
-    mn_ppm: float | None = Field(default=None, ge=0)
-    zn_ppm: float | None = Field(default=None, ge=0)
-    b_ppm: float | None = Field(default=None, ge=0)
-    cu_ppm: float | None = Field(default=None, ge=0)
-    na_ppm: float | None = Field(default=None, ge=0)
-    cl_ppm: float | None = Field(default=None, ge=0)
-    recipe_id: int | None = None
-    source_sample_id: str | None = None
-    notes: str | None = None
 
 
 class NutrientRecipe(BaseModel):
@@ -261,21 +221,3 @@ class MaintenanceLog(BaseModel):
     technician: str | None = None
     next_due: DateType | None = None
     notes: str | None = None
-
-
-class ConsumablesLog(BaseModel):
-    """consumables_log table row — inventory purchase."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: int | None = None
-    greenhouse_id: str = "vallery"
-    purchased_date: DateType
-    category: str = Field(..., min_length=1)
-    item_name: str = Field(..., min_length=1)
-    quantity: Decimal | None = Field(default=None, ge=0)
-    unit: str | None = None
-    cost_usd: Decimal = Field(..., ge=0)
-    zone: str | None = None
-    notes: str | None = None
-    created_at: AwareDatetime | None = None

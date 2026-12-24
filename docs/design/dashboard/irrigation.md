@@ -151,9 +151,8 @@ humidification minutes.
 | `irrigation_command` | `run`, `stop`, `clear_fault` and `override` requests: `command_id` (uuid), `kind`, `line_id` (null means all), `args` (jsonb), `status` (`pending`, `sent`, `failed`), `fail_reason`, attribution, timestamps. Idempotency lives on the write's `activity_log` row (§8.3) |
 | `irrigation_push` | Each compiled program sent: `revision` (a platform sequence, bumped only when the hash changes), `sha256`, `bytes`, `site_desired_at` (the newest site-value write compiled in), `pushed_at`, `confirmed_at`, `reject_code` |
 | `irrigation_ledger` | The engine's outcomes, one row per occurrence or run-now (§6.2) |
-| `v_irrigation_minutes_daily` | Minutes, pulses and gallons per America/Denver day by zone, line, cause and chemistry (M4, §6.2) |
 | `v_irrigation_day_coverage` | Each America/Denver day's coverage: `complete`, `partial` or `no_data` (M4, §6.2) |
-| `fn_irrigation_minutes_daily(from, to)` | The minutes view's rows for a day range, with the scan bounded by it (M4, §6.2) |
+| `fn_irrigation_minutes_daily(from, to)` | Minutes, pulses and gallons per America/Denver day by zone, line, cause and chemistry (M4, §6.2) |
 
 ### 4.2 Line fields (editable)
 
@@ -253,7 +252,7 @@ Examples (illustrative):
 | Re-fire fence `mister_min_off_s` | 45 s (Iris tunable) | n/a | Any pulse on the same zone |
 
 The cap counters and the per-line daily runtime counters reset at local midnight. They live in an RTC
-no-init block, so a soft reset (heap guard, WiFi reboot loop) keeps them. The block carries a magic
+no-init block, so a soft reset (a restart, a panic, the watchdog) keeps them. The block carries a magic
 number, a layout version, the local day and a CRC32. On power-on, or a bad magic, version or CRC, the
 whole block is zeroed; a new local day zeroes only the daily counters. Counters are integers (seconds
 and centi-gallons), so they are never NaN, and SAF-4 still trips after a power cut.
@@ -499,7 +498,7 @@ in `firmware/test/test_irrigation_program.cpp` on the golden vectors.
 | # | Change | Where | What |
 |---|---|---|---|
 | F1 | Engine | New `firmware/lib/irrigation_program.h` and `firmware/greenhouse/irrigation_engine.yaml` (5 s loop) | Decodes and validates the program; due test; claims; manifold arbitration; caps; fertilizer sequence; resume rules. Replaces the job machine (`controls.yaml:2307-2650`), the weekly-feed commissioning gate and its state machine (`irrigation_policy.h:125-513`; the save-then-sync journal pattern is reused for fertilizer runs), and the boot-time zeroing of the legacy schedule globals and wall-feed journal recovery (`firmware/greenhouse.yaml:95-156`). The globals themselves go with their `cfg_*` readbacks in F13 |
-| F2 | Program services | `irrigation_engine.yaml` | `irr_program_begin(len, sha256_hex)`, `irr_program_chunk(offset, data_hex)` (at most 192 B), `irr_program_commit()`. The same staged shape as the policy engine (`firmware/greenhouse/policy_engine.yaml:34-146`). A failed commit keeps the old program and publishes its reject code in `irr_state`: `bad_length`, `bad_magic`, `bad_hash`, `bad_header`, `bad_line` or `bad_slot` (VD-36) |
+| F2 | Program services | `irrigation_engine.yaml` | `irr_program_begin(len, sha256_hex)`, `irr_program_chunk(offset, data_hex)` (at most 192 B), `irr_program_commit()`. A failed commit keeps the old program and publishes its reject code in `irr_state`: `bad_length`, `bad_magic`, `bad_hash`, `bad_header`, `bad_line` or `bad_slot` (VD-36) |
 | F3 | Published job state | 3 text sensors, published on change only, never with per-tick progress, in the grammar VD-36 freezes in `verdify_schemas/irrigation.py` | `irr_program_id`: `h=<first 16 hex of sha256> src=nvs\|rom`; under `src=rom` it reads `h=0000000000000000`, so every desired program differs and is pushed. `irr_state` (at most 255 chars): the active run on each manifold (line, cause, slot, start and planned end; a `degraded_only` run carries cause `fallback`, which is its fallback flag); the waiting or blocked reason for each due run; faulted mister zones with each back-off or latch end time; the VPD source per zone; the last push reject. Past 255 chars the `w=` (waiting or blocked) tokens drop first. It is published before a relay opens, so every ON edge has a cause. `irr_events`: the newest 8 outcomes, kept in the RTC block, each `<seq>,<device_idx>,<slot>,<local_day>,<outcome>[,<reason>]`, with a u16 sequence and slot 0 for run-now; a reboot ends a feed `short` with reason `rst`. Enables and flags are not echoed; the program hash proves them |
 | F4 | Run-now, stop, clear | `irr_command(cmd, line, on_s, count, gap_s, prewet_s, flush_s)` | `run`, `stop` (one line, or 255 for all; never heap-deferred) and `clear_fault` (a mister latch). A run on a running line is refused (`line_busy`), so a repeated send never starts a second run. Pauses are program data, so they survive reboots |
 | F5 | Per-line enables | Relay guards, `hardware.yaml:410-642` | Every wet relay guard checks one engine grant instead of the per-origin tokens. The unconditional `turn_off()` on L06, L08 and L10, and the per-tick fertilizer off in `controls.yaml:1081-1083`, become per-line enables. L03 opens only during a fertilizer run |
@@ -661,15 +660,15 @@ wake and every 60 s:
 ### 6.2 Runs, outcomes and minutes by zone
 
 - **Runs from relay edges.** `v_water_relay_runs` (migration 194) already turns wet-relay edges in
-  `equipment_state` into runs. M4 adds `v_irrigation_minutes_daily` over it, adds L03
-  (`fert_master_valve`), maps each relay to its line and zone (§3) with a fixed line map in the view, and
+  `equipment_state` into runs. M4 adds `fn_irrigation_minutes_daily`, adds L03
+  (`fert_master_valve`), maps each relay to its line and zone (§3) with a fixed line map in the function, and
   takes gallons from the `water_meter_events` attribution. It does not use `water_systems`: its rows
   (migration 085) leave the wall drips without a zone and put fog in center. It needs no engine, so it
   ships first and covers the history back to 2025-08-05, the first wet-relay `equipment_state` row
   (2024-11-17 is the first grow-light row).
 - **Cause.** In M4, cause comes from today's topology: L04, L07, L09 and fog are `vpd`, L02 and L03 are
   `feed`, and the rest are `unknown`. M3 (migration 283), which adds `irrigation_command`, extends the
-  view: each run takes cause and slot from the newest `irrigation_ledger` row on its line that started
+  function: each run takes cause and slot from the newest `irrigation_ledger` row on its line that started
   at most 24 hours before it and whose span (to now while it is open) contains the run's start; an
   unmatched L01 run that starts within 30 s after the `sent_at` of a sent bridge run command (§6.5) is
   `run_now`; any other run keeps its M4 cause. No occurrence lasts 24 hours (a 60-pulse mist window
@@ -686,25 +685,21 @@ wake and every 60 s:
   `verdify_schemas/irrigation.py`, shared by the API, MCP and the web app.
 - **Runs read (API-IRR-11).** One row per drip run, fertilizer stage or mist episode (pulses of one
   zone and cause with gaps of 10 min or less), from the runs joined to the ledger.
-- **`v_irrigation_minutes_daily`.** Valve-open minutes, pulses and gallons per America/Denver day,
+- **`fn_irrigation_minutes_daily(from, to)`.** Valve-open minutes, pulses and gallons per America/Denver day,
   split at local midnight (23- and 25-hour days are handled), by zone, line, cause and chemistry.
   Per-day coverage comes from `v_irrigation_day_coverage`, also in M4, built on `data_gaps` and the
   newest `climate` row: a day wholly inside a gap, or after the newest `climate` row (every day when
   there is no `climate` row at all), is `no_data`; today and any other day a gap touches are `partial`;
   the rest are `complete`. So days before the oldest `climate` row stay complete, and a day with no
   runs is told apart from a day with no data. Gaps show as gaps, never as zero; nothing is back-filled.
-- **`fn_irrigation_minutes_daily(from, to)`.** The view rebuilds every run since the first edge on each
-  read (about 1.4 s for 30 days on production in 2026-11, and more at two years of misting), so M4 also
-  ships this reader: the view's rows for local days `from`..`to`, with the `equipment_state` scan bounded
-  by the range. It is seeded with each relay's state at `from`'s local midnight, read as
-  `v_water_relay_runs` reads it (any row on at the newest timestamp before it, rather than
-  `fn_equip_at`'s single row), and a run still open at the end of the range looks ahead for its
-  closing edge, so its gallons match the view's. It is SECURITY DEFINER and granted like the views.
-  API-IRR-10 reads it, and API-IRR-01's minutes and MCP `irrigation_history` get the same numbers from
-  it; a 30-day read is about 0.7 s on production and a 400-day read about 1.7 s. M3 redefines it with
-  the view, and starts a run already on at `from` where the view starts it (the newest conflicting
-  timestamp since the relay was last off, else the first timestamp after that), so the run matches
-  the same ledger row and bridge command in both.
+  The `equipment_state` scan is bounded by the range. It is seeded with each relay's state at `from`'s
+  local midnight, read as `v_water_relay_runs` reads it (any row on at the newest timestamp before it,
+  rather than `fn_equip_at`'s single row), and a run still open at the end of the range looks ahead for
+  its closing edge. A run already on at `from` starts at the newest conflicting timestamp since the relay
+  was last off, else at the first timestamp after that, so it matches its ledger row and bridge command.
+  It is SECURITY DEFINER and granted to the dashboard, MCP and ingestor duties. API-IRR-10 reads it, and
+  API-IRR-01's minutes and MCP `irrigation_history` get the same numbers from it; a 30-day read is about
+  0.7 s on production and a 400-day read about 1.7 s.
 - **Gallons (D-IRP-18, Round 2b B), informational.** Whole gallons per run and per day: `gal` is the
   whole-gallon meter delta attributed to the run or mist episode (±1 gal; the meter also counts the
   hose, sink and hydro). There is no per-run rate and no flow flag; a run that moved no water reads
@@ -957,7 +952,7 @@ trigger. Site values use `set_setting`.
 - **People only.** No tool takes `checked` or `check_note` (§4.2). The API-IRR-12 bursts have no MCP
   tool in MVP.
 - **Not a plan.** `trigger_id` and `planner_instance`, both optional, are stored only in the
-  `activity_log` detail. These tools never read, lock or update `plan_delivery_log` or
+  `activity_log` detail. These tools never read, lock or update
   `planner_trigger_ledger`, so they never satisfy or fail a planning trigger; Iris still ends every
   trigger with `set_plan` or `acknowledge_trigger`. Each description says "Changes watering only; it
   does not count as your plan for this trigger."

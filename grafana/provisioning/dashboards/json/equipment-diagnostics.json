@@ -429,79 +429,13 @@
       "description": "Current ESP32 controller mode and lead fan from v_greenhouse_now."
     },
     {
-      "id": 904,
-      "type": "stat",
-      "title": "Cost",
-      "gridPos": {
-        "h": 3,
-        "w": 3,
-        "x": 15,
-        "y": 0
-      },
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "currencyUSD",
-          "decimals": 2,
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#73BF69",
-                "value": null
-              },
-              {
-                "color": "#FDD835",
-                "value": 5
-              },
-              {
-                "color": "#EF5350",
-                "value": 15
-              }
-            ]
-          }
-        }
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "graphMode": "none",
-        "colorMode": "background_solid",
-        "textMode": "value_and_name",
-        "justifyMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT now() AS time, cost_total AS \"Cost\" FROM v_cost_today",
-          "format": "table",
-          "refId": "A"
-        }
-      ],
-      "description": "Shows current or recent operating cost for this subsystem."
-    },
-    {
       "id": 905,
       "type": "stat",
       "title": "Interior DLI",
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 18,
+        "w": 5,
+        "x": 15,
         "y": 0
       },
       "datasource": {
@@ -566,8 +500,8 @@
       "title": "Alerts",
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 21,
+        "w": 4,
+        "x": 20,
         "y": 0
       },
       "datasource": {
@@ -2555,7 +2489,7 @@
           },
           "gridPos": {
             "h": 8,
-            "w": 8,
+            "w": 12,
             "x": 0,
             "y": 18
           },
@@ -2693,8 +2627,8 @@
           },
           "gridPos": {
             "h": 8,
-            "w": 8,
-            "x": 8,
+            "w": 12,
+            "x": 12,
             "y": 18
           },
           "targets": [
@@ -2787,68 +2721,6 @@
               "placement": "bottom"
             }
           }
-        },
-        {
-          "id": 15,
-          "type": "gauge",
-          "title": "Fan Balance Ratio",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 16,
-            "y": 18
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT now() AS time,\n  CASE WHEN SUM(runtime_fan1_min) + SUM(runtime_fan2_min) = 0 THEN 50\n       ELSE ROUND(100.0 * SUM(runtime_fan1_min) / (SUM(runtime_fan1_min) + SUM(runtime_fan2_min)), 1)\n  END AS \"Fan 1 %\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours'))",
-              "format": "table",
-              "refId": "A"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "percent",
-              "min": 0,
-              "max": 100,
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "orange",
-                    "value": null
-                  },
-                  {
-                    "color": "green",
-                    "value": 40
-                  },
-                  {
-                    "color": "orange",
-                    "value": 60
-                  }
-                ]
-              }
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "/^C$/",
-              "values": false
-            },
-            "showThresholdLabels": false,
-            "showThresholdMarkers": true
-          },
-          "transformations": []
         }
       ]
     },
@@ -3963,7 +3835,7 @@
       "title": "ESP32 WiFi RSSI",
       "gridPos": {
         "h": 6,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 47
       },
@@ -4049,8 +3921,8 @@
       "title": "ESP32 Heap Health",
       "gridPos": {
         "h": 6,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 12,
         "y": 47
       },
       "datasource": {
@@ -4146,119 +4018,6 @@
         }
       ],
       "description": "Heap trend and fragmentation indicators. Values are KB from ESP32 diagnostics."
-    },
-    {
-      "id": 21,
-      "type": "timeseries",
-      "title": "Controller Timers & Relief",
-      "gridPos": {
-        "h": 6,
-        "w": 8,
-        "x": 16,
-        "y": 47
-      },
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "barAlignment": 0,
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "gradientMode": "none",
-            "spanNulls": true,
-            "showPoints": "never",
-            "pointSize": 5,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            },
-            "axisPlacement": "auto",
-            "axisLabel": "",
-            "axisColorMode": "text",
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "hideFrom": {
-              "tooltip": false,
-              "viz": false,
-              "legend": false
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#73BF69",
-                "value": null
-              }
-            ]
-          },
-          "unit": "s"
-        }
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), vpd_watch_timer_s AS \"VPD Watch\" FROM diagnostics WHERE $__timeFilter(ts) AND vpd_watch_timer_s IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), sealed_timer_s AS \"Sealed\" FROM diagnostics WHERE $__timeFilter(ts) AND sealed_timer_s IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), mist_backoff_timer_s AS \"Mist Backoff\" FROM diagnostics WHERE $__timeFilter(ts) AND mist_backoff_timer_s IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "C"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), relief_cycle_count AS \"Relief Cycles\" FROM diagnostics WHERE $__timeFilter(ts) AND relief_cycle_count IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "D"
-        }
-      ],
-      "description": "FSM timer visibility: watch dwell, sealed mist duration, backoff, and thermal relief cycling."
     },
     {
       "id": 23,
@@ -5015,57 +4774,6 @@
       ],
       "description": "Mister runtime by zone; useful for confirming south-first/west-second prioritization and center underperformance.",
       "transparent": true
-    },
-    {
-      "id": 910,
-      "type": "table",
-      "title": "Equipment Now",
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 61
-      },
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "footer": {
-          "show": false,
-          "reducer": [
-            "sum"
-          ],
-          "countRows": false,
-          "fields": ""
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT equipment, CASE WHEN state THEN 'ON' ELSE 'OFF' END AS status, to_char(since AT TIME ZONE 'America/Denver', 'HH:MI AM') AS since, ROUND(seconds_ago/60.0) AS min_ago FROM v_equipment_now WHERE equipment IN ('heat1','heat2','fan1','fan2','fog','vent','mister_south','mister_west','mister_center','grow_light_main','grow_light_grow','drip_wall','drip_center') ORDER BY state DESC, equipment",
-          "format": "table",
-          "refId": "A"
-        }
-      ],
-      "description": "Shows the current on/off state of major greenhouse equipment.",
-      "transparent": true,
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            },
-            "inspect": false
-          }
-        }
-      }
     }
   ],
   "annotations": {

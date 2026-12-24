@@ -2,8 +2,9 @@
 
 What stands, runs and grows in the greenhouse on December 23, 2026. In brackets, how a number is known: **measured**
 (own probes and meters), **taped** (April 2026), **maker** (label or data sheet), **notes** (the owner's, spring of
-2026), **owner** (his word) or **calculated**. "House" is the average of the wall probes. The band, the schedules and
-the crop register change: read them from the live system.
+2026), **owner** (his word) or **calculated**. "House" is the average of the wall probes. Since December 24, 2026 the
+controller goes by their middle value instead, about 1 F lower. The band, the schedules and the crop register change:
+read them from the live system.
 
 ## Physical
 
@@ -92,8 +93,9 @@ measured watts are from October 21 to December 23, 2026
   minute later the air of the house holds only about 0.08 more, 2.9 g in each cubic meter (measured, December 2 to 23,
   2026). The owner can turn the flow down. Our target is a third of it, at most 18 gallons an hour (#2205). This is not
   done yet.
-- **The lamps** go on below 40,000 lux outdoors and off above 48,000, the main lamps from 7 AM to 8 PM and the shelf
-  lamps from 7 AM to 10 PM (settings of December 23, 2026).
+- **The lamps** go on below 40,000 lux and off from 48,000, the main lamps from 7 AM to 8 PM and the shelf lamps from
+  7 AM to 10 PM (settings of December 23, 2026). The limits are the light on the roof. Since December 27, 2026 the new
+  meter in the house decides, where they are 175 and 210 umol/m2/s: see Light Meters.
 
 ## Water System
 
@@ -117,7 +119,8 @@ measured watts are from October 21 to December 23, 2026
   (#2162).
 - **Light:** two meters. The new one (DFRobot SEN0641, since November 24, 2026) counts the light that plants use. It
   hangs in full sun (owner), but shadows cross it before and after noon (measured). Compared with the light on the roof
-  on December 23, it needs no correction, but it can be off by about 15%. The older one gives lux.
+  on December 23, it needs no correction, but it can be off by about 15%. The lamps go by it since December 27, 2026.
+  The older one gives lux and decides nothing.
 - **Water:** the meter (DAE AS200U-75P) gives one pulse a gallon and counts all water, the sink and a hose included. Its
   scale was never checked.
 - **Not usable:** carbon dioxide. **Not measured:** the level in the rack's tank, gas, the lamps' electricity.
@@ -126,6 +129,32 @@ measured watts are from October 21 to December 23, 2026
 
 - At or above 100 F: vent open, both fans, both heaters off.
 - At or below 40 F: vent closed, fans off, both heaters on, fog and misters off.
+
+## Light Meters
+
+- **The lamps go by the PAR meter** since December 27, 2026 (owner, December 23). Its average over about half an hour
+  counts, because shadows cross it. 40,000 lux on the roof are 175 umol/m2/s there. From November 25 to December 23,
+  2026 the lamps would have rested as long by it as they did by the roof station, about two hours a day, and the sun
+  would have switched them 2.6 times a day instead of 7.4 (calculated).
+- **When a meter fails:** if the PAR meter is silent for five minutes, the lamps go by the roof station. If that is
+  silent for ten minutes too, they stay on through their hours. After dark, while lamps are still on, the controller also
+  looks whether they shine on the PAR meter: above 12 umol/m2/s, the lamps go by the roof station until a later night
+  shows less. From April 7 to September 4 it cannot see the main lamps: with the hours of December 23, 2026 they are off
+  before it looks.
+- **PAR meter** (DFRobot SEN0641, first reading November 24, 2026, `climate.ppfd_umol_m2_s`): it counts the light that
+  plants use, and it alone makes the daily light sum. The comparison with the light on the roof (roof lux x 0.0185) gives
+  no reason for a correction factor, but it cannot exclude an error of about 15%. On the clear days from December 7 to
+  16, 2026, between 9:45 and 14:15 MST, its best 15 minutes show 0.41 to 0.47 of the light on the roof, and by the
+  maker's sheets the glazing lets 0.50 to 0.57 through. Before and after these hours shadows fall on the roof station
+  itself, so the share can be much higher and says nothing about the meter. Over the whole of these days the meter got
+  0.28 to 0.30, because shadows cross it. From November 25 to December 1 it got only about 0.21, and from December 2 to
+  6 only 0.10 to 0.16. Why the share rose on December 7 is not known, so do not compare the days before it with the days
+  after. After dark all lamps together add only about 1 umol/m2/s there.
+- **Older light meter** (analog, `climate.lux`), which decides nothing: lux = volts at the pin x 5/3.3 x 65,535/5. A
+  reading of 0 means 2,820 lx or less, because its input cannot show less. It can be off by about 1,200 lx plus 20%.
+  Stored values above 0 are 2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware built after December 24,
+  2026. Before that time the lowest value is 2,820 instead of 0; with the new firmware no value lies between 0 and
+  2,820.
 
 ## Utility Rates
 

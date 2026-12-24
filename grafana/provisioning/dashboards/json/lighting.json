@@ -43,7 +43,7 @@
       },
       "gridPos": {
         "h": 3,
-        "w": 3,
+        "w": 4,
         "x": 0,
         "y": 1
       },
@@ -103,8 +103,8 @@
       },
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 3,
+        "w": 4,
+        "x": 4,
         "y": 1
       },
       "targets": [
@@ -150,7 +150,7 @@
         "colorMode": "value",
         "graphMode": "none"
       },
-      "description": "Current indoor light level from ESP32 ADC",
+      "description": "Light at the older, analog meter in the house. 0 means 2,820 lx or less. Until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
       "transparent": true
     },
     {
@@ -163,8 +163,8 @@
       },
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 6,
+        "w": 4,
+        "x": 8,
         "y": 1
       },
       "targets": [
@@ -213,66 +213,6 @@
       "description": "Tempest weather station illuminance"
     },
     {
-      "id": 4,
-      "type": "stat",
-      "title": "Transmission",
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "gridPos": {
-        "h": 3,
-        "w": 3,
-        "x": 9,
-        "y": 1
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), transmission_pct AS v FROM v_light_transmission ORDER BY ts DESC LIMIT 1",
-          "format": "time_series",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#FDD835"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#73BF69",
-                "value": null
-              },
-              {
-                "color": "#EF5350",
-                "value": 80
-              }
-            ]
-          }
-        }
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "colorMode": "value",
-        "graphMode": "none"
-      },
-      "description": "Indoor lux / outdoor lux \u00d7 100",
-      "transparent": true
-    },
-    {
       "id": 5,
       "type": "stat",
       "title": "Sun Altitude",
@@ -282,7 +222,7 @@
       },
       "gridPos": {
         "h": 3,
-        "w": 3,
+        "w": 4,
         "x": 12,
         "y": 1
       },
@@ -334,15 +274,15 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Est. PPFD",
+      "title": "Canopy PPFD",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
       },
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 15,
+        "w": 4,
+        "x": 16,
         "y": 1
       },
       "targets": [
@@ -351,7 +291,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), lux * 0.0185 AS v FROM climate WHERE lux IS NOT NULL ORDER BY ts DESC LIMIT 1",
+          "rawSql": "SELECT $__time(ts), ppfd_umol_m2_s AS v FROM climate WHERE ppfd_umol_m2_s IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "format": "time_series",
           "refId": "A"
         }
@@ -388,7 +328,7 @@
         "colorMode": "value",
         "graphMode": "area"
       },
-      "description": "Indoor lux \u00d7 0.0185 (sunlight spectrum conversion)"
+      "description": "Light that plants use, measured by the PAR meter in the house (since November 24, 2026)"
     },
     {
       "id": 7,
@@ -400,8 +340,8 @@
       },
       "gridPos": {
         "h": 3,
-        "w": 3,
-        "x": 18,
+        "w": 4,
+        "x": 20,
         "y": 1
       },
       "targets": [
@@ -450,69 +390,6 @@
       "description": "Grow light main relay state"
     },
     {
-      "id": 8,
-      "type": "stat",
-      "title": "Circuit Hours",
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "gridPos": {
-        "h": 3,
-        "w": 3,
-        "x": 21,
-        "y": 1
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT now() AS time, ROUND(SUM(COALESCE(main_light_hours,0) + COALESCE(grow_light_circuit_hours,0))::numeric, 1) AS v FROM v_lighting_daily WHERE $__timeFilter(ts)",
-          "format": "table",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "suffix:h",
-          "decimals": 1,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#26A69A"
-          },
-          "custom": {
-            "axisLabel": "Hours"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#73BF69",
-                "value": null
-              },
-              {
-                "color": "#EF5350",
-                "value": 80
-              }
-            ]
-          }
-        }
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "colorMode": "value",
-        "graphMode": "none"
-      },
-      "description": "Total grow light runtime in selected period",
-      "transparent": true
-    },
-    {
       "type": "row",
       "title": "Indoor Light",
       "gridPos": {
@@ -529,7 +406,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Indoor Lux, Outdoor Lux & Solar Altitude",
-      "description": "Indoor light (sensor), outdoor light (Tempest), and sun angle on one chart. Shows how sun position drives outdoor light, and how glazing transmission reduces it to indoor levels.",
+      "description": "Light at the older, analog meter in the house, light on the roof (Tempest) and sun angle. The glazing and the shadows on the meter keep the indoor line lower. 0 means 2,820 lx or less, because the controller's input cannot show less. From March 16, 2026 until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
@@ -546,7 +423,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL AND lux > 0\nORDER BY ts",
+          "rawSql": "SELECT $__time(ts), lux AS \"Indoor Lux\"\nFROM climate\nWHERE $__timeFilter(ts) AND lux IS NOT NULL\nORDER BY ts",
           "format": "time_series",
           "refId": "A"
         },
@@ -1179,7 +1056,7 @@
     },
     {
       "type": "row",
-      "title": "Transmission & Correlation",
+      "title": "Correlation",
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1191,99 +1068,18 @@
       "options": {}
     },
     {
-      "id": 13,
-      "type": "timeseries",
-      "title": "Light Transmission (%)",
-      "description": "Indoor lux / outdoor lux \u00d7 100. Shows how much outdoor light reaches the sensor through glazing, structure, and obstructions.",
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 23
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), transmission_pct AS \"Transmission %\"\nFROM v_light_transmission\nWHERE $__timeFilter(ts)\nORDER BY ts",
-          "format": "time_series",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 50,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#FDD835"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 15,
-            "showPoints": "never",
-            "spanNulls": true,
-            "lineInterpolation": "linear",
-            "axisColorMode": "text",
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Transmission %"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FDD835",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        }
-      },
-      "transparent": true
-    },
-    {
       "id": 14,
       "type": "timeseries",
       "title": "Solar Altitude vs Indoor Lux",
-      "description": "Correlation between sun angle and indoor light. Shows how glazing angle affects transmission at different sun positions.",
+      "description": "Sun angle and the light at the older, analog meter in the house. Shadows cross that meter at fixed hours, so its light does not simply follow the sun. 0 means 2,820 lx or less. From March 16, 2026 until the first firmware built after December 24, 2026, readings above 0 are 2,820 lx too low.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
+        "w": 24,
+        "x": 0,
         "y": 23
       },
       "targets": [
@@ -1988,131 +1784,12 @@
     },
     {
       "type": "row",
-      "title": "Daily Trends",
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 37
-      },
-      "collapsed": false,
-      "panels": [],
-      "options": {}
-    },
-    {
-      "id": 18,
-      "type": "timeseries",
-      "title": "Daily Lutron Circuit Runtime",
-      "description": "Hours of grow light operation per day from daily_summary",
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 47
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT ts AS time, main_light_hours AS \"Main Light Hours\"\nFROM v_lighting_daily\nWHERE $__timeFilter(ts) AND main_light_hours > 0\nORDER BY ts",
-          "format": "time_series",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT ts AS time, grow_light_circuit_hours AS \"Grow Light Hours\"\nFROM v_lighting_daily\nWHERE $__timeFilter(ts) AND grow_light_circuit_hours > 0\nORDER BY ts",
-          "format": "time_series",
-          "refId": "B"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#FDD835"
-          },
-          "custom": {
-            "axisSoftMin": 0,
-            "drawStyle": "bars",
-            "fillOpacity": 15,
-            "lineWidth": 2,
-            "barMaxWidth": 20,
-            "spanNulls": true,
-            "lineInterpolation": "linear",
-            "showPoints": "never",
-            "axisLabel": "Hours",
-            "axisColorMode": "text",
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Main Light Hours"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#73BF69",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Grow Light Hours"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#2196F3",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        }
-      },
-      "transparent": true
-    },
-    {
-      "type": "row",
       "title": "Solar Forecast",
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 46
+        "y": 37
       },
       "collapsed": false,
       "panels": [],
@@ -2250,24 +1927,6 @@
         }
       },
       "transparent": true
-    },
-    {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 55
-      },
-      "id": 20,
-      "panels": [],
-      "title": "REVIEW \u2014 Sensor Truth & Story Graphs",
-      "type": "row",
-      "options": {},
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      }
     }
   ],
   "templating": {

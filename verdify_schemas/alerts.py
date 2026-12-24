@@ -54,8 +54,6 @@ AlertType = Literal[
     "band_device_db_divergence",
     "esp32_push_failed",
     "esp32_reboot",
-    "firmware_relief_ceiling",
-    "firmware_vent_latched",
     "firmware_version_mismatch",
     "forecast_deviation",
     "heap_pressure_critical",
@@ -140,8 +138,6 @@ ALERT_TYPES: tuple[str, ...] = (
     "band_device_db_divergence",
     "esp32_push_failed",
     "esp32_reboot",
-    "firmware_relief_ceiling",
-    "firmware_vent_latched",
     "firmware_version_mismatch",
     "forecast_deviation",
     "heap_pressure_critical",
@@ -545,15 +541,6 @@ class HouseBandDriftDetails(_DetailsBase):
     band_target: float = Field(..., ge=0)
     wet_frac: float = Field(..., ge=0, le=1)
     dry_frac: float = Field(..., ge=0, le=1)
-
-
-class FirmwareReliefCeilingDetails(_DetailsBase):
-    relief_cycle_count: int = Field(..., ge=0)
-    ceiling_default: int = Field(..., ge=1)
-
-
-class FirmwareVentLatchedDetails(_DetailsBase):
-    vent_latch_timer_s: int = Field(..., ge=0)
 
 
 class FirmwareVersionMismatchDetails(_DetailsBase):
@@ -978,7 +965,7 @@ class DryingRefusedAllDayDetails(_DetailsBase):
 
 
 class ProbesDisagreeDetails(_DetailsBase):
-    # 90 % of the last 30 minutes' rows with a wall probe spread above 12 F; off_median names probes over 6 F off.
+    # off_median names the wall probes over 12 F from the middle value in 90 % of the last two hours' rows (#2187).
     rows: int = Field(..., ge=0)
     disagreeing: int = Field(..., ge=0)
     max_spread_f: float
@@ -1209,16 +1196,6 @@ class IrrigationFeedbackGapAlert(_AlertBase):
     details: IrrigationFeedbackGapDetails
 
 
-class FirmwareReliefCeilingAlert(_AlertBase):
-    alert_type: Literal["firmware_relief_ceiling"]
-    details: FirmwareReliefCeilingDetails
-
-
-class FirmwareVentLatchedAlert(_AlertBase):
-    alert_type: Literal["firmware_vent_latched"]
-    details: FirmwareVentLatchedDetails
-
-
 class FirmwareVersionMismatchAlert(_AlertBase):
     alert_type: Literal["firmware_version_mismatch"]
     details: FirmwareVersionMismatchDetails
@@ -1426,7 +1403,7 @@ class DailyReviewMissedAlert(_AlertBase):
 
 
 class ForecastActionAlertDetails(_DetailsBase):
-    """A fired forecast_action_rules row whose action is ``alert`` (#1352): replaces its former chat-only post."""
+    """A forecast rule that fired (#1352). The rules are retired; their alerts stay in ``alert_log``."""
 
     rule_id: int
     rule_name: str = Field(..., min_length=1)
@@ -1450,8 +1427,6 @@ AlertEnvelopeUnion = Annotated[
     | BandDeviceDbDivergenceAlert
     | ESP32PushFailedAlert
     | ESP32RebootAlert
-    | FirmwareReliefCeilingAlert
-    | FirmwareVentLatchedAlert
     | FirmwareVersionMismatchAlert
     | ForecastDeviationAlert
     | HeapPressureCriticalAlert

@@ -29,12 +29,9 @@ the underlying raw observations. It does not authenticate transport itself.
 
 ## Deprecated SQL
 
-Legacy `fn_band_trace`, `fn_band_setpoint_provenance`,
-`fn_band_timeline`, and their views remain for compatibility. Their
-crop/actual/firmware names are not a semantic guarantee. `fn_setpoint_at`
-likewise does not confirm delivery; timeline helpers can use planned/default
-fallbacks. Do not use those labels for crop-outcome or firmware-consumption
-claims.
+Legacy `fn_band_timeline` remains for compatibility. Its crop/actual/firmware
+names are not a semantic guarantee, and it can use planned/default fallbacks.
+Do not use those labels for crop-outcome or firmware-consumption claims.
 
 ## Grafana reconstruction panels
 
@@ -46,19 +43,17 @@ crop-outcome compliance and observed firmware consumption. The existing green
 fill is a reference band, not a pass/fail signal. These four-edge charts do not
 provide the separate six-series qualification or replace target lineage.
 
-`scripts/brand-grafana-embeds.py --band-lineage-only` updates this contract and
-the cached-curve consumers below without broad styling changes;
-add `--check` for a read-only check. The general branding path preserves it too.
-Run `scripts/gen-grafana-dashboard-cms.py` and its `--check` gate to regenerate
-the owning ConfigMaps without changing dashboard UID, panel ID, SQL values or
-bucket assignment. Source/render parity is not live acceptance: verify the
+`tests/test_13_grafana_band_traceability.py` refuses a chart that breaks this contract or takes its band from another
+query. [grafana-graph-authoring.md](grafana-graph-authoring.md) says how to change a chart and generate its ConfigMap.
+Source/render parity is not live acceptance: verify the
 exact Argo revision is Synced + Healthy, loaded dashboard JSON has the new
 contract, and representative temperature/VPD panels actually render legible
 titles, legend and tooltip. A cached PNG or healthy old revision is insufficient.
 
 The `site-home` panels 30, 31 and 40 draw only the two edges of the band from
 `v_band_curve`, the full low..high range at which the controller acts. They have
-plain titles and no line in the middle; the check refuses a chart that draws one.
+plain titles and no line in the middle; the check refuses a query that draws one
+from `v_band_curve` or reads a `_target`.
 
 The two other `site-home` cached-curve panels have a separate reconstruction contract:
 

@@ -40,18 +40,12 @@ _WRITE_PREFIXES = (
 )
 
 _SQL_FUNCTION_CALL_RE = re.compile(r"\b(?:public\.)?(fn_[a-z0-9_]+)\s*\(", re.IGNORECASE)
-_READ_ONLY_RUNTIME_FUNCTIONS = {
-    "fn_runtime_assert_protocol_v1",
-    "fn_runtime_v1_arm_resolutions",
-    "fn_runtime_power_30m",
-}
 _MUTATING_FUNCTION_VERBS = (
     "admit_",
     "append_",
     "claim_",
     "close_",
     "create_",
-    "experiment_transition",
     "freeze_",
     "lease_",
     "materialize_",
@@ -68,17 +62,11 @@ def _calls_mutating_function(query: str) -> bool:
     """Return true for SELECT-based mutation entry points.
 
     PostgreSQL functions can write even when the outer statement starts with
-    SELECT.  The ordinary runtime boundary intentionally funnels shared-table
-    writes through ``fn_runtime_v1_*`` functions, so shadow mode must classify
-    those calls as writes across execute *and* fetch-family methods.
+    SELECT, so shadow mode must classify those calls as writes across execute
+    *and* fetch-family methods.
     """
     for match in _SQL_FUNCTION_CALL_RE.finditer(query):
-        function_name = match.group(1).lower()
-        if function_name in _READ_ONLY_RUNTIME_FUNCTIONS:
-            continue
-        if function_name.startswith("fn_runtime_v1_"):
-            return True
-        suffix = function_name.removeprefix("fn_runtime_").removeprefix("fn_")
+        suffix = match.group(1).lower().removeprefix("fn_runtime_").removeprefix("fn_")
         if suffix.startswith(_MUTATING_FUNCTION_VERBS):
             return True
     return False
@@ -229,13 +217,6 @@ recently_pushed_values: dict[str, float] = {}
 cfg_readback: dict[str, float] = {}
 cfg_readback_generation: dict[str, int] = {}
 
-# Lane C (#584) / contract v2 (#586): latest device-echoed policy identity,
-# keyed by verdify_schemas.policy_transport.POLICY_IDENTITY_SENSOR — the ONE
-# aggregated text sensor payload ("schema|generation|assignment|activation|
-# apply_state"). Populated by the esp32 ingest loop; empty until the firmware
-# echoes.
-policy_readback: dict[str, str] = {}
-
 # Monotonic transport generation.  Only a successful API connect may advance
 # this counter; cfg readback drift is tracked separately below.  The dispatcher
 # records the last generation it reconciled so a stable socket can never be
@@ -269,7 +250,7 @@ setpoint_dispatch_requested = asyncio.Event()
 irrigation_sync_requested = asyncio.Event()
 
 # The irrigation engine's three text sensors (irrigation §5 F3), by object id. Each value for the current connection
-# is kept here, as policy_readback keeps its echo, so irrigation_sync's 5 s tick needs no query; note_transport_connected
+# is kept here, so irrigation_sync's 5 s tick needs no query; note_transport_connected
 # clears them, so a key is present only once this connection has read it. "" is a reading (no token, no outcome).
 IRR_PROGRAM_ID = "irr_program_id"
 IRR_STATE = "irr_state"

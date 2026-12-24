@@ -36,7 +36,7 @@
 #include <utility>
 
 #include "irrigation_program_vectors_generated.inc"
-#include "policy_vector.h"  // policy_hex_decode(), as the device's program services decode chunks
+#include "policy_sha256.h"  // policy_hex_decode(), as the device's program services decode chunks
 
 using namespace verdify_irr;
 
@@ -471,6 +471,21 @@ static void codes_match_python() {
 }
 
 // ── B. Decoder ───────────────────────────────────────────────────────────────
+
+// The two known answers of FIPS 180-4 that are shorter than one block. The golden vectors are all 584 bytes long.
+static void sha256_known_answers() {
+  uint8_t out[32];
+  verdify_policy::Sha256::hash(reinterpret_cast<const uint8_t*>("abc"), 3, out);
+  const uint8_t abc[32] = {0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22,
+                           0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00,
+                           0x15, 0xad};
+  CHECK(std::memcmp(out, abc, 32) == 0, "sha256(abc)");
+  verdify_policy::Sha256::hash(nullptr, 0, out);
+  const uint8_t empty[32] = {0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f,
+                             0xb9, 0x24, 0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b,
+                             0x78, 0x52, 0xb8, 0x55};
+  CHECK(std::memcmp(out, empty, 32) == 0, "sha256(empty)");
+}
 
 static void decoder_accepts_the_golden_vectors() {
   CHECK(kGoldenVectorCount == 3, "three golden vectors");
@@ -2679,6 +2694,12 @@ static void wiring_program_push_staging() {
   CHECK(!verdify_policy::policy_hex_decode("abc", 3, odd, sizeof(odd), &on) &&
             !verdify_policy::policy_hex_decode("zz", 2, odd, sizeof(odd), &on),
         "odd-length or non-hex chunks do not decode (and are refused)");
+  uint8_t bytes[4];
+  CHECK(verdify_policy::policy_hex_decode("00ff10Ab", 8, bytes, sizeof(bytes), &on) && on == 4 && bytes[0] == 0x00 &&
+            bytes[1] == 0xFF && bytes[2] == 0x10 && bytes[3] == 0xAB,
+        "hex in small and large letters decodes");
+  CHECK(!verdify_policy::policy_hex_decode("0011223344", 10, bytes, sizeof(bytes), &on),
+        "more bytes than the buffer holds are refused");
 }
 
 static void wiring_commands_and_clock() {
@@ -4257,6 +4278,7 @@ static void annual_watering_recovery() {
 int main() {
   annual_watering_recovery();
   codes_match_python();
+  sha256_known_answers();
   decoder_accepts_the_golden_vectors();
   decoder_rejects_length_and_hash();
   decoder_agrees_with_unpack_program();

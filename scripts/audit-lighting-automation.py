@@ -126,9 +126,6 @@ def static_checks(audit: Audit) -> None:
     sensors = read(REPO_ROOT / "firmware" / "greenhouse" / "sensors.yaml")
     hardware = read(REPO_ROOT / "firmware" / "greenhouse" / "hardware.yaml")
 
-    policy_lux_freshness = (
-        "tempest_age_s <= (uint32_t)pol(verdify_policy::kPF_outdoor_staleness_max_s, id(outdoor_staleness_max_s))"
-    )
     audit.check(
         all(token in types for token in ("LightingInputs", "LightingSetpoints", "LightingState"))
         and "evaluate_lighting" in logic,
@@ -146,8 +143,8 @@ def static_checks(audit: Audit) -> None:
         all(
             token in (logic + types)
             for token in (
-                "exterior_lux_fresh",
-                "exterior_lux_available",
+                "LampLight lamp_light(",
+                "lux_known",
                 "occupancy_task_light_demand",
                 "plant_supplement_demand",
                 "occupancy_lux_low",
@@ -158,10 +155,10 @@ def static_checks(audit: Audit) -> None:
             )
         )
         and "&& in.occupied" in logic
-        and "&& exterior_lux_available" in logic
+        and "&& lux_known" in logic
         and "&& in_window" in logic,
         "firmware occupancy task-light contract",
-        "occupancy is a fresh-exterior-lux-gated demand split from plant supplementation",
+        "occupancy is a demand gated on a known light and split from plant supplementation",
         "firmware still lacks explicit lux-gated occupancy and plant demand separation",
     )
     audit.check(
@@ -170,10 +167,11 @@ def static_checks(audit: Audit) -> None:
         and ">= 60000" in controls
         and "main_changed" in controls
         and "grow_changed" in controls
-        and policy_lux_freshness in controls,
+        and "lamp_light(lamp_light_in, house_light, lighting_dt_s)" in controls
+        and ".roof_max_age_s = (uint32_t)id(outdoor_staleness_max_s)" in controls,
         "firmware lighting latency contract",
         "lighting evaluates every 5s while telemetry publishes on change or 60s heartbeat",
-        "controls.yaml still appears to gate lighting decisions on a 60s-only loop or lacks exterior lux freshness",
+        "controls.yaml still appears to gate lighting decisions on a 60s-only loop or lacks the light of lamp_light()",
     )
     audit.check(
         all(
@@ -245,11 +243,17 @@ def static_checks(audit: Audit) -> None:
     audit.check(
         all(
             token in hardware
-            for token in ("gl_main_state_text", "gl_main_reason", "gl_grow_state_text", "gl_grow_reason")
+            for token in (
+                "gl_main_state_text",
+                "gl_main_reason",
+                "gl_grow_state_text",
+                "gl_grow_reason",
+                "gl_light_source",
+            )
         ),
         "firmware lighting diagnostics",
-        "state/reason text sensors exist for both circuits",
-        "missing per-circuit lighting state/reason text sensors",
+        "state/reason text sensors exist for both circuits, and one for the light they go by",
+        "missing lighting state, reason or light-source text sensors",
     )
     audit.check(
         "Full Unix epochs exceed ESPHome sensor float precision" in sensors
@@ -269,7 +273,7 @@ def static_checks(audit: Audit) -> None:
     audit.check(
         all(param in set(SETPOINT_MAP.values()) for param in PER_CIRCUIT_PARAMS)
         and all(param in set(CFG_READBACK_MAP.values()) for param in CFG_READBACK_PARAMS)
-        and {"gl_main_state", "gl_main_reason", "gl_grow_state", "gl_grow_reason"} <= set(STATE_MAP),
+        and {"gl_main_state", "gl_main_reason", "gl_grow_state", "gl_grow_reason", "gl_light_source"} <= set(STATE_MAP),
         "ingestor entity map",
         "setpoint, readback, and state routes are mapped",
         "entity_map runtime maps are missing per-circuit lighting routes",
@@ -312,11 +316,10 @@ def static_checks(audit: Audit) -> None:
                 "fn_lighting_minutes_policy",
                 "v_lighting_minutes_status_now",
                 "v_lighting_traceability_now",
-                "v_lighting_qualified_minutes_daily",
             )
         ),
         "database lighting traceability surfaces",
-        "qualified-minutes policy, status, and daily DB surfaces are defined",
+        "qualified-minutes policy and status DB surfaces are defined",
         "migration 126 is missing one or more qualified-minutes lighting surfaces",
     )
     recommendation_migration = read(REPO_ROOT / "db" / "migrations" / "122-lighting-lux-threshold-recommendation.sql")
@@ -394,11 +397,12 @@ def static_checks(audit: Audit) -> None:
     audit.check(
         policy_panel
         and "v_lighting_traceability_now" in panel_sql(policy_panel)
-        and "occupancy_lux_demand" in panel_sql(policy_panel)
-        and "plant_supplement_demand" in panel_sql(policy_panel),
+        and "firmware_reason" in panel_sql(policy_panel)
+        and "gl_light_source" in panel_sql(policy_panel)
+        and "exterior_lux" not in panel_sql(policy_panel),
         "lighting policy table graph",
-        "site-climate-lighting panel 16 queries split plant/occupancy demand from v_lighting_traceability_now",
-        "site-climate-lighting panel 16 is missing the per-circuit status view",
+        "site-climate-lighting panel 16 shows the controller's own reason and light, not one worked out from the roof",
+        "site-climate-lighting panel 16 is missing the per-circuit status view or the controller's light",
     )
     audit.check(
         forecast_panel and "fn_lighting_timeline" in panel_sql(forecast_panel),
@@ -447,8 +451,7 @@ def static_checks(audit: Audit) -> None:
     )
     titles = {panel.get("title") for panel in greenhouse_lighting.get("panels", [])}
     audit.check(
-        {"Main Light Circuit", "Lutron Circuit State", "Lighting Decision Context", "Daily Lutron Circuit Runtime"}
-        <= titles,
+        {"Main Light Circuit", "Lutron Circuit State", "Lighting Decision Context"} <= titles,
         "legacy lighting dashboard labels",
         "greenhouse-lighting dashboard labels are circuit-aware",
         "greenhouse-lighting still has stale single-light labels",

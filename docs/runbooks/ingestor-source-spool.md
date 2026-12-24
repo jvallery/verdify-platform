@@ -10,6 +10,18 @@ observational records, with 1,994,153,984 filesystem bytes free. These are
 point-in-time measurements, not a sustained outage or node-loss qualification.
 September 30 proposal/adoption text below is retained historical context.
 
+### A repeat is recognized for 35 days
+
+PostgreSQL remembers the UUID of every record that the ingestor sends, in four tables: `climate_source_events`,
+`observational_source_events`, `equipment_counter_samples` and `equipment_state_source_receipts`. A record that comes a
+second time is therefore stored once. Since migration 342 these ledgers keep 35 days, counted from the moment when the
+database accepted the record, and a daily job in the database deletes the older rows.
+
+A repeat normally comes seconds after the first try, or when an outage ends. So one rule is left for a queue that was
+parked, or put back from a backup: do not let the ingestor drain records that are more than 35 days old. The database
+may have stored them and forgotten their UUIDs, and would store them a second time. First compare them by time and value
+with the table they belong to.
+
 ### Periodic backlog signal
 
 The S2 source emits `ingestor_spool_health {JSON}` every 60 seconds for each
@@ -80,8 +92,8 @@ these stages concurrently with production writer or migration changes.
    lineage and no replay-derived current confirmation. Verify Argo full sync
    without pruning, five-minute validation-error observation and alert clear.
 6. Format stays 1 and existing readers remain compatible; no schema migration or
-   automatic conversion is added. Retain immutable DB ledgers and queue backups
-   across rollback. Incompatible future formats fail closed; parking them
+   automatic conversion is added. Retain the DB ledgers (35 days, see above) and
+   queue backups across rollback. Incompatible future formats fail closed; parking them
    preserves data but does not complete recovery acceptance.
 
 ## Historical September 30 source proposal and live boundary
@@ -327,7 +339,8 @@ both v1 SQLite files/journals and the database UUID ledger. A baseline image doe
 not understand the new queue. Do not disable a gate while its accepted rows remain
 without retaining a compatible reader and an explicit parked-backlog record.
 Rolling back the mount to emptyDir loses the durability boundary. Never prune the
-PVC, drop265/ledger, clear queues, or treat replay as new device observation. Prefer
+PVC, drop265/ledger, clear queues, or treat replay as new device observation. Only the
+daily job of migration 342 deletes ledger rows. Prefer
 a compatible fix forward; restoring baseline physical service may retain the PVC
 and park incompatible queues, but does not complete #382.
 

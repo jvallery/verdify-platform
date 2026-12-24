@@ -45,8 +45,7 @@ from verdify_schemas import climate_law_constants as _K
 # ── Policy wire schema (Lane A, #582) ────────────────────────────────────────
 # WIRE_SCHEMA_VERSION versions the canonical policy-vector wire encoding
 # (header layout, per-field wire_id/kind/scale assignments). Bump it only for
-# an incompatible wire change; verdify_schemas/policy_vector.py and the
-# generated firmware/lib/policy_vector_generated.h both embed it.
+# an incompatible wire change; verdify_schemas/policy_vector.py embeds it.
 #
 # Reserved-ID policy: wire_ids are PERMANENT. They are written literally on
 # each TunableDef below — never derived from insertion or sorted order — so
@@ -496,7 +495,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Main/overhead daily qualified-light-minutes target. A minute counts once when natural lux is above threshold or the actual switch is ON.",
+        notes="Main/overhead daily qualified-light-minutes target. A minute counts once when daylight reaches the ON threshold or the actual switch is ON.",
     ),
     "gl_main_lux_threshold": TunableDef(
         name="gl_main_lux_threshold",
@@ -511,7 +510,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Main/overhead circuit ON threshold from Tempest outdoor lux.",
+        notes="Main/overhead circuit ON threshold, in lux on the roof; the lamps go by the light meter in the house (#2369).",
     ),
     "gl_main_lux_hysteresis": TunableDef(
         name="gl_main_lux_hysteresis",
@@ -653,7 +652,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Grow/secondary daily qualified-light-minutes target. A minute counts once when natural lux is above threshold or the actual switch is ON.",
+        notes="Grow/secondary daily qualified-light-minutes target. A minute counts once when daylight reaches the ON threshold or the actual switch is ON.",
     ),
     "gl_grow_lux_threshold": TunableDef(
         name="gl_grow_lux_threshold",
@@ -668,7 +667,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Grow/secondary circuit ON threshold from Tempest outdoor lux.",
+        notes="Grow/secondary circuit ON threshold, in lux on the roof; the lamps go by the light meter in the house (#2369).",
     ),
     "gl_grow_lux_hysteresis": TunableDef(
         name="gl_grow_lux_hysteresis",
@@ -897,9 +896,9 @@ REGISTRY: dict[str, TunableDef] = {
         wire_kind="u16",
         wire_scale=1,
         wire_unit="s",
-        notes="Operator setting; the reviewer advises only. Gate disables when outdoor data older than this. Sprint-15.1 "
-        "raised default 300→600 and floor 60→120 so dispatcher cadence "
-        "jitter doesn't intermittently disqualify the gate.",
+        notes="Operator setting; the reviewer advises only. Oldest roof reading the lamps may go by while the light "
+        "meter in the house cannot be used (#2369); the climate law has its own fixed limit. Sprint-15.1 raised default "
+        "300→600 and floor 60→120 because of dispatcher cadence jitter.",
     ),
     # ── Sprint-15.1 vent-close interlocks (fixes 4/5/7) ──────────────
     "sw_direct_wet_gate_enabled": TunableDef(
@@ -1077,11 +1076,11 @@ REGISTRY: dict[str, TunableDef] = {
 }
 
 # ── The frozen policy wire (#1633 release 4, RULINGS AE7a, AK8; coordinator shape B) ─────────────────────
-# The 48-slot wire layout (verdify_schemas/policy_vector.py, WIRE_SCHEMA_VERSION 2) stays byte-identical to what the
-# firmware carries, so no flash follows release 4. Five slots are live settings in REGISTRY (LIVE_WIRE_FIELDS). The
-# other 43 are RESERVED: their settings left with the third flash and release 4 deleted their rows; these definitions
-# only hold the slot layout (wire_id, kind, scale, bounds). Nothing writes, reads, pushes or shows them. Shrinking the
-# wire is a carry for the next firmware change.
+# The 48-slot wire layout (verdify_schemas/policy_vector.py, WIRE_SCHEMA_VERSION 2) stays as the retired experiment
+# defined it; the controller has no decoder for it (#2188). Five slots are live settings in REGISTRY
+# (LIVE_WIRE_FIELDS). The other 43 are RESERVED: their settings left with the third flash and release 4 deleted their
+# rows; these definitions only hold the slot layout (wire_id, kind, scale, bounds). Nothing writes, reads, pushes or
+# shows them.
 RESERVED_WIRE_SLOTS: dict[str, TunableDef] = {
     "cool_stage2_over_high_f": TunableDef(
         name="cool_stage2_over_high_f",

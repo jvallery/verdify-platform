@@ -128,6 +128,7 @@ def owner_sql() -> str:
             _grant("285-daily-scorecard-view.sql", "v_daily_scorecard"),
             support.gap_ledger_sql(),
             body_320(),
+            *_alters("307-climate-ppfd-column.sql", "climate"),
             *_alters("322-sen0604-wall-soil-telemetry.sql", "climate"),
             _quoted(RECORD_MIGRATION, "recon"),
             _grant("315-replayed-gaps-counter-check-and-health.sql", "v_relay_counter_reconciliation_daily"),

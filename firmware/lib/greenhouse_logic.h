@@ -1394,13 +1394,12 @@ inline float lighting_dli_increment(
     bool grow_out_of_service = false
 ) noexcept {
     constexpr float LUX_TO_PPFD = 0.0185f;
-    constexpr float INDOOR_LDR_CORRECTION = 3.5f;
     constexpr float TEMPEST_TO_PLANT_LUX = 0.16f;
     constexpr float MAIN_LIGHT_DLI_PER_HOUR = 0.3485f;
     constexpr float GROW_LIGHT_DLI_PER_HOUR = 0.4515f;
 
     const float indoor_equiv = (std::isfinite(indoor_lux) && indoor_lux > 10.0f)
-        ? indoor_lux * INDOOR_LDR_CORRECTION
+        ? indoor_lux
         : 0.0f;
     const float tempest_equiv = (std::isfinite(tempest_lux) && tempest_lux > 10.0f)
         ? tempest_lux * TEMPEST_TO_PLANT_LUX
@@ -1416,20 +1415,96 @@ inline float lighting_dli_increment(
 }
 
 inline DliEvidence interior_dli_evidence(float /*forensic_proxy_accumulator*/) noexcept {
-    // ADR-008 / #435: no arithmetic or outdoor proxy can repair a broken
-    // interior sensor.  Keep the internal accumulator only for forensics and
-    // publish an unavailable value until a new operator-validated revision is
-    // implemented.  NAN maps to an unavailable ESPHome numeric sensor state;
-    // the companion text sensors carry the full reason/provenance contract.
+    // ADR-008 / #435: the controller measures no light sum.  The database makes
+    // it from the canopy PAR meter (v_dli_daily).  Keep the internal
+    // accumulator only for forensics and publish an unavailable value.
+    // NAN maps to an unavailable ESPHome numeric sensor state; the companion
+    // text sensors carry the full reason/provenance contract.
     return {
         .value_mol_m2_day = NAN,
         .available = false,
-        .unavailable_reason = "interior_light_sensor_broken",
+        .unavailable_reason = "summed_in_database_from_par_meter",
         .provenance = "legacy_invalid_exterior_proxy_plus_fixture_estimate",
         .validity_revision = "dli-validity-v1",
         .valid_from = "2024-01-01T00:00:00Z",
         .valid_to = "open",
     };
+}
+
+// ── The light the lamps go by (#2369) ─────────────────────────────────────
+// First the light meter in the house, because it hangs where the plants are. While it is silent, or sees the lamps, the
+// weather station on the roof. With neither, no light is known.
+enum class LampLightSource : uint8_t { kHouse, kRoof, kClock };
+
+inline const char* lamp_light_source_name(LampLightSource s) noexcept {
+    switch (s) {
+        case LampLightSource::kHouse: return "house";
+        case LampLightSource::kRoof: return "roof";
+        case LampLightSource::kClock: return "clock";
+    }
+    return "clock";
+}
+
+// The lamps' limits are lux on the roof. At 175 umol/m2/s of the meter in the house the lamps burn as long as they did
+// at 40,000 lux on the roof (November 25 to December 23, 2026).
+constexpr float ROOF_LUX_PER_HOUSE_UMOL = 40000.0f / 175.0f;
+// Shadows cross the place where the meter hangs. So it counts with a running average, first order, over this time.
+constexpr float HOUSE_LIGHT_AVERAGE_S = 30.0f * 60.0f;
+// The meter measures 0 to 2,500. Any other value is no reading.
+constexpr float HOUSE_LIGHT_RANGE_UMOL = 2500.0f;
+// After dark only the lamps can light the meter (measured: 1 with all of them on). If they gave it 35, the distance
+// between the two limits, they could switch themselves off by day. Above a third of that the meter does not count.
+constexpr float HOUSE_LIGHT_NIGHT_MAX_UMOL = 12.0f;
+// The check runs from this long after sunset to this long before sunrise.
+constexpr int HOUSE_LIGHT_NIGHT_MARGIN_MIN = 30;
+
+struct HouseLight {
+    float average_umol = NAN;       // NAN while the meter gives no reading
+    float night_max_umol = 0.0f;    // the highest reading of the last night that had one
+    bool night_read = false;        // the running night had one
+};
+
+struct LampLightInputs {
+    float house_umol;               // the meter in the house; NAN while it is silent
+    float roof_lux;                 // the weather station's last value, however old
+    uint32_t roof_age_s;
+    uint32_t roof_max_age_s;        // outdoor_staleness_max_s
+    int now_minute;                 // local minute of the day, as the two below
+    int sunrise_min;
+    int sunset_min;
+};
+
+struct LampLight {
+    float lux;                      // as lux on the roof; 0 when no light is known
+    LampLightSource source;
+};
+
+inline LampLight lamp_light(const LampLightInputs& in, HouseLight& house, float dt_s) noexcept {
+    const bool house_reads = in.house_umol >= 0.0f && in.house_umol <= HOUSE_LIGHT_RANGE_UMOL;  // false for NAN
+    if (!house_reads) {
+        house.average_umol = NAN;
+    } else if (std::isnan(house.average_umol)) {
+        house.average_umol = in.house_umol;
+    } else {
+        house.average_umol += (in.house_umol - house.average_umol) * dt_s / HOUSE_LIGHT_AVERAGE_S;
+    }
+
+    const bool night = in.now_minute >= in.sunset_min + HOUSE_LIGHT_NIGHT_MARGIN_MIN
+        || in.now_minute < in.sunrise_min - HOUSE_LIGHT_NIGHT_MARGIN_MIN;
+    if (!night) {
+        house.night_read = false;
+    } else if (house_reads) {
+        house.night_max_umol = house.night_read ? std::max(house.night_max_umol, in.house_umol) : in.house_umol;
+        house.night_read = true;
+    }
+
+    if (house_reads && house.night_max_umol <= HOUSE_LIGHT_NIGHT_MAX_UMOL) {
+        return {house.average_umol * ROOF_LUX_PER_HOUSE_UMOL, LampLightSource::kHouse};
+    }
+    if (std::isfinite(in.roof_lux) && in.roof_age_s <= in.roof_max_age_s) {
+        return {in.roof_lux, LampLightSource::kRoof};
+    }
+    return {0.0f, LampLightSource::kClock};
 }
 
 inline LightingDecision evaluate_lighting(
@@ -1450,9 +1525,8 @@ inline LightingDecision evaluate_lighting(
         state.last_transition_tick_ms = now_ms;
     }
 
-    const float natural_lux = std::isfinite(in.natural_lux) ? std::max(0.0f, in.natural_lux) : 0.0f;
-    const float exterior_lux = std::isfinite(in.exterior_lux) ? std::max(0.0f, in.exterior_lux) : 0.0f;
-    const bool exterior_lux_available = in.exterior_lux_fresh && std::isfinite(in.exterior_lux);
+    const bool lux_known = in.lux_known && std::isfinite(in.lux);
+    const float lux = lux_known ? std::max(0.0f, in.lux) : 0.0f;
     const float lux_off_threshold = sp.lux_on_threshold + sp.lux_hysteresis;
     // #295: window membership is now solar-phased when enabled+wired; otherwise
     // it is byte-identical to the legacy integer-hour window.
@@ -1466,7 +1540,7 @@ inline LightingDecision evaluate_lighting(
         state.overlap_s = 0.0f;
     }
 
-    const bool natural_qualified = natural_lux >= sp.lux_on_threshold;
+    const bool natural_qualified = lux >= sp.lux_on_threshold;
     // #295: a dead/out-of-service fixture emits NO light, so its switch-ON state
     // must not be credited as delivered light. switch_on_qualifies gates every
     // place the physical switch state would otherwise count toward DLI/minutes;
@@ -1492,14 +1566,13 @@ inline LightingDecision evaluate_lighting(
 
     const float target_light_s = float(sp.target_light_minutes) * 60.0f;
     const bool minutes_below_target = state.qualified_light_s < target_light_s;
-    const bool lux_below_on = natural_lux < sp.lux_on_threshold;
-    const bool lux_below_off = natural_lux < lux_off_threshold;
-    const bool exterior_lux_below_on = exterior_lux_available && exterior_lux < sp.lux_on_threshold;
-    const bool exterior_lux_below_off = exterior_lux_available && exterior_lux < lux_off_threshold;
+    const bool lux_below_on = lux < sp.lux_on_threshold;
+    const bool lux_below_off = lux < lux_off_threshold;
+    const bool dim = current_on ? lux_below_off : lux_below_on;
     const bool plant_supplement_demand = sp.auto_enabled
         && in_window
         && minutes_below_target
-        && ((!current_on && lux_below_on) || (current_on && lux_below_off));
+        && dim;
     // ENV-5 (M14): occupancy task-light is GATED on in_window so an evening
     // visit cannot turn grow lights on during the protected dark period.
     // Empirically grow lights were observed on at 23:49 local because this
@@ -1513,8 +1586,8 @@ inline LightingDecision evaluate_lighting(
     const bool occupancy_task_light_demand = sp.auto_enabled
         && occupancy_window
         && in.occupied
-        && exterior_lux_available
-        && ((!current_on && exterior_lux_below_on) || (current_on && exterior_lux_below_off));
+        && lux_known
+        && dim;
 
     bool want_on = false;
     const char* reason = "auto_disabled";
@@ -1523,10 +1596,10 @@ inline LightingDecision evaluate_lighting(
         reason = "auto_disabled";
     } else if (occupancy_task_light_demand) {
         want_on = true;
-        reason = (!current_on && exterior_lux_below_on) ? "occupancy_lux_low" : "occupancy_hysteresis_hold";
+        reason = current_on ? "occupancy_hysteresis_hold" : "occupancy_lux_low";
     } else if (plant_supplement_demand) {
         want_on = true;
-        reason = (!current_on && lux_below_on) ? "plant_lux_low" : "plant_hysteresis_hold";
+        reason = current_on ? "plant_hysteresis_hold" : "plant_lux_low";
     } else if (!in_window) {
         // ENV-5 (M14): outside the photoperiod window NOTHING lights — neither
         // the plant supplement nor an occupancy task light. Reported before the
@@ -1534,12 +1607,9 @@ inline LightingDecision evaluate_lighting(
         // "outside_window" rather than "lux_sufficient".
         want_on = false;
         reason = "outside_window";
-    } else if (in.occupied && !exterior_lux_available) {
+    } else if (in.occupied) {
         want_on = false;
-        reason = "occupancy_lux_unavailable";
-    } else if (in.occupied && exterior_lux_available) {
-        want_on = false;
-        reason = "lux_sufficient";
+        reason = lux_known ? "lux_sufficient" : "occupancy_lux_unavailable";
     } else if (!minutes_below_target) {
         want_on = false;
         reason = "minutes_met";
@@ -1572,7 +1642,7 @@ inline LightingDecision evaluate_lighting(
         .natural_qualified = natural_qualified,
         .lux_below_on_threshold = lux_below_on,
         .lux_below_off_threshold = lux_below_off,
-        .exterior_lux_available = exterior_lux_available,
+        .lux_known = lux_known,
         .occupancy_task_light_demand = occupancy_task_light_demand,
         .plant_supplement_demand = plant_supplement_demand,
         .out_of_service = sp.out_of_service,

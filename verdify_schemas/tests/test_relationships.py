@@ -31,11 +31,8 @@ HARD_FKS = [
     ("crops", "id", "observations", "crop_id"),
     ("crops", "id", "harvests", "crop_id"),
     ("crops", "id", "treatments", "crop_id"),
-    ("crops", "id", "lab_results", "crop_id"),
     ("observations", "id", "treatments", "observation_id"),
     ("image_observations", "id", "observations", "image_observation_id"),
-    ("planner_lessons", "id", "planner_lessons", "superseded_by"),
-    ("forecast_action_rules", "id", "forecast_action_log", "rule_id"),
     ("irrigation_schedule", "id", "irrigation_log", "schedule_id"),
 ]
 

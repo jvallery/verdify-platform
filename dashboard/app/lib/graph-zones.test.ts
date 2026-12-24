@@ -14,7 +14,7 @@ const ROW = {
   },
 } as unknown as Series;
 
-test("the spread per bucket: highest probe less lowest, center (the house average) left out, a gap under two probes", () => {
+test("the spread per bucket: highest probe less lowest, center (the house reading) left out, a gap under two probes", () => {
   expect(PROBE_ZONES).not.toContain("center");
   const spread = spreadSeries(ROW, "temp")!;
   expect(Object.keys(spread.series)).toEqual([SPREAD_KEYS.temp]);

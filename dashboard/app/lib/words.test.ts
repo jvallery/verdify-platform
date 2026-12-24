@@ -207,9 +207,9 @@ test("the table has words for every code gh_moisture_block_reason publishes, in 
   expect(MOISTURE_BLOCK_REASONS).toHaveLength(18);
   expectWorded("moisture_block_reason", MOISTURE_BLOCK_REASONS);
   expect(Object.keys(WORDS.moisture_block_reason).sort()).toEqual([...MOISTURE_BLOCK_REASONS].sort());
-  // The law firmware (#1722) publishes 8 codes. The table keeps the words for the codes only the phase 2 rollback
-  // firmware still publishes (below_threshold, direct_wet_temp, direct_wet_window, engage_delay, no_humidity_demand,
-  // vent_interlock, wet_taper).
+  // The law firmware (#1722) publishes some of them; vent_interlock came back with #2185. The table keeps the words for
+  // the codes only the phase 2 rollback firmware still publishes (below_threshold, direct_wet_temp, direct_wet_window,
+  // engage_delay, no_humidity_demand, wet_taper).
   const published = snprintfCodes("moisture_block_reason");
   expect(published.length).toBeGreaterThanOrEqual(8);
   expect(published.filter((code) => !hasWords("moisture_block_reason", code))).toEqual([]);
@@ -292,7 +292,7 @@ test("the Water families (#1135): every run outcome, VPD source, line fault and 
   const sources = enumOf(SCHEMAS.IrrigationLine?.properties?.vpd_source);
   expect([...VPD_SOURCES].sort()).toEqual([...sources].sort());
   expectWorded("vpd_source", sources);
-  expect(sources.map((source) => words("vpd_source", source))).toEqual(["VPD from its own probe", "VPD from peer probes", "VPD from the house average"]);
+  expect(sources.map((source) => words("vpd_source", source))).toEqual(["VPD from its own probe", "VPD from peer probes", "VPD from the house reading"]);
   const faults = enumOf(SCHEMAS.IrrigationLine?.properties?.fault);
   expect([...LINE_FAULTS].sort()).toEqual([...faults].sort());
   expectWorded("line_fault", faults);
@@ -368,6 +368,7 @@ const V2_ENUMS: [family: string, schema: string, path: string[]][] = [
   ["relay_comparison", "RelayCheck", ["days", "[]", "comparison"]],
   ["setting_effect", "Setting", ["effect"]],
   ["equipment", "LawView", ["lead_fan"]],
+  ["light_source", "Equipment", ["light_source"]],
 ];
 
 test("every enum value of the climate law, daily record, review and system schemas has words", () => {
@@ -390,6 +391,11 @@ test("every enum value of the climate law, daily record, review and system schem
   expectWorded("sending", SENDING_CODES.filter((code) => code !== "paced"));
   expectWorded("data_gap_reason", ["controller_connection_lost", "ingestor_restart", "ingestor_process_restart"]);
   expectWorded("data_gap_status", ["snapshot_taken", "snapshot_incomplete", "pending", "partial", "backfilled", "unrecoverable", "ignored"]);
+  // Why a day has no value: v_dli_daily's unavailable_reason (migration 309, with fn_dli_source_invalid_reason and the validity ledger), then water_reason.
+  expectWorded("day_reason", [
+    "source_day_incomplete", "source_coverage_low", "source_reading_missing", "source_reading_nonfinite", "source_reading_negative", "source_reading_out_of_range",
+    "interior_light_sensor_broken", "validity_contract_missing", "partial_day", "unavailable", "incomplete",
+  ]);
 });
 
 test("the drying checks are worded in the order the law refuses, as the contract lists them", () => {
@@ -405,7 +411,7 @@ test("the law's refusals and states read as the owner would say them, with no in
   expect(words("gap_log", "not_armed_yet")).toBe("not armed yet");
   expect(words("gap_log", "nvs_full")).toBe("off: storage is full");
   // No internal service or device names in the new families' words.
-  const families = ["law_rule", "law_lane", "drying_refusal", "drying_check", "band_source", "gap_log", "review_failure", "delivery_source", "data_gap_reason", "data_gap_status"];
+  const families = ["law_rule", "law_lane", "drying_refusal", "drying_check", "band_source", "gap_log", "review_failure", "delivery_source", "data_gap_reason", "data_gap_status", "day_reason"];
   for (const family of families) {
     for (const text of Object.values(WORDS[family])) expect(text, `${family}: ${text}`).not.toMatch(/hermes|iris|esp32|ingestor|nvs|dispatcher|vanda|orchid/i);
   }

@@ -84,7 +84,8 @@ const METRICS = [
   ["climate.flow_gpm", "Site water flow", "water and soil", "gal/min", 60, 400, "MEASURED", null, false, "Main meter; whole gallons, one pulse per gallon"],
   ["climate.outdoor_temp_f", "Outdoor temperature", "outdoor", "°F", 60, 400, "MEASURED", null, false],
   ["climate.outdoor_rh_pct", "Outdoor relative humidity", "outdoor", "%", 60, 400, "MEASURED", null, false],
-  // The Tempest's light, which Graphs → Lighting draws (#1357).
+  // The light in the house and on the roof, which Light history draws (#1357, #2369).
+  ["climate.ppfd_umol_m2_s", "Light in the house (PPFD)", "light", "µmol/m²/s", 60, 400, "MEASURED", "house", false],
   ["climate.outdoor_lux", "Outdoor illuminance", "light", "lx", 60, 400, "MEASURED", null, false],
   ["climate.solar_irradiance_w_m2", "Solar irradiance", "light", "W/m²", 60, 400, "MEASURED", null, false],
   // The forecast keys as #1170 registers them: the newest weather_forecast issue per hour.
@@ -244,6 +245,7 @@ function inBand(now) {
       fog_block_reason: { code: "none", since: iso(at("05:16")), observed_at: iso(at("05:16")) },
       moisture_block_reason: { code: "no_humidity_demand", since: iso(at("07:12")), observed_at: iso(at("07:12")) },
     },
+    lightSource: "house",
     alerts: [],
     metrics: METRICS.map((metric) => ({ ...metric })),
     // Every registry row and the Band in force rows, rendered from the registry (settings.json).
@@ -405,6 +407,7 @@ function notReporting(world, since) {
   world.irrFreshness = { ...world.irrFreshness, stale: true };
   // API-13's reasons (#1167): no code or since while the controller does not report, and the newest row's time stays.
   for (const reason of Object.values(world.reasons)) Object.assign(reason, { code: null, since: null });
+  world.lightSource = null;
   // #1346: the band verdicts turn unavailable, so the snapshot written while it reported is outdated and never shows.
   if (world.snapshot) world.snapshot.outdated = true;
 }

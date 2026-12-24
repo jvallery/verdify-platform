@@ -170,6 +170,8 @@ if in_part pure-logic; then
     tests/test_338_api_login_loses_unused_rights_delivery.py
     tests/test_339_fast_reads_delivery.py
     tests/test_340_true_charts_delivery.py
+    tests/test_341_objects_without_a_reader_delivery.py
+    tests/test_342_short_ledgers_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_climate_law_report.py
@@ -243,10 +245,8 @@ if in_part pure-logic; then
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
     tests/test_component_experiment_writer.py
-    tests/test_component_grid_qualification.py
     tests/test_qualify_component_containment.py
     tests/test_esp32_policy_transaction.py
-    tests/test_experiment_qualification_regimes.py
     tests/test_experiment_schema_migration.py
     tests/test_experiment_v2_counter_source.py
     tests/test_experiment_v2_data_contract.py
@@ -258,7 +258,6 @@ if in_part pure-logic; then
     tests/test_experiment_v2_emergency_recovery_retry.py
     tests/test_experiment_v2_recovery_generation_guard.py
     tests/test_experiment_v2_recovery_failure_boundary.py
-    tests/test_experiment_verify.py
     tests/test_api_deferred_batch_patch.py
     tests/test_api_heap_owner_counters.py
     tests/test_api_iterator_backpressure.py
@@ -459,7 +458,6 @@ if in_part rest; then
     tests/test_physical_crop_band_evidence.py \
     tests/test_physical_crop_band_sql_reader.py \
     tests/test_post253_ordinary_attestation.py \
-    tests/test_public_band_lineage.py \
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_runtime_write_facades.py \
     tests/test_selector_context_bounded_migration.py \
@@ -493,9 +491,6 @@ if in_part rest; then
 
   step "config-revision annotations match verdify-config sources (#587)"
   bash scripts/gen-config-revision.sh --check
-
-  step "policy consumer manifest drift (Lane E, #586)"
-  $PY scripts/gen-policy-consumer-manifest.py --check
 fi
 
 if in_part containment-firmware; then
@@ -512,16 +507,13 @@ if in_part containment-firmware; then
     SIM_PID=$!
   fi
 
-  step "firmware native tests: policy engine + §8.10 recovery-image proof (#586), zone VPD fallback, climate logic, replay invariants"
-  # Tranche 2 (#586): the policy engine and its journal are on the control path
-  # of every consumer read, and the recovery image must provably not resume or
-  # actuate an experiment. Both suites are small native binaries (< 5 s).
+  step "firmware native tests: zone VPD fallback, climate logic, irrigation program, replay invariants"
   # The peer-probe zone VPD fallback, the climate logic, the gap log and the
   # replay-corpus checks run here and gate every full run; "ci / firmware-logic"
   # is an aggregate of these parts since the CI audit (C2, #1716). Later suites
   # append their make targets to this list.
   if command -v g++ >/dev/null; then
-    make test-policy-engine test-policy-recovery test-zone-vpd test-greenhouse-logic test-running-alone test-gap-log firmware-invariants test-irrigation-program test-climate-law climate-law-replay
+    make test-zone-vpd test-greenhouse-logic test-running-alone test-gap-log firmware-invariants test-irrigation-program test-climate-law climate-law-replay
     # The override evaluator over the recorded corpus (formerly the registry firmware-logic step).
     gzip -cd firmware/test/data/replay_overrides.csv.gz > "${TMPDIR:-/tmp}/verdify-replay-overrides-ci.csv"
     (cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_overrides test/replay_overrides.cpp)

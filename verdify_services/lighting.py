@@ -7,18 +7,18 @@ One entry per America/Denver day the window touches, up to now, for each circuit
 - the policy the controller ran that day: its readback (``setpoint_snapshot``) of ``gl_<light>_lux_threshold``,
   ``_lux_hysteresis``, ``_sunrise_hour``, ``_sunset_hour`` (the cutoff) and ``_target_light_minutes``, in force at the
   day's end (or now). ``lux_off`` is the threshold plus the hysteresis.
-- ``qualified_min``: ``v_lighting_minutes_status_now``'s rule for any day, not only today. Each minute from the start
-  hour to the cutoff (or now) counts once when the minute's mean Tempest outdoor lux is at or above the ON threshold or
-  the light was on during it. The decision reads the Tempest, never the dead indoor sensor, so a minute with no outdoor
-  reading counts only if the light was on.
+- ``umol_on`` and ``umol_off``: the same two limits as the light meter in the house counts them, in µmol/m²/s.
+- ``qualified_min``: the controller's rule. Each minute from the start hour to the cutoff (or now) counts once when the
+  light the lamps went by was at or above the ON threshold or the light was on during it (``lamp_light()``).
 
 Everything is read from tables the dashboard login already reads (no view or grant of its own: the lighting views take
-30 s for a few days and are not granted), in one read-only transaction with the 10 s statement timeout. DLI has no
-source until the PAR meter (#1184; ADR-0008), so it is not here.
+30 s for a few days and are not granted), in one read-only transaction with the 10 s statement timeout. The daily light
+sum is not here: it comes from the PAR meter (#1184; ADR-0008) and is the metric ``daily.dli_mol_m2_day``.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
@@ -27,6 +27,7 @@ import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
 from verdify_services import series
+from verdify_services.reads import LIGHT_SOURCE_ENTITY, OUTDOOR_SOURCE_FRESH
 
 Light = Literal["main", "grow"]
 LIGHTS: tuple[tuple[Light, str, str], ...] = (("main", "grow_light_main", "Main"), ("grow", "grow_light_grow", "Grow"))
@@ -42,6 +43,12 @@ POLICY_SUFFIXES: Mapping[str, str] = {
 POLICY_LOOKBACK = timedelta(days=2)
 MINUTE = timedelta(minutes=1)
 
+# The controller's own numbers for the light the lamps go by, from lamp_light() in firmware/lib/greenhouse_logic.h
+# (docs/firmware-control-contract.md, section 9.4); a test runs that function beside this module's.
+LUX_PER_HOUSE_UMOL = 40000 / 175
+HOUSE_LIGHT_AVERAGE = timedelta(minutes=30)
+HOUSE_LIGHT_SILENT = timedelta(minutes=5)  # so long the controller holds the meter's last reading
+
 # The readback in force at each day's end, per parameter: idx_snapshot_param (parameter, ts DESC) answers each probe.
 POLICY_SQL = (
     "SELECT d.day, p.parameter, (SELECT s.value FROM public.setpoint_snapshot s "
@@ -49,11 +56,14 @@ POLICY_SQL = (
     "ORDER BY s.ts DESC LIMIT 1) AS value "
     "FROM unnest($1::date[], $2::timestamptz[]) AS d(day, at) CROSS JOIN unnest($4::text[]) AS p(parameter)"
 )
-# The minutes whose mean Tempest lux reaches the lowest ON threshold of the window; the rest never qualify by light.
-LUX_SQL = (
-    "SELECT time_bucket('1 minute', ts) AS minute, avg(outdoor_lux) AS lux FROM public.climate "
-    "WHERE ts >= $1::timestamptz AND ts < $2::timestamptz AND outdoor_lux IS NOT NULL "
-    "GROUP BY 1 HAVING avg(outdoor_lux) >= $3::double precision"
+# Each minute's light on the roof (lux) and at the light meter in the house (µmol/m²/s).
+LIGHT_SQL = (
+    "SELECT time_bucket('1 minute', ts) AS minute, avg(outdoor_lux) AS roof, avg(ppfd_umol_m2_s) AS house "
+    "FROM public.climate WHERE ts >= $1::timestamptz AND ts < $2::timestamptz GROUP BY 1 ORDER BY 1"
+)
+SOURCE_SQL = (
+    "SELECT ts, value FROM public.system_state "
+    "WHERE entity = $1 AND ts >= $2::timestamptz AND ts < $3::timestamptz ORDER BY ts"
 )
 
 
@@ -66,6 +76,8 @@ class LightingDay(BaseModel):
     cutoff_hour: int | None
     lux_on: float | None
     lux_off: float | None
+    umol_on: float | None
+    umol_off: float | None
     target_min: int | None
     window_min: int | None
     qualified_min: int | None
@@ -105,6 +117,41 @@ def on_spans(
     return [(span.start, span.end, span.state) for span in series.lane_runs(timeline, end) if span.end > span.start]
 
 
+def lamp_light(
+    rows: Iterable[tuple[datetime, float | None, float | None]], sources: Sequence[tuple[datetime, str]]
+) -> dict[datetime, float]:
+    """The light the lamps went by in each minute, as lux on the roof.
+
+    ``rows`` are (minute, roof, house) and ``sources`` is what the controller said, both in time order. ``house`` is the
+    running average of the meter in the house, which begins again after a silence of five minutes; ``clock`` is no light
+    at all. While the controller has said nothing for ten minutes the light is the roof's: so on every day before it
+    began to say it.
+    """
+    light: dict[datetime, float] = {}
+    average: float | None = None
+    read, said = None, 0
+    for minute, roof, house in rows:
+        if house is None:
+            if average is not None and minute - read >= HOUSE_LIGHT_SILENT:
+                average = None
+        else:
+            if average is None:
+                average = house
+            else:  # the controller averages every second, also while no row was stored
+                average += (house - average) * (1 - math.exp((read - minute) / HOUSE_LIGHT_AVERAGE))
+            read = minute
+        while said < len(sources) and sources[said][0] < minute + MINUTE:
+            said += 1
+        said_at, source = sources[said - 1] if said else (minute, "roof")
+        if minute - said_at > OUTDOOR_SOURCE_FRESH:
+            source = "roof"
+        if source == "house" and average is not None:
+            light[minute] = average * LUX_PER_HOUSE_UMOL
+        elif source == "roof" and roof is not None:
+            light[minute] = roof
+    return light
+
+
 def day_facts(
     spans: Sequence[tuple[datetime, datetime, bool]],
     lux: Mapping[datetime, float],
@@ -142,6 +189,7 @@ def day_facts(
             if natural or any(low < minute + MINUTE and high > minute for low, high in lit):
                 qualified_min += 1
             minute += MINUTE
+    lux_off = None if lux_on is None or hysteresis is None else lux_on + hysteresis
     return LightingDay(
         date=day,
         partial=until < day_end,
@@ -150,7 +198,9 @@ def day_facts(
         start_hour=start_hour,
         cutoff_hour=cutoff_hour,
         lux_on=lux_on,
-        lux_off=None if lux_on is None or hysteresis is None else lux_on + hysteresis,
+        lux_off=lux_off,
+        umol_on=None if lux_on is None else round(lux_on / LUX_PER_HOUSE_UMOL, 1),
+        umol_off=None if lux_off is None else round(lux_off / LUX_PER_HOUSE_UMOL, 1),
         target_min=whole("target_min"),
         window_min=window_min,
         qualified_min=qualified_min,
@@ -177,7 +227,6 @@ async def lighting_days(
     policy: dict[tuple[date, str], float | None] = {}
     seeds: dict[str, bool | None] = {}
     rows: dict[str, list[tuple[datetime, bool | None]]] = {}
-    lux: dict[datetime, float] = {}
     if days:
         first = series.denver_midnight(days[0])
         end = min(series.denver_midnight(days[-1] + timedelta(days=1)), now)
@@ -190,13 +239,13 @@ async def lighting_days(
             seeds = {row["equipment"]: row["state"] for row in await conn.fetch(series.SEED_SQL, equipment, first)}
             for row in await conn.fetch(series.EQUIPMENT_ROWS_SQL, equipment, first, end):
                 rows.setdefault(row["equipment"], []).append((row["ts"], row["state"]))
-            thresholds = [
-                value for (_, name), value in policy.items() if name.endswith("_lux_threshold") and value is not None
+            sources = [
+                (row["ts"], row["value"]) for row in await conn.fetch(SOURCE_SQL, LIGHT_SOURCE_ENTITY, first, end)
             ]
-            if thresholds:
-                for row in await conn.fetch(LUX_SQL, first, end, min(thresholds)):
-                    if (value := series._number(row["lux"])) is not None:
-                        lux[row["minute"]] = value
+            minutes = await conn.fetch(LIGHT_SQL, first, end)
+        lux = lamp_light(
+            ((row["minute"], series._number(row["roof"]), series._number(row["house"])) for row in minutes), sources
+        )
         for light, name, label in LIGHTS:
             spans = on_spans(seeds.get(name), rows.get(name, []), first, end)
             circuits.append(

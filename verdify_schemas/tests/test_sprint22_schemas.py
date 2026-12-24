@@ -13,7 +13,6 @@ import pytest
 from pydantic import ValidationError
 
 from verdify_schemas import (
-    ConsumablesLog,
     CropTargetProfile,
     DataGap,
     ESP32LogRow,
@@ -22,7 +21,6 @@ from verdify_schemas import (
     ImageObservation,
     IrrigationLog,
     IrrigationSchedule,
-    LabResult,
     MaintenanceLog,
     NutrientRecipe,
     ObservationAction,
@@ -162,42 +160,10 @@ class TestIrrigationSchedule:
             IrrigationSchedule(zone="x", start_time=time(6, 0), duration_s=60, days_of_week=[])
 
 
-class TestLabResult:
-    def test_valid(self):
-        lab = LabResult(sample_type="tissue", ph=6.2, ec_ms_cm=1.8, n_pct=3.4)
-        assert lab.n_pct == 3.4
-
-    def test_rejects_bad_ph(self):
-        with pytest.raises(ValidationError):
-            LabResult(sample_type="x", ph=20.0)
-
-
 class TestMaintenanceLog:
     def test_valid(self):
         m = MaintenanceLog(equipment="fan1", service_type="bearing replacement", cost=85.0)
         assert m.cost == 85.0
-
-
-class TestConsumablesLog:
-    def test_valid(self):
-        c = ConsumablesLog(
-            purchased_date=date(2026, 4, 18),
-            category="fertilizer",
-            item_name="10-30-20 bloom",
-            quantity=50.0,
-            unit="lb",
-            cost_usd=125.40,
-        )
-        assert float(c.cost_usd) == 125.40
-
-    def test_rejects_negative_cost(self):
-        with pytest.raises(ValidationError):
-            ConsumablesLog(
-                purchased_date=date(2026, 4, 18),
-                category="x",
-                item_name="y",
-                cost_usd=-5,
-            )
 
 
 class TestNutrientRecipe:

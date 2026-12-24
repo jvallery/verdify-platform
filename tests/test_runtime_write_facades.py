@@ -37,7 +37,7 @@ BASE_TO_FACADE = {
 # migration 217 is immutable; runtime-code checks use RUNTIME_FACADES.
 # The plan cycle's writers (the forecast engine's setpoint_plan rows and the
 # forecast-deviation trigger's log) retired with climate refactor 4.2. Migration
-# 336 drops the first one's facade; the second one's stays with no writer.
+# 336 drops the first one's facade and 341 the second one's.
 RETIRED_FACADES = {
     "v_runtime_gpu_power_write",
     "v_runtime_infra_cpu_write",

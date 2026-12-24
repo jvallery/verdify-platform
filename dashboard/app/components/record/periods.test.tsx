@@ -53,6 +53,7 @@ test("each period's heading, dates and days counted; the limits in plain sentenc
   expect(periodWords({ ...SINCE_LAW, to: "2026-11-16", means: { ...SINCE, days: 1 } }, "since")).toEqual({ title: "1 day since the law", line: "16 Nov · 1 day counted" });
   expect(periodLimits(BASELINE, SINCE_LAW)[0]).toBe("Days on which the band was edited are left out of both periods: 1 before the law and none since.");
   expect(periodLimits({ ...BASELINE, excluded_days: 0 }, SINCE_LAW)[0]).toBe("Days on which the band was edited are left out of both periods; no such day fell in either.");
+  expect(periodLimits(BASELINE, SINCE_LAW).join(" ")).toContain("Since 24 December 2026 the house reading is the middle value of the four wall probes");
   expect(periodLimits(BASELINE, SINCE_LAW).join(" ")).not.toMatch(/\b(plan|planner|waypoint|mode|target|tunable)\b/i);
 });
 

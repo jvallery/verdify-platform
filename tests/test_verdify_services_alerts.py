@@ -1,9 +1,9 @@
 """verdify_services.alerts (VD-67, #1180): the merge, the one open-alert count, the cursor, ack and resolve.
 
 Runs without a database: FakeAlertDB answers each statement the module sends (matched against its own SQL
-constants) over an in-memory alert_log, with v_open_alerts' predicate, and keeps a transaction's writes apart
-until it commits. tests/test_dashboard_db_settings_alerts.py proves the same paths on PostgreSQL, the open set
-against the view included. The models are checked against the committed OpenAPI file.
+constants) over an in-memory alert_log and keeps a transaction's writes apart until it commits.
+tests/test_dashboard_db_settings_alerts.py proves the same paths on PostgreSQL. The models are checked against the
+committed OpenAPI file.
 """
 
 import asyncio
@@ -104,7 +104,7 @@ class FakeAlertDB:
         return row
 
     @staticmethod
-    def is_open(row):  # v_open_alerts' predicate
+    def is_open(row):  # alerts.OPEN_PREDICATE
         return row["resolved_at"] is None and row["disposition"] != "suppressed"
 
     def out(self, rows):

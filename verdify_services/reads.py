@@ -87,8 +87,9 @@ STATE_WINDOW = timedelta(days=31)  # runs older than this have since null
 # bound: a state that has not changed or been re-snapshotted in 31 days is still
 # known, with since null.
 NEWEST_ROW_WINDOW = timedelta(days=90)
-# The controller republishes its outdoor source on change and every 300 s (greenhouse/controls.yaml); twice that with
-# no row and the source is unknown. Now and API-30/31 (verdify_services.law) share this one rule.
+# The controller republishes its outdoor source, and by which light the lamps go, on change and every 300 s
+# (greenhouse/controls.yaml); twice that with no row and the source is unknown. Now, API-13, API-22 and API-30/31 share
+# this one rule.
 OUTDOOR_SOURCE_REPUBLISH_S = 300
 OUTDOOR_SOURCE_FRESH = timedelta(seconds=2 * OUTDOOR_SOURCE_REPUBLISH_S)
 DIFFERING_AFTER = timedelta(minutes=10)
@@ -131,6 +132,9 @@ OUTDOOR_SOURCE_ENTITY = "outdoor_source"
 _NOW_NEWEST_ENTITIES = ("fog_block_reason", LAW_STATE_ENTITY, OUTDOOR_SOURCE_ENTITY)
 # API-13's reasons (entity_map's controller text entities): what holds fog (L11) off and what holds the misters off.
 REASON_ENTITIES = ("fog_block_reason", "moisture_block_reason")
+# By which light the lamps go (#2369): lamp_light() in firmware/lib/greenhouse_logic.h.
+LIGHT_SOURCE_ENTITY = "gl_light_source"
+LightSource = Literal["house", "roof", "clock"]
 # fog_block_reason values that hold nothing: none, and served (the fog relay is on).
 _FOG_NOT_HELD = frozenset({"", "none", "served"})
 
@@ -411,6 +415,9 @@ class Equipment(_Model):
     items: list[EquipmentItem]
     fog_block_reason: ReasonState
     moisture_block_reason: ReasonState
+    # The light meter in the house, the weather station on the roof, or the clock while neither counts; null while the
+    # controller does not report or has not said it.
+    light_source: LightSource | None = None
 
 
 class WaterDay(_Model):
@@ -648,10 +655,9 @@ def superseded_at(plan_row: Mapping[str, Any], full_plans: Sequence[tuple[dateti
     """Whether a full Iris plan's row (not ``iris-oneshot-*``) no longer applied at its own time.
 
     ``full_plans`` is the (``created_at``, ``plan_id``) of every full plan, ascending: a newer one written at or
-    before the row's ``ts`` replaced the row's plan, since ``v_active_plan`` reads only the effective plan. The
-    row's own plan never counts: before set_plan wrote both in one transaction (the last such plan is from
-    2026-04), a plan's journal row can be up to 54 s newer than its waypoints. One-shots and forecast-rule rows
-    are never superseded this way.
+    before the row's ``ts`` replaced the row's plan. The row's own plan never counts: before set_plan wrote both in
+    one transaction (the last such plan is from 2026-04), a plan's journal row can be up to 54 s newer than its
+    waypoints. One-shots and forecast-rule rows are never superseded this way.
     """
     plan_id = plan_row["plan_id"]
     if plan_row["source"] != "iris" or str(plan_id).startswith("iris-oneshot-"):
@@ -966,9 +972,8 @@ SELECT d.date,
  GROUP BY d.date, d.starts, d.ends, d.first_ts, d.last_ts, d.moved_unseen
 """
 
-# The open leak rows and the stuck-delivery flag, from alert_log under v_open_alerts'
-# own predicate: the rows alerts.open_count (the one count, Round 2b C) merges. The
-# leak's one sensor keeps the oldest open row's id, its merged row's id in API-14.
+# The open leak rows and the stuck-delivery flag, from the rows that alerts.open_count (the one count, Round 2b C)
+# merges. The leak's one sensor keeps the oldest open row's id, its merged row's id in API-14.
 _ALERT_FACTS_SQL = f"""
 SELECT (SELECT id FROM alert_log WHERE ({alerts.OPEN_PREDICATE}) AND alert_type = 'leak_detected'
          ORDER BY ts, id LIMIT 1) AS leak_alert_id,
@@ -1561,10 +1566,12 @@ async def equipment(conn: asyncpg.Connection) -> Equipment:
         reasons = await _tracks(conn, _SYSTEM_TRACKS_SQL, REASON_ENTITIES)
         timers = await _light_timers(conn)
         light_reasons = await _light_reasons(conn)
+        light = await conn.fetchrow(_NEWEST_STATES_SQL, [LIGHT_SOURCE_ENTITY], OUTDOOR_SOURCE_FRESH)
     return Equipment(
         items=_equipment_items(tracks, rep, timers, light_reasons),
         fog_block_reason=reason_state(reasons.get("fog_block_reason"), rep),
         moisture_block_reason=reason_state(reasons.get("moisture_block_reason"), rep),
+        light_source=light["value"] if rep.controller_reporting and light["value"] in get_args(LightSource) else None,
     )
 
 

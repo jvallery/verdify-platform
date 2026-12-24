@@ -64,10 +64,8 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
   **manual sync, prune off**, so a manifest removed from Git leaves its live object until it is deleted by exact
   name after the sync. The Hermes, Grafana image renderer and timescaledb digests are edited by hand in their own
   manifests. The dashboard web ships through its own automated app (`dashboard.md`).
-- **Grafana dashboards** (not on the control path, safe to iterate): edit `grafana/dashboards/*.json`, run
-  `python3 scripts/gen-grafana-dashboard-cms.py`, commit, then server-side apply the ConfigMap; the provisioner
-  reloads on a **300 s** cycle (force with `kubectl -n verdify-prod rollout restart deploy/verdify-grafana`). Full
-  recipe and gotchas: [`docs/grafana-graph-authoring.md`](../grafana-graph-authoring.md). Estate alert rules and
+- **Grafana dashboards** (not on the control path): [`docs/grafana-graph-authoring.md`](../grafana-graph-authoring.md)
+  says how to change a chart. The sync of production delivers the ConfigMaps. Estate alert rules and
   dashboards live in jvallery/monitoring-stack; the product's single exposure point for them is the operator API's
   `/metrics`.
 
@@ -181,9 +179,8 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   times and images, and the running digests; revision, resource count and Synced/Healthy alone do not prove
   delivery.
 - **Verify device firmware from `diagnostics.firmware_version`,** not `firmware/artifacts/last-good.version`.
-- **The band has one source for host readers: `fn_band_setpoints`.** `fn_setpoint_at` and `setpoint_changes` are
-  the settings ledger, never the band. The band store is `crop_band_anchors`; edit the band in the dashboard's band
-  editor.
+- **The band has one source for host readers: `fn_band_setpoints`.** `setpoint_changes` is the settings ledger, never
+  the band. The band store is `crop_band_anchors`; edit the band in the dashboard's band editor.
 - **Stored on change.** `setpoint_snapshot` stores a readback when its value moved, when a write awaits
   confirmation, after a reconnect or restart, or at its hourly keyframe; take freshness from the
   `system_state` `setpoint_snapshot_pass` marker, not from the newest row. `relay_counters` is written only when a
@@ -191,7 +188,20 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   every change.
 - **The daily record** (`daily_record`, `daily_relay_record`, read through `v_daily_record`) takes starts and run
   seconds from the stored relay events, repaired for lost OFF edges; the relay counters are an independent check of
-  them, not a second source. `fn_refresh_daily_record` stores today, yesterday and the day before on every run.
+  them, not a second source. `fn_refresh_daily_record` stores today, yesterday and the day before on every run, and up
+  to three days that have no record yet. By hand, `fn_daily_record_store(date)` stores a day again as long as all of its
+  counter samples are there, which is up to 32 days back. It refuses an older day, and the stored record stays as it is.
+- **The ingestor's ledgers keep 35 days** (342). `climate_source_events`, `observational_source_events`,
+  `equipment_counter_samples` and `equipment_state_source_receipts` remember the UUID of every record, so that one which
+  the ingestor sends twice is stored once ([`ingestor-source-spool.md`](ingestor-source-spool.md)). The job
+  `trim_source_ledgers_job` in the database deletes older rows every day at 10:45 UTC. Its last run is in
+  `timescaledb_information.job_stats`. To stop it: `SELECT alter_job(job_id, scheduled => false) FROM
+  timescaledb_information.jobs WHERE proc_name = 'trim_source_ledgers_job';`. The rows from before the migration are in
+  an archive ([`drop-archives.md`](drop-archives.md)).
+- **Two equal indexes on time: leave both.** `system_state`, `climate_action_log` and other hypertables list the same
+  index on `ts` twice. The second one costs nothing: the parent table is empty, and each chunk has the index once.
+  TimescaleDB finds the index of a chunk by its definition, not by its name, so dropping either of the two on the parent
+  also drops the only index on time of every chunk.
 - **Outages are replayed.** The controller's gap log stores climate records and relay transitions in flash across a
   network outage and replays them on reconnect; the ingestor places them and writes one `gap_replay_quarters` row
   per replayed quarter. `v_data_gaps_unreplayed` is `data_gaps` with the replayed minutes cut out. A failed pass
@@ -201,7 +211,8 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   `scripts/verdify-db.sh prod -c "SELECT boot, qseq, first_ts, last_ts, climate_rows, transition_rows FROM gap_replay_quarters ORDER BY received_at DESC LIMIT 20;"`.
 - **Exclusive locks stall the runtimes.** A migration qualification or a migrate hook that takes ACCESS EXCLUSIVE
   locks deadlocks with the MCP and API login attestation, and a lock held past about 15 s stops the ingestor. Pause
-  MCP, the API and the operator API first (`laptop-operator.md` section 2, Exclusive-lock windows).
+  MCP, the API and the operator API first (`laptop-operator.md` section 2, Exclusive-lock windows). A lock on one of the
+  four ledgers does neither: no login check reads them, and the ingestor's records wait in its queue.
 - **Never wrap a self-committing migration in an outer `BEGIN..ROLLBACK`** (the 2026-05-30 live-commit incident).
   Use `make migration-rollback-safety` and `scripts/check_migration_rollback_safety.py`.
 - **Schema changes land first, consumers next; one migration at a time;** the drift guards
@@ -219,7 +230,7 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   the reviewer, section 7; the daily record, section 10) and the generated constants table
   [`docs/climate-law-constants.md`](../climate-law-constants.md).
 - The reviewer: [`docs/planner/planner-io-schema.md`](../planner/planner-io-schema.md).
-- Graphs: `docs/grafana-graph-authoring.md` (with `grafana-brand-system.md` and `grafana-panel-catalog.md`).
+- Graphs: `docs/grafana-graph-authoring.md`.
 - Ops runbooks in `docs/runbooks/`: `laptop-operator.md` (the database, sync and firmware-version command
   reference, runnable from any kubectl host), `prod-promotion.md`, `firmware-signed-artifacts.md`, `dashboard.md`.
 - Tracker: GitHub issues on `jvallery/verdify-platform`.

@@ -178,8 +178,8 @@ ESPHOME_FEEDBACK_MAP: dict[str, str] = {
     "center_leachate_ec": "ec_runoff_center",
     "center_effluent_ec": "ec_runoff_center",
     "center_tray_ec": "ec_runoff_center",
-    # Canopy PAR meter (#1184): par_probe at address 10 on modbus_main, sensor canopy_ppfd (PR #1494). It stays here,
-    # outside CLIMATE_MAP, until the flashed firmware emits it; an absent meter sends nothing and the column stays NULL.
+    # PAR meter (#1184): par_probe at address 10 on modbus_main, measuring since 24 November 2026. It alone makes the
+    # daily light sum. A meter that does not answer sends nothing, and the column stays NULL.
     "canopy_ppfd": "ppfd_umol_m2_s",
 }
 
@@ -328,6 +328,8 @@ STATE_MAP: dict[str, str] = {
     "gl_grow_state": "gl_grow_state",
     "gl_grow_reason": "gl_grow_reason",
     "gl_grow_decision_epoch": "gl_grow_decision_epoch",  # TextSensorInfo exact epoch string
+    # By which light the lamps go (house | roof | clock): lamp_light() in firmware/lib/greenhouse_logic.h, #2369.
+    "gl_light_source": "gl_light_source",
     # The irrigation engine's published job state (irrigation §5 F3, VD-42): each change lands in system_state, and
     # ingestor.on_state_change also keeps the three values for irrigation_sync (shared.irrigation_readback).
     "irr_program_id": "irr_program_id",
@@ -377,18 +379,6 @@ DIAGNOSTIC_MAP: dict[str, str] = {
     # (>5 min since last reading) are excluded. Planner distrusts aggregates
     # when count < 4.
     "active_probe_count": "active_probe_count",  # SensorInfo, 0-4
-    # OBS-3 (Sprint 18): firmware ControlState breaker counters, exposed so
-    # the planner can see how close firmware is to forcing a VENTILATE
-    # latch (relief_cycle_count) and how long that latch has been active
-    # (vent_latch_timer_s). See migration 082.
-    "relief_cycle_count": "relief_cycle_count",  # SensorInfo, 0-max_relief_cycles
-    "vent_latch_timer_s": "vent_latch_timer_s",  # SensorInfo, 0-1800 s
-    # Band-first controller diagnostics (migration 094): expose the timers that drive
-    # SEALED_MIST entry/backoff plus the hot/dry vent moisture-assist flag.
-    "sealed_timer_s": "sealed_timer_s",
-    "vpd_watch_timer_s": "vpd_watch_timer_s",
-    "mist_backoff_timer_s": "mist_backoff_timer_s",
-    "vent_mist_assist_active": "vent_mist_assist_active",
     "controller_time_epoch": "controller_time_epoch",  # TextSensorInfo exact epoch string
     "controller_local_hour": "controller_local_hour",
     "sntp_valid": "sntp_valid",

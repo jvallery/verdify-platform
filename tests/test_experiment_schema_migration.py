@@ -14,8 +14,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = REPO_ROOT / "db" / "migrations" / "207-controlled-policy-experiment.sql"
-MIGRATION_209 = REPO_ROOT / "db" / "migrations" / "209-wire-schema-v2-field-count.sql"
-ROLES_SQL = REPO_ROOT / "db" / "roles" / "experiment-roles.sql"
 LEDGER_SQL = REPO_ROOT / "db" / "ledger" / "schema_migrations.sql"
 BACKFILL_SQL = REPO_ROOT / "db" / "ledger" / "backfill_ledger.sql"
 DOCKERFILE = REPO_ROOT / "db" / "Dockerfile.migrate"
@@ -24,35 +22,11 @@ MIGRATE_SH = REPO_ROOT / "db" / "migrate.sh"
 
 REQUIRED_TABLES = [
     "control_experiments",
-    "control_experiment_arms",
-    "control_arm_resolutions",
-    "qualification_transition_slots",
     "control_assignments",
-    "control_transition_ledger",
-    "policy_templates",
-    "policy_template_components",
-    "policy_template_edges",
-    "experiment_context_snapshots",
-    "policy_proposals",
-    "policy_proposal_components",
     "effective_policy_vectors",
-    "effective_policy_vector_components",
     "policy_delivery_outbox",
-    "policy_delivery_attempts",
     "policy_device_snapshots",
     "policy_exposures",
-    "experiment_events",
-    "planner_inference_runs",
-]
-
-REQUIRED_FUNCTIONS = [
-    "fn_experiment_transition",
-    "fn_claim_qualification_slot",
-    "fn_create_assignment",
-    "fn_admit_policy_vector",
-    "fn_open_exposure",
-    "fn_close_exposure",
-    "fn_record_device_snapshot",
 ]
 
 
@@ -89,24 +63,6 @@ def test_migration_207_creates_all_required_tables_idempotently():
     assert len(re.findall(r"CREATE TABLE\b", stripped)) == len(re.findall(r"CREATE TABLE IF NOT EXISTS\b", stripped))
 
 
-def test_migration_207_defines_all_transition_functions():
-    sql = MIGRATION.read_text()
-    for fn in REQUIRED_FUNCTIONS:
-        assert f"CREATE OR REPLACE FUNCTION public.{fn}(" in sql, fn
-
-
-def test_no_exclude_constraint_and_no_btree_gist():
-    """btree_gist is not installed in prod: non-overlap must come from the
-    advisory-lock transition function, never an EXCLUDE constraint."""
-    stripped = _stripped_sql()
-    assert not re.search(r"\bEXCLUDE\s+USING\b", stripped, re.IGNORECASE)
-    assert not re.search(r"CREATE\s+EXTENSION\b", stripped, re.IGNORECASE)
-    # Advisory-lock guards live inside function bodies: assert on raw SQL.
-    sql = MIGRATION.read_text()
-    assert "pg_advisory_xact_lock(hashtext('control_assignments-' || p_greenhouse_id))" in sql
-    assert "pg_advisory_xact_lock(hashtext('effective_policy_vectors-' || v_asg.greenhouse_id))" in sql
-
-
 def test_every_security_definer_function_pins_search_path():
     stripped = _stripped_sql()
     definer_count = len(re.findall(r"\bSECURITY DEFINER\b", stripped))
@@ -116,58 +72,6 @@ def test_every_security_definer_function_pins_search_path():
     assert pinned_count >= definer_count
 
 
-def test_49_component_completeness_is_enforced():
-    # 207 is frozen as applied at wire schema v1 (49 components); migration 209
-    # re-creates the completeness/admission functions to read the count from
-    # policy_wire_schema instead (contract v2, 48) — see the 209 tests below.
-    sql = MIGRATION.read_text()
-    assert "count(*) = 49" in sql  # fn_policy_template_is_complete (superseded by 209)
-    assert "component_index BETWEEN 0 AND 48" in sql  # upper bound; still admits 0..47
-    assert "v_count <> 49" in sql  # fn_admit_policy_vector gate (superseded by 209)
-
-
-def test_migration_209_parameterizes_the_component_count():
-    """Contract v2 (#588): no function may hard-code the field count anymore —
-    the count comes from the policy_wire_schema registry table."""
-    sql = MIGRATION_209.read_text()
-    assert "CREATE TABLE IF NOT EXISTS public.policy_wire_schema" in sql
-    assert "ON CONFLICT (schema_version) DO NOTHING" in sql
-    assert "CREATE OR REPLACE FUNCTION public.fn_policy_wire_field_count()" in sql
-    for fn in (
-        "fn_policy_template_is_complete",
-        "fn_submit_policy_proposal",
-        "fn_admit_policy_vector",
-        "fn_open_exposure",
-    ):
-        assert f"CREATE OR REPLACE FUNCTION public.{fn}(" in sql, fn
-    # No literal 49-count gates survive in the replacement bodies.
-    stripped = _load_classifier().strip_sql_noise(sql)
-    assert "v_count <> 49" not in sql
-    assert "count(*) = 49" not in sql
-    assert "BETWEEN 0 AND 48" not in stripped
-    # Contract-v2 echo: content compared only when the snapshot echoes one.
-    assert "v_snap.content_sha256 IS NOT NULL" in sql
-    # 209 must remain safe-to-wrap like 207/208.
-    classifier = _load_classifier()
-    c = classifier.classify(MIGRATION_209)
-    assert not c.self_committing, f"209 must stay non-self-transactional; reasons: {c.reasons}"
-
-
-def test_migration_209_seed_matches_the_python_wire_registry():
-    """The policy_wire_schema seed is the in-database mirror of the Python
-    registry constants — drift here would let admission accept the wrong
-    component count."""
-    from verdify_schemas.tunable_registry import POLICY_WIRE_FIELD_COUNT, WIRE_SCHEMA_VERSION
-
-    sql = MIGRATION_209.read_text()
-    match = re.search(r"INSERT INTO public\.policy_wire_schema[^;]*VALUES\s*([^;]+);", sql)
-    assert match, "seed INSERT missing"
-    rows = dict(re.findall(r"\((\d+),\s*(\d+)\)", match.group(1)))
-    assert rows.get("1") == "49"  # frozen v1 history
-    assert rows.get(str(WIRE_SCHEMA_VERSION)) == str(POLICY_WIRE_FIELD_COUNT)
-    assert int(max(rows, key=int)) == WIRE_SCHEMA_VERSION, "current version must be the max seeded row"
-
-
 def test_outbox_idempotency_key_and_bounded_error_classes():
     sql = MIGRATION.read_text()
     assert "UNIQUE (device_id, vector_id)" in sql
@@ -175,45 +79,8 @@ def test_outbox_idempotency_key_and_bounded_error_classes():
         assert cls in sql
 
 
-def test_generation_monotonicity_and_assignment_containment():
-    sql = MIGRATION.read_text()
-    assert "UNIQUE (greenhouse_id, device_generation)" in sql
-    assert "COALESCE(max(device_generation), 0) + 1" in sql
-    assert "v_validity <@ v_asg.valid_range" in sql
-
-
-def test_blinded_resolution_table_is_quarantined():
-    sql = MIGRATION.read_text()
-    assert "CREATE TABLE IF NOT EXISTS public.control_arm_resolutions" in sql
-    assert "REVOKE ALL ON public.control_arm_resolutions FROM PUBLIC;" in sql
-
-
-def test_lane_c_extension_points_are_marked():
-    sql = MIGRATION.read_text()
-    assert sql.count("LANE-C") >= 4
-
-
-def test_roles_scaffold_declares_all_eight_roles_and_analysis_denies():
-    sql = ROLES_SQL.read_text()
-    for role in (
-        "verdify_migration_owner",
-        "verdify_api",
-        "verdify_iris_context",
-        "verdify_mcp_runtime",
-        "verdify_planner_graph",
-        "verdify_ingestor_arbiter",
-        "verdify_analysis_blinded",
-        "verdify_twin_ro",
-    ):
-        assert role in sql, role
-    for denied in (
-        "control_arm_resolutions",
-        "effective_policy_vector_components",
-        "setpoint_plan",
-        "setpoint_changes",
-        "setpoint_snapshot",
-    ):
-        assert re.search(rf"REVOKE ALL ON public\.{denied}\s+FROM verdify_analysis_blinded", sql), denied
+def test_a_device_generation_is_unique_in_a_greenhouse():
+    assert "UNIQUE (greenhouse_id, device_generation)" in MIGRATION.read_text()
 
 
 def test_ledger_ddl_has_runner_audit_columns_and_seven_arg_stamp():
@@ -440,6 +307,10 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "339-fast-reads.sql",
         # A mark for sensors that are not trusted, the watering programs for Grafana and closed old rows, forward only.
         "340-true-charts.sql",
+        # Views, functions and tables that nothing reads leave, forward only from their archive.
+        "341-objects-without-a-reader.sql",
+        # The ingestor's ledgers keep 35 days, forward only from their archive, and slow queries are recorded.
+        "342-short-ledgers.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

@@ -64,7 +64,7 @@ These are the plan's section 2, in force:
 
 | Layer | Does | Does not |
 |---|---|---|
-| Controller (ESP32 firmware) | Reads its sensors; computes the band from its stored anchors and its clock; runs the law every second (`firmware/lib/climate_law.h`); drives the six climate relays; requests mister pulses from the irrigation engine; runs the three timed manual actions, the irrigation engine and the lighting decisions; keeps the gap log; publishes the law's state, relay counters, the drying meter, the outdoor source and its own health. | Take any climate setting other than the band anchors, the drying cost limit and the operator switches. Depend on a push after a reboot. |
+| Controller (ESP32 firmware) | Reads its sensors; computes the band from its stored anchors and its clock; runs the law every second (`firmware/lib/climate_law.h`); drives the six climate relays; requests mister pulses from the irrigation engine; runs the three timed manual actions, the irrigation engine and the lighting decisions; keeps the gap log; publishes the law's state, relay counters, the drying meter, the outdoor source, the light the lamps go by and its own health. | Take any climate setting other than the band anchors, the drying cost limit and the operator switches. Depend on a push after a reboot. |
 | Ingestor (the only device writer) | Stores telemetry; pushes the band anchors and the drying cost limit when the owner changes them or the controller's readback differs; pushes operator switches; delivers irrigation programs and commands and lighting values; confirms every pushed value against its readback; stores the gap log replay; raises alerts. | Read a plan, clamp values or push climate defaults. |
 | Database | Telemetry, relay events, `crop_band_anchors`, the settings store, compliance, the daily record of cycles, run time and utilities, alerts, the gap replay ledger, the reviewer's record (`planner_review`), the irrigation and lighting objects. | Hold plans, clamps or forecast actions on the control path. |
 | API, MCP, dashboard | Show state; let the owner edit the band, the drying cost limit, the operator switches, irrigation and lights; offer the three timed manual actions. | Offer a write path for climate actuator settings, or let an agent write the band or the drying cost limit. |
@@ -125,7 +125,7 @@ owner applies it in the band editor or does not. Its inputs and outputs are in
 | To the controller | Occupancy state and the occupancy inhibit switch | The state expires after 60 minutes |
 | To the controller | Manual runs (`manual_override` service: `fans`, `vent_bypass`, `humidify`, `clear`, `restart`) with their minutes, and `manual_override_timeout_min` for the panel buttons | The timeout, yes; a running manual run, no |
 | To the controller | Time (SNTP) | Not across a power cut; a clock kept across a soft reset is not trusted for the band until a time server answers |
-| From the controller | Sensor values, relay states, anchor and limit readbacks, the law state record, relay counters, the drying meter, outdoor source, band source, constants hash, controller health readings, gap log state and replay, firmware version | Relay counters, fan run seconds and the gap log persist |
+| From the controller | Sensor values, relay states, anchor and limit readbacks, the law state record, relay counters, the drying meter, outdoor source, band source, constants hash, controller health readings, gap log state and replay, firmware version | Relay counters with their run seconds and the gap log persist |
 
 The lighting values, the irrigation programs and commands, and the soft water budget cross the same wire and are
 unchanged by the refactor.
@@ -167,7 +167,7 @@ now:
 | Rule | On | Off |
 |---|---|---|
 | 1 Electric heater | below `low + 3.5` | above `low + 4.5` |
-| 2 Gas furnace (never with the vent open) | below `low + 0.5` | at `low + 3.0` |
+| 2 Gas furnace (never with the vent open) | below `low + 0.5`; below `low + 1.5` while the VPD is below `vpd_low` and only the temperature holds drying back | at `low + 3.0` |
 | 3 Cooling: vent and lead fan | above `high` | below `high - 2.0` |
 | 4 Second fan | above `high + 1.5` | below `high` |
 | 5 Fogger | above `vpd_high` | below `vpd_high - 0.15` |
@@ -181,8 +181,11 @@ No fog or mist while the house is below `low`. The law's own fog also waits whil
 after, unless it is cooling. Fog, misters and drying run only on the wall probes' humidity, not on the case sensor
 alone. A drying run starts only while the outdoor air is fresh and drier (dew point at least 3 F below indoor, more
 than 0.1 g/kg less water), the house is at or above `low + 1.5`, the furnace is off, nothing is cooling, and the heat
-carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. The law has no modes,
-no clock, season or zone branch, and no setting a planner can change.
+carried out per kilogram of water is within the drying cost limit; it stops below `low + 0.75`. While the VPD is below
+`vpd_low` and only the temperature holds the run back, the furnace warms the house for it (#2186). Where the furnace
+stops, the run starts if its other conditions still hold; the air can have dried, or the cost can have risen, while the
+house warmed. During a run the furnace does not come on for this. The law has no modes, no clock, season or zone branch,
+and no setting a planner can change.
 
 **Relay layer.** Minimum on and off times of 300 s for the heaters, fans and vent and 120 s for the fogger. Every
 relay is available as soon as the boot grace ends except the furnace, which waits 300 s (at or below 40 F it starts at once).
@@ -229,12 +232,13 @@ holds that protect equipment and water (the fertiliser master, a drip, the daily
 |---|---|
 | WiFi down | Keeps running; no restart (`wifi.reboot_timeout: 0s`). A stuck WiFi stack stays stuck until a manual restart, with the house still controlled. |
 | Ingestor, API or reviewer down | No effect on climate. |
-| Reboot | Constants compiled; anchors and the drying cost limit from flash; every relay but the furnace available at once, the furnace after 300 s; no climate relay switched until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall reading the law uses computed over all four wall probes, or 60 s, whichever comes first; before it, the first valid indoor temperature or 60 s); fan run seconds and relay counters restored; no manual run survives. |
+| Reboot | Constants compiled; anchors and the drying cost limit from flash; every relay but the furnace available at once, the furnace after 300 s; no climate relay switched until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall reading the law uses computed over all four wall probes, or 60 s, whichever comes first; before it, the first valid indoor temperature or 60 s); relay counters and their run seconds restored; no manual run survives. |
 | Clock not trusted (no SNTP sync since boot) | The corridor band; fog and misters work. Irrigation and lighting keep their own clock tests. |
 | No outdoor data | The intake probe on the controller's own sensor bus takes over from the weather station; with neither fresh (600 s) there is no drying with outdoor air. |
 | Wall probes invalid | The case sensor, less its 1.6 F offset, for the temperature rules; fog, misters and drying hold. |
 | No valid indoor temperature | By the outdoor temperature against the corridor's low edge: vent and lead fan, or the electric heater, or every relay off with no fresh outdoor reading; fog and misters off; the manual runs stay effective; a critical alert. |
 | No indoor temperature and no outdoor reading | Every climate relay off; the sensor-bus restart comes after 10 minutes, then at most every 60 minutes while it lasts. |
+| No usable light meter in the house | The lamps go by the weather station's light; with neither fresh, by the clock ([contract](firmware-control-contract.md), section 9.4). |
 | Disconnect from the host | The gap log keeps the last 24 hours in flash: one climate record a minute and every relay transition, one NVS key per quarter hour. On reconnect the controller replays the quarters the ingestor did not see live, and the ingestor writes them in by their record time. |
 
 Lighting is the one subsystem that cannot run alone: the lights are switched through Home Assistant.
@@ -260,9 +264,9 @@ free, after three quarter writes in a row over 200 ms, or on an NVS error.
   5 s) and on a 60 s heartbeat.
 - **Drying meter** (`climate_drying_meter`): seconds of drying, water and heat carried out, all for as long as the
   vent is open for it, and seconds wanted and refused. Counts from 0 at every boot.
-- **Relay counters** (`relay_counters`): lifetime starts per relay and fan run seconds, persisted. The daily record
-  is built from relay events; the counters are the independent check. The host also accepts version 2, which adds the
-  run seconds of both heaters, the fogger and the vent; the running firmware sends version 1.
+- **Relay counters** (`relay_counters`): lifetime starts and run seconds per relay, persisted. The daily record is
+  built from relay events; the counters are the independent check. Since December 24, 2026 the controller sends
+  version 2, which adds the run seconds of both heaters, the fogger and the vent; the host still accepts version 1.
 - **Outdoor source** (`station`, `intake`, `none`), **band source** (`onchip_curve` or `corridor`), `sntp_valid`,
   and the **constants hash** (`climate_law_constants`), compared with the release's hash by the host.
 - **Controller health**, each per minute: free heap minute low, largest heap block minute low, control loop worst

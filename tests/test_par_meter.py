@@ -1,13 +1,17 @@
-"""#1184: the PAR quantum sensor on the probe bus, and its absent-meter behavior.
+"""The two light meters in the house: the PAR quantum sensor on the probe bus, and the older analog lux meter.
 
-The meter is telemetry only. Until it is fitted (or while it is silent) the
-controller skips its polls, the sensor reads unavailable after its timeout, and
-the post-OTA sensor sweep warns instead of failing, so an unfitted meter never
-rolls back a flash.
+The lamps go by the PAR meter (#1184, #2369), and nothing else does. While it is silent the controller skips its
+polls, the sensor reads unavailable after its timeout, the lamps go by the roof station, and the post-OTA sensor
+sweep warns instead of failing, so a silent meter never rolls back a flash.
+
+The analog meter's reading loses nothing to the converter's floor.
 """
 
+import math
 import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 HARDWARE = (ROOT / "firmware/greenhouse/hardware.yaml").read_text()
@@ -61,9 +65,11 @@ def test_canopy_ppfd_reads_the_par_probe_and_times_out_when_absent():
     assert "- timeout: 300s" in sensor
 
 
-def test_no_control_logic_reads_the_par_meter():
+def test_only_the_lamps_go_by_the_par_meter():
+    controls = (ROOT / "firmware/greenhouse/controls.yaml").read_text()
+    lamps = controls[controls.index("/*** B6 ") : controls.index("// Log a concise summary at debug level.")]
+    assert lamps.count("id(canopy_ppfd)") == controls.count("canopy_ppfd") == 1
     for path in [
-        ROOT / "firmware/greenhouse/controls.yaml",
         ROOT / "firmware/greenhouse/tunables.yaml",
         ROOT / "firmware/greenhouse/globals.yaml",
         *sorted((ROOT / "firmware/lib").glob("*.h")),
@@ -81,3 +87,29 @@ def test_sensor_sweep_names_address_10_and_only_warns():
     assert "fail " not in arm
     assert "continue" in arm
     assert "addresses 1-10" in SWEEP
+
+
+def _published_lux(volts: float) -> float:
+    """What "Light (lx)" publishes for a pin voltage: the arithmetic of its lambda, run as Python."""
+    body = _sensor("greenhouse_light_lux").split("lambda: |-\n", 1)[1].split("    filters:\n", 1)[0]
+    code = re.sub(r"//.*", "", body).replace("id(lux_raw_v).state", "volts")
+    code = re.sub(r"(\d\.\d+)f\b", r"\1", code)
+    code = re.sub(r"\b(?:const )?float (\w+) =", r"\1 =", code)
+    code = re.sub(r"\bif \(([^()]+)\) ", r"if \1: ", code)
+    scope: dict = {}
+    lines = [line.strip() for line in code.split(";") if line.strip()]
+    exec("def lux(volts):\n" + "".join(f"    {line}\n" for line in lines), scope)  # noqa: S102
+    return scope["lux"](volts)
+
+
+def test_the_analog_light_meter_loses_nothing_to_the_converter_floor():
+    """ESP-IDF reports raw count 0 as 142 mV at 12 dB. That is the lowest value the input can show, not an offset of the
+    meter: the firmware that subtracted it stored every reading 2,820 lx too low."""
+    pin, lux = _sensor("lux_raw_v"), _sensor("greenhouse_light_lux")
+    assert "attenuation: 12db" in pin  # another attenuation has another floor
+    assert "filters:" not in pin and re.findall(r"^      - (\w+):", lux, re.M) == ["clamp"]  # nor taken off by a filter
+    assert _published_lux(0.142) == 0  # raw count 0: 2,820 lx or less
+    assert _published_lux(0.143) == pytest.approx(2840, abs=1)  # the first value above it
+    assert _published_lux(1.775) == pytest.approx(35250, abs=1)  # the highest reading so far, April 28, 2026
+    assert _published_lux(3.3) == pytest.approx(65535)  # 5 V at the input
+    assert math.isnan(_published_lux(math.nan))  # no voltage yet, no reading

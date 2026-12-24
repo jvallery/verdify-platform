@@ -326,11 +326,11 @@ def _diagnostic(key: str, column: str, label: str, unit: str, note: str | None =
     )
 
 
-# daily_band_compliance (migration 290, #1358): 5-minute house-average buckets graded against the band the controller
+# daily_band_compliance (migration 290, #1358): 5-minute buckets of the house reading graded against the band the controller
 # served (band_house_* audit rows; fn_band_setpoints where one is missing).
 _SERVED_BAND = "Share of graded 5-minute buckets against the band the controller served"
 # daily_band_compliance_probe (migration 326, #1979): the same buckets and band, read from one zone probe's columns.
-_PROBE_BAND = _SERVED_BAND + ", read from one zone probe instead of the house average, whole day"
+_PROBE_BAND = _SERVED_BAND + ", read from one zone probe instead of the house reading, whole day"
 
 
 def _scorecard(
@@ -400,7 +400,7 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         "°F",
         provenance="DERIVED",
         zone="house",
-        note="What the controller regulates on: the house average, or the case probe when the average is invalid",
+        note="What the controller regulates on: the house reading of the wall probes, or the case probe when they are invalid",
     ),
     _climate(
         "vpd_control",
@@ -459,17 +459,18 @@ _REGISTRY: tuple[MetricBinding, ...] = (
     # light
     _climate(
         "ppfd_umol_m2_s",
-        "PPFD (canopy)",
+        "Light in the house (PPFD)",
         _LIGHT,
         "µmol/m²/s",
         zone="house",
-        note="DFRobot SEN0641 quantum sensor at canopy height (#1184)",
+        note="The light meter the lamps go by since December 27, 2026 (#2369): a DFRobot SEN0641 at canopy height; the "
+        "lamps themselves hardly reach it",
     ),
     # Daily light integral from that PPFD (migration 308): one value per completed America/Denver day, null with
     # v_dli_daily's reason until a whole day is covered.
     MetricBinding(
         key="daily.dli_mol_m2_day",
-        label="DLI",
+        label="Daily light sum (DLI)",
         group=_LIGHT,
         unit="mol/m²/d",
         provenance="DERIVED",
@@ -479,7 +480,8 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         ),
         cadence_s=DAY_S,
         zone="house",
-        note="Canopy PPFD integrated over the local day (#1184); a day needs 98 % PPFD coverage",
+        note="Canopy PPFD integrated over the local day (#1184), nearly all of it sunlight, because the lamps hardly reach "
+        "the meter; a day needs 98 % PPFD coverage",
     ),
     _climate("outdoor_lux", "Outdoor illuminance", _LIGHT, "lx", note=_TEMPEST),
     _climate(
@@ -487,7 +489,8 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         "Outdoor illuminance (controller copy)",
         _LIGHT,
         "lx",
-        note="The controller's copy of the Tempest reading, used for grow-light automation",
+        note="The controller's copy of the Tempest reading; the lamps go by it only while the light meter in the house "
+        "cannot be used",
     ),
     _climate("solar_irradiance_w_m2", "Solar irradiance", _LIGHT, "W/m²", note=_TEMPEST),
     _climate("uv_index", "UV index", _LIGHT, "index", note=_TEMPEST),
