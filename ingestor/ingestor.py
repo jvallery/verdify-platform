@@ -115,11 +115,6 @@ from verdify_schemas import (
     SystemStateRow,
     normalize_moisture_exchange_telemetry,
 )
-from verdify_schemas.experiment_config import (
-    POLICY_VECTOR_MODE_OFF,
-    policy_device_id,
-    policy_vector_mode,
-)
 from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
 from verdify_schemas.tunable_registry import get as get_tunable
@@ -131,6 +126,8 @@ from verdify_schemas.tunable_registry import registry_value_error
 load_dotenv(Path(__file__).parent / ".env")
 
 GREENHOUSE_ID = os.environ.get("GREENHOUSE_ID", "vallery")
+# The controller's name in the equipment source ledgers (state receipts and counter samples).
+DEVICE_ID = f"esp32-{GREENHOUSE_ID}"
 STATE_DIR = Path(os.environ.get("STATE_DIR", "/srv/verdify/state"))
 CLIMATE_SPOOL_PATH = Path(os.environ.get("CLIMATE_SPOOL_PATH", str(STATE_DIR / "spool" / "climate.jsonl")))
 CLIMATE_SPOOL_MAX_ROWS = int(os.environ.get("CLIMATE_SPOOL_MAX_ROWS", "2880"))
@@ -1463,7 +1460,7 @@ async def write_equipment_events(pool: asyncpg.Pool, _ts: datetime) -> None:
                         receipt.receipt_id,
                         receipt.source_observed_through,
                         GREENHOUSE_ID,
-                        policy_device_id(GREENHOUSE_ID),
+                        DEVICE_ID,
                         json.dumps(payload, sort_keys=True, separators=(",", ":")),
                         receipt.gap_requested,
                         receipt.source_runtime_instance_id,
@@ -1928,7 +1925,7 @@ async def write_equipment_counter_samples(pool: asyncpg.Pool) -> None:
             sample.sample_id,
             sample.source_observed_at,
             GREENHOUSE_ID,
-            policy_device_id(GREENHOUSE_ID),
+            DEVICE_ID,
             sample.stream,
             sample.native_value,
             sample.native_unit,
@@ -2080,14 +2077,8 @@ def _climate_fog_assist_status(
     return fog_allowed, reason
 
 
-# Lane C (#584): one SQL template, two renderings. The LEGACY rendering (all
-# policy_* slots empty) is the exact pre-experiment statement and remains the
-# feature-off path; the POLICY rendering adds the device-confirmed vector
-# identity join (latest policy_exposures interval covering the tick, falling
-# back to the latest policy_device_snapshots echo at or before it) into the
-# migration-208 nullable columns. plan_id, trigger_id and planner_instance are NULL: no plan applies since
-# climate refactor 4.2, and the plan_context read of setpoint_plan is gone (#1734 C-7).
-_CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
+# plan_id, trigger_id and planner_instance are NULL: no plan applies since climate refactor 4.2 (#1734 C-7).
+_CLIMATE_ACTION_LOG_INSERT = """
             WITH latest_climate AS (
                 SELECT c.*
                   FROM climate c
@@ -2111,7 +2102,7 @@ _CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
                     bs.temp_target AS temp_target_f,
                     bs.vpd_target  AS vpd_target_kpa
                 FROM fn_band_setpoints(COALESCE((SELECT ts FROM latest_climate), $2)) AS bs
-            ){policy_identity_ctes}
+            )
             INSERT INTO v_runtime_climate_action_log_write (
                 ts,
                 greenhouse_id,
@@ -2141,7 +2132,7 @@ _CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
                 planner_instance,
                 sensor_status,
                 candidate_summary,
-                source_system_state{policy_identity_cols}
+                source_system_state
             )
             SELECT
                 $2,
@@ -2200,71 +2191,10 @@ _CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
                     )
                 ),
                 $17,
-                $18::jsonb{policy_identity_vals}
+                $18::jsonb
             FROM band
-            LEFT JOIN latest_climate lc ON true{policy_identity_join}
+            LEFT JOIN latest_climate lc ON true
             """
-
-_CLIMATE_ACTION_LOG_INSERT_LEGACY = _CLIMATE_ACTION_LOG_INSERT_TEMPLATE.format(
-    policy_identity_ctes="",
-    policy_identity_cols="",
-    policy_identity_vals="",
-    policy_identity_join="",
-)
-
-_CLIMATE_ACTION_LOG_INSERT_POLICY = _CLIMATE_ACTION_LOG_INSERT_TEMPLATE.format(
-    policy_identity_ctes=""",
-            policy_exposure_identity AS (
-                SELECT pe.vector_id, epv.device_generation, epv.activation_sha256
-                  FROM policy_exposures pe
-                  JOIN effective_policy_vectors epv ON epv.vector_id = pe.vector_id
-                 WHERE pe.device_id = $19
-                   AND pe.started_at <= $2
-                   AND (pe.ended_at IS NULL OR pe.ended_at > $2)
-                 ORDER BY pe.started_at DESC
-                 LIMIT 1
-            ),
-            policy_snapshot_identity AS (
-                SELECT epv.vector_id, s.device_generation, s.activation_sha256
-                  FROM policy_device_snapshots s
-                  LEFT JOIN effective_policy_vectors epv
-                    ON epv.activation_sha256 = s.activation_sha256
-                 WHERE s.device_id = $19
-                   AND s.reported_at <= $2
-                   AND s.activation_sha256 IS NOT NULL
-                 ORDER BY s.reported_at DESC
-                 LIMIT 1
-            ),
-            policy_identity AS (
-                SELECT * FROM policy_exposure_identity
-                UNION ALL
-                SELECT * FROM policy_snapshot_identity
-                 WHERE NOT EXISTS (SELECT 1 FROM policy_exposure_identity)
-            )""",
-    policy_identity_cols=""",
-                policy_vector_id,
-                policy_generation,
-                policy_activation_sha256""",
-    policy_identity_vals=""",
-                pi.vector_id,
-                pi.device_generation,
-                pi.activation_sha256""",
-    policy_identity_join="""
-            LEFT JOIN policy_identity pi ON true""",
-)
-
-_POLICY_IDENTITY_FALLBACK_LOGGED = False
-
-
-def _log_policy_identity_fallback_once(exc: Exception) -> None:
-    global _POLICY_IDENTITY_FALLBACK_LOGGED
-    if not _POLICY_IDENTITY_FALLBACK_LOGGED:
-        _POLICY_IDENTITY_FALLBACK_LOGGED = True
-        log.warning(
-            "climate_action_log: policy-identity join unavailable (%s: %s); falling back to the legacy insert",
-            type(exc).__name__,
-            exc,
-        )
 
 
 async def write_climate_action_log(pool: asyncpg.Pool, ts: datetime) -> bool:
@@ -2346,18 +2276,7 @@ async def write_climate_action_log(pool: asyncpg.Pool, ts: datetime) -> bool:
         json.dumps(source_system_state, sort_keys=True),
     )
     async with pool.acquire() as conn:
-        if policy_vector_mode() != POLICY_VECTOR_MODE_OFF:
-            # Lane C (#584): stamp the device-confirmed vector identity onto
-            # the tick. The join must NEVER fail the insert — any error (e.g.
-            # migration 208 not applied yet in this environment) falls back to
-            # the legacy statement, logged once.
-            try:
-                await conn.execute(_CLIMATE_ACTION_LOG_INSERT_POLICY, *args, policy_device_id(GREENHOUSE_ID))
-            except Exception as exc:  # noqa: BLE001 — fallback must catch everything
-                _log_policy_identity_fallback_once(exc)
-                await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
-        else:
-            await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
+        await conn.execute(_CLIMATE_ACTION_LOG_INSERT, *args)
     log.debug("climate_action_log: action=%s priority=%s wet_allowed=%s", action, priority_axis, wet_assist_allowed)
     return True
 

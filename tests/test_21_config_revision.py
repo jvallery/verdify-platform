@@ -1,4 +1,4 @@
-"""#587 / audit §8.10: the GitOps-owned config-revision rollout trigger.
+"""#587: an edit of verdify-config restarts the pods that read it.
 
 ``verdify-config`` is consumed via ``envFrom`` by every long-running app
 workload, so a ConfigMap edit alone does NOT restart any pod. The
@@ -70,17 +70,13 @@ def test_print_is_deterministic_and_matches_committed_value() -> None:
 
 
 def test_hash_input_covers_base_and_overlay_config_patches() -> None:
-    """The canonical hash must include the overlay verdify-config patches —
-    a §8.10 rollout step flips flags in overlays/prod, and that edit must
-    bump the revision. Scoped (single-overlay) hashes therefore differ from
-    each other and from the canonical value."""
+    """Production's own values stand in patches in overlays/prod, and an edit
+    there must change the revision too. So the canonical hash is the one of
+    overlays/prod, the only overlay with patches, and not the base's alone."""
     canonical = _run("--print").stdout.strip()
     prod = _run("--print", "prod").stdout.strip()
     base_only = _run("--print", "prod-runtime-role-boundary").stdout.strip()
-    assert len({canonical, prod, base_only}) == 3, (
-        "expected distinct canonical / prod-scoped / patch-free hashes; "
-        "overlay verdify-config patches or the retired inputs are not reaching the hash input"
-    )
+    assert canonical == prod != base_only, "the patches in overlays/prod do not reach the hash input"
 
 
 def test_overlay_scoped_invocation_never_rewrites() -> None:

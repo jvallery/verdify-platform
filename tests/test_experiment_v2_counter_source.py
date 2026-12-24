@@ -408,6 +408,7 @@ def test_exact_samples_flush_through_function_and_unknown_failure_requeues():
     assert "fn_record_equipment_counter_sample" in query
     assert rows[0][0] == original.sample_id
     assert rows[0][1] == original.source_observed_at
+    assert rows[0][2:4] == ("vallery", "esp32-vallery")
     assert rows[0][4:7] == ("fan1", 20.0, "minutes")
     assert rows[0][9] == ingestor.COUNTER_SOURCE_RUNTIME_INSTANCE_ID
     assert rows[0][10] == 7
@@ -586,6 +587,7 @@ def test_equipment_callback_timestamp_is_receipted_exactly(monkeypatch):
     args = rows[0]
     assert "fn_record_equipment_state_source_receipt" in query
     assert args[1] == observed_at
+    assert args[2:4] == ("vallery", "esp32-vallery")
     assert args[5] is False
     payload = json.loads(args[4])
     assert payload == [
