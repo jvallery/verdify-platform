@@ -296,11 +296,9 @@ spec:
             - name: tmp
               emptyDir: {}
 ---
-# Let the backup pod reach the DB on 5432. The base allow-db-from-app policy
-# only names api/mcp/ingestor/migrate as DB clients; this adds db-backup so the
-# pg_dump connection is allowed under a NetworkPolicy-enforcing CNI (Cilium,
-# ADR-17). It is INGRESS-to-the-DB only (label db-backup -> db:5432); it grants
-# the backup pod NO other reachability and touches no device VLAN.
+# Let the backup pod reach the DB on 5432, and the archive Job before a drop,
+# which carries the same label (drop-archive-job.yaml). It is INGRESS-to-the-DB
+# only (label db-backup -> db:5432); it grants the pod NO other reachability.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
