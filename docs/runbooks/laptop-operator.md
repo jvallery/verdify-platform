@@ -227,6 +227,12 @@ image goes out. A migrate image that holds such a migration is not released with
 refuses, and the sync fails. So if the release is called off, revert the pull request with the migration too. It is not
 applied, so that is allowed, and the next build gives a migrate image without it.
 
+Between that image and the migration every background job of TimescaleDB fails and is tried again: nothing is lost, but
+compression and the trimming of the ledgers stand still. So the migration follows within hours, before the next
+compression run (`next_start` in `timescaledb_information.jobs`), or the old image comes back. Afterwards the jobs'
+`last_run_status` says `Success`. For an urgent release in between, move only the digests of the services and leave
+`verdify-migrate` as it is.
+
 **The way back, as long as the migration is not applied,** is the old image. Look at the pod and its events first: a pod
 that waits for its machine or its volume starts no sooner with the old image. Go back to the last revision that has it,
 which takes back the image and the arguments together. The StatefulSet never replaces a pod that is not ready, so delete
