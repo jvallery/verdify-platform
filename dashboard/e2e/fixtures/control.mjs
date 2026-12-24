@@ -11,8 +11,8 @@ import { lawOf } from "./law.mjs";
  * @type {Readonly<Record<string, (world: any) => void>>}
  */
 export const FIXTURES = {
-  // Equipment's Controller card (redesign §5.12): free heap under the 32 kB floor the firmware restarts under (#429), so
-  // the card's rule and the heap meter turn fault, in words.
+  // System → Controller with memory running short: the last minute's low is under its 25 kB warning line and the
+  // largest free block under its 16 kB line, so the verdict and the meters say so, in words.
   "controller-heap-low": (world) => {
     world.controller = { ...world.controller, heap_free_kb: 28.4, heap_largest_block_kb: 9.6 };
     // API-35's lows over the same minutes (law.mjs builds the base on first use).

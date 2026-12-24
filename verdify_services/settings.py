@@ -140,8 +140,7 @@ _ZONES = ("center", "south", "west", "east")
 # readback or a published telemetry value is not a read:
 # - mister_engage_delay_s, mister_min_off_s, sw_direct_wet_gate_enabled (global direct_wet_gate_enabled),
 #   mister_hysteresis_kpa and direct_wet_min_temp_f: only their number or switch entity and their cfg_* readback
-#   read the global; controls.yaml's pol() reads no policy field of theirs, and the misters' minimum off time is the
-#   compiled climate_law::MISTER_MIN_OFF_S.
+#   read the global; the misters' minimum off time is the compiled climate_law::MISTER_MIN_OFF_S.
 # - site_pressure_hpa: feeds the enthalpy sensors, whose difference reaches only SensorInputs.enthalpy_delta, a
 #   field nothing in firmware/lib reads.
 # - the 16 zone VPD targets, 8 widths and the center, south and west priorities: read only in controls.yaml's band

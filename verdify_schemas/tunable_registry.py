@@ -45,8 +45,7 @@ from verdify_schemas import climate_law_constants as _K
 # ── Policy wire schema (Lane A, #582) ────────────────────────────────────────
 # WIRE_SCHEMA_VERSION versions the canonical policy-vector wire encoding
 # (header layout, per-field wire_id/kind/scale assignments). Bump it only for
-# an incompatible wire change; verdify_schemas/policy_vector.py and the
-# generated firmware/lib/policy_vector_generated.h both embed it.
+# an incompatible wire change; verdify_schemas/policy_vector.py embeds it.
 #
 # Reserved-ID policy: wire_ids are PERMANENT. They are written literally on
 # each TunableDef below — never derived from insertion or sorted order — so
@@ -1077,11 +1076,11 @@ REGISTRY: dict[str, TunableDef] = {
 }
 
 # ── The frozen policy wire (#1633 release 4, RULINGS AE7a, AK8; coordinator shape B) ─────────────────────
-# The 48-slot wire layout (verdify_schemas/policy_vector.py, WIRE_SCHEMA_VERSION 2) stays byte-identical to what the
-# firmware carries, so no flash follows release 4. Five slots are live settings in REGISTRY (LIVE_WIRE_FIELDS). The
-# other 43 are RESERVED: their settings left with the third flash and release 4 deleted their rows; these definitions
-# only hold the slot layout (wire_id, kind, scale, bounds). Nothing writes, reads, pushes or shows them. Shrinking the
-# wire is a carry for the next firmware change.
+# The 48-slot wire layout (verdify_schemas/policy_vector.py, WIRE_SCHEMA_VERSION 2) stays as the retired experiment
+# defined it; the controller has no decoder for it (#2188). Five slots are live settings in REGISTRY
+# (LIVE_WIRE_FIELDS). The other 43 are RESERVED: their settings left with the third flash and release 4 deleted their
+# rows; these definitions only hold the slot layout (wire_id, kind, scale, bounds). Nothing writes, reads, pushes or
+# shows them.
 RESERVED_WIRE_SLOTS: dict[str, TunableDef] = {
     "cool_stage2_over_high_f": TunableDef(
         name="cool_stage2_over_high_f",

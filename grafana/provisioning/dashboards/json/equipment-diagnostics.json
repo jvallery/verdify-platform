@@ -3835,7 +3835,7 @@
       "title": "ESP32 WiFi RSSI",
       "gridPos": {
         "h": 6,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 47
       },
@@ -3921,8 +3921,8 @@
       "title": "ESP32 Heap Health",
       "gridPos": {
         "h": 6,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 12,
         "y": 47
       },
       "datasource": {
@@ -4018,119 +4018,6 @@
         }
       ],
       "description": "Heap trend and fragmentation indicators. Values are KB from ESP32 diagnostics."
-    },
-    {
-      "id": 21,
-      "type": "timeseries",
-      "title": "Controller Timers & Relief",
-      "gridPos": {
-        "h": 6,
-        "w": 8,
-        "x": 16,
-        "y": 47
-      },
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "barAlignment": 0,
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "gradientMode": "none",
-            "spanNulls": true,
-            "showPoints": "never",
-            "pointSize": 5,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            },
-            "axisPlacement": "auto",
-            "axisLabel": "",
-            "axisColorMode": "text",
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "hideFrom": {
-              "tooltip": false,
-              "viz": false,
-              "legend": false
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#73BF69",
-                "value": null
-              }
-            ]
-          },
-          "unit": "s"
-        }
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), vpd_watch_timer_s AS \"VPD Watch\" FROM diagnostics WHERE $__timeFilter(ts) AND vpd_watch_timer_s IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), sealed_timer_s AS \"Sealed\" FROM diagnostics WHERE $__timeFilter(ts) AND sealed_timer_s IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), mist_backoff_timer_s AS \"Mist Backoff\" FROM diagnostics WHERE $__timeFilter(ts) AND mist_backoff_timer_s IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "C"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), relief_cycle_count AS \"Relief Cycles\" FROM diagnostics WHERE $__timeFilter(ts) AND relief_cycle_count IS NOT NULL ORDER BY ts",
-          "format": "time_series",
-          "refId": "D"
-        }
-      ],
-      "description": "FSM timer visibility: watch dwell, sealed mist duration, backoff, and thermal relief cycling."
     },
     {
       "id": 23,

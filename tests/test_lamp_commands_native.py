@@ -18,14 +18,12 @@ STAND_INS = r"""
 #include <cstdio>
 #include <string>
 #include "greenhouse_logic.h"
-#include "policy_rom_baseline_generated.h"
 using std::isnan;
 #define ESP_LOGI(...)
 #define ESP_LOGW(...)
 static uint32_t now_ms = 0;
 static const uint32_t dt_ms = 1000;
 static const SolarTimes sv2_solar{};  // the lamps' hours do not follow the sun after a start
-static float pol(uint8_t, float setting) { return setting; }
 
 struct Now { bool valid; int hour, minute; time_t timestamp; bool is_valid() const { return valid; } };
 struct Clock { bool valid = true; Now now() const { return {valid, 12, 0, 0}; } };
