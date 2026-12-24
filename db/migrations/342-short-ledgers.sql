@@ -54,7 +54,7 @@ END $predecessor$;
 -- the lock, so nobody waits for it.
 DO $archive$
 DECLARE
-    v_complete_to constant timestamptz := '-infinity';
+    v_complete_to constant timestamptz := '2026-12-23 22:07:31.487596+00';
     v_ledger text;
     v_clock text;
     v_archived bigint;
@@ -64,10 +64,10 @@ BEGIN
         RAISE EXCEPTION '342 refuses: its archive ends at %, and younger rows would go', v_complete_to;
     END IF;
     FOR v_ledger, v_clock, v_archived IN SELECT t, c, n FROM (VALUES
-        ('equipment_counter_samples', 'recorded_at', 0),
-        ('equipment_state_source_receipts', 'recorded_at', 0),
-        ('climate_source_events', 'accepted_at', 0),
-        ('observational_source_events', 'accepted_at', 0)) AS archive(t, c, n)
+        ('equipment_counter_samples', 'recorded_at', 2129379),
+        ('equipment_state_source_receipts', 'recorded_at', 243140),
+        ('climate_source_events', 'accepted_at', 115073),
+        ('observational_source_events', 'accepted_at', 3192226)) AS archive(t, c, n)
     LOOP
         EXECUTE format('SELECT count(*) FROM public.%I WHERE %I <= $1', v_ledger, v_clock)
            INTO v_rows USING v_complete_to;
