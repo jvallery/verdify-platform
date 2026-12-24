@@ -5081,7 +5081,7 @@ async def create_dedicated_mutation_pools() -> asyncpg.Pool | None:
 # Main
 # ──────────────────────────────────────────────────────────────
 async def main() -> None:
-    global ESP32_HOST, ESP32_PORT, ESP32_API_KEY, GREENHOUSE_ID, _fanout_publisher, _writer_lease
+    global _fanout_publisher, _writer_lease
 
     # Fail loudly if both fan-out modes are set (publisher + subscriber in one
     # process would re-emit what it consumes — a self-feeding topic storm).
@@ -5162,23 +5162,6 @@ async def main() -> None:
         except Exception as e:  # noqa: BLE001
             log.error("Fan-out publisher connect failed: %s — continuing DB-only", e)
             _fanout_publisher = None
-
-    # Load ESP32 config from greenhouses table (overrides .env)
-    try:
-        async with pool.acquire() as conn:
-            gh = await conn.fetchrow(
-                "SELECT esp32_host, esp32_port, esp32_api_key FROM greenhouses WHERE id = $1", GREENHOUSE_ID
-            )
-            if gh and gh["esp32_host"]:
-                ESP32_HOST = gh["esp32_host"]
-                ESP32_PORT = gh["esp32_port"] or 6053
-                if gh["esp32_api_key"]:
-                    ESP32_API_KEY = gh["esp32_api_key"]
-                log.info("ESP32 config loaded from DB: %s:%d", ESP32_HOST, ESP32_PORT)
-            else:
-                log.info("ESP32 config from .env fallback: %s:%d", ESP32_HOST, ESP32_PORT)
-    except Exception as e:
-        log.warning("Could not load greenhouse config from DB: %s (using .env)", e)
 
     # HA-3.2 single-writer FENCE (#240). Construct the renew-or-die WriterLease
     # and publish it to shared so the push path (esp32_push.push_to_esp32) and
