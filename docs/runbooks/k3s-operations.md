@@ -64,10 +64,8 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
   **manual sync, prune off**, so a manifest removed from Git leaves its live object until it is deleted by exact
   name after the sync. The Hermes, Grafana image renderer and timescaledb digests are edited by hand in their own
   manifests. The dashboard web ships through its own automated app (`dashboard.md`).
-- **Grafana dashboards** (not on the control path, safe to iterate): edit `grafana/dashboards/*.json`, run
-  `python3 scripts/gen-grafana-dashboard-cms.py`, commit, then server-side apply the ConfigMap; the provisioner
-  reloads on a **300 s** cycle (force with `kubectl -n verdify-prod rollout restart deploy/verdify-grafana`). Full
-  recipe and gotchas: [`docs/grafana-graph-authoring.md`](../grafana-graph-authoring.md). Estate alert rules and
+- **Grafana dashboards** (not on the control path): [`docs/grafana-graph-authoring.md`](../grafana-graph-authoring.md)
+  says how to change a chart. The sync of production delivers the ConfigMaps. Estate alert rules and
   dashboards live in jvallery/monitoring-stack; the product's single exposure point for them is the operator API's
   `/metrics`.
 
@@ -232,7 +230,7 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   the reviewer, section 7; the daily record, section 10) and the generated constants table
   [`docs/climate-law-constants.md`](../climate-law-constants.md).
 - The reviewer: [`docs/planner/planner-io-schema.md`](../planner/planner-io-schema.md).
-- Graphs: `docs/grafana-graph-authoring.md` (with `grafana-brand-system.md`).
+- Graphs: `docs/grafana-graph-authoring.md`.
 - Ops runbooks in `docs/runbooks/`: `laptop-operator.md` (the database, sync and firmware-version command
   reference, runnable from any kubectl host), `prod-promotion.md`, `firmware-signed-artifacts.md`, `dashboard.md`.
 - Tracker: GitHub issues on `jvallery/verdify-platform`.
