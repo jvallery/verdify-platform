@@ -2,8 +2,9 @@
 # cluster enforces these rules: it refuses every other pod.
 #
 # It also refuses a new pod until the rules know its address: a few seconds,
-# seldom up to a minute. So a program repeats its first connection. An address
-# range would spare it the wait, but lets every pod of the cluster in (#2389).
+# seldom up to a minute. From then on the pod is admitted for as long as it runs.
+# So a program waits for its first connection, or repeats it. An address range
+# would spare it that, but lets every pod of the cluster in (#2389).
 
 # 1. Default-deny ALL ingress in the namespace.
 apiVersion: networking.k8s.io/v1

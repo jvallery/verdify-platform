@@ -81,20 +81,12 @@ spec:
                 - -c
                 - |
                   set -euo pipefail
-                  # NETPOL-RACE: the CNI (kube-router) programs the
-                  # allow-db-from-backup ingress rule for a freshly-scheduled pod
-                  # ASYNCHRONOUSLY. For the first seconds of a new pod's life the
-                  # rule is not yet in the dataplane, so a connection to the DB is
-                  # REJECTed (Connection refused).
-                  #
-                  # A `pg_isready` gate is NOT sufficient (proven #273): pg_isready
-                  # can return rc=0 on one short probe while the very NEXT
-                  # connection — the pg_dump — still races a not-yet-fully-programmed
-                  # dataplane and gets `Connection refused`, leaving a 0-byte
-                  # .partial. Every nightly run did exactly that. The only reliable
-                  # readiness signal is a SUCCESSFUL pg_dump itself, so RETRY THE
-                  # DUMP (not just a probe) until it connects, with the same
-                  # write-partial-then-atomic-rename safety.
+                  # The cluster refuses a new pod until its network rules know the
+                  # pod's address (base/networkpolicy.yaml). So the dump is
+                  # repeated until it connects. For that wait alone, a pg_isready
+                  # loop before a single dump would do. Repeating the dump also
+                  # covers a connection that fails for a moment later on, such as
+                  # a name lookup that says "Try again" (#747).
                   ts="$(date -u +%Y%m%dT%H%M%SZ)"
                   out="${BACKUP_DIR}/verdify-${ts}.dump"
                   roles="${BACKUP_DIR}/verdify-${ts}.roles.sql"
