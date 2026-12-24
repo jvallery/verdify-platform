@@ -435,11 +435,11 @@
       "component": "nodejs-24",
       "kind": "runtime",
       "installed": {
-        "version": "24.22.1-trixie-slim",
-        "digest": "sha256:c8c4a7483bb04544293c82a3eecc3081c37ff5dfedcaf819d60e6e4aaad35b12",
+        "version": "24.22.3-trixie-slim",
+        "digest": "sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4",
         "image": "docker.io/library/node",
-        "source": "dashboard/Dockerfile (FROM node:24.22.1-trixie-slim); dashboard/package.json engines 24.22.1",
-        "read_at": "2026-11-27"
+        "source": "dashboard/Dockerfile (FROM node:24.22.3-trixie-slim); dashboard/package.json engines 24.22.3",
+        "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://nodejs.org/en/about/previous-releases",
