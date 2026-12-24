@@ -340,6 +340,18 @@ SELECT max(day) AS last_day, (now() AT TIME ZONE 'America/Denver')::date - max(d
 """
 
 
+# The reviewer's own band proposals of the last 60 days. Without them it proposed a lower band on 6 December 2026 and a
+# higher one eight days later for the same reason, cold hours, and named neither the other.
+_EARLIER_PROPOSALS_SQL = """
+SELECT review_date, (band_proposal->'anchors')::text AS anchors
+  FROM planner_review
+ WHERE status = 'written' AND jsonb_typeof(band_proposal->'anchors') = 'object'
+   AND review_date BETWEEN $1::date - 60 AND $1::date
+ ORDER BY written_at DESC
+ LIMIT 5
+"""
+
+
 async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> dict:
     """The record a review reads (contracts/reviewer.md). Each part degrades to "not available" on its own."""
     from .band_anchors import crop_band_anchor_values
@@ -358,6 +370,11 @@ async def gather_review_context(conn: asyncpg.Connection, review_date: date) -> 
         context["band"] = band
     except Exception as exc:  # the band reader degrades on its own; a failure here only drops the section
         log.warning("review context: band read failed: %s", type(exc).__name__)
+    try:
+        rows = await conn.fetch(_EARLIER_PROPOSALS_SQL, review_date)
+        context["proposals"] = [{"day": row["review_date"], "anchors": json.loads(row["anchors"])} for row in rows]
+    except (asyncpg.PostgresError, ValueError) as exc:
+        log.warning("review context: earlier proposals read failed: %s", type(exc).__name__)
     day_start = datetime.combine(review_date, dtime(0), tzinfo=_DENVER)
     day_end = day_start + _td(days=1)
     try:

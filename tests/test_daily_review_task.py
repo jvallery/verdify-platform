@@ -341,3 +341,42 @@ def test_a_reference_period_in_progress_ends_with_the_reviewed_day():
     conn = Asked(fetchrow={"last_day": None, "days": None})
     asyncio.run(heartbeat.gather_review_context(conn, first + timedelta(days=2)))
     assert asked[1] == (first, first + timedelta(days=2))
+
+
+def test_the_reviewer_sees_its_earlier_proposals_beside_the_band_in_force():
+    heading = "Your earlier band proposals (newest first)"
+
+    class Stored(Conn):
+        async def fetch(self, sql, *args):
+            if "band_proposal" in sql:
+                assert args == (date(2026, 12, 15),)
+                return [{"review_date": date(2026, 12, 6), "anchors": '{"band_temp_low_sm": 69.8}'}]
+            return []
+
+    conn = Stored(fetchrow={"last_day": None, "days": None})
+    context = asyncio.run(heartbeat.gather_review_context(conn, date(2026, 12, 15)))
+    context["band"] = {"band_temp_low_sm": 71.8, "band_vpd_high_sm": 1.49}
+    assert _input(**context)[heading].splitlines()[2:] == ["|2026-12-06|no|band_temp_low_sm 69.8 (now 71.8)|"]
+
+    applied = {"day": date(2026, 11, 19), "anchors": {"band_vpd_high_sm": 1.49, "band_temp_target_sm": 80.5}}
+    assert _input(band=context["band"], proposals=[applied])[heading].splitlines()[2:] == [
+        "|2026-11-19|yes|band_vpd_high_sm 1.49 (now 1.49), band_temp_target_sm 80.5|"
+    ]
+    assert _input(proposals=[applied])[heading].splitlines()[2].split("|")[2] == "-"  # the band could not be read
+    assert _input(proposals=[])[heading] == "None."
+    assert _input()[heading] == "Not available."
+
+
+def test_the_drying_minutes_have_one_total_and_leave_the_runtime_to_the_record():
+    text = _input(drying={"furnace": 353.0, "none": 15.0, "cost": 39.0})[
+        "The law's drying record (minutes with drying wanted)"
+    ]
+    table, note = text.split("\n\n")
+    assert table.splitlines()[2:] == [
+        "|wanted in all|407|",
+        "|allowed|15|",
+        "|refused: furnace|353|",
+        "|refused: cost|39|",
+    ]
+    assert note.startswith("How long drying ran is drying_h in the daily record")
+    assert _input(drying={})["The law's drying record (minutes with drying wanted)"] == "Drying was not wanted."
