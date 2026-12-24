@@ -224,5 +224,5 @@ def test_every_query_of_both_scripts_runs_as_the_publisher(rows, tmp_path, monke
         f"**Tank, pH:** 4.5, out of range since {lab.day((now - timedelta(hours=167)).date())}." in shown["attention"]
     )
     # A value that never moves is a stuck sensor and not a tank out of range.
-    assert "**Tank, salt level:** always 3,710." in shown["attention"]
+    assert "**Tank, salt level:** always 3,710 µS/cm." in shown["attention"]
     assert "3 runs missed and 3 runs short" in shown["attention"]
