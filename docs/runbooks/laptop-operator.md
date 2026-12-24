@@ -126,7 +126,9 @@ copy of `verdify-db` by default (`--target copy`): a VolumeSnapshot of the datab
 under a PostgreSQL Job isolated by the restore drill's deny-all NetworkPolicy, deleted at the end of the run whether it
 passes or fails. Production sees one read-only session (`application_name` `verdify-qualify-readback`) that confirms
 the copy's migration ledger and seal digests equal production's. A qualification needs no quiet window and no
-Deployment scaled down; it takes 5 to 10 minutes, most of it the volume clone. Afterwards,
+Deployment scaled down; it takes 5 to 10 minutes, most of it the volume clone. The copy runs production's image. A
+migration that needs the next database image names it with `--copy-image NAME@sha256:DIGEST`, and the evidence then
+names it too (`copy_image`). Afterwards,
 `kubectl -n verdify-prod get job,pvc,volumesnapshot -l app.kubernetes.io/name=verdify-qualify-copy` lists nothing;
 if a run was killed before its own clean-up, delete the objects it names, by exact name. The final session also runs
 the compressed-chunk reader check (`db/qualification/compressed-chunk-readers.sql`) and refuses a migration that
