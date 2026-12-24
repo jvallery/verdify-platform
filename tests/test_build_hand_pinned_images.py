@@ -6,6 +6,8 @@ The images that build.yml does pin go to two standing pull requests (#2218).
 """
 
 import importlib.util
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,23 @@ def test_timescaledb_builds_on_path_impact_from_its_dockerfile():
     assert job["uses"] == jobs["grafana-image-renderer"]["uses"]
     assert jobs["impact"]["outputs"]["timescaledb"] == "${{ steps.impact.outputs.timescaledb }}"
     assert _profiles()["timescaledb"] == "db/Dockerfile.timescaledb"
+
+
+def test_every_place_names_one_digest_of_the_database_image():
+    """The digest is moved by hand in a dozen files (#2390). One that stays behind would run the old image unnoticed."""
+    named = {}
+    for path in (ROOT / "deploy").rglob("*"):
+        if path.is_file():
+            text = path.read_text(errors="replace")
+            if digests := re.findall(r"verdify-timescaledb(?::[\w.-]+)?@(sha256:[0-9a-f]{64})", text):
+                named[str(path.relative_to(ROOT))] = set(digests)
+    register = json.loads((ROOT / "version-register.json").read_text())["components"]
+    named["version-register.json"] = {
+        entry["installed"]["digest"] for entry in register if entry["component"] == "verdify-timescaledb"
+    }
+    database = named["deploy/k8s/base/db-statefulset.yaml"]
+    assert len(database) == 1
+    assert {path: digests for path, digests in named.items() if digests != database} == {}
 
 
 def _pin_jobs():
