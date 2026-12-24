@@ -1895,6 +1895,32 @@ def sealed_sql_342():
     )
 
 
+TIMESCALE_2_29_3_MIGRATION = (
+    343,
+    "343-timescaledb-2-29-3.sql",
+    "9dd9225297da83ec7faf86b9c8233e8b99075958c6f0f9c0a73fff9201922610",
+)
+# #2390: TimescaleDB 2.29.3 and pgvector 0.8.7. Only the MCP seal moves: it hashes two functions of TimescaleDB.
+SUCCESSOR_343 = {
+    **SUCCESSOR_342,
+    "mcp": "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07",
+}
+
+
+def sealed_sql_343():
+    # Keep every 342 predicate and bind the exact 343 runner stamp with its seals.
+    predecessor = sealed_sql_342()
+    current = seal_profile_sql(342, SUCCESSOR_342)
+    assert predecessor.count(current) == 1
+    return (
+        "("
+        + predecessor.replace(current, seal_profile_sql(343, SUCCESSOR_343), 1)
+        + " AND "
+        + ledger_row_sql(*TIMESCALE_2_29_3_MIGRATION)
+        + ")"
+    )
+
+
 def sealed_sql():
     """The state after this image's newest migration. The migrate hook runs before this check, so no earlier state can
     hold here, and to compute all of them took over a minute."""

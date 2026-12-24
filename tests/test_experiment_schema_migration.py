@@ -311,6 +311,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "341-objects-without-a-reader.sql",
         # The ingestor's ledgers keep 35 days, forward only from their archive, and slow queries are recorded.
         "342-short-ledgers.sql",
+        # TimescaleDB 2.29.3 and pgvector 0.8.7 on the image with PostgreSQL 16.16, forward only.
+        "343-timescaledb-2-29-3.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

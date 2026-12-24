@@ -43,7 +43,7 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     assert env["OWNER_REPAIR_TEST_SQL"] == "/scripts/test-timescale-parent-owner.sql"
     assert env["RESTORED_OWNER_TEST_SQL"] == "/scripts/test-restored-timescale-parent-owner.sql"
     assert env["TIMESCALE_VERSION"] == "2.25.2"
-    # The drill's image, which ships both the 2.25.2 and 2.29.2 libraries.
+    # The drill's image, which ships the 2.25.2, 2.29.2 and 2.29.3 libraries.
     drill = yaml.safe_load((ROOT / "deploy/k8s/components/db-restore-drill/restore-drill-cronjob.yaml").read_text())
     drill_pod = drill["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     assert container["image"] == drill_pod["containers"][0]["image"]
@@ -109,6 +109,8 @@ def test_optional_v2_interface_audit_uses_same_denied_restore_and_blocks_on_drif
     assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
     assert audited["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert ordinary["spec"]["ttlSecondsAfterFinished"] == audited["spec"]["ttlSecondsAfterFinished"] == 86400
+    memory = ordinary["spec"]["template"]["spec"]["containers"][0]["resources"]
+    assert memory["requests"]["memory"] == memory["limits"]["memory"], "a restore reserves the memory it uses"
 
 
 @pytest.mark.parametrize("database_owner", ["verdify", 'fixture owner"quoted'])

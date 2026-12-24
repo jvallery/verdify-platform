@@ -31,6 +31,16 @@ run. ``--target production`` runs the sessions on production as before; it takes
 exclusive locks there and needs the quiet window in
 docs/runbooks/laptop-operator.md, so use it only when no copy can be made.
 
+The copy runs the image that production runs. A migration that needs a newer
+server first (an extension update whose library only the next database image
+holds, #2390) names that image with ``--copy-image NAME@sha256:DIGEST``: a
+digest, never a tag, and only for the copy. The copy starts on production's data
+directory, as production itself does later, so the image must hold the same
+major version of PostgreSQL. The seals of the copy must still equal
+production's: a run therefore also shows that the new server changes none of
+them. The evidence names the image (``copy_image``) and what each side answered
+for its version (``readback.server_version``).
+
 The final session also runs db/qualification/compressed-chunk-readers.sql after
 the migration (#1994): every runtime login that may SELECT a hypertable with
 compressed chunks reads its newest compressed window with bound parameters, and
@@ -231,7 +241,7 @@ BACKUP_CHECK_SECONDS = 600
 # keeps its projection across runs but never this evidence from an earlier one.
 OPTION_EVIDENCE = ("applied_first", "applied_first_seals", "native_fixture", "native_fixture_sha256", "prelock")
 # Evidence of the reader check and of a run on the copy (#1739, #1994); dropped the same way when a run lacks it.
-RUN_EVIDENCE = ("compressed_readers", "target", "readback")
+RUN_EVIDENCE = ("compressed_readers", "copy_image", "target", "readback")
 # Evidence only a first-command file's run records; dropped the same way.
 FIRST_COMMAND_EVIDENCE = (
     "first_command",
@@ -754,6 +764,8 @@ READBACK_HOLD_SECONDS = 2
 COPY_START_SECONDS = 1800
 COPY_DELETE_SECONDS = 300
 COPY_DEADLINE_SECONDS = 7200
+# --copy-image: a digest names one build for good; a tag can move between the qualification and the release.
+COPY_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 COPY_CONTAINER = "postgres"
 # The ledger and the seals, read the same way on production (the readback) and on the copy.
 COPY_STATE_SQL = """SELECT pg_catalog.json_build_object(
@@ -771,6 +783,7 @@ COPY_STATE_SQL = """SELECT pg_catalog.json_build_object(
                           WHERE login_name = 'verdify_ingestor_runtime_login'),
     'mcp_receipt', (SELECT encode(boundary_sha256, 'hex') FROM public.mcp_runtime_boundary_receipt WHERE singleton),
     'application_name', pg_catalog.current_setting('application_name'),
+    'server_version', pg_catalog.current_setting('server_version'),
     'relation_locks', (SELECT coalesce(json_agg(DISTINCT l.mode ORDER BY l.mode), '[]'::json)
                          FROM pg_catalog.pg_locks l
                         WHERE l.pid = pg_catalog.pg_backend_pid() AND l.locktype = 'relation'))::text;
@@ -815,6 +828,7 @@ def compare_readback(production: dict, copy: dict) -> dict:
         "application_name": READBACK_APPLICATION,
         "relation_locks": locks,
         "ledger_and_digests_equal": True,
+        "server_version": {"production": production.get("server_version"), "copy": copy.get("server_version")},
         **{key: production[key] for key in ("ledger_rows", "ledger_max_seq", "ledger_sha256")},
     }
 
@@ -951,10 +965,12 @@ class DisposableCopy:
         run_id: str | None = None,
         sleep=time.sleep,
         clock=time.monotonic,
+        image: str | None = None,
     ):
         self.kubectl = list(kubectl)
         self.namespace = namespace
         self.bounds = bounds
+        self.image = image
         self.run_id = run_id or f"{dt.datetime.now(dt.UTC):%Y%m%d%H%M%S}-{uuid.uuid4().hex[:6]}"
         self.name = f"{COPY_NAME}-{self.run_id}"
         self.sleep, self.clock = sleep, clock
@@ -989,7 +1005,7 @@ class DisposableCopy:
             return json.loads(text)["node"]["fs"]
 
         machine = roomy_machine(self._get("nodes")["items"], disk)
-        return {"image": container["image"], "job": job, "machine": machine}
+        return {"image": self.image or container["image"], "job": job, "machine": machine}
 
     def __enter__(self) -> list[str]:
         try:
@@ -1052,10 +1068,13 @@ def qualify_on_copy(
     namespace: str = "verdify-prod",
     first_command_bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
     copy_factory=None,
+    copy_image: str | None = None,
     **options,
 ) -> dict:
     """``qualify`` on a disposable physical copy, after the one read-only production readback (#1739)."""
-    copy = (copy_factory or DisposableCopy)(kubectl, namespace, first_command_bounds)
+    if copy_image is not None and not COPY_IMAGE.fullmatch(copy_image):
+        raise QualificationError(f"--copy-image names one build by its digest (NAME@sha256:DIGEST), not {copy_image!r}")
+    copy = (copy_factory or DisposableCopy)(kubectl, namespace, first_command_bounds, image=copy_image)
     with copy as psql:
         on_copy = read_json(psql, copy_state_sql())
         production = read_json(production_psql, readback_sql())
@@ -1070,7 +1089,7 @@ def qualify_on_copy(
             first_command_bounds=first_command_bounds,
             **options,
         )
-    report.update(target="copy", readback=readback, copy=copy.evidence)
+    report.update(target="copy", copy_image=copy.evidence["image"], readback=readback, copy=copy.evidence)
     if fixture is not None and not report.get("dry_run") and "migration" in report:
         existing = json.loads(fixture.read_text()) if fixture.exists() else {}
         kept = {
@@ -1482,6 +1501,11 @@ def main(argv: list[str] | None = None) -> int:
         "readback; production: the sessions run on production itself (exclusive locks; the quiet window applies)",
     )
     parser.add_argument(
+        "--copy-image",
+        metavar="NAME@sha256:DIGEST",
+        help="the database image of the copy, when the migration needs the next one (default: production's image)",
+    )
+    parser.add_argument(
         "--kubectl", default="kubectl", help="command prefix for the copy and the backup check Job (default: kubectl)"
     )
     parser.add_argument("--namespace", default="verdify-prod")
@@ -1493,7 +1517,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        run_on = qualify if args.target == "production" else qualify_on_copy
+        run_on, for_the_copy = qualify, {}
+        if args.target == "copy":
+            run_on, for_the_copy = qualify_on_copy, {"copy_image": args.copy_image}
+        elif args.copy_image is not None:
+            raise QualificationError("--copy-image is for the copy: with --target production there is none")
         report = run_on(
             args.migration,
             args.fixture,
@@ -1518,6 +1546,7 @@ def main(argv: list[str] | None = None) -> int:
             kubectl=shlex.split(args.kubectl),
             namespace=args.namespace,
             reader_check=True,
+            **for_the_copy,
         )
     except (OSError, ValueError, KeyError, QualificationError, subprocess.TimeoutExpired) as exc:
         print(f"qualification refused: {exc}", file=sys.stderr)

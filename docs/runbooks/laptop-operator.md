@@ -37,6 +37,9 @@ Start every ad-hoc session with `SET statement_timeout = '5s'; SET default_trans
 an unbounded `DISTINCT`. Killing the local `kubectl exec` does not stop the query on the server: find its pid in
 `pg_stat_activity` and call `pg_cancel_backend`.
 
+The log of `verdify-db-0` has every statement that took longer than a second, with its user, and every session that
+waited longer than a second for a lock (`still waiting for`).
+
 Reads worth knowing:
 
 ```bash
@@ -129,7 +132,8 @@ when 40 GiB there would leave less than a fifth free. Production sees one read-o
 `verdify-qualify-readback`) that confirms the copy's migration ledger and seal digests equal production's. The copy is
 production ten minutes ago, so wait at least that long after a migration. A qualification needs no quiet window and no
 Deployment scaled down; the copy takes about five minutes. The run ends its Job, and the copy goes with it: it makes no
-claim, volume or snapshot. The final session also runs
+claim, volume or snapshot. The copy runs production's image. A migration that needs the next database image names it
+with `--copy-image NAME@sha256:DIGEST`, and the evidence then names it too (`copy_image`). The final session also runs
 the compressed-chunk reader check (`db/qualification/compressed-chunk-readers.sql`) and refuses a migration that
 leaves a runtime login unable to read a compressed hypertable. `--target production` runs the sessions on production
 itself, as before; it takes exclusive locks there, so use it only when no copy can be made, and only inside the
@@ -174,7 +178,11 @@ The procedure for a full sync whose hook takes such locks:
    clear of the 02:29Z and 14:29Z compression jobs, off the :02/:32 band-curve and daily-record refresh, outside
    14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly backup at 02:17 local, `verdify-db-backup`: its
    whole-database dump holds every table for about 4 minutes, longer than a migration's lock retry; in daylight time
-   it runs an hour earlier, 08:10-08:30Z), and not during another sync.
+   it runs an hour earlier, 08:10-08:30Z), and not during another sync. Keep clear of the ingestor's task
+   `daily_summary_live` too. It runs from half a minute to four minutes after the start of the ingestor's container,
+   and again every 30 minutes. It asks `v_equipment_runtime_daily` for three days, and each query takes 30 to 53 s
+   (2026-12-23). The guard of a first-command migration refuses after 20 s, and an exclusive lock on a table under that
+   view waits longer than the limit of 30 s.
 3. Run from a checkout at the release commit, with the repository's `.venv` (`make setup`):
    ```bash
    .venv/bin/python scripts/prod-sync-paused.py --revision '<exact-main-sha>' --operator '<operator>' \
@@ -207,10 +215,36 @@ The procedure for a full sync whose hook takes such locks:
 #### Arming the migrate hook for a first-command migration
 
 A migration whose first line declares `-- verdify-migrate: first-command <statement>` (an extension update such as
-323, TimescaleDB 2.25.2 to 2.29.2) runs only when the hook is armed for exactly that statement. The hook is unarmed
+343, TimescaleDB 2.29.2 to 2.29.3) runs only when the hook is armed for exactly that statement. The hook is unarmed
 by default and is disarmed again once the migration is stamped. The armed state of #1830 is in #1955
 (`deploy/k8s/overlays/prod/migration-ledger.patch.yaml` and `deploy/k8s/overlays/prod/migrate-pause-check.yaml` at
 its merge commit), and the disarm is in #1963.
+
+**An image with the new version goes out first, in a sync of its own.** The hook runs before a sync changes the
+StatefulSet. With both in one sync it would ask the old server for a version that the old image does not have: the hook
+fails, and so does every later sync until the hook is taken back. Qualify the migration with `--copy-image` before the
+image goes out. A migrate image that holds such a migration is not released without the arming either: the guard
+refuses, and the sync fails. So if the release is called off, revert the pull request with the migration too. It is not
+applied, so that is allowed, and the next build gives a migrate image without it.
+
+**The way back, as long as the migration is not applied,** is the old image. Look at the pod and its events first: a pod
+that waits for its machine or its volume starts no sooner with the old image. Go back to the last revision that has it,
+which takes back the image and the arguments together. The StatefulSet never replaces a pod that is not ready, so delete
+such a pod right after that:
+
+```bash
+kubectl -n verdify-prod rollout history statefulset/verdify-db --revision=N   # shows the image of revision N
+kubectl -n verdify-prod rollout undo statefulset/verdify-db --to-revision=N
+kubectl -n verdify-prod delete pod verdify-db-0                               # only if it is not ready
+```
+
+Then revert in Git, newest first: the arming if it is merged, then the image. On the old image an armed hook stops every
+sync.
+
+**Once the migration is applied, the old image cannot open the database.** The way back is a recovery to the minute
+before the update ([how](./db-backup-pair-restore.md#put-a-recovered-copy-into-service)). While the database is stopped
+for it, take back the image with the `rollout undo` above. In Git, revert the disarm if it is merged, the arming, the
+image and the migration, in this order, and merge no `verdify-migrate` digest that still holds the migration.
 
 The campaign (`ci / campaign`) runs on the version that the last such first line names. So the campaign's image must
 have the new version before the pull request with the migration can pass: `images/ci-tools/README.md` in
@@ -221,8 +255,10 @@ Re-arm by one pull request that restores, for the new target:
 1. **The hook environment** (`migration-ledger.patch.yaml`):
    - `VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE` (the target) and `VERDIFY_MIGRATE_EXTENSION_FROM` (the live version);
    - `VERDIFY_MIGRATE_LOCK_TIMEOUT` and `VERDIFY_MIGRATE_STATEMENT_TIMEOUT` (the qualified bounds);
-   - `VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS`, set below the live count with every client up;
    - `VERDIFY_MIGRATE_PAUSED_LOGINS` and `VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS` (the three clients of step 3);
+   - `VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS`, a little above what the other programs hold together, against a client that
+     nobody thought of. The count alone cannot tell paused from running: with every client up it was 11 to 21 on
+     2026-12-23, because Grafana holds up to 10 sessions while somebody looks at it;
    - `VERDIFY_MIGRATE_BACKUP_DIR`, `VERDIFY_MIGRATE_VERIFIED_BACKUP` and `VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256`.
      The pair must be one the drill restored and whose offsite copy is confirmed, no older than 26 h at the sync.
 2. **The mount:** `verdify-db-dumps` mounted read-only at that backup directory.
@@ -232,18 +268,47 @@ Re-arm by one pull request that restores, for the new target:
    - the ServiceAccount;
    - a namespaced Role with only `get` on `apps/deployments`, restricted by `resourceNames` to the three clients;
    - its RoleBinding;
-   - an egress NetworkPolicy for `app.kubernetes.io/component: migrate` to the API server only.
+   - an egress NetworkPolicy for `app.kubernetes.io/component: migrate` to the API server only: the range of the hosts
+     with port 6443, because this repository names no host (`tests/test_egress_boundary.py`).
 
    Cluster-scoped RBAC is never used for this.
-5. **The tests:** `tests/test_migrate_hook_arming.py` checks that the arming names the statement, the version and the
-   pair. The guard itself (`scripts/first-command-guard.py`) refuses unless every precondition holds and the three
-   Deployments are at 0 in spec, pods, ready and terminating replicas.
+5. **The image:** the `verdify-migrate` digest in the `images:` block of the prod kustomization, moved by hand to an
+   image that has the migration. The sync then releases nothing else, and `estate-ci/pin-host-images` stays open.
+6. **The tests:** `tests/test_migrate_hook_arming.py` checks that the arming names the newest statement, the version
+   before it, the pair, and the database image on which the migration was qualified. The guard itself
+   (`scripts/first-command-guard.py`) refuses unless every precondition holds and the three Deployments are at 0 in
+   spec, pods, ready and terminating replicas.
 
-Qualify the migration armed and rolled back first (step 4). Then promote a `verdify-migrate` digest that contains it,
-and release it with steps 1 to 6 through the full sync. Once the update commits, restart every remaining client of
-the database (ingestor, setpoint server, planner, DB exporter): a session that loaded the old library fails on its
-next use. Then disarm in one pull request, and delete the four hook objects by exact name. They are hooks, so
-removing them from Git does not remove them.
+Qualify the migration armed and rolled back first (step 4). Then release it with steps 1 to 6 of the exclusive-lock
+window, and give the script `--max-wait 120`: the API then answers again before the alert about its address rings, at
+three minutes. The line `wait limit of 120 s reached` means that no attempt had succeeded by then. Later attempts
+refuse, because the clients are up. An attempt that passed its checks just before can still commit. So ask the database
+what is applied (`SELECT max(seq) FROM schema_migrations`). If nothing is, nothing has changed: take the next good time.
+
+A session that loaded the old library ends at its next statement, so once the update is committed, restart the
+programs that keep sessions: the setpoint server, the DB exporter and the ingestor. The three paused clients come back
+with new sessions, Grafana opens new ones by itself, and the planner has none. No session from before the end of the
+update may remain (`applied_at` is its start):
+
+```bash
+scripts/verdify-db.sh prod -c "SELECT usename, count(*), max(state_change) FROM pg_stat_activity
+  WHERE backend_type = 'client backend'
+    AND backend_start < (SELECT max(applied_at + duration_ms * interval '1 ms') FROM schema_migrations) GROUP BY 1;"
+```
+
+The server has two more databases with the extension, `postgres` and `template1`. The first start of the image put it
+there, they hold nothing of ours, and no migration reaches them: on 2026-12-23 both were still at 2.25.2. Update them
+too, each in a session of its own. Otherwise the two TimescaleDB jobs of `postgres` can fail for good, and the
+server's log does not say in which database a job failed:
+
+```bash
+for db in postgres template1; do
+  scripts/verdify-db.sh prod -X -d "$db" -c "ALTER EXTENSION timescaledb UPDATE TO 'X.Y.Z'"
+done
+```
+
+Then disarm in one pull request, and delete the four hook objects by exact name. They are hooks, so removing them from
+Git does not remove them.
 
 ## 3. Firmware: what runs and how to check it
 

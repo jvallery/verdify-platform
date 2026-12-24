@@ -175,9 +175,9 @@ class Fake(tool.Cluster):
         args = self.server({"spec": {"template": {"spec": self.o["Pod", pod]["spec"]}}})["args"]
         setting = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in args if "=" in a}
         says = {"in_recovery": False, "newest_climate_row": "2026-12-26", "archive_mode": setting["archive_mode"]}
-        return json.dumps(
-            {**says, "archive_command": setting["archive_command"], "timeline": "00000002", **self.answers}
-        )
+        # The real server answers "(disabled)" while archive_mode is off.
+        command = "(disabled)" if setting["archive_mode"] == "off" else setting["archive_command"]
+        return json.dumps({**says, "archive_command": command, "timeline": "00000002", **self.answers})
 
     def patched(self, body, operations):
         for op in operations:

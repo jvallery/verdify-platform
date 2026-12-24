@@ -44,6 +44,8 @@ if [ "$apply" = "-" ]; then
 fi
 if [ -n "$apply" ]; then
   echo "APPLY $apply" >> "$LOG"
+  echo "APPLY-ARGS $*" >> "$LOG"
+  echo "APPLY-OPTIONS ${PGOPTIONS:-}" >> "$LOG"
   case " $* " in *" --single-transaction "*) echo "APPLY-FLAG single-transaction" >> "$LOG" ;; esac
   if [ -n "${STUB_APPLY_COPY_DIR:-}" ]; then
     cp "$apply" "${STUB_APPLY_COPY_DIR}/$(basename "$apply")"
@@ -373,7 +375,9 @@ def _nothing_applied(runner_env):
 
 def test_armed_first_command_file_opens_its_session_checks_its_bounds_and_commits_once(runner_env):
     _only(runner_env, FIRST_COMMAND_FILE, FIRST_COMMAND_SQL)
-    res, copies = _apply(runner_env, **_armed(runner_env))
+    state = {**GOOD_PRECONDITIONS, "lock_timeout": "8s", "statement_timeout": "2min"}
+    limits = {"VERDIFY_MIGRATE_LOCK_TIMEOUT": "8s", "VERDIFY_MIGRATE_STATEMENT_TIMEOUT": "2min"}
+    res, copies = _apply(runner_env, **_armed(runner_env, STUB_PRECONDITIONS=json.dumps(state), **limits))
     assert res.returncode == 0, res.stderr
     assert "first-command: ALTER EXTENSION timescaledb UPDATE TO '2.29.2'" in res.stdout
     assert "armed 2.29.2 from 2.25.2; preconditions passed; backup verdify-" in res.stdout
@@ -389,10 +393,15 @@ def test_armed_first_command_file_opens_its_session_checks_its_bounds_and_commit
     bounds = script.index("DO $first_command_bounds$")
     assert bounds < script.index("pg_advisory_xact_lock") < script.index("\\i ")
     assert "IS DISTINCT FROM '2.29.2'" in script
-    assert "current_setting('lock_timeout')::interval IS DISTINCT FROM '30s'::interval" in script
-    assert "current_setting('statement_timeout')::interval IS DISTINCT FROM '15min'::interval" in script
+    assert "current_setting('lock_timeout')::interval IS DISTINCT FROM '8s'::interval" in script
+    assert "current_setting('statement_timeout')::interval IS DISTINCT FROM '2min'::interval" in script
     assert lines[-1] == "COMMIT;"
     assert sum("BEGIN;" in line for line in lines) == 1 and lines.count("COMMIT;") == 1
+    # Nothing else may be asked first, and the limits come with the connection.
+    (args,) = [line for line in log.splitlines() if line.startswith("APPLY-ARGS ") and line.endswith(".psql")]
+    assert " -X " in args and " -c " not in args
+    options = {line for line in log.splitlines() if line.startswith("APPLY-OPTIONS ")}
+    assert options and all("-c statement_timeout=2min -c lock_timeout=8s " in line for line in options)
     # No --single-transaction: it would send BEGIN before the update.
     assert "APPLY-FLAG single-transaction" not in log
 
