@@ -104,7 +104,9 @@ BEGIN
     END;
 END $record$;
 
--- Only the owner reads the statistics and the ledgers, and the equipment collector reads nothing in public.
+-- Only the owner reads the statistics and the ledgers, and the equipment collector reads nothing in public. The unused
+-- roles agent and agent_ro stay in this version. They read everything through pg_read_all_data, as before, nobody can
+-- log in with them, and they may write nothing here.
 DO $rights$
 DECLARE
     v_found text;
@@ -117,7 +119,10 @@ BEGIN
        AND (c.relname IN ('pg_stat_statements', 'pg_stat_statements_info', 'equipment_counter_samples',
                           'equipment_state_source_receipts', 'climate_source_events', 'observational_source_events')
             OR r.rolname = 'verdify_experiment_v2_equipment_source_collector_login')
-       AND has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE');
+       AND has_table_privilege(r.oid, c.oid,
+                               CASE WHEN r.rolname IN ('agent', 'agent_ro') AND NOT r.rolcanlogin
+                                    THEN 'INSERT, UPDATE, DELETE, TRUNCATE'
+                                    ELSE 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE' END);
     IF v_found IS NOT NULL THEN RAISE EXCEPTION 'unexpected rights: %', v_found; END IF;
 END $rights$;
 
