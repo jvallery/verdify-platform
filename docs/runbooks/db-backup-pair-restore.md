@@ -48,9 +48,10 @@ the pair was dumped (`audit` lines of earlier restores print it as
 so the restore creates exactly that version and every Timescale check takes it
 as the psql variable `timescale_version`; a pair restored under the wrong
 version fails. The Job runs the drill's image, which ships the 2.25.2, 2.29.2 and
-2.29.3 libraries. Production moved to 2.29.2 at 2026-12-01 00:03Z (#1830):
-pairs dumped before then restore with `--timescale-version 2.25.2`, later
-ones with `2.29.2`.
+2.29.3 libraries. Production moved to 2.29.2 at 2026-12-01 00:03Z (#1830) and
+to 2.29.3 on 2026-12-26, when migration 343 was applied (#2390). Pairs dumped
+before the first move restore with `--timescale-version 2.25.2`, those between
+the two with `2.29.2`, later ones with `2.29.3`.
 
 The order is deliberate: verify the exact pair and both hashes; initialize a
 clean local cluster; replay the password-free role artifact (skipping only the
@@ -114,7 +115,8 @@ was written with:
 
 | Written | `--timescale-version` |
 |---|---|
-| from December 2026 | `2.29.2` |
+| December 2026 | `2.29.2` |
+| from January 2027 | `2.29.3` |
 
 The Job's image keeps the library of every version in this table, and a test checks
 it. When production moves to a new version, add a row. Remove a library from
@@ -443,7 +445,7 @@ three `new receipt` lines (keep them for step 6), `logged in as api ingestor mcp
 
 ```sh
 .venv/bin/python scripts/render-backup-pair-restore-job.py --backup-stem verdify-YYYYMMDDTHHMMSSZ --run-id recovery-1 \
-  --timescale-version 2.29.2 | k create --dry-run=client -o json -f - | on_new_volume | k apply -f -
+  --timescale-version 2.29.3 | k create --dry-run=client -o json -f - | on_new_volume | k apply -f -
 until k logs -f job/verdify-backup-pair-restore-recovery-1; do sleep 5; done
 ```
 

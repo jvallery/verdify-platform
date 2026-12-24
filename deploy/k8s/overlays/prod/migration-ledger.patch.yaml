@@ -13,9 +13,6 @@ metadata:
 spec:
   template:
     spec:
-      # Reads only verdify-api, verdify-mcp and verdify-operator-api (migrate-pause-check.yaml).
-      serviceAccountName: verdify-migrate
-      automountServiceAccountToken: true
       containers:
         - name: migrate
           env:
@@ -26,52 +23,13 @@ spec:
             # Independent review pin for the exact ConfigMap file bytes.
             - name: VERDIFY_C0_BOUNDARY_CONTRACT_SHA256
               value: 90fac3dafbf927e6dfc67d8ec73e6b41c4f818f5c983216550848be8bf9dff6f
-            # Armed for exactly one first-command migration (#2390): 343 updates TimescaleDB 2.29.2 -> 2.29.3. Once it
-            # is committed, only a restore brings the version before back. db/apply-migrations.sh sends the statement
-            # only when these name its target and the version found, and scripts/first-command-guard.py passes: bounded
-            # timeouts, no long transaction or lock wait, and the named backup pair, which a restore Job opened and
-            # whose second copy is confirmed. The guard compares the pair with its manifest and with this checksum, and
-            # refuses it when it is older than 26 hours. No other migration reads these. Remove them once 343 is stamped.
-            - name: VERDIFY_MIGRATE_ARM_EXTENSION_UPDATE
-              value: "2.29.3"
-            - name: VERDIFY_MIGRATE_EXTENSION_FROM
-              value: "2.29.2"
-            # The timeouts under which the update was qualified.
-            - name: VERDIFY_MIGRATE_LOCK_TIMEOUT
-              value: 8s
-            - name: VERDIFY_MIGRATE_STATEMENT_TIMEOUT
-              value: 2min
-            # The three paused clients: their Deployments are at 0, and the logins of the API and of MCP have no
-            # session. The count is for a client that nobody thought of. The other programs held at most 12 sessions in
-            # an hour of samples on 2026-12-23, and Grafana up to 10 more while somebody looked at it.
-            - name: VERDIFY_MIGRATE_PAUSED_DEPLOYMENTS
-              value: verdify-api,verdify-mcp,verdify-operator-api
-            - name: VERDIFY_MIGRATE_PAUSED_LOGINS
-              value: verdify_api_runtime_login,verdify_mcp_runtime_login
-            - name: VERDIFY_MIGRATE_MAX_CLIENT_SESSIONS
-              value: "28"
-            # The pair of the night before the update, which the restore drill has opened with the new image.
-            # tests/test_migrate_hook_arming.py and the guard refuse a place holder.
-            - name: VERDIFY_MIGRATE_BACKUP_DIR
-              value: /backups
-            - name: VERDIFY_MIGRATE_VERIFIED_BACKUP
-              value: STEM-OF-THE-VERIFIED-PAIR
-            - name: VERDIFY_MIGRATE_VERIFIED_BACKUP_SHA256
-              value: SHA256-OF-ITS-DUMP
           volumeMounts:
             - name: c0-boundary-contract
               mountPath: /db/c0-boundary-contract.json
               subPath: contract.json
-              readOnly: true
-            - name: dumps
-              mountPath: /backups
               readOnly: true
       volumes:
         - name: c0-boundary-contract
           configMap:
             name: verdify-c0-boundary-contract-240-248
             defaultMode: 0444
-        - name: dumps
-          persistentVolumeClaim:
-            claimName: verdify-db-dumps
-            readOnly: true

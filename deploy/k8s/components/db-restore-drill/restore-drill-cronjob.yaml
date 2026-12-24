@@ -118,10 +118,10 @@ spec:
                   value: /scripts/restore-backup-pair.sh
                 # The TimescaleDB version the nightly pair is dumped at (the live
                 # verdify-db extension): a dump restores only into the same
-                # version. Production is on 2.29.2 since #1830. To rehearse a
+                # version. Production is on 2.29.3 since #2390. To rehearse a
                 # later update, add TIMESCALE_UPDATE_TO with its target.
                 - name: TIMESCALE_VERSION
-                  value: "2.29.2"
+                  value: "2.29.3"
                 # Targets (docs/runbooks/db-backup-pair-restore.md): RPO 24 h and
                 # RTO 24 h (storage-infra#996 app-database tier). The drill
                 # fails when the restored pair is older than 26 h at start (24 h
