@@ -3,8 +3,11 @@
 -- midnight, and what its first event changed. The view read all 369,000 events since November 2024 for that, 50,000 of
 -- them from these days. On 24 December 2026, in one snapshot of production, both forms gave the same 828 rows in every
 -- column, the old one in 49 s and this one in 6 s. The job verdify-band-curve-refresh stores the view twice an hour.
--- Columns, owner, grants and readers stay. All three login seals move, because they contain the text of the view.
--- The view is locked for milliseconds; this file needs no pause of the API and MCP.
+-- v_sensor_staleness gets a limit of 14 days for the climate readings. Its own limit differs for each sensor, so the
+-- planner could leave out none of the 74 chunks: 1.3 s of planning, now 0.2 s, for 0.1 s of work every five
+-- minutes. The longest limit of a climate sensor is two days, so no answer changes (112 rows compared in one snapshot).
+-- Columns, owner, grants and readers stay. All three login seals move, because they contain the text of the views.
+-- The views are locked for milliseconds; this file needs no pause of the API and MCP.
 -- Rollback: a later migration with the old text. Every older image works with both.
 SET LOCAL search_path = pg_catalog, public, pg_temp;
 SET LOCAL lock_timeout = '10s';
@@ -40,3 +43,18 @@ BEGIN
     END IF;
     EXECUTE 'CREATE OR REPLACE VIEW public.v_equipment_runtime_daily AS ' || replace(v_text, v_old, v_new);
 END $view$;
+
+DO $stale$
+DECLARE
+    v_text constant text := pg_get_viewdef('public.v_sensor_staleness'::regclass);
+    v_old constant text := 'WHERE ((c.ts > (now() - GREATEST(';
+    v_new constant text := 'WHERE ((c.ts > (now() - ''14 days''::interval)) AND (c.ts > (now() - GREATEST(';
+BEGIN
+    IF length(v_text) - length(replace(v_text, v_old, '')) IS DISTINCT FROM length(v_old) THEN
+        RAISE EXCEPTION '348 does not find once where the view limits the climate readings';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.sensor_registry WHERE source_table = 'climate' AND expected_interval_s > 7 * 86400) THEN
+        RAISE EXCEPTION '348 refuses: a climate sensor may be silent for more than 14 days';
+    END IF;
+    EXECUTE 'CREATE OR REPLACE VIEW public.v_sensor_staleness AS ' || replace(v_text, v_old, v_new);
+END $stale$;
