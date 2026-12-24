@@ -7,7 +7,7 @@ rejection of bad input.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, datetime, time
 
 import pytest
 from pydantic import ValidationError
@@ -27,7 +27,6 @@ from verdify_schemas import (
     SensorRegistry,
     Treatment,
     TreatmentCreate,
-    UtilityCost,
 )
 
 NOW = datetime(2026, 4, 19, 1, 0, tzinfo=UTC)
@@ -240,12 +239,6 @@ class TestCropTargetProfile:
                 vpd_stress_low=0.2,
                 vpd_stress_high=2.5,
             )
-
-
-class TestUtilityCost:
-    def test_valid(self):
-        u = UtilityCost(month=date(2026, 3, 1), category="electric", amount_usd=142.30, kwh=1203)
-        assert u.category == "electric"
 
 
 class TestImageObservation:

@@ -188,8 +188,6 @@ from .system_infra import (
     ESP32LogLevel,
     ESP32LogRow,
     SensorRegistry,
-    UtilityCategory,
-    UtilityCost,
 )
 from .telemetry import (
     MX_ACTIONS,
@@ -465,8 +463,6 @@ __all__ = [
     "TreatmentCreate",
     "TunableParameter",
     "TuyaDeviceStatus",
-    "UtilityCategory",
-    "UtilityCost",
     "WaterSystem",
     "WaterSystemCreate",
     "WaterSystemId",

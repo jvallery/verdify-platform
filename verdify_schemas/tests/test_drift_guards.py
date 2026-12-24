@@ -51,7 +51,6 @@ from verdify_schemas.system_infra import (
     DataGap,
     ESP32LogRow,
     SensorRegistry,
-    UtilityCost,
 )
 from verdify_schemas.telemetry import (
     ClimateActionLogRow,
@@ -205,7 +204,6 @@ DB_BACKED = [
     (IrrigationSchedule, "irrigation_schedule"),
     (MaintenanceLog, "maintenance_log"),
     (CropTargetProfile, "crop_target_profiles"),
-    (UtilityCost, "utility_cost"),
     (ImageObservation, "image_observations"),
     (SensorRegistry, "sensor_registry"),
     (ESP32LogRow, "esp32_logs"),
