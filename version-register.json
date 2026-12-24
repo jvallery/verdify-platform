@@ -151,7 +151,7 @@
         "version": "timescaledb 2.29.2-pg16",
         "digest": "sha256:8a909499aa9d19de67e9b825e44071961f06942205b2fde018ddd028f4575348",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb",
-        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
+        "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, archive, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, MCP, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
         "read_at": "2026-12-21"
       },
       "upstream": {

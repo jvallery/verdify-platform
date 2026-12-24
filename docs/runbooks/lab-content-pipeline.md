@@ -52,6 +52,8 @@ The Job is not tried again (`backoffLimit: 0`): two exports at once have exhaust
 
 If no container starts, the ConfigMap `verdify-lab-pages` is missing. A small Argo CD Application, maintained outside this repository, delivers it.
 
+If the container `wait-for-db` has failed, the database did not answer for 90 seconds. Such a run has no class and has changed nothing. A few lines `no response` in that container are normal: every new pod is refused for its first seconds.
+
 ## Run it by hand
 
 Not outside the two windows above, because then it publishes nothing.
