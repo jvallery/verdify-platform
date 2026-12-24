@@ -246,18 +246,15 @@ spec:
                     configMapKeyRef:
                       name: verdify-config
                       key: DB_NAME
+                # The dump's own login (migration 347): it reads everything and can
+                # change nothing. libpq picks PGPASSWORD up automatically.
                 - name: DB_USER
-                  valueFrom:
-                    configMapKeyRef:
-                      name: verdify-config
-                      key: DB_USER
-                # libpq picks PGPASSWORD up automatically; sourced from the same
-                # Secret key the DB/migrate pods use. Read-only use (pg_dump).
+                  value: verdify_db_dump_runtime_login
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:
-                      name: verdify-app-secrets
-                      key: POSTGRES_PASSWORD
+                      name: verdify-db-dump-runtime-db
+                      key: password
                 - name: BACKUP_DIR
                   value: /backups
                 # Retention window in days (find -mtime). Tunable by Root per

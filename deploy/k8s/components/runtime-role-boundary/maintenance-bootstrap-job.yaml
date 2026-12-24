@@ -107,6 +107,16 @@ spec:
             secretKeyRef:
               name: verdify-db-exporter-runtime-db
               key: password
+        - name: DB_DUMP_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: verdify-db-dump-runtime-db
+              key: password
+        - name: DB_BASE_BACKUP_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: verdify-db-base-backup-runtime-db
+              key: password
         # Optional: without a value the bootstrap skips the dashboard login's duty (#1143).
         - name: DASHBOARD_DB_PASSWORD
           valueFrom:

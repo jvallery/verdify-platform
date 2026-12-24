@@ -128,7 +128,7 @@ spec:
           - name: builder
             # The compile check's job image (ci/esphome-ci.Dockerfile, #1990), so a release compiles in the image
             # CI compiles in. Move it with that job image.
-            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2
+            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -247,7 +247,7 @@ spec:
                 bash scripts/archive-firmware-artifacts.sh "${FW_VERSION}"
               (cd "/artifacts/${FW_REVISION}" && sha256sum -c SHA256SUMS)
               python3 /release-tools/firmware_release.py manifest --revision "${FW_REVISION}" \
-                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2"
+                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0"
 
               echo "[builder] compile and archive complete; no device contact"
             volumeMounts:

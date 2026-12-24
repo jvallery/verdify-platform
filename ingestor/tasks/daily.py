@@ -140,6 +140,39 @@ async def _daily_record_day(conn: asyncpg.Connection, target_day) -> DailyRecord
     )
 
 
+_RUNTIME_DAY_SQL = """
+    SELECT equipment, on_minutes, cycles, is_deploy_gate_eligible, observed_through
+    FROM {source}
+    WHERE day = $1 AND greenhouse_id = $2
+"""
+
+
+async def _equipment_runtime_day(conn: asyncpg.Connection, target_day, *, wait_for_copy: bool = True) -> list:
+    """Each relay's run time and starts of a local day, from the stored copy of v_equipment_runtime_daily (#2410).
+
+    The view works through every day before it returns one, which takes about 40 s. verdify-band-curve-refresh renews
+    the copy at :02 and :32, and ``observed_through`` says up to when a renewal counted. The view answers only when the
+    copy is behind: it lacks the day, or does not reach the day's end or, before that, the present. With
+    ``wait_for_copy`` it may be an hour old, so one missed renewal costs nothing and a refresh that stands still does
+    not freeze today's figures. A finished day has that hour too: the run right after midnight comes before the copy's
+    next renewal, and the run half an hour later sets it right.
+    """
+    rows = await conn.fetch(_RUNTIME_DAY_SQL.format(source="mv_equipment_runtime_daily"), target_day, GREENHOUSE_ID)
+    clock = await conn.fetchrow(
+        """
+        SELECT $1::date::timestamp AT TIME ZONE 'America/Denver' AS day_start,
+               least(($1::date + 1)::timestamp AT TIME ZONE 'America/Denver', now() - $2::interval) AS due
+        """,
+        target_day,
+        _td(hours=1) if wait_for_copy else _td(0),
+    )
+    reaches = min((row["observed_through"] for row in rows), default=clock["day_start"])
+    if reaches >= clock["due"]:
+        return rows
+    log.warning("stored run times of %s are behind: computing the day", target_day)
+    return await conn.fetch(_RUNTIME_DAY_SQL.format(source="v_equipment_runtime_daily"), target_day, GREENHOUSE_ID)
+
+
 async def _electric_wattages(conn: asyncpg.Connection, target_day) -> dict[str, float | None]:
     """Return the coefficient revision valid at the start of ``target_day``.
 
@@ -274,14 +307,7 @@ async def grow_light_daily(pool: asyncpg.Pool) -> None:
         # The local day before today. The database clock is UTC, so its CURRENT_DATE minus one named the local day
         # still in progress whenever this 24 h task fired between 17:00 and 24:00 MST.
         yesterday = await conn.fetchval("SELECT (now() AT TIME ZONE 'America/Denver')::date - 1")
-        rows = await conn.fetch(
-            """
-            SELECT equipment, on_minutes, cycles, is_deploy_gate_eligible
-            FROM v_equipment_runtime_daily
-            WHERE day = $1
-            """,
-            yesterday,
-        )
+        rows = await _equipment_runtime_day(conn, yesterday, wait_for_copy=False)
         rt = {r["equipment"]: (float(r["on_minutes"] or 0), int(r["cycles"] or 0)) for r in rows}
         rt_eligible = {r["equipment"]: bool(r["is_deploy_gate_eligible"]) for r in rows}
         record = await _daily_record_day(conn, yesterday)
@@ -499,16 +525,7 @@ async def _refresh_daily_summary_for_date(
         "mister_west_fert",
         "fert_master_valve",
     )
-    rt_rows = await conn.fetch(
-        """
-        SELECT equipment, on_minutes, cycles, is_deploy_gate_eligible
-        FROM v_equipment_runtime_daily
-        WHERE day = $1
-          AND equipment = ANY($2::text[])
-    """,
-        target_day,
-        list(_RT_EQUIP),
-    )
+    rt_rows = [row for row in await _equipment_runtime_day(conn, target_day) if row["equipment"] in _RT_EQUIP]
     rt = {r["equipment"]: float(r["on_minutes"] or 0) for r in rt_rows}
     cycles = {r["equipment"]: int(r["cycles"] or 0) for r in rt_rows}
     rt_eligible = {r["equipment"]: bool(r["is_deploy_gate_eligible"]) for r in rt_rows}

@@ -494,7 +494,7 @@ QUALIFIED_HELPERS = {
     "bootstrap-six-runtime-roles.py": "00f526626252729daa7eca4e0438aabbede6a8aa4f95eafa92f0908791fd6815",
     "bootstrap-maintenance-runtime-roles.py": "3fc68dfb93fddbcb838d7f071015834d05cc28a1d819a5674ad6df8ca02f814a",
 }
-DROPPED_LOGINS = ("verdify_ha_backfill_runtime_login", "verdify_planner_runtime_login")  # by 336 and 341
+DROPPED_LOGINS = ("verdify_ha_backfill_runtime_login", "verdify_planner_runtime_login")  # by 336 and 349
 
 
 def test_the_qualified_helpers_are_kept_byte_for_byte():
