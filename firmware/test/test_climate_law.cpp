@@ -17,7 +17,7 @@
 #include "climate_law.h"
 #include "climate_law_payload.h"
 #include "climate_law_glue.h"
-#include "greenhouse_logic.h"  // mixing_ratio_g_kg(), the device psychrometrics the law's must agree with
+#include "greenhouse_logic.h"  // the relay-layer helpers and the lamp block that ship beside the law
 
 #include "band_edge_controller.h"
 
