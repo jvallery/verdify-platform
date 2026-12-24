@@ -21,10 +21,10 @@ psql = _ordinary.psql
 DUTIES = ("matview_refresh",)
 # The exporter's login (337) has pg_monitor and nothing else: no duty role, no schema and no attestation function.
 EXPORTER_DUTY = "db_exporter"
-# Exact bodies are bound from migration276. No arbitrary role/function argument.
+# Exact bodies are bound from migration 276, the attestation from 346. No arbitrary role/function argument.
 FUNCTIONS = {
     "verdify_matview_refresh_runtime.fn_attest_login()": (
-        "c85d97f4d25545f2909c6a650d4fd21a389a34b0c0f301eb40053e3abbc197d1",
+        "d5298856d08493f19bb199572d9034ec60359ab8bebe1c646e319a35ea95d48c",
         False,
     ),
     "verdify_matview_refresh_runtime.fn_refresh_mv_band_curve()": (
@@ -41,11 +41,11 @@ FUNCTIONS = {
     ),
 }
 # Optional: a missing or empty DASHBOARD_DB_PASSWORD skips this duty; any other value gets the same custody. Its exact
-# attestation body is bound from migration 282.
+# attestation body is bound from migration 346.
 DASHBOARD_DUTY = "dashboard"
 DASHBOARD_FUNCTION = (
     "verdify_dashboard_runtime.fn_attest_login()",
-    "413fd2b6bb5947a7dfb3281381cfc6eb169794c9be108d874453c739c37d4e96",
+    "8ca3a0cd5d5ee5e36e084496992cd318e17c65d9acc69a933499b23d1da90047",
     False,
 )
 
@@ -122,14 +122,7 @@ def contract_sql():
     for duty in DUTIES:
         login = "verdify_" + duty + "_runtime_login"
         checks.extend(duty_checks(duty))
-        for table in (
-            "alert_log",
-            "climate",
-            "control_assignments",
-            "effective_policy_vectors",
-            "policy_delivery_outbox",
-            "policy_exposures",
-        ):
+        for table in ("alert_log", "climate"):
             checks.extend(
                 [
                     "NOT has_table_privilege('"

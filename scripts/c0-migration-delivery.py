@@ -1272,10 +1272,10 @@ SELECT jsonb_build_object(
                       FROM public.mcp_runtime_boundary_receipt WHERE singleton),
     'mcp_login', (SELECT rolcanlogin AND rolinherit AND NOT rolsuper
                     FROM pg_roles WHERE rolname='verdify_mcp_runtime_login'),
-    'mcp_arm_read', has_table_privilege('verdify_mcp_runtime_login',
-                        'public.control_assignments', 'SELECT'),
-    'mcp_experiment_read', has_table_privilege('verdify_mcp_runtime_login',
-                               'public.control_experiments', 'SELECT'),
+    'mcp_arm_read', coalesce(has_table_privilege('verdify_mcp_runtime_login',
+                        to_regclass('public.control_assignments'), 'SELECT'), false),
+    'mcp_experiment_read', coalesce(has_table_privilege('verdify_mcp_runtime_login',
+                        to_regclass('public.control_experiments'), 'SELECT'), false),
     'outcome_scorecard', to_regprocedure('public.fn_climate_action_daily_scorecard(date)') IS NOT NULL,
     'outcome_scorecard_exec', coalesce(has_function_privilege(
          'verdify_mcp_runtime_login',

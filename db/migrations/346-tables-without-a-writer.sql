@@ -75,7 +75,7 @@ $old$, $new$        'water_meter_events_id_seq'
 $new$),
         ('public.fn_runtime_ordinary_boundary_digest(text)',
 $old$cardinality(v_protected_relations) <> 28
-       OR pg_catalog.cardinality(v_protected_sequences) <> 2$old$, $new$cardinality(v_protected_relations) <> 22
+       OR pg_catalog.cardinality(v_protected_sequences) <> 2$old$, $new$cardinality(v_protected_relations) <> 21
        OR pg_catalog.cardinality(v_protected_sequences) <> 1$new$),
         ('public.fn_mcp_runtime_attest_ordinary_login()',
 $old$       OR pg_catalog.has_table_privilege(
