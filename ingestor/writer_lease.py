@@ -8,7 +8,10 @@ split-brain). The exactly-one mechanism is therefore an application-level
 
   * the ingestor acquires Lease ``verdify-ingestor-writer`` (ns-scoped) BEFORE
     opening the ESP32 connection;
-  * renews every ``RENEW_PERIOD`` s (default 10) with ``LEASE_DURATION`` 15s;
+  * renews every ``RENEW_PERIOD`` s (default 4) with ``LEASE_DURATION`` 15s, from
+    start to start; after a fast renewal two calls in a row may hang until
+    ``API_TIMEOUT`` (3 s) if the third is answered in under 3 s, after the slowest
+    one (6 s) a single call may;
   * **gates every device push on holding a fresh, non-expired lease**;
   * if it cannot renew within ``LEASE_DURATION`` *for any reason — including an
     API-server partition* — it declares itself FENCED (``is_held()`` → False),
@@ -48,11 +51,13 @@ log = logging.getLogger("writer_lease")
 # ── tunables (overridable by env; defaults match design §2.3) ────────────────
 LEASE_NAME = os.environ.get("VERDIFY_WRITER_LEASE_NAME", "verdify-ingestor-writer")
 LEASE_DURATION_S = int(os.environ.get("VERDIFY_WRITER_LEASE_DURATION_S", "15"))
-RENEW_PERIOD_S = int(os.environ.get("VERDIFY_WRITER_LEASE_RENEW_S", "10"))
-RETRY_PERIOD_S = float(os.environ.get("VERDIFY_WRITER_LEASE_RETRY_S", "2"))
-# HTTP timeout per API call — must be < LEASE_DURATION so a hung call still lets
-# us self-fence inside the lease window rather than blocking past expiry.
-API_TIMEOUT_S = float(os.environ.get("VERDIFY_WRITER_LEASE_API_TIMEOUT_S", "5"))
+RENEW_PERIOD_S = int(os.environ.get("VERDIFY_WRITER_LEASE_RENEW_S", "4"))
+RETRY_PERIOD_S = float(os.environ.get("VERDIFY_WRITER_LEASE_RETRY_S", "1"))
+# HTTP timeout per API call. RENEW + 2 * (API_TIMEOUT + RETRY) must stay below
+# LEASE_DURATION, which covers two hung calls between fast renewals: with 10 + 5
+# one slow answer already cost the connection to the controller
+# (December 23, 2026).
+API_TIMEOUT_S = float(os.environ.get("VERDIFY_WRITER_LEASE_API_TIMEOUT_S", "3"))
 
 _SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
 _TOKEN_PATH = f"{_SA_DIR}/token"
@@ -117,7 +122,7 @@ class WriterLease:
         # degrades to an always-held no-op (off-cluster / no token).
         self._can_fence = bool(self.enabled and self._token and self._api and self._ssl_ctx)
 
-        # Last successful renew (monotonic). Held iff (now - last_renew) < duration.
+        # Start of the last successful renew (monotonic). Held iff (now - last_renew) < duration.
         self._last_renew = 0.0
         self._held = False
         self._renew_task: asyncio.Task | None = None
@@ -220,13 +225,19 @@ class WriterLease:
     async def _renew_loop(self) -> None:
         while not self._stop.is_set():
             try:
+                # Counted from before the call: a standby counts from the renewTime written
+                # during it, so our own window must never end later than the standby's.
+                started = time.monotonic()
                 ok = await asyncio.get_event_loop().run_in_executor(None, self._try_acquire_or_renew)
                 if ok:
-                    self._last_renew = time.monotonic()
+                    self._last_renew = started
                     if not self._held:
                         log.info("writer_lease: ACQUIRED %s as %s", LEASE_NAME, self.identity)
                     self._held = True
-                    await asyncio.sleep(RENEW_PERIOD_S)
+                    # From start to start: a read and a write of API_TIMEOUT each still leave
+                    # room for a second renewal that is just as slow.
+                    spent = time.monotonic() - started
+                    await asyncio.sleep(max(RETRY_PERIOD_S, RENEW_PERIOD_S - spent))
                 else:
                     # Could not renew/acquire (held by another, or contention).
                     # renew-or-die: if our last good renew is now stale, drop held
@@ -297,8 +308,8 @@ class WriterLease:
                 raw = resp.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
+            if e.code == 404 and method == "GET":
+                return None  # no Lease yet. A write that finds none has failed, never succeeded.
             if e.code == 409:
                 # Conflict (resourceVersion stale / already-exists) → lost the race.
                 raise _Conflict() from e
