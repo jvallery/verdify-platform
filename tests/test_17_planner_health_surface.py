@@ -1258,6 +1258,27 @@ async def test_mcp_readiness_survives_a_database_restart_and_a_dead_line(readine
 
 
 @pytest.mark.asyncio
+async def test_mcp_readiness_leaves_no_connection_when_the_login_check_hangs(mcp_server, monkeypatch):
+    opened: list[_ReadyConnection] = []
+
+    async def connect(_dsn, **_kwargs):
+        opened.append(_ReadyConnection())
+        return opened[-1]
+
+    async def silence(_conn):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(mcp_server.asyncpg, "connect", connect)
+    monkeypatch.setattr(mcp_server, "_attest_mcp_runtime_connection", silence)
+    connection = mcp_server.ReadinessConnection()
+    monkeypatch.setattr(connection, "TIMEOUT_S", 0.01)
+    for _ in range(3):
+        with pytest.raises(TimeoutError):
+            await connection.check()
+    assert len(opened) == 3 and all(conn.closed for conn in opened)
+
+
+@pytest.mark.asyncio
 async def test_mcp_db_connections_enforce_server_side_query_budget(mcp_server, monkeypatch):
     captured: dict[str, object] = {}
     connection = object()
