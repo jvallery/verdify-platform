@@ -314,18 +314,6 @@ class TestHeapPressureObservability:
         assert "untracked-source-files.z" in script
         assert "SOURCE_SHA256SUMS" in script
 
-    def test_firmware_executor_enforces_heat_air_exchange_and_stage_interlocks(self):
-        body = (REPO_ROOT / "firmware/greenhouse/controls.yaml").read_text()
-        invariants = (REPO_ROOT / "firmware/test/invariants.h").read_text()
-        assert "heat_air_exchange_interlock_active" in body
-        assert "heat_fan_interlock_active" in body
-        assert "heat_stage_interlock_active" in body
-        assert "force_heat_off" in body
-        assert "force_heat2_off" in body
-        assert "heat1_will_be_on_after_apply" in body
-        assert "bool force_on,bool force_off=false" in body
-        assert "check_16_heat2_requires_heat1" in invariants
-
     def test_alert_monitor_refreshes_existing_alert_payloads(self):
         body = _tasks_source()
         # 2026-07-11 audit: validation failures must degrade to a fallback

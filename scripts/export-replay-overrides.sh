@@ -44,7 +44,7 @@ fi
 #
 # Column ordering is append-only: the replay harness validates required
 # columns by header name, so adding columns is backward-compatible. Old
-# columns kept for bench-test compatibility with existing replay_overrides.cpp.
+# columns kept for compatibility with the recorded corpus.
 #
 # New Phase-0 columns:
 #   outdoor_temp_f        — Tempest, for sprint-15 gate + new invariants

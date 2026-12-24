@@ -107,7 +107,7 @@ Firmware changes require:
 - `make lint`
 - `make test`
 - `make test-firmware`
-- `make firmware-invariants`
+- `make climate-law-replay`
 - `make firmware-check`
 - Replay diff against the merge base with zero unapproved divergence.
 - Post-OTA `sensor-health` before promoting rollback artifacts.
