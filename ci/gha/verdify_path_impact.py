@@ -147,21 +147,10 @@ OUTSIDE_SIMULATION_EXCEPT = ("docs/reviews/control-review-2026-11-15/**", GATE_P
 # The gate also names every test file, one on a line, so each new test changes it. Such a
 # line does not touch the simulation; any other changed line of the gate runs the year.
 TEST_FILE_LINE = re.compile(r"\s+tests/test_\w+\.py(?: \\)?")
-# Carried inputs: files an image copies but never runs. A main push whose only
-# changes to an image are carried inputs does not build it, so a documentation
-# or test merge moves no pin pull request; the next build of that
-# image for any other cause ships them, because every build copies the whole
-# checkout. A manual dispatch of build.yml publishes them (--include-carried).
-#   docs/**                  the ingestor's site-content corpus, indexed as text.
-#   verdify_schemas/tests/** the schema package's tests; no image has pytest.
-# tests/test_gha_build_carried_inputs.py checks both directions on the real
-# Dockerfiles: these changes select nothing, a source change still selects.
-CARRIED_INPUTS = ("docs/**", "verdify_schemas/tests/**")
 # The pull request build check ("ci / buildcheck") builds an image when its recipe changed: what
 # decides whether the build works (buildcheck()). A RUN line counts as reading every file that its
 # stage has copied, except for the commands listed here. Each has a glob for the copied files whose
-# content matters to it, "" for none. On main, build.yml builds an image for every changed input that
-# is not carried.
+# content matters to it, "" for none. On main, build.yml builds an image for every changed input.
 IMPORT_LINE = r'python -c "([^"]*)"'
 RUN_READS = (
     # These need a file to be there, whatever is in it. A copied file that is gone always builds.
@@ -209,9 +198,6 @@ LIGHT_PIN_PATHS = (
 # names. Markdown anywhere else (cortex_planner prompts, firmware/, dashboard/,
 # deploy/, site/, any code tree) is runtime or test input and selects the full run.
 # The dashboard OpenAPI folder is read by code (schema tests, the dashboard build).
-# docs/ as a whole is copied into the ingestor image as the site-content corpus:
-# content, not code, so neither the pull request build check nor a main push builds
-# the ingestor for it (RUN_READS, CARRIED_INPUTS).
 LIGHT_DOC_ROOTS = ("docs/", "research/")
 LIGHT_DOC_EXCLUDED = ("docs/design/dashboard/openapi/",)
 REGULAR_FILE = "100644"
@@ -321,9 +307,18 @@ def matches(path, source):
     return any(glob_match(candidate, source) for candidate in candidates)
 
 
-def carried(path):
-    """True for an input an image copies but never runs (CARRIED_INPUTS)."""
-    return any(glob_match(path, pattern) for pattern in CARRIED_INPUTS)
+def publisher_ignore_changed(root, base, head, inputs):
+    """An ignore edit matters if it hides or reveals a publisher COPY input."""
+    before, after = (blob(root, revision, ".dockerignore") for revision in (base, head))
+    # Check both trees, including directory entries. A changed recipe already
+    # selects the publisher; keep future wildcard sources conservative.
+    if any(source == "." or re.search(r"[*?\[]", source) for source in inputs):
+        return True
+    for revision in (base, head):
+        paths = git(root, "ls-tree", "-rtz", "--name-only", revision, "--", *inputs).decode().split("\0")
+        if any(ignored(path, before) != ignored(path, after) for path in paths if path):
+            return True
+    return False
 
 
 def checks_for(paths):
@@ -459,9 +454,7 @@ def light_class(root, base, head, paths):
     return "none"
 
 
-def classify(root, base, head, publish=False):
-    """Classify base..head. publish=True (a main push that publishes candidates)
-    selects an image only when a changed input is more than a carried input."""
+def classify(root, base, head):
     if not SHA.fullmatch(head):
         raise ValueError("source must be exact lowercase SHA")
     if git(root, "rev-parse", "HEAD").decode().strip() != head:
@@ -495,7 +488,6 @@ def classify(root, base, head, publish=False):
             )
             return result
         selected = {}
-        held = {}
         for name, dockerfile in PROFILES.items():
             causes = set()
             for revision in (base, head):
@@ -515,13 +507,12 @@ def classify(root, base, head, publish=False):
                         not ignored(path, ignore) and any(matches(path, source) for source in inputs)
                     ):
                         causes.add(path)
-            if publish and causes and all(carried(path) for path in causes):
-                held[name] = len(causes)
-                continue
             if causes:
                 selected[name] = sorted(causes)
-        if held:
-            result["carried"] = held
+        if selected.get("lab-publisher") == [".dockerignore"]:
+            inputs = copies(blob(root, head, PROFILES["lab-publisher"]))
+            if not publisher_ignore_changed(root, base, head, inputs):
+                del selected["lab-publisher"]
         result.update(
             mode="build" if selected else "validate",
             profiles=list(selected),
@@ -643,8 +634,8 @@ def buildcheck(root, base, head):
         return everything
 
 
-def classify_push(root, base, head, include_carried=False):
-    original = classify(root, base, head, publish=not include_carried)
+def classify_push(root, base, head):
+    original = classify(root, base, head)
     # A genuine candidate publication must never recurse into recovery builds.
     if original["mode"] == "skip" or base != RECOVERY_EVENT_BASE:
         return original
@@ -808,11 +799,6 @@ def main():
     p.add_argument("--head")
     p.add_argument("--output", type=Path)
     p.add_argument("--push", action="store_true")
-    p.add_argument(
-        "--include-carried",
-        action="store_true",
-        help="with --push: also publish images whose only changes are carried inputs",
-    )
     args = p.parse_args()
     if args.workflow:
         print(
@@ -826,7 +812,7 @@ def main():
     if not args.root or not args.head or not args.output:
         p.error("classification requires --root, --head and --output")
     if args.push:
-        receipt = classify_push(args.root, args.base, args.head, include_carried=args.include_carried)
+        receipt = classify_push(args.root, args.base, args.head)
     else:
         receipt = classify(args.root, args.base, args.head)
         receipt["buildcheck"] = buildcheck(args.root, args.base, args.head)

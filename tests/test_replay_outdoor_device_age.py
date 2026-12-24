@@ -157,10 +157,60 @@ def test_export_merge_uses_only_asof_original_events_and_preserves_sentinel(tmp_
     script = (ROOT / "scripts/export-replay-overrides.sh").read_text().split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
     output = tmp_path / "out.tsv"
     subprocess.run(
-        [sys.executable, "-", str(tmp_path), str(output), str(ROOT / "scripts")], input=script, text=True, check=True
+        [sys.executable, "-", str(tmp_path), str(output), str(ROOT / "scripts"), ""],
+        input=script,
+        text=True,
+        check=True,
     )
     with output.open() as handle:
         actual = list(csv.DictReader(handle, delimiter="\t"))
     assert [row["outdoor_data_age_s"] for row in actual] == ["", "44", "99999", "99999"]
     assert actual[-1]["outdoor_device_event_id"] == "event-1-20"  # 40s event never leaks backwards
     assert actual[-1]["outdoor_observation_ts"] == event(20)["ts"]
+
+
+def test_a_refresh_continues_the_stored_export(tmp_path):
+    """The stored rows stay: the database no longer has the settings and ages that they were made from (#2204)."""
+    import csv
+    import gzip
+    import os
+    import subprocess
+
+    stored = "ts\ttemp_avg\tsp_temp_high\toutdoor_data_age_s\n" + "".join(
+        f"2026-10-02 05:00:{second:02d}.5+00\t70\t81\t44\n" for second in (0, 10)
+    )
+    with gzip.open(tmp_path / "replay_overrides.csv.gz", "wt") as handle:
+        handle.write(stored)
+    answers = {
+        "ranked_climate": "ts\ttemp_avg\n2026-12-23 05:00:20+00\t71\n",
+        "setpoint_snapshot": 'ts\tconfig_payload\n2026-12-23 05:00:00+00\t"{""temp_high"": 79}"\n',
+        "system_state": "ts\tentity\tvalue\n",
+        "equipment_state": "ts\tequipment\tstate\n",
+        "fixed_panel_native_events": "ts\tevent_kind\n",
+    }
+    for name, answer in answers.items():
+        (tmp_path / f"{name}.answer").write_text(answer)
+    psql = tmp_path / "psql"  # in place of the database: it keeps each query and gives the answer that belongs to it
+    psql.write_text(
+        "#!/bin/bash\nquery=${!#}\nfor name in " + " ".join(answers) + "; do\n"
+        f'  case "$query" in *$name*) echo "$query" > {tmp_path}/$name.sql; cat {tmp_path}/$name.answer; exit;; esac\ndone\n'
+        "exit 1\n"
+    )
+    psql.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "VERDIFY_DB_BACKEND": "dsn",
+        "OUTDIR": str(tmp_path),
+    }
+    subprocess.run(["bash", str(ROOT / "scripts/export-replay-overrides.sh")], env=env, check=True, capture_output=True)
+    with (tmp_path / "replay_overrides.csv").open() as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert [(row["temp_avg"], row["sp_temp_high"], row["outdoor_data_age_s"]) for row in rows] == [
+        ("70", "81", "44"),
+        ("70", "81", "44"),
+        ("71", "79", ""),
+    ]
+    assert "c.ts > TIMESTAMPTZ '2026-10-02 05:00:10.5+00' AND" in (tmp_path / "ranked_climate.sql").read_text()
+    # Only the readbacks of the new rows, with the newest value of each setting before them.
+    assert "TIMESTAMPTZ '2026-12-23T05:00:20+00:00'" in (tmp_path / "setpoint_snapshot.sql").read_text()

@@ -309,6 +309,8 @@ def test_backfill_covers_repo_migrations_except_unapplied_with_correct_shas():
         "340-true-charts.sql",
         # Views, functions and tables that nothing reads leave, forward only from their archive.
         "341-objects-without-a-reader.sql",
+        # The ingestor's ledgers keep 35 days, forward only from their archive, and slow queries are recorded.
+        "342-short-ledgers.sql",
     }
     sql = BACKFILL_SQL.read_text()
     stamped = dict(

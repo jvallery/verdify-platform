@@ -104,16 +104,6 @@ AGENT_NEVER_TOOLS = frozenset(
         "outcome_kpi",
     }
 )
-EXPERIMENT_TOOLS = frozenset(
-    {
-        "climate",
-        "forecast",
-        "topology",
-        "position_current",
-        "crop_history",
-        "crop_lifecycle",
-    }
-)
 ADMIN_ONLY_TOOLS = frozenset({"review_run", "query", "outcome_kpi"})
 
 _MISSING_MODULE = object()
@@ -272,11 +262,10 @@ def _transport_request(app, method: str, *, authorization: str | None = None, pa
 
 class TestTokenResolution:
     def test_each_configured_audience_resolves(self, mcp_server, monkeypatch):
-        _configure(monkeypatch, iris="tok-iris", experiment="tok-exp", admin="tok-admin")
+        _configure(monkeypatch, iris="tok-iris", admin="tok-admin")
         registry, unrecognized = mcp_server.audience_token_registry()
         assert unrecognized == []
         assert mcp_server.resolve_token_audience("tok-iris", registry) == "iris"
-        assert mcp_server.resolve_token_audience("tok-exp", registry) == "experiment"
         assert mcp_server.resolve_token_audience("tok-admin", registry) == "admin"
 
     def test_unknown_missing_and_empty_tokens_resolve_to_none(self, mcp_server, monkeypatch):
@@ -460,29 +449,6 @@ class TestAudienceMatrix:
             with pytest.raises(mcp_server.ToolAccessDenied):
                 mcp_server.authorize_tool_call(tool, "tok-iris")
 
-    def test_experiment_matrix(self, mcp_server, monkeypatch):
-        _configure(monkeypatch, mode="enforce", experiment="tok-exp")
-        allowed = mcp_server.audience_allowlist("experiment")
-        # Audit §8.8: qualified reads only. The one actuation-eligible output,
-        # policy_template_propose, retired (#1649); acknowledge_trigger retired
-        # with the plan cycle (climate refactor 4.2).
-        assert allowed == EXPERIMENT_TOOLS
-        # Treatment-revealing reads and ordinary writes are denied.
-        for tool in (
-            "get_setpoints",
-            "history",
-            "scorecard",
-            "outcome_kpi",
-            "set_setting",
-            "review_write",
-            "query",
-            "review_run",
-        ):
-            with pytest.raises(mcp_server.ToolAccessDenied):
-                mcp_server.authorize_tool_call(tool, "tok-exp")
-        for tool in allowed:
-            mcp_server.authorize_tool_call(tool, "tok-exp")
-
     def test_admin_allows_every_registered_tool(self, mcp_server, monkeypatch):
         _configure(monkeypatch, mode="enforce", admin="tok-admin")
         assert mcp_server.audience_allowlist("admin") == set(mcp_server.TOOL_AUDIENCES)
@@ -521,7 +487,6 @@ class TestAudienceMatrix:
                 mcp_server.authorize_tool_call(tool, "tok-steward")
 
     def test_existing_audience_rows_are_unchanged_by_the_agent_audience(self, mcp_server):
-        assert mcp_server.audience_allowlist("experiment") == EXPERIMENT_TOOLS
         assert mcp_server.audience_allowlist("observer") == frozenset()
         assert mcp_server.audience_allowlist("admin") == set(mcp_server.TOOL_AUDIENCES)
         for tool in ADMIN_ONLY_TOOLS:
@@ -637,7 +602,7 @@ class TestListToolsAudienceFiltering:
     @pytest.mark.parametrize("mode", ["log", "enforce"])
     @pytest.mark.parametrize(
         ("audience", "token", "expected_count"),
-        [("iris", "tok-iris", 8), ("experiment", "tok-exp", 6), ("admin", "tok-admin", 42)],
+        [("iris", "tok-iris", 8), ("admin", "tok-admin", 42)],
     )
     def test_protocol_inventory_matches_exact_audience_allowlist(
         self, mcp_server, monkeypatch, mode, audience, token, expected_count
@@ -778,6 +743,9 @@ class _ReadyConnection:
     async def close(self) -> None:
         self.closed = True
 
+    def terminate(self) -> None:
+        self.closed = True
+
 
 @pytest.fixture()
 def ready_db(mcp_server, monkeypatch):
@@ -785,6 +753,7 @@ def ready_db(mcp_server, monkeypatch):
         return _ReadyConnection()
 
     monkeypatch.setattr(mcp_server, "_db", db)
+    monkeypatch.setattr(mcp_server, "_readiness", mcp_server.ReadinessConnection())
 
 
 class TestReadyzAuthSurface:
@@ -830,7 +799,7 @@ class TestReadyzAuthSurface:
         assert payload["auth_audiences_configured"] == ["admin", "iris"]
         assert payload["auth_misconfigured"] is False
 
-    @pytest.mark.parametrize("audience", ["admin", "experiment"])
+    @pytest.mark.parametrize("audience", ["admin", "observer"])
     def test_enforce_requires_active_iris_audience(self, mcp_server, ready_db, monkeypatch, audience):
         _configure(monkeypatch, mode="enforce", **{audience: f"tok-{audience}"})
         response = _run(mcp_server.mcp_ready(None))
@@ -840,7 +809,7 @@ class TestReadyzAuthSurface:
         assert payload["auth_audiences_configured"] == [audience]
         assert payload["auth_misconfigured"] is True
 
-    def test_enforce_allows_iris_without_optional_experiment_audience(self, mcp_server, ready_db, monkeypatch):
+    def test_enforce_allows_iris_alone(self, mcp_server, ready_db, monkeypatch):
         _configure(monkeypatch, mode="enforce", iris="tok-iris")
         response = _run(mcp_server.mcp_ready(None))
         payload = json.loads(response.body)
@@ -1081,14 +1050,13 @@ class TestIrrigationWriteTools:
         keys = tmp_path / "agent-keys"
         keys.mkdir()
         (keys / "steward").write_text("tok-steward\n")
-        _configure(monkeypatch, mode="enforce", iris="tok-iris", admin="tok-admin", experiment="tok-exp")
+        _configure(monkeypatch, mode="enforce", iris="tok-iris", admin="tok-admin")
         monkeypatch.setenv("VERDIFY_MCP_AGENT_KEYS_DIR", str(keys))
         for tool in IRRIGATION_WRITE_TOOLS:
             mcp_server.authorize_tool_call(tool, "tok-steward")
             mcp_server.authorize_tool_call(tool, "tok-admin")
-            for token in ("tok-iris", "tok-exp"):
-                with pytest.raises(mcp_server.ToolAccessDenied):
-                    mcp_server.authorize_tool_call(tool, token)
+            with pytest.raises(mcp_server.ToolAccessDenied):
+                mcp_server.authorize_tool_call(tool, "tok-iris")
 
     def test_line_id_is_an_enum_of_the_eleven_lines(self, mcp_server):
         from typing import Literal, get_args, get_origin

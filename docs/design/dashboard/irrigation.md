@@ -59,7 +59,7 @@ a decision as written, v2 keeps what the decision does and drops any procedure i
 | D-IRP-23 | No OTA plan rules. Firmware ships when ready, through `make firmware-deploy` | Changed |
 | D-IRP-24 | Home Assistant keeps only occupancy data and Lutron switch control, plus the hydroponic probe read until a direct reader replaces it (Round 2). Every other touchpoint goes (§7). The RUN CLEAN buttons go in the engine release, which adds run-now on the dashboard and in MCP; until then the platform presses the wall button itself (§6.5) | Changed |
 | D-IRP-25 | NTP only. No RTC and no STOP button | Changed |
-| D-IRP-26 | Dropped for now. Nothing is refused while an experiment is armed; each change made meanwhile is logged with the experiment id | Accepted, then dropped in Round 2 |
+| D-IRP-26 | Dropped. An experiment refuses no change | Accepted, then dropped in Round 2 |
 | D-IRP-27 | The WiFi `reboot_timeout` stays at 300 s (`firmware/greenhouse.yaml:247`) | Accepted |
 
 ## 2. Current state
@@ -662,10 +662,9 @@ wake and every 60 s:
 - **Runs from relay edges.** `v_water_relay_runs` (migration 194) already turns wet-relay edges in
   `equipment_state` into runs. M4 adds `fn_irrigation_minutes_daily`, adds L03
   (`fert_master_valve`), maps each relay to its line and zone (§3) with a fixed line map in the function, and
-  takes gallons from the `water_meter_events` attribution. It does not use `water_systems`: its rows
-  (migration 085) leave the wall drips without a zone and put fog in center. It needs no engine, so it
-  ships first and covers the history back to 2025-08-05, the first wet-relay `equipment_state` row
-  (2024-11-17 is the first grow-light row).
+  takes gallons from the `water_meter_events` attribution. It needs no engine, so it ships first and
+  covers the history back to 2025-08-05, the first wet-relay `equipment_state` row (2024-11-17 is the
+  first grow-light row).
 - **Cause.** In M4, cause comes from today's topology: L04, L07, L09 and fog are `vpd`, L02 and L03 are
   `feed`, and the rest are `unknown`. M3 (migration 283), which adds `irrigation_command`, extends the
   function: each run takes cause and slot from the newest `irrigation_ledger` row on its line that started
@@ -901,6 +900,7 @@ are written through the Settings write (API-10).
 | API-IRR-11 | `GET /v1/irrigation/runs?from&to&line&cause&outcome` | Runs and outcomes, at most 31 days per page |
 | API-IRR-12 | `POST /v1/equipment/override` | `{kind: fans\|humidify\|vent_bypass\|clear\|restart, minutes}`. The replacement for the HA buttons (HA-02, HA-03); engine release only. Returns 202 |
 | API-IRR-13 | `POST /v1/irrigation/clear-fault` | `{line_id}`, or omit it for every mister: clears a mister watchdog latch (D-IRP-19). Returns 202 |
+| API-IRR-14 | `GET /v1/irrigation/need` | Wall runs needed a week beside the runs scheduled, with the readings behind the number (#2193). The rule is in `verdify_schemas/watering_need.py`, which the daily review reads too. A proposal: it changes no schedule. No MCP tool |
 
 As built (VD-40; `verdify_services/irrigation/reads.py`, with `runs.py` and `program.py` beside it):
 
@@ -1005,8 +1005,7 @@ As built (VD-61; `mcp/server.py`). Where the build settles what this section lea
   `Idempotency-Replayed: true`, and MCP returns `replayed: true`. The same key with a different payload
   returns 422 `request_id_reused`. Every write records the source (`dashboard`, `iris`, `agent:<name>`
   or `system`), the actor (the Authentik username, `iris`, the agent name or `forecast-engine`), the
-  time and an optional reason. While an experiment is armed ([architecture](architecture.md) §5.2),
-  the write proceeds and its row carries the experiment id; nothing is refused (Round 2).
+  time and an optional reason.
 - **The writes switch.** The BFF enforces `DASHBOARD_WRITES_ENABLED` and never blocks Stop.
   `verdify_services` and MCP never read it, so it never gates agent writes.
 - **Readback.** A schedule, line or site write reads REQUESTED until the device hash matches a program

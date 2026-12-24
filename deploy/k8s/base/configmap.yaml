@@ -6,6 +6,8 @@ metadata:
     app.kubernetes.io/part-of: verdify
 data:
   # Settings that are no secret. Passwords and keys come from Secrets.
+  # A pod reads them only when it starts. After an edit here or in an overlay's patch, run
+  # `bash scripts/gen-config-revision.sh`: then the next sync restarts the pods that read them.
 
   # ---- Database -----------------------------------------------------------
   # Where the database is. A workload with a login of its own sets DB_USER and
@@ -36,35 +38,9 @@ data:
   # lease, 10 s renew, 2 s retry) are the defaults of ingestor/writer_lease.py.
   VERDIFY_WRITER_LEASE_ENABLED: "1"
 
-  # ---- Confirmed-component v2 experiment (#587 / #581) --------------------
-  # Declarative fast-path flags with SAFE DEFAULTS. The generalized vector
-  # engine is deferred and remains exactly off for this entire experiment
-  # epoch. Only the separate coarse component capability changes through
-  # bounded ConfigMap rollouts; shadow/commissioning/A-A/randomized authority
-  # comes from audited database phase/admission transitions, never from this
-  # ConfigMap. Any edit to these keys (base or overlay) must be accompanied by
-  # a config-revision bump because envFrom does not restart consumers.
-  VERDIFY_POLICY_VECTOR_MODE: "off"
-  # Confirmed-component v2 capability: off | enabled. This coarse switch
-  # defaults off and never encodes shadow/live authority; audited database
-  # execution_phase + admission_state do that. Runtime hard-fails component
-  # readiness and claims zero work unless the generalized vector mode above is
-  # explicitly "off".
-  VERDIFY_COMPONENT_EXPERIMENT_ENABLED: "off"
-  # The exact experiment UUID the arbiter/delivery path may serve. Empty means
-  # NO experiment is admitted. Set (with mode) only through a reviewed GitOps
-  # commit at a rollout step; cleared again on completion/rollback.
-  VERDIFY_ACTIVE_EXPERIMENT_ID: ""
-  # Keep the incumbent non-vector path enabled. The confirmed-component
-  # executor uses the exclusive Lease plus its source-aware 48-field hold to
-  # prevent interleaving on experiment-owned components while ordinary
-  # non-owned automation continues. Do not set this to "0" for the v2 fast
-  # path; rollback releases the hold only after confirmed baseline recovery.
-  VERDIFY_LEGACY_DIRECT_POLICY_WRITES_ENABLED: "1"
-
   # ---- MCP transport authorization (#585/#589, audit §8.7) ----------------
   # Audience authorization for the MCP tool surface (mcp/server.py, merged
   # #589). Production is fail-closed: the server validates the Iris bearer
   # credential projected from verdify-hermes and rejects missing, unknown, or
-  # out-of-audience credentials. Same config-revision rule as above applies.
+  # out-of-audience credentials.
   VERDIFY_MCP_AUTH_MODE: "enforce"

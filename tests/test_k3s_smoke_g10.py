@@ -179,7 +179,7 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
             # A stalled read counts its own tenths of a second until the smoke kills it.
             'while [ "$MOCK_MCP_STALL" = 1 ]; do echo waited >> "$MOCK_MCP_READS"; sleep 0.1; done; '
             "else exit 1; fi ;;\n"
-            '  *" exec verdify-db-0 -c postgres "*) printf "%s\\n" "$MOCK_SNAPSHOT" ;;\n'
+            '  *" exec statefulset/verdify-db -c postgres "*) printf "%s\\n" "$MOCK_SNAPSHOT" ;;\n'
             '  *" port-forward svc/verdify-api "*) exec sleep 600 ;;\n'
             '  *" get deploy verdify-operator-api -o jsonpath={.spec.replicas} "*) printf "1" ;;\n'
             '  *" get deploy verdify-operator-api -o jsonpath={.status.readyReplicas} "*) '
@@ -845,6 +845,7 @@ SWEEP_IDS = [
     "API-IRR-02",
     "API-IRR-10 with minutes on all 30 days, not no_data",
     "API-IRR-11",
+    "API-IRR-14",
     "API-22",
     "API-23",
     "API-SOIL-01",

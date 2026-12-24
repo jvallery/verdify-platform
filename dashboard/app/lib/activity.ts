@@ -138,7 +138,7 @@ const ALERT_VIEW: Readonly<Record<string, ViewId>> = {
   setpoint_unconfirmed: "system-data", setpoint_delivery_stuck: "system-data", esp32_push_failed: "system-data", owner_value_changed: "system-data",
   daily_record_missing: "system-data", writer_absent: "system-data", telemetry_stall: "system-data", power_meter_stale: "system-data",
   payload_rejected: "system-data", alert_validation_failed: "system-data", sensor_offline: "system-data", case_sensor_only: "system-data",
-  probes_disagree: "system-data",
+  probes_disagree: "system-data", home_assistant_refused: "system-data",
   relay_counter_mismatch: "record-equipment", relay_counters_backstep: "record-equipment",
   utility_out_of_baseline: "record-utilities",
   daily_review_missed: "review", reviewer_wrote_climate: "review", mcp_unreachable: "review",
@@ -153,7 +153,7 @@ const CATEGORY_VIEW: Readonly<Record<string, ViewId>> = { climate: "climate-law"
 export type AlertPage = { readonly to: string; readonly label: string };
 /** The page that explains `alert` ("Drying", `/climate/drying`), or null for a retired check and a type with no page. */
 export function alertPage(alert: Pick<Alert, "alert_type" | "category">): AlertPage | null {
-  if (HISTORICAL_ALERT_TYPES.has(alert.alert_type) || alert.alert_type === "site_content_stale") return null;
+  if (HISTORICAL_ALERT_TYPES.has(alert.alert_type)) return null;
   const id = Object.hasOwn(ALERT_VIEW, alert.alert_type) ? ALERT_VIEW[alert.alert_type] : Object.hasOwn(CATEGORY_VIEW, alert.category ?? "") ? CATEGORY_VIEW[alert.category ?? ""] : null;
   if (!id) return null;
   const view = viewOf(id);

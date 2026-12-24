@@ -3,8 +3,7 @@
 The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
 VERDIFY_ISOLATED_TEST_DSN; without it this file skips. It builds, in that fresh database's public schema (the
 activity service names public.activity_log), db/schema.sql's own DDL for every table, view and function these
-reads touch, migration 280's desired_state, v_desired_state_current and activity_log, and migration 259's
-fn_mcp_armed_assignment_context() over stand-ins for the two experiment tables db/schema.sql predates.
+reads touch, and migration 280's desired_state, v_desired_state_current and activity_log.
 
 API-09, API-12, API-14 and API-17 (settings_rows, setting_history, alerts.list and activity_page) run as a role
 holding only the grants the MCP login has in production on the relations they read (migrations 259, 261 and
@@ -75,16 +74,7 @@ MIGRATION_DDL = (
     (MIGRATION_280, "CREATE VIEW public.v_desired_state_current AS", ";\n"),
     (MIGRATION_280, "CREATE TABLE public.activity_log (", ");\n"),
     (MIGRATION_280, "CREATE INDEX activity_log_ts", ";\n"),
-    (MIGRATION_259, "CREATE FUNCTION public.fn_mcp_armed_assignment_context()", "$body$;\n"),
 )
-# Only the columns fn_mcp_armed_assignment_context() reads (migration 207 made the real ones).
-EXPERIMENT_STAND_INS = """
-CREATE TABLE public.control_experiments (
-    experiment_id uuid PRIMARY KEY, greenhouse_id text NOT NULL DEFAULT 'vallery',
-    status text NOT NULL, armed_at timestamptz);
-CREATE TABLE public.control_assignments (
-    assignment_id uuid PRIMARY KEY, experiment_id uuid NOT NULL, status text NOT NULL, valid_range tstzrange NOT NULL);
-"""
 # What API-09, API-12, API-14 and API-17 read; each must be the MCP login's production grant.
 MCP_READS = (
     "activity_log",
@@ -101,7 +91,7 @@ MCP_READS = (
     "system_state",
     "v_desired_state_current",
 )
-MCP_FUNCTIONS = ("public.fn_mcp_armed_assignment_context()", "public.fn_current_season()")
+MCP_FUNCTIONS = ("public.fn_current_season()",)
 # API-02 and API-07 also read these (dashboard only: the reads have no MCP twin).
 DASHBOARD_ONLY_READS = ("diagnostics", "planner_trigger_ledger", "water_meter_events")
 TABLES = (
@@ -120,8 +110,6 @@ TABLES = (
     "crop_band_anchors",
     "desired_state",
     "activity_log",
-    "control_experiments",
-    "control_assignments",
 )
 GRANT = re.compile(
     r"GRANT\s+([A-Z][A-Z, ]*?)\s+ON\s+(?:TABLE\s+)?(?!FUNCTION|SEQUENCE|SCHEMA)(.+?)\s+TO\s+verdify_mcp_runtime\s*;",
@@ -149,7 +137,6 @@ def ddl() -> list[str]:
     statements = [extract(schema, start, end) for start, end in SCHEMA_DDL]
     # Now (API-02) reads the controller-health columns 314 and 315 added after the dump.
     statements.append(support.diagnostics_health_columns_sql())
-    statements.append(EXPERIMENT_STAND_INS)
     statements.extend(extract((ROOT / path).read_text(), start, end) for path, start, end in MIGRATION_DDL)
     return statements
 

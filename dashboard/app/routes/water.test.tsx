@@ -322,6 +322,21 @@ const timeline = () => document.querySelector<HTMLElement>(".sch-day")!;
 const timelineRow = (id: string) => timeline().querySelector<HTMLElement>(`.sch-row[data-line="${id}"]`)!;
 const agendaView = () => document.querySelector<HTMLElement>(".sch-agenda")!;
 
+test("Schedules shows what the wall pots need above the rules, and nothing while the API has no such read yet (#2193)", async () => {
+  open("/water/schedules", { fixture: "in-band" });
+  await load();
+  const panel = screen.getByRole("region", { name: "What the wall pots need" });
+  expect(text(panel)).toContain("Not measured");
+  cleanup();
+  open("/water/schedules", { fixture: "in-band" }, (fetch) => (input, init) => input.includes("/irrigation/need")
+    ? Promise.resolve(new Response(JSON.stringify({ title: "Not Found", status: 404, code: "not_found", retryable: false }), { status: 404, headers: { "Content-Type": "application/problem+json" } }))
+    : fetch(input, init));
+  await load();
+  expect(screen.queryByRole("region", { name: "What the wall pots need" })).toBeNull();
+  expect(document.querySelector(".sch-page")?.textContent).not.toContain("what the wall pots need");
+  expect(screen.getByRole("heading", { name: "Watering program" })).toBeTruthy();
+});
+
 test("Schedules reads API-IRR-02 once with past_days=7: the week strip with past and future, today's timeline one lane per physical line, with its legend, and the agenda beside it for phones", async () => {
   const api = open("/water/schedules", { fixture: "schedules-paused" });
   await load();

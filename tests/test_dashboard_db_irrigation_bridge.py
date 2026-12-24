@@ -7,8 +7,8 @@ PostgreSQL with TimescaleDB and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``; 
 db/schema.sql the bridge reads that the support leaves out (``setpoint_snapshot``, and ``crop_band_anchors``
 for 280's MCP grant), and stand-ins for grants production holds outside these migrations: MCP's 259 reads
 of ``system_state``, ``setpoint_snapshot`` and ``equipment_state``, and the dashboard login's M2b grants
-(VD-66's follow-up): SELECT on ``system_state`` and ``setpoint_snapshot``, SELECT and INSERT on
-``activity_log`` with its sequence, and EXECUTE on ``fn_mcp_armed_assignment_context()``.
+(VD-66's follow-up): SELECT on ``system_state`` and ``setpoint_snapshot``, and SELECT and INSERT on
+``activity_log`` with its sequence.
 
 The ingestor's ``CommandStore`` runs from ``ingestor/tasks/irrigation.py``'s own source, executed without
 importing or starting the ingestor. The writes commit (``recorded_write`` opens its own transaction), so each
@@ -51,7 +51,6 @@ GRANT SELECT ON public.system_state, public.setpoint_snapshot, public.equipment_
 GRANT SELECT ON public.system_state, public.setpoint_snapshot TO verdify_dashboard_runtime;
 GRANT SELECT, INSERT ON public.activity_log TO verdify_dashboard_runtime;
 GRANT USAGE ON SEQUENCE public.activity_log_id_seq TO verdify_dashboard_runtime;
-GRANT EXECUTE ON FUNCTION public.fn_mcp_armed_assignment_context() TO verdify_dashboard_runtime;
 """
 SEED = """
 DELETE FROM public.irrigation_ledger;

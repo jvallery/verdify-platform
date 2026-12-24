@@ -2,9 +2,9 @@
 
 The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
 VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The database is prepared as tests/test_dashboard_db_282.py
-prepares it (db/schema.sql, the runtime logins, migrations 280 and 282), with fn_mcp_armed_assignment_context() from
-259's own text over the columns it reads. M2b (VD-74, #1233) has not merged, so ``M2B_GRANTS`` stands in for what these
-four writes use of its grants, with fn_current_season() closed to PUBLIC as production has it.
+prepares it (db/schema.sql, the runtime logins, migrations 280 and 282). M2b (VD-74, #1233) has not merged, so
+``M2B_GRANTS`` stands in for what these four writes use of its grants, with fn_current_season() closed to PUBLIC as
+production has it.
 
 Every request runs the real operator API (FastAPI's test client, with INT-01 making the fixture sessions) on a real
 asyncpg pool of ``verdify_dashboard_runtime_login`` whose connections attest, so a statement production would refuse
@@ -28,7 +28,7 @@ import asyncpg
 import pytest
 from fastapi.testclient import TestClient
 from test_dashboard_db_282 import DUTY, LOGIN, OWNER, connect, install, private_dsn
-from test_dashboard_db_services import EXPERIMENT_COLUMNS, armed_context_sql, owner_execute, owner_fetch
+from test_dashboard_db_services import owner_execute, owner_fetch
 from test_dashboard_db_settings_alerts import add_alert
 from test_operator_api_auth import SETTINGS, assert_problem, with_bearer
 
@@ -46,17 +46,12 @@ SETTING = f"/v1/settings/{KPA}"
 BAND = "band_vpd_target_sm"
 SWITCH = "sw_direct_wet_gate_enabled"  # a live switch (the third flash retired sw_economiser_enabled)
 
-# The dump predates the experiment tables and 282's owner-only stand-ins have only an id: the columns 259's function
-# reads replace those two. alert_log's foreign key needs the greenhouse row.
-PREPARE = f"""
-DROP TABLE public.control_experiments, public.control_assignments;
-{EXPERIMENT_COLUMNS}
-INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING;
-"""
+# alert_log's foreign key needs the greenhouse row.
+PREPARE = "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
 # What the four writes use of M2b's grants, and no more: settings.write and .release, alerts.ack and .resolve.
 M2B_GRANTS = f"""
 REVOKE EXECUTE ON FUNCTION public.fn_current_season() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_current_season(), public.fn_mcp_armed_assignment_context() TO {DUTY};
+GRANT EXECUTE ON FUNCTION public.fn_current_season() TO {DUTY};
 GRANT SELECT ON public.climate, public.system_state, public.setpoint_snapshot, public.equipment_state,
     public.setpoint_changes, public.setpoint_clamps, public.v_desired_state_current, public.crop_band_anchors,
     public.alert_log TO {DUTY};
@@ -96,7 +91,6 @@ def dsn():
     value = private_dsn()
     run(install(value))
     run(owner_execute(value, PREPARE))
-    run(owner_execute(value, armed_context_sql()))
     run(owner_execute(value, M2B_GRANTS))
     return value
 
@@ -224,7 +218,7 @@ def test_the_same_write_twice_creates_one_row_and_another_payload_is_request_id_
     assert tuple(row) == (630, True, "dashboard", "jason", "campaign")
     logged = one(
         dsn,
-        "SELECT source, actor, action, target, reason, request_id, request_sha256, experiment_id, detail::text AS detail "
+        "SELECT source, actor, action, target, reason, request_id, request_sha256, detail::text AS detail "
         "FROM public.activity_log",
     )
     assert tuple(logged)[:6] == ("dashboard", "jason", "setting.write", KPA, "campaign", uuid.UUID(key))
@@ -233,7 +227,6 @@ def test_the_same_write_twice_creates_one_row_and_another_payload_is_request_id_
         KPA,
         {"value": 640.0, "manual": True, "reason": "campaign"},  # the service hashes a number as a float
     )
-    assert logged["experiment_id"] is None
     assert json.loads(logged["detail"])["manual"] == {"before": False, "after": True}
 
     for other in (

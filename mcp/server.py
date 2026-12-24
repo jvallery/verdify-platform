@@ -155,9 +155,8 @@ def _json(obj):
 # the NetworkPolicy ingress allowlist: the `Authorization: Bearer
 # ${VERDIFY_MCP_TOKEN}` header Hermes already sends
 # (deploy/k8s/components/hermes-iris/hermes-config.yaml) was never validated.
-# The controlled planner experiment's treatment firewall requires
-# audience-scoped tool enforcement IN the MCP layer, not just a client-side
-# `tools.include` list.
+# A client-side `tools.include` list is not enough: the MCP layer itself
+# refuses a tool that is not for the caller's audience.
 #
 # Modes (VERDIFY_MCP_AUTH_MODE):
 #   off     — explicit development-only bypass; authorization is fully
@@ -175,8 +174,6 @@ def _json(obj):
 #   VERDIFY_MCP_TOKEN_IRIS       — the current Hermes Iris profile credential
 #                                  (same value hermes-config.yaml sends as
 #                                  ${VERDIFY_MCP_TOKEN}).
-#   VERDIFY_MCP_TOKEN_EXPERIMENT — the experiment-arm planner profile
-#                                  (wired in Lane C/D tranche 2).
 #   VERDIFY_MCP_TOKEN_ADMIN      — operator/debug credential; all tools.
 #   VERDIFY_MCP_TOKEN_OBSERVER   — protocol-only availability probe; no tools.
 # Tokens must be distinct per audience and valid RFC 6750 bearer credentials.
@@ -184,7 +181,7 @@ def _json(obj):
 # are never logged, never echoed in errors, and never surfaced by /readyz
 # (environment-variable names only).
 #
-# Named agents (VD-59, architecture §5.6) are the fifth audience, `agent`. Their
+# Named agents (VD-59, architecture §5.6) are the fourth audience, `agent`. Their
 # keys never come from the environment: each agent is one file in the mounted
 # Secret verdify-mcp-agents (agent_key_registry below), so VERDIFY_MCP_TOKEN_AGENT
 # stays an unrecognized variable and a nameless agent cannot exist.
@@ -193,8 +190,8 @@ VERDIFY_MCP_AUTH_MODE_ENV = "VERDIFY_MCP_AUTH_MODE"
 VERDIFY_MCP_AUTH_MODES = ("off", "log", "enforce")
 _AUDIENCE_TOKEN_ENV_PREFIX = "VERDIFY_MCP_TOKEN_"
 AGENT_AUDIENCE = "agent"
-KNOWN_AUDIENCES = frozenset({"iris", "experiment", "admin", "observer", AGENT_AUDIENCE})
-# The environment-token parser keeps its four audiences.
+KNOWN_AUDIENCES = frozenset({"iris", "admin", "observer", AGENT_AUDIENCE})
+# The environment-token parser keeps its three audiences.
 _AUDIENCE_TOKEN_ENV_NAMES = {
     f"{_AUDIENCE_TOKEN_ENV_PREFIX}{audience.upper()}": audience for audience in KNOWN_AUDIENCES - {AGENT_AUDIENCE}
 }
@@ -461,7 +458,7 @@ _REQUEST_ACTOR: ContextVar[McpActor | None] = ContextVar("verdify_mcp_request_ac
 
 
 def request_actor(audience: str | None, agent_name: str | None = None) -> McpActor | None:
-    """The actor a resolved caller writes as; None for experiment, observer or no caller."""
+    """The actor a resolved caller writes as; None for observer or no caller."""
     if audience == "iris":
         return McpActor(source="iris", name="iris")
     if audience == AGENT_AUDIENCE and agent_name:
@@ -870,12 +867,6 @@ mcp = AudienceAuthorizedFastMCP(
 #                hermes-config.yaml tools.include, the one list in Git
 #                (tests/test_mcp_audience_auth.py); /readyz reports it as
 #                required_tools and the gateway's readiness probe compares the two.
-#   experiment — the blinded experiment planner arm (audit §8.8): qualified
-#                climate/forecast/crop/topology READS only (trigger
-#                acknowledgement retired with the plan cycle). Treatment-revealing reads
-#                (get_setpoints, history, scorecard, outcome_kpi)
-#                and all ordinary writes are denied. Wired but
-#                unused until Lane C/D tranche 2 issues its credential.
 #   agent      — named in-cluster agents (VD-59, architecture §5.6), one key
 #                each in Secret verdify-mcp-agents (agent_key_registry). The
 #                live greenhouse reads plus alerts, settings, activity, set_setting,
@@ -887,11 +878,11 @@ mcp = AudienceAuthorizedFastMCP(
 #   observer   — protocol-only availability probe; no tools.
 TOOL_AUDIENCES: dict[str, frozenset[str]] = {
     # Monitoring
-    "climate": frozenset({"iris", "experiment", "agent", "admin"}),
+    "climate": frozenset({"iris", "agent", "admin"}),
     "scorecard": frozenset({"iris", "agent", "admin"}),
     "outcome_kpi": frozenset({"admin"}),
     "equipment_state": frozenset({"iris", "agent", "admin"}),
-    "forecast": frozenset({"experiment", "agent", "admin"}),
+    "forecast": frozenset({"agent", "admin"}),
     "get_setpoints": frozenset({"agent", "admin"}),
     "history": frozenset({"agent", "admin"}),
     "alerts": frozenset({"iris", "agent", "admin"}),
@@ -901,17 +892,16 @@ TOOL_AUDIENCES: dict[str, frozenset[str]] = {
     "irrigation_status": frozenset({"iris", "agent", "admin"}),
     "irrigation_schedule": frozenset({"iris", "agent", "admin"}),
     "irrigation_history": frozenset({"iris", "agent", "admin"}),
-    # #1346: the greenhouse snapshot (Now's AI-written summary). Never Iris or the experiment arm: the snapshot is
+    # #1346: the greenhouse snapshot (Now's AI-written summary). Never Iris: the snapshot is
     # never an input to a plan.
     "get_greenhouse_snapshot": frozenset({"agent", "admin"}),
-    # Crops + topology (read-only crop context is experiment-safe; the
-    # action-verb crops/observations tools carry writes, so they are not)
+    # Crops + topology (the action-verb crops/observations tools carry writes: admin only)
     "crops": frozenset({"admin"}),
     "observations": frozenset({"admin"}),
-    "topology": frozenset({"experiment", "agent", "admin"}),
-    "position_current": frozenset({"experiment", "agent", "admin"}),
-    "crop_history": frozenset({"experiment", "admin"}),
-    "crop_lifecycle": frozenset({"experiment", "admin"}),
+    "topology": frozenset({"agent", "admin"}),
+    "position_current": frozenset({"agent", "admin"}),
+    "crop_history": frozenset({"admin"}),
+    "crop_lifecycle": frozenset({"admin"}),
     # Writes. The planner writes no setting (climate refactor 4.2): set_setting is for named agents and admin, and
     # the service refuses an agent anything but an operator switch.
     "set_setting": frozenset({"agent", "admin"}),
@@ -927,7 +917,7 @@ TOOL_AUDIENCES: dict[str, frozenset[str]] = {
     "irrigation_stop": frozenset({"agent", "admin"}),
     "irrigation_clear_fault": frozenset({"agent", "admin"}),
     # Plantings (#1328): records only (no setting, band or target), over verdify_services.crops. Named agents and
-    # admin; the reviewer and the experiment arm get none.
+    # admin; the reviewer gets none.
     "crop_locations": frozenset({"agent", "admin"}),
     "resolve_positions": frozenset({"agent", "admin"}),
     "record_planting": frozenset({"agent", "admin"}),
@@ -975,6 +965,9 @@ async def _db() -> asyncpg.Connection:
         await _attest_mcp_runtime_connection(conn)
     except Exception:
         await conn.close()
+        raise
+    except BaseException:  # cancelled: the readiness probe gives up after its own limit
+        conn.terminate()
         raise
     return conn
 
@@ -1106,6 +1099,50 @@ async def _fetch_kpi_action_scorecard(conn: asyncpg.Connection, sql: str, target
         return await conn.fetch(sql, target_day, greenhouse_id)
 
 
+class ReadinessConnection:
+    """The database connection of /readyz.
+
+    The login check of a new connection costs the database about a second, and the probe comes every ten seconds to
+    each pod. So the probe keeps its connection and replaces it, with a new login check, once a minute. A failure is
+    never kept: the next probe starts with a new connection. A tool call still checks the login every time.
+    """
+
+    KEEP_S = 60.0
+    TIMEOUT_S = 4.5  # the kubelet waits 5 s
+
+    def __init__(self) -> None:
+        self._conn: asyncpg.Connection | None = None
+        self._opened_at = 0.0
+        self._lock = asyncio.Lock()
+
+    async def check(self) -> None:
+        """Raise unless the database answers on a connection whose login was checked within the last minute."""
+        async with asyncio.timeout(self.TIMEOUT_S), self._lock:
+            conn, self._conn = self._conn, None
+            if conn is not None:
+                try:
+                    if time.monotonic() - self._opened_at < self.KEEP_S:
+                        await conn.fetchval("SELECT 1")
+                        self._conn = conn
+                        return
+                    await conn.close()
+                except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+                    pass  # The database restarted: a new connection tells whether it answers again.
+                finally:
+                    if self._conn is None:
+                        conn.terminate()
+            conn = await _db()
+            try:
+                await conn.fetchval("SELECT 1")
+                self._conn, self._opened_at = conn, time.monotonic()
+            finally:
+                if self._conn is None:
+                    conn.terminate()
+
+
+_readiness = ReadinessConnection()
+
+
 @mcp.custom_route("/readyz", methods=["GET"])
 async def mcp_ready(_request):
     """Tool-level readiness used by Hermes and release acceptance.
@@ -1125,15 +1162,10 @@ async def mcp_ready(_request):
     required = audience_allowlist("iris")
     missing = sorted(required - registered)
     db_error: str | None = None
-    conn: asyncpg.Connection | None = None
     try:
-        conn = await _db()
-        await conn.fetchval("SELECT 1")
+        await _readiness.check()
     except Exception as exc:
         db_error = type(exc).__name__
-    finally:
-        if conn is not None:
-            await conn.close()
     # #585: operators must be able to SEE the authorization rollout state
     # (off → log → enforce) on the same surface release acceptance already
     # reads. Names only — never token values. Enforce mode with an empty token

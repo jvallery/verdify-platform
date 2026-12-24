@@ -229,7 +229,9 @@ async def _apply_resource_cost_gate(
     therms: float | None,
     water_gal: float | None,
 ) -> tuple[float | None, float | None, float | None, float | None]:
-    """Persist only costs whose underlying evidence is scoring-eligible."""
+    """Persist only costs whose underlying evidence is scoring-eligible.
+
+    water_gal is planning water, and None for a day whose water is not scored: both callers have read that already."""
     energy_available = bool(
         await conn.fetchval(
             """
@@ -240,19 +242,9 @@ async def _apply_resource_cost_gate(
             target_day,
         )
     )
-    water_available = bool(
-        await conn.fetchval(
-            """
-            SELECT available_for_scoring
-            FROM v_water_attribution_daily
-            WHERE date = $1 AND greenhouse_id = 'vallery'
-            """,
-            target_day,
-        )
-    )
     electric_cost = round(kwh * 0.111, 2) if energy_available and kwh is not None else None
     gas_cost = round(therms * 0.83, 2) if therms is not None else None
-    water_cost = round(water_gal * 0.00484, 2) if water_available and water_gal is not None else None
+    water_cost = round(water_gal * 0.00484, 2) if water_gal is not None else None
     total_cost = (
         round(electric_cost + gas_cost + water_cost, 2)
         if electric_cost is not None and gas_cost is not None and water_cost is not None
@@ -425,65 +417,6 @@ async def grow_light_daily(pool: asyncpg.Pool) -> None:
         therms if therms is not None else 0.0,
         f"${ct:.2f}" if ct is not None else "unavailable",
     )
-
-    # ── utility_cost monthly roll-up (idempotent) ──
-    async with pool.acquire() as conn:
-        month_start = yesterday.replace(day=1)
-        row = await conn.fetchrow(
-            """
-            SELECT ROUND(SUM(cost_electric)::numeric, 2) AS ce,
-                   ROUND(SUM(cost_gas)::numeric, 2)      AS cg,
-                   ROUND(SUM(cost_water)::numeric, 2)    AS cw,
-                   ROUND(SUM(kwh_estimated) FILTER (
-                       WHERE cost_electric IS NOT NULL
-                   )::numeric, 2) AS kwh,
-                   ROUND(SUM(
-                       COALESCE(mister_water_gal, 0) + COALESCE(irrigation_water_gal, 0)
-                       + COALESCE(fertigation_water_gal, 0)
-                   ) FILTER (
-                       WHERE cost_water IS NOT NULL
-                   )::numeric, 2) AS gal
-            FROM daily_summary
-            WHERE date >= $1 AND date < ($1 + INTERVAL '1 month')::date
-        """,
-            month_start,
-        )
-        if row and row["ce"] is not None:
-            await conn.execute(
-                """
-                INSERT INTO utility_cost (month, category, amount_usd, kwh, notes)
-                VALUES ($1, 'electric', $2, $3, 'Auto from daily_summary')
-                ON CONFLICT (month, category) DO UPDATE SET
-                    amount_usd = EXCLUDED.amount_usd, kwh = EXCLUDED.kwh, updated_at = now()
-            """,
-                month_start,
-                row["ce"],
-                row["kwh"],
-            )
-        if row and row["cg"] is not None:
-            await conn.execute(
-                """
-                INSERT INTO utility_cost (month, category, amount_usd, notes)
-                VALUES ($1, 'gas', $2, 'Auto from daily_summary')
-                ON CONFLICT (month, category) DO UPDATE SET
-                    amount_usd = EXCLUDED.amount_usd, updated_at = now()
-            """,
-                month_start,
-                row["cg"],
-            )
-        if row and row["cw"] is not None:
-            await conn.execute(
-                """
-                INSERT INTO utility_cost (month, category, amount_usd, gallons, notes)
-                VALUES ($1, 'water', $2, $3, 'Auto from daily_summary')
-                ON CONFLICT (month, category) DO UPDATE SET
-                    amount_usd = EXCLUDED.amount_usd, gallons = EXCLUDED.gallons, updated_at = now()
-            """,
-                month_start,
-                row["cw"],
-                row["gal"],
-            )
-        log.info("utility_cost updated for %s", month_start)
 
 
 # ═════════════════════════════════════════════════════════════════

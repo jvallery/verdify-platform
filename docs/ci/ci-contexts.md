@@ -99,8 +99,7 @@ image copies builds nothing. What such a build would still find is checked elsew
 `tests/test_image_imports.py` (in `pure-logic`) places the copied files as each Dockerfile says and
 runs its `python -c "import …"` lines there, with only the packages that the image installs, and the
 browser parts of `ci / dashboard` build the dashboard. On `main`, `build.yml` builds every image that
-copies a changed file; only `docs/` (except `docs/planner/`) and the schema tests wait for the next
-build (`CARRIED_INPUTS`).
+copies a changed file. No image copies `docs/`, `tests/` or `verdify_schemas/tests/`.
 
 ## STD-CI-03 exceptions
 

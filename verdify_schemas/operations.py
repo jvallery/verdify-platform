@@ -3,15 +3,12 @@
 Every grower/operator action lands in one of these:
 - Treatment: pesticide / fungicide / fertigation application with rate + PHI/REI
 - Harvest: yield event with weight, count, revenue
-- IrrigationLog / IrrigationSchedule: retired compatibility rows
 - MaintenanceLog: equipment service, cost, next-due
 """
 
 from __future__ import annotations
 
 from datetime import date as DateType
-from datetime import time as TimeType
-from decimal import Decimal
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -126,49 +123,6 @@ class TreatmentCreate(BaseModel):
     followup_completed_at: AwareDatetime | None = None
     outcome: str | None = Field(default=None, max_length=1000)
     notes: str | None = None
-
-
-class IrrigationLog(BaseModel):
-    """Retired compatibility row.
-
-    Canonical irrigation/fertigation events are reconstructed from
-    equipment_state in v_irrigation_fertigation_runs.
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: int | None = None
-    ts: AwareDatetime
-    greenhouse_id: str = "vallery"
-    zone: str = Field(..., min_length=1)
-    schedule_id: int | None = None
-    scheduled_time: TimeType | None = None
-    actual_start: AwareDatetime
-    actual_end: AwareDatetime | None = None
-    volume_gal: Decimal | None = Field(default=None, ge=0)
-    source: str = "manual"
-    weather_skip: bool | None = None
-    fertigation: bool = False
-    metering_method: str | None = None
-    notes: str | None = None
-    created_at: AwareDatetime | None = None
-
-
-class IrrigationSchedule(BaseModel):
-    """Retired compatibility row."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: int | None = None
-    greenhouse_id: str = "vallery"
-    zone: str = Field(..., min_length=1)
-    start_time: TimeType
-    duration_s: int = Field(..., ge=0)
-    days_of_week: list[int] = Field(..., min_length=1)  # 0-6 ISO
-    enabled: bool = True
-    notes: str | None = None
-    created_at: AwareDatetime | None = None
-    updated_at: AwareDatetime | None = None
 
 
 class NutrientRecipe(BaseModel):

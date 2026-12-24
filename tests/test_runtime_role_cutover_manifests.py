@@ -347,7 +347,7 @@ exit 0
         assert ingestor_password not in combined_output
 
 
-def test_cutover_is_active_in_production_with_experiment_still_off():
+def test_cutover_is_active_in_production():
     documents = rendered_objects()
     api_env = _env(_deployment(documents, "verdify-api"), "api")
     ingestor_env = _env(_deployment(documents, "verdify-ingestor"), "ingestor")
@@ -374,13 +374,6 @@ def test_cutover_is_active_in_production_with_experiment_still_off():
     assert bootstrap_image == migration_image
     assert bootstrap_image.startswith("registry.vallery.net/verdifyconsultancy/verdify-migrate@sha256:")
 
-    config = next(
-        document
-        for document in documents
-        if document.get("kind") == "ConfigMap" and document["metadata"]["name"] == "verdify-config"
-    )["data"]
-    assert config["VERDIFY_POLICY_VECTOR_MODE"] == "off"
-    assert config.get("VERDIFY_COMPONENT_EXPERIMENT_ENABLED", "off") == "off"
     assert not any(document.get("kind") == "Secret" for document in documents)
 
 

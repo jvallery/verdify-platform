@@ -38,14 +38,12 @@ COPIED = (
     "dashboard/app/root.tsx",
     "dashboard/bff/proxy.mjs",
     "db/migrations/330-example.sql",
-    "docs/notes/guide.md",
     "firmware/greenhouse/controls.yaml",
     "ingestor/ingestor.py",
     "mcp/server.py",
     "scripts/lab-publish-k3s.sh",
     "scripts/setpoint-server.py",
     "verdify_schemas/__init__.py",
-    "verdify_schemas/tests/test_schema.py",
     "verdify_services/activity.py",
 )
 
@@ -88,7 +86,7 @@ def repo(tmp_path_factory) -> Repo:
 
 
 def test_code_and_text_that_an_image_only_copies_build_nothing(repo):
-    new = {"db/migrations/331-new.sql": "", "verdify_services/new.py": "", "scripts/new.py": "", "docs/new.md": ""}
+    new = {"db/migrations/331-new.sql": "", "verdify_services/new.py": "", "scripts/new.py": ""}
     assert repo.builds(dict.fromkeys(COPIED, "x = 2\n") | new) == {}
     assert repo.builds({}) == {}
 

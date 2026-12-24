@@ -44,7 +44,6 @@ async def test_real_mcp_127_stateless_protocol_filters_exact_audience_inventorie
     monkeypatch.setenv("VERDIFY_MCP_AUTH_MODE", mode)
     tokens = {
         "iris": "runtime-test-iris",
-        "experiment": "runtime-test-experiment",
         "admin": "runtime-test-admin",
         "observer": "runtime-test-observer",
     }
@@ -89,7 +88,7 @@ async def test_real_mcp_127_stateless_protocol_filters_exact_audience_inventorie
                 assert unauthenticated_list.status_code == 200
                 assert _protocol_payload(unauthenticated_list)["result"]["tools"] == []
 
-            expected_counts = {"iris": 8, "experiment": 6, "admin": 42, "observer": 0}
+            expected_counts = {"iris": 8, "admin": 42, "observer": 0}
             for request_id, (audience, token) in enumerate(tokens.items(), start=10):
                 auth_headers = {**common_headers, "authorization": f"Bearer {token}"}
                 initialized = await client.post("/mcp", headers=auth_headers, json=initialize)

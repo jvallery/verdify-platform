@@ -26,6 +26,7 @@ from conftest import isolated_mutation_test_dsn
 from verdify_schemas import irrigation as irr
 from verdify_services import alerts, reads, settings
 from verdify_services.actor import Actor
+from verdify_services.irrigation import need as watering
 from verdify_services.irrigation import reads as water
 from verdify_services.irrigation import runs as run_rules
 from verdify_services.labels import EQUIPMENT_LINE_IDS
@@ -45,6 +46,7 @@ LOGINS = (DASHBOARD, MCP)
 PERSON = Actor.person("jason", "viewer")
 OPENAPI = yaml.safe_load((support.REPO_ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
 M1 = support.REPO_ROOT / "db/migrations/280-desired-state-activity-log.sql"
+M340 = support.REPO_ROOT / "db/migrations/340-true-charts.sql"
 S = dt.timedelta(seconds=1)
 MIN = dt.timedelta(minutes=1)
 H = dt.timedelta(hours=1)
@@ -66,6 +68,8 @@ READS_OBJECTS = (
     ("plan_journal", "TABLE"),
     ("plan_journal plan_journal_pkey", "CONSTRAINT"),
     ("crop_band_anchors", "TABLE"),
+    ("sensor_registry", "TABLE"),
+    ("sensor_registry sensor_registry_pkey", "CONSTRAINT"),
 )
 # Read by the services as both logins; 259 grants each to the MCP duty (checked), VD-74 to the dashboard duty.
 SHARED_READS = (
@@ -117,10 +121,14 @@ def database():
                 f"""
                 GRANT SELECT ON {relations} TO verdify_mcp_runtime, verdify_dashboard_runtime;
                 GRANT SELECT ON {dashboard_only} TO verdify_dashboard_runtime;
-                GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date),
-                    public.fn_mcp_armed_assignment_context() TO verdify_dashboard_runtime;
+                GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date)
+                    TO verdify_dashboard_runtime;
+                ALTER TABLE public.sensor_registry ADD COLUMN IF NOT EXISTS trusted boolean NOT NULL DEFAULT true;
                 """
             )
+            grant = "GRANT SELECT (sensor_id, trusted) ON public.sensor_registry TO verdify_dashboard_runtime;"
+            assert grant in M340.read_text()
+            await conn.execute(grant)
             await conn.execute("ANALYZE")
             return {
                 "lines": [dict(row) for row in await conn.fetch("SELECT * FROM public.irrigation_line")],
@@ -434,6 +442,37 @@ def test_the_four_reads_validate_against_the_committed_schemas_as_both_logins(da
             assert agenda.counts.schedules == 4 and agenda.counts.max_schedules == 24
             assert set(agenda.bounds) == {"drip", "fert_drip", "mister", "fert_mister"}
             assert len(agenda.solar) == 14
+
+    scenario(database, body)
+
+
+def test_the_watering_need_as_the_dashboard_login(database):
+    """API-IRR-14 (#2193): one run that lifted the trusted pot by 4 points, which then lost 3 points in 3 days."""
+
+    async def body(f):
+        await f.conn.execute("TRUNCATE public.sensor_registry")
+        for probe, trusted in (("south_1", True), ("west", False)):
+            await f.conn.execute(
+                "INSERT INTO public.sensor_registry (sensor_id, type, source_table, expected_interval_s, trusted) "
+                "VALUES ($1, 'soil', 'climate', 60, $2)",
+                f"climate.soil_moisture_{probe}",
+                trusted,
+            )
+        started = f.at - 4 * D
+        slot = await f.slot("L01")
+        await f.ledger("L01", "schedule", started, started + 10 * MIN, slot_id=slot, open_s=600, pulses=1, outcome="ok")
+        await f.run("drip_wall", started, started + 10 * MIN)
+        await f.delta(started + 10 * MIN, started, 30)
+        for end, level in ((started, 42.0), (started + D, 46.0), (f.at, 43.0)):
+            for minute in range(1, 11):
+                await f.climate(end - minute * MIN, soil_moisture_south_1=level, soil_moisture_west=100.0)
+        answer = await as_login(DASHBOARD, watering.need)
+        assert openapi_errors("WateringNeed", as_json(answer)) == []
+        assert (answer.status, answer.runs_needed, answer.runs_scheduled) == ("needs", 2, 7)
+        assert [probe.probe for probe in answer.probes] == ["soil_moisture_south_1"]
+        assert [run.gal for run in answer.runs] == [30]
+        reading = answer.runs[0].readings[0]
+        assert (reading.before_pct, reading.after_pct, reading.rise_pct, reading.fall_pct_per_day) == (42, 46, 4, 1)
 
     scenario(database, body)
 

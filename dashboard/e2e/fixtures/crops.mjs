@@ -356,7 +356,7 @@ const nextOf = (rows) => rows.reduce((max, row) => Math.max(max, row.id), 0) + 1
 const actorOf = (world) => ({ source: "dashboard", name: world.me.username });
 function logged(world, action, target, detail, reason, key) {
   const id = world.activity.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1;
-  world.activity.push({ id, ts: iso(world.now), actor: actorOf(world), action, target, detail, reason: reason ?? null, state: null, confirmed_at: null, experiment_id: null, request_id: key ?? null });
+  world.activity.push({ id, ts: iso(world.now), actor: actorOf(world), action, target, detail, reason: reason ?? null, state: null, confirmed_at: null, request_id: key ?? null });
 }
 function close(crops, rows, at) {
   for (const row of rows) row.until = iso(at);

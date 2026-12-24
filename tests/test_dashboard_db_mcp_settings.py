@@ -23,7 +23,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from test_dashboard_db_settings_reads import (
-    EXPERIMENT_STAND_INS,
     MIGRATION_259,
     MIGRATION_261,
     MIGRATION_280,
@@ -85,18 +84,13 @@ MCP_PRIVILEGES = {
     "system_state": {"SELECT"},
     "v_desired_state_current": {"SELECT"},
 }
-MCP_FUNCTIONS = (
-    "public.fn_mcp_armed_assignment_context()",
-    "public.fn_current_season()",
-)
+MCP_FUNCTIONS = ("public.fn_current_season()",)
 MCP_SEQUENCES = ("public.desired_state_id_seq", "public.activity_log_id_seq")
 GRANT = re.compile(r"GRANT\s+([A-Z][A-Z, ]*?)\s+ON\s+(?:TABLE\s+)?(.+?)\s+TO\s+verdify_mcp_runtime", re.S)
 TABLES = (
     "activity_log",
     "alert_log",
     "climate",
-    "control_assignments",
-    "control_experiments",
     "desired_state",
     "plan_journal",
     "planner_trigger_ledger",
@@ -110,7 +104,6 @@ TABLES = (
 def ddl() -> list[str]:
     schema = (REPO_ROOT / "db/schema.sql").read_text()
     statements = [extract(schema, start, end) for start, end in SCHEMA_DDL]
-    statements.append(EXPERIMENT_STAND_INS)
     statements.extend(extract((REPO_ROOT / path).read_text(), start, end) for path, start, end in MIGRATION_DDL)
     return statements
 
@@ -214,13 +207,6 @@ def tools(server, dsn, monkeypatch):  # noqa: F811
         return conn
 
     monkeypatch.setattr(server, "_db", db)
-    for name in (
-        "VERDIFY_POLICY_VECTOR_MODE",
-        "VERDIFY_COMPONENT_EXPERIMENT_ENABLED",
-        "VERDIFY_ACTIVE_EXPERIMENT_ID",
-        "VERDIFY_LEGACY_DIRECT_POLICY_WRITES_ENABLED",
-    ):
-        monkeypatch.delenv(name, raising=False)
 
     async def empty(conn):
         await conn.execute(f"TRUNCATE {', '.join(TABLES)} RESTART IDENTITY")
@@ -242,8 +228,7 @@ def desired_rows(dsn_value) -> list[dict]:
 def activity_rows(dsn_value) -> list[dict]:
     fetched = rows(
         dsn_value,
-        "SELECT source, actor, action, target, detail::text AS detail, reason, experiment_id "
-        "FROM activity_log ORDER BY id",
+        "SELECT source, actor, action, target, detail::text AS detail, reason FROM activity_log ORDER BY id",
     )
     return [{**row, "detail": json.loads(row["detail"])} for row in fetched]
 

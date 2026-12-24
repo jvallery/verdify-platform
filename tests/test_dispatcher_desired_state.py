@@ -302,12 +302,11 @@ class Sent:
 class Controller:
     """A fake ESP32: each accepted value becomes its readback at the next publish."""
 
-    def __init__(self, clock: Clock) -> None:
-        self.clock = clock
+    def __init__(self, clock: Clock, db: Database) -> None:
+        self.clock, self.db = clock, db
         self.values: dict[str, float] = {}
         self.pending: dict[str, float] = {}
         self.sent: list[Sent] = []
-        self.refused: list[tuple[str, str]] = []
         self.generation = 0
 
     def connect(self, values: dict[str, float], *, hold_back: frozenset[str] = frozenset()) -> None:
@@ -348,19 +347,13 @@ class Controller:
         expected_connection_generation=None,
         source_fence=None,
         source_guard=None,
-        desired_params=frozenset(),
     ):
         outcomes = []
         for index, (object_id, value, entity_type) in enumerate(routes):
             param = esp32_push._parameter_for(object_id, entity_type)  # the real chokepoint's mapping
-            hold = esp32_push._experiment_hold_failure(param, param in desired_params)
-            if hold:
-                status, reason = "failed", hold
-                self.refused.append((param, hold))
-            else:
-                status, reason = "sent", "api_command_returned"
-                self.sent.append(Sent(self.clock.now, param, float(value), param in desired_params))
-                self.pending[param] = float(value)
+            desired = self.db.rows_for(param)[-1]["source"] == "manual"  # recorded before the command goes out
+            self.sent.append(Sent(self.clock.now, param, float(value), desired))
+            self.pending[param] = float(value)
             outcomes.append(
                 DeviceCommandOutcome(
                     index=index,
@@ -368,8 +361,8 @@ class Controller:
                     value=float(value),
                     entity_type=entity_type,
                     parameter=param,
-                    status=status,
-                    reason=reason,
+                    status="sent",
+                    reason="api_command_returned",
                     attempt=attempt,
                     connection_generation=int(expected_connection_generation),
                 )
@@ -404,13 +397,6 @@ def env(monkeypatch, tmp_path):
         "esp32": {"client": object(), "keys": {}, "services": {}},
     }.items():
         monkeypatch.setattr(shared, name, value)
-    for name, value in {
-        "_COMPONENT_BUNDLE_HOLD_ACTIVE": False,
-        "_COMPONENT_BUNDLE_HOLD_PARAMS": frozenset(),
-        "_COMPONENT_AUTHORITY_HOLD_ACTIVE": False,
-        "_COMPONENT_AUTHORITY_HOLD_PARAMS": frozenset(),
-    }.items():
-        monkeypatch.setattr(esp32_push, name, value)
     monkeypatch.setattr(dispatcher, "_last_pushed", {})
     monkeypatch.setattr(dispatcher, "_last_sent_at", {})
     monkeypatch.setattr(dispatcher, "_DESIRED_SKIPS_LOGGED", set())
@@ -423,17 +409,13 @@ def env(monkeypatch, tmp_path):
 
     monkeypatch.setattr(dispatcher.band_anchors, "emit_band_audit", no_band_audit)
     db = Database()
-    controller = Controller(clock)
+    controller = Controller(clock, db)
     monkeypatch.setattr(dispatcher, "push_to_esp32_detailed", controller.push)
 
     async def run_pass():
         await dispatcher.setpoint_dispatcher(Pool(db))
 
-    def hold(kind: str, params: set[str]) -> None:
-        monkeypatch.setattr(esp32_push, f"_{kind}_HOLD_ACTIVE", bool(params))
-        monkeypatch.setattr(esp32_push, f"_{kind}_HOLD_PARAMS", frozenset(params))
-
-    return SimpleNamespace(db=db, clock=clock, controller=controller, run_pass=run_pass, hold=hold)
+    return SimpleNamespace(db=db, clock=clock, controller=controller, run_pass=run_pass)
 
 
 def connect(env, knobs: list[Knob], **extra: float) -> None:
@@ -576,7 +558,7 @@ async def test_a_setting_the_controller_does_not_list_is_skipped_and_sent_again_
     await settle(env)
     assert env.controller.sent_params() == [present.param]
     assert env.db.rows_for(manual.param) == []
-    assert env.db.alert_types == [] and env.controller.refused == []
+    assert env.db.alert_types == []
 
     monkeypatch.setitem(shared.esp32, "keys", {_common.PARAM_TO_ENTITY[knob.param]: 0 for knob in KNOBS})
     env.clock.advance(300)
@@ -727,34 +709,6 @@ async def test_a_release_with_no_plan_band_or_default_sends_the_registry_default
 
 
 @pytest.mark.asyncio
-async def test_a_desired_value_passes_component_authority_hold_with_source_manual(env):
-    knob = KNOBS[0]
-    connect(env, [knob])
-    env.db.write(knob.param, knob.desired, at=T0 - timedelta(minutes=1))
-    env.hold("COMPONENT_AUTHORITY", {knob.param})
-    await env.run_pass()
-    assert [(sent.param, sent.desired) for sent in env.controller.sent] == [(knob.param, True)]
-    assert env.controller.refused == []
-    row = env.db.rows_for(knob.param)[0]
-    assert (row["source"], row["delivery_status"]) == ("manual", "sent")
-
-
-@pytest.mark.asyncio
-async def test_a_desired_value_waits_while_component_bundle_hold_covers_it(env):
-    knob = KNOBS[0]
-    connect(env, [knob])
-    env.db.write(knob.param, knob.desired, at=T0 - timedelta(minutes=1))
-    env.hold("COMPONENT_BUNDLE", {knob.param})
-    await env.run_pass()
-    assert env.controller.sent == [] and env.db.changes == [] and env.controller.refused == []
-    env.hold("COMPONENT_BUNDLE", set())
-    env.clock.advance(300)
-    await env.run_pass()  # the next pass sends it
-    assert [(sent.param, sent.value) for sent in env.controller.sent] == [(knob.param, knob.desired)]
-    assert env.db.rows_for(knob.param)[0]["source"] == "manual"
-
-
-@pytest.mark.asyncio
 async def test_crop_band_and_irrigation_site_rows_send_nothing_from_the_dispatcher(env, caplog):
     caplog.set_level(logging.INFO)
     anchor = next(param for param in sorted(band_anchors.ANCHOR_SYNC_PARAMS) if desired_write_rule(param)[0])
@@ -794,35 +748,6 @@ def writer(monkeypatch):
     client.number_command = number_command
     monkeypatch.setattr(shared, "esp32", {"client": client, "keys": {entity: entity}, "services": {}})
     return SimpleNamespace(calls=calls, entity=entity)
-
-
-@pytest.mark.asyncio
-async def test_the_chokepoint_lets_only_a_desired_value_past_component_authority_hold(monkeypatch, writer):
-    esp32_push._reset_queue_for_loop(asyncio.get_running_loop())
-    monkeypatch.setattr(esp32_push, "_COMPONENT_AUTHORITY_HOLD_ACTIVE", True)
-    monkeypatch.setattr(esp32_push, "_COMPONENT_AUTHORITY_HOLD_PARAMS", frozenset({SITE_PRESSURE}))
-    route = [(writer.entity, 845.0, "number")]
-
-    ordinary = await esp32_push.push_to_esp32_detailed(route)
-    assert [(o.status, o.reason) for o in ordinary.outcomes] == [("failed", "component_authority_hold")]
-    desired = await esp32_push.push_to_esp32_detailed(route, desired_params=frozenset({SITE_PRESSURE}))
-    assert [o.status for o in desired.outcomes] == ["sent"] and writer.calls == [(writer.entity, 845.0)]
-
-    # The other hold still applies to a desired value.
-    monkeypatch.setattr(esp32_push, "_COMPONENT_BUNDLE_HOLD_ACTIVE", True)
-    monkeypatch.setattr(esp32_push, "_COMPONENT_BUNDLE_HOLD_PARAMS", frozenset({SITE_PRESSURE}))
-    held = await esp32_push.push_to_esp32_detailed(route, desired_params=frozenset({SITE_PRESSURE}))
-    assert [(o.status, o.reason) for o in held.outcomes] == [("failed", "component_bundle_hold")]
-    assert len(writer.calls) == 1
-
-
-def test_experiment_hold_failure_skips_only_the_authority_hold_for_a_desired_value(monkeypatch):
-    param = "site_pressure_hpa"
-    monkeypatch.setattr(esp32_push, "_COMPONENT_BUNDLE_HOLD_ACTIVE", False)
-    monkeypatch.setattr(esp32_push, "_COMPONENT_AUTHORITY_HOLD_ACTIVE", True)
-    monkeypatch.setattr(esp32_push, "_COMPONENT_AUTHORITY_HOLD_PARAMS", frozenset({param}))
-    assert esp32_push._experiment_hold_failure(param) == "component_authority_hold"
-    assert esp32_push._experiment_hold_failure(param, desired=True) is None
 
 
 # ── The fences, attribution and failures ──────────────────────────────────────
@@ -993,26 +918,6 @@ async def test_the_resolved_lighting_set_is_what_the_circuit_block_sends(env):
     assert {sent.param for sent in env.controller.sent} == dispatcher.LIGHTING_CIRCUIT_RESOLVED_PARAMS
     assert {(row["parameter"], row["value"]) for row in env.db.changes} == set(policy.items())
     assert {row["source"] for row in env.db.changes} == {"band"}
-
-
-@pytest.mark.asyncio
-async def test_a_held_desired_value_is_not_fenced_until_the_hold_ends(env, monkeypatch):
-    """While a component bundle keeps it back, no clamp row says a guardrail held it."""
-    knob = PLANNED[0]
-    connect(env, [knob])
-    limit = _between(knob, knob.device, knob.desired)
-    upper = knob.desired > knob.device
-    monkeypatch.setitem(dispatcher._PHYSICS_INVARIANTS, knob.param, (None, limit) if upper else (limit, None))
-    env.db.write(knob.param, knob.desired, at=T0 - timedelta(minutes=1))
-    env.hold("COMPONENT_BUNDLE", {knob.param})
-    await env.run_pass()
-    assert env.controller.sent == [] and env.db.clamp_rows == []
-
-    env.hold("COMPONENT_BUNDLE", set())
-    env.clock.advance(300)
-    await env.run_pass()
-    assert [(sent.param, sent.value) for sent in env.controller.sent] == [(knob.param, limit)]
-    assert [(row["parameter"], row["applied"]) for row in env.db.clamp_rows] == [(knob.param, limit)]
 
 
 # ── Climate refactor 4.2: no plan row reaches the controller ──────────────────

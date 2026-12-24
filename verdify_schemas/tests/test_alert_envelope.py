@@ -19,7 +19,6 @@ from verdify_schemas.alerts import (
     CaseSensorOnlyAlert,
     ClimateActionProofStaleAlert,
     ClockUnconfirmedAlert,
-    ComponentExperimentIntegrityAlert,
     DailyRecordMissingAlert,
     DailyReviewMissedAlert,
     DeployOverrideAlert,
@@ -38,6 +37,7 @@ from verdify_schemas.alerts import (
     HeatManualOverrideAlert,
     HeatNoPowerAlert,
     HeatStagingInversionAlert,
+    HomeAssistantRefusedAlert,
     HouseBandDriftAlert,
     HouseColdAlert,
     HouseTempBandDriftAlert,
@@ -80,7 +80,6 @@ from verdify_schemas.alerts import (
     SensorOfflineAlert,
     SetpointDeliveryStuckAlert,
     SetpointUnconfirmedAlert,
-    SiteContentStaleAlert,
     SoilDryoutAlert,
     SoilSensorOfflineAlert,
     TelemetryStallAlert,
@@ -98,25 +97,6 @@ from verdify_schemas.alerts import (
 NOW = "2026-05-01T12:00:00+00:00"
 
 CASES = {
-    "component_experiment_integrity": (
-        ComponentExperimentIntegrityAlert,
-        {
-            "experiment_id": "11111111-1111-4111-8111-111111111111",
-            "lifecycle_status": "running",
-            "execution_phase": "randomized",
-            "admission_state": "baseline_recovery",
-            "safety_state": "baseline_recovery",
-            "reason": "baseline_recovery_in_progress",
-            "operation_kind": "baseline_recovery",
-            "observation_truth": "exact",
-            "observation_age_seconds": 12,
-            "open_exposure_count": 0,
-            "writer_generation": 4,
-            "connection_generation": 9,
-            "outcomes_complete": False,
-            "rollback_ready": True,
-        },
-    ),
     "writer_absent": (
         WriterAbsentAlert,
         {"lease_found": True, "lease_age_s": 421.5, "threshold_s": 180.0},
@@ -173,16 +153,6 @@ CASES = {
     "climate_action_proof_stale": (
         ClimateActionProofStaleAlert,
         {"age_s": 360, "latest_ts": NOW, "proof_missing": "relay_truth"},
-    ),
-    "site_content_stale": (
-        SiteContentStaleAlert,
-        {
-            "age_s": 2592000,
-            "max_updated_at": NOW,
-            "rows_refreshed": 0,
-            "window_s": 108000,
-            "corpus_roots": ["/app/docs"],
-        },
     ),
     "esp32_push_failed": (
         ESP32PushFailedAlert,
@@ -392,6 +362,7 @@ CASES = {
         McpUnreachableAlert,
         {"url": "http://verdify-mcp:8000/mcp", "consecutive_failures": 3},
     ),
+    "home_assistant_refused": (HomeAssistantRefusedAlert, {"status_code": 401}),
     "forecast_action_alert": (
         ForecastActionAlert,
         {

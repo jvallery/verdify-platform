@@ -242,7 +242,6 @@ def test_each_tool_is_for_named_agents_and_admin_and_is_not_read_only(mcp_server
     assert mcp_server.TOOL_AUDIENCES[tool] == frozenset({"agent", "admin"})
     assert tool in AGENT_TOOLS
     assert tool not in mcp_server._TOOL_READ_ONLY
-    assert tool not in mcp_server.audience_allowlist("experiment")
     assert tool not in mcp_server.audience_allowlist("observer")
     assert tool in {registered.name for registered in mcp_server.mcp._registered_tools}
     assert inspect.signature(getattr(mcp_server, tool)).return_annotation is inspect.Signature.empty

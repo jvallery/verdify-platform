@@ -160,3 +160,7 @@ As our cost figures use them:
 - Dry air cools well: water can cool outdoor air of 90 F and 15% humidity by 31 F here (calculated).
 - The forecast of the sun is poor: from December 9 to 21, 2026 the measured sun was 63 to 87% of the evening forecast.
   The mean temperature was within 5 F of it on twelve of the thirteen days.
+- The forecast of the night is too cold: over 59 nights from October 24 to December 22, 2026 the low forecast 6 to 24 hours
+  ahead was 2 F below the measured low on average. It missed by 2.7 F on average, by up to 14.5 F on the cold side and
+  4.5 F on the warm side. Use the forecast low as it is: adjusted for the error of the last 30 days, it missed 3 nights
+  at or below 20 F instead of 1 (24 nights from November 29).

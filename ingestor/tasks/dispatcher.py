@@ -20,7 +20,6 @@ from entity_map import CFG_READBACK_MAP, SETPOINT_MAP
 from esp32_push import (
     DeviceCommandOutcome,
     LifecyclePersistenceError,
-    component_bundle_hold,
     controller_omits_setting,
     delivery_failure_retryable,
     delivery_transition_prior_statuses,
@@ -989,12 +988,10 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
         # force, NULL releases (climate refactor 4.2: no plan competes).
         desired_rows = await _fetch_desired_state(conn)
         desired_readbacks = shared.current_cfg_readbacks(reconnect_generation)
-        bundle_hold_active, bundle_hold_params = component_bundle_hold()
         # param -> the value this block put in changes: a desired value, or a
         # release's registry default.
         desired_values: dict[str, float] = {}
         released_values: dict[str, float] = {}
-        desired_held: list[str] = []
         for param, desired in sorted(desired_rows.items()):
             skip = _desired_skip_reason(
                 param,
@@ -1020,19 +1017,11 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
                 released = False
                 requested = resolved.value
             changes = [(name, change) for name, change in changes if name != param]
-            if bundle_hold_active and param in bundle_hold_params:
-                # A component bundle owns it: it reads held and goes out on the
-                # first pass after the hold ends. Nothing is fenced, so no clamp
-                # row claims a guardrail held it.
-                desired_held.append(param)
-                continue
             value = _fenced_desired_value(param, requested, add_clamp_audit)
             if not _desired_differs(param, value, _last_pushed.get(param), desired_readbacks.get(param)):
                 continue
             changes.append((param, value))
             (released_values if released else desired_values)[param] = value
-        if desired_held:
-            log.info("desired_state held params=%s reason=experiment_hold", ",".join(desired_held))
         grid_params = frozenset(desired_values) | frozenset(released_values)
 
         # Multiple policy layers can resolve the same parameter.  One physical
@@ -1138,10 +1127,9 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
         )
         heap_defer_active = _heap_push_defer_active(bool(heap_alert_open), heap_free, heap_largest)
 
-        # A command is a desired-state value (source manual, past
-        # component_authority_hold, no plan trigger) or a release (source band)
-        # only when it carries the very value the desired-state block resolved
-        # (VD-33).
+        # A command is a desired-state value (source manual, no plan trigger) or
+        # a release (source band) only when it carries the very value the
+        # desired-state block resolved (VD-33).
         outgoing = {param: float(value) for param, value in changes}
         outgoing_desired = frozenset(param for param, value in desired_values.items() if outgoing.get(param) == value)
         outgoing_released = frozenset(param for param, value in released_values.items() if outgoing.get(param) == value)
@@ -1309,9 +1297,6 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
                 "Dispatcher: held full %d-row setpoint snapshot during active heap pressure",
                 skipped_heap_deferred,
             )
-        # Desired-state values pass component_authority_hold at the physical
-        # chokepoint (VD-33).
-        desired_push = frozenset(param for param, _value, _source in dispatchable_changes if param in outgoing_desired)
         # Tier 1 #2: persist guardrail audit. Rows are written even when the
         # guardrail intentionally holds an unchanged applied value and no
         # setpoint_changes row is emitted.
@@ -1469,7 +1454,6 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
             on_state=on_state,
             command_versions=[record["requested_at"].timestamp() for record in pending_records],
             expected_connection_generation=reconnect_generation,
-            desired_params=desired_push,
         )
         if result.fatal_error:
             raise LifecyclePersistenceError(result.fatal_error)

@@ -60,7 +60,7 @@
 #   --- kube-exec backend (#254) ---
 #   VERDIFY_KUBECTL         kubectl binary or remote driver       (default kubectl)
 #   VERDIFY_DB_NAMESPACE    k3s namespace           (default verdify-prod)
-#   VERDIFY_DB_POD          DB pod                  (default verdify-db-0)
+#   VERDIFY_DB_POD          what to exec into       (default statefulset/verdify-db: its pod, whatever its number)
 #   VERDIFY_DB_PGCONTAINER  pod container w/ psql   (default postgres)
 #
 # The function intentionally does NOT bake -t/-A/-F/-c etc.: callers pass those
@@ -95,13 +95,13 @@ VERDIFY_DB_NAME="${VERDIFY_DB_NAME:-${DB_NAME:-verdify}}"
 # kube-exec backend knobs (#254 — re-home the VM-era `docker exec verdify-
 # timescaledb` firmware preflight DB handle to the k3s prod DB from a tooling
 # host that has kubectl, NOT a Postgres socket). Defaults target verdify-prod/
-# verdify-db-0 (container `postgres`). VERDIFY_KUBECTL lets the call run the
+# statefulset/verdify-db (container `postgres`). VERDIFY_KUBECTL lets the call run the
 # binary verbatim OR through a remote driver, e.g.
 #   VERDIFY_KUBECTL="ssh <control-plane node> sudo k3s kubectl"
 # (it is word-split intentionally so a multi-token driver works).
 VERDIFY_KUBECTL="${VERDIFY_KUBECTL:-kubectl}"
 VERDIFY_DB_NAMESPACE="${VERDIFY_DB_NAMESPACE:-verdify-prod}"
-VERDIFY_DB_POD="${VERDIFY_DB_POD:-verdify-db-0}"
+VERDIFY_DB_POD="${VERDIFY_DB_POD:-statefulset/verdify-db}"
 VERDIFY_DB_PGCONTAINER="${VERDIFY_DB_PGCONTAINER:-postgres}"
 
 # _verdify_pgoptions_from_extra — pull a `-e PGOPTIONS=...` pair out of the

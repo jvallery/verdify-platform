@@ -37,6 +37,7 @@ if str(REPO_ROOT) not in sys.path:
 
 import asyncpg
 import gap_replay
+import history_spool
 import process_liveness
 import shared
 from aioesphomeapi import APIClient, APIConnectionError, LogLevel
@@ -77,6 +78,7 @@ from occupancy_lights import activity_loop as occupancy_light_activity_loop
 from occupancy_lights import observe_state as observe_occupancy_light_state
 from occupancy_mqtt import occupancy_mqtt_loop
 from pydantic import ValidationError
+from shelly_energy import store_sample
 from soil_saturation import saturation_evaluation_status
 from source_spool import SourceSpool
 from tasks import (
@@ -95,10 +97,10 @@ from tasks import (
     setpoint_confirmation_monitor,
     setpoint_dispatcher,
     shelly_sync,
-    site_content_refresh,
     water_flowing_sync,
     water_meter_materialize,
 )
+from tasks.hydro import store_late as store_hydro_late
 from writer_lease import WriterLease
 
 from verdify_schemas import (
@@ -116,11 +118,6 @@ from verdify_schemas import (
     SystemStateRow,
     normalize_moisture_exchange_telemetry,
 )
-from verdify_schemas.experiment_config import (
-    POLICY_VECTOR_MODE_OFF,
-    policy_device_id,
-    policy_vector_mode,
-)
 from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
 from verdify_schemas.tunable_registry import get as get_tunable
@@ -132,6 +129,8 @@ from verdify_schemas.tunable_registry import registry_value_error
 load_dotenv(Path(__file__).parent / ".env")
 
 GREENHOUSE_ID = os.environ.get("GREENHOUSE_ID", "vallery")
+# The controller's name in the equipment source ledgers (state receipts and counter samples).
+DEVICE_ID = f"esp32-{GREENHOUSE_ID}"
 STATE_DIR = Path(os.environ.get("STATE_DIR", "/srv/verdify/state"))
 CLIMATE_SPOOL_PATH = Path(os.environ.get("CLIMATE_SPOOL_PATH", str(STATE_DIR / "spool" / "climate.jsonl")))
 CLIMATE_SPOOL_MAX_ROWS = int(os.environ.get("CLIMATE_SPOOL_MAX_ROWS", "2880"))
@@ -1464,7 +1463,7 @@ async def write_equipment_events(pool: asyncpg.Pool, _ts: datetime) -> None:
                         receipt.receipt_id,
                         receipt.source_observed_through,
                         GREENHOUSE_ID,
-                        policy_device_id(GREENHOUSE_ID),
+                        DEVICE_ID,
                         json.dumps(payload, sort_keys=True, separators=(",", ":")),
                         receipt.gap_requested,
                         receipt.source_runtime_instance_id,
@@ -1929,7 +1928,7 @@ async def write_equipment_counter_samples(pool: asyncpg.Pool) -> None:
             sample.sample_id,
             sample.source_observed_at,
             GREENHOUSE_ID,
-            policy_device_id(GREENHOUSE_ID),
+            DEVICE_ID,
             sample.stream,
             sample.native_value,
             sample.native_unit,
@@ -2081,18 +2080,13 @@ def _climate_fog_assist_status(
     return fog_allowed, reason
 
 
-# Lane C (#584): one SQL template, two renderings. The LEGACY rendering (all
-# policy_* slots empty) is the exact pre-experiment statement and remains the
-# feature-off path; the POLICY rendering adds the device-confirmed vector
-# identity join (latest policy_exposures interval covering the tick, falling
-# back to the latest policy_device_snapshots echo at or before it) into the
-# migration-208 nullable columns. plan_id, trigger_id and planner_instance are NULL: no plan applies since
-# climate refactor 4.2, and the plan_context read of setpoint_plan is gone (#1734 C-7).
-_CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
+# plan_id, trigger_id and planner_instance are NULL: no plan applies since climate refactor 4.2 (#1734 C-7).
+_CLIMATE_ACTION_LOG_INSERT = """
             WITH latest_climate AS (
                 SELECT c.*
                   FROM climate c
                  WHERE COALESCE(c.greenhouse_id, $1) = $1
+                   AND c.ts <= $2
                    AND c.temp_avg IS NOT NULL
                    AND c.vpd_avg IS NOT NULL
                  ORDER BY c.ts DESC
@@ -2112,7 +2106,7 @@ _CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
                     bs.temp_target AS temp_target_f,
                     bs.vpd_target  AS vpd_target_kpa
                 FROM fn_band_setpoints(COALESCE((SELECT ts FROM latest_climate), $2)) AS bs
-            ){policy_identity_ctes}
+            )
             INSERT INTO v_runtime_climate_action_log_write (
                 ts,
                 greenhouse_id,
@@ -2142,7 +2136,7 @@ _CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
                 planner_instance,
                 sensor_status,
                 candidate_summary,
-                source_system_state{policy_identity_cols}
+                source_system_state
             )
             SELECT
                 $2,
@@ -2201,71 +2195,10 @@ _CLIMATE_ACTION_LOG_INSERT_TEMPLATE = """
                     )
                 ),
                 $17,
-                $18::jsonb{policy_identity_vals}
+                $18::jsonb
             FROM band
-            LEFT JOIN latest_climate lc ON true{policy_identity_join}
+            LEFT JOIN latest_climate lc ON true
             """
-
-_CLIMATE_ACTION_LOG_INSERT_LEGACY = _CLIMATE_ACTION_LOG_INSERT_TEMPLATE.format(
-    policy_identity_ctes="",
-    policy_identity_cols="",
-    policy_identity_vals="",
-    policy_identity_join="",
-)
-
-_CLIMATE_ACTION_LOG_INSERT_POLICY = _CLIMATE_ACTION_LOG_INSERT_TEMPLATE.format(
-    policy_identity_ctes=""",
-            policy_exposure_identity AS (
-                SELECT pe.vector_id, epv.device_generation, epv.activation_sha256
-                  FROM policy_exposures pe
-                  JOIN effective_policy_vectors epv ON epv.vector_id = pe.vector_id
-                 WHERE pe.device_id = $19
-                   AND pe.started_at <= $2
-                   AND (pe.ended_at IS NULL OR pe.ended_at > $2)
-                 ORDER BY pe.started_at DESC
-                 LIMIT 1
-            ),
-            policy_snapshot_identity AS (
-                SELECT epv.vector_id, s.device_generation, s.activation_sha256
-                  FROM policy_device_snapshots s
-                  LEFT JOIN effective_policy_vectors epv
-                    ON epv.activation_sha256 = s.activation_sha256
-                 WHERE s.device_id = $19
-                   AND s.reported_at <= $2
-                   AND s.activation_sha256 IS NOT NULL
-                 ORDER BY s.reported_at DESC
-                 LIMIT 1
-            ),
-            policy_identity AS (
-                SELECT * FROM policy_exposure_identity
-                UNION ALL
-                SELECT * FROM policy_snapshot_identity
-                 WHERE NOT EXISTS (SELECT 1 FROM policy_exposure_identity)
-            )""",
-    policy_identity_cols=""",
-                policy_vector_id,
-                policy_generation,
-                policy_activation_sha256""",
-    policy_identity_vals=""",
-                pi.vector_id,
-                pi.device_generation,
-                pi.activation_sha256""",
-    policy_identity_join="""
-            LEFT JOIN policy_identity pi ON true""",
-)
-
-_POLICY_IDENTITY_FALLBACK_LOGGED = False
-
-
-def _log_policy_identity_fallback_once(exc: Exception) -> None:
-    global _POLICY_IDENTITY_FALLBACK_LOGGED
-    if not _POLICY_IDENTITY_FALLBACK_LOGGED:
-        _POLICY_IDENTITY_FALLBACK_LOGGED = True
-        log.warning(
-            "climate_action_log: policy-identity join unavailable (%s: %s); falling back to the legacy insert",
-            type(exc).__name__,
-            exc,
-        )
 
 
 async def write_climate_action_log(pool: asyncpg.Pool, ts: datetime) -> bool:
@@ -2346,21 +2279,28 @@ async def write_climate_action_log(pool: asyncpg.Pool, ts: datetime) -> bool:
         state.system.get("climate_candidate_summary"),
         json.dumps(source_system_state, sort_keys=True),
     )
-    async with pool.acquire() as conn:
-        if policy_vector_mode() != POLICY_VECTOR_MODE_OFF:
-            # Lane C (#584): stamp the device-confirmed vector identity onto
-            # the tick. The join must NEVER fail the insert — any error (e.g.
-            # migration 208 not applied yet in this environment) falls back to
-            # the legacy statement, logged once.
-            try:
-                await conn.execute(_CLIMATE_ACTION_LOG_INSERT_POLICY, *args, policy_device_id(GREENHOUSE_ID))
-            except Exception as exc:  # noqa: BLE001 — fallback must catch everything
-                _log_policy_identity_fallback_once(exc)
-                await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
-        else:
-            await conn.execute(_CLIMATE_ACTION_LOG_INSERT_LEGACY, *args)
+    await history_spool.write(pool, "climate_action", ts, {"args": args[2:]}, _store_climate_action)
     log.debug("climate_action_log: action=%s priority=%s wet_allowed=%s", action, priority_axis, wet_assist_allowed)
     return True
+
+
+async def _store_climate_action(conn: asyncpg.Connection, ts: datetime, payload: dict) -> None:
+    args = (GREENHOUSE_ID, ts, *payload["args"])
+    await conn.execute(_CLIMATE_ACTION_LOG_INSERT, *args)
+
+
+async def _drain_history(pool: asyncpg.Pool) -> None:
+    """A late decision and a late probe reading need the climate row of their minute, so the climate queue goes first."""
+    if _climate_event_spool is not None and _climate_event_spool.backlog()[0]:
+        return
+    await history_spool.drain(
+        pool,
+        {
+            "energy": ("v_runtime_energy_write", store_sample),
+            "climate_action": ("v_runtime_climate_action_log_write", _store_climate_action),
+            "hydro": (None, store_hydro_late),
+        },
+    )
 
 
 async def write_override_events(pool: asyncpg.Pool, ts: datetime) -> None:
@@ -3703,7 +3643,12 @@ def _report_spool_health() -> None:
         "equipment": _source_spool,
         "climate": _climate_event_spool,
         "observational": _observation_spool.queue if _observation_spool is not None else None,
+        "history": None,
     }
+    try:
+        queues["history"] = history_spool.spool() if history_spool.enabled() else None
+    except Exception as exc:
+        log.error("ingestor_spool_health_failed queue=history reason=%s", type(exc).__name__)
     for name, queue in queues.items():
         if queue is None:
             continue
@@ -3854,7 +3799,8 @@ async def _readback_writes(conn: asyncpg.Connection) -> dict[str, datetime]:
 # RULINGS AF1 (control-path F4): after a reboot the controller can report its stored value a few seconds after a push
 # and before the push is confirmed, so the 'esp32' observed row lands later than the push it predates. A confirmation
 # then leaves the ledger's newest row naming a value the controller no longer holds. The rows confirmed in this
-# transaction (confirmed_at = now(), the transaction's time) are read with the newest row of their parameter.
+# transaction (confirmed_at = now(), the transaction's time) are read with the newest row of their parameter. The
+# confirmation takes no write older than 7 days; the same limit here keeps the database out of the older chunks.
 CONFIRMED_NOW_SQL = """
 SELECT DISTINCT ON (c.parameter)
        c.parameter, c.ts AS confirmed_ts, c.value AS confirmed_value,
@@ -3869,6 +3815,7 @@ SELECT DISTINCT ON (c.parameter)
          LIMIT 1
        ) n ON true
  WHERE c.confirmed_at = now()
+   AND c.ts > now() - interval '7 days'
    AND c.delivery_status = 'confirmed'
    AND COALESCE(c.source, '') <> 'esp32'
    AND c.parameter = ANY($1::text[])
@@ -3993,6 +3940,7 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
                                      AND COALESCE(newer.greenhouse_id, '') = COALESCE(sc.greenhouse_id, '')
                                      AND COALESCE(newer.source, '') <> 'esp32'
                                      AND newer.ts > sc.ts
+                                     AND newer.ts > now() - interval '7 days'
                                      AND NOT (
                                          abs(newer.value - $2::double precision)
                                                / greatest(abs($2::double precision), 1e-3) < 0.01
@@ -4100,6 +4048,11 @@ async def _flush_loop(
                 await _drain_observations(pool)
             except Exception as exc:
                 log.error("observational spool drain paused: %s", type(exc).__name__)
+
+        try:
+            await _drain_history(pool)
+        except Exception as exc:
+            log.error("history spool drain paused: %s", type(exc).__name__)
 
         if state.fixed_panel_native.ledger_enabled:
             try:
@@ -4668,9 +4621,6 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         ("alert_monitor", 300, alert_monitor),
         # #297: unavailable until measured saturation targets and alert adapter exist.
         ("soil_saturation_status", 3600, saturation_evaluation_status),
-        # Daily refresh of the docs corpus in site_content (#43), a database write
-        # with no device path. 86400s = daily cadence.
-        ("site_content_refresh", 86400, site_content_refresh),
         ("setpoint_dispatch", 300, setpoint_dispatcher),
         ("setpoint_confirmation", 300, setpoint_confirmation_monitor),
         # VD-42 (irrigation §6.1): commands every 5 s, which bounds their latency. NOTIFY irrigation_changed sets a

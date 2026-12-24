@@ -1857,6 +1857,9 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                         "threshold_value": 100.0,
                     }
                 )
+        else:
+            # No reading for 10 minutes is no all-clear: an open alert stays as it is.
+            read_preserved |= frozenset({"temp_safety"})
 
         # 4'. House cold: its own type, so an acknowledged row does not silence temp_safety at 40 °F
         house = await conn.fetch(

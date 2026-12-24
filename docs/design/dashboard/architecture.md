@@ -261,8 +261,7 @@ CREATE VIEW v_desired_state_current AS
 ```
 
 The table is append-only: it is the history behind the Settings and Activity screens. Nothing updates or
-deletes rows. Each row's `activity_log` row, written in the same transaction, carries the request id and the
-experiment id (§9).
+deletes rows. Each row's `activity_log` row, written in the same transaction, carries the request id (§9).
 
 ### 5.2 How the dispatcher resolves and converges a setting
 
@@ -298,10 +297,6 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
 - **Fences unchanged:** registry clamp (`_coerce_registry_value`), physics invariants (`_validate_physics`),
   the VPD-high moisture guardrails (clamps recorded in `setpoint_clamps`), heap deferral, the writer Lease and
   `VERDIFY_DEVICE_WRITE_ENABLED`.
-- **Experiments (Round 2 #2).** Nothing is refused. While `fn_mcp_armed_assignment_context()` returns an
-  experiment (`control_experiments` status `armed` or `running`), each write's own `activity_log` row records its
-  `experiment_id`; the ingestor writes no deviation rows. In `_experiment_hold_failure` (`ingestor/esp32_push.py:302`)
-  desired values pass `component_authority_hold` and wait out `component_bundle_hold`.
 - **Reboots:** after a reconnect `_last_pushed` is reseeded from that connection's `cfg_*` and native
   Number/Switch readbacks (`dispatcher.py:815-850`), so a value the reboot reset is re-sent within one pass.
   `RECONNECT_UNOBSERVED_RESTORE_PARAMS` is empty today.
@@ -311,8 +306,8 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
   which the next 5 s `irrigation_sync` pass reads: dispatch in seconds, confirmation 30-90 s later (`cfg_*` sensors
   every 30 s, snapshots every 60 s). A lost wake waits for the 300 s pass.
 - **Never the NOTIFY fast path.** `trg_setpoint_notify` on `setpoint_changes` (`db/migrations/055-realtime-sync.sql`)
-  skips the physics invariants, moisture guardrails, heap deferral and the 12-command limit (the Lease, the
-  device-write gate and the experiment holds still apply), and the next pass would overwrite the value anyway.
+  skips the physics invariants, moisture guardrails, heap deferral and the 12-command limit (the Lease and the
+  device-write gate still apply), and the next pass would overwrite the value anyway.
   No dashboard, operator API or MCP login gets INSERT on `setpoint_changes`; a database test asserts it. VD-65
   keeps the ingestor's `forecast_actions` task and takes it off the fast path: its
   `v_runtime_setpoint_changes_write` inserts go, its `setpoint_plan` rows (source `preemptive`) stay, and each plan
@@ -336,10 +331,7 @@ dispatcher, the API's `applied_from` and the services resolve a setting the same
   per-circuit lighting), the direct-wet window, the safety limits and the mister defaults. No block resolves the
   per-circuit offsets, solar phasing and out-of-service switches, so their release, like a legacy shared value's on
   per-circuit firmware, goes to the registry default, which is also the controller's boot value. A release to the
-  registry default goes out with source `band`; it waits out a component bundle as a
-  desired value does, but only a desired value passes `component_authority_hold`. A held value is fenced only once
-  its hold ends, so no clamp row claims a guardrail held it. A command counts as a desired value (source `manual`,
-  past `component_authority_hold`, no plan trigger) or a release only when it carries the value the desired-state
+  registry default goes out with source `band`. A command counts as a desired value (source `manual`, no plan trigger) or a release only when it carries the value the desired-state
   step resolved: a drift-probe, C1 target or C1 restore value for the same field does not. When a desired value
   wins, the plan's clamp audits for that parameter are dropped. Before M1 is applied, or without its grant, the pass
   runs without desired state (a warning, logged once); any other read error fails the pass, so a transient error
@@ -519,7 +511,7 @@ flags, minutes by zone, and the firmware. Architecturally it follows the same ru
   `unavailable`, store nothing and read "arrives with the irrigation firmware"; schedules, lines and site values
   are stored and pushed when `irr_program_id` first appears.
 - A program push is confirmed by the device hash and shown with the same badges. `verdify_services.irrigation`
-  backs the REST operations (API-IRR-01 to API-IRR-13) and the one irrigation MCP surface.
+  backs the REST operations (API-IRR-01 to API-IRR-14) and the one irrigation MCP surface.
 
 ## 6. Shared service layer
 
@@ -533,13 +525,13 @@ MCP and the dashboard both need, so validation and writes exist once.
 | `alerts` | `list`, `open_count`, `ack`, `resolve`, extracted from the MCP `alerts` tool; the shared resolve never refuses | API-02 (`alerts`), API-14 to API-16 | `alerts` (becomes an adapter) |
 | `reads` | `now`, `plan`, `equipment`; `settings_rows`, `setting_history`, `activity_page` (VD-55) | API-02, -07, -13; API-09, -12, -17 | `settings` and `activity` (new) call the last three; the existing read tools keep their LLM formatting |
 | `series` | metric registry, `series`, `states`, `band` | API-03 to API-06 | none (`history` stays) |
-| `irrigation` | per [irrigation](irrigation.md) | API-IRR-01 to API-IRR-13 | the irrigation tools |
+| `irrigation` | per [irrigation](irrigation.md) | API-IRR-01 to API-IRR-14 | the irrigation tools |
 
 - Functions are `async`, take an asyncpg connection (writes also take an `Actor(source, name, role)`; reads do
   not) and return Pydantic models built on `verdify_schemas`. Actors: `('dashboard', <username>, operator|viewer)`,
   `('iris', 'iris', None)`, `('agent:<name>', <name>, None)` (admin: `agent:admin`) and
   `('system', 'forecast-engine', None)`. Every write runs through `activity.recorded_write`, which inserts its
-  domain row and its `activity_log` row (request id, and `experiment_id` while one is armed) in one transaction;
+  domain row and its `activity_log` row (with the request id) in one transaction;
   [`verdify_services/README.md`](../../../verdify_services/README.md) holds the conventions. Existing Hermes tools
   keep their names and output shapes.
 - `api/Dockerfile` copies `api/main.py`, `verdify_schemas/`, `verdify_services/` (VD-31) and `verdify_public/`; it
@@ -677,6 +669,7 @@ Roles: V = viewer, O = operator. Screens follow [screens](screens.md).
 | API-IRR-11 | GET | `/v1/irrigation/runs` | Run ledger, at most 31 days per page | V, O | Water | `irrigation_history` |
 | API-IRR-12 | POST | `/v1/equipment/override` | Fan, humidify and vent-bypass bursts, clear, restart; 202 | O | Equipment, Now | none in MVP |
 | API-IRR-13 | POST | `/v1/irrigation/clear-fault` | Clear a mister watchdog latch; 202 | O | Water, Now | `irrigation_clear_fault` |
+| API-IRR-14 | GET | `/v1/irrigation/need` | Wall runs needed a week, from the soil probes and the water meter, beside the runs scheduled | V, O | Water | none |
 
 [irrigation](irrigation.md) §8 owns the irrigation payloads and behaviour. BFF-only internal routes, never
 proxied: `POST /internal/sessions` (INT-01) and `DELETE /internal/sessions/current` (INT-02). Unauthenticated:
@@ -724,7 +717,7 @@ after M2 is applied too.
 | M1 | VD-30 | `desired_state`, its index, `v_desired_state_current` and the statement-level NOTIFY trigger (§5.1); `activity_log`. Grants: the ingestor login gets SELECT on `desired_state` and the view and INSERT on `activity_log` (forecast-rule rows); the MCP login gets SELECT and INSERT on both tables, SELECT on the view and UPDATE on `crop_band_anchors` (`value`, `width_below`, `width_above`). Sequence USAGE where INSERT is granted. Re-seals the api, ingestor and MCP receipts |
 | M2 | VD-66 | `verdify_dashboard_runtime` and `verdify_dashboard_runtime_login` (no password) with 276's role, schema and `fn_attest_login` shape (not its unchanged-boundary postflight); the attestation also checks the guardrails and, in place of 276's denials, requires no write on `setpoint_changes` or `setpoint_plan` and nothing on `control_experiments`, `control_assignments`, `effective_policy_vectors`, `policy_delivery_outbox` or `policy_exposures`; `dashboard_session` with SELECT, INSERT, UPDATE and DELETE. Role settings `statement_timeout = 10s`, `idle_in_transaction_session_timeout = 15s`, `CONNECTION LIMIT 8`. It grants on nothing it did not create, so every receipt keeps its predecessor's value, as 276's did. SQL only: its bootstrap Job entry (`secretKeyRef` optional) lands in the R1 wiring PR (§10) |
 | M2b | VD-74 | Migration 284, measured once M2 is applied in production. Grants to `verdify_dashboard_runtime`, each listed in the file and covered by a database test: SELECT on every relation and function the MVP reads (§7; not `v_greenhouse_now`), `v_water_attribution_daily`, `data_gaps`, `desired_state`, the view, `activity_log`, `setpoint_changes` and `setpoint_clamps`, and M4's `v_irrigation_minutes_daily`, `v_irrigation_day_coverage` and `fn_irrigation_minutes_daily(date, date)` (EXECUTE); VD-57's `weather_forecast` and `fn_zone_vpd_targets(timestamptz)`, so R4 needs no second re-seal. All direct: no read needs a migration 268-style wrapper. M6 grants its own `v_daily_scorecard`. EXECUTE on `fn_mcp_armed_assignment_context()` (no SELECT on `control_experiments`); INSERT on `desired_state` and `activity_log` with USAGE on their sequences; UPDATE on `alert_log` (ack and resolve columns) and `crop_band_anchors` (the three columns); no INSERT on `setpoint_changes`. Re-seals the api and ingestor receipts; the MCP seal stays M3's |
-| M3 | VD-38 | Per [irrigation](irrigation.md): the irrigation tables, granted to the dashboard, MCP and ingestor logins; SELECT on `v_water_event_attribution` (per-run gallons) for the dashboard and MCP logins; EXECUTE on `fn_mcp_armed_assignment_context()` for the ingestor login (Iris's irrigation context says whether an experiment is armed) |
+| M3 | VD-38 | Per [irrigation](irrigation.md): the irrigation tables, granted to the dashboard, MCP and ingestor logins; SELECT on `v_water_event_attribution` (per-run gallons) for the dashboard and MCP logins; EXECUTE on `fn_mcp_armed_assignment_context()` for the ingestor login |
 | M4 | VD-39 | `v_irrigation_minutes_daily` (dropped by 341) and `v_irrigation_day_coverage` (each day complete, partial or no data), and `fn_irrigation_minutes_daily(from, to)`, the minutes for a day range with the scan bounded by it (the view rebuilds every run on each read; [irrigation](irrigation.md) §6.2). SELECT on the views and EXECUTE on the function for the MCP and ingestor duties (the dashboard login exists only after M2; M2b grants all three); none for the api login. Re-seals the api, ingestor and MCP receipts |
 | M5 | VD-33 | Migration 286: the lighting policy functions ignore `source = 'manual'` rows (§5.2), keeping 275's `SET jit = off` on `fn_lighting_minutes_policy` (`CREATE OR REPLACE FUNCTION` resets it). As built: it replaces only the override predicate inside each function's live `pg_get_functiondef`, between `prosrc` SHA-256 checks before and after, and refuses any other catalog change (owner, ACL, `ROWS`, `SET`; the argument defaults compare deparsed). It re-seals the api and ingestor receipts; MCP's is projected unchanged, as for 275. It changes no output today: on 2026-11-02 every newest non-`esp32` lighting row was `band` |
 | M6 | VD-56 | Migration 285: `v_daily_scorecard` (§7), granted to the dashboard login. Neither runtime digest takes in a view only that login can read, so no receipt changes; the native qualification measures it |
@@ -742,7 +735,7 @@ CREATE TABLE activity_log (
                                                  --       "manual": {"before": false, "after": true}}
   reason text,
   request_id uuid, request_sha256 bytea,         -- Idempotency-Key and the canonical request's hash (§5.3)
-  experiment_id uuid,                            -- set while an experiment is armed (§5.2)
+  experiment_id uuid,                            -- no program writes it; its migration drops it (#2370)
   UNIQUE (source, request_id));
 CREATE INDEX activity_log_ts ON activity_log (greenhouse_id, ts DESC);
 

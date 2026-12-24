@@ -176,7 +176,7 @@ READER_CHECK = ROOT / "db/qualification/compressed-chunk-readers.sql"
 # reports its exit on stderr, and a kubectl exec stream that stays open after it is ended.
 INNER_EXIT = "verdify-qualify-inner-exit"
 WATCHDOG_GRACE_SECONDS = 5.0
-SESSION_TIMEOUT_SECONDS = 300
+SESSION_TIMEOUT_SECONDS = 900  # a session may hold two migrations that rewrite tables (342 after 341)
 PSQL_FLAGS = ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"]
 BOUNDS = "SET LOCAL statement_timeout = '120s';\nSET LOCAL lock_timeout = '10s';\n"
 STATE = """SELECT 'QUALIFY {label} ' || pg_catalog.json_build_object(
@@ -754,6 +754,7 @@ READBACK_HOLD_SECONDS = 2
 COPY_START_SECONDS = 1800
 COPY_DELETE_SECONDS = 300
 COPY_DEADLINE_SECONDS = 7200
+COPY_CONTAINER = "postgres"
 # The ledger and the seals, read the same way on production (the readback) and on the copy.
 COPY_STATE_SQL = """SELECT pg_catalog.json_build_object(
     'ledger_rows', (SELECT count(*) FROM public.schema_migrations),
@@ -901,6 +902,7 @@ def copy_job(run_id: str, source: dict) -> dict:
     ]
     options = " ".join("-c " + shlex.quote(option) for option in server)
     container.pop("args", None)
+    container["name"] = COPY_CONTAINER  # the drill calls it otherwise, and the sessions ask for this one
     container["command"] = [
         "/bin/bash",
         "-c",
@@ -928,7 +930,7 @@ def copy_psql(kubectl: Sequence[str], namespace: str, pod: str, bounds: tuple[st
     """psql in the copy's pod, under the wrapper that reports its exit to the watchdog."""
     wrapper = f'psql "$@"; code=$?; echo "{INNER_EXIT} $code" >&2; exit $code'
     conninfo = f"dbname=verdify user=verdify options='-c lock_timeout={bounds[0]} -c statement_timeout={bounds[1]}'"
-    return [*kubectl, "-n", namespace, "exec", "-i", pod, "-c", "postgres", "--"] + [
+    return [*kubectl, "-n", namespace, "exec", "-i", pod, "-c", COPY_CONTAINER, "--"] + [
         "sh",
         "-c",
         wrapper,

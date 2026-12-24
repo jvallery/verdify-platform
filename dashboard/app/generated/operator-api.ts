@@ -673,6 +673,26 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/irrigation/need": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Wall runs needed a week, from the soil probes and the water meter, beside the runs scheduled
+         * @description For each of the last four metered wall runs and each trusted probe in a wall pot: before is the median of the 15 minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides. A run into a pot that still held 50 % gives no rise, since a full pot would confirm any schedule. A proposal: no schedule changes by itself. No MCP tool.
+         */
+        readonly get: operations["API-IRR-14"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/irrigation/runs": {
         readonly parameters: {
             readonly query?: never;
@@ -1208,11 +1228,6 @@ export interface components {
             readonly confirmed_at?: string | null;
             /** @description Before and after, e.g. {"before": 1.6, "value": 1.55, "requested": 1.53, "manual": {"before": false, "after": true}}; a plan lists its changes; trigger_id when an agent gave one */
             readonly detail?: Record<string, unknown>;
-            /**
-             * Format: uuid
-             * @description Set when the write landed while an experiment was armed; nothing is refused
-             */
-            readonly experiment_id?: string | null;
             readonly id: number;
             readonly reason?: string | null;
             /**
@@ -3885,6 +3900,48 @@ export interface components {
         };
         /** @enum {string} */
         readonly Variant: "clean" | "fertilized";
+        readonly WateringNeed: {
+            /** @description The trusted probes in the wall pots */
+            readonly probes: readonly {
+                /** @description The newest reading at 06:00 */
+                readonly morning_pct: number | null;
+                /** @description The metric key without climate., as in soil_moisture_south_1 */
+                readonly probe: string;
+                readonly runs_needed: number | null;
+                /** @enum {string} */
+                readonly status: "needs" | "still_wet" | "check_emitter" | "not_measured";
+            }[];
+            /** @description The last four metered wall runs, newest first */
+            readonly runs: readonly {
+                readonly gal: number;
+                readonly readings: readonly {
+                    /** @description A day later; null too when another watering came first */
+                    readonly after_pct: number | null;
+                    readonly before_pct: number | null;
+                    /** @description Null until a day after the after reading */
+                    readonly fall_pct_per_day: number | null;
+                    /** @description An hour after the run */
+                    readonly hour_pct: number | null;
+                    readonly probe: string;
+                    readonly rise_pct: number | null;
+                    /** @enum {string} */
+                    readonly status: "measured" | "still_wet" | "check_emitter" | "not_measured";
+                }[];
+                /** Format: date-time */
+                readonly started_at: string;
+            }[];
+            /** @description Wall runs a week that keep the driest measured pot where it is; null unless status is needs */
+            readonly runs_needed: number | null;
+            /** @description Wall runs that the enabled schedules plan for a week */
+            readonly runs_scheduled: number;
+            /**
+             * @description needs: runs_needed is a number. still_wet: the pot held 50 % or more when the newest usable run started, so fewer runs may do. check_emitter: the newest usable run raised the pot by less than 0.6 points, an hour later and a day later. not_measured: no run has usable readings
+             * @enum {string}
+             */
+            readonly status: "needs" | "still_wet" | "check_emitter" | "not_measured";
+            readonly target_high_pct: number;
+            readonly target_low_pct: number;
+        };
         readonly WaterLine: {
             readonly line_id: string;
             readonly name: string;
@@ -5058,6 +5115,27 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["MinutesReport"];
+                };
+            };
+            readonly default: components["responses"]["Problem"];
+        };
+    };
+    readonly "API-IRR-14": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WateringNeed"];
                 };
             };
             readonly default: components["responses"]["Problem"];

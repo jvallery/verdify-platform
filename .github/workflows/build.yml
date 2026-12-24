@@ -9,13 +9,9 @@
 # Dockerfile inputs changed since the last main commit whose push build
 # succeeded (#1534), so the changes of a build GitHub displaced while it was
 # pending, or of a build that failed, are built by the next one; a digest-only
-# pin push builds nothing. A push whose only changes to an image are carried
-# inputs (files it copies but never runs: the docs/ corpus of the ingestor, the
-# schema package's tests) builds nothing either, so a documentation or test
-# merge moves no pin PR; the next build of that image ships them. To publish
-# them on their own, dispatch this workflow with `base` set to a commit before
-# the change: a dispatch counts carried inputs. The dispatch input `base`
-# overrides the base.
+# pin push builds nothing. No image copies docs/, tests/ or the schema package's
+# tests (.dockerignore), so a documentation or test merge builds nothing either
+# and moves no pin PR. The dispatch input `base` overrides the base.
 # Builds run on verdify-platform-build (Kaniko sidecar plus the repository's zot
 # writer; default-branch push/dispatch only). A PR builds the images whose recipe
 # it changes without push on verdify-platform-buildcheck (ci.yml, "ci / buildcheck").
@@ -82,12 +78,7 @@ jobs:
           VERDIFY_IMPACT_BASE: ${{ github.event_name == 'workflow_dispatch' && inputs.base || '' }}
           VERDIFY_BASE_LAST_BUILT: "true"
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          if [ "${GITHUB_EVENT_NAME}" = workflow_dispatch ]; then
-            ci/gha/path-impact.sh --push --include-carried
-          else
-            ci/gha/path-impact.sh --push
-          fi
+        run: ci/gha/path-impact.sh --push
 
   api:
     needs: [impact]

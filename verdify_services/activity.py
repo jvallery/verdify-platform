@@ -3,7 +3,7 @@
 - ``append`` writes one ``activity_log`` row, validated through ``verdify_schemas.activity.ActivityLogRow``.
 - ``list`` reads the log newest first, cursor-paged (API-17 and the MCP ``activity`` tool).
 - ``recorded_write`` is how every write runs: the actor check, the request hash, the replay of a retried
-  request, the experiment stamp, then the domain row and its activity row in one transaction.
+  request, then the domain row and its activity row in one transaction.
 
 verdify_services/README.md has the conventions on one page. This module defines ``list``, so it keeps
 annotations eager (no postponed evaluation) and builds its models before that name exists.
@@ -32,15 +32,13 @@ LIMIT_MAX = 200
 # UNIQUE (source, request_id) on activity_log (migration 280): a request id applies once per source.
 REQUEST_KEY_CONSTRAINT = "activity_log_source_request_id_key"
 _BIGINT_MAX = 2**63 - 1
-ARMED_EXPERIMENT_SQL = "SELECT experiment_id FROM public.fn_mcp_armed_assignment_context()"
 _COLUMNS = (
-    "id, greenhouse_id, ts, source, actor, action, target, detail::text AS detail, reason, "
-    "request_id, request_sha256, experiment_id"
+    "id, greenhouse_id, ts, source, actor, action, target, detail::text AS detail, reason, request_id, request_sha256"
 )
 _INSERT = (
     "INSERT INTO public.activity_log (greenhouse_id, source, actor, action, target, detail, reason, "
-    "request_id, request_sha256, experiment_id) "
-    "VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8, $9, $10) RETURNING id"
+    "request_id, request_sha256) "
+    "VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8, $9) RETURNING id"
 )
 _SOURCE = re.compile(ACTOR_SOURCE_PATTERN)
 
@@ -65,7 +63,6 @@ class ActivityEntry(BaseModel):
     reason: str | None = None
     state: ReadbackState | None = None
     confirmed_at: AwareDatetime | None = None
-    experiment_id: UUID | None = None
     request_id: UUID | None = None
 
 
@@ -177,7 +174,6 @@ def _entry(row: ActivityLogRow) -> ActivityEntry:
         target=row.target,
         detail=row.detail,
         reason=row.reason,
-        experiment_id=row.experiment_id,
         request_id=row.request_id,
     )
 
@@ -215,7 +211,6 @@ async def append(
     reason: str | None = None,
     request_id: UUID | None = None,
     request_sha256: bytes | None = None,
-    experiment_id: UUID | None = None,
 ) -> int:
     """Append one ``activity_log`` row for ``actor`` and return its id.
 
@@ -234,7 +229,6 @@ async def append(
         reason=reason,
         request_id=request_id,
         request_sha256=request_sha256,
-        experiment_id=experiment_id,
     )
     return await conn.fetchval(
         _INSERT,
@@ -247,7 +241,6 @@ async def append(
         row.reason,
         row.request_id,
         row.request_sha256,
-        row.experiment_id,
     )
 
 
@@ -331,11 +324,9 @@ async def recorded_write(
     3. In one transaction: when ``request_id`` is set and (``actor.source``, ``request_id``) already has a row,
        the same hash returns ``WriteResult(value=await load(conn, row), replayed=True)`` and appends nothing;
        another hash raises ``request_id_reused`` (422, not retryable).
-    4. ``experiment_id`` comes from ``fn_mcp_armed_assignment_context()``: None when nothing is armed. Nothing
-       is refused because an experiment is armed.
-    5. ``value, detail = await perform(conn)`` writes the domain row; ``detail`` carries ``ref: {table, id}``
+    4. ``value, detail = await perform(conn)`` writes the domain row; ``detail`` carries ``ref: {table, id}``
        so a replay can ``load`` it. Then ``append`` stores the activity row, and the transaction commits.
-    6. A concurrent duplicate that hits UNIQUE (source, request_id) rolls back and runs step 3 again in a
+    5. A concurrent duplicate that hits UNIQUE (source, request_id) rolls back and runs step 3 again in a
        new transaction, where it replays (or is refused).
 
     Three optional hooks serve a write that needs more than that. ``lock(conn)`` runs first in the transaction,
@@ -364,7 +355,6 @@ async def recorded_write(
                     replayed = await _replay(conn, actor, key, digest, load)
                     if replayed is not None:
                         return replayed
-                experiment_id = await conn.fetchval(ARMED_EXPERIMENT_SQL)
                 value, detail = await perform(conn)
                 activity_id = await append(
                     conn,
@@ -375,7 +365,6 @@ async def recorded_write(
                     reason=reason,
                     request_id=key,
                     request_sha256=digest if key is not None else None,
-                    experiment_id=experiment_id,
                 )
                 if finish is not None:
                     value = await finish(conn, value)

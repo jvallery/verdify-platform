@@ -1,6 +1,11 @@
 # #1351 / #1363 (Jason 2026-11-05: Verdify runs local-only). Verdify-owned egress boundary for
-# every verdify-prod component without its own Egress allowlist: the cluster only, never the
-# public internet and never a host on the site's own network.
+# every verdify-prod component without its own Egress allowlist: name lookups and the pods of this
+# namespace, never another namespace, the public internet or a host on the site's own network.
+#
+# Four of them also call a name that the site's shared Traefik answers, and egress-shared-traefik
+# below opens that one: Grafana (the sign-in, and its renderer the public charts), the vision and the
+# greenhouse-brief jobs (the model's API) and the lab publisher (the public object store). The
+# address of that Traefik is rewritten to one of its pods before policy is evaluated.
 #
 # NetworkPolicies are allow-only and additive, so this cannot narrow a pod that another policy
 # already opens. The two components that need the public internet have
@@ -50,7 +55,48 @@ spec:
     - Egress
   egress:
     - to:
-        - ipBlock:
-            cidr: 10.0.0.0/8
-        - ipBlock:
-            cidr: 172.16.0.0/12
+        - podSelector: {}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-shared-traefik
+  labels:
+    app.kubernetes.io/part-of: verdify
+    network.vallery.net/policy: egress-shared-traefik
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - grafana
+          - greenhouse-brief
+          - lab-publisher
+          - vision
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik-apps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-apps-traefik-apps
+      ports:
+        - protocol: TCP
+          port: 8443

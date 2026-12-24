@@ -77,7 +77,7 @@ def test_live_refresh_writes_each_value_to_its_own_column():
 
 
 def test_grow_light_daily_yesterday_is_the_local_day():
-    block = _block(DAILY, "async def grow_light_daily", "# ── utility_cost monthly roll-up")
+    block = _block(DAILY, "async def grow_light_daily", "async def _refresh_daily_summary_for_date")
     assert "CURRENT_DATE - 1" not in block
     assert "(now() AT TIME ZONE 'America/Denver')::date - 1" in block
 

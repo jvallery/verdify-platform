@@ -3,15 +3,12 @@
 First-class entities for the greenhouse structural spine:
 
     Greenhouse → Zone → Shelf → Position → Crop
-    Zone → Sensor, Equipment, WaterSystem
-    Equipment → Switch (relay pin)
-    WaterSystem → PressureGroup
+    Zone → Equipment
 
 Prior to Sprint 22, this topology was encoded as free-text fields
-(`crops.zone`, `crops.position`, `sensor_registry.zone`,
-`equipment_assets.location`) and hand-typed markdown tables. This module
-promotes each concept to a typed entity with a typed-ID reference so
-the planner, API and DB share one model.
+(`crops.zone`, `crops.position`, `sensor_registry.zone`) and hand-typed
+markdown tables. This module promotes each concept to a typed entity with
+a typed-ID reference so the planner, API and DB share one model.
 
 Multi-tenant contract: every top-level entity requires `greenhouse_id`;
 there is no `"vallery"` default. New code should go through these types.
@@ -49,18 +46,6 @@ PositionId = Annotated[str, Field(pattern=_POSITION_PATTERN, min_length=1, max_l
 """Position label: upper-snake with optional hyphens and digit suffix
 (e.g., "SOUTH-FLOOR-1", "SOUTH-SHELF-T1", "CENTER-HANG-2")."""
 
-SensorId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]*$", min_length=1, max_length=128)]
-"""Sensor slug. Dotted namespace permitted: "climate.south_temp", "soil.south_moisture"."""
-
-SwitchId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*\.\d+$", min_length=3, max_length=64)]
-"""Switch slug: "<board>.<pin>" (e.g., "pcf_out_1.3", "pcf_out_2.7")."""
-
-WaterSystemId = Annotated[str, Field(pattern=_SLUG_PATTERN, min_length=1, max_length=64)]
-"""Water-system slug (e.g., "south_mister_clean", "wall_drip_fert")."""
-
-PressureGroupId = Annotated[str, Field(pattern=_SLUG_PATTERN, min_length=1, max_length=64)]
-"""Pressure-manifold group slug (e.g., "mister_manifold", "drip_manifold")."""
-
 
 # ── Taxonomies (Literals) ──────────────────────────────────────────
 
@@ -70,33 +55,6 @@ ShelfKind = Literal["floor", "shelf", "hang", "rack", "nft", "hydro"]
 """Structural kind of a shelf/location within a zone."""
 
 MountType = Literal["pot", "shelf_slot", "hanging_hook", "nft_port", "hydro_raft", "direct_ground"]
-
-SensorKind = Literal[
-    "climate_probe",  # Tzone SHT3X: temp + RH → VPD derived
-    "soil_probe",  # DFRobot: moisture + temp + EC
-    "co2",
-    "light",  # LDR / PAR / DLI
-    "flow",  # water pulse counter
-    "hydro_quality",  # YINMIK: pH/EC/water temperature
-    "weather",  # Tempest
-    "energy",  # Shelly EM50
-    "camera",
-    "leaf",
-    "pressure",
-    "derived",  # computed (e.g., greenhouse temp_avg)
-]
-
-SensorProtocol = Literal[
-    "modbus_rtu",
-    "adc",
-    "gpio_pulse",
-    "ble",
-    "http_api",
-    "mqtt",
-    "esphome_native",
-    "frigate",
-    "derived",
-]
 
 EquipmentKind = Literal[
     "heater",
@@ -114,21 +72,9 @@ EquipmentKind = Literal[
     "camera",
 ]
 
-EquipmentAliasKind = Literal["telemetry", "legacy_catalog", "display"]
 ResourceKind = Literal["electric_watts", "gas_btu_per_hour", "water_gpm"]
 ResourceCoefficientSource = Literal["nameplate", "operator", "meter_fit", "measured", "unknown"]
 ResourceUnit = Literal["W", "BTU/h", "gal/min"]
-
-SwitchBoard = Literal["pcf_out_1", "pcf_out_2", "pcf_in", "gpio"]
-
-WaterSystemKind = Literal["mister", "drip", "fog", "fertigation", "nft", "manual"]
-
-PressureConstraint = Literal[
-    "mister_max_1",  # only one mister zone can fire at a time
-    "drip_max_1",
-    "mister_max_2",
-    "none",
-]
 
 
 # ── Greenhouse ─────────────────────────────────────────────────────
@@ -279,61 +225,6 @@ class PositionCreate(BaseModel):
     notes: str | None = None
 
 
-# ── Sensor ─────────────────────────────────────────────────────────
-
-
-class Sensor(BaseModel):
-    """sensors table row — replaces sensor_registry with proper FKs.
-
-    Supersedes `sensor_registry` (Sprint 22 Phase 6 drops the old table).
-    `source_table`/`source_column` locates the live reading for
-    staleness detection (e.g., "climate"/"temp_south").
-    """
-
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    id: int | None = None
-    greenhouse_id: GreenhouseId
-    slug: SensorId
-    zone_id: int | None = None  # Optional — outdoor sensors have no zone
-    position_id: int | None = None  # For position-scoped sensors (leaf, soil)
-    kind: SensorKind
-    protocol: SensorProtocol
-    model: str | None = Field(default=None, max_length=200)
-    modbus_addr: int | None = Field(default=None, ge=1, le=247)
-    gpio_pin: int | None = Field(default=None, ge=0, le=64)
-    unit: str | None = Field(default=None, max_length=32)
-    source_table: str | None = Field(default=None, max_length=100)
-    source_column: str | None = Field(default=None, max_length=100)
-    expected_interval_s: int | None = Field(default=None, ge=1)
-    accuracy: str | None = Field(default=None, max_length=200)
-    installed_date: DateType | None = None
-    is_active: bool = True
-    notes: str | None = None
-    created_at: AwareDatetime | None = None
-
-
-class SensorCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    greenhouse_id: GreenhouseId
-    slug: SensorId
-    zone_id: int | None = None
-    position_id: int | None = None
-    kind: SensorKind
-    protocol: SensorProtocol
-    model: str | None = Field(default=None, max_length=200)
-    modbus_addr: int | None = Field(default=None, ge=1, le=247)
-    gpio_pin: int | None = Field(default=None, ge=0, le=64)
-    unit: str | None = Field(default=None, max_length=32)
-    source_table: str | None = Field(default=None, max_length=100)
-    source_column: str | None = Field(default=None, max_length=100)
-    expected_interval_s: int | None = Field(default=None, ge=1)
-    accuracy: str | None = Field(default=None, max_length=200)
-    installed_date: DateType | None = None
-    notes: str | None = None
-
-
 # ── Equipment ──────────────────────────────────────────────────────
 
 
@@ -382,28 +273,6 @@ class EquipmentCreate(BaseModel):
     notes: str | None = None
 
 
-class EquipmentAlias(BaseModel):
-    """One explicit historical/telemetry alias into canonical equipment."""
-
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    id: int | None = None
-    greenhouse_id: GreenhouseId
-    alias_slug: Annotated[str, Field(pattern=_SLUG_PATTERN, min_length=1, max_length=64)]
-    equipment_id: int
-    alias_kind: EquipmentAliasKind = "telemetry"
-    source: str = Field(..., min_length=1, max_length=200)
-    evidence_ref: str = Field(..., min_length=1, max_length=500)
-    valid_from: AwareDatetime
-    valid_to: AwareDatetime | None = None
-
-    @model_validator(mode="after")
-    def validate_interval(self) -> EquipmentAlias:
-        if self.valid_to is not None and self.valid_to <= self.valid_from:
-            raise ValueError("valid_to must be later than valid_from")
-        return self
-
-
 class ResourceCoefficient(BaseModel):
     """Revisioned resource coefficient with machine-readable uncertainty."""
 
@@ -431,124 +300,3 @@ class ResourceCoefficient(BaseModel):
         if self.valid_to is not None and self.valid_to <= self.valid_from:
             raise ValueError("valid_to must be later than valid_from")
         return self
-
-
-# ── Switch (relay pin assignment) ──────────────────────────────────
-
-
-class Switch(BaseModel):
-    """switches table row — a PCF8574 pin driving one equipment instance.
-
-    `(board, pin)` is unique per greenhouse.
-    """
-
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    id: int | None = None
-    greenhouse_id: GreenhouseId
-    slug: SwitchId  # "pcf_out_1.3" etc. — computed = f"{board}.{pin}"
-    equipment_id: int | None = None  # FK → equipment.id; None = unused pin
-    board: SwitchBoard
-    pin: int = Field(..., ge=0, le=15)
-    purpose: str = Field(..., min_length=1, max_length=200)
-    state_source_column: str | None = Field(
-        default=None,
-        max_length=100,
-        description="equipment_state column to read on/off from (if applicable)",
-    )
-    is_active: bool = True
-    notes: str | None = None
-    created_at: AwareDatetime | None = None
-
-
-class SwitchCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    greenhouse_id: GreenhouseId
-    slug: SwitchId
-    equipment_id: int | None = None
-    board: SwitchBoard
-    pin: int = Field(..., ge=0, le=15)
-    purpose: str = Field(..., min_length=1, max_length=200)
-    state_source_column: str | None = Field(default=None, max_length=100)
-    notes: str | None = None
-
-
-# ── WaterSystem + PressureGroup ───────────────────────────────────
-
-
-class PressureGroup(BaseModel):
-    """pressure_groups table row — constraint cluster for the water manifold.
-
-    The solenoid manifold can drive only ONE mister zone at a time (and
-    one drip zone). The pressure group encodes that firmware-enforced
-    constraint as relational data so the planner and API can reason
-    about it.
-    """
-
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    id: int | None = None
-    greenhouse_id: GreenhouseId
-    slug: PressureGroupId
-    name: str = Field(..., min_length=1, max_length=200)
-    constraint: PressureConstraint
-    max_concurrent: int = Field(default=1, ge=1, le=8)
-    description: str | None = Field(default=None, max_length=1000)
-    created_at: AwareDatetime | None = None
-
-
-class PressureGroupCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    greenhouse_id: GreenhouseId
-    slug: PressureGroupId
-    name: str = Field(..., min_length=1, max_length=200)
-    constraint: PressureConstraint
-    max_concurrent: int = Field(default=1, ge=1, le=8)
-    description: str | None = Field(default=None, max_length=1000)
-
-
-class WaterSystem(BaseModel):
-    """water_systems table row — a mister/drip/fog delivery system.
-
-    Groups the physical delivery (head count, nozzle count, mount) with
-    the relational pointers (zone, pressure group, equipment). One
-    equipment row (mister_south) can supply one water_system
-    ("south_mister_clean") — or two (clean + fert paths).
-    """
-
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    id: int | None = None
-    greenhouse_id: GreenhouseId
-    slug: WaterSystemId
-    zone_id: int | None = None  # Nullable: whole-greenhouse systems (wall drip spans zones)
-    equipment_id: int | None = None  # FK → equipment.id
-    pressure_group_id: int | None = None  # FK → pressure_groups.id
-    kind: WaterSystemKind
-    name: str = Field(..., min_length=1, max_length=200)
-    nozzle_count: int | None = Field(default=None, ge=0)
-    head_count: int | None = Field(default=None, ge=0)
-    mount: str | None = Field(default=None, max_length=200)
-    is_fert_path: bool = False
-    is_active: bool = True
-    effectiveness_note: str | None = Field(default=None, max_length=500)
-    created_at: AwareDatetime | None = None
-
-
-class WaterSystemCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    greenhouse_id: GreenhouseId
-    slug: WaterSystemId
-    zone_id: int | None = None
-    equipment_id: int | None = None
-    pressure_group_id: int | None = None
-    kind: WaterSystemKind
-    name: str = Field(..., min_length=1, max_length=200)
-    nozzle_count: int | None = Field(default=None, ge=0)
-    head_count: int | None = Field(default=None, ge=0)
-    mount: str | None = Field(default=None, max_length=200)
-    is_fert_path: bool = False
-    effectiveness_note: str | None = Field(default=None, max_length=500)

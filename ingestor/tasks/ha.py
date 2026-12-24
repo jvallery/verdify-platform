@@ -7,8 +7,8 @@ surface so every `from tasks import X` still resolves.
 
 import os
 
-from shelly_energy import INSERT_SQL as SHELLY_INSERT_SQL
-from shelly_energy import WRITE_FIELDS
+import history_spool
+from shelly_energy import store_sample
 from shelly_modbus import build_sample as build_modbus_sample
 from shelly_modbus import read_registers, unavailable_sample
 
@@ -17,17 +17,16 @@ from ._common import (
     _HYDRO_MAP,
     _LIGHT_ENTITIES,
     _OCCUPANCY_ENTITIES,
-    _POPULATE_SITE_CONTENT_SCRIPT,
     GREENHOUSE_ID,
     HA_TOKEN_FILE,
     LEAK_CLEAR_GPM,
     LEAK_DWELL_TICKS,
     LEAK_TRIGGER_GPM,
-    SITE_CONTENT_FRESHNESS_WINDOW_S,
     UTC,
     AlertEnvelope,
     ClimateRow,
     EquipmentStateEvent,
+    HARefused,
     ValidationError,
     _fetch_ha_batch,
     _ha_prev_state,
@@ -132,183 +131,6 @@ async def water_meter_materialize(pool: asyncpg.Pool) -> None:
         log.info(message, *args)
 
 
-def _load_site_content_populator():
-    """Import scripts/populate-site-content.py as a module.
-
-    The filename uses hyphens, so it can't be imported with a plain `import`.
-    Loading it here keeps the corpus-walk logic (which roots count, which docs
-    are excluded, how page_path is derived, how a row is upserted) single-sourced
-    with the standalone populator instead of forking a second copy in tasks.py.
-    """
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("populate_site_content", _POPULATE_SITE_CONTENT_SCRIPT)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load populator from {_POPULATE_SITE_CONTENT_SCRIPT}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-async def _refresh_site_content_corpus(conn, populator) -> int:
-    """Upsert every in-scope corpus page into site_content; return rows touched.
-
-    Each upsert stamps updated_at = now() (see populator._upsert_site_doc), so a
-    successful pass advances the snapshot watermark. Missing roots (e.g. the
-    vault mount absent in an env) are skipped, mirroring the standalone script.
-    """
-    written = 0
-    for root, rel_root in populator.SITE_DOC_ROOTS:
-        if not root.is_dir():
-            continue
-        for md_path in sorted(root.rglob("*.md")):
-            if populator._is_excluded(md_path):
-                continue
-            # The repo playbook has its own table; don't mirror it into site_content.
-            if root == populator.REPO_ROOT / "docs" and md_path.parent.name == "planner":
-                continue
-            rel = populator._site_doc_relative_path(md_path, rel_root)
-            content = md_path.read_text(encoding="utf-8")
-            if not content.strip():
-                continue
-            await populator._upsert_site_doc(conn, rel, content)
-            written += 1
-    return written
-
-
-def site_content_is_fresh(max_updated_at: datetime | None, now: datetime | None = None) -> bool:
-    """True if site_content's newest row is inside the daily cadence window.
-
-    A None watermark (empty table) is never "fresh" — there is nothing to serve
-    Iris. This is the freshness assertion the task self-checks after refreshing.
-    """
-    if max_updated_at is None:
-        return False
-    if now is None:
-        now = datetime.now(UTC)
-    if max_updated_at.tzinfo is None:
-        max_updated_at = max_updated_at.replace(tzinfo=UTC)
-    age_s = (now - max_updated_at).total_seconds()
-    return 0 <= age_s <= SITE_CONTENT_FRESHNESS_WINDOW_S
-
-
-async def _raise_site_content_stale_alert(conn, populator, written: int, max_updated_at: datetime | None) -> None:
-    """Record stale-after-refresh as a warning alert_log row (#43/#400).
-
-    The original task only log.warning()'d, which is how the corpus source
-    rotted unobserved for a month after the iris-VM vault mount was
-    decommissioned. Deduped on the open row (the dispatcher
-    band_anchor_db_read_failed pattern), so a corpus outage holds ONE open
-    alert instead of stacking one per daily pass. Severity is 'warning', never
-    'critical' — RAG staleness must not trip the firmware-deploy alert gate.
-    """
-    existing = await conn.fetchval(
-        "SELECT id FROM alert_log WHERE alert_type = 'site_content_stale' AND disposition = 'open' LIMIT 1"
-    )
-    if existing is not None:
-        return
-    if max_updated_at is not None and max_updated_at.tzinfo is None:
-        max_updated_at = max_updated_at.replace(tzinfo=UTC)
-    age_s = None
-    if max_updated_at is not None:
-        age_s = max(0, int((datetime.now(UTC) - max_updated_at).total_seconds()))
-    alert = AlertEnvelope.model_validate(
-        {
-            "alert_type": "site_content_stale",
-            "severity": "warning",
-            "category": "system",
-            "sensor_id": "site_content",
-            "message": (
-                "site_content RAG snapshot stale after refresh: "
-                f"max(updated_at)={max_updated_at.isoformat() if max_updated_at else 'none'} "
-                f"(rows refreshed={written}, window={SITE_CONTENT_FRESHNESS_WINDOW_S // 3600}h) "
-                "— corpus roots unavailable; Iris is serving a stale corpus"
-            ),
-            "details": {
-                "age_s": age_s,
-                "max_updated_at": max_updated_at,
-                "rows_refreshed": written,
-                "window_s": SITE_CONTENT_FRESHNESS_WINDOW_S,
-                "corpus_roots": [str(root) for root, _ in populator.SITE_DOC_ROOTS],
-            },
-            "metric_value": float(age_s) if age_s is not None else None,
-            "threshold_value": float(SITE_CONTENT_FRESHNESS_WINDOW_S),
-        }
-    )
-    await conn.execute(
-        "INSERT INTO alert_log (alert_type, severity, category, sensor_id, message, details, "
-        "source, metric_value, threshold_value, greenhouse_id) "
-        "VALUES ($1,$2,$3,$4,$5,$6::jsonb,'ingestor',$7,$8,$9)",
-        alert.alert_type,
-        alert.severity,
-        alert.category,
-        alert.sensor_id,
-        alert.message,
-        json.dumps(alert.details),
-        alert.metric_value,
-        alert.threshold_value,
-        GREENHOUSE_ID,
-    )
-
-
-async def site_content_refresh(pool: asyncpg.Pool) -> None:
-    """Daily refresh of the site_content RAG snapshot from the in-repo corpus.
-
-    Re-materializes the docs corpus (plus the optional env-mounted website
-    corpus — see populator SITE_DOC_ROOTS, #43/#400) into site_content
-    (advancing updated_at), then verifies max(updated_at) is back inside the
-    cadence freshness window. A stale watermark after a refresh attempt means
-    the corpus roots were unavailable — logged AND raised as a warning-severity
-    site_content_stale alert row so the failure is observable, but never
-    raised as an exception: RAG maintenance must never block greenhouse ops.
-    """
-    try:
-        populator = _load_site_content_populator()
-    except Exception as e:  # noqa: BLE001 — corpus refresh must never crash the loop
-        log.error("site_content_refresh: could not load populator: %s", e)
-        return
-
-    async with pool.acquire() as conn:
-        written = await _refresh_site_content_corpus(conn, populator)
-        max_updated_at = await conn.fetchval("SELECT max(updated_at) FROM site_content")
-
-        if site_content_is_fresh(max_updated_at):
-            await conn.execute(
-                """
-                UPDATE alert_log
-                   SET disposition = 'resolved',
-                       resolved_at = now(),
-                       resolved_by = 'system',
-                       resolution = 'auto-resolved: site_content refreshed'
-                 WHERE greenhouse_id = $1
-                   AND source = 'ingestor'
-                   AND alert_type = 'site_content_stale'
-                   AND sensor_id = 'site_content'
-                   AND disposition IN ('open', 'acknowledged')
-                   AND resolved_at IS NULL
-                """,
-                GREENHOUSE_ID,
-            )
-            log.info(
-                "site_content_refresh: %d rows refreshed; max(updated_at)=%s within %dh window",
-                written,
-                max_updated_at.isoformat() if max_updated_at else "none",
-                SITE_CONTENT_FRESHNESS_WINDOW_S // 3600,
-            )
-            return
-        log.warning(
-            "site_content_refresh: snapshot still stale after refresh "
-            "(rows touched=%d, max(updated_at)=%s, window=%dh) — corpus roots may be unavailable",
-            written,
-            max_updated_at.isoformat() if max_updated_at else "none",
-            SITE_CONTENT_FRESHNESS_WINDOW_S // 3600,
-        )
-        try:
-            await _raise_site_content_stale_alert(conn, populator, written, max_updated_at)
-        except Exception as e:  # noqa: BLE001 — the alert is best-effort; never crash the loop
-            log.error("site_content_refresh: could not record site_content_stale alert: %s", e)
-
-
 _shelly_previous_sources = (None, None)
 
 
@@ -324,8 +146,7 @@ async def shelly_sync(pool: asyncpg.Pool) -> None:
         # Preserve a gap row on transport/identity/protocol failure; never attach
         # a new observation clock to cached HA watts or an old successful read.
         sample = unavailable_sample(datetime.now(UTC))
-    async with pool.acquire() as conn:
-        await conn.execute(SHELLY_INSERT_SQL, *(getattr(sample, field) for field in WRITE_FIELDS))
+    await history_spool.write(pool, "energy", sample.ts, sample.model_dump(mode="json"), store_sample)
     _shelly_previous_sources = tuple(
         source if quality == "ok" else previous
         for source, quality, previous in zip(
@@ -346,6 +167,117 @@ async def shelly_sync(pool: asyncpg.Pool) -> None:
     )
 
 
+# Home Assistant blocks an address for good at the fifth refused sign-in (#2235). So a token that it refused (401) is
+# sent once more after an hour, in case the refusal was a passing one, and then not again until the token file holds
+# another one or the ingestor starts anew. 403 means that the address is blocked already: those tries do not count, so
+# one an hour finds out when the block is gone.
+HA_REFUSED_RETRY_S = 3600
+HA_REFUSED_TOKEN_TRIES = 2
+HA_REFUSED_SENSOR = "system.home_assistant"
+_ha_refused: tuple[str, datetime] | None = None  # the refused token and when; memory only, never logged
+_ha_token_tries = 0  # how often Home Assistant answered 401 to that token
+# True at start, so that the first good round after a restart closes a row the process before it left open.
+_ha_alert_maybe_open = True
+
+
+def home_assistant_refused_alert(status_code: int) -> dict:
+    return {
+        "alert_type": "home_assistant_refused",
+        "severity": "warning",
+        "category": "system",
+        "sensor_id": HA_REFUSED_SENSOR,
+        "zone": None,
+        "message": f"Home Assistant refused the ingestor's sign-in (HTTP {status_code}): "
+        "no reading of the lamps comes in",
+        "details": {"status_code": status_code},
+        "metric_value": None,
+        "threshold_value": None,
+    }
+
+
+async def _open_ha_refused_alert(conn, status_code: int) -> None:
+    """One open row until Home Assistant accepts the sign-in again."""
+    env = AlertEnvelope.model_validate(home_assistant_refused_alert(status_code))
+    await conn.execute(
+        """
+        INSERT INTO alert_log
+          (alert_type, severity, category, sensor_id, zone, message, details,
+           source, metric_value, threshold_value, greenhouse_id)
+        SELECT $1, $2, $3, $4, $5, $6, $7::jsonb, 'ingestor', $8, $9, $10
+         WHERE NOT EXISTS (
+               SELECT 1 FROM alert_log
+                WHERE alert_type = $1 AND sensor_id = $4 AND resolved_at IS NULL
+                  AND disposition IN ('open', 'acknowledged'))
+        """,
+        env.alert_type,
+        env.severity,
+        env.category,
+        env.sensor_id,
+        env.zone,
+        env.message,
+        json.dumps(env.details),
+        env.metric_value,
+        env.threshold_value,
+        GREENHOUSE_ID,
+    )
+
+
+async def _resolve_ha_refused_alert(conn) -> None:
+    await conn.execute(
+        """
+        UPDATE alert_log
+           SET disposition = 'resolved', resolved_at = now(), resolved_by = 'system',
+               resolution = 'auto-resolved: Home Assistant accepts the sign-in again'
+         WHERE alert_type = 'home_assistant_refused' AND sensor_id = $1 AND resolved_at IS NULL
+        """,
+        HA_REFUSED_SENSOR,
+    )
+
+
+async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dict[str, dict]:
+    """The states Home Assistant gives, or none. A refused sign-in is reported and not simply repeated."""
+    global _ha_refused, _ha_token_tries, _ha_alert_maybe_open
+    token = _load_token(HA_TOKEN_FILE)
+    if _ha_refused is not None:
+        refused_token, refused_at = _ha_refused
+        if token != refused_token:
+            _ha_refused, _ha_token_tries = None, 0
+        elif (
+            _ha_token_tries >= HA_REFUSED_TOKEN_TRIES
+            or (datetime.now(UTC) - refused_at).total_seconds() < HA_REFUSED_RETRY_S
+        ):
+            return {}
+    try:
+        states = await asyncio.get_running_loop().run_in_executor(None, _fetch_ha_batch, token, entity_ids)
+    except HARefused as refusal:
+        _ha_refused = (token, datetime.now(UTC))
+        _ha_token_tries += refusal.status_code == 401
+        _ha_alert_maybe_open = True
+        log.warning(
+            "Home Assistant refused the sign-in (HTTP %d); next try %s",
+            refusal.status_code,
+            "with a new token" if _ha_token_tries >= HA_REFUSED_TOKEN_TRIES else "in an hour or with a new token",
+        )
+        try:
+            async with pool.acquire() as conn:
+                await _open_ha_refused_alert(conn, refusal.status_code)
+        except Exception as exc:  # noqa: BLE001 - the occupancy latch below must still expire
+            log.error("home_assistant_refused alert_log write failed: %s", exc)
+        return {}
+    if not states:
+        log.warning("Home Assistant gave no answer: no reading of the lamps or of occupancy this round")
+    else:  # a round without any answer proves nothing about the sign-in
+        _ha_refused, _ha_token_tries = None, 0
+        if _ha_alert_maybe_open:
+            try:
+                async with pool.acquire() as conn:
+                    await _resolve_ha_refused_alert(conn)
+                _ha_alert_maybe_open = False
+            except Exception as exc:  # noqa: BLE001 - tried again with the next good round
+                log.error("home_assistant_refused alert_log close failed: %s", exc)
+    return states
+
+
 async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     """Poll the three reads Home Assistant keeps (D-IRP-24, irrigation §7).
 
@@ -353,10 +285,8 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     Frigate occupancy sensor. Nothing else is requested from Home Assistant.
     """
     global _ha_prev_state
-    token = _load_token(HA_TOKEN_FILE)
     all_eids = list(_LIGHT_ENTITIES) + list(_HYDRO_MAP) + list(_OCCUPANCY_ENTITIES)
-    loop = asyncio.get_event_loop()
-    states = await loop.run_in_executor(None, _fetch_ha_batch, token, all_eids)
+    states = await _read_home_assistant(pool, all_eids)
     if not states:
         await expire_occupancy_latch(pool, "ha_sensor_sync")
         return
@@ -368,6 +298,44 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     now = datetime.now(UTC)
     new_state = dict(_ha_prev_state)
     occupancy_observations: list[tuple[bool, datetime, datetime | None]] = []
+
+    # Occupancy → latched system_state + ESP32 occupancy switch. The Frigate
+    # sensor through HA is the only input (decisions Round 2b A). Every poll
+    # that sees it available is an observation: ON re-extends the latch from
+    # the poll time, capped at OCCUPANCY_VISIT_MAX_MIN after the ON edge
+    # (HA last_changed); OFF releases at once. An unavailable sensor records
+    # nothing, so expire_occupancy_latch() below ends the hold
+    # OCCUPANCY_LATCH_MIN after the last ON poll.
+    for eid, entity in _OCCUPANCY_ENTITIES.items():
+        ha = _ha_state(states, eid)
+        if ha is None or not ha.is_available:
+            continue
+        val = "occupied" if ha.state == "on" else "empty"
+        key = f"occupancy_{entity}"
+        if new_state.get(key) != val:
+            log.info("Occupancy: %s (via HA)", val)
+        if val == "empty":
+            occupancy_observations.append((False, now, None))
+        elif ha.last_changed is not None:
+            occupancy_observations.append((True, now, ha.last_changed))
+        elif new_state.get(key) != val:
+            # No ON edge from HA: latch once from this first ON poll and
+            # let later ON polls leave it to expire (no unbounded hold).
+            occupancy_observations.append((True, now, now))
+        new_state[key] = val
+
+    # First, because the mist hold and its end do not wait for the database.
+    try:
+        for occupied, observed_at, visit_started_at in occupancy_observations:
+            await sync_occupancy_state(
+                pool,
+                occupied,
+                "ha_sensor_sync",
+                observed_at=observed_at,
+                visit_started_at=visit_started_at,
+            )
+    finally:
+        await expire_occupancy_latch(pool, "ha_sensor_sync")
 
     async with pool.acquire() as conn:
         # Hydro probe → climate, merged into the latest ESP32 climate row.
@@ -410,41 +378,6 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
             if changed:
                 log.info("Light: %s → %s", equip, "ON" if is_on else "OFF")
             new_state[eid] = is_on
-
-        # Occupancy → latched system_state + ESP32 occupancy switch. The Frigate
-        # sensor through HA is the only input (decisions Round 2b A). Every poll
-        # that sees it available is an observation: ON re-extends the latch from
-        # the poll time, capped at OCCUPANCY_VISIT_MAX_MIN after the ON edge
-        # (HA last_changed); OFF releases at once. An unavailable sensor records
-        # nothing, so expire_occupancy_latch() below ends the hold
-        # OCCUPANCY_LATCH_MIN after the last ON poll.
-        for eid, entity in _OCCUPANCY_ENTITIES.items():
-            ha = _ha_state(states, eid)
-            if ha is None or not ha.is_available:
-                continue
-            val = "occupied" if ha.state == "on" else "empty"
-            key = f"occupancy_{entity}"
-            if new_state.get(key) != val:
-                log.info("Occupancy: %s (via HA)", val)
-            if val == "empty":
-                occupancy_observations.append((False, now, None))
-            elif ha.last_changed is not None:
-                occupancy_observations.append((True, now, ha.last_changed))
-            elif new_state.get(key) != val:
-                # No ON edge from HA: latch once from this first ON poll and
-                # let later ON polls leave it to expire (no unbounded hold).
-                occupancy_observations.append((True, now, now))
-            new_state[key] = val
-
-    for occupied, observed_at, visit_started_at in occupancy_observations:
-        await sync_occupancy_state(
-            pool,
-            occupied,
-            "ha_sensor_sync",
-            observed_at=observed_at,
-            visit_started_at=visit_started_at,
-        )
-    await expire_occupancy_latch(pool, "ha_sensor_sync")
 
     _ha_prev_state = new_state
     _HA_STATE_FILE.write_text(json.dumps(new_state))

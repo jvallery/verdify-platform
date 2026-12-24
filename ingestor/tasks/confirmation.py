@@ -106,6 +106,7 @@ async def setpoint_confirmation_monitor(pool: asyncpg.Pool) -> None:
                           AND COALESCE(newer.greenhouse_id, '') = COALESCE(sc.greenhouse_id, '')
                           AND COALESCE(newer.source, '') <> 'esp32'
                           AND newer.ts > sc.ts
+                          AND newer.ts > now() - interval '60 days'
                    ),
                    expired_at = COALESCE(
                        sc.expired_at,
@@ -116,9 +117,12 @@ async def setpoint_confirmation_monitor(pool: asyncpg.Pool) -> None:
                               AND COALESCE(newer.greenhouse_id, '') = COALESCE(sc.greenhouse_id, '')
                               AND COALESCE(newer.source, '') <> 'esp32'
                               AND newer.ts > sc.ts
+                              AND newer.ts > now() - interval '60 days'
                        )
                    )
              WHERE sc.confirmed_at IS NULL
+               -- An open write is confirmed or replaced within hours. Without a limit this read every chunk.
+               AND sc.ts > now() - interval '60 days'
                AND COALESCE(sc.source, '') <> 'esp32'
                AND COALESCE(sc.delivery_status, 'pending') IN (
                    'pending', 'requested', 'queued', 'retrying', 'sent', 'deferred_heap_pressure'
@@ -130,6 +134,7 @@ async def setpoint_confirmation_monitor(pool: asyncpg.Pool) -> None:
                       AND COALESCE(newer.greenhouse_id, '') = COALESCE(sc.greenhouse_id, '')
                       AND COALESCE(newer.source, '') <> 'esp32'
                       AND newer.ts > sc.ts
+                      AND newer.ts > now() - interval '60 days'
                )
             RETURNING sc.parameter
             """

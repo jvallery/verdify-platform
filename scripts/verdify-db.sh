@@ -4,7 +4,7 @@
 # credentials on disk. Two modes:
 #
 #   scripts/verdify-db.sh prod [psql args...]
-#       kubectl-exec psql inside the verdify-db-0 pod (auth happens in-pod;
+#       kubectl-exec psql inside the pod of StatefulSet verdify-db (auth happens in-pod;
 #       no password ever leaves the cluster). Interactive when run from a TTY
 #       with no args, one-shot otherwise:
 #         scripts/verdify-db.sh prod -c "SELECT count(*) FROM climate;"
@@ -58,5 +58,5 @@ if [ -t 0 ] && [ -t 1 ]; then
 elif [ ! -t 0 ]; then
   TTY_FLAGS=(-i)
 fi
-exec kubectl exec "${TTY_FLAGS[@]+"${TTY_FLAGS[@]}"}" -n "$NS" verdify-db-0 -c postgres -- \
+exec kubectl exec "${TTY_FLAGS[@]+"${TTY_FLAGS[@]}"}" -n "$NS" statefulset/verdify-db -c postgres -- \
   psql -U verdify -d verdify "$@"

@@ -27,10 +27,10 @@ info:
 
     | Topic | Rule |
     |---|---|
-    | Ids | `operationId` is the design id: API-01 to API-24 and API-30 to API-37 (API-07, the plan, and API-25, the planner history, retired in release C; API-26 to API-28, the planner study, retired with the planner's write role; API-29 is left unused), API-IRR-01 to API-IRR-13, API-CROP-01 to API-CROP-13, BFF-01 to BFF-03, INT-01, INT-02, OPS-01, OPS-02 and OPS-04. API-08, API-18, API-IRR-09 and OPS-03 are reserved (cut); ids are never reused |
+    | Ids | `operationId` is the design id: API-01 to API-24 and API-30 to API-37 (API-07, the plan, and API-25, the planner history, retired in release C; API-26 to API-28, the planner study, retired with the planner's write role; API-29 is left unused), API-IRR-01 to API-IRR-14, API-CROP-01 to API-CROP-13, BFF-01 to BFF-03, INT-01, INT-02, OPS-01, OPS-02 and OPS-04. API-08, API-18, API-IRR-09 and OPS-03 are reserved (cut); ids are never reused |
     | Data | JSON. Times are ISO 8601 with an offset; days are America/Denver. Units are in field names or `unit` (°F, %, kPa, gal, min, s). `null` means unavailable, never 0; gaps stay gaps |
     | Roles | GET: `viewer` and `operator`. Every other method: `operator` (403 `forbidden`) |
-    | Writes | Validated on submit (registry min/max, enums, step snap). The newest write wins. No agent writes a climate value (climate refactor 4.2: `set_plan` and `set_tunable` are retired, and an agent's `set_setting` reaches only the operator switches). On a `manual: true` item Iris's irrigation writes are refused with `manual`; people and other agents may overwrite it, attributed, and each write stores the `manual` it carries. Every write appends one `activity_log` row: source (`dashboard`, `iris`, `agent:<name>` or `system`), actor, time, reason, and the experiment id while one is armed |
+    | Writes | Validated on submit (registry min/max, enums, step snap). The newest write wins. No agent writes a climate value (climate refactor 4.2: `set_plan` and `set_tunable` are retired, and an agent's `set_setting` reaches only the operator switches). On a `manual: true` item Iris's irrigation writes are refused with `manual`; people and other agents may overwrite it, attributed, and each write stores the `manual` it carries. Every write appends one `activity_log` row: source (`dashboard`, `iris`, `agent:<name>` or `system`), actor, time and reason |
     | Idempotency | Every write takes an optional `Idempotency-Key` (MCP `request_id`). The same key and payload return the stored result again with `Idempotency-Replayed: true`; the same key with a different payload is 422 `request_id_reused` |
     | Readback | Setting and program writes return the stored object with `state: requested`; later reads show `confirmed` or `not_confirmed`. Display only, never a gate. Commands return 202 and a `Command` (`pending`, then `sent` or `failed`); relay edges and `irr_state` show what happened |
     | BFF | Non-GET `/api/*` needs `Origin: https://dashboard.verdify.ai` exactly (403 `origin_mismatch`). A path with a `.` or `..` segment, or containing `%2e`, `%2f`, `%5c` or a backslash, gets 400 `invalid_request`. While `DASHBOARD_WRITES_ENABLED` is not `true`, every non-GET `/api/*` except API-IRR-07 (Stop) gets 503 `writes_disabled`. `/api` and `/auth` responses are `Cache-Control: no-store`. Paths with `x-served-by` are served by the BFF (or by both tiers) |
@@ -843,6 +843,20 @@ paths:
         - {name: purpose, in: query, description: 'Keep irrigation or climate rows only (#1348); omitted, both', schema: {$ref: '#/components/schemas/RunPurpose'}}
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/MinutesReport'}}}}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/irrigation/need:
+    get:
+      operationId: API-IRR-14
+      tags: [irrigation]
+      summary: Wall runs needed a week, from the soil probes and the water meter, beside the runs scheduled
+      description: >-
+        For each of the last four metered wall runs and each trusted probe in a wall pot: before is the median of the 15
+        minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses
+        until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides.
+        A run into a pot that still held 50 % gives no rise, since a full pot would confirm any schedule.
+        A proposal: no schedule changes by itself. No MCP tool.
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/WateringNeed'}}}}
         default: {$ref: '#/components/responses/Problem'}
   /v1/irrigation/runs:
     get:
@@ -2253,7 +2267,6 @@ components:
         reason: {type: [string, 'null']}
         state: {anyOf: [{$ref: '#/components/schemas/ReadbackState'}, {type: 'null'}], description: Readback outcome of a setting or program write}
         confirmed_at: {type: [string, 'null'], format: date-time}
-        experiment_id: {type: [string, 'null'], format: uuid, description: 'Set when the write landed while an experiment was armed; nothing is refused'}
         request_id: {type: [string, 'null'], format: uuid, description: The Idempotency-Key or MCP request_id}
     ActivityPage:
       allOf:
@@ -2641,6 +2654,48 @@ components:
         kind: {type: string, enum: [fans, humidify, vent_bypass, clear, restart]}
         minutes: {type: integer, minimum: 1, maximum: 120, description: 'Needed for fans, humidify and vent_bypass'}
         reason: {type: string, maxLength: 500}
+    WateringNeed:
+      type: object
+      required: [status, runs_needed, runs_scheduled, target_low_pct, target_high_pct, probes, runs]
+      properties:
+        status: {type: string, enum: [needs, still_wet, check_emitter, not_measured], description: 'needs: runs_needed is a number. still_wet: the pot held 50 % or more when the newest usable run started, so fewer runs may do. check_emitter: the newest usable run raised the pot by less than 0.6 points, an hour later and a day later. not_measured: no run has usable readings'}
+        runs_needed: {type: [integer, 'null'], description: Wall runs a week that keep the driest measured pot where it is; null unless status is needs}
+        runs_scheduled: {type: integer, description: Wall runs that the enabled schedules plan for a week}
+        target_low_pct: {type: number}
+        target_high_pct: {type: number}
+        probes:
+          type: array
+          description: The trusted probes in the wall pots
+          items:
+            type: object
+            required: [probe, status, runs_needed, morning_pct]
+            properties:
+              probe: {type: string, description: 'The metric key without climate., as in soil_moisture_south_1'}
+              status: {type: string, enum: [needs, still_wet, check_emitter, not_measured]}
+              runs_needed: {type: [integer, 'null']}
+              morning_pct: {type: [number, 'null'], description: The newest reading at 06:00}
+        runs:
+          type: array
+          description: The last four metered wall runs, newest first
+          items:
+            type: object
+            required: [started_at, gal, readings]
+            properties:
+              started_at: {type: string, format: date-time}
+              gal: {type: integer}
+              readings:
+                type: array
+                items:
+                  type: object
+                  required: [probe, status, before_pct, hour_pct, after_pct, rise_pct, fall_pct_per_day]
+                  properties:
+                    probe: {type: string}
+                    status: {type: string, enum: [measured, still_wet, check_emitter, not_measured]}
+                    before_pct: {type: [number, 'null']}
+                    hour_pct: {type: [number, 'null'], description: An hour after the run}
+                    after_pct: {type: [number, 'null'], description: A day later; null too when another watering came first}
+                    rise_pct: {type: [number, 'null']}
+                    fall_pct_per_day: {type: [number, 'null'], description: Null until a day after the after reading}
     MinutesReport:
       type: object
       description: A period with coverage no_data has no rows; draw a gap, never 0

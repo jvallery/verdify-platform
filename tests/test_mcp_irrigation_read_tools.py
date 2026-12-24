@@ -148,7 +148,6 @@ def test_the_three_reads_are_for_iris_agents_and_admin_and_join_the_read_only_to
         assert tool in mcp_server.audience_allowlist("iris")
         assert tool in mcp_server.audience_allowlist("agent")
         assert tool in mcp_server.audience_allowlist("admin")
-        assert tool not in mcp_server.audience_allowlist("experiment")
         assert inspect.signature(getattr(mcp_server, tool)).return_annotation is inspect.Signature.empty
 
 

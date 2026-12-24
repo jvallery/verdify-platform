@@ -95,30 +95,8 @@ spec:
         - protocol: TCP
           port: 9187
 ---
-# 3. API accepts traffic from the Traefik apps ingress namespace (Authentik-
-#    fronted, identity headers injected only at that hop and not spoofable).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-api-from-ingress
-  labels:
-    app.kubernetes.io/part-of: verdify
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: api
-  policyTypes: ["Ingress"]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik
-      ports:
-        - protocol: TCP
-          port: 8080
----
-# 4. MCP accepts traffic ONLY from in-namespace clients (the planner reaches it
-#    by cluster DNS). DANGER surface — never exposed via ingress or LB.
+# 3. MCP answers the reviewer, which uses its tools, and the ingestor, which checks every few minutes that it is up.
+#    Traefik and named agents have rules of their own.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -144,32 +122,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["api", "ingestor", "hermes-iris"]
+                values: ["ingestor", "hermes-iris"]
       ports:
-        - protocol: TCP
-          port: 8000
----
-# 5. Allow the observability namespace to scrape /metrics on api & mcp.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-metrics-scrape
-  labels:
-    app.kubernetes.io/part-of: verdify
-spec:
-  podSelector:
-    matchExpressions:
-      - key: app.kubernetes.io/component
-        operator: In
-        values: ["api", "mcp"]
-  policyTypes: ["Ingress"]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: observability
-      ports:
-        - protocol: TCP
-          port: 8080
         - protocol: TCP
           port: 8000

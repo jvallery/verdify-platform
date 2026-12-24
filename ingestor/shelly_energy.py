@@ -45,6 +45,15 @@ INSERT_SQL = (
 )
 
 
+async def store_sample(conn, observed_at: datetime, sample: dict) -> None:
+    """One sample, live or from the queue on disk (history_spool)."""
+    times = {"ts": observed_at} | {
+        field: datetime.fromisoformat(sample[field]) if sample[field] else None
+        for field in ("ch0_source_ts", "ch1_source_ts")
+    }
+    await conn.execute(INSERT_SQL, *((sample | times)[field] for field in WRITE_FIELDS))
+
+
 def channel(raw, entity_id: str, observed_at: datetime):
     if raw is None:
         return None, None, "missing"
