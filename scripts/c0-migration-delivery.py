@@ -688,7 +688,7 @@ SUCCESSOR_340_MCP_DIGEST = SUCCESSOR_339_MCP_DIGEST
 # Exact341 (#2230): views, functions and tables that nothing reads leave, and the digest function names less. All three
 # seals move. It follows 340.
 SUCCESSOR_341 = "341-objects-without-a-reader.sql"
-SUCCESSOR_341_SHA256 = "22b5283a6ad5c44642bd40c0fd1f09ac258cc80ae45191652bdfc0b214090cf0"
+SUCCESSOR_341_SHA256 = "77933054412d82fa381238d8b344b15864272af0a15d4826f7d8b5662c48de20"
 SUCCESSOR_341_DIGESTS = {
     "verdify_api_runtime_login": "2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea",
     "verdify_ingestor_runtime_login": "8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832",

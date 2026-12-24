@@ -1,5 +1,6 @@
 -- 341 (#2230): what nothing reads any more leaves the database: 172 views, 122 functions, 38 tables, the schema of the
--- former planner and four roles that nobody can log in with since 337. They served the former lab pages, the forecast
+-- former planner. Its two roles and those of the login agent stay, without a login and, for the planner, without a
+-- right: they go when the owner has agreed (#2230). What goes served the former lab pages, the forecast
 -- rules, the reviewer's lesson memory, the retired experiment engine, the chat commands and charts that are gone.
 -- - No DROP says CASCADE, so an object that stays and depends on one that goes stops the migration. PostgreSQL does not
 --   see a name in the text of a function or in a job; the block after the drops looks there.
@@ -336,7 +337,6 @@ DROP FUNCTION public.compute_enthalpy(double precision, double precision, double
 
 DROP OWNED BY verdify_planner_runtime;
 DROP SCHEMA verdify_planner_runtime;
-DROP ROLE verdify_planner_runtime_login, verdify_planner_runtime, agent, agent_ro;
 REVOKE SELECT ON public.v_planner_performance FROM verdify_api_runtime;
 
 COMMENT ON TABLE public.irrigation_schedule IS

@@ -163,7 +163,7 @@ def test_the_seal_function_loses_only_the_text_that_names_what_goes():
 
 def test_no_service_dashboard_or_manifest_names_what_the_migration_drops():
     kinds = [sum(kind == wanted for kind, _ in DROPPED) for wanted in ("view", "function", "table", "role")]
-    assert kinds == [172, 122, 38, 4]
+    assert kinds == [172, 122, 38, 0]
     names = {name for kind, name in DROPPED if kind != "role"} | {"verdify_planner_runtime"}
     named = re.compile(r"(?<![\w.])(?:public\.)?(?:" + "|".join(map(re.escape, names)) + r")\b")
     tops = "api verdify_services verdify_schemas mcp ingestor hermes dashboard/app grafana site deploy"

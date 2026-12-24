@@ -5,7 +5,7 @@
 -- goes, and Grafana reads the fertigation runs of the irrigation page, every run with its 6 and 2 planned minutes. The
 -- API no longer reads v_planner_performance. No machine's note names the alias table. Every machine on the power meter
 -- has its measured watts from the start of this day on and keeps the old ones for the days before. MCP reads the parts
--- of its scorecard. The planner's schema and the four roles are gone. Nothing is written. The last line reports the
+-- of its scorecard. The planner's schema is gone, and none of the four roles that stay can log in or owns anything. Nothing is written. The last line reports the
 -- result to the qualifier.
 DO $logins$
 DECLARE
@@ -72,9 +72,11 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.equipment WHERE notes LIKE '%equipment_aliases%') THEN
         RAISE EXCEPTION '341: the note of a machine still names equipment_aliases';
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname ~ '^(agent|verdify_planner_)')
+    IF (SELECT count(*) FROM pg_roles WHERE rolname ~ '^(agent|verdify_planner_)' AND NOT rolcanlogin) <> 4
+        OR EXISTS (SELECT 1 FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid
+                    WHERE d.refclassid = 'pg_authid'::regclass AND r.rolname ~ '^(agent|verdify_planner_)')
         OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'verdify_planner_runtime') THEN
-        RAISE EXCEPTION '341: a role or the schema of the planner is left';
+        RAISE EXCEPTION '341: the schema of the planner is left, or one of the four roles can log in, has a right or is gone';
     END IF;
 END $left$;
 
@@ -151,7 +153,7 @@ SELECT 'QUALIFY native_fixture ' || json_build_object(
     'checks', json_build_array('start_up_checks_of_five_logins', 'three_schemas_hold_what_is_used',
                                'grafana_schema_holds_nothing_that_goes', 'api_lost_v_planner_performance',
                                'machine_notes_name_no_alias_table', 'measured_watts_from_today_on',
-                               'planner_and_agent_roles_gone',
+                               'planner_schema_gone_and_four_roles_without_login',
                                'publisher_reads_its_views', 'grafana_reads_the_fertigation_runs',
                                'mcp_reads_its_scorecard'),
     'all_passed', true)::text;
