@@ -30,7 +30,7 @@ Edit the source, then regenerate.
 
 ## Database objects being retired
 
-Database objects of retired parts are dropped one migration per release, each after an archive is written to the NAS dump volume (PVC `verdify-db-dumps`, subdirectory `archive/`) and checked ([drop-archives.md](../runbooks/drop-archives.md)). Six tables of the retired experiment platform are left: the start-up checks of the logins name them, every recorded write reads two of them (`fn_mcp_armed_assignment_context()`, called in `verdify_services/activity.py`), and a dead branch of the ingestor reads three.
+Database objects of retired parts are dropped one migration per release, each after an archive is written to the NAS dump volume (PVC `verdify-db-dumps`, subdirectory `archive/`) and checked ([drop-archives.md](../runbooks/drop-archives.md)). Next are the tables of issue #2370. No program reads or writes them. A daily job and a trigger inside the database still fill two of them, and the start-up checks of the logins name six, so all of that goes in one migration.
 
 ## Focused commands
 

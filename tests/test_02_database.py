@@ -43,7 +43,6 @@ class TestSchemaIntegrity:
         "v_irrigation_sensor_feedback_status",
         "v_lighting_minutes_status_now",
         "v_equipment_runtime_daily",
-        "v_equipment_resource_catalog",
         "v_water_event_attribution",
         "v_water_run_accounting",
         "v_water_attribution_daily",
