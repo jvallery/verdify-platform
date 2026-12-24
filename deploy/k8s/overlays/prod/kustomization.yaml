@@ -78,8 +78,6 @@ resources:
   - limitrange.yaml
   # The namespace's one ResourceQuota, sized in resourcequota.yaml.
   - resourcequota.yaml
-  # Only while the migrate hook is armed for a first-command migration (#2390).
-  - migrate-pause-check.yaml
 
 # verdify-mqtt fan-out broker (#113) — referenced as a Component, NOT added to
 # base, so future overlays must opt in explicitly. It runs in PROD ONLY.

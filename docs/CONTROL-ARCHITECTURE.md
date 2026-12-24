@@ -199,6 +199,11 @@ sensor fault stop the fogger and misters at once; an engine drip in progress, th
 emergency) and the daily water ceiling stop the fogger except at the 100 F limit, and the misters always, through the
 engine's grant. Occupancy holds wetting only: the law's fans and vent run with a person inside.
 
+**The fogger has no limit in time** (decided December 24, 2026, #2437). Fog also cools, so a limit would act on the
+hottest day, when the house needs it most. What a limit would guard against, a fogger that runs while the water meter
+stands still, is a warning instead (`fog_without_water`): it judges the settled minutes of each run, and a meter that
+cannot be read warns as well. Replayed over the 397 runs of the 30 days before that decision, it warned of none.
+
 **What each heat stage can hold** (#1670). Each row is dated and marked measured, inferred or simulated. Sources:
 the control effectiveness review
 ([`reviews/greenhouse-control-effectiveness-review-2026-11-15.md`](reviews/greenhouse-control-effectiveness-review-2026-11-15.md)
