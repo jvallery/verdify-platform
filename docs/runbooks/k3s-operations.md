@@ -197,8 +197,9 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   `equipment_counter_samples` and `equipment_state_source_receipts` remember the UUID of every record, so that one which
   the ingestor sends twice is stored once ([`ingestor-source-spool.md`](ingestor-source-spool.md)). The job
   `trim_source_ledgers_job` in the database deletes older rows every day at 10:45 UTC. Its last run is in
-  `timescaledb_information.job_stats`. The rows from before the migration are in an archive
-  ([`drop-archives.md`](drop-archives.md)).
+  `timescaledb_information.job_stats`. To stop it: `SELECT alter_job(job_id, scheduled => false) FROM
+  timescaledb_information.jobs WHERE proc_name = 'trim_source_ledgers_job';`. The rows from before the migration are in
+  an archive ([`drop-archives.md`](drop-archives.md)).
 - **Two equal indexes on time: leave both.** `system_state`, `climate_action_log` and other hypertables list the same
   index on `ts` twice. The second one costs nothing: the parent table is empty, and each chunk has the index once.
   TimescaleDB finds the index of a chunk by its definition, not by its name, so dropping either of the two on the parent
