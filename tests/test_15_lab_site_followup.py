@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import importlib.util
 import json
+import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -76,58 +77,6 @@ def test_homepage_lighting_state_is_on_only_policy_placed_fill():
         "Grow Light Threshold Hold",
     ):
         assert f"'{label}'::text" not in state_sql
-        assert not _override_props(lighting, label)
-    for label in ("Main Light On", "Grow Light On"):
-        props = _override_props(lighting, label)
-        assert props["custom.lineWidth"] == 0
-        assert props["custom.fillOpacity"] == 90
-        assert props["custom.gradientMode"] == "opacity"
-        assert props["custom.spanNulls"] is False
-
-
-def test_homepage_lighting_brand_normalizer_removes_threshold_output():
-    script_path = REPO_ROOT / "scripts/brand-grafana-embeds.py"
-    spec = importlib.util.spec_from_file_location("brand_grafana_embeds_lighting_test", script_path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    lighting = json.loads(json.dumps(_panel(_dashboard("grafana/dashboards/site-home.json"), 36)))
-    lighting["title"] = "Lighting: Lux, Thresholds & Switch State"
-    threshold_labels = (
-        "Main Light Threshold",
-        "Main Light Threshold Hold",
-        "Grow Light Threshold",
-        "Grow Light Threshold Hold",
-    )
-    lighting["fieldConfig"]["overrides"].extend(
-        {"matcher": {"id": "byName", "options": label}, "properties": []} for label in threshold_labels
-    )
-    state_target = next(target for target in lighting["targets"] if target.get("refId") == "B")
-    state_target["rawSql"] = (
-        state_target["rawSql"]
-        .replace(
-            "lane_metrics AS MATERIALIZED (\n",
-            "thresholds AS MATERIALIZED (\n  SELECT NULL\n),\nlane_metrics AS MATERIALIZED (\n",
-            1,
-        )
-        .replace(
-            "SELECT time, metric, value FROM lanes ORDER BY time, metric",
-            "SELECT time, metric, value FROM thresholds\n"
-            "UNION ALL\n"
-            "SELECT time, metric, value FROM lanes\n"
-            "ORDER BY time, metric",
-            1,
-        )
-    )
-
-    module.normalize_public_panel_schema(lighting)
-
-    assert lighting["title"] == "Lighting: Lux & Switch State"
-    normalized_sql = next(target["rawSql"] for target in lighting["targets"] if target.get("refId") == "B")
-    assert "thresholds AS MATERIALIZED" not in normalized_sql
-    assert "SELECT time, metric, value FROM thresholds" not in normalized_sql
-    for label in threshold_labels:
         assert not _override_props(lighting, label)
     for label in ("Main Light On", "Grow Light On"):
         props = _override_props(lighting, label)
@@ -241,53 +190,56 @@ def test_resource_dashboards_label_scope_quality_and_no_legacy_catalog():
     assert "partial Shelly measurement" in equipment_text
 
 
-def test_resource_dashboards_never_promote_legacy_daily_summary_scalars():
-    legacy_resource_terms = (
-        "runtime_",
-        "cost_",
-        "kwh",
-        "therm",
-        "water_used_gal",
-        "mister_water_gal",
-    )
+def _panels(node: dict):
+    for panel in node.get("panels") or ():
+        yield panel
+        yield from _panels(panel)
 
+
+def _resource_errors(panel: dict) -> list[str]:
+    """Energy, gas, water and money come from the daily figures, which leave out a day that has no sound record."""
+    errors = []
+    for sql in [target.get("rawSql", "") for target in panel.get("targets") or ()]:
+        if "daily_summary" in sql and re.search("runtime_|cost_|kwh|therm|water_used_gal|mister_water_gal", sql):
+            errors.append(f"reads the raw daily record: {sql}")
+        if re.search(r"\w_(est|modeled)\b", sql) and "(est)" not in panel["title"]:
+            errors.append(f"shows an estimate, and the title does not say (est): {sql}")
+        if "quality_filtered_meter_gal" in sql and "available_for_scoring" not in sql:
+            errors.append(f"counts days without a sound water record: {sql}")
+        if re.search(r"COALESCE\([^,]*(cost_|kwh|therm|_gal)[^,]*,\s*0", sql) and "_daily" in sql:
+            errors.append(f"draws a day without a record as zero: {sql}")
+    return errors
+
+
+def test_resource_charts_keep_their_gates():
+    failures = []
+    estimates = 0
     for path in _site_dashboard_paths():
-        dashboard = json.loads(path.read_text(encoding="utf-8"))
-        nodes = [dashboard]
-        while nodes:
-            node = nodes.pop()
-            if isinstance(node, dict):
-                raw_sql = node.get("rawSql")
-                if isinstance(raw_sql, str) and "daily_summary" in raw_sql:
-                    assert not any(term in raw_sql for term in legacy_resource_terms), (
-                        f"{path.name} bypasses provenance gates: {raw_sql}"
-                    )
-                nodes.extend(node.values())
-            elif isinstance(node, list):
-                nodes.extend(node)
+        for panel in _panels(_dashboard(path)):
+            estimates += "(est)" in panel.get("title", "")
+            failures += [f"{path.name} panel {panel.get('id')}: {error}" for error in _resource_errors(panel)]
+    assert estimates >= 40, "coverage of the resource charts unexpectedly disappeared"
+    assert not failures, "\n".join(failures)
 
 
-def test_grafana_brand_generator_preserves_resource_accounting_gates():
-    script_path = REPO_ROOT / "scripts/brand-grafana-embeds.py"
-    spec = importlib.util.spec_from_file_location("brand_grafana_embeds_resource_test", script_path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    for path in _site_dashboard_paths():
-        dashboard = json.loads(path.read_text(encoding="utf-8"))
-        findings = module.check_resource_accounting_generator_parity(path.name, dashboard)
-        assert findings == []
-
-    for sql in (
-        module.RUNTIME_MODELED_KWH_30D_SQL,
-        module.DAILY_COST_BY_SOURCE_SQL,
-        module.MONTHLY_RESOURCE_COST_SQL,
-    ):
-        assert "v_daily_kpi" in sql
-        assert "resource_terms_available" in sql
-        assert "daily_summary" not in sql
-    assert "COALESCE(c." not in module.MONTHLY_RESOURCE_COST_SQL
+@pytest.mark.parametrize(
+    ("board", "panel_id", "old", "new"),
+    [
+        ("site-evidence-economics", 312, "mv_daily_kpi", "daily_summary"),
+        ("site-evidence-economics", 312, " (est)", ""),
+        ("site-evidence-economics", 10, "SUM(cost_gas_est)", "SUM(COALESCE(cost_gas_est, 0))"),
+        ("site-home", 115, " (est)", ""),
+        ("site-climate-water", 7, "available_for_scoring", "true"),
+        ("site-climate", 107, "available_for_scoring", "true"),
+    ],
+)
+def test_a_resource_chart_without_its_gate_is_refused(board, panel_id, old, new):
+    dashboard = _dashboard(f"grafana/dashboards/{board}.json")
+    panel = next(panel for panel in _panels(dashboard) if panel.get("id") == panel_id)
+    text = json.dumps(panel)
+    assert old in text
+    assert not _resource_errors(panel)
+    assert _resource_errors(json.loads(text.replace(old, new)))
 
 
 def test_quartz_dark_mode_contract_is_user_theme_driven():

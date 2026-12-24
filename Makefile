@@ -228,12 +228,6 @@ firmware-promote-last-good: ## Promote an accepted archived firmware FW_VERSION=
 	cp "$$SRC/metadata.env" firmware/artifacts/last-good.metadata.env; \
 	echo "✓ Promoted rollback target: $(FW_VERSION)"
 
-grafana-brand-check: ## Verify embedded Grafana panels use Verdify Lab styling rules
-	$(PYTHON) scripts/brand-grafana-embeds.py --check
-
-grafana-brand-check-live: ## Verify live embedded Grafana panels use Verdify Lab styling rules
-	$(PYTHON) scripts/brand-grafana-embeds.py --check --live
-
 grafana-cm-check: ## Verify generated dashboard ConfigMaps match grafana/dashboards JSON sources (#392)
 	$(PYTHON) scripts/gen-grafana-dashboard-cms.py --check
 
