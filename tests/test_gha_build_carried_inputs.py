@@ -142,6 +142,17 @@ def test_the_ignore_file_publishes_only_images_that_copy_from_the_repository(rep
     assert set(IMPACT.PROFILES) - set(profiles) == {"esphome-ci", "grafana-image-renderer", "timescaledb"}
 
 
+def test_esphome_push_requires_a_recipe_change_even_across_a_mixed_push(repo):
+    # This image bakes its own toolchain. Firmware sources and ignore rules
+    # are not inputs, even when the same push publishes another image.
+    unrelated = [".dockerignore", "firmware/example.yaml", "api/main.py"]
+    result = repo(unrelated)
+    assert "api" in result["profiles"]
+    assert "esphome-ci" not in result["profiles"]
+    recipe = "ci/esphome-ci.Dockerfile"
+    assert repo([*unrelated, recipe])["reasons"]["esphome-ci"] == [recipe]
+
+
 def test_a_pull_request_builds_no_image_for_carried_inputs(repo):
     assert repo(["docs/notes/guide.md", "verdify_schemas/tests/test_schema.py"], push=False) == {}
 
