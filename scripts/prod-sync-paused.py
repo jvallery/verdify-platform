@@ -255,7 +255,9 @@ class Guard:
             resources = (state.get("syncResult") or {}).get("resources") or []
             if phase in TERMINAL:
                 return f"operation ended {phase}"
-            if any(r.get("name") == MIGRATE_HOOK and r.get("hookPhase") == "Succeeded" for r in resources):
+            # An armed sync has a ServiceAccount hook of the same name, which is done before the Job begins.
+            job = {"kind": "Job", "name": MIGRATE_HOOK, "hookType": "PreSync", "hookPhase": "Succeeded"}
+            if any(job.items() <= r.items() for r in resources):
                 return "migrate hook done"
             time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
 

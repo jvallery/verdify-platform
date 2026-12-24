@@ -307,6 +307,16 @@ def test_restore_happens_once_the_migrations_are_done_while_the_other_hooks_stil
     assert_paused_then_restored(read(path), git_counts)
 
 
+def test_the_account_that_is_named_like_the_hook_does_not_end_the_wait(stub, git_counts):
+    """An armed sync makes a ServiceAccount verdify-migrate in the wave before the Job of the same name."""
+    account = {**hook("verdify-migrate", "Succeeded"), "kind": "ServiceAccount"}
+    path, command = stub(operation("Running", account, hook("verdify-migrate", "Running")), max_wait="2")
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert "migrate hook done" not in proc.stderr
+    assert "wait limit reached" in proc.stderr
+    assert_paused_then_restored(read(path), git_counts)
+
+
 def started_and_paused(path: Path, command: list[str]) -> subprocess.Popen[str]:
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     deadline = time.monotonic() + 60
