@@ -341,7 +341,12 @@ class FirmwareProfileTest(unittest.TestCase):
         changes = [
             ("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y", "# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set"),
             ("# CONFIG_SECURE_BOOT is not set", "CONFIG_SECURE_BOOT=y"),
-            ('CONFIG_ESPTOOLPY_FLASHMODE="dio"', 'CONFIG_ESPTOOLPY_FLASHMODE="qio"'),
+            # What ESP-IDF 5.5.4 writes for QIO: the option without a suffix stays at "dio".
+            (
+                "CONFIG_ESPTOOLPY_FLASHMODE_DIO=y",
+                "CONFIG_ESPTOOLPY_FLASHMODE_QIO=y\n# CONFIG_ESPTOOLPY_FLASHMODE_DIO is not set\n"
+                'CONFIG_ESPTOOLPY_FLASHMODE="dio"',
+            ),
         ]
         for old, new in changes:
             self.assertEqual(SDKCONFIG.count(old + "\n"), 1)
