@@ -28,7 +28,7 @@ Orchids live here all year. In December 2026 canna lilies stood here for the win
 
 The canna lilies and the hydroponic plants were entered in the register in December 2026, some time after they came in.
 
-**Vanda orchids** hang in the center. Wild Vandas grow on trees, with their roots in the open air. Ours hang free or in open baskets, without soil, so they drink only when their roots get wet. Since November 18, 2026 the controller has given them mist every day, and once a week they get orchid food by hand. Those in the register came in the spring of 2026 from Fantasy Orchids in Louisville, Colorado. The photo is probably older.
+**Vanda orchids** hang in the center. Wild Vandas grow on trees, with their roots in the open air. Ours hang free or in open baskets, without soil, so they drink only when their roots get wet. On November 18, 2026 the controller got a daily mist program for them, and once a week they get orchid food by hand. Those in the register came in the spring of 2026 from Fantasy Orchids in Louisville, Colorado. The photo is probably older.
 
 <figure class="media-figure"><a href="/static/photos/vanda-orchids-hanging.jpg"><img src="/static/photos/vanda-orchids-hanging.jpg" alt="Vanda orchids hanging from a pipe, with long bare roots in the air and mist nozzles beside them." loading="lazy"></a><figcaption>The Vanda orchids hang with bare roots. They drink from mist, not from soil. Undated.</figcaption></figure>
 
@@ -52,7 +52,7 @@ For much of 2026 an AI model described the camera pictures several times a day, 
 
 Vandas want a lot of light. The register asks for 14 mol per square meter a day, the unit in which growers add up light. From November 25 to December 22, 2026 the light meter counted 3.9 on average, and 5.3 on clear days.
 
-Each bar in the chart is one day. A day without a bar had too many gaps in its readings, and today gets its bar tomorrow.
+Each bar in the chart is one day. A day without a bar had too many gaps in its readings, and each day gets its bar on the next day.
 
 <iframe class="home-panel-card__iframe" title="Light sum of each day in the greenhouse, last 30 days" src="https://graphs.verdify.ai/d-solo/site-climate-lighting/?orgId=1&panelId=9&theme=light&from=now-30d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
