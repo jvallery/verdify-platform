@@ -68,6 +68,10 @@ spec:
             - "log_line_prefix=%m [%p] %q%u "
             - -c
             - log_lock_waits=on
+            # #2390: TimescaleDB's daily report to its maker is off. The database has no way out of the cluster, so
+            # that job only failed, every day since November 5.
+            - -c
+            - timescaledb.telemetry_level=off
             # #1548: point-in-time recovery. Every WAL segment, and at least one
             # every 5 minutes, goes to the archive bucket with barman-cloud
             # (layout and drill: docs/runbooks/db-backup-pair-restore.md).
