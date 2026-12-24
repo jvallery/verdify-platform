@@ -13,7 +13,7 @@ FLASHER = ROOT / "deploy/k8s/components/firmware-builder/firmware-flasher.yaml"
 # The compile check's job image (#1990), built by ci/esphome-ci.Dockerfile on the upstream index below.
 ESPHOME_IMAGE = (
     "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci"
-    "@sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2"
+    "@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0"
 )
 COSIGN_IMAGE = (
     "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.7-311272447182"
