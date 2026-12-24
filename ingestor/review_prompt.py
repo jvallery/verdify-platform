@@ -13,16 +13,16 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
-REVIEW_PROMPT_VERSION = "review-v4"
+REVIEW_PROMPT_VERSION = "review-v5"
 
 # The trigger matrix keeps two entries (plan section 8.3): the daily review and the manual request.
 DAILY_REVIEW = "DAILY_REVIEW"
 MANUAL = "MANUAL"
 REVIEW_EVENT_TYPES = {"daily": DAILY_REVIEW, "manual": MANUAL}
 
-# The two weeks the furnace and fan figures stand beside: the first after the controller release planned for 24 December
-# 2026 (#2121), which changes the reading the law steers by. The pull request that changes the law, or that follows a
-# change of the band, moves them; the new weeks may still lie ahead.
+# The two weeks the furnace and fan figures stand beside: the first after the controller release of #2121, which
+# changes the reading the law steers by. The change that puts a new law on the controller, or that follows a change of
+# the band, moves them; the new weeks may still lie ahead.
 REFERENCE_PERIOD = (date(2026, 12, 25), date(2027, 1, 7))
 
 # Plan section 5.7: the simulated price of each band edit, as the difference from the law on today's band.
@@ -94,7 +94,9 @@ What to do on this wake-up:
 3. If, and only if, the record supports it, propose ONE band edit: the new values of the band rows it changes and
    the price-list row(s) below that price it, quoted as written, with the season (year or winter). Say what the
    owner gives up for what. Never propose an edit the price list does not price. The owner applies it in the band
-   editor or does not; you do not apply it.
+   editor or does not; you do not apply it. Read your earlier proposals below first: the owner has seen them, so do not
+   repeat one that is not in force, and when yours goes the other way than one of them, name it and say which figures
+   have changed since.
 4. Store the review with review_write(trigger_id=<the run id below>, summary=..., band_proposal=... or omitted).
    Call it exactly once. A wake-up that ends without review_write is recorded as a failed review.
 
@@ -244,7 +246,8 @@ def render_context(context: Mapping[str, Any]) -> str:
     """The record as text. ``context`` keys: open (the alerts nobody has closed), lines (one row for each watering line),
     watering_need (the wall runs a week needed and scheduled, only when they have differed for two weeks),
     reservoir (its range, the last day in it and the days since), record (rows of RECORD_COLUMNS, newest first),
-    reference (the same for REFERENCE_PERIOD), band (param -> value), drying (dr -> minutes wanted and refused; None when
+    reference (the same for REFERENCE_PERIOD), band (param -> value), proposals (day and anchors of the reviewer's
+    earlier band proposals, newest first; None when the read failed), drying (dr -> minutes wanted and refused; None when
     the law did not report), forecast (rows of day, min_f, max_f, min_rh), plant_checks (rows of planting_id, name, day,
     alive, new_growth, trend; absent when the read failed)."""
     parts = []
@@ -307,14 +310,26 @@ def render_context(context: Mapping[str, Any]) -> str:
             else "Not available."
         )
     )
+    parts.append("## Your earlier band proposals (newest first)\n\n" + _proposals_text(context.get("proposals"), band))
     drying = context.get("drying")
     if drying is None:
         parts.append("## The law's drying record\n\nNot reported (the controller did not report the law's state).")
     else:
-        rows = sorted(drying.items(), key=lambda item: -item[1])
+        refused = sorted(((why, minutes) for why, minutes in drying.items() if why != "none"), key=lambda row: -row[1])
+        rows = [
+            ("wanted in all", sum(drying.values())),
+            ("allowed", drying.get("none", 0.0)),
+            *((f"refused: {why}", minutes) for why, minutes in refused),
+        ]
         parts.append(
-            "## The law's drying record (minutes with drying wanted, by why it did not run; 'none' = it ran)\n\n"
-            + (_table(("reason", "minutes"), rows) if rows else "Drying was not wanted.")
+            "## The law's drying record (minutes with drying wanted)\n\n"
+            + (
+                _table(("the law's answer", "minutes"), rows)
+                + "\n\nHow long drying ran is drying_h in the daily record: quote that. The minutes here are counted from "
+                "the law's reports, almost a minute apart, and need not equal it."
+                if drying
+                else "Drying was not wanted."
+            )
         )
     forecast = context.get("forecast") or []
     parts.append(
@@ -328,6 +343,26 @@ def render_context(context: Mapping[str, Any]) -> str:
         + (_table(columns, checks) if checks else "Not available." if checks is None else "None yet.")
     )
     return "\n\n".join(parts)
+
+
+def _proposals_text(proposals: Sequence[Mapping[str, Any]] | None, band: Mapping[str, Any]) -> str:
+    """Each earlier proposal with the values in force now, so that the next one knows what the owner has seen."""
+    if not proposals:
+        return "Not available." if proposals is None else "None."
+    rows = []
+    for proposal in proposals:
+        anchors = proposal["anchors"]
+        known = [name for name in anchors if name in band]
+        if any(abs(band[name] - anchors[name]) >= 0.005 for name in known):
+            in_force = "no"
+        else:
+            in_force = "yes" if len(known) == len(anchors) else "-"
+        values = ", ".join(
+            f"{name} {_fmt(value)}" + (f" (now {_fmt(band[name])})" if name in band else "")
+            for name, value in anchors.items()
+        )
+        rows.append((proposal["day"], in_force, values))
+    return _table(("review of", "in force", "proposed"), rows)
 
 
 def build_review_prompt(*, run_id: str, kind: str, review_date: date, context: Mapping[str, Any]) -> str:
