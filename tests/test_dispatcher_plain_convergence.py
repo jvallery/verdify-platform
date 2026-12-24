@@ -22,7 +22,6 @@ INGESTOR_PATH = str(ROOT / "ingestor")
 if INGESTOR_PATH not in sys.path:
     sys.path.insert(0, INGESTOR_PATH)
 
-import esp32_push  # noqa: E402
 import shared  # noqa: E402
 from esp32_push import DeviceCommandOutcome, PushBatchResult  # noqa: E402
 from tasks import (  # noqa: E402
@@ -239,16 +238,12 @@ class Controller:
         expected_connection_generation=None,
         source_fence=None,
         source_guard=None,
-        desired_params=frozenset(),
     ):
         outcomes = []
         for index, (object_id, value, entity_type) in enumerate(routes):
             param = ENTITY_PARAMS[object_id]
-            hold = esp32_push._experiment_hold_failure(param, param in desired_params)
             if not shared.writer_lease_held():
                 status, reason = "failed", "writer_lease_not_held"
-            elif hold:
-                status, reason = "failed", hold
             else:
                 status, reason = "sent", "api_command_returned"
                 self.sent.append((self.clock.now, param, float(value)))
@@ -298,11 +293,6 @@ def plain(monkeypatch, tmp_path):
         "esp32": {"client": object(), "keys": {}, "services": {}},
     }.items():
         monkeypatch.setattr(shared, name, value)
-    for name, value in {
-        "_COMPONENT_BUNDLE_HOLD_ACTIVE": False,
-        "_COMPONENT_AUTHORITY_HOLD_ACTIVE": False,
-    }.items():
-        monkeypatch.setattr(esp32_push, name, value)
     monkeypatch.setattr(dispatcher, "_last_pushed", {})
     monkeypatch.setattr(dispatcher, "_last_sent_at", {})
     monkeypatch.setattr(dispatcher, "STATE_DIR", tmp_path)

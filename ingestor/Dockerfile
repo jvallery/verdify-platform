@@ -65,12 +65,10 @@ RUN pip install --no-cache-dir --no-deps --require-hashes -r uv-requirements.txt
 FROM base AS final
 WORKDIR /app/ingestor
 
-# psql (#1458; the planner gather path that needed it first retired with the plan
-# cycle, climate refactor 4.2): scripts on this image run a bare `psql` against
-# the PostgreSQL 16 server. Debian trixie ships only
-# client 17 (postgresql-client -> postgresql-client-17), which supports 16
-# servers. This replaces the prod overlay's install-psql initContainer, which
-# copied psql out of a postgres:16 mirror image carrying unfixed Critical CVEs.
+# The PostgreSQL client (#1458): the init container of the camera job
+# (deploy/k8s/vision) asks the PostgreSQL 16 server with its `pg_isready`.
+# Debian trixie ships only client 17 (postgresql-client -> postgresql-client-17),
+# which supports 16 servers.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         postgresql-client \
     && apt-get clean \
@@ -87,21 +85,6 @@ COPY ingestor/ /app/ingestor/
 COPY firmware/lib/greenhouse_solar.h /app/firmware/lib/greenhouse_solar.h
 COPY firmware/greenhouse/controls.yaml /app/firmware/greenhouse/controls.yaml
 COPY verdify_schemas/ /app/verdify_schemas/
-
-# Only the script this image runs (CI audit C5, #1716): the daily site_content
-# refresh loads populate-site-content.py (ingestor/tasks/_common.py), which
-# imports only ingestor/. tests/test_ingestor_image_scripts.py keeps this list equal
-# to the /app/scripts paths the code and the manifests name.
-COPY scripts/populate-site-content.py /app/scripts/
-
-# k3s cleanup (#339/#210 + #43/#400): docs/ is runtime for the daily
-# site_content_refresh task (ingestor/tasks/ha.py) walks the populate-site-content
-# SITE_DOC_ROOTS — repointed to the in-repo docs tree after the iris-VM vault
-# mount (/mnt/iris/verdify-vault/website) died; without docs/ in the image the
-# RAG corpus walk touches 0 rows and site_content rots stale (#43). The tree is
-# ~2 MB of Markdown; .dockerignore re-includes it (kaniko-safe pattern).
-COPY docs/ /app/docs/
-
 
 # Non-root (uid 1000). Single process — no privilege needed; it connects OUT to
 # the ESP32 / HA / MQTT / Frigate / DB and exposes no inbound port.

@@ -6220,258 +6220,14 @@ data:
           "id": 12,
           "type": "row",
           "title": "Fan Balance",
-          "collapsed": true,
+          "collapsed": false,
           "gridPos": {
             "h": 1,
             "w": 24,
             "x": 0,
             "y": 28
           },
-          "panels": [
-            {
-              "id": 13,
-              "type": "piechart",
-              "title": "Fan Runtime Distribution",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 8,
-                "w": 12,
-                "x": 0,
-                "y": 18
-              },
-              "targets": [
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT now() AS time, ROUND(SUM(runtime_fan1_min)::numeric / 60.0, 2) AS \"Fan 1\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_fan1_min IS NOT NULL",
-                  "format": "table",
-                  "refId": "A"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT now() AS time, ROUND(SUM(runtime_fan2_min)::numeric / 60.0, 2) AS \"Fan 2\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_fan2_min IS NOT NULL",
-                  "format": "table",
-                  "refId": "B"
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "short",
-                  "color": {
-                    "mode": "fixed"
-                  },
-                  "custom": {
-                    "axisLabel": "Hours"
-                  }
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "A"
-                    },
-                    "properties": [
-                      {
-                        "id": "displayName",
-                        "value": "Fan 1"
-                      },
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#42A5F5"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "B"
-                    },
-                    "properties": [
-                      {
-                        "id": "displayName",
-                        "value": "Fan 2"
-                      },
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#1565C0"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Fan 1"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#26A69A",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Fan 2"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#5C6BC0",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  }
-                ]
-              },
-              "options": {
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "pieType": "pie",
-                "tooltip": {
-                  "mode": "single",
-                  "sort": "none"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom",
-                  "values": [
-                    "value",
-                    "percent"
-                  ]
-                }
-              }
-            },
-            {
-              "id": 14,
-              "type": "timeseries",
-              "title": "Fan Runtime History",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 8,
-                "w": 12,
-                "x": 12,
-                "y": 18
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_fan1_min AS \"value\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_fan1_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                },
-                {
-                  "refId": "B",
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_fan2_min AS \"value\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_fan2_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "short",
-                  "custom": {
-                    "drawStyle": "line",
-                    "lineInterpolation": "linear",
-                    "fillOpacity": 30,
-                    "stacking": {
-                      "mode": "normal",
-                      "group": "A"
-                    },
-                    "lineWidth": 1,
-                    "pointSize": 5,
-                    "showPoints": "auto",
-                    "spanNulls": true,
-                    "axisBorderShow": false,
-                    "axisLabel": "Hours"
-                  }
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "A"
-                    },
-                    "properties": [
-                      {
-                        "id": "displayName",
-                        "value": "Fan 1"
-                      },
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#42A5F5"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
-                      "options": "B"
-                    },
-                    "properties": [
-                      {
-                        "id": "displayName",
-                        "value": "Fan 2"
-                      },
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#1565C0"
-                        }
-                      }
-                    ]
-                  }
-                ]
-              },
-              "options": {
-                "tooltip": {
-                  "mode": "multi",
-                  "sort": "none"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom"
-                }
-              }
-            }
-          ]
+          "panels": []
         },
         {
           "id": 13,
@@ -6774,310 +6530,14 @@ data:
           "id": 16,
           "type": "row",
           "title": "Runtime Trends (30d)",
-          "collapsed": true,
+          "collapsed": false,
           "gridPos": {
             "h": 1,
             "w": 24,
             "x": 0,
             "y": 37
           },
-          "panels": [
-            {
-              "id": 17,
-              "type": "timeseries",
-              "title": "Equipment Runtime Trends",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 8,
-                "w": 24,
-                "x": 0,
-                "y": 27
-              },
-              "targets": [
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_heat1_min / 60.0 AS \"Heat 1\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_heat1_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "A"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_heat2_min / 60.0 AS \"Heat 2\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_heat2_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "B"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_fan1_min / 60.0 AS \"Fan 1\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_fan1_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "C"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_fan2_min / 60.0 AS \"Fan 2\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_fan2_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "D"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_fog_min / 60.0 AS \"Fog\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_fog_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "E"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_vent_min / 60.0 AS \"Vent\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_vent_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "F"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_grow_light_min / 60.0 AS \"Grow Light\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_grow_light_min IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "G"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_mister_south_h AS \"Mister South\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_mister_south_h IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "H"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_mister_west_h AS \"Mister West\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_mister_west_h IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "I"
-                },
-                {
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  },
-                  "rawSql": "SELECT $__time(date::timestamptz), runtime_mister_center_h AS \"Mister Center\"\nFROM daily_summary\nWHERE $__timeFilter((date::timestamptz + interval '12 hours')) AND runtime_mister_center_h IS NOT NULL\nORDER BY date",
-                  "format": "time_series",
-                  "refId": "J"
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "short",
-                  "custom": {
-                    "axisSoftMin": 0,
-                    "drawStyle": "bars",
-                    "fillOpacity": 80,
-                    "lineWidth": 0,
-                    "stacking": {
-                      "mode": "normal"
-                    },
-                    "spanNulls": false,
-                    "axisLabel": "Hours",
-                    "axisColorMode": "text",
-                    "axisPlacement": "auto",
-                    "thresholdsStyle": {
-                      "mode": "off"
-                    },
-                    "showPoints": "never"
-                  }
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Heat 1"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#FF9800"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Heat 2"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#F4511E",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Fan 1"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#4DB6AC",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Fan 2"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#5C6BC0",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Fog"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#4FC3F7",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Vent"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#42A5F5",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Grow Light"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#2196F3",
-                          "mode": "fixed"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Mister South"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#CE93D8"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Mister West"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#F48FB1"
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Mister Center"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#E040FB"
-                        }
-                      }
-                    ]
-                  }
-                ]
-              },
-              "options": {
-                "tooltip": {
-                  "mode": "multi",
-                  "sort": "desc"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom",
-                  "showLegend": true,
-                  "calcs": []
-                }
-              },
-              "timeFrom": "30d",
-              "transparent": true
-            }
-          ]
+          "panels": []
         },
         {
           "id": 17,
@@ -7243,6 +6703,21 @@ data:
                     }
                   }
                 ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Grow lights (two circuits added)"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#9CCC65",
+                      "mode": "fixed"
+                    }
+                  }
+                ]
               }
             ]
           },
@@ -7321,6 +6796,15 @@ data:
               "rawSql": "SELECT $__time(date::timestamptz), ROUND(COALESCE(runtime_mister_south_h,0)::numeric + COALESCE(runtime_mister_west_h,0)::numeric + COALESCE(runtime_mister_center_h,0)::numeric,2) AS \"Misters\" FROM daily_summary WHERE date >= CURRENT_DATE - interval '30 days' ORDER BY 1",
               "format": "time_series",
               "refId": "G"
+            },
+            {
+              "datasource": {
+                "uid": "verdify-tsdb",
+                "type": "grafana-postgresql-datasource"
+              },
+              "rawSql": "SELECT $__time(date::timestamptz), ROUND((runtime_grow_light_min/60.0)::numeric,2) AS \"Grow lights (two circuits added)\" FROM daily_summary WHERE date >= CURRENT_DATE - interval '30 days' ORDER BY 1",
+              "format": "time_series",
+              "refId": "H"
             }
           ],
           "description": "Daily runtime mix for the last 30 days independent of the selected time range. Good for spotting seasonal shifts and runaway equipment. Panel overrides dashboard time range to 30d.",
@@ -7331,252 +6815,14 @@ data:
           "id": 18,
           "type": "row",
           "title": "ESP32 Health",
-          "collapsed": true,
+          "collapsed": false,
           "gridPos": {
             "h": 1,
             "w": 24,
             "x": 0,
             "y": 46
           },
-          "panels": [
-            {
-              "id": 19,
-              "type": "timeseries",
-              "title": "Free Heap",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 6,
-                "w": 6,
-                "x": 0,
-                "y": 36
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT $__time(ts), heap_bytes AS \"value\"\nFROM diagnostics\nWHERE $__timeFilter(ts) AND heap_bytes IS NOT NULL\nORDER BY ts",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "kbytes",
-                  "custom": {
-                    "drawStyle": "line",
-                    "lineWidth": 1,
-                    "fillOpacity": 0,
-                    "showPoints": "never",
-                    "spanNulls": true,
-                    "lineInterpolation": "smooth"
-                  },
-                  "color": {
-                    "mode": "palette-classic"
-                  }
-                }
-              },
-              "options": {
-                "tooltip": {
-                  "mode": "single",
-                  "sort": "none"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom"
-                }
-              }
-            },
-            {
-              "id": 20,
-              "type": "timeseries",
-              "title": "WiFi Signal",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 6,
-                "w": 6,
-                "x": 6,
-                "y": 36
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT $__time(ts), wifi_rssi AS \"value\"\nFROM diagnostics\nWHERE $__timeFilter(ts) AND wifi_rssi IS NOT NULL\nORDER BY ts",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "dBm",
-                  "custom": {
-                    "drawStyle": "line",
-                    "lineWidth": 1,
-                    "fillOpacity": 0,
-                    "showPoints": "never",
-                    "spanNulls": true,
-                    "lineInterpolation": "smooth"
-                  },
-                  "color": {
-                    "mode": "palette-classic"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "red",
-                        "value": null
-                      },
-                      {
-                        "color": "orange",
-                        "value": -70
-                      },
-                      {
-                        "color": "yellow",
-                        "value": -60
-                      },
-                      {
-                        "color": "green",
-                        "value": -50
-                      }
-                    ]
-                  }
-                }
-              },
-              "options": {
-                "tooltip": {
-                  "mode": "single",
-                  "sort": "none"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom"
-                }
-              }
-            },
-            {
-              "id": 21,
-              "type": "stat",
-              "title": "Uptime",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 6,
-                "w": 6,
-                "x": 12,
-                "y": 36
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT $__time(ts), uptime_s AS \"value\"\nFROM diagnostics\nWHERE $__timeFilter(ts) AND uptime_s IS NOT NULL\nORDER BY ts DESC LIMIT 1",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "s",
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "#73BF69",
-                        "value": null
-                      }
-                    ]
-                  }
-                }
-              },
-              "options": {
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "colorMode": "value",
-                "graphMode": "none",
-                "textMode": "auto",
-                "justifyMode": "auto"
-              }
-            },
-            {
-              "id": 22,
-              "type": "stat",
-              "title": "Last Reset Reason",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 6,
-                "w": 6,
-                "x": 18,
-                "y": 36
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT $__time(ts), reset_reason AS \"value\"\nFROM diagnostics\nWHERE $__timeFilter(ts) AND reset_reason IS NOT NULL\nORDER BY ts DESC LIMIT 1",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "string",
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "#73BF69",
-                        "value": null
-                      }
-                    ]
-                  }
-                }
-              },
-              "options": {
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "colorMode": "value",
-                "graphMode": "none",
-                "textMode": "value",
-                "justifyMode": "auto"
-              }
-            }
-          ]
+          "panels": []
         },
         {
           "id": 19,
@@ -7882,256 +7128,129 @@ data:
           "description": "FSM timer visibility: watch dwell, sealed mist duration, backoff, and thermal relief cycling."
         },
         {
+          "id": 33,
+          "type": "stat",
+          "title": "Uptime",
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "gridPos": {
+            "h": 3,
+            "w": 12,
+            "x": 0,
+            "y": 53
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "rawSql": "SELECT $__time(ts), uptime_s AS \"value\"\nFROM diagnostics\nWHERE $__timeFilter(ts) AND uptime_s IS NOT NULL\nORDER BY ts DESC LIMIT 1",
+              "format": "time_series",
+              "datasource": {
+                "uid": "verdify-tsdb",
+                "type": "grafana-postgresql-datasource"
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "#73BF69",
+                    "value": null
+                  }
+                ]
+              }
+            }
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 34,
+          "type": "stat",
+          "title": "Last Reset Reason",
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "gridPos": {
+            "h": 3,
+            "w": 12,
+            "x": 12,
+            "y": 53
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "rawSql": "SELECT $__time(ts), reset_reason AS \"value\"\nFROM diagnostics\nWHERE $__timeFilter(ts) AND reset_reason IS NOT NULL\nORDER BY ts DESC LIMIT 1",
+              "format": "table",
+              "datasource": {
+                "uid": "verdify-tsdb",
+                "type": "grafana-postgresql-datasource"
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "string",
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "#73BF69",
+                    "value": null
+                  }
+                ]
+              }
+            }
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "/^value$/",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "auto"
+          }
+        },
+        {
           "id": 23,
           "type": "row",
           "title": "Irrigation Diagnostics",
-          "collapsed": true,
+          "collapsed": false,
           "gridPos": {
             "h": 1,
             "w": 24,
             "x": 0,
-            "y": 53
+            "y": 56
           },
-          "panels": [
-            {
-              "id": 24,
-              "type": "timeseries",
-              "title": "Flow Rate",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 6,
-                "w": 8,
-                "x": 0,
-                "y": 43
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT $__time(ts), flow_gpm AS \"value\"\nFROM climate\nWHERE $__timeFilter(ts) AND flow_gpm IS NOT NULL\nORDER BY ts",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "gal/min",
-                  "custom": {
-                    "drawStyle": "line",
-                    "lineInterpolation": "smooth",
-                    "fillOpacity": 0,
-                    "lineWidth": 1,
-                    "pointSize": 5,
-                    "showPoints": "never",
-                    "spanNulls": true
-                  },
-                  "color": {
-                    "mode": "palette-classic"
-                  }
-                }
-              },
-              "options": {
-                "tooltip": {
-                  "mode": "single",
-                  "sort": "none"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom"
-                }
-              }
-            },
-            {
-              "id": 25,
-              "type": "timeseries",
-              "title": "Daily Water Usage",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 6,
-                "w": 8,
-                "x": 8,
-                "y": 43
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT\n  $__time(ts),\n  water_total_gal AS \"Water Used (gal)\"\nFROM climate\nWHERE $__timeFilter(ts)\n  AND water_total_gal IS NOT NULL\nORDER BY ts",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "gal",
-                  "custom": {
-                    "axisSoftMin": 0,
-                    "drawStyle": "bars",
-                    "lineInterpolation": "linear",
-                    "barAlignment": 0,
-                    "fillOpacity": 80,
-                    "lineWidth": 1,
-                    "pointSize": 5,
-                    "showPoints": "never",
-                    "spanNulls": true,
-                    "axisColorMode": "text",
-                    "axisPlacement": "auto",
-                    "thresholdsStyle": {
-                      "mode": "off"
-                    }
-                  },
-                  "color": {
-                    "mode": "palette-classic"
-                  },
-                  "decimals": 0
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Water Used (gal)"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "fixedColor": "#2196F3",
-                          "mode": "fixed"
-                        }
-                      },
-                      {
-                        "id": "custom.lineWidth",
-                        "value": 0
-                      },
-                      {
-                        "id": "custom.fillOpacity",
-                        "value": 80
-                      }
-                    ]
-                  }
-                ]
-              },
-              "options": {
-                "tooltip": {
-                  "mode": "single",
-                  "sort": "none"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom",
-                  "showLegend": true,
-                  "calcs": []
-                }
-              },
-              "transparent": true
-            },
-            {
-              "id": 26,
-              "type": "timeseries",
-              "title": "Flow Rate (10min avg)",
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "gridPos": {
-                "h": 6,
-                "w": 8,
-                "x": 16,
-                "y": 43
-              },
-              "targets": [
-                {
-                  "refId": "A",
-                  "rawSql": "SELECT\n  $__time(ts),\n  flow_gpm AS \"Flow (gal/min)\"\nFROM climate\nWHERE $__timeFilter(ts)\n  AND flow_gpm IS NOT NULL\nORDER BY ts",
-                  "format": "time_series",
-                  "datasource": {
-                    "uid": "verdify-tsdb",
-                    "type": "grafana-postgresql-datasource"
-                  }
-                }
-              ],
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "gal/min",
-                  "custom": {
-                    "drawStyle": "line",
-                    "lineInterpolation": "smooth",
-                    "fillOpacity": 0,
-                    "lineWidth": 1,
-                    "pointSize": 5,
-                    "showPoints": "never",
-                    "spanNulls": true,
-                    "axisColorMode": "text",
-                    "axisPlacement": "auto",
-                    "thresholdsStyle": {
-                      "mode": "off"
-                    }
-                  },
-                  "color": {
-                    "mode": "palette-classic"
-                  },
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "#73BF69",
-                        "value": null
-                      }
-                    ]
-                  },
-                  "decimals": 1
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Flow (gal/min)"
-                    },
-                    "properties": [
-                      {
-                        "id": "color",
-                        "value": {
-                          "mode": "fixed",
-                          "fixedColor": "#2196F3"
-                        }
-                      },
-                      {
-                        "id": "custom.lineWidth",
-                        "value": 2
-                      },
-                      {
-                        "id": "custom.fillOpacity",
-                        "value": 8
-                      }
-                    ]
-                  }
-                ]
-              },
-              "options": {
-                "tooltip": {
-                  "mode": "single",
-                  "sort": "none"
-                },
-                "legend": {
-                  "displayMode": "list",
-                  "placement": "bottom",
-                  "showLegend": true,
-                  "calcs": []
-                }
-              },
-              "transparent": true
-            }
-          ]
+          "panels": []
         },
         {
           "id": 24,
@@ -8141,7 +7260,7 @@ data:
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 54
+            "y": 57
           },
           "datasource": {
             "uid": "verdify-tsdb",
@@ -8367,7 +7486,7 @@ data:
             "h": 7,
             "w": 6,
             "x": 12,
-            "y": 54
+            "y": 57
           },
           "datasource": {
             "uid": "verdify-tsdb",
@@ -8517,7 +7636,7 @@ data:
             "h": 7,
             "w": 6,
             "x": 18,
-            "y": 54
+            "y": 57
           },
           "datasource": {
             "uid": "verdify-tsdb",

@@ -2,10 +2,7 @@
 # GHA path-impact: run the classifier on the exact checkout.
 #
 #   ci/gha/path-impact.sh          PR/dispatch classification (check flags)
-#   ci/gha/path-impact.sh --push   main-push classification (build profiles, pin-only skip;
-#                                  carried inputs alone publish nothing)
-#   ci/gha/path-impact.sh --push --include-carried   the same for a manual dispatch,
-#                                  which also publishes carried inputs
+#   ci/gha/path-impact.sh --push   main-push classification (build profiles, pin-only skip)
 #
 # The nightly run of main and a run started by hand have no base, so they are always full.
 #

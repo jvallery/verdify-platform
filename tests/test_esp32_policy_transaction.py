@@ -25,7 +25,17 @@ import shared  # noqa: E402
 from esp32_push import PolicyServiceCall, push_policy_transaction  # noqa: E402
 
 POLICY_SERVICES = {
-    name: f"svc-{name}" for name in ("policy_begin", "policy_chunk", "policy_validate", "policy_commit", "policy_abort")
+    name: f"svc-{name}"
+    for name in (
+        "policy_begin",
+        "policy_chunk",
+        "policy_validate",
+        "policy_commit",
+        "policy_abort",
+        "irr_program_begin",
+        "irr_program_chunk",
+        "irr_program_commit",
+    )
 }
 
 
@@ -36,12 +46,10 @@ def _writer_env(monkeypatch):
     monkeypatch.setattr(esp32_push, "_MIN_COMMAND_INTERVAL_S", 0.0)
     monkeypatch.setattr(esp32_push, "_BATCH_PAUSE_S", 0.0)
     monkeypatch.delenv("VERDIFY_DEVICE_WRITE_ENABLED", raising=False)
-    esp32_push.set_component_authority_hold(False)
     esp32_push._DEVICE_WRITE_DISABLED_LOGGED = False
     yield
     shared.esp32.clear()
     shared.esp32.update(saved)
-    esp32_push.set_component_authority_hold(False)
 
 
 def _install_client(order: list) -> MagicMock:
@@ -174,3 +182,118 @@ def test_transaction_fences_reconnect_mid_sequence(monkeypatch):
     assert not result.ok
     assert result.failure.reason == "transport_generation_changed"
     assert len(order) == 1
+
+
+@pytest.mark.parametrize("moment", ["during_the_first_call", "while_it_paces"])
+def test_transaction_stops_when_the_writer_lease_is_lost_on_the_way(monkeypatch, moment):
+    """The lease is asked again before every call, after the pause: a writer that lost it sends nothing more."""
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    lease = {"held": True}
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    order: list = []
+
+    async def scenario():
+        client = _install_client(order)
+
+        async def execute_service(service, payload):
+            order.append(("service", service, dict(payload)))
+            if moment == "during_the_first_call":
+                lease["held"] = False
+
+        async def pace():
+            if order and moment == "while_it_paces":
+                lease["held"] = False
+
+        client.execute_service = execute_service
+        monkeypatch.setattr(esp32_push, "_pace_command", pace)
+        return await push_policy_transaction(
+            [PolicyServiceCall("irr_program_begin", {}), PolicyServiceCall("irr_program_commit", {})]
+        )
+
+    result = asyncio.run(scenario())
+    assert not result.ok
+    assert result.failure.index == 1
+    assert result.failure.reason == "writer_lease_not_held"
+    assert [entry[1] for entry in order] == ["svc-irr_program_begin"]
+
+
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("lease", "writer_lease_not_held"),
+        ("reconnect", "transport_generation_changed"),
+        ("client", "transport_client_changed"),
+    ],
+)
+@pytest.mark.parametrize("moment", ["waits_for_the_lock", "first_pause"])
+def test_transaction_asks_before_its_first_call(monkeypatch, moment, fault, reason):
+    """What was true when the program was accepted does not count after a wait: not even its begin goes out."""
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    lease = {"held": True}
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    monkeypatch.setattr(shared, "transport_generation", shared.transport_generation)
+    order: list = []
+
+    def fail():
+        if fault == "lease":
+            lease["held"] = False
+        elif fault == "reconnect":
+            shared.transport_generation += 1
+        else:
+            _install_client(order)
+
+    async def scenario():
+        _install_client(order)
+
+        async def pace():
+            if moment == "first_pause":
+                fail()
+
+        monkeypatch.setattr(esp32_push, "_pace_command", pace)
+        esp32_push._reset_queue_for_loop(asyncio.get_running_loop())
+        lock = esp32_push._PUSH_LOCK
+        async with lock:
+            task = asyncio.create_task(push_policy_transaction([PolicyServiceCall("irr_program_begin", {})]))
+            while not lock._waiters:
+                assert not task.done()
+                await asyncio.sleep(0)
+            if moment == "waits_for_the_lock":
+                fail()
+        return await asyncio.wait_for(task, timeout=60)
+
+    result = asyncio.run(scenario())
+    assert not result.ok
+    assert result.failure.index == 0
+    assert result.failure.reason == reason
+    assert order == []
+
+
+@pytest.mark.parametrize("fault", ["error", "no_answer"])
+def test_transaction_stops_at_the_call_that_fails(monkeypatch, fault):
+    """No later call goes out, and a call without an answer counts as unknown, not as sent."""
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    monkeypatch.setattr(esp32_push, "_COMMAND_TIMEOUT_S", 0.01 if fault == "no_answer" else 60)
+    order: list = []
+
+    async def scenario():
+        client = _install_client(order)
+
+        async def execute_service(service, payload):
+            order.append(("service", service, dict(payload)))
+            if service == "svc-irr_program_chunk":
+                if fault == "error":
+                    raise RuntimeError("injected")
+                await asyncio.Event().wait()
+
+        client.execute_service = execute_service
+        return await push_policy_transaction(
+            [PolicyServiceCall(name, {}) for name in ("irr_program_begin", "irr_program_chunk", "irr_program_commit")]
+        )
+
+    result = asyncio.run(scenario())
+    assert not result.ok
+    assert result.failure.index == 1
+    assert result.failure.reason == (
+        "command_error:RuntimeError" if fault == "error" else "command_timeout_outcome_unknown"
+    )
+    assert [entry[1] for entry in order] == ["svc-irr_program_begin", "svc-irr_program_chunk"]

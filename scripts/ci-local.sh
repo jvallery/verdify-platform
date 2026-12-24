@@ -171,6 +171,7 @@ if in_part pure-logic; then
     tests/test_339_fast_reads_delivery.py
     tests/test_340_true_charts_delivery.py
     tests/test_341_objects_without_a_reader_delivery.py
+    tests/test_342_short_ledgers_delivery.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
     tests/test_climate_law_report.py
@@ -224,7 +225,7 @@ if in_part pure-logic; then
     tests/test_ingestor_image_scripts.py
     tests/test_backup_role_settings_allowlist.py
     tests/test_db_backup_retry_classifier.py
-    tests/test_action_log_policy_identity.py
+    tests/test_climate_action_log_write.py
     tests/test_moisture_state_boundary.py
     tests/test_anchor_service_sync.py
     tests/test_gap_replay.py
@@ -244,7 +245,6 @@ if in_part pure-logic; then
     tests/test_native_transport_liveness.py
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
-    tests/test_component_experiment_writer.py
     tests/test_qualify_component_containment.py
     tests/test_esp32_policy_transaction.py
     tests/test_experiment_schema_migration.py
@@ -316,7 +316,6 @@ if in_part pure-logic; then
     tests/test_maintenance_runtime_boundaries.py
     tests/test_policy_arbiter_migration.py
     tests/test_prometheus_rule_source_guard.py
-    tests/test_policy_writer_demotion.py
     tests/test_prod_release_pins.py
     tests/test_prod_sync_order_and_claims.py
     tests/test_prod_sync_paused.py
@@ -329,7 +328,6 @@ if in_part pure-logic; then
     tests/test_service_restart_drift_guard.py
     tests/test_setpoint_server_db_backend.py
     tests/test_setpoint_server_light_state.py
-    tests/test_site_content_refresh.py
     tests/test_soil_dryout_alert.py
     tests/test_soil_saturation.py
     tests/test_solar_band_anchors.py
@@ -377,9 +375,11 @@ if in_part pure-logic; then
     tests/test_daily_summary_local_day.py
     tests/test_db_pitr.py
     tests/test_db_restore_drill.py
+    tests/test_db_recover.py
+    tests/test_longhorn_room.py
     tests/test_firmware_template_entities_published.py
     tests/test_gha_build_base_and_buildcheck.py
-    tests/test_gha_build_carried_inputs.py
+    tests/test_gha_build_inputs.py
     tests/test_gha_buildcheck_recipe.py
     tests/test_image_imports.py
     tests/test_irrigation_schedule_conflicts.py
@@ -475,7 +475,7 @@ if in_part rest; then
 
   # Intentionally NOT collected by this gate:
   # - Live stack / production (curl through Traefik, kubectl exec into
-  #   verdify-db-0, docker exec): tests/test_02_database.py, test_03_api.py,
+  #   verdify-db, docker exec): tests/test_02_database.py, test_03_api.py,
   #   test_05_ingestor.py, test_08_observability.py,
   #   test_13_operational_recovery.py. Several mix in offline classes; split
   #   those out before adding them here.

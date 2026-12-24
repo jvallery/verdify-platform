@@ -23,14 +23,15 @@ def migration_columns(table: str) -> set[str]:
     return {word for word in words if word not in {"CHECK", "UNIQUE", "PRIMARY", "CONSTRAINT"}}
 
 
-def test_the_models_declare_every_migration_280_column():
-    assert set(ActivityLogRow.model_fields) == migration_columns("activity_log")
+def test_the_models_declare_the_columns_of_migration_280():
+    # No program reads or writes experiment_id any more; the column goes with the next drop (#2370).
+    assert set(ActivityLogRow.model_fields) == migration_columns("activity_log") - {"experiment_id"}
     assert set(DesiredStateRow.model_fields) == migration_columns("desired_state")
     assert verdify_schemas.ActivityLogRow is ActivityLogRow and verdify_schemas.DesiredStateRow is DesiredStateRow
 
 
 def test_an_activity_row_validates_a_keyed_agent_write():
-    key, experiment = uuid.uuid4(), uuid.uuid4()
+    key = uuid.uuid4()
     row = ActivityLogRow(
         source="agent:steward",
         actor="steward",
@@ -40,10 +41,9 @@ def test_an_activity_row_validates_a_keyed_agent_write():
         reason="dry afternoon",
         request_id=str(key),
         request_sha256=b"\x01" * 32,
-        experiment_id=experiment,
         ts=datetime(2026, 11, 2, 18, tzinfo=UTC),
     )
-    assert row.greenhouse_id == "vallery" and row.request_id == key and row.experiment_id == experiment
+    assert row.greenhouse_id == "vallery" and row.request_id == key
     assert row.model_dump(mode="json")["request_sha256"] == "01" * 32
     forecast = ActivityLogRow(source="system", actor="forecast-engine", action="plan.write", target="preemptive-1")
     assert forecast.detail == {} and forecast.request_id is None

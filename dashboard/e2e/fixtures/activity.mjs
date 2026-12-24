@@ -11,7 +11,7 @@
 import { JASON, clock, iso, openAlert } from "./world.mjs";
 
 const MINUTE = 60_000;
-const entry = (row) => ({ detail: {}, reason: null, state: null, confirmed_at: null, experiment_id: null, request_id: null, ...row });
+const entry = (row) => ({ detail: {}, reason: null, state: null, confirmed_at: null, request_id: null, ...row });
 
 export const FIXTURES = {
   // Three v2 alerts, each with its page (drying, the controller, the review), and an old alert of a retired check

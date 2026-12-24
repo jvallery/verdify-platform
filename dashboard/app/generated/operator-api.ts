@@ -1228,11 +1228,6 @@ export interface components {
             readonly confirmed_at?: string | null;
             /** @description Before and after, e.g. {"before": 1.6, "value": 1.55, "requested": 1.53, "manual": {"before": false, "after": true}}; a plan lists its changes; trigger_id when an agent gave one */
             readonly detail?: Record<string, unknown>;
-            /**
-             * Format: uuid
-             * @description Set when the write landed while an experiment was armed; nothing is refused
-             */
-            readonly experiment_id?: string | null;
             readonly id: number;
             readonly reason?: string | null;
             /**

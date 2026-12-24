@@ -555,22 +555,9 @@ def test_the_meter_health_reads_the_newest_reading(world):
     assert meter(world.after) == ("fresh", NEWEST)
 
 
-def test_furnace_gas_is_filed_as_gas_and_the_old_writer_is_still_accepted(world):
+def test_furnace_gas_is_filed_as_gas(world):
     assert [(r["month"].month, r["category"], r["amount"]) for r in world.after.utility] == [
         (10, "gas", 3.1),
         (11, "electric", 66.6),
         (11, "gas", 7.0),
     ]
-    daily = (ROOT / "ingestor/tasks/daily.py").read_text()
-    [writer] = re.findall(
-        r"INSERT INTO utility_cost \(month, category, amount_usd, notes\).*?updated_at = now\(\)", daily, re.S
-    )
-    writer = writer.replace("$1", "DATE '2026-11-01'").replace("$2", "8.20")
-    rows = undone(world, writer, writer.replace("'gas'", "'propane'"), READS["utility"])
-    assert [(r["category"], r["amount"]) for r in rows if r["month"].month == 11] == [
-        ("electric", 66.6),
-        ("gas", 8.2),
-        ("propane", 8.2),
-    ]
-    with pytest.raises(asyncpg.CheckViolationError):
-        undone(world, writer.replace("'gas'", "'coal'"))

@@ -2,9 +2,9 @@
 
 The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
 VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The database is prepared as
-tests/test_dashboard_db_services.py prepares it (db/schema.sql, the ingestor and MCP logins, migration 280,
-then fn_mcp_armed_assignment_context() from 259's own text). The MCP login then gets exactly the 259 and 261
-grants the services use, read from those migrations, so a statement production would refuse fails here too.
+tests/test_dashboard_db_services.py prepares it (db/schema.sql, the ingestor and MCP logins, migration 280).
+The MCP login then gets exactly the 259 and 261 grants the services use, read from those migrations, so a
+statement production would refuse fails here too.
 
 Covers the acceptance criteria that need PostgreSQL: writes and snapping, the manual rule, the crop band rows
 (fn_zone_vpd_targets and band_anchors.crop_band_anchor_values see the move), the status reasons with their
@@ -20,7 +20,7 @@ import uuid
 
 import pytest
 from test_dashboard_db_280 import MCP, ROOT, connect, install, private_dsn
-from test_dashboard_db_services import EXPERIMENT_COLUMNS, armed_context_sql, owner_execute, owner_fetch
+from test_dashboard_db_services import owner_execute, owner_fetch
 
 from verdify_services import alerts, settings
 from verdify_services.actor import Actor
@@ -77,8 +77,6 @@ def mcp_grants_sql() -> str:
 def dsn():
     value = private_dsn()
     asyncio.run(install(value))
-    asyncio.run(owner_execute(value, EXPERIMENT_COLUMNS))
-    asyncio.run(owner_execute(value, armed_context_sql()))
     asyncio.run(owner_execute(value, mcp_grants_sql()))
     return value
 

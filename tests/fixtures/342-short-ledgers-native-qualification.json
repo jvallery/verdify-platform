@@ -1,0 +1,1037 @@
+{
+  "migration": "342-short-ledgers.sql",
+  "measured_at": "2026-12-24T11:14:00Z",
+  "before": {
+    "api": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
+    "ingestor": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
+  },
+  "qualified_successor": {
+    "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
+    "mcp": "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
+  },
+  "after_rollback": {
+    "api": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
+    "ingestor": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
+    "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
+  },
+  "exact_final_migration_sha256": "9bcaa06e24fca7a6117fda9c91ee637a79e913ef56b1ceaf05356aa269f7b5e3",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "38d3aa9ca0f280d064eb150ec290c725652e8de9dd7e77674d5140c305f8f239",
+  "qualification_source_sha256": "739bb4a8080918a84b4f0bf7402195867f3512e512d45d49b358bbfcfe6f6bdb",
+  "applied_first": [
+    {
+      "migration": "341-objects-without-a-reader.sql",
+      "seq": 341,
+      "sha256": "208b2f2df4d2ff7b01c2dcda123da0b55a78520a290989729c85558d234fb034"
+    }
+  ],
+  "applied_first_seals": {
+    "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
+    "mcp": "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
+  },
+  "prelock": [
+    [
+      "public.alert_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.climate_source_events",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.consumables_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.control_arm_resolutions",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.control_assignments",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.control_experiment_arms",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.control_experiments",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.control_transition_ledger",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.crop_tasks",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.crops",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.daily_checklist_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.daily_checklist_template",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.daily_plan_archive_audit",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.effective_policy_vector_components",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.effective_policy_vectors",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.equipment",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.equipment_aliases",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.equipment_counter_samples",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.equipment_state_source_receipts",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.experiment_context_snapshots",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.experiment_events",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.forecast_action_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.forecast_action_rules",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.forecast_deviation_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.greenhouses",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.harvests",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.idx_equipment_counter_samples_epoch",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.idx_equipment_counter_samples_window",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.idx_equipment_state_source_receipts_chain",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.idx_equipment_state_source_receipts_window",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.knowledge_embeddings",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.lab_results",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.mcp_runtime_boundary_receipt",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.model_predictions",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.nutrient_recipes",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.observational_source_events",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.observations",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.plan_delivery_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.planner_inference_runs",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.planner_lessons",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.planner_trigger_ledger",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_delivery_attempts",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_delivery_outbox",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_proposal_components",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_proposals",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_template_components",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_template_edges",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_templates",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_wire_schema",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.positions",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.qualification_transition_slots",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.runtime_ordinary_login_attestation_receipts",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.schema_migrations",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.setpoint_schedule",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.slack_ai_work_items",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.slack_alert_actions",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.slack_command_audit",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.slack_confirmation_requests",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.slack_notification_events",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.slack_user_roles",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.succession_plan",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.treatments",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_active_plan",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_alert_lifecycle_quality",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_band_trace_latest",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_band_trace_recent",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_clamp_activity_24h",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_climate_action_daily_scorecard",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_climate_action_effectiveness_15m",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_climate_action_effectiveness_5m",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_climate_latest",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_crop_catalog_with_profiles",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_crop_health_trend",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_crop_lifecycle_completeness",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_crop_planting_current",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_cycle_count_audit",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_daily_checklist",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_daily_oscillation",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_daily_oscillation_summary",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_daily_plan_archive_self_check",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_data_pipeline_health",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_data_trust_ledger",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_dli_forensic_history",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_energy_meter_health",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_equipment_alias_resolution",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_equipment_assets_compat",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_equipment_now",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_equipment_relay_map",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_equipment_runtime_today",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_estimated_dli",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_estimated_indoor_light",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_estimated_plant_dli",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_exterior_vpd",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_fan_balance_7d",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_accuracy_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_accuracy_lead_buckets",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_action_outcomes",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_actions_recent",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_latest",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_plan_outcome_mart",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_planning_priors",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_verification_contract",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_forecast_vs_actual",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_gdd",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_greenhouse_id_default_audit",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_greenhouse_state",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_grower_economics_story",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_growth_observation_quality",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_harvest_story",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_heat_in_band_7d",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_heating_staging",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_heating_staging_summary",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_indoor_outdoor_correlation",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_instrumentation_readiness",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_irrigation_accountability",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_irrigation_fertigation_runs",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_irrigation_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_irrigation_minutes_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_irrigation_program_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_irrigation_schedule_current",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_latest_observations",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_light_transmission",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_lighting_circuit_status_now",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_lighting_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_lighting_qualified_minutes_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_lighting_status_now",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_mister_fairness_7d",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_mister_zone_effectiveness",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_monthly_summary",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_nutrient_lab_status",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_open_alerts",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_override_activity_24h",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_accuracy",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_accuracy_72h",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_accuracy_by_day",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_compliance",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_execution_intervals",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_guardrail_scorecard",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_tactical_outcome_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_transition_audit_36h",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_plan_window_scorecard",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_planner_inference_runs",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_planner_trigger_health",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_pressure_group_status",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_realized_solar_night_dryout",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_reboot_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_replay_outdoor_freshness",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_required_sensor_coverage",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_resource_accounting_health",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_runtime_forecast_deviation_log_write",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_setpoint_change_delivery",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_setpoint_delivery_latency",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_setpoint_effective_drift_7d",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_slack_crop_tasks_due",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_slack_forecast_triage",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_slack_guardrail_summary",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_slack_open_alert_threads",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_slack_public_ops_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_soil_status",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_state_durations",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_stress_hours_today",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_succession_gaps",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_succession_plan_readiness",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_succession_timeline",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_vent_mist_assist_7d",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_water_accountability",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_water_budget",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_water_efficiency",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_water_ledger_health",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_weekly_summary",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_zone_disease_risk",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_zone_full",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_zone_temp_delta",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.verdify_embeddings",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.zones",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.blinded_activation_identity",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.blinded_activation_lineage",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.blinded_experiment_events",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.blinded_experiment_lifecycle",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.blinded_exposure_coverage",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.plan_delivery_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.setpoint_plan",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_forecast_plan_outcome_mart",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_irrigation_program_daily",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_irrigation_schedule_current",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_plan_compliance",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_reboot_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.alert_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.crop_catalog",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.crop_events",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.equipment",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.forecast_deviation_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.image_observations",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.observations",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.override_events",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.plan_delivery_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.plan_journal",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.planner_lessons",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.planner_trigger_ledger",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.positions",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.setpoint_changes",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.setpoint_clamps",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.setpoint_plan",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.setpoint_snapshot",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.shelves",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.system_state",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_active_plan",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_crop_catalog_with_profiles",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_crop_history",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_equipment_relay_map",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_equipment_resource_catalog",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_forecast_plan_outcome_mart",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_forecast_verification_contract",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_mister_effectiveness",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_position_current",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.v_zone_full",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.verdify_embeddings",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.weather_forecast",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_lab_publisher_runtime.zones",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.alert_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.climate",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.crops",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.equipment_state",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.plan_delivery_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.plan_journal",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.setpoint_clamps",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.setpoint_plan",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.setpoint_snapshot",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_planner_runtime.weather_forecast",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_setpoint_server_runtime.climate",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_setpoint_server_runtime.equipment_state",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_setpoint_server_runtime.setpoint_changes",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_setpoint_server_runtime.system_state",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_setpoint_server_runtime.v_active_plan",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_vision_runtime.climate",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_vision_runtime.crops",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_vision_runtime.observations",
+      "ACCESS EXCLUSIVE"
+    ]
+  ],
+  "compressed_readers": {
+    "reads": 18,
+    "checked": 32,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "checks": [
+      "the_oldest_and_newest_event_of_each_ledger_are_refused_as_repeats",
+      "every_row_of_35_days_is_back_and_nothing_older",
+      "the_daily_job_runs_once_a_day_and_deletes_nothing_more",
+      "a_day_31_back_keeps_its_figures_and_a_day_34_back_is_refused",
+      "only_the_owner_reads_the_statistics_and_the_ledgers",
+      "every_login_passes_its_check"
+    ],
+    "ledgers": {
+      "equipment_counter_samples": {
+        "rows": 895806,
+        "mb": 288
+      },
+      "equipment_state_source_receipts": {
+        "rows": 99479,
+        "mb": 47
+      },
+      "climate_source_events": {
+        "rows": 49095,
+        "mb": 188
+      },
+      "observational_source_events": {
+        "rows": 1173711,
+        "mb": 598
+      }
+    },
+    "scans_of_the_new_index": 2,
+    "seconds_before_these_checks": 88,
+    "seconds_of_341": 7,
+    "all_passed": true
+  },
+  "native_fixture_sha256": "0b126795f3fa12902f87605aa637d757ab49d1da7e7466228145326f6be4914d",
+  "target": "copy",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "ledger_rows": 340,
+    "ledger_max_seq": 340,
+    "ledger_sha256": "f478b3f554c4f7cf6513e664996b75769c42189163af9d35259f90326e0f4293"
+  }
+}

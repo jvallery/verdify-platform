@@ -19,7 +19,7 @@ const ME = { username: "jason", display_name: "Jason" };
 const entry = (row: Partial<ActivityEntry>): ActivityEntry => ({
   id: 25, ts: denver("07:41"), actor: { source: "dashboard", name: "jason" }, action: "setting.write", target: "mister_engage_kpa",
   detail: { before: 1.6, value: 1.55, manual: { before: false, after: true } }, reason: "Vandas drying", state: "confirmed", confirmed_at: denver("07:42"),
-  experiment_id: null, request_id: null, ...row,
+  request_id: null, ...row,
 });
 const row = (props: Partial<ActivityEntry> = {}) => renderUi(<ol><EventRow entry={entry(props)} catalog={CATALOG} me={ME} id="activity-25" /></ol>);
 

@@ -7,7 +7,7 @@ rejection of bad input.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -19,15 +19,12 @@ from verdify_schemas import (
     Harvest,
     HarvestCreate,
     ImageObservation,
-    IrrigationLog,
-    IrrigationSchedule,
     MaintenanceLog,
     NutrientRecipe,
     ObservationAction,
     SensorRegistry,
     Treatment,
     TreatmentCreate,
-    UtilityCost,
 )
 
 NOW = datetime(2026, 4, 19, 1, 0, tzinfo=UTC)
@@ -139,27 +136,6 @@ class TestObservationActionEnvelope:
         assert isinstance(a.data, TreatmentCreate)
 
 
-class TestIrrigationLog:
-    def test_valid(self):
-        i = IrrigationLog(
-            ts=NOW,
-            zone="center",
-            actual_start=NOW,
-            volume_gal=15.0,
-        )
-        assert i.source == "manual"
-
-
-class TestIrrigationSchedule:
-    def test_valid(self):
-        s = IrrigationSchedule(zone="center", start_time=time(6, 0), duration_s=600, days_of_week=[1, 3, 5])
-        assert s.enabled is True
-
-    def test_rejects_empty_days(self):
-        with pytest.raises(ValidationError):
-            IrrigationSchedule(zone="x", start_time=time(6, 0), duration_s=60, days_of_week=[])
-
-
 class TestMaintenanceLog:
     def test_valid(self):
         m = MaintenanceLog(equipment="fan1", service_type="bearing replacement", cost=85.0)
@@ -242,12 +218,6 @@ class TestCropTargetProfile:
             )
 
 
-class TestUtilityCost:
-    def test_valid(self):
-        u = UtilityCost(month=date(2026, 3, 1), category="electric", amount_usd=142.30, kwh=1203)
-        assert u.category == "electric"
-
-
 class TestImageObservation:
     def test_valid(self):
         img = ImageObservation(
@@ -269,46 +239,6 @@ class TestImageObservation:
                 image_path="/mnt/iris/x.jpg",
                 confidence=1.5,
             )
-
-    def test_accepts_correct_embedding_dim(self):
-        from verdify_schemas import EMBEDDING_DIM
-
-        img = ImageObservation(
-            ts=NOW,
-            camera="x",
-            zone="x",
-            image_path="/mnt/iris/x.jpg",
-            embedding=[0.0] * EMBEDDING_DIM,
-        )
-        assert len(img.embedding) == EMBEDDING_DIM
-
-    def test_rejects_short_embedding(self):
-        from verdify_schemas import EMBEDDING_DIM
-
-        with pytest.raises(ValidationError, match="too_long|too_short|at most|at least"):
-            ImageObservation(
-                ts=NOW,
-                camera="x",
-                zone="x",
-                image_path="/mnt/iris/x.jpg",
-                embedding=[0.0] * (EMBEDDING_DIM - 1),
-            )
-
-    def test_rejects_long_embedding(self):
-        from verdify_schemas import EMBEDDING_DIM
-
-        with pytest.raises(ValidationError, match="too_long|too_short|at most|at least"):
-            ImageObservation(
-                ts=NOW,
-                camera="x",
-                zone="x",
-                image_path="/mnt/iris/x.jpg",
-                embedding=[0.0] * (EMBEDDING_DIM + 1),
-            )
-
-    def test_embedding_optional(self):
-        img = ImageObservation(ts=NOW, camera="x", zone="x", image_path="/mnt/iris/x.jpg")
-        assert img.embedding is None
 
 
 class TestSensorRegistry:

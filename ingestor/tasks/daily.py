@@ -418,65 +418,6 @@ async def grow_light_daily(pool: asyncpg.Pool) -> None:
         f"${ct:.2f}" if ct is not None else "unavailable",
     )
 
-    # ── utility_cost monthly roll-up (idempotent) ──
-    async with pool.acquire() as conn:
-        month_start = yesterday.replace(day=1)
-        row = await conn.fetchrow(
-            """
-            SELECT ROUND(SUM(cost_electric)::numeric, 2) AS ce,
-                   ROUND(SUM(cost_gas)::numeric, 2)      AS cg,
-                   ROUND(SUM(cost_water)::numeric, 2)    AS cw,
-                   ROUND(SUM(kwh_estimated) FILTER (
-                       WHERE cost_electric IS NOT NULL
-                   )::numeric, 2) AS kwh,
-                   ROUND(SUM(
-                       COALESCE(mister_water_gal, 0) + COALESCE(irrigation_water_gal, 0)
-                       + COALESCE(fertigation_water_gal, 0)
-                   ) FILTER (
-                       WHERE cost_water IS NOT NULL
-                   )::numeric, 2) AS gal
-            FROM daily_summary
-            WHERE date >= $1 AND date < ($1 + INTERVAL '1 month')::date
-        """,
-            month_start,
-        )
-        if row and row["ce"] is not None:
-            await conn.execute(
-                """
-                INSERT INTO utility_cost (month, category, amount_usd, kwh, notes)
-                VALUES ($1, 'electric', $2, $3, 'Auto from daily_summary')
-                ON CONFLICT (month, category) DO UPDATE SET
-                    amount_usd = EXCLUDED.amount_usd, kwh = EXCLUDED.kwh, updated_at = now()
-            """,
-                month_start,
-                row["ce"],
-                row["kwh"],
-            )
-        if row and row["cg"] is not None:
-            await conn.execute(
-                """
-                INSERT INTO utility_cost (month, category, amount_usd, notes)
-                VALUES ($1, 'gas', $2, 'Auto from daily_summary')
-                ON CONFLICT (month, category) DO UPDATE SET
-                    amount_usd = EXCLUDED.amount_usd, updated_at = now()
-            """,
-                month_start,
-                row["cg"],
-            )
-        if row and row["cw"] is not None:
-            await conn.execute(
-                """
-                INSERT INTO utility_cost (month, category, amount_usd, gallons, notes)
-                VALUES ($1, 'water', $2, $3, 'Auto from daily_summary')
-                ON CONFLICT (month, category) DO UPDATE SET
-                    amount_usd = EXCLUDED.amount_usd, gallons = EXCLUDED.gallons, updated_at = now()
-            """,
-                month_start,
-                row["cw"],
-                row["gal"],
-            )
-        log.info("utility_cost updated for %s", month_start)
-
 
 # ═════════════════════════════════════════════════════════════════
 # 13. LIVE DAILY SUMMARY (every 1800s = 30 min)

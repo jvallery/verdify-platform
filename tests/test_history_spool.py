@@ -70,7 +70,6 @@ class Database:
 def db(tmp_path, monkeypatch):
     monkeypatch.setenv("VERDIFY_SOURCE_SPOOL_ENABLED", "1")
     monkeypatch.setenv("STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.delenv("VERDIFY_POLICY_VECTOR_MODE", raising=False)
     monkeypatch.setattr(history_spool, "_spool", None)
     monkeypatch.setattr(ingestor, "_climate_event_spool", None)
     monkeypatch.setattr(ingestor.state, "system", {"climate_action": "DEHUM_VENT", "climate_priority_axis": "vpd"})
@@ -252,7 +251,7 @@ def test_the_climate_rows_go_first(db, monkeypatch):
 
     asyncio.run(play())
     assert db.rows == {} and history_spool.spool().backlog()[0] == 3
-    assert "c.ts <= $2" in ingestor._CLIMATE_ACTION_LOG_INSERT_LEGACY
+    assert "c.ts <= $2" in ingestor._CLIMATE_ACTION_LOG_INSERT
 
 
 def test_without_a_state_volume_the_error_is_raised_as_before(db, monkeypatch):

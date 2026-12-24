@@ -493,7 +493,6 @@ def test_a_concurrent_request_with_the_same_key_that_recorded_first_wins():
         "reason": None,
         "request_id": key,
         "request_sha256": activity.request_hash("API-20", "grow_light_main", request),
-        "experiment_id": None,
     }
     written = asyncio.run(lights.record(conn, JASON, "main", "on", "confirmed", None, key))
     assert written.replayed is True and written.value.result == "timeout" and written.value.activity_id == 7

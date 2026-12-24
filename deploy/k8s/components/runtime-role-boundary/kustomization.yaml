@@ -4,8 +4,8 @@ kind: Component
 # Ordinary API/ingestor database-owner retirement (migration 217). Production
 # adopts this component only after the four protected Secret keys have a
 # metadata-only reconciliation receipt. The PreSync bootstrap installs and
-# attests both roles before the rollout while the experiment remains OFF; each
-# ordinary process independently attests its exact login/duty pair at startup.
+# attests both roles before the rollout; each ordinary process independently
+# attests its exact login/duty pair at startup.
 resources:
   - bootstrap-job.yaml
   - mcp-bootstrap-job.yaml

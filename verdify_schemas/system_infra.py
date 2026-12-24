@@ -4,13 +4,11 @@
 - ESP32LogRow: remote log line aggregated from the controller
 - DataGap: backfill bookkeeping — tracks every interval where telemetry
   stopped (ingestor restart, network drop, ESP32 reboot, etc.)
-- UtilityCost: monthly invoice reconciliation for electric/gas/water
 """
 
 from __future__ import annotations
 
 from datetime import date as DateType
-from decimal import Decimal
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -68,22 +66,3 @@ class DataGap(BaseModel):
     reason: str = "ingestor_restart"
     backfill_status: DataGapStatus = "pending"
     created_at: AwareDatetime | None = None
-
-
-UtilityCategory = Literal["electric", "gas", "water", "other"]
-
-
-class UtilityCost(BaseModel):
-    """utility_cost table row — one row per category per month."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: int | None = None
-    month: DateType
-    category: str = Field(..., min_length=1)
-    amount_usd: Decimal = Field(..., ge=0)
-    kwh: Decimal | None = Field(default=None, ge=0)
-    gallons: Decimal | None = Field(default=None, ge=0)
-    notes: str | None = None
-    created_at: AwareDatetime | None = None
-    updated_at: AwareDatetime | None = None

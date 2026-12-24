@@ -660,10 +660,35 @@ def test_pin_writes_atomically_and_reads_back(monkeypatch):
     assert cluster.calls[-1][-2:] == ["cat", "/srv/verdify/state/expected-firmware-version"]
 
 
-def test_pin_without_submit_writes_nothing(monkeypatch):
-    cluster = FakeCluster("2026.11.3.0435.5e24d07c")
+@pytest.mark.parametrize("pod", ["verdify-db-0", "verdify-db-1"])
+def test_pin_without_submit_reads_the_statefulset_pod(monkeypatch, pod):
+    versions = {pod: "2026.11.3.0435.5e24d07c"}
+    cluster = FakeCluster(versions[pod])
+
+    def lookup(argv, text):
+        target = argv[argv.index("exec") + 1]
+        assert argv[argv.index("exec") + 2 :][:4] == ["-c", "postgres", "--", "psql"]
+        return versions[pod if target == "statefulset/verdify-db" else target] + "\n"
+
+    monkeypatch.setattr(cluster, "check_output", lookup)
     monkeypatch.setattr(jobs, "subprocess", cluster)
-    assert jobs.pin_expected_version(["kubectl"], "2026.11.3.0435.5e24d07c", submit=False)["written"] is False
+    assert jobs.pin_expected_version(["kubectl"], versions[pod], submit=False)["written"] is False
+    assert cluster.writes == []
+
+
+def test_pin_failed_database_lookup_never_guesses_a_pod_or_writes(monkeypatch):
+    cluster = FakeCluster("unused")
+
+    def unavailable(argv, text):
+        cluster.calls.append(argv)
+        raise subprocess.CalledProcessError(1, argv)
+
+    monkeypatch.setattr(cluster, "check_output", unavailable)
+    monkeypatch.setattr(jobs, "subprocess", cluster)
+    with pytest.raises(subprocess.CalledProcessError):
+        jobs.pin_expected_version(["kubectl"], "2026.11.3.0435.5e24d07c", submit=True)
+    assert len(cluster.calls) == 1
+    assert "statefulset/verdify-db" in cluster.calls[0]
     assert cluster.writes == []
 
 

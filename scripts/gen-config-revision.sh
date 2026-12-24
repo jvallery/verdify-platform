@@ -1,29 +1,18 @@
 #!/usr/bin/env bash
-# gen-config-revision.sh — GitOps-owned config-revision rollout trigger (#587,
-# audit §8.10 in docs/research/planner-efficacy-current-firmware-2026-08-14.md).
+# gen-config-revision.sh — restarts the pods that read verdify-config when it changes (#587).
 #
-# WHY: the fixed-name verdify-config ConfigMap is consumed via envFrom by
-# api / mcp / ingestor / migration-job / planner / setpoint-server /
-# lab-publisher (the mounted gather-script ConfigMap retired with the plan
-# cycle, climate refactor 4.2). Editing one of
-# these ConfigMaps does NOT restart any pod — a
-# flag flip (e.g. VERDIFY_POLICY_VECTOR_MODE at a §8.10 rollout
-# step) would silently not take effect until some unrelated rollout. This
-# script maintains a deterministic content hash of every runtime ConfigMap
-# source as the `verdify.io/config-revision` pod-template annotation on the five
-# long-running env consumers, so a config edit changes the pod template and
-# the next ArgoCD sync rolls exactly those pods.
+# WHY: api, mcp, ingestor and setpoint-server read the ConfigMap verdify-config
+# through envFrom. An edit of the ConfigMap restarts no pod, so a new value would
+# wait for the next unrelated rollout. This script writes a hash of the ConfigMap's
+# sources as the annotation `verdify.io/config-revision` into the pod templates of
+# these four. An edit then changes the templates, and the next Argo CD sync
+# restarts exactly these pods.
 #
-# HASH INPUT (canonical, no-arg invocation): the base ConfigMap, PLUS every
-# overlay file that patches the verdify-config ConfigMap (device-write /
-# publish-all / hermes-url / gather-script-env / future experiment patches),
-# discovered by content, sorted, hashed via sha256sum of the file list. The
-# overlay patches are deliberately included: the §8.10 rollout steps flip
-# flags in the PROD OVERLAY patch, and those edits must bump the revision
-# too. The blast radius is intentionally one shared revision across overlays
-# (a config edit for either overlay rolls both at their next gated sync) —
-# restarts are ArgoCD-manual-sync-gated, and the ingestor keeps its gated
-# single-writer Recreate semantics.
+# HASH INPUT (canonical, no argument): the base ConfigMap and every overlay file
+# that patches verdify-config, found by content, sorted, hashed with sha256sum.
+# Production's own values stand in such patches (overlays/prod), so an edit there
+# changes the revision too. All overlays share one revision. A sync is started by
+# hand, and the ingestor keeps its single-writer Recreate strategy.
 #
 # USAGE:
 #   scripts/gen-config-revision.sh                 # rewrite annotations in place (idempotent)
@@ -63,7 +52,7 @@ for arg in "$@"; do
   case "$arg" in
     --check) mode="check" ;;
     --print) mode="print" ;;
-    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) overlays+=("$arg") ;;
   esac
 done
@@ -98,27 +87,7 @@ done
 # Deterministic order + repo-relative paths inside the hashed text.
 mapfile -t inputs < <(printf '%s\n' "${inputs[@]}" | LC_ALL=C sort -u)
 
-# Retired inputs: the recorded sha256sum line of a verdify-config patch whose
-# overlay was deleted. Removing an overlay is not a config change, so its line
-# stays in the canonical hash and the committed revision (and every pod
-# template) is unchanged; otherwise deleting the file would Recreate the sole
-# device writer on the next sync. Canonical only; scoped --print never adds it.
-# Drop a line together with the next real verdify-config edit, which bumps the
-# revision anyway.
-RETIRED_INPUTS=(
-  # #1538: deploy/k8s/overlays/prod-dark (unreferenced device-dark overlay).
-  "bac02ea9dcab398e90d3ccc3de8c6b78405e2bf8dbed3c2be8b888e73d813ecf  deploy/k8s/overlays/prod-dark/device-write-configmap.yaml"
-)
-
-digest_lines() {
-  sha256sum "${inputs[@]}"
-  if [ "${#overlays[@]}" -eq 0 ]; then
-    printf '%s\n' "${RETIRED_INPUTS[@]}"
-  fi
-}
-
-# Order the lines by path (the second field), as sha256sum of the sorted list did.
-revision="$(digest_lines | LC_ALL=C sort -k2 | sha256sum | cut -c1-12)"
+revision="$(sha256sum "${inputs[@]}" | sha256sum | cut -c1-12)"
 
 if [ "$mode" = "print" ]; then
   echo "$revision"

@@ -21,33 +21,6 @@ from .tunables import TunableParameter
 AlertSeverity = Literal["info", "warning", "critical"]
 AlertCategory = Literal["sensor", "equipment", "climate", "water", "system"]
 AlertDisposition = Literal["open", "acknowledged", "resolved", "suppressed"]
-ComponentExperimentIntegrityReason = Literal[
-    "multiple_open_exposures",
-    "terminal_experiment_capability_enabled",
-    "open_exposure_work_expired",
-    "expired_work_not_terminal",
-    "baseline_artifact_missing",
-    "confirmed_baseline_recovery_missing",
-    "runtime_generation_missing",
-    "facility_emergency_hold",
-    "preexposure_state_mismatch",
-    "open_exposure_observation_missing",
-    "open_exposure_observation_stale",
-    "open_exposure_state_mismatch",
-    "open_admission_without_current_work",
-    "completed_with_incomplete_outcomes",
-    "baseline_recovery_in_progress",
-    "runtime_fault_requires_recovery",
-]
-ComponentExperimentObservationTruth = Literal[
-    "future_identity_masked",
-    "no_current_work",
-    "expected_state_missing",
-    "unobserved",
-    "stale",
-    "mismatch",
-    "exact",
-]
 AlertType = Literal[
     "alert_validation_failed",
     "band_anchor_db_read_failed",
@@ -96,7 +69,6 @@ AlertType = Literal[
     "lighting_cfg_threshold_drift",
     "climate_action_proof_stale",
     "clock_unconfirmed",
-    "component_experiment_integrity",
     "plan_context_failed",
     "plan_not_delivered",
     "planner_band_ownership_drift",
@@ -114,7 +86,6 @@ AlertType = Literal[
     "sensor_offline",
     "setpoint_delivery_stuck",
     "setpoint_unconfirmed",
-    "site_content_stale",
     "soil_dryout",
     "soil_sensor_offline",
     "temp_safety",
@@ -183,7 +154,6 @@ ALERT_TYPES: tuple[str, ...] = (
     "lighting_cfg_threshold_drift",
     "climate_action_proof_stale",
     "clock_unconfirmed",
-    "component_experiment_integrity",
     "plan_context_failed",
     "plan_not_delivered",
     "planner_band_ownership_drift",
@@ -201,7 +171,6 @@ ALERT_TYPES: tuple[str, ...] = (
     "sensor_offline",
     "setpoint_delivery_stuck",
     "setpoint_unconfirmed",
-    "site_content_stale",
     "soil_dryout",
     "soil_sensor_offline",
     "temp_safety",
@@ -353,19 +322,6 @@ class ClimateActionProofStaleDetails(_DetailsBase):
     age_s: int | None = Field(default=None, ge=0)
     latest_ts: AwareDatetime | None = None
     proof_missing: str | None = None
-
-
-class SiteContentStaleDetails(_DetailsBase):
-    # site_content RAG snapshot watermark did not advance back inside the
-    # cadence window after a refresh pass (#43/#400): the corpus root was
-    # unavailable in the runtime environment (docs tree missing from the
-    # image), so Iris keeps serving a stale corpus.
-    # age_s/max_updated_at None == empty table (nothing to serve).
-    age_s: int | None = Field(default=None, ge=0)
-    max_updated_at: AwareDatetime | None = None
-    rows_refreshed: int = Field(..., ge=0)
-    window_s: int = Field(..., gt=0)
-    corpus_roots: list[str] = Field(default_factory=list)
 
 
 class ESP32RebootDetails(_DetailsBase):
@@ -705,23 +661,6 @@ class AlertValidationFailedDetails(_DetailsBase):
     original_severity: str
     validation_error: str
     producer: str | None = None
-
-
-class ComponentExperimentIntegrityDetails(_DetailsBase):
-    experiment_id: str = Field(..., min_length=36, max_length=36)
-    lifecycle_status: str
-    execution_phase: str
-    admission_state: str
-    safety_state: str
-    reason: ComponentExperimentIntegrityReason
-    operation_kind: str | None = None
-    observation_truth: ComponentExperimentObservationTruth
-    observation_age_seconds: int | None = Field(default=None, ge=0)
-    open_exposure_count: int = Field(..., ge=0)
-    writer_generation: int | None = Field(default=None, ge=0)
-    connection_generation: int | None = Field(default=None, ge=0)
-    outcomes_complete: bool
-    rollback_ready: bool
 
 
 class _AlertBase(BaseModel):
@@ -1116,11 +1055,6 @@ class ClimateActionProofStaleAlert(_AlertBase):
     details: ClimateActionProofStaleDetails
 
 
-class SiteContentStaleAlert(_AlertBase):
-    alert_type: Literal["site_content_stale"]
-    details: SiteContentStaleDetails
-
-
 class ESP32RebootAlert(_AlertBase):
     alert_type: Literal["esp32_reboot"]
     details: ESP32RebootDetails
@@ -1289,11 +1223,6 @@ class PlanContextFailedAlert(_AlertBase):
 class AlertValidationFailedAlert(_AlertBase):
     alert_type: Literal["alert_validation_failed"]
     details: AlertValidationFailedDetails
-
-
-class ComponentExperimentIntegrityAlert(_AlertBase):
-    alert_type: Literal["component_experiment_integrity"]
-    details: ComponentExperimentIntegrityDetails
 
 
 class WriterAbsentDetails(_DetailsBase):
@@ -1503,7 +1432,6 @@ AlertEnvelopeUnion = Annotated[
     | LeakDetectedAlert
     | LightingCfgThresholdDriftAlert
     | ClimateActionProofStaleAlert
-    | ComponentExperimentIntegrityAlert
     | PlanContextFailedAlert
     | PlannerBandOwnershipDriftAlert
     | PlannerEvaluationMissedAlert
@@ -1522,7 +1450,6 @@ AlertEnvelopeUnion = Annotated[
     | PlanNotDeliveredAlert
     | ClockUnconfirmedAlert
     | SetpointUnconfirmedAlert
-    | SiteContentStaleAlert
     | SoilDryoutAlert
     | SoilSensorOfflineAlert
     | TempSafetyAlert

@@ -1,7 +1,9 @@
 """Fail-closed delivery contract for the oversized Grafana dashboard ConfigMaps."""
 
+import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,3 +26,19 @@ def test_changed_oversized_buckets_use_in_place_replace_without_force():
 
 def test_the_older_dashboards_keep_the_ssa_contract():
     assert _sync_option(3) == "ServerSideApply=true"
+
+
+def _panels(panels):
+    for panel in panels:
+        yield panel
+        yield from _panels(panel.get("panels", []))
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "grafana").rglob("*.json")), ids=lambda path: path.name)
+def test_no_panel_number_is_used_twice(path):
+    # A link to one panel and a render of it name the number: with two of them Grafana takes either.
+    board = json.loads(path.read_text())
+    if not isinstance(board, dict) or "panels" not in board:
+        pytest.skip("not a dashboard")
+    numbers = [panel["id"] for panel in _panels(board["panels"]) if "id" in panel]
+    assert sorted(numbers) == sorted(set(numbers))

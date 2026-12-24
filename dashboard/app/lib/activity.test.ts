@@ -19,7 +19,7 @@ const CATALOG = catalogOf([
 ] as unknown as Setting[]);
 const entry = (row: Partial<ActivityEntry>): ActivityEntry => ({
   id: 1, ts: "2026-11-02T14:41:00Z", actor: { source: "dashboard", name: "jason" }, action: "setting.write", target: "mister_engage_kpa", detail: {}, reason: null,
-  state: null, confirmed_at: null, experiment_id: null, request_id: null, ...row,
+  state: null, confirmed_at: null, request_id: null, ...row,
 });
 
 test("the view comes from the URL, and a link changes only what it names", () => {
@@ -41,7 +41,7 @@ test("alerts group by status in API order: a status this build does not know sta
   expect([groups.open, groups.acknowledged, groups.closed].map((rows) => rows.map((alert) => alert.id))).toEqual([[1, 4, 6], [2], [3, 5]]);
 });
 
-test("each alert type opens the v2 page that explains it (A-02); a retired check and the lab site's have none", () => {
+test("each alert type opens the v2 page that explains it (A-02); a retired check has none", () => {
   const page = (alert_type: string, category = "system") => alertPage({ alert_type, category } as Alert)?.to ?? null;
   expect([
     page("drying_refused_all_day"), page("drying_meter_fault"), page("law_state_stale"), page("band_anchor_db_read_failed"), page("esp32_reboot"), page("law_constants_mismatch"),
@@ -57,9 +57,8 @@ test("each alert type opens the v2 page that explains it (A-02); a retired check
   expect([page("new_water_check", "water"), page("new_climate_check", "climate"), page("new_probe_check", "sensor"), page("new_host_check", "system")])
     .toEqual(["/water", "/climate", "/system/data", null]);
   for (const type of HISTORICAL_ALERT_TYPES) expect(page(type, "climate"), type).toBeNull();
-  expect(page("site_content_stale")).toBeNull();
-  // Every type with words, retired checks and the lab site's aside, has a page.
-  const without = Object.keys(WORDS.alert_type).filter((type) => !HISTORICAL_ALERT_TYPES.has(type) && type !== "site_content_stale" && page(type, "system") === null);
+  // Every type with words, the retired checks aside, has a page.
+  const without = Object.keys(WORDS.alert_type).filter((type) => !HISTORICAL_ALERT_TYPES.has(type) && page(type, "system") === null);
   expect(without).toEqual([]);
 });
 
@@ -108,7 +107,7 @@ test("set by hand reads only when the write left the item set by hand or took th
     .toEqual(["set by hand", "set by hand", "no longer set by hand", null, "set by hand", null]);
 });
 
-test("a band save reads its edges; an old settings row reads from either writer's shape, a rule by its name or id, and no study", () => {
+test("a band save reads its edges; an old settings row reads from either writer's shape, and a rule by its name or id", () => {
   const band = entry({ action: "band.write", target: "house band", detail: { changes: [{ param: "band_temp_low_sr", desired_id: 9, before: 60, value: 62 }] } });
   expect(entryTitle(band, CATALOG)).toBe("Changed the band");
   // A band edge reads in words with its unit, even where the catalog does not list it (C6).
@@ -119,7 +118,7 @@ test("a band save reads its edges; an old settings row reads from either writer'
   // A change timed on another day than the row carries its date.
   expect(entryTitle(iris, CATALOG)).toBe("Settings written before the climate law");
   expect(plain(entryFacts(iris, CATALOG))).toEqual(["VPD Mister Engage 1.70 kPa from Nov 3, 13:00"]);
-  const rule = entry({ action: "plan.write", target: "preemptive-1", experiment_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", detail: { changes: [], rule_id: 7 } });
+  const rule = entry({ action: "plan.write", target: "preemptive-1", detail: { changes: [], rule_id: 7 } });
   expect(entryFacts(rule, CATALOG)).toEqual(["rule 7"]);
   // A named rule reads by its name alone, as the forecast engine's row does ("· rule “hot afternoon”").
   const named = entry({ action: "plan.write", target: "preemptive-2", detail: { changes: [{ param: "mister_engage_kpa", before: 1.6, value: 1.5 }], rule: "hot afternoon", rule_id: 3 } });

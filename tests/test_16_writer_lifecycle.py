@@ -6,6 +6,7 @@ import asyncio
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -408,6 +409,37 @@ async def test_physical_command_timeout_is_terminal_unknown_and_writer_recovers(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("lease", "writer_lease_not_held"),
+        ("reconnect", "transport_generation_changed"),
+        ("client", "transport_client_changed"),
+    ],
+)
+async def test_a_batch_stops_when_the_right_to_write_goes_between_two_commands(monkeypatch, fault, reason):
+    lease = {"held": True}
+    calls: list[int] = []
+
+    async def command(key, _value):
+        calls.append(key)
+        if fault == "lease":
+            lease["held"] = False
+        elif fault == "reconnect":
+            shared.transport_generation = 5
+        else:
+            shared.esp32["client"] = SimpleNamespace(number_command=command)
+
+    _install_number_client(command)
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    result = await esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number"), ("cmd_2", 2.0, "number")])
+
+    assert calls == [1]
+    assert [outcome.status for outcome in result.outcomes] == ["sent", "failed"]
+    assert result.outcomes[1].reason == reason
+
+
+@pytest.mark.asyncio
 async def test_queued_request_cannot_cross_transport_generation():
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -477,6 +509,80 @@ async def test_lease_is_rechecked_after_pacing_inside_physical_lock(monkeypatch)
     assert calls == []
     assert result.failed_count == 1
     assert result.outcomes[0].reason == "writer_lease_not_held"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("lease", "writer_lease_not_held"),
+        ("reconnect", "transport_generation_changed"),
+        ("client", "transport_client_changed"),
+    ],
+)
+async def test_a_write_that_waits_for_the_physical_lock_asks_again_when_it_gets_it(monkeypatch, fault, reason):
+    """An irrigation program can hold the lock. What was true before the wait does not count after it."""
+    lease = {"held": True}
+    calls: list[int] = []
+
+    async def command(key, _value):
+        calls.append(key)
+
+    _install_number_client(command)
+    monkeypatch.setattr(shared, "writer_lease_held", lambda: lease["held"])
+    esp32_push._reset_queue_for_loop(asyncio.get_running_loop())
+    lock = esp32_push._PUSH_LOCK
+    async with lock:
+        task = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number")]))
+        while not lock._waiters:  # the write passed its first check and waits
+            assert not task.done()
+            await asyncio.sleep(0)
+        if fault == "lease":
+            lease["held"] = False
+        elif fault == "reconnect":
+            shared.transport_generation = 5
+        else:
+            shared.esp32["client"] = SimpleNamespace(number_command=command)
+    result = await asyncio.wait_for(task, timeout=60)
+
+    assert calls == []
+    assert result.outcomes[0].status == "failed"
+    assert result.outcomes[0].reason == reason
+
+
+@pytest.mark.asyncio
+async def test_a_write_queued_behind_a_lost_lifecycle_store_ends_without_a_send(monkeypatch):
+    """The writer blocks itself, and nobody who already waited in its queue waits forever."""
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls: list[int] = []
+
+    async def command(key, _value):
+        calls.append(key)
+
+    _install_number_client(command)
+    monkeypatch.setattr(esp32_push, "_LIFECYCLE_CALLBACK_ATTEMPTS", 1)
+
+    async def on_state(outcomes):
+        if outcomes[0].status == "sent":
+            entered.set()
+            await release.wait()
+            raise ConnectionError("lifecycle store is gone")
+
+    first = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_1", 1.0, "number")], on_state=on_state))
+    await asyncio.wait_for(entered.wait(), timeout=60)
+    waiting = asyncio.create_task(esp32_push.push_to_esp32_detailed([("cmd_2", 2.0, "number")]))
+    while not esp32_push._REQUESTS:
+        assert not waiting.done()
+        await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(first, timeout=60)
+    result = await asyncio.wait_for(waiting, timeout=60)
+
+    assert calls == [1]
+    assert result.failed_count == 1
+    assert result.outcomes[0].reason == "lifecycle_persistence_unavailable"
+    assert shared.recently_pushed_values == {}
+    assert shared.writer_fatal_event.is_set()
 
 
 @pytest.mark.asyncio

@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from verdify_schemas.activity import REASON_MAX_LENGTH
-from verdify_services import activity, alerts
+from verdify_services import alerts
 from verdify_services.actor import Actor
 from verdify_services.problems import ServiceError
 
@@ -172,10 +172,8 @@ class FakeAlertDB:
 
     async def fetchval(self, sql, *args):
         self.sql.append(sql)
-        if sql == activity.ARMED_EXPERIMENT_SQL:
-            return None
         if sql.startswith("INSERT INTO public.activity_log"):
-            gh, source, actor, action, target, detail, reason, request_id, digest, experiment_id = args
+            gh, source, actor, action, target, detail, reason, request_id, digest = args
             self.activity.append(
                 {
                     "id": len(self.activity) + 1,
@@ -189,7 +187,6 @@ class FakeAlertDB:
                     "reason": reason,
                     "request_id": request_id,
                     "request_sha256": digest,
-                    "experiment_id": experiment_id,
                 }
             )
             return len(self.activity)

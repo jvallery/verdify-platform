@@ -55,9 +55,7 @@ Status: Draft v2 (2026-11-01)
   CONFIRMED (the `setpoint_unconfirmed` window): a display state, not a gate. Run and stop show the relay edge and the
   line's `irr_state`.
 - **Attribution.** Every write records source (`dashboard`, `iris`, `agent:<name>` or `system`), actor (the person's
-  Authentik username, the agent's name or `forecast-engine`), time and an optional reason in `activity_log`. A write made while an
-  experiment is armed goes ahead and carries the experiment id; nothing is refused (D-IRP-26 is dropped for now,
-  Round 2).
+  Authentik username, the agent's name or `forecast-engine`), time and an optional reason in `activity_log`.
 - **Two roles.** Operator (full control) and viewer (read-only), from the Authentik groups
   `verdify-dashboard-operators` and `verdify-dashboard-viewers`; MFA happens at sign-in.
 - **One switch.** `DASHBOARD_WRITES_ENABLED` turns dashboard writes off for rollback; Stop is never blocked.
@@ -515,7 +513,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 *P1 · MVP · Water.* As the owner-operator, I want each mister zone on VPD control, a schedule, both or neither, so that center stays on VPD and I add schedules where I want them.
 - L04, L07 and L09 each have `vpd_member` and `schedule_member` switches (line fields, API-IRR-08) in any combination; the seed is L04 VPD only; both off reads "This zone will not mist automatically"; fog shows "climate only".
 - Turning Schedule on for a line with no check needs the "Checked" box (nozzles, coverage, walkway; D-IRP-08); each switch is confirmed by the program hash, and the zone's VPD source reads own probe, peer probes or house average.
-- With more than one VPD member, the existing rank arbiter picks the zone (center rank 1); a change made while an experiment is armed goes ahead and carries the experiment id, and nothing is refused.
+- With more than one VPD member, the existing rank arbiter picks the zone (center rank 1).
 
 #### US-WAT-11 · Mist windows
 *P1 · MVP · Water.* As the owner-operator, I want mist schedules on schedule-member zones, so that misters water on a timer as well as on VPD.
@@ -604,7 +602,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 *P1, P3 · MVP · Settings.* As the owner-operator, I want each setting to show the device value next to any pending request, so that I never mistake a request for a fact.
 - The device value is the newest `cfg_*` readback in `setpoint_snapshot`, in canonical decimals (float32 1.6 shows as 1.6), with its age; a readback matches within half a grid step, not a percentage dead-band, so `site_pressure_hpa` 840 → 845 reads REQUESTED until the device reports 845.
 - A request reads REQUESTED, then CONFIRMED, or NOT CONFIRMED with no match within 5 minutes, and a late readback turns it CONFIRMED by itself; the dispatcher re-sends a differing value on every pass, so there is no "Send again". The requested value never replaces the device value until confirmed.
-- A REQUESTED row older than 60 s, or a NOT CONFIRMED one, shows the platform's reason when it has one: "Clamped to 2.00 kPa: <guard>" (`setpoint_clamps`), "Sent HH:MM; waiting: controller heap low" or "Sent HH:MM; push failed: <status>" (`setpoint_changes.delivery_status`), "Held by experiment <id>: applies when it ends", "Ingestor not running since HH:MM" or "Controller not reporting since HH:MM"; otherwise "Sent HH:MM; no matching readback yet", or "No matching readback yet" when the send time is not known.
+- A REQUESTED row older than 60 s, or a NOT CONFIRMED one, shows the platform's reason when it has one: "Clamped to 2.00 kPa: <guard>" (`setpoint_clamps`), "Sent HH:MM; waiting: controller heap low" or "Sent HH:MM; push failed: <status>" (`setpoint_changes.delivery_status`), "Ingestor not running since HH:MM" or "Controller not reporting since HH:MM"; otherwise "Sent HH:MM; no matching readback yet", or "No matching readback yet" when the send time is not known.
 
 #### US-SET-03 · Change a setting
 *P1 · MVP · Settings.* As the owner-operator, I want to change any editable setting from the dashboard, so that I never need SQL, ESPHome or Home Assistant for it.
@@ -639,7 +637,6 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 *P1, P4 · MVP · Activity.* As the owner-operator, I want every write by anyone in one time-ordered log, so that I always know who changed what and why.
 - `activity_log` (API-17) records every write with source (`dashboard`, `iris`, `agent:<name>` or `system`), actor, action (`setting.write`, `setting.release`, `plan.write`, `alert.ack`, `alert.resolve`, `irrigation.*`), target, before → after, reason and readback outcome; an Iris plan is one entry listing its changes. Iris `set_tunable` one-shots and forecast-rule writes (source `system`, actor `forecast-engine`) are included: a test writes through `set_plan`, `set_tunable` and the forecast engine and finds exactly one row for each.
 - Filters by source, actor, action and target; every setting and line links to its filtered log.
-- A write made while an experiment is armed (a `control_experiments` row armed or running) carries that experiment id on its own row and shows as a deviation from it; nothing is refused.
 
 #### US-ACT-02 · Open alerts
 *P1, P2 · MVP · Activity.* As a caretaker, I want the open alerts in plain words with their age, so that I know what needs someone.
@@ -702,7 +699,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-PLT-01 · Zones and crops on a map
 *P1, P2 · Later · Plants.* As the owner-operator, I want a greenhouse map with zones, positions, crops, probes and cameras, so that I see what grows where.
-- The map draws zones and positions from the topology tables (`zones`, `water_systems`) with each crop and the lines that water it.
+- The map draws zones and positions from the topology tables (`zones`, `shelves`, `positions`) with each crop and the lines that water it.
 - Selecting a crop shows its health trend and its zone's charts.
 
 #### US-PLT-02 · Log an observation with a photo

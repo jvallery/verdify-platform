@@ -51,7 +51,9 @@ def test_base_backup_reads_the_database_volume_read_only(rendered):
     assert container["image"] == _db_image(rendered)
     assert container["securityContext"]["readOnlyRootFilesystem"] is True
     claims = {v["name"]: v["persistentVolumeClaim"] for v in pod["volumes"] if "persistentVolumeClaim" in v}
-    assert claims == {"db-data": {"claimName": "db-data-verdify-db-0", "readOnly": True}}
+    # The number the database begins at (after a recovery not 0): from another one the backup would copy old files.
+    first = (_get(rendered, "StatefulSet", "verdify-db")["spec"].get("ordinals") or {}).get("start", 0)
+    assert claims == {"db-data": {"claimName": f"db-data-verdify-db-{first}", "readOnly": True}}
     mounts = {m["name"]: m for m in container["volumeMounts"]}
     assert mounts["db-data"]["readOnly"] is True
     assert _secret_refs(container) == {"verdify-app-secrets", "verdify-db-archive-s3-writer"}
@@ -60,6 +62,16 @@ def test_base_backup_reads_the_database_volume_read_only(rendered):
     env = {e["name"]: e.get("value") for e in container["env"]}
     assert env["ARCHIVE_DESTINATION"].startswith("s3://verdify-db-archive/")
     assert env["ARCHIVE_RETENTION"].startswith("RECOVERY WINDOW OF ")
+
+
+def test_the_server_its_backup_and_the_drill_name_the_same_archive(rendered):
+    (server,) = _get(rendered, "StatefulSet", "verdify-db")["spec"]["template"]["spec"]["containers"]
+    (command,) = [arg for arg in server["args"] if arg.startswith("archive_command=")]
+    names = {command.split()[-2]}
+    for cron in ("verdify-db-base-backup", "verdify-db-pitr-drill"):
+        (container,) = _get(rendered, "CronJob", cron)["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+        names |= {e["value"] for e in container["env"] if e["name"] == "ARCHIVE_SERVER_NAME"}
+    assert len(names) == 1, names
 
 
 def test_pitr_drill_is_isolated_and_reads_with_the_reader_key(rendered):

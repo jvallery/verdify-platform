@@ -16,17 +16,11 @@ from verdify_schemas import (
     CropCatalogEntry,
     CropProfileHour,
     Equipment,
-    EquipmentAlias,
     EquipmentCreate,
     Greenhouse,
     PositionCreate,
-    PressureGroupCreate,
     ResourceCoefficient,
-    Sensor,
-    SensorCreate,
     ShelfCreate,
-    SwitchCreate,
-    WaterSystemCreate,
     Zone,
     ZoneCreate,
     ZoneUpdate,
@@ -162,41 +156,6 @@ class TestPosition:
             )
 
 
-class TestSensor:
-    def test_valid(self):
-        s = SensorCreate(
-            greenhouse_id="vallery",
-            slug="climate.south_temp",
-            zone_id=1,
-            kind="climate_probe",
-            protocol="modbus_rtu",
-            modbus_addr=4,
-            unit="fahrenheit",
-            source_table="climate",
-            source_column="temp_south",
-            expected_interval_s=10,
-        )
-        assert s.slug == "climate.south_temp"
-
-    def test_dotted_slug_allowed(self):
-        s = SensorCreate(
-            greenhouse_id="vallery",
-            slug="soil.south_moisture",
-            kind="soil_probe",
-            protocol="modbus_rtu",
-        )
-        assert "." in s.slug
-
-    def test_row_model(self):
-        s = Sensor(
-            greenhouse_id="vallery",
-            slug="climate.south_temp",
-            kind="climate_probe",
-            protocol="modbus_rtu",
-        )
-        assert s.is_active is True
-
-
 class TestEquipment:
     def test_valid_known_slug(self):
         e = EquipmentCreate(
@@ -231,17 +190,7 @@ class TestEquipment:
         )
         assert e.is_active is True
 
-    def test_alias_and_resource_coefficient_contracts(self):
-        now = datetime.now(UTC)
-        alias = EquipmentAlias(
-            greenhouse_id="vallery",
-            alias_slug="gl1",
-            equipment_id=1,
-            alias_kind="legacy_catalog",
-            source="migration_193",
-            evidence_ref="issue:#437",
-            valid_from=now,
-        )
+    def test_resource_coefficient_contract(self):
         coefficient = ResourceCoefficient(
             equipment_id=1,
             resource_kind="electric_watts",
@@ -252,10 +201,9 @@ class TestEquipment:
             coefficient_source="meter_fit",
             revision="meter_fit_2026_07_09",
             evidence_ref="issue:#437",
-            valid_from=now,
+            valid_from=datetime.now(UTC),
             is_model_default=True,
         )
-        assert alias.alias_slug == "gl1"
         assert coefficient.lower_bound < coefficient.nominal_value < coefficient.upper_bound
 
     def test_resource_coefficient_rejects_false_precision_bounds(self):
@@ -272,88 +220,6 @@ class TestEquipment:
                 evidence_ref="fixture",
                 valid_from=datetime.now(UTC),
             )
-
-
-class TestSwitch:
-    def test_valid(self):
-        s = SwitchCreate(
-            greenhouse_id="vallery",
-            slug="pcf_out_1.3",
-            equipment_id=1,
-            board="pcf_out_1",
-            pin=3,
-            purpose="South misters (clean)",
-        )
-        assert s.slug == "pcf_out_1.3"
-        assert s.pin == 3
-
-    def test_rejects_slug_without_pin(self):
-        with pytest.raises(ValidationError):
-            SwitchCreate(
-                greenhouse_id="vallery",
-                slug="pcf_out_1",  # missing .pin
-                board="pcf_out_1",
-                pin=3,
-                purpose="x",
-            )
-
-    def test_pin_range(self):
-        with pytest.raises(ValidationError):
-            SwitchCreate(
-                greenhouse_id="vallery",
-                slug="pcf_out_1.16",
-                board="pcf_out_1",
-                pin=16,  # PCF8574 has 8 pins (0-7); we allow 0-15 for future boards
-                purpose="x",
-            )
-
-    def test_rejects_unknown_board(self):
-        with pytest.raises(ValidationError):
-            SwitchCreate(
-                greenhouse_id="vallery",
-                slug="pcf_out_9.0",
-                board="pcf_out_9",  # type: ignore[arg-type]
-                pin=0,
-                purpose="x",
-            )
-
-
-class TestWaterSystemAndPressureGroup:
-    def test_pressure_group_valid(self):
-        p = PressureGroupCreate(
-            greenhouse_id="vallery",
-            slug="mister_manifold",
-            name="Mister pressure manifold",
-            constraint="mister_max_1",
-            max_concurrent=1,
-            description="Solenoid manifold: only one mister zone firing at a time",
-        )
-        assert p.constraint == "mister_max_1"
-
-    def test_water_system_valid(self):
-        ws = WaterSystemCreate(
-            greenhouse_id="vallery",
-            slug="south_mister_clean",
-            zone_id=1,
-            equipment_id=1,
-            pressure_group_id=1,
-            kind="mister",
-            name="South Misters (clean)",
-            nozzle_count=30,
-            head_count=6,
-            mount="Wall-mounted, 2 rows",
-        )
-        assert ws.is_fert_path is False
-
-    def test_fert_path_flag(self):
-        ws = WaterSystemCreate(
-            greenhouse_id="vallery",
-            slug="south_mister_fert",
-            kind="fertigation",
-            name="x",
-            is_fert_path=True,
-        )
-        assert ws.is_fert_path is True
 
 
 class TestCropCatalog:

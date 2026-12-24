@@ -204,7 +204,7 @@ the AI badge beside the actor.
 | REQUESTED | Saved; waiting for the controller to report it (`cfg_*` readback, or the program hash) | `.status-pending`: tint-warn / warn-border / warn-text (7.81:1) |
 | CONFIRMED | The API reports a matching readback, or the program that carries the value; shown for 10 minutes after the write | `.status-complete`: tint-ok / ok-border / forest (7.14:1) |
 | NOT CONFIRMED | No match 5 min after the request: the ingestor's `setpoint_unconfirmed` window (`ingestor/tasks/_common.py`, section 16). Display only; it blocks nothing; its reason shows beside it (§4.2) | `.status-failed`: tint-fault / fault-border / fault (5.61:1) |
-| HELD | The platform applies another value on purpose (a dispatcher clamp or an armed experiment); the reason shows beside it (§4.2) | New `.badge-held`: white / ink / ink (16.19:1) |
+| HELD | The platform applies another value on purpose (a dispatcher clamp); the reason shows beside it (§4.2) | New `.badge-held`: white / ink / ink (16.19:1) |
 | NO READBACK | The API reports no readback for the setting: it is sent, never confirmed. A text mark on a setting row | `.tag` base |
 | MANUAL | The item's manual flag is on (a setting, schedule or line): Iris skips it; people and other agents can still change it | `.badge-manual`: manual-bg / manual-border / manual-text (8.54:1) |
 | AI | Last written by Iris or another agent (source `iris` or `agent:<name>`); the name follows in text. System writes, such as forecast rules, never carry it. A badge in log rows and the plan lanes' header words; a text mark elsewhere | New `.badge-ai`: ink fill, mint text (10.36:1) |
@@ -232,8 +232,8 @@ says who wrote the value in force, what Iris plans next and, while pending, the 
 program carries, the device value is the program's on the controller ("On controller · rev 42: 360 gal"). The API
 returns the state (the UI never compares binary32 readbacks) and its reason in words, under HELD and NOT CONFIRMED
 always and under REQUESTED once the request is 60 s old ("Applies with the irrigation firmware" at once): clamped
-(with the applied value), controller heap low, push failed, ingestor not running, controller not reporting or held by
-an experiment; else "Sent 06:02; no matching readback yet". REQUESTED rows poll every 5 s; no Send again, as the
+(with the applied value), controller heap low, push failed, ingestor not running or controller not reporting;
+else "Sent 06:02; no matching readback yet". REQUESTED rows poll every 5 s; no Send again, as the
 dispatcher re-sends.
 
 ### 4.3 Form controls and the edit drawer
