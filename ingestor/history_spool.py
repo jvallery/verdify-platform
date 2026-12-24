@@ -2,7 +2,7 @@
 
 Three writers have no queue of their own: the power meter (its registers hold only the present value), the controller's
 decision once a minute (the drying time of the daily record comes from it) and the reservoir probe. ``write`` stores a row
-at once, as before. Only when the database cannot be reached does the row go to the queue, and ``drain`` stores it
+at once, as before. Only when the database cannot take it just now does the row go to the queue, and ``drain`` stores it
 later, under the time at which it was observed.
 
 An insert has no event id. After a lost connection nobody knows whether its commit went through, so ``drain`` looks for
@@ -47,37 +47,49 @@ def spool() -> SourceSpool:
     return _spool
 
 
-def database_away(exc: BaseException) -> bool:
-    """The connection failed, not the row. A row that the database refuses is an error now and would be one later."""
-    return isinstance(
-        exc,
-        OSError  # TimeoutError and a refused connection
-        | asyncpg.PostgresConnectionError
-        | asyncpg.CannotConnectNowError
-        | asyncpg.AdminShutdownError
-        | asyncpg.CrashShutdownError
-        | asyncpg.InterfaceError,
-    ) and not isinstance(exc, ValueError)  # asyncpg's own DataError is an InterfaceError too
+def database_at_fault(exc: BaseException, conn: asyncpg.Connection | None) -> bool:
+    """The database could not take the row just now, so the row is worth keeping.
+
+    Every other error is the row's own, or this program's, and would come again: a value or a constraint that the
+    database refuses, a wrong number of arguments, a field that is missing. ``conn`` is None before there is one.
+    """
+    if isinstance(exc, asyncpg.InterfaceError):  # the driver's own word: a lost connection or a wrong call
+        return not isinstance(exc, ValueError) and (conn is None or conn.is_closed())
+    if isinstance(exc, asyncpg.PostgresError):  # also read-only, a lock, a full disk, a migration half done
+        return not isinstance(
+            exc,
+            asyncpg.DataError | asyncpg.IntegrityConstraintViolationError | asyncpg.WithCheckOptionViolationError,
+        )
+    return isinstance(exc, OSError)  # TimeoutError and a refused connection
 
 
 async def write(pool: asyncpg.Pool, kind: str, observed_at: datetime, payload: dict, store: Store) -> None:
     """Store the row now, or keep it on disk when the database is away."""
 
+    keep = True  # until a connection says otherwise
+
     async def now() -> None:
+        nonlocal keep
         async with pool.acquire() as conn:
-            await store(conn, observed_at, payload)
+            try:
+                await store(conn, observed_at, payload)
+            except Exception as exc:
+                keep = database_at_fault(exc, conn)
+                raise
 
     try:
         await within(DB_WAIT_S, now())
     except Exception as exc:
-        if not enabled() or not database_away(exc):
+        if not enabled() or not keep or not database_at_fault(exc, None):
             raise
         spool().put(kind, str(uuid4()), {"observed_at": observed_at.isoformat(), "payload": payload})
         log.warning("%s of %s waits on disk: %s", kind, observed_at.isoformat(), type(exc).__name__)
 
 
 async def drain(pool: asyncpg.Pool, stores: Mapping[str, tuple[str | None, Store]]) -> int:
-    """Store the oldest waiting rows. The first lost connection ends the pass, and the rest keeps its place.
+    """Store the oldest waiting rows. When the database cannot take one, the pass ends and the rest keeps its place.
+
+    Only a row that is itself at fault is dropped, with a line in the log.
 
     ``stores`` has, for each kind, the table to look in for the row's time (None: storing it twice does no harm).
     """
@@ -88,18 +100,18 @@ async def drain(pool: asyncpg.Pool, stores: Mapping[str, tuple[str | None, Store
         stored = 0
         async with pool.acquire() as conn:
             for kind, identity, event in spool().rows()[:DRAIN_ROWS]:
-                table, store = stores[kind]
-                at = datetime.fromisoformat(event["observed_at"])
                 try:
+                    table, store = stores[kind]
+                    at = datetime.fromisoformat(event["observed_at"])
                     if table is None or not await conn.fetchval(
                         f"SELECT EXISTS (SELECT 1 FROM {table} WHERE ts = $1)", at
                     ):
                         await store(conn, at, event["payload"])
                         stored += 1
                 except Exception as exc:
-                    if database_away(exc):
+                    if database_at_fault(exc, conn):
                         raise
-                    log.error("%s of %s dropped: %s", kind, event["observed_at"], type(exc).__name__)
+                    log.error("%s of %s dropped: %s", kind, event.get("observed_at"), type(exc).__name__)
                 spool().acknowledge([identity])
         return stored
 

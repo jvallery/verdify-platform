@@ -48,6 +48,9 @@ class Database:
         if self.silent:
             await asyncio.sleep(3)
 
+    def is_closed(self):
+        return self.cut
+
     async def execute(self, sql, *args):
         if self.silent:
             await asyncio.Event().wait()
@@ -159,6 +162,62 @@ def test_a_row_the_database_refuses_is_no_outage_and_blocks_nothing(db):
 
     asyncio.run(play())
     assert history_spool.spool().backlog()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncpg.ReadOnlySQLTransactionError("read-only"),
+        asyncpg.LockNotAvailableError("lock timeout"),
+        asyncpg.DiskFullError("no space"),
+        asyncpg.UndefinedTableError("a migration is at work"),
+        asyncpg.InsufficientPrivilegeError("a migration is at work"),
+        asyncpg.InternalServerError("timescaledb: already loaded with a different version"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_a_database_that_cannot_write_just_now_costs_no_row(db, error):
+    async def refuse(_conn, _at, _payload):
+        raise error
+
+    async def play():
+        await history_spool.write(db, "energy", T0, {}, refuse)
+        await history_spool.write(db, "energy", T0 + timedelta(minutes=1), {}, refuse)
+        assert history_spool.spool().backlog()[0] == 2
+        with pytest.raises(type(error)):
+            await history_spool.drain(db, {"energy": (None, refuse)})
+
+    asyncio.run(play())
+    assert history_spool.spool().backlog()[0] == 2
+
+
+def test_a_mistake_in_the_program_does_not_hold_up_the_rows_behind_it(db):
+    async def wrong_call(_conn, _at, _payload):
+        raise asyncpg.InterfaceError("the server expects 2 arguments for this query, 3 were passed")
+
+    async def play():
+        with pytest.raises(asyncpg.InterfaceError):
+            await history_spool.write(db, "energy", T0, {}, wrong_call)
+        assert history_spool.spool().backlog()[0] == 0
+        history_spool.spool().put("a kind of another version", "1", {"observed_at": T0.isoformat(), "payload": {}})
+        db.away = True
+        await one_minute(db, 0)
+        db.away = False
+        stores = {"energy": (None, wrong_call), "climate_action": (None, wrong_call), "hydro": (None, hydro.store_late)}
+        assert await history_spool.drain(db, stores) == 1
+
+    asyncio.run(play())
+    assert history_spool.spool().backlog()[0] == 0 and times(db, "climate", 1) == minutes(0)
+
+
+def test_a_late_probe_reading_without_a_climate_row_is_named(monkeypatch, caplog):
+    async def no_row(*_args):
+        return False
+
+    monkeypatch.setattr(hydro, "update_latest_climate_row", no_row)
+    with caplog.at_level("WARNING"):
+        asyncio.run(hydro.store_late(None, T0, {"hydro_ph": 6.1}))
+    assert "dropped: no climate row" in caplog.text
 
 
 def test_the_climate_rows_go_first(db, monkeypatch):

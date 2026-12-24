@@ -95,7 +95,8 @@ async def hydro_probe_sync(pool: asyncpg.Pool) -> None:
 
 async def store_late(conn, observed_at: datetime, columns: dict) -> None:
     """A reading that waited on disk goes to the climate row of its own minute."""
-    await update_latest_climate_row(conn, columns, observed_at)
+    if not await update_latest_climate_row(conn, columns, observed_at):
+        log.warning("hydro_probe reading of %s dropped: no climate row in the five minutes before it", observed_at)
 
 
 def _log_failure(exc: Exception, attempts: int) -> None:

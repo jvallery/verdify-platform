@@ -396,6 +396,6 @@ current observations. Snapshot retry preserves its accepted UUID/time/generation
 
 `history-v1.sqlite` holds three kinds of rows that nobody can read again from their source: power samples, the
 controller's decision once a minute, and the readings of the reservoir probe. They go to the database at once and wait
-on disk only while it cannot be reached. It is on with `VERDIFY_SOURCE_SPOOL_ENABLED=1` and has room for two days. The
+on disk only while it cannot take them. It is on with `VERDIFY_SOURCE_SPOOL_ENABLED=1` and has room for two days. The
 rows are stored under their own time after the climate queue is empty. `ingestor_spool_health` reports it as `history`,
 which is normally 0 rows. An ingestor from before this queue does not read the file: go back only when it is empty.
