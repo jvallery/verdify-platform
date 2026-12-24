@@ -1,14 +1,14 @@
 {
   "migration": "342-short-ledgers.sql",
-  "measured_at": "2026-12-24T01:15:40Z",
+  "measured_at": "2026-12-24T11:14:00Z",
   "before": {
     "api": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
     "ingestor": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
     "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
   },
   "qualified_successor": {
-    "api": "2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea",
-    "ingestor": "8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832",
+    "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
     "mcp": "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
   },
   "after_rollback": {
@@ -16,22 +16,22 @@
     "ingestor": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba",
     "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
   },
-  "exact_final_migration_sha256": "781d1eea32f1cb76d9f381e05df3792cc91fba1f3cb804f65408d11a57b28c34",
+  "exact_final_migration_sha256": "9bcaa06e24fca7a6117fda9c91ee637a79e913ef56b1ceaf05356aa269f7b5e3",
   "final_migration_qualification_pending": false,
   "inside_transaction_receipts_match": true,
   "final_migration_rollback_verified": true,
-  "native_probe_source_sha256": "c19be9372f5f44e483529c4ba5141f4f796c03a746a129aba50cfbe6d5ea743e",
-  "qualification_source_sha256": "bded280f137985ba20ca7ca1f22c881e22ed648cdd4e58136f6f37507827c168",
+  "native_probe_source_sha256": "38d3aa9ca0f280d064eb150ec290c725652e8de9dd7e77674d5140c305f8f239",
+  "qualification_source_sha256": "739bb4a8080918a84b4f0bf7402195867f3512e512d45d49b358bbfcfe6f6bdb",
   "applied_first": [
     {
       "migration": "341-objects-without-a-reader.sql",
       "seq": 341,
-      "sha256": "22b5283a6ad5c44642bd40c0fd1f09ac258cc80ae45191652bdfc0b214090cf0"
+      "sha256": "208b2f2df4d2ff7b01c2dcda123da0b55a78520a290989729c85558d234fb034"
     }
   ],
   "applied_first_seals": {
-    "api": "2d81af29e3dd5d78f60b000b1243ff872f0427ca627882459b6e78236f881fea",
-    "ingestor": "8dc7d607bd40b233aa13a3a3082c79c9fbdda87eebbe359829dbd06889db2832",
+    "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
     "mcp": "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
   },
   "prelock": [
@@ -1001,28 +1001,28 @@
     ],
     "ledgers": {
       "equipment_counter_samples": {
-        "rows": 895951,
+        "rows": 895806,
         "mb": 288
       },
       "equipment_state_source_receipts": {
-        "rows": 99579,
+        "rows": 99479,
         "mb": 47
       },
       "climate_source_events": {
-        "rows": 49080,
-        "mb": 187
+        "rows": 49095,
+        "mb": 188
       },
       "observational_source_events": {
-        "rows": 1204590,
-        "mb": 608
+        "rows": 1173711,
+        "mb": 598
       }
     },
     "scans_of_the_new_index": 2,
-    "seconds_before_these_checks": 191,
-    "seconds_of_341": 11,
+    "seconds_before_these_checks": 88,
+    "seconds_of_341": 7,
     "all_passed": true
   },
-  "native_fixture_sha256": "2a28793b811454dc99c2d211111fb12e0361a78777ec27148b968dfcb7b84e25",
+  "native_fixture_sha256": "0b126795f3fa12902f87605aa637d757ab49d1da7e7466228145326f6be4914d",
   "target": "copy",
   "readback": {
     "application_name": "verdify-qualify-readback",
