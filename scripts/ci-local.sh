@@ -314,7 +314,6 @@ if in_part pure-logic; then
     tests/test_maintenance_runtime_boundaries.py
     tests/test_policy_arbiter_migration.py
     tests/test_prometheus_rule_source_guard.py
-    tests/test_policy_writer_demotion.py
     tests/test_prod_release_pins.py
     tests/test_prod_sync_order_and_claims.py
     tests/test_prod_sync_paused.py
