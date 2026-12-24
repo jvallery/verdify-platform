@@ -4,7 +4,7 @@ Each case runs the script against the production render, from a disposable Git c
 stub kubectl that keeps the three Deployments' replica counts and the Application in a JSON file. Like the API
 server, the stub moves the Application's resourceVersion when a Deployment is scaled (Argo CD rewrites the
 status) and rejects a patch whose `test` names an older version. Cases: a sync that fails at its first wave, a
-stalled sync, Ctrl-C and SIGTERM during the wait, a Deployment whose read fails or hangs, a conflict on submit,
+stalled sync, Ctrl-C, SIGTERM and a closed terminal during the wait, a Deployment whose read fails or hangs, a conflict on submit,
 and a checkout that is not the release. The three end at their Git counts, or the script names the one it could
 not restore.
 """
@@ -108,13 +108,19 @@ else:
     sys.exit(f"unexpected kubectl {args}")
 """
 
-# The namespace comes first and is no hook, as in the release of December 23, 2026.
-HOOKS_ONLY = [
-    {"kind": "Namespace", "name": "verdify-prod", "status": "Synced", "hookPhase": "Succeeded", "syncPhase": "PreSync"},
-    {"kind": "Job", "name": "verdify-migrate", "hookType": "PreSync", "hookPhase": "Succeeded", "syncPhase": "PreSync"},
-]
-FAILED = {"operationState": {"phase": "Failed", "syncResult": {"resources": HOOKS_ONLY}}}
-STALLED = {"operationState": {"phase": "Running", "syncResult": {"resources": HOOKS_ONLY}}}
+
+def hook(name: str, phase: str) -> dict:
+    return {"kind": "Job", "name": name, "hookType": "PreSync", "hookPhase": phase, "syncPhase": "PreSync"}
+
+
+def operation(phase: str, *hooks: dict) -> dict:
+    # The namespace comes first and is no hook, as in the releases of December 23, 2026.
+    namespace = {"kind": "Namespace", "name": "verdify-prod", "hookPhase": "Succeeded", "syncPhase": "PreSync"}
+    return {"operationState": {"phase": phase, "syncResult": {"resources": [namespace, *hooks]}}}
+
+
+FAILED = operation("Failed", hook("verdify-migrate", "Failed"))
+STALLED = operation("Running", hook("verdify-migrate", "Running"))
 # Seconds after which a call that hangs (for 600 s) is given up. The calls that answer start a Python within the
 # same limit, so it leaves them room on a busy machine.
 CUT_OFF = "10"
@@ -270,33 +276,48 @@ def test_a_stalled_sync_is_restored_at_the_wait_limit(stub, git_counts):
     assert_paused_then_restored(read(path), git_counts)
 
 
-def test_restore_happens_once_presync_is_done_while_the_sync_still_runs(stub, git_counts):
-    running = {
-        "operationState": {
-            "phase": "Running",
-            "syncResult": {
-                "resources": [*HOOKS_ONLY, {"kind": "Deployment", "name": "verdify-api", "syncPhase": "Sync"}]
-            },
-        }
-    }
-    path, command = stub(running, max_wait="120")
+def test_without_an_option_the_three_come_back_before_the_route_alert_rings():
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=True)
+    assert "(default 120)" in " ".join(proc.stdout.split())
+
+
+def test_restore_happens_once_the_migrations_are_done_while_the_other_hooks_still_run(stub, git_counts):
+    others = hook("verdify-runtime-role-bootstrap", "Running")
+    path, command = stub(operation("Running", hook("verdify-migrate", "Succeeded"), others), max_wait="120")
     started = time.monotonic()
     proc = subprocess.run(command, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     assert time.monotonic() - started < 60
-    assert "PreSync hooks done" in proc.stderr
+    assert "migrate hook done" in proc.stderr
     assert_paused_then_restored(read(path), git_counts)
 
 
-@pytest.mark.parametrize(("signum", "code"), [(signal.SIGINT, 130), (signal.SIGTERM, 128 + signal.SIGTERM)])
-def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, code):
-    path, command = stub(STALLED, max_wait="240")
+def started_and_paused(path: Path, command: list[str]) -> subprocess.Popen[str]:
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     deadline = time.monotonic() + 60
     while "submitted" not in read(path):
         assert time.monotonic() < deadline and proc.poll() is None
         time.sleep(0.05)
     assert all(read(path)["replicas"][name] == 0 for name in PAUSED)
+    return proc
+
+
+def test_ctrl_c_that_also_ends_the_reader_of_its_lines_restores_all_three(stub, git_counts):
+    """In `prod-sync-paused.py ... 2>&1 | tee log`, Ctrl-C ends tee first, and each line written after that fails."""
+    path, command = stub(STALLED, max_wait="240")
+    proc = started_and_paused(path, command)
+    proc.stderr.close()
+    os.kill(proc.pid, signal.SIGINT)
+    assert proc.wait(timeout=60) == 130
+    assert_paused_then_restored(read(path), git_counts)
+
+
+@pytest.mark.parametrize(
+    ("signum", "code"), [(signal.SIGINT, 130), *((s, 128 + s) for s in (signal.SIGTERM, signal.SIGHUP))]
+)
+def test_an_interrupted_wait_restores_before_it_stops(stub, git_counts, signum, code):
+    path, command = stub(STALLED, max_wait="240")
+    proc = started_and_paused(path, command)
     os.kill(proc.pid, signum)
     _, stderr = proc.communicate(timeout=60)
     assert proc.returncode == code, stderr

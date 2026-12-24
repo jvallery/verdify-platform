@@ -8,16 +8,17 @@ were what brought them back, so a sync that stopped at an early wave left them a
 1. reads each Deployment's replica count from the production render (the counts in Git);
 2. refuses unless no operation is running on the Application;
 3. scales the three to 0 and submits the full sync at the exact revision (the atomic patch of section 2);
-4. waits until every PreSync hook is done (the first result of a later phase appears) or the operation ends, at
-   most --max-wait seconds;
+4. waits until the migrate hook has succeeded or the operation ends, at most --max-wait seconds. An ordinary sync
+   runs the hooks after it with the three up, so the pause does not wait for them;
 5. restores each of the three to its Git count, whatever the outcome.
 
 It refuses before any change unless the checkout is at --revision with no change under deploy/k8s, so the counts
 are the release's. Every kubectl call has a request timeout and a process timeout; a call that does not answer in
 the restore counts as a miss for that Deployment, and the restore goes on to the next.
 
-Step 5 also runs on any exit after step 3 begins: an error, Ctrl-C (SIGINT), SIGTERM or the wait limit. A restore
-never stops at one failing Deployment: it tries all three and exits non-zero naming each one it could not restore.
+Step 5 also runs on any exit after step 3 begins: an error, Ctrl-C (SIGINT), SIGTERM, a closed terminal (SIGHUP) or
+the wait limit. A restore never stops at one failing Deployment: it tries all three and exits non-zero naming each one
+it could not restore.
 
 Usage, from a checkout at the release commit:
     .venv/bin/python scripts/prod-sync-paused.py --revision <exact-main-sha> --operator <name>
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import signal
@@ -41,12 +43,21 @@ NAMESPACE = "verdify-prod"
 APPLICATION = "verdify-prod-dark"
 ARGO_NAMESPACE = "argocd"
 PAUSED = ("verdify-api", "verdify-mcp", "verdify-operator-api")
+MIGRATE_HOOK = "verdify-migrate"
 TERMINAL = {"Succeeded", "Failed", "Error"}
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class GuardError(RuntimeError):
     pass
+
+
+def say(text: str) -> None:
+    """One line for whoever reads. A reader that is gone must not stop the restore: Ctrl-C ends a `| tee` as well."""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stderr.fileno())
 
 
 def git_counts(render: str) -> dict[str, int]:
@@ -124,9 +135,9 @@ class Guard:
                 live = int(live_text) if live_text else 0
                 if live < want:
                     self.run("-n", NAMESPACE, "scale", "deploy", name, f"--replicas={want}")
-                    print(f"restored {name} to {want} (was {live})", file=sys.stderr)
+                    say(f"restored {name} to {want} (was {live})")
             except (GuardError, ValueError) as error:
-                print(f"could not restore {name} to {want}: {error}", file=sys.stderr)
+                say(f"could not restore {name} to {want}: {error}")
                 failed.append(name)
         return failed
 
@@ -136,11 +147,11 @@ class Guard:
         failed = self.restore()
         try:
             table = self.run("-n", NAMESPACE, "get", "deploy", *PAUSED, check=False)
-            print(table.stdout.rstrip() or table.stderr.rstrip(), file=sys.stderr)
+            say(table.stdout.rstrip() or table.stderr.rstrip())
         except GuardError as error:
-            print(f"could not print the Deployments: {error}", file=sys.stderr)
+            say(f"could not print the Deployments: {error}")
         if failed:
-            print(f"NOT RESTORED: {', '.join(failed)}; scale them by hand to {self.counts}", file=sys.stderr)
+            say(f"NOT RESTORED: {', '.join(failed)}; scale them by hand to {self.counts}")
             return 1
         return 0
 
@@ -191,11 +202,11 @@ class Guard:
                 return
             except GuardError as error:
                 last = str(error)
-                print(f"submit attempt failed, reading the Application again: {last}", file=sys.stderr)
+                say(f"submit attempt failed, reading the Application again: {last}")
                 time.sleep(1)
         raise GuardError(f"the sync was not submitted after {SUBMIT_ATTEMPTS} attempts: {last}")
 
-    def wait_past_presync(self, max_wait: float, poll: float) -> str:
+    def wait_for_migrations(self, max_wait: float, poll: float) -> str:
         deadline = time.monotonic() + max_wait
         while True:
             remaining = deadline - time.monotonic()
@@ -204,7 +215,7 @@ class Guard:
             try:
                 app = self.application(timeout=remaining)
             except (GuardError, ValueError) as error:
-                print(f"could not read the Application, still waiting: {error}", file=sys.stderr)
+                say(f"could not read the Application, still waiting: {error}")
                 time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
                 continue
             state = (app.get("status") or {}).get("operationState") or {}
@@ -212,9 +223,8 @@ class Guard:
             resources = (state.get("syncResult") or {}).get("resources") or []
             if phase in TERMINAL:
                 return f"operation ended {phase}"
-            # Argo CD lists the namespace it manages as a plain object of the PreSync phase, before the hooks end.
-            if any(not r.get("hookType") and r.get("syncPhase") != "PreSync" for r in resources):
-                return "PreSync hooks done"
+            if any(r.get("name") == MIGRATE_HOOK and r.get("hookPhase") == "Succeeded" for r in resources):
+                return "migrate hook done"
             if time.monotonic() >= deadline:
                 return f"wait limit of {max_wait:g} s reached (phase {phase or 'not started'})"
             time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
@@ -231,7 +241,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kubectl", default="kubectl", help="kubectl command, for example 'kubectl --context X'")
     parser.add_argument("--kustomize", default="kustomize")
     parser.add_argument("--overlay", default=str(ROOT / "deploy/k8s/overlays/prod"))
-    parser.add_argument("--max-wait", type=float, default=1800.0)
+    parser.add_argument(
+        "--max-wait",
+        type=float,
+        default=120.0,
+        help="seconds to wait for the migrate hook (default %(default)g). The API needs about 40 s more to answer "
+        "again, and the alert for a dead route rings after 3 minutes",
+    )
     parser.add_argument("--poll", type=float, default=10.0)
     parser.add_argument("--call-timeout", type=float, default=20.0, help="seconds allowed for each kubectl call")
     args = parser.parse_args(argv)
@@ -245,32 +261,33 @@ def main(argv: list[str] | None = None) -> int:
         )
         guard = Guard(shlex.split(args.kubectl), git_counts(render.stdout), args.call_timeout)
     except (GuardError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        print(f"refused before any change: {error}", file=sys.stderr)
+        say(f"refused before any change: {error}")
         return 2
-    print(f"Git counts: {guard.counts}", file=sys.stderr)
+    say(f"Git counts: {guard.counts}")
 
-    signal.signal(signal.SIGTERM, _terminate)
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, _terminate)
     status = 0
     try:
         guard.precheck()
         guard.armed = True
         guard.run("-n", NAMESPACE, "scale", "deploy", *PAUSED, "--replicas=0")
         guard.submit(args.revision, args.operator)
-        print("sync submitted; waiting for the PreSync hooks", file=sys.stderr)
-        print(guard.wait_past_presync(args.max_wait, args.poll), file=sys.stderr)
+        say("sync submitted; waiting for the migrate hook")
+        say(guard.wait_for_migrations(args.max_wait, args.poll))
     except GuardError as error:
-        print(f"stopped: {error}", file=sys.stderr)
+        say(f"stopped: {error}")
         status = 1
     except KeyboardInterrupt:
-        print("interrupted", file=sys.stderr)
+        say("interrupted")
         status = 130
     except SystemExit as stop:
-        print("terminated", file=sys.stderr)
+        say("terminated")
         status = int(stop.code or 1)
     finally:
-        # SIGINT and SIGTERM must not cut the restore short; every kubectl call in it is time-bounded instead.
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        # No signal may cut the restore short; every kubectl call in it is time-bounded instead.
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signum, signal.SIG_IGN)
         restore_status = guard.restore_or_report()
     return status or restore_status
 

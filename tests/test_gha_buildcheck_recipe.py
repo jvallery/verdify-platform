@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +27,8 @@ IMPACT = sys.modules["verdify_path_impact"]
 CI = ".github/workflows/ci.yml"
 WORKFLOW = (ROOT / CI).read_text()
 API = "api/Dockerfile"
-REAL = (".dockerignore", CI, *IMPACT.PROFILES.values(), "ci/validate.Dockerfile.dockerignore")
+SELECTION = (ROOT / IMPACT.THIS_FILE).read_text()
+REAL = (".dockerignore", CI, IMPACT.THIS_FILE, *IMPACT.PROFILES.values(), "ci/validate.Dockerfile.dockerignore")
 # Files that images copy and that no RUN line depends on.
 COPIED = (
     "api/main.py",
@@ -162,24 +164,64 @@ def test_a_run_line_that_is_not_listed_depends_on_all_that_its_stage_has_copied(
 def test_a_change_of_the_check_itself_builds_every_image(repo):
     called = re.findall(r"(?:\.github/workflows|ci/gha)/[\w.-]+", "\n".join(IMPACT.buildcheck_lines(WORKFLOW)))
     assert "ci/gha/buildcheck-impact.sh" in called
-    used = {"ci/gha/buildcheck_matrix.py", "ci/gha/lib.sh", "ci/gha/verdify_path_impact.py"}
+    used = {"ci/gha/buildcheck_matrix.py", "ci/gha/lib.sh", IMPACT.THIS_FILE}
     files = sorted({".gitattributes", "site/.gitattributes", "tests/test_image_imports.py", *used, *called})
     assert repo.builds(dict.fromkeys(files, "changed\n")) == dict.fromkeys(IMPACT.PROFILES, files)
 
 
-def test_only_its_own_part_of_the_workflow_belongs_to_the_check(repo):
-    def edited(old: str, new: str) -> str:
-        assert WORKFLOW.count(old) == 1, old
-        return WORKFLOW.replace(old, new)
+def edited(text: str, old: str, new: str) -> str:
+    assert text.count(old) == 1, old
+    return text.replace(old, new)
 
-    own = edited("run: ci/gha/buildcheck-impact.sh", "run: true")
-    other = edited("run: ci/gha/gitleaks.sh", "run: true")
+
+def test_only_its_own_part_of_the_workflow_belongs_to_the_check(repo):
+    own = edited(WORKFLOW, "run: ci/gha/buildcheck-impact.sh", "run: true")
+    other = edited(WORKFLOW, "run: ci/gha/gitleaks.sh", "run: true")
     assert repo.builds({CI: own}) == dict.fromkeys(IMPACT.PROFILES, [CI])
     assert repo.builds({CI: other}) == {}
     lines = IMPACT.buildcheck_lines(WORKFLOW)
-    assert IMPACT.buildcheck_lines(edited("      name: buildcheck\n", "      name: builds\n")) != lines
-    assert IMPACT.buildcheck_lines(edited("  pull_request:\n", "  pull_request_target:\n")) != lines
-    assert IMPACT.buildcheck_lines(edited("  # PR image build-check (#1534):", "  # Image builds:")) == lines
+    assert IMPACT.buildcheck_lines(edited(WORKFLOW, "      name: buildcheck\n", "      name: builds\n")) != lines
+    assert IMPACT.buildcheck_lines(edited(WORKFLOW, "  pull_request:\n", "  pull_request_target:\n")) != lines
+    assert IMPACT.buildcheck_lines(edited(WORKFLOW, "  # PR image build-check (#1534):", "  # Image builds:")) == lines
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('"api": "api/Dockerfile",', '"api": "mcp/Dockerfile",'),
+        # A constant of a constant, and the decorator of a function that a function uses.
+        ("IMPORT_LINE = r'", "IMPORT_LINE = r' *"),
+        ("@functools.cache\ndef glob_pattern", "def glob_pattern"),
+        ("import shlex\n", ""),
+        # The whole line, so that a helper around the call fails here: its later changes would not count.
+        ('receipt["buildcheck"] = buildcheck(args.root, args.base, args.head)\n', 'receipt["buildcheck"] = {}\n'),
+        ("def buildcheck(root, base, head):", "PROFILES = {}\n\n\ndef buildcheck(root, base, head):"),
+        # Neither a function nor a constant, but it changes one.
+        ("def buildcheck(root, base, head):", 'PROFILES["api"] = ""\n\n\ndef buildcheck(root, base, head):'),
+    ],
+)
+def test_a_change_of_the_code_that_selects_builds_every_image(repo, old, new):
+    changed = edited(SELECTION, old, new)
+    assert repo.builds({IMPACT.THIS_FILE: changed}) == dict.fromkeys(IMPACT.PROFILES, [IMPACT.THIS_FILE])
+
+
+def test_the_other_tables_beside_the_code_that_selects_build_nothing(repo, tmp_path):
+    changed = edited(SELECTION, '    "climate-law-year": ("**",),\n', "")
+    changed = edited(changed, "def checks_for(paths):", "def checks_for(paths, more=()):")
+    changed = edited(changed, "# A change of the build check itself,", "# An edit of the build check itself,")
+    assert repo.builds({IMPACT.THIS_FILE: changed}) == {}
+    lib = "ci/gha/lib.sh"
+    assert repo.builds({IMPACT.THIS_FILE: changed, lib: "changed\n"}) == dict.fromkeys(IMPACT.PROFILES, [lib])
+    # A table counts when a statement outside the functions uses it.
+    assert "MORE = {}" in IMPACT.buildcheck_code(SELECTION + "MORE = {}\nPROFILES.update(MORE)\n")
+    # The code that counts is complete: it selects the same images without the rest of the file.
+    (tmp_path / "selection.py").write_text(IMPACT.buildcheck_code(SELECTION))
+    alone = runpy.run_path(str(tmp_path / "selection.py"))
+    other_job = edited(WORKFLOW, "run: ci/gha/gitleaks.sh", "run: true")
+    edits = {IMPACT.THIS_FILE: changed, CI: other_job, "dashboard/package.json": "{}\n", "api/product_metrics.py": None}
+    builds = repo.builds(edits)
+    assert builds == {"api": ["api/product_metrics.py"], "dashboard-web": ["dashboard/package.json"]}
+    assert alone["buildcheck"](repo.root, repo.base, git(repo.root, "rev-parse", "HEAD")) == builds
 
 
 def test_an_unknown_change_builds_every_image(repo):
@@ -187,6 +229,8 @@ def test_an_unknown_change_builds_every_image(repo):
     head = repo.commit({"api/main.py": "x = 2\n"})
     for base in ("", "0" * 40, "f" * 40, "origin/main"):
         assert IMPACT.buildcheck(repo.root, base, head) == everything
+    # The repair of a classifier that does not parse.
+    assert IMPACT.buildcheck(repo.root, repo.commit({IMPACT.THIS_FILE: "(\n"}), repo.base) == everything
     # A COPY that the classifier cannot read.
     assert repo.builds({API: (ROOT / API).read_text() + "COPY --chown=1:1 api/main.py ./main.py\n"}) == everything
 

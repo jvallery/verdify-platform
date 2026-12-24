@@ -9,6 +9,7 @@ No credential, deployment, model or device operation exists in this adapter.
 from __future__ import annotations
 
 import argparse
+import ast
 import functools
 import hashlib
 import json
@@ -170,11 +171,13 @@ RUN_READS = (
     (r'node --input-type=module -e "[^"/]*"', "site/**"),
 )
 # A change of the build check itself, or of the test that stands in for it, builds every image. Of
-# ci.yml only its part counts (buildcheck_lines()). .gitattributes can change any file of a checkout.
+# ci.yml and of this file only its part counts (buildcheck_lines(), buildcheck_code()).
+# .gitattributes can change any file of a checkout.
+THIS_FILE = "ci/gha/verdify_path_impact.py"
 BUILDCHECK_FILES = (
     "ci/gha/buildcheck*",
     "ci/gha/lib.sh",
-    "ci/gha/verdify_path_impact.py",
+    THIS_FILE,
     "tests/test_image_imports.py",
     ".github/workflows/estate-checks.yml",
     ".github/workflows/estate-image-build.yml",
@@ -551,6 +554,29 @@ def buildcheck_lines(workflow):
     return kept
 
 
+def buildcheck_code(source):
+    """This file without the functions and constants that have no say in the build check. Most changes
+    of this file are about those: the tables of the other checks. What stays is buildcheck() with all
+    that it needs, main(), which calls it, and every statement that is not a function or a constant."""
+    statements = ast.parse(source).body
+    names = [{node.id for node in ast.walk(statement) if isinstance(node, ast.Name)} for statement in statements]
+    defined = []
+    for statement in statements:
+        if isinstance(statement, ast.FunctionDef):
+            defined.append({statement.name})
+        elif isinstance(statement, ast.Assign) and all(isinstance(target, ast.Name) for target in statement.targets):
+            defined.append({target.id for target in statement.targets})
+        else:
+            defined.append(set())
+    # What else main() needs is not followed.
+    kept = {number for number, own in enumerate(defined) if own <= {"main"}}
+    needed = {"buildcheck"}.union(*(names[number] for number in kept if not defined[number]))
+    while more := {number for number, own in enumerate(defined) if own & needed} - kept:
+        kept |= more
+        needed.update(*(names[number] for number in more))
+    return "\n".join(ast.unparse(statements[number]) for number in sorted(kept))
+
+
 def buildcheck(root, base, head):
     """The images that a pull request builds, each with the changed paths that call for it: its
     Dockerfile, an ignore file if it copies from the repository, a copied file that a RUN line depends
@@ -567,6 +593,10 @@ def buildcheck(root, base, head):
             blob(root, head, CI_WORKFLOW)
         ):
             check.append(CI_WORKFLOW)
+        if THIS_FILE in check and buildcheck_code(blob(root, base, THIS_FILE)) == buildcheck_code(
+            blob(root, head, THIS_FILE)
+        ):
+            check.remove(THIS_FILE)
         if check:
             return dict.fromkeys(PROFILES, check)
         selected = {}
@@ -582,7 +612,7 @@ def buildcheck(root, base, head):
             if causes:
                 selected[name] = sorted(causes)
         return selected
-    except (ValueError, subprocess.CalledProcessError):
+    except (ValueError, SyntaxError, subprocess.CalledProcessError):
         return everything
 
 
