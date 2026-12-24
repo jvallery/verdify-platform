@@ -77,17 +77,11 @@ ENTRIES: dict[str, HelpEntry] = {
         ),
     ),
     "sw_occupancy_inhibit": HelpEntry(
-        summary="Stops misting, fog and the fans while someone is in the greenhouse.",
-        effect=(
-            "When on and the cameras confirm someone inside, the controller blocks misting, fog and sealed misting, "
-            "and turns the fans off. Emergency heating and cooling still run."
-        ),
-        raise_="On: people inside do not get misted or blown on; humidity control pauses while they are there.",
-        lower="Off: misting, fog and fans run as normal with people inside.",
-        refs=(
-            f"{_LOGIC}::return sp.occupancy_inhibit && in.occupied;",
-            f"{_LOGIC}::inline bool air_blocked_by_occupancy(",
-        ),
+        summary="Holds automatic mist and fog while someone is inside.",
+        effect="The controller blocks automatic wetting when the cameras confirm someone is inside. A manual fog press still works.",
+        raise_="On: automatic wetting pauses while someone is inside.",
+        lower="Off: automatic wetting can continue with people inside.",
+        refs=("firmware/greenhouse/controls.yaml::const bool occupancy_moisture_block",),
     ),
     "mister_daily_volume_max_gal": HelpEntry(
         summary="Hard daily water ceiling for misting and fog.",
