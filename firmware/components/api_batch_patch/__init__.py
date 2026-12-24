@@ -33,5 +33,5 @@ async def to_code(config):
         path.write_bytes(data)
         if not add_extra_build_file(f"src/esphome/{name}", path):
             raise EsphomeError(f"another component replaces {name} too")
-    # Every build's log shows the correction it was made with; the release builder requires the line.
+    # Every build's log shows the correction it was made with.
     _LOGGER.info("Verified Verdify fallible DeferredBatch/overflow patch for ESPHome%s", __version__)

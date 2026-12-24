@@ -211,11 +211,11 @@
       "kind": "tool",
       "notes": "Published toolchain image for firmware compilation. Runner configuration is managed separately.",
       "installed": {
-        "version": "ESPHome 2026.11.1 with PlatformIO 6.1.19",
-        "digest": "sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8",
+        "version": "ESPHome 2026.11.1 with its native ESP-IDF toolchain; PlatformIO 6.1.19 stays until the next image",
+        "digest": "sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
-        "source": "ci/esphome-ci.Dockerfile at ee7f55983c31e0acfd99a24b7d32851c7576b31a (build.yml run 50997712697)",
-        "read_at": "2026-12-22"
+        "source": "ci/esphome-ci.Dockerfile at a8988416366b6bef8aa5acb9ce3a1b3582527e65 (build.yml run 51669626474)",
+        "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
@@ -376,10 +376,10 @@
       "kind": "tool",
       "installed": {
         "version": "2026.11.1",
-        "digest": "sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8",
+        "digest": "sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2",
         "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
         "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
-        "read_at": "2026-12-22"
+        "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",

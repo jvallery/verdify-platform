@@ -106,9 +106,6 @@ spec:
           - name: artifacts
             persistentVolumeClaim:
               claimName: verdify-firmware-artifacts
-          - name: cache
-            emptyDir:
-              sizeLimit: 10Gi
           - name: work
             emptyDir: {}
           - name: tmp
@@ -131,7 +128,7 @@ spec:
           - name: builder
             # The compile check's job image (ci/esphome-ci.Dockerfile, #1990), so a release compiles in the image
             # CI compiles in. Move it with that job image.
-            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8
+            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -187,8 +184,8 @@ spec:
                 configMapKeyRef:
                   name: verdify-controller-network
                   key: CONTROLLER_NTP_2
-            - name: PLATFORMIO_CORE_DIR
-              value: /opt/verdify-platformio
+            - name: ESPHOME_ESP_IDF_PREFIX
+              value: /opt/verdify-esp-idf
             - name: ESPHOME_DATA_DIR
               value: /work/firmware/.esphome
             - name: ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT
@@ -229,15 +226,12 @@ spec:
               ESPHOME_VERSION="$(python3 -c 'import importlib.metadata as m; print(m.version("esphome"))')"
               test "${ESPHOME_VERSION}" = "2026.11.1" || { echo "[builder] unreviewed ESPHome ${ESPHOME_VERSION}" >&2; exit 64; }
               cd /work/firmware
-              echo "[builder] compiling with ESPHome ${ESPHOME_VERSION} on the PlatformIO toolchain (baked platform)"
-              # firmware/components/api_batch_patch writes the verified line when it puts the corrected API
-              # sources into the build. Without that line the build is refused.
-              esphome --toolchain platformio -s fw_version "${FW_VERSION}" compile greenhouse.yaml 2>&1 | tee /tmp/compile.log
-              grep -qF "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome${ESPHOME_VERSION}" /tmp/compile.log \
-                || { echo "[builder] compiled without the verified API correction patch" >&2; exit 65; }
-              echo "[builder] verified API correction patch for ESPHome${ESPHOME_VERSION}"
+              echo "[builder] compiling with ESPHome ${ESPHOME_VERSION} and the ESP-IDF of this image"
+              esphome -s fw_version "${FW_VERSION}" compile greenhouse.yaml
+              # As in the compile check: a build without the reviewed API correction is refused.
+              python3 components/api_batch_patch/patch.py "${ESPHOME_DATA_DIR}/build/greenhouse"
 
-              BUILD_DIR="${ESPHOME_DATA_DIR}/build/greenhouse/.pioenvs/greenhouse"
+              BUILD_DIR="${ESPHOME_DATA_DIR}/build/greenhouse/build"
               echo "[builder] build dir: ${BUILD_DIR}"
               sha256sum "${BUILD_DIR}/firmware.ota.bin"
 
@@ -253,14 +247,12 @@ spec:
                 bash scripts/archive-firmware-artifacts.sh "${FW_VERSION}"
               (cd "/artifacts/${FW_REVISION}" && sha256sum -c SHA256SUMS)
               python3 /release-tools/firmware_release.py manifest --revision "${FW_REVISION}" \
-                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8"
+                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2"
 
               echo "[builder] compile and archive complete; no device contact"
             volumeMounts:
             - name: artifacts
               mountPath: /artifacts
-            - name: cache
-              mountPath: /cache
             - name: work
               mountPath: /work
             - name: tmp

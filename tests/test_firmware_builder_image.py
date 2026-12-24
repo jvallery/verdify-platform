@@ -13,14 +13,13 @@ FLASHER = ROOT / "deploy/k8s/components/firmware-builder/firmware-flasher.yaml"
 # The compile check's job image (#1990), built by ci/esphome-ci.Dockerfile on the upstream index below.
 ESPHOME_IMAGE = (
     "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci"
-    "@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8"
+    "@sha256:127a337d40a628a926ce2ae36644038dada74a5aa9ab1167f6adec18c6dddfe2"
 )
 COSIGN_IMAGE = (
     "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.7-311272447182"
     "@sha256:31127244718217cd2d148c59cdc48a4710c9f597134663975243809cb9d873f4"
 )
 UPSTREAM_INDEX = "eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
-PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome${ESPHOME_VERSION}"
 
 
 def cronjob(path: Path) -> dict:
@@ -43,21 +42,21 @@ def test_firmware_builder_uses_the_qualified_immutable_esphome_image() -> None:
     assert not any(entry["name"] == "FLASH" for entry in builder["env"])
 
 
-def test_builder_compiles_2026_11_1_on_platformio_and_requires_the_patch_line() -> None:
+def test_builder_compiles_with_the_esp_idf_of_the_image_and_checks_the_api_correction() -> None:
     builder = cronjob(MANIFEST)["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"][0]
     script = builder["args"][0]
     env = {entry["name"]: entry.get("value") for entry in builder["env"]}
     assert 'test "${ESPHOME_VERSION}" = "2026.11.1"' in script
     compiles = [line.strip() for line in script.splitlines() if "esphome " in line and " compile " in line]
-    assert compiles == [
-        'esphome --toolchain platformio -s fw_version "${FW_VERSION}" compile greenhouse.yaml 2>&1 | tee /tmp/compile.log'
-    ]
-    assert f'grep -qF "{PATCH_LINE}" /tmp/compile.log' in script
-    # The baked platform of the job image, not a per-Job download.
-    assert env["PLATFORMIO_CORE_DIR"] == "/opt/verdify-platformio"
+    assert compiles == ['esphome -s fw_version "${FW_VERSION}" compile greenhouse.yaml']
+    # The program is part of the revision that is built; without the correction it ends the Job.
+    assert 'python3 components/api_batch_patch/patch.py "${ESPHOME_DATA_DIR}/build/greenhouse"' in script
+    assert (ROOT / "firmware/components/api_batch_patch/patch.py").is_file()
     assert f'--toolchain "{ESPHOME_IMAGE}"' in script
+    # The folder of the job image, not a download in each Job.
     dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
-    assert f"esphome@sha256:{UPSTREAM_INDEX}" in dockerfile and "platformio==6.1.19" in dockerfile
+    assert f"esphome@sha256:{UPSTREAM_INDEX}" in dockerfile
+    assert f"ENV ESPHOME_ESP_IDF_PREFIX={env['ESPHOME_ESP_IDF_PREFIX']}\n" in dockerfile
 
 
 def test_every_esphome_container_runs_the_one_toolchain_image() -> None:
