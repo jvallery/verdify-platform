@@ -33,13 +33,7 @@ from verdify_schemas.greenhouse_brief import GreenhouseBriefRow
 from verdify_schemas.irrigation import IrrigationCommandRow, IrrigationLedgerRow, IrrigationPushRow
 from verdify_schemas.mcp_responses import OUTCOME_COMPOSITE_METRICS, ScorecardResponse
 from verdify_schemas.media import ImageObservation
-from verdify_schemas.operations import (
-    Harvest,
-    IrrigationLog,
-    IrrigationSchedule,
-    MaintenanceLog,
-    Treatment,
-)
+from verdify_schemas.operations import Harvest, MaintenanceLog, Treatment
 from verdify_schemas.plan import PlanJournalRow
 from verdify_schemas.setpoint import (
     SetpointChange,
@@ -200,8 +194,6 @@ DB_BACKED = [
     # Sprint 22 Phase 2 — operations + forecast ops + system infra + media
     (Treatment, "treatments"),
     (Harvest, "harvests"),
-    (IrrigationLog, "irrigation_log"),
-    (IrrigationSchedule, "irrigation_schedule"),
     (MaintenanceLog, "maintenance_log"),
     (CropTargetProfile, "crop_target_profiles"),
     (ImageObservation, "image_observations"),

@@ -2003,7 +2003,6 @@ def test_schema_contract_marks_legacy_irrigation_as_retired():
     migration = Path("db/migrations/134-irrigation-fertigation-canonical.sql").read_text()
     schema = Path("db/schema.sql").read_text()
 
-    assert "Retired compatibility row." in Path("verdify_schemas/operations.py").read_text()
     assert "CREATE OR REPLACE FUNCTION prevent_retired_irrigation_compat_write()" in migration
     assert "verdify.allow_retired_irrigation_compat_write" in migration
     assert "CREATE TRIGGER block_retired_irrigation_schedule_write" in migration
