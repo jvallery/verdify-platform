@@ -20,7 +20,7 @@ The gallons are the same as on [Water](/water), which also says which months are
 
 ## What is measured and what is calculated
 
-Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. On the 61 days with a full reading from October 21 to December 22, 2026 the calculation gave 3% more than the meter. Most of that is a fault of the metering: while the electric heater runs, the meter takes off what the fogger, the vent and standby use on the same line, about 0.7 kWh a day.
+Water is measured. Since October 20, 2026 an electricity meter also gives usable numbers for the heater, the fans, the vent and the fogger. The table does not use them, so that all months follow one method. On the 61 days with a full reading from October 21 to December 22, 2026 the calculation gave 2 to 3% more than the meter. Most of that is a fault of the metering: while the electric heater runs, the meter takes off what the fogger, the vent and standby use on the same line, about 0.7 kWh a day.
 
 The lamps are on no meter. The table takes the watts on their labels and the hours they were on: 15 main lamps of 42 watts and 34 lamps of 24 watts over the shelves and the hydroponic rack. These numbers are from the owner's list of the equipment.
 

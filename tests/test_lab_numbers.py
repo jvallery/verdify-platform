@@ -169,7 +169,7 @@ def test_every_block_with_full_data(tmp_path):
         # Half up: neither 60.6 nor 0.84.
         "band-values": "| Lowest temperature (F) | 60.7 | 60.7 | 60.7 | 60.7 |",
         "watering": "| Mist, orchids in the center | 14 | 0 | 0 |",
-        "tank-soil": "| Tank, salt level | 1,200 µS/cm | 800 to 2,000 | in range |",
+        "tank-soil": "| Tank, salt level | 1,200 µS/cm | 800 to 2,000 µS/cm | in range |",
         "plants": "| Vanda orchids | center | April 2026 |\n| Canna lilies | south and west | not recorded |\n"
         "| Fig | rack  b2b | May 2026 |",
         "months-water": "| December 2026 (21 days) | 1,408 | 67 |\n| **Total** | **3,083** | **60** |",
@@ -240,7 +240,7 @@ def test_partly_missing_days_are_counted_and_not_guessed():
     # The tank sends its values one by one, so the last row can lack one.
     tank = FULL["FROM lab_tank"][0] | {"salt": None, "salt_in_range": None}
     text = lab.tank_soil(full({"FROM lab_tank": [tank]}))
-    assert "| Tank, salt level | none | 800 to 2,000 | unknown |" in text
+    assert "| Tank, salt level | none | 800 to 2,000 µS/cm | unknown |" in text
     # No row for a day with a review means: that day is missing.
     reviews = [{"reviews": 35, "first": "2026-11-15", "last": "2026-12-21"}]
     assert "; 2 days without one." in lab.reviews(full({"FROM lab_review_day": reviews}))
@@ -276,7 +276,7 @@ def test_attention_names_what_is_wrong_and_since_when():
     }
     assert lab.attention(full(wrong)).splitlines()[:-2] == [
         "- **Tank, pH:** 4.5, out of range since December 1, 2026. It should be 5.5 to 6.5.",
-        "- **Tank, salt level:** 3,710 µS/cm, never in range so far. It should be 800 to 2,000.",
+        "- **Tank, salt level:** 3,710 µS/cm, never in range so far. It should be 800 to 2,000 µS/cm.",
         "- **Drip, pots on the south and west walls:** 4 runs missed and 1 run short, December 16 to 22, 2026. The last "
         "full run was on November 17, 2026.",
         "- **Fertilizer drip, pots on the south and west walls:** 1 run missed, December 16 to 22, 2026. No full run "
@@ -285,7 +285,7 @@ def test_attention_names_what_is_wrong_and_since_when():
         "- **Daily review:** none since December 19, 2026.",
         # The time is UTC in the database: here it was still November 25.
         "- **Humidity, east wall:** no reading since December 21, 2026, 2:09 PM MST.",
-        "- **Soil moisture, west wall:** always 100 since November 25, 2026.",
+        "- **Soil moisture, west wall:** always 100% since November 25, 2026.",
     ]
     silent = {"FROM climate CROSS JOIN": sensors[:3], "IS NOT NULL": [{"ts": ago(days=9)}]}
     lines = lab.attention(full(silent)).splitlines()
