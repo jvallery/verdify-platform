@@ -171,7 +171,11 @@ The procedure for a full sync whose hook takes such locks:
    clear of the 02:29Z and 14:29Z compression jobs, off the :02/:32 band-curve and daily-record refresh, outside
    14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly backup at 02:17 local, `verdify-db-backup`: its
    whole-database dump holds every table for about 4 minutes, longer than a migration's lock retry; in daylight time
-   it runs an hour earlier, 08:10-08:30Z), and not during another sync.
+   it runs an hour earlier, 08:10-08:30Z), and not during another sync. Keep clear of the ingestor's task
+   `daily_summary_live` too. It runs from half a minute to four minutes after the start of the ingestor's container,
+   and again every 30 minutes. It asks `v_equipment_runtime_daily` for three days, and each query takes 30 to 53 s
+   (2026-12-23). The guard of a first-command migration refuses after 20 s, and an exclusive lock on a table under that
+   view waits longer than the limit of 30 s.
 3. Run from a checkout at the release commit, with the repository's `.venv` (`make setup`):
    ```bash
    .venv/bin/python scripts/prod-sync-paused.py --revision '<exact-main-sha>' --operator '<operator>' \
@@ -213,7 +217,27 @@ its merge commit), and the disarm is in #1963.
 StatefulSet. With both in one sync it would ask the old server for a version that the old image does not have: the hook
 fails, and so does every later sync until the hook is taken back. Qualify the migration with `--copy-image` before the
 image goes out. A migrate image that holds such a migration is not released without the arming either: the guard
-refuses, and the sync fails.
+refuses, and the sync fails. So if the release is called off, revert the pull request with the migration too. It is not
+applied, so that is allowed, and the next build gives a migrate image without it.
+
+**The way back, as long as the migration is not applied,** is the old image. Look at the pod and its events first: a pod
+that waits for its machine or its volume starts no sooner with the old image. Go back to the last revision that has it,
+which takes back the image and the arguments together. The StatefulSet never replaces a pod that is not ready, so delete
+such a pod right after that:
+
+```bash
+kubectl -n verdify-prod rollout history statefulset/verdify-db --revision=N   # shows the image of revision N
+kubectl -n verdify-prod rollout undo statefulset/verdify-db --to-revision=N
+kubectl -n verdify-prod delete pod verdify-db-0                               # only if it is not ready
+```
+
+Then revert in Git, newest first: the arming if it is merged, then the image. On the old image an armed hook stops every
+sync.
+
+**Once the migration is applied, the old image cannot open the database.** The way back is a recovery to the minute
+before the update ([how](./db-backup-pair-restore.md#put-a-recovered-copy-into-service)). While the database is stopped
+for it, take back the image with the `rollout undo` above. In Git, revert the disarm if it is merged, the arming, the
+image and the migration, in this order, and merge no `verdify-migrate` digest that still holds the migration.
 
 The campaign (`ci / campaign`) runs on the version that the last such first line names. So the campaign's image must
 have the new version before the pull request with the migration can pass: `images/ci-tools/README.md` in
@@ -249,7 +273,12 @@ Re-arm by one pull request that restores, for the new target:
    spec, pods, ready and terminating replicas.
 
 Qualify the migration armed and rolled back first (step 4). Then release it with steps 1 to 6 of the exclusive-lock
-window. A session that loaded the old library ends at its next statement, so once the update is committed, restart the
+window, and give the script `--max-wait 120`: the API then answers again before the alert about its address rings, at
+three minutes. The line `wait limit of 120 s reached` means that no attempt had succeeded by then. Later attempts
+refuse, because the clients are up. An attempt that passed its checks just before can still commit. So ask the database
+what is applied (`SELECT max(seq) FROM schema_migrations`). If nothing is, nothing has changed: take the next good time.
+
+A session that loaded the old library ends at its next statement, so once the update is committed, restart the
 programs that keep sessions: the setpoint server, the DB exporter and the ingestor. The three paused clients come back
 with new sessions, Grafana opens new ones by itself, and the planner has none. No session from before the update may
 remain:
