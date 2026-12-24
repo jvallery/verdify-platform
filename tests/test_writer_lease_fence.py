@@ -24,12 +24,17 @@ A1 (never-two) is the hard life-safety gate.
 
 from __future__ import annotations
 
+import copy
+import re
 import sys
 import time
+import urllib.error
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import yaml
 
 _INGESTOR_PATH = str(Path(__file__).resolve().parents[1] / "ingestor")
 if _INGESTOR_PATH not in sys.path:
@@ -236,6 +241,103 @@ async def test_C_renew_or_die_self_fence(monkeypatch):
     assert a.strictly_held() is False
 
 
+class Clock:
+    """Runs the real renew loop against a script of (seconds the call takes, does it succeed)."""
+
+    def __init__(self, monkeypatch, lease, script):
+        self.now, self.lease, self.held = 1000.0, lease, []
+        self.script = list(script)
+        monkeypatch.setattr(wl, "time", SimpleNamespace(monotonic=lambda: self.now))
+        monkeypatch.setattr(wl.asyncio, "sleep", self.sleep)
+        lease._try_acquire_or_renew = self.call
+
+    def call(self):
+        seconds, succeeds = self.script.pop(0)
+        self.now += seconds
+        self.held.append(self.lease.is_held())
+        if not self.script:
+            self.lease._stop.set()
+        if not succeeds:
+            raise OSError("timed out")
+        return True
+
+    async def sleep(self, seconds):
+        self.now += seconds
+        self.held.append(self.lease.is_held())
+
+
+@pytest.mark.asyncio
+async def test_C_two_hung_calls_in_a_row_do_not_cost_the_controller(monkeypatch):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    hung = (wl.API_TIMEOUT_S, False)
+    clock = Clock(monkeypatch, lease, [(0.1, True), hung, hung, (0.1, True)])
+    await lease._renew_loop()
+    assert clock.held[0] is False  # before the first answer
+    assert all(clock.held[1:]), "a slow API server cost the connection to the controller"
+
+
+@pytest.mark.asyncio
+async def test_C_slow_but_successful_renewals_keep_the_lease(monkeypatch):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    slow = (2 * wl.API_TIMEOUT_S, True)  # the read and the write each take the longest a call may
+    clock = Clock(monkeypatch, lease, [slow, slow, slow])
+    await lease._renew_loop()
+    assert all(clock.held[1:]), "two slow successes in a row cost the connection to the controller"
+
+
+def test_C_a_write_that_arrives_late_never_makes_two_writers():
+    api = FakeLeaseAPI()
+    a, b = make_lease(api, "pod-a"), make_lease(api, "pod-b")
+    assert a._try_acquire_or_renew() is True
+    late = api.get()  # A has read; its write is on the way
+    late["spec"]["renewTime"] = wl._now_iso()
+
+    # It arrives before B looks: B waits for the whole new window.
+    api.put(copy.deepcopy(late))
+    assert b._try_acquire_or_renew() is False
+
+    # It arrives after B has taken the expired Lease over: refused.
+    late = api.get()
+    api.obj["spec"]["renewTime"] = "2026-01-01T00:00:00.000000Z"
+    assert b._try_acquire_or_renew() is True
+    assert a._put(late) is False
+    assert api.obj["spec"]["holderIdentity"] == "pod-b"
+    assert a._try_acquire_or_renew() is False
+
+
+@pytest.mark.asyncio
+async def test_C_an_api_server_that_stays_away_still_fences(monkeypatch):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    clock = Clock(monkeypatch, lease, [(0.1, True)] + [(wl.API_TIMEOUT_S, False)] * 4)
+    await lease._renew_loop()
+    assert clock.held[-1] is False and lease._held is False
+
+
+@pytest.mark.asyncio
+async def test_C_the_window_counts_from_before_a_slow_renewal(monkeypatch):
+    """A standby counts from the renewTime written during the call, never from its end."""
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    clock = Clock(monkeypatch, lease, [(6.0, True)])
+    await lease._renew_loop()
+    clock.now = 1000.0 + wl.LEASE_DURATION_S - 0.1
+    assert lease.is_held() is True
+    clock.now = 1000.0 + wl.LEASE_DURATION_S
+    assert lease.is_held() is False, "the holder still writes when a standby may already take over"
+
+
+@pytest.mark.parametrize("write", ["_put", "_create"])
+def test_C_a_write_that_finds_no_lease_is_no_renewal(monkeypatch, write):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+
+    def not_found(request, **_):
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(wl.urllib.request, "urlopen", not_found)
+    assert WriterLease._get(lease) is None
+    with pytest.raises(urllib.error.HTTPError):
+        getattr(WriterLease, write)(lease, *([{}] if write == "_put" else []))
+
+
 # ── D. graceful release lets the standby acquire immediately ─────────────────
 def test_D_release_enables_immediate_takeover(monkeypatch):
     _set_fast_windows(monkeypatch, duration=15)
@@ -325,3 +427,18 @@ def test_F_push_gate_consults_lease(monkeypatch):
         assert shared.writer_lease_held() is False
     finally:
         shared.writer_lease = saved
+
+
+def test_the_cluster_grants_the_calls_of_the_fence_and_nothing_else():
+    """The three requests of WriterLease: read the one lease, replace it, create it when it is missing."""
+    source = Path(wl.__file__).read_text()
+    assert sorted(re.findall(r'_request\(\s*"([A-Z]+)"', source)) == ["GET", "POST", "PUT"]
+    documents = yaml.safe_load_all(
+        (Path(__file__).resolve().parents[1] / "deploy/k8s/base/ingestor-rbac.yaml").read_text()
+    )
+    [role] = [x for x in documents if x["kind"] == "Role"]
+    leases = {"apiGroups": ["coordination.k8s.io"], "resources": ["leases"]}
+    assert role["rules"] == [
+        {**leases, "verbs": ["create"]},
+        {**leases, "resourceNames": [wl.LEASE_NAME], "verbs": ["get", "update"]},
+    ]

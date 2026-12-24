@@ -778,6 +778,9 @@ class _ReadyConnection:
     async def close(self) -> None:
         self.closed = True
 
+    def terminate(self) -> None:
+        self.closed = True
+
 
 @pytest.fixture()
 def ready_db(mcp_server, monkeypatch):
@@ -785,6 +788,7 @@ def ready_db(mcp_server, monkeypatch):
         return _ReadyConnection()
 
     monkeypatch.setattr(mcp_server, "_db", db)
+    monkeypatch.setattr(mcp_server, "_readiness", mcp_server.ReadinessConnection())
 
 
 class TestReadyzAuthSurface:

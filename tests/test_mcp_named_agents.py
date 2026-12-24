@@ -529,6 +529,9 @@ class _ReadyConnection:
     async def close(self) -> None:
         pass
 
+    def terminate(self) -> None:
+        pass
+
 
 @pytest.fixture()
 def ready_db(server, monkeypatch):
@@ -536,6 +539,7 @@ def ready_db(server, monkeypatch):
         return _ReadyConnection()
 
     monkeypatch.setattr(server, "_db", db)
+    monkeypatch.setattr(server, "_readiness", server.ReadinessConnection())
 
 
 def _readyz(server):
@@ -753,7 +757,7 @@ class TestRenderedNetworkAndMount:
                                 {
                                     "key": "app.kubernetes.io/component",
                                     "operator": "In",
-                                    "values": ["api", "ingestor", "hermes-iris"],
+                                    "values": ["ingestor", "hermes-iris"],
                                 }
                             ]
                         }

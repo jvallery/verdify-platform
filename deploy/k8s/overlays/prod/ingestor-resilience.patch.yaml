@@ -2,8 +2,7 @@
 #
 # Strategic-merge onto the single-writer verdify-ingestor Deployment. Applying
 # this RESTARTS the sole ESP32 writer (Recreate tears the old pod down first —
-# no double-writer) and is therefore a root-executed safeguarded action at the
-# device-write window, NOT autonomous. Landed here ready-to-sync.
+# no double-writer), so check the diff and the controller connection around it.
 #
 # 1. LIVENESS (audit §8 P1.5; #1748): process health only. ingestor-liveness.py
 #    passes while the event loop and the task supervisor both beat (process_liveness.py;

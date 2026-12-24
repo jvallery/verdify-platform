@@ -307,7 +307,7 @@ const ALERT_TYPE = {
   boot_stuck: "Controller stuck starting up",
   power_meter_stale: "Greenhouse power meter silent",
   fan_fog_power_mismatch: "A fan or the fogger does not follow its command",
-  fog_without_water: "The fogger runs without water",
+  fog_without_water: "Check the fogger’s water",
   lamps_not_following: "The lamps do not follow the controller, or do not report",
   daily_record_missing: "Daily record not written",
   house_temp_band_drift: "Temperature outside the band",
@@ -353,6 +353,7 @@ const ALERT_TYPE = {
   irrigation_run_missed: "A scheduled watering was missed",
   irrigation_line_faulted: "A mister zone faulted",
   mcp_unreachable: "The reviewer's tools are not answering",
+  home_assistant_refused: "Home Assistant refuses the sign-in",
   // The retired checks (HISTORICAL_ALERT_TYPES): old rows still read.
   forecast_deviation: "Weather left the forecast (retired check)",
   forecast_action_alert: "The forecast crossed a watch limit (retired check)",
@@ -391,15 +392,15 @@ const ALERT_ABOUT = {
   firmware_version_mismatch: "The firmware the controller reports is not the release pinned for it.",
   heap_pressure_critical: "The controller's free memory fell below 15 kB, the critical line of its hardware budget.",
   heap_pressure_warning: "The controller's free memory fell below 30 kB, the warning line of its hardware budget.",
-  heat_manual_override: "Over 1,000 W was drawn for 15 minutes with both heat relays off, so a heater may have been switched on by hand.",
+  heat_manual_override: "Over 1,000 W was drawn for 15 minutes with both heat relays off, so something draws power that the controller did not switch on: leave it to a technician.",
   heat_no_power: "Heat 1 was on for 15 minutes while the meter read under 500 W.",
   relay_pair_forbidden: "The gas furnace ran with the vent open, or a fan ran with the vent closed, for 5 minutes.",
   outdoor_source_none: "Neither the weather station nor the intake probe gave an outdoor reading for 15 minutes, so the controller cannot dry with outdoor air.",
   case_sensor_only: "For 10 minutes no wall probe reported, and the controller held the band on the case probe alone.",
   boot_stuck: "Five minutes after a restart the controller had still not finished its start-up waits.",
   power_meter_stale: "The greenhouse power meter sent no reading for 30 minutes, so electricity is not being metered.",
-  fan_fog_power_mismatch: "Twice in a row the power meter read under 50 W with a fan or the fogger on, or over 50 W with all three off: look which of the three runs, then check the plug, the breaker and the relay of the wrong one.",
-  fog_without_water: "On a day with 10 minutes or more of fog alone the water meter counted less than 1 gallon: look whether the fogger runs and gives mist, then check its water supply.",
+  fan_fog_power_mismatch: "Twice in a row the power meter read under 50 W with a fan or the fogger on, or over 50 W with all three off: look which of the three runs, and leave the plug, the breaker and the relay of the wrong one to a technician.",
+  fog_without_water: "The meter counted less than a gallon or sent no usable count for this fog run: check for mist, the water supply, the meter and the controller connection.",
   lamps_not_following: "A light circuit was still on, or still off, 15 minutes after the controller had switched it, or no reading of the lamps came for 3 hours.",
   daily_record_missing: "After 06:00, yesterday's daily record or its time in band was still missing.",
   house_temp_band_drift: "For most of the last hour the house was more than 3 °F outside the band's temperature edges.",
@@ -445,6 +446,7 @@ const ALERT_ABOUT = {
   irrigation_run_missed: "A scheduled run was reported missed, its valve opened but the meter showed too little water, or no outcome arrived for it.",
   irrigation_line_faulted: "The controller latched a mister zone off after its watchdog tripped.",
   mcp_unreachable: "The service that gives the reviewer its tools failed several checks in a row.",
+  home_assistant_refused: "Until Home Assistant accepts the greenhouse's token again, nothing records whether the lamps are really on, and switching them on Lights may fail.",
   forecast_deviation: RETIRED_CHECK,
   forecast_action_alert: RETIRED_CHECK,
   component_experiment_integrity: RETIRED_CHECK,
@@ -473,31 +475,37 @@ const VALUE_NOT_TAKEN: AlertSteps = { steps: [
   "See on Controller whether it is connected, and on Data which value is waiting.",
   "If it is connected and still does not take the value, restart it on Controller.",
 ] };
+/** The first step wherever a step sends somebody into the greenhouse to look at heat or air. */
+const SAFETY_FIRST =
+  "If you smell gas, see fire or smoke, a smoke or CO alarm sounds, or somebody in there has a headache or feels dizzy: touch no switch, everybody outside, call 911 from there, and do not go back in until the fire service says so. Without these signs, go in only where a working carbon monoxide alarm hangs. No such alarm, or not sure: stay out, leave the plants, and call the maintainer or a technician.";
 /**
  * What to do first, for every alert that rings the phone (docs/observability/alerts.md) and a few warnings. A step is
  * something to do in the greenhouse or to read on this dashboard; `page` is the file in docs/runbooks that says more.
  */
 const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>> = {
   temp_safety: { page: HOUSE_IS_COLD, steps: [
-    "Too cold: check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut.",
-    "Too hot: see whether both fans run and the vent is open. If a fan stands still, check its breaker.",
+    SAFETY_FIRST,
+    "Too cold: see whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
+    "Too hot: see whether both fans run and the vent is open. If a fan stands still, leave its plug and breaker to a technician.",
     "Too hot, and cooler outside: let the outside air in by hand as well.",
   ] },
   house_cold: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, go outside and call a professional.",
-    "Check that the gas is on, the electric heater's breaker is in and the vent in the north wall is shut. The controller switches the heaters by itself.",
+    SAFETY_FIRST,
+    "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician. The controller switches the heaters by itself.",
     "If the house stays under 55 °F, carry the plants that hang in the middle indoors.",
     "Under 40 °F, carry the pots along the south and west walls too.",
     "If no heater runs, or no new readings arrive here, the controller may be dead. The page below leads on from there.",
   ] },
   sensor_fault: { page: HOUSE_IS_COLD, steps: [
+    SAFETY_FIRST,
     "The gas furnace stays off until a reading returns; only the electric heater helps. On a cold night be ready to carry plants indoors.",
-    "All indoor probes hang on one cable. Check that it is plugged in at the controller and undamaged.",
+    "All indoor probes hang on one cable. See whether it is undamaged outside the white boxes. Leave the boxes shut: they hold mains voltage.",
     "Restart the controller on Controller.",
   ] },
   case_sensor_only: { steps: [
+    SAFETY_FIRST,
     "The house is held on the probe in the controller's case. Fog, misters and drying wait.",
-    "Check the cable to the wall probes.",
+    "See whether the cable to the wall probes is undamaged. Leave the white boxes shut: they hold mains voltage.",
     "Restart the controller on Controller.",
   ] },
   outdoor_none_indoor_degraded: { steps: [
@@ -541,7 +549,7 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   ] },
   esp32_reboot: { page: CONTROLLER_IS_DEAD, steps: [
     "After each start the house is held again within a minute, by the gas furnace after five.",
-    "If it restarts again and again, check its plug and its breaker: a loose contact does this.",
+    "If it restarts again and again, a loose contact at its plug or breaker can do this. Leave both to a technician.",
     "If it goes on, follow the page below.",
   ] },
   heap_pressure_critical: { steps: [
@@ -558,17 +566,17 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
   ] },
   // Warnings: they do not ring.
   heat_no_power: { steps: [
-    "Check the electric heater's breaker and its own switch.",
+    "Only the controller starts the electric heater. The power switch at the heater's connection does not start it and stays on: do not touch it. Leave its plug and breaker to a technician.",
     "The gas furnace heats meanwhile.",
   ] },
   furnace_saturated: { page: HOUSE_IS_COLD, steps: [
-    "If you smell gas, go outside and call a professional.",
-    "Look whether the furnace burns. If it does not, check that the gas is on and that the furnace has power.",
+    SAFETY_FIRST,
+    "See whether the furnace burns and the vent in the north wall is shut. Leave gas valves, plugs and breakers to a technician.",
     "Get the furnace repaired before the next cold night: the electric heater alone holds the house only in mild weather.",
   ] },
   sensor_offline: { steps: [
     "See on Data which probe or feed is silent, and since when.",
-    "A probe: check its cable. The house goes on with the others.",
+    "A probe: see whether its cable is undamaged, and leave the white boxes shut. The house goes on with the others.",
     "The weather or the forecast: it comes back by itself.",
   ] },
   lamps_not_following: { steps: [
@@ -576,6 +584,11 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
     "If it does not follow, Home Assistant or the lamps' switch does not answer. Check that both have power.",
     "Until they answer, the lamps stay as they are, day and night.",
     "If both run but Lights says Not reported, Home Assistant refuses the greenhouse's sign-in: make a new token. The controller still switches the lamps.",
+  ] },
+  home_assistant_refused: { steps: [
+    "Make a new token in Home Assistant and put it in the greenhouse's secret. The warning ends by itself within minutes.",
+    "If the message says 403, Home Assistant has blocked the greenhouse's address: remove it from its list of blocked addresses and start Home Assistant again. The warning then ends within an hour.",
+    "The climate, the watering and the controller go on without it.",
   ] },
   soil_sensor_offline: { steps: [
     "Check the probe's cable, and that it sits firmly in the soil.",

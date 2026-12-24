@@ -89,6 +89,7 @@ export type Occurrence = Lenient<Schemas["Occurrence"]>;
 export type Command = Lenient<Schemas["Command"]>;
 export type LinesUpdated = Lenient<Json<"API-IRR-08", 200>>;
 export type MinutesReport = Lenient<Schemas["MinutesReport"]>;
+export type WateringNeed = Lenient<Schemas["WateringNeed"]>;
 export type RunPage = Lenient<Schemas["RunPage"]>;
 export type Run = Lenient<Schemas["Run"]>;
 export type SessionToken = Lenient<Schemas["SessionToken"]>;
@@ -454,6 +455,14 @@ const minutesReport = z.object({
 }).transform((report) => ({
   ...report, rows: report.rows.map((row) => ({ ...row, purpose: row.purpose ?? groupPurpose(report.group_by, row.group, row.cause) })),
 }));
+const wateringNeed = z.object({
+  status: code, runs_needed: maybe(int), runs_scheduled: int, target_low_pct: num, target_high_pct: num,
+  probes: z.array(z.object({ probe: text, status: code, runs_needed: maybe(int), morning_pct: maybe(num) })),
+  runs: z.array(z.object({
+    started_at: text, gal: int,
+    readings: z.array(z.object({ probe: text, status: code, before_pct: maybe(num), hour_pct: maybe(num), after_pct: maybe(num), rise_pct: maybe(num), fall_pct_per_day: maybe(num) })),
+  })),
+});
 const run = z.object({
   run_id: text, line_id: text, zone: text, chemistry: code, cause, purpose, slot_id: maybe(int), schedule_label: maybe(text), command_id: maybe(text),
   actor: maybe(actor), started_at: text, ended_at: maybe(text), open_s: int, pulses: maybe(int), gal: maybe(int), outcome, reason: maybe(text),
@@ -685,6 +694,7 @@ export const parseSchedule: Parser<Schedule> = parser(schedule);
 export const parseCommand: Parser<Command> = parser(command);
 export const parseLinesUpdated: Parser<LinesUpdated> = parser(linesUpdated);
 export const parseMinutesReport: Parser<MinutesReport> = parser(minutesReport);
+export const parseWateringNeed: Parser<WateringNeed> = parser(wateringNeed);
 export const parseRunPage: Parser<RunPage> = parser(runPage);
 export const parseLocations: Parser<Locations> = parser(locations);
 export const parsePlanting: Parser<Planting> = parser(planting);
@@ -754,6 +764,7 @@ export const OPERATIONS = {
   "API-IRR-08": op("PUT", "/v1/irrigation/lines/{line_id}", parseLinesUpdated),
   "API-IRR-10": op("GET", "/v1/irrigation/minutes", parseMinutesReport),
   "API-IRR-11": op("GET", "/v1/irrigation/runs", parseRunPage),
+  "API-IRR-14": op("GET", "/v1/irrigation/need", parseWateringNeed),
   "API-IRR-12": op("POST", "/v1/equipment/override", parseCommand),
   "API-IRR-13": op("POST", "/v1/irrigation/clear-fault", parseCommand),
   "API-CROP-01": op("GET", "/v1/crops/locations", parseLocations),
