@@ -183,25 +183,27 @@ async def expire_occupancy_latch(pool: asyncpg.Pool, source: str = "occupancy_wa
     global _held_until
     now = datetime.now(UTC)
 
-    async def expire_record() -> tuple[bool, bool]:
+    async def expire_record() -> tuple[bool, datetime | None]:
         async with pool.acquire() as conn:
             state = await _fetch_system_state(conn, OCCUPANCY_STATE_ENTITIES)
             until = parse_iso_utc(state.get(OCCUPANCY_UNTIL_ENTITY))
             if state.get(OCCUPANCY_ENTITY) != "occupied":
-                return False, False
+                return False, None
             if until is not None and until > now:
-                return False, True
+                return False, until
             await _insert_system_state(conn, OCCUPANCY_ENTITY, "empty")
             await _insert_system_state(conn, OCCUPANCY_TIMEOUT_REASON_ENTITY, f"expired:{source}")
-            return True, False
+            return True, None
 
     ended = _held_until is not None and _held_until <= now
-    recorded_live = False
+    recorded_until = None
     try:
-        record_ended, recorded_live = await within(OCCUPANCY_DB_WAIT_S, expire_record())
+        record_ended, recorded_until = await within(OCCUPANCY_DB_WAIT_S, expire_record())
         ended = ended or record_ended
+        if recorded_until is not None and not _still_held(now):
+            _held_until = recorded_until  # after a restart: the end then comes without the database, too
     finally:
-        expired = ended and not recorded_live and not _still_held(now)
+        expired = ended and not _still_held(now)
         if expired:
             _held_until = None
             log.warning("Occupancy: latch expired without fresh detection; pushing empty via %s", source)

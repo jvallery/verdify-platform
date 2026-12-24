@@ -269,6 +269,18 @@ def test_a_database_that_returns_does_not_end_a_hold_it_does_not_know(latch):
     assert latch.pushes[-1][1] is False
 
 
+def test_a_recorded_hold_ends_without_the_database_also_after_a_restart(latch, monkeypatch):
+    _at(0)
+    asyncio.run(occupancy.sync_occupancy_state(latch.store, True, "mqtt", observed_at=T0))
+    monkeypatch.setattr(occupancy, "_held_until", None)
+    _at(5)
+    assert asyncio.run(occupancy.expire_occupancy_latch(latch.store)) is False
+    _at(16)
+    with pytest.raises(ConnectionRefusedError):
+        asyncio.run(occupancy.expire_occupancy_latch(_NoDatabase()))
+    assert latch.pushes[-1] == (T0 + timedelta(minutes=16), False, "occupancy_watchdog")
+
+
 def test_the_later_of_two_ends_counts(latch):
     # The database knows a hold until minute 15. Without it, a sighting whose visit is capped at minute 10 comes in.
     _at(0)
