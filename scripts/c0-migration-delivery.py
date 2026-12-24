@@ -1481,6 +1481,12 @@ def run_post_249(directory, later, environment, *, plan):
         env = dict(environment, VERDIFY_MIGRATIONS_DIR=temporary)
         command = ["sh", str(runner)] + (["--plan"] if plan else [])
         result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=3600)
+        if result.returncode != 0:
+            # The log of the hook says why scripts/first-command-guard.py refused: its line names values of the
+            # catalog, the cluster and the backup pair. Every other line may hold a raw database error and stays out.
+            for line in result.stderr.splitlines():
+                if line.startswith("first-command guard refused: "):
+                    print(line, file=sys.stderr)
         require(result.returncode == 0, "ledgered post-249 runner failed")
 
 
