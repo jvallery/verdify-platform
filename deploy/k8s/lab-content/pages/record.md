@@ -71,7 +71,7 @@ Up to December 22, 2026 the coldest and the hottest reading on record had a caus
 
 ### Why before and after cannot be compared directly
 
-Under the old software the greenhouse was inside its band 46.9% of the time from August 13 to November 14, 2026. The step to 77.9% looks large, but three things changed in the same days. The owner set the band wider: against the old band, the 33 days count 63.5%. The south probe came back after three months and lifts the average: the other three walls alone count 38.6%. And it got colder. The audit compared the same three walls on the same band in similar weather and found no clear gain, between 9 points less and 7 points more, with more starts and more gas.
+Under the old software the greenhouse was inside its band 46.9% of the time from August 13 to November 14, 2026. The step to 77.9% looks large, but three things changed in the same days. The owner set the band wider: against the old band, the 33 days count 63.5%. The south probe came back after three months and lifted the average: the other three walls alone count 38.6%. And it got colder. The audit compared the same three walls on the same band in similar weather and found no clear gain, between 9 points less and 7 points more, with more starts and more gas.
 
 ## What we do not know yet
 

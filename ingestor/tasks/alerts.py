@@ -1506,7 +1506,7 @@ HOUSE_COLD_F = 55.0
 
 
 def _house_cold(readings: Sequence[Mapping], now: datetime) -> bool | None:
-    """From the house averages, newest first: True once they were under ``HOUSE_COLD_F`` for 15 unbroken minutes, False
+    """From the house readings, newest first: True once they were under ``HOUSE_COLD_F`` for 15 unbroken minutes, False
     once at or above it for as long. None in between and across a gap over 300 s: an open alert then stays as it is."""
     newer = now
     for row in readings:

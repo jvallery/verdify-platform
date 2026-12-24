@@ -436,7 +436,7 @@ const ALERT_ABOUT = {
   soil_dryout: "A soil probe read below its zone's wilting point for its whole window.",
   soil_sensor_offline: "A soil probe has stopped sending readings.",
   temp_safety: "The house was below 40 °F or above 100 °F, where the protection limits override everything.",
-  house_cold: "The house average was under 55 °F for 15 minutes.",
+  house_cold: "The house reading was under 55 °F for 15 minutes.",
   vpd_extreme: "The house VPD was below 0.3 kPa or above 3.0 kPa.",
   writer_absent: "The host's telemetry writer holds no lease, so nothing new is being stored.",
   telemetry_stall: "The newest climate record is more than 10 minutes old.",

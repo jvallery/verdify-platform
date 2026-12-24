@@ -48,7 +48,7 @@ Drying power is how strongly the air pulls water out of the leaves. It is measur
 | 8. Too hot | at 100 F | below 100 F | Vent open, both fans on, both heaters off, whatever the band says. |
 | 9. Too cold | at 40 F | above 40 F | Both heaters on, vent shut, fans, fog and mist off, whatever the band says. |
 
-Fog and mist wait while the greenhouse is below its low line. Since December 24, 2026 they also wait while it dries with outdoor air, and for ten minutes after that. And they wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
+Fog and mist wait while the greenhouse is below its low line. Since December 24, 2026 they also wait while it dries with outdoor air, and for ten minutes after that, unless it has to be cooled. The daily mist for the orchids is not held back by this. And fog and mist wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
 
 Drying costs heat, so rule 7 has conditions. The dew point outdoors must be at least 3 F lower than indoors, the greenhouse at least 1.5 F above its low line, the furnace off, and nothing being cooled. The heat lost for each kilogram of water must also stay under a limit that the owner sets. On December 22, 2026 it was 0.7 kWh.
 

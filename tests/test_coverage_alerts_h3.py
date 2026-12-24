@@ -95,9 +95,9 @@ def test_one_probe_far_from_the_middle_value_needs_most_of_two_hours():
     env = cov.probes_alert([bad] * 108 + [good] * 12)
     AlertEnvelope.model_validate(env)
     assert env["details"]["off_median"] == ["temp_west"] and env["details"]["disagreeing"] == 108
-    # The longest morning on record: the south probe 41 minutes far off, then near again.
+    # The worst two hours on record: the south probe far off in 85 of 115 readings.
     sun_on_south = {**good, "temp_south": 88}
-    assert cov.probes_alert([sun_on_south] * 41 + [good] * 79) is None
+    assert cov.probes_alert([sun_on_south] * 85 + [good] * 30) is None
     # Two probes far from each other, but none far from the middle value.
     apart = {"temp_north": 60, "temp_south": 80, "temp_east": 70, "temp_west": 70}
     assert cov.probes_alert([apart] * 120) is None

@@ -844,8 +844,9 @@ def drying_refused_alert(row: Mapping | None) -> dict | None:
 # ── Gap 14: a wall probe far from the middle value for two hours ─────────────
 # Since December 24, 2026 the controller holds the house on the middle value of its four wall probes (#2184), so one
 # probe that differs no longer steers anything. The warning is for a probe that drifts, fails or has come loose: over
-# 12 F from the middle value in 90 % of two hours. The south probe hangs in the sun and in the furnace's warm air; from
-# November 17 to December 23, 2026 it was that far off for 41 minutes at the longest, so it stays quiet (#2187).
+# 12 F from the middle value in 90 % of two hours. The south probe hangs in the sun and in the furnace's warm air. In
+# its worst two hours from November 17 to December 23, 2026 it was that far off in 74 % of the readings (85 of 115, on
+# the morning of November 24), so it stays quiet (#2187).
 PROBE_OFF_MEDIAN_F = 12.0
 PROBE_MIN_ROWS = 80
 WALL_PROBES = ("temp_north", "temp_south", "temp_east", "temp_west")
