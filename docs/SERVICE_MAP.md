@@ -134,6 +134,6 @@ Use `AGENTS.md` for the full command order.
 | Docs-only | `git diff --check` |
 | Python/runtime | `make lint`, then `make test` |
 | Schema or migration | `make migration-rollback-safety`, plus the targeted rollback proof |
-| Firmware | `make test-firmware`, `make firmware-invariants`, `make firmware-replay OLD=<base> NEW=HEAD`, `make firmware-check` |
+| Firmware | `make test-firmware`, `make climate-law-sim`, `make firmware-check` |
 | Site/UI | Relevant `Makefile` or `site/package.json` command plus local render check |
 | Kustomize shape | CI validates rendered manifests; local candidate check is `kubectl kustomize deploy/k8s/overlays/prod` when `kubectl` has the needed plugins/CRDs available. |

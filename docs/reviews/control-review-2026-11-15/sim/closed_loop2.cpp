@@ -6,14 +6,9 @@
 //   a wrong clock, no clock).
 //
 // Links the REAL controller headers (firmware/lib/greenhouse_logic.h, read-only) against the fitted lumped
-// physics (physics.h) and one year of recorded weather. Three controllers:
-//   controller=fw      the production control law: determine_mode() + resolve_equipment() + the relay layer that
-//                      lives in controls.yaml (relay conflict arbitration, min on/off dwell, fog/vent interlock,
-//                      a reduced center-mister pulse machine)
-//   controller=kiss    a two-axis (temperature, humidity) rule controller of ~60 lines, same relay layer
 //   controller=replay  no simulation: scores the RECORDED indoor climate and relay duty with the same metric code
 //
-// Usage: closed_loop forcing=forcing.bin params=params.json controller=fw [key=value ...]
+// Usage: closed_loop forcing=forcing.bin params=params.json controller=edge [key=value ...]
 // Workload: single thread; one simulated year at dt=5 s takes a few seconds.
 #include <algorithm>
 #include <cmath>
@@ -222,120 +217,6 @@ static Setpoints live_setpoints() {
   return sp;
 }
 
-// ───────────────────────────── KISS two-axis controller ─────────────────────────────
-struct Kiss {
-  // constants (all fixed in firmware in this design; overridable here only to test sensitivity)
-  double heat1_above_low, heat2_on_below_low, heat2_off_above_low, cool_exit, cold_guard_delta, cold_entry_guard,
-      fan2_over_high, dry_dwell_s, fog_over_high_vent, fog_over_high_sealed, sealed_fog_max_s, sealed_fog_rest_s,
-      dp_margin_f, pulse_s, rest_s, kwh_cap, wet_exit_kpa, dew_margin_day, dew_margin_night, wet_min_temp, safe_max,
-      safe_min, heat_hold_below_target, dehum_min_above_low;
-  int dehum_mode;          // 0 none, 1 pulse/rest, 2 continuous while wet
-  bool dehum_day, vent_needs_cooler_out, both_fans_dehum;
-  bool gas_interlock;      // furnace never requested while an air relay is on or wanted; dehumidify waits for the furnace;
-                           // the vent/fan run-out after a dehumidify period stays in the heat+air exempt mode (no heat1 force-off)
-  // state
-  bool cooling = false, heat2 = false, fan2 = false, wet = false;
-  double dry_s = 0, fog_on_s = 0, fog_rest_s = 0, pulse_t = 0, rest_t = 0, kwh_tonight = 0;
-  bool was_night = false, was_dehum = false;
-  void init() {
-    heat1_above_low = cfgd("kiss.heat1_above_low", 3.5);
-    heat2_on_below_low = cfgd("kiss.heat2_on_below_low", 0.0);
-    heat2_off_above_low = cfgd("kiss.heat2_off_above_low", 2.5);
-    cool_exit = cfgd("kiss.cool_exit", 1.5);
-    cold_guard_delta = cfgd("kiss.cold_guard_delta", 10);
-    cold_entry_guard = cfgd("kiss.cold_entry_guard", 2.5);
-    fan2_over_high = cfgd("kiss.fan2_over_high", 1.0);
-    dry_dwell_s = cfgd("kiss.dry_dwell_s", 60);
-    fog_over_high_vent = cfgd("kiss.fog_over_high_vent", 0.1);
-    fog_over_high_sealed = cfgd("kiss.fog_over_high_sealed", 0.0);
-    sealed_fog_max_s = cfgd("kiss.sealed_fog_max_s", 600);
-    sealed_fog_rest_s = cfgd("kiss.sealed_fog_rest_s", 600);
-    dp_margin_f = cfgd("kiss.dp_margin_f", 3);
-    pulse_s = cfgd("kiss.pulse_s", 120);
-    rest_s = cfgd("kiss.rest_s", 780);
-    kwh_cap = cfgd("kiss.kwh_cap", 1e9);
-    wet_exit_kpa = cfgd("kiss.wet_exit_kpa", 0.03);
-    dew_margin_day = cfgd("kiss.dew_margin_day", 8);
-    dew_margin_night = cfgd("kiss.dew_margin_night", 6);
-    wet_min_temp = cfgd("kiss.wet_min_temp", 55);
-    safe_max = cfgd("kiss.safe_max", 100);
-    safe_min = cfgd("kiss.safe_min", 40);
-    heat_hold_below_target = cfgd("kiss.heat_hold_below_target", 1.5);
-    dehum_min_above_low = cfgd("kiss.dehum_min_above_low", 1.0);   // temperature first: exchange air only above this margin
-    dehum_mode = (int)cfgd("kiss.dehum_mode", 1);
-    dehum_day = cfgb("kiss.dehum_day", true);
-    vent_needs_cooler_out = cfgb("kiss.vent_needs_cooler_out", false);
-    both_fans_dehum = cfgb("kiss.both_fans_dehum", false);
-    gas_interlock = cfgb("kiss.gas_interlock", false);
-  }
-  Request step(const Sensed& z, const Band& b, bool night, double dt, bool air_on) {
-    Request q;
-    const double T = z.temp_f, V = z.vpd;
-    // ---- temperature axis
-    const bool cold_out = z.out_temp_f < b.tlo - cold_guard_delta;
-    if (T >= safe_max) cooling = true;
-    else if (cooling) cooling = T > b.thi - (cold_out ? std::max(3.0, cool_exit) : cool_exit);
-    else cooling = T > b.thi + (cold_out ? cold_entry_guard : 0.0);
-    if (cooling && vent_needs_cooler_out && T < safe_max && z.out_temp_f >= T) cooling = false;
-    bool heat1 = T < b.tlo + heat1_above_low;
-    if (T < b.tlo + heat2_on_below_low) heat2 = true;
-    else if (T >= b.tlo + heat2_off_above_low) heat2 = false;
-    if (T <= safe_min) { heat1 = true; heat2 = true; }
-    if (!cooling) fan2 = false;
-    else if (T > b.thi + fan2_over_high) fan2 = true;
-    else if (T <= b.thi) fan2 = false;
-    bool vent = cooling, fan_lead = cooling, fan_other = cooling && (fan2 || T >= safe_max);
-    // ---- humidity axis: too dry
-    dry_s = (V > b.vhi) ? dry_s + dt : 0;
-    const bool wet_ok = (T - z.dp_f) >= (night ? dew_margin_night : dew_margin_day) && z.rh < 90 && T >= wet_min_temp;
-    const bool want_wet = dry_s >= dry_dwell_s && wet_ok;
-    bool fog = false, mist = false;
-    if (cooling) {
-      fog = want_wet && V > b.vhi + fog_over_high_vent;
-      mist = fog;
-      fog_on_s = 0;
-    } else {
-      if (fog_rest_s > 0) fog_rest_s -= dt;
-      else if (want_wet && V > b.vhi + fog_over_high_sealed) { fog = true; fog_on_s += dt; }
-      else fog_on_s = 0;
-      if (fog_on_s >= sealed_fog_max_s) { fog_on_s = 0; fog_rest_s = sealed_fog_rest_s; }
-    }
-    // ---- humidity axis: too wet (runs alongside heating)
-    if (night && !was_night) kwh_tonight = 0;
-    was_night = night;
-    const bool drier_out = z.out_dp_f <= z.dp_f - dp_margin_f;
-    if (V < b.vlo) wet = true;
-    else if (V >= b.vlo + wet_exit_kpa) wet = false;
-    bool dehum = false;
-    const bool warm_enough = T >= b.tlo + dehum_min_above_low;
-    if (dehum_mode > 0 && !cooling && wet && drier_out && warm_enough && (night || dehum_day) && kwh_tonight < kwh_cap
-        && !(gas_interlock && heat2)) {
-      if (dehum_mode == 2) dehum = true;
-      else {
-        if (rest_t > 0) rest_t -= dt;
-        else { dehum = true; pulse_t += dt; if (pulse_t >= pulse_s) { pulse_t = 0; rest_t = rest_s; } }
-      }
-      if (T < b.ttg - heat_hold_below_target) heat1 = true;   // hold temperature while exchanging air
-    } else {
-      pulse_t = 0;
-      if (!wet) rest_t = 0;
-    }
-    if (dehum) { vent = true; fan_lead = true; if (both_fans_dehum) fan_other = true; }
-    if (dehum) was_dehum = true;
-    const bool closing = gas_interlock && !dehum && !cooling && was_dehum && air_on;
-    if (!dehum && !air_on) was_dehum = false;
-    if (heat1 && (night)) kwh_tonight += 1.436 * dt / 3600.0 * (dehum || rest_t > 0 ? 1.0 : 0.0);
-    // ---- interlocks
-    if (cooling && T < safe_max) { heat1 = false; heat2 = false; }
-    bool heat2_req = heat2 && heat1;
-    if (gas_interlock && (dehum || air_on)) heat2_req = false;
-    q.r.heat1 = heat1; q.r.heat2 = heat2_req; q.r.fan1 = fan_lead; q.r.fan2 = fan_other; q.r.fog = fog; q.r.vent = vent;
-    q.mist = mist;
-    q.mode = cooling ? VENTILATE : ((dehum || closing) ? DEHUM_VENT : IDLE);
-    return q;
-  }
-};
-
 // ───────────────────────────── metrics ─────────────────────────────
 struct Acc {
   double n = 0, n_day = 0, n_night = 0;
@@ -410,7 +291,8 @@ int main(int argc, char** argv) {
   if (!load_params(cfgs("params", "params.json"), p)) { std::fprintf(stderr, "cannot load params\n"); return 2; }
   double p_summer[phys::P_N];
   const bool has_summer = CFG.count("params_summer") && load_params(CFG["params_summer"], p_summer);   // May..September
-  const std::string ctrl = cfgs("controller", "fw");
+  const std::string ctrl = cfgs("controller", "edge");
+  if (ctrl != "edge" && ctrl != "replay") { std::fprintf(stderr, "expected controller=edge or replay\n"); return 2; }
   const std::string scen = cfgs("name", ctrl);
   const double dt = cfgd("dt", 5.0);
   const int ticks = (int)std::lround(60.0 / dt);
@@ -430,7 +312,6 @@ int main(int argc, char** argv) {
   const Setpoints base_sp = live_setpoints();
   const double canopy = cfgd("canopy", 1.0);              // moisture-source scale (1 = autumn-2026 house)
   const double dryout_from = cfgd("dryout_from", 0);        // epoch after which night dry-out is enabled (validation)
-  const bool fw_rest_exempt = cfgb("fw.rest_exempt", false);  // emulate the proposed pulse-end interlock fix
   // ---- degraded modes (both controllers): what the controller believes about time and outdoor air
   const int clock_err_min = (int)cfgd("clock.err_min", 0);      // the controller's clock is this many minutes fast
   const bool clock_valid = cfgb("clock.valid", true);           // false: no time at all, the controller uses its no-clock band
@@ -522,12 +403,11 @@ int main(int argc, char** argv) {
   const double water_budget = cfgd("mister.water_budget_gal", 120);
 
   ControlState st = initial_state();
-  Kiss K; K.init();
   phys::PhysState s;
   bool inited = false;
   double mist_req_s = 0, mist_phase_t = 0; bool mist_on_phase = true;
   double water_today = 0; int last_day = -1;
-  const bool is_fw = (ctrl == "fw"), is_edge = (ctrl == "edge");
+  const bool is_edge = (ctrl == "edge");
   bool lead1 = true; int zone = 0;                 // edge relay layer: which fan leads; which mister zone pulses next
   bool led_once = false, last_led1 = true;         // AB8: which fan actually led the last fan episode
 
@@ -617,13 +497,7 @@ int main(int argc, char** argv) {
         if (now < dryout_from) sp.night_dryout_enabled = false;
         validate_setpoints(sp);
         sp.sw_fsm_controller_enabled = true;
-        if (is_fw) {
-          const Mode mode = determine_mode(in, sp, st, (uint32_t)(dt * 1000));
-          q.r = resolve_equipment(mode, in, sp, st, true);
-          q.mode = mode;
-          q.mist = (mode == SEALED_MIST && (st.mist_stage == MIST_S1 || st.mist_stage == MIST_S2))
-                   || (mode == VENTILATE && st.vent_mist_assist_active);
-        } else if (is_edge) {
+        if (is_edge) {
           EdgeIn eu{};
           eu.T = z.temp_f; eu.vpd = z.vpd; eu.dp_f = z.dp_f;
           eu.tlo = bq.tlo; eu.thi = bq.thi; eu.vlo = bq.vlo; eu.vhi = bq.vhi;
@@ -667,48 +541,6 @@ int main(int argc, char** argv) {
             mist_phase_t = 0; mist_on_phase = true;
             for (int zi = 0; zi < 3; ++zi) R[ZR[zi]].on = false;
           }
-        } else {
-          q = K.step(z, b, night, dt, R[R_VENT].on || R[R_F1].on || R[R_F2].on);
-        }
-        if (!is_edge) {
-        // relay conflict arbitration (greenhouse_logic.h) with the physical relay state
-        const RelayOutputs physical{R[R_H1].on, R[R_H2].on, R[R_F1].on, R[R_F2].on, R[R_FOG].on, R[R_VENT].on};
-        Mode arb_mode = q.mode;
-        if (fw_rest_exempt && ctrl == "fw" && st.dryout_phase == DRYOUT_REST && q.mode == IDLE
-            && (physical.vent || physical.fan1 || physical.fan2)) {
-          arb_mode = DEHUM_VENT;   // proposed fix: a dry-out pulse's own vent/fan run-out does not force heat1 off
-          q.r.heat2 = false;
-        }
-        const RelayArbitration arb = arbitrate_relay_conflicts(arb_mode, q.r, physical, R[R_H1].can_on(now), R[R_H1].can_off(now), false);
-        RelayOutputs w = arb.out;
-        // fog rails: water budget; fog closes vent unless it is the open-vent assist
-        const bool budget_block = water_today >= water_budget && z.vpd <= 2.5f;
-        const bool open_vent_fog = open_vent_fog_assist_permitted(q.mode, q.r);
-        if (budget_block || frozen_noon) w.fog = false;
-        if (physical.vent && !open_vent_fog) w.fog = false;
-        R[R_H1].set(now, w.heat1, false, arb.force_heat_off);
-        R[R_H2].set(now, w.heat2, false, arb.force_heat2_off);
-        R[R_VENT].set(now, w.vent, arb.fan_requires_vent, false);
-        R[R_F1].set(now, w.fan1, false, false);
-        R[R_F2].set(now, w.fan2, false, false);
-        R[R_FOG].set(now, w.fog, false, budget_block);
-        // center mister pulse machine (reduced from controls.yaml section 12)
-        const bool mist_gate = climate_wet_assist_permitted(in, sp) && z.temp_f >= mist_min_temp
-                               && now_min >= sol.sunrise_min + mist_start_off && now_min <= sol.sunset_min - mist_end_off
-                               && !budget_block && !frozen_noon;
-        if (q.mist && mist_gate) {
-          mist_req_s += dt;
-          if (mist_req_s >= engage_delay) {
-            mist_phase_t += dt;
-            if (mist_on_phase && mist_phase_t >= pulse_on) { mist_on_phase = false; mist_phase_t = 0; }
-            else if (!mist_on_phase && mist_phase_t >= pulse_gap) { mist_on_phase = true; mist_phase_t = 0; }
-            const bool want = mist_on_phase;
-            if (want && !R[R_MC].on) { R[R_MC].on = true; ++R[R_MC].starts; }
-            if (!want) R[R_MC].on = false;
-          }
-        } else {
-          mist_req_s = 0; mist_phase_t = 0; mist_on_phase = true; R[R_MC].on = false;
-        }
         }
         // advance the physics with the actual relay states
         phys::PhysIn u{To, wo, F.c[Forcing::S][i] + pp[phys::P_SOLALT] * F.c[Forcing::SCOT][i], F.c[Forcing::WIND][i], P,

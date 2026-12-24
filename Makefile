@@ -24,9 +24,8 @@ FIRMWARE_ROLLBACK_BIN ?= firmware/artifacts/last-good.ota.bin
 FIRMWARE_ROLLBACK_SHA256 ?=
 FIRMWARE_STATE_DIR ?= $(HOME)/.verdify/state
 REPLAY_CORPUS_GZ := firmware/test/data/replay_overrides.csv.gz
-REPLAY_CORPUS_TMP ?= /tmp/verdify-replay-overrides.csv
 
-.PHONY: help setup venv-check tool-check test test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-invariants firmware-replay firmware-replay-worktree firmware-replay-stream-check firmware-dwell-preview firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
+.PHONY: help setup venv-check tool-check test test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -102,52 +101,7 @@ climate-law-replay: ## The band-edge law over the recorded corpus: interlocks, G
 	cd firmware && g++ -std=c++17 -O2 -I lib -o test/test_climate_law_replay test/test_climate_law_replay.cpp
 	gzip -cd $(REPLAY_CORPUS_GZ) | ./firmware/test/test_climate_law_replay
 
-test-firmware: test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-gap-log test-climate-law ## Run native C++ logic tests + replay against golden CSV (same code as ESP32)
-	# OBS-1e (Sprint 16) — replay validation against 8 months of real telemetry.
-	# Replay validation complements unit tests because unit tests alone
-	# cannot catch structural flag regressions (e.g. the shipped-and-caught
-	# vpd_dry_override dead code in commit 82b18ad → patched in caa2cea).
-	gzip -cd $(REPLAY_CORPUS_GZ) > $(REPLAY_CORPUS_TMP)
-	cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_overrides test/replay_overrides.cpp
-	set -o pipefail; ./firmware/test/replay_overrides $(REPLAY_CORPUS_TMP) | tail -30
-
-test-replay-overrides: ## Validate evaluate_overrides() against full history + synthetic self-test (OBS-1e)
-	bash scripts/export-replay-overrides.sh
-	cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_overrides test/replay_overrides.cpp && ./test/replay_overrides test/data/replay_overrides.csv
-
-firmware-invariants: ## Phase-0: run 16 invariants from invariants.h against the replay corpus (pass = bulletproof gate green)
-	gzip -cd $(REPLAY_CORPUS_GZ) > $(REPLAY_CORPUS_TMP)
-	cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_invariants test/replay_invariants.cpp
-	./firmware/test/replay_invariants $(REPLAY_CORPUS_TMP)
-
-firmware-replay: ## Phase-0: dual-ref diff of firmware mode/relay decisions between OLD and NEW git refs
-	@if [ -z "$(OLD)" ] || [ -z "$(NEW)" ]; then \
-	    echo "Usage: make firmware-replay OLD=<ref> NEW=<ref>"; \
-	    echo "       (e.g. OLD=HEAD~5 NEW=HEAD)"; \
-	    exit 2; \
-	fi
-	bash scripts/firmware-replay-diff.sh "$(OLD)" "$(NEW)"
-
-firmware-replay-worktree: ## Compare firmware behavior from OLD=<ref> against current uncommitted worktree
-	bash scripts/firmware-replay-worktree-diff.sh "$(OLD)"
-
-firmware-replay-band: ## BAND-CURVE behavioral diff: replay with setpoints DERIVED from band_value_at_phase (catches band-curve changes the stock corpus-fed replay MISSES). OLD=<ref> [NEW=<ref>]
-	@# The stock replay feeds the band from the corpus sp_* columns, so a change
-	@# to the band CURVE math shows ZERO divergence. This mode (REPLAY_EMIT_BAND_DERIVE=1)
-	@# derives the band on-chip-style from band_value_at_phase at each row's solar
-	@# phase, so curve changes produce a real mode/relay diff. Band changes are
-	@# INTENTIONAL, so this is a REPORT (THRESHOLD_PCT defaults high) — review the %
-	@# and the sample diff; it must not be 0-by-accident like the corpus replay.
-	@if [ -z "$(OLD)" ]; then echo "Usage: make firmware-replay-band OLD=<ref> [NEW=<ref>]  (NEW omitted = current worktree)"; exit 2; fi
-	@if [ -n "$(NEW)" ]; then \
-	    REPLAY_EMIT_BAND_DERIVE=1 THRESHOLD_PCT=$${THRESHOLD_PCT:-100} bash scripts/firmware-replay-diff.sh "$(OLD)" "$(NEW)"; \
-	else \
-	    REPLAY_EMIT_BAND_DERIVE=1 THRESHOLD_PCT=$${THRESHOLD_PCT:-100} bash scripts/firmware-replay-worktree-diff.sh "$(OLD)"; \
-	fi
-
-firmware-dwell-preview: ## Phase-2: replay corpus with dwell-gate ON vs OFF, quantify whipsaw reduction
-	cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_emit test/replay_emit.cpp
-	bash scripts/firmware-dwell-preview.sh
+test-firmware: test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-gap-log test-climate-law climate-law-replay ## Native tests and the climate law over the recorded corpus
 
 replay-corpus-refresh: ## Refresh the replay corpus .csv.gz from live DB + validate no regression
 	@bash -c '\
@@ -166,8 +120,8 @@ replay-corpus-refresh: ## Refresh the replay corpus .csv.gz from live DB + valid
 			exit 1; \
 		fi'
 	@echo "─── Re-running replay gate against refreshed corpus ───"
-	cd firmware && g++ -std=c++17 -O2 -I lib -o test/replay_overrides test/replay_overrides.cpp
-	./firmware/test/replay_overrides firmware/test/data/replay_overrides.csv | tail -30
+	cd firmware && g++ -std=c++17 -O2 -I lib -o test/test_climate_law_replay test/test_climate_law_replay.cpp
+	./firmware/test/test_climate_law_replay < firmware/test/data/replay_overrides.csv
 	@gzip -f firmware/test/data/replay_overrides.csv
 	@echo "✓ refreshed corpus archived at firmware/test/data/replay_overrides.csv.gz"
 
