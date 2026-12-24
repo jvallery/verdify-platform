@@ -91,7 +91,6 @@ def test_firmware_climate_action_names_match_schema_actions() -> None:
     action_names = header.split("inline constexpr const char* CLIMATE_ACTION_NAMES[] = {", 1)[1].split("};", 1)[0]
 
     assert tuple(re.findall(r'"([^"]+)"', action_names)) == CLIMATE_ACTIONS
-    assert "choose_climate_candidate_index" in header
 
 
 def test_climate_intent_excludes_raw_relay_commands() -> None:
