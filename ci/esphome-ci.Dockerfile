@@ -19,6 +19,10 @@
 # change, build.yml builds verdifyconsultancy/verdify-esphome-ci (path impact,
 # profile esphome-ci); repin the ci-esphome job_image in estate-ci runners.yaml.
 #
+# #2223: the image also holds ESPHome's native ESP-IDF toolchain, in
+# /opt/verdify-esp-idf. ESPHome 2027.2.0 drops PlatformIO; the firmware moves to
+# the native toolchain first, and then the PlatformIO part of this recipe goes.
+#
 # Base: ESPHome 2026.11.1 (#1989), the zot mirror of the upstream index digest
 # (estate-ci mirrors.txt). Copies nothing from the repository.
 # ============================================================================
@@ -99,3 +103,49 @@ RUN set -eux; \
     "$idf_python" -c "import importlib.metadata as m; assert m.version('cryptography') == '50.0.2', m.version('cryptography')"; \
     rm -rf /tmp/toolchain-bake /root/.cache; \
     chmod -R a+rwX /opt/verdify-platformio
+
+# #2223: ESPHome's native ESP-IDF toolchain. It installs everything below this
+# folder: the framework and the compiler from github.com, CMake, the framework's
+# own Python environment and a copy of the managed components. The job uses the
+# folder in place, because the Python environment holds absolute paths.
+ENV ESPHOME_ESP_IDF_PREFIX=/opt/verdify-esp-idf
+
+# wifi, the encrypted api and json are in this configuration for the managed
+# components they need: they are the firmware's four (mdns, noise-c, libsodium and
+# arduinojson), so the image has those copies too.
+# Two Python packages are raised. The framework keeps urllib3 below 2, which has
+# fixable findings; 2.8.0 is the first release that fixes them all.
+# The framework keeps cryptography below 45, which has fixable findings; it is
+# raised as above. The second compile starts from an empty build directory, uses
+# the raised version and stands behind a dead proxy: it fails when a compile in
+# this image still needs a download.
+RUN set -eux; \
+    mkdir -p /tmp/esp-idf-bake; \
+    printf '%s\n' \
+      'esphome:' \
+      '  name: esp-idf-bake' \
+      'esp32:' \
+      '  board: esp32dev' \
+      '  framework:' \
+      '    type: esp-idf' \
+      '    version: 5.5.4' \
+      'wifi:' \
+      '  ssid: esp-idf-bake' \
+      'api:' \
+      '  encryption:' \
+      'json:' \
+      > /tmp/esp-idf-bake/bake.yaml; \
+    for attempt in 1 2 3; do \
+      esphome --toolchain esp-idf compile /tmp/esp-idf-bake/bake.yaml && break; \
+      [ "$attempt" -lt 3 ]; \
+      sleep 30; \
+    done; \
+    idf_python=/opt/verdify-esp-idf/penvs/5.5.4/bin/python; \
+    uv pip install --no-cache-dir --python "$idf_python" cryptography==50.0.2 urllib3==2.8.0; \
+    rm -rf /tmp/esp-idf-bake/.esphome; \
+    http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+      esphome --toolchain esp-idf compile /tmp/esp-idf-bake/bake.yaml; \
+    "$idf_python" -c "import importlib.metadata as m; assert m.version('cryptography') == '50.0.2', m.version('cryptography')"; \
+    "$idf_python" -c "import importlib.metadata as m; assert m.version('urllib3') == '2.8.0', m.version('urllib3')"; \
+    rm -rf /tmp/esp-idf-bake /opt/verdify-esp-idf/ccache /root/.cache; \
+    chmod -R a+rwX /opt/verdify-esp-idf
