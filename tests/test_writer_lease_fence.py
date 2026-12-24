@@ -28,6 +28,7 @@ import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -234,6 +235,61 @@ async def test_C_renew_or_die_self_fence(monkeypatch):
     a._last_renew -= 15
     assert a.is_held() is False, "renew-or-die FAILED: stale holder still reports held"
     assert a.strictly_held() is False
+
+
+class Clock:
+    """Runs the real renew loop against a script of (seconds the call takes, does it succeed)."""
+
+    def __init__(self, monkeypatch, lease, script):
+        self.now, self.lease, self.held = 1000.0, lease, []
+        self.script = list(script)
+        monkeypatch.setattr(wl, "time", SimpleNamespace(monotonic=lambda: self.now))
+        monkeypatch.setattr(wl.asyncio, "sleep", self.sleep)
+        lease._try_acquire_or_renew = self.call
+
+    def call(self):
+        seconds, succeeds = self.script.pop(0)
+        self.now += seconds
+        self.held.append(self.lease.is_held())
+        if not self.script:
+            self.lease._stop.set()
+        if not succeeds:
+            raise OSError("timed out")
+        return True
+
+    async def sleep(self, seconds):
+        self.now += seconds
+        self.held.append(self.lease.is_held())
+
+
+@pytest.mark.asyncio
+async def test_C_two_hung_calls_in_a_row_do_not_cost_the_controller(monkeypatch):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    hung = (wl.API_TIMEOUT_S, False)
+    clock = Clock(monkeypatch, lease, [(0.1, True), hung, hung, (0.1, True)])
+    await lease._renew_loop()
+    assert clock.held[0] is False  # before the first answer
+    assert all(clock.held[1:]), "a slow API server cost the connection to the controller"
+
+
+@pytest.mark.asyncio
+async def test_C_an_api_server_that_stays_away_still_fences(monkeypatch):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    clock = Clock(monkeypatch, lease, [(0.1, True)] + [(wl.API_TIMEOUT_S, False)] * 4)
+    await lease._renew_loop()
+    assert clock.held[-1] is False and lease._held is False
+
+
+@pytest.mark.asyncio
+async def test_C_the_window_counts_from_before_a_slow_renewal(monkeypatch):
+    """A standby counts from the renewTime written during the call, never from its end."""
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+    clock = Clock(monkeypatch, lease, [(6.0, True)])
+    await lease._renew_loop()
+    clock.now = 1000.0 + wl.LEASE_DURATION_S - 0.1
+    assert lease.is_held() is True
+    clock.now = 1000.0 + wl.LEASE_DURATION_S
+    assert lease.is_held() is False, "the holder still writes when a standby may already take over"
 
 
 # ── D. graceful release lets the standby acquire immediately ─────────────────

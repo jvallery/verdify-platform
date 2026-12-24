@@ -33,7 +33,7 @@ data:
   # ---- Single-writer fence (#240) -----------------------------------------
   # The ingestor writes to the controller only while it holds the Lease
   # verdify-ingestor-writer, so two pods never write together. Its times (15 s
-  # lease, 10 s renew, 2 s retry) are the defaults of ingestor/writer_lease.py.
+  # lease, 4 s renew, 1 s retry) are the defaults of ingestor/writer_lease.py.
   VERDIFY_WRITER_LEASE_ENABLED: "1"
 
   # ---- Confirmed-component v2 experiment (#587 / #581) --------------------
