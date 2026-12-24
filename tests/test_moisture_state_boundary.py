@@ -118,13 +118,10 @@ def test_ha_entity_is_short_and_backend_detail_is_default_disabled():
     controls = (ROOT / "firmware/greenhouse/controls.yaml").read_text()
     assert "id(gh_climate_moisture_exchange).publish_state(climate_decision.moisture_exchange_action);" in controls
     assert "id(gh_climate_moisture_exchange_details).publish_state(moisture_exchange);" in controls
-    action_function = (
-        (ROOT / "firmware/lib/greenhouse_logic.h")
-        .read_text()
-        .split("inline const char* moisture_exchange_action_name", 1)[1]
-        .split("inline MoistureExchangeEstimate", 1)[0]
-    )
-    actions = re.findall(r'return "([^"]+)";', action_function)
+    glue = (ROOT / "firmware/lib/climate_law_glue.h").read_text()
+    assignment = glue.split("d.moisture_exchange_action =", 1)[1].split(";", 1)[0]
+    actions = re.findall(r'"([^"]+)"', assignment)
+    assert set(actions) == {"vent_dehum", "none"}
     assert actions and max(map(len, actions)) < 255
 
 

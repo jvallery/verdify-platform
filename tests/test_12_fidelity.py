@@ -1017,15 +1017,6 @@ def test_climate_decision_surface_excludes_fert_and_drip_relays():
     for forbidden in ("fert", "drip", "fertilizer", "irrig"):
         assert forbidden not in relay_block.lower()
 
-    logic_src = (REPO_ROOT / "firmware" / "lib" / "greenhouse_logic.h").read_text()
-    decision_block = logic_src[
-        logic_src.index("inline ClimateActionDecision evaluate_climate_decision") : logic_src.index(
-            "inline Mode climate_action_to_mode"
-        )
-    ]
-    for forbidden in ("fert", "drip", "fertilizer", "irrig"):
-        assert forbidden not in decision_block.lower()
-
     # Phase 3: the climate decision is the law's Output and its relay layer; neither names a fertilizer or drip
     # relay (the irrigation engine owns them).
     law = (REPO_ROOT / "firmware" / "lib" / "climate_law.h").read_text()
