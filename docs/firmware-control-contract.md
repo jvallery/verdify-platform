@@ -224,11 +224,17 @@ November 25 to December 23, 2026, played through the old rule and this one. The 
 2.0 hours a day under both, and switch 2.6 times a day instead of 7.4: shadows cross the place where the meter hangs,
 and the average passes over them.
 
-**The evening check.** The lamps shine on the meter too. With all of them on it showed 1 after dark; to switch
-themselves off by day they would have to add 35, the distance between the two limits. From half an hour after sunset
-to half an hour before sunrise the controller keeps the highest reading. Above 12, a third of that distance, the meter
-does not count until a later night shows less. This finds a meter that is stuck at a high value too, but not one that
-is stuck at 0: the lamps then burn through their window. A restart forgets the last night.
+**The evening check.** The lamps shine on the meter too. After dark it showed 1 with all of them on, and 0 with the
+shelf lamps alone; to switch themselves off by day they would have to add 35, the distance between the two limits. From
+half an hour after sunset to half an hour before sunrise the controller keeps the highest reading. Above 12, a third of
+that distance, the meter does not count until a later night shows less. This finds a meter that is stuck at a high
+value too, but not one that is stuck at 0: the lamps then burn through their window. A restart forgets the last night.
+
+The check sees only lamps that still burn when it begins. With the hours of December 23, 2026 the shelf lamps do so all
+year, until 10 PM. The main lamps do not from April 7 to September 4: they go off at 8 PM, before it begins. In these
+months it cannot see them, unless somebody comes in after dark, and an earlier verdict against the meter ends. Little
+would follow: with the light of June 2026 and main lamps that add 60 at the meter, the sun would switch the lamps 3
+times a day, at most 6 (calculated; by the roof station 13 times, at most 38).
 
 `gl_light_source` is published on change and every 5 minutes.
 
