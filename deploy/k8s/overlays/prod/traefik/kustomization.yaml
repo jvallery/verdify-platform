@@ -1,7 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# D7 two-tier Verdify edge (apps Traefik .7.10 -> verdify-traefik -> services).
+# D7 two-tier Verdify edge (shared Traefik -> verdify-traefik -> services). The
+# routes of the first hop are kept outside this repository (#2237).
 # Referenced from overlays/prod/kustomization.yaml. Namespace is inherited
 # (verdify-prod) from the parent overlay.
 resources:
@@ -9,9 +10,6 @@ resources:
   - verdify-traefik-deployment.yaml
   - verdify-traefik-netpol.yaml
   - verdify-traefik-routes.yaml
-  - verdify-tier1-apps-forward.yaml
-  - verdify-mcp-tunnel-forward.yaml
-  - verdify-api-tunnel-forward.yaml
 
 # A content-hashed ConfigMap makes every route change a zero-unavailable rollout.
 # IngressRoute/Middleware files remain the single authoring contract; the proxy

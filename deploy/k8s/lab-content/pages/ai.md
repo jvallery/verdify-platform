@@ -1,5 +1,5 @@
 ---
-title: What the AI did, and what it does now
+title: "The AI: from planner to reviewer"
 description: An AI wrote the climate plans for almost eight months. We measured the result and took it out of the control.
 aliases:
   - start/ai-greenhouse
@@ -28,7 +28,7 @@ From March 24 to November 16, 2026 an AI wrote the climate plans for this greenh
 
 ## What we tried
 
-The idea was that an AI that reads the weather forecast can prepare the greenhouse for it, for example by cooling early on a sunny morning. The AI is a large language model, and we call it Iris. It was woken about nine times a day: at midnight, sunrise, solar noon and sunset, twice in the afternoon, and when the weather left the forecast. Each time it read the sensors, the forecast and its own notes, and decided whether to write a new plan, for up to three days ahead. In all it wrote 725 plans, about three a day.
+The idea was that an AI that reads the weather forecast can prepare the greenhouse for it, for example by cooling early on a sunny morning. The AI is a large language model, and we call it Iris. It was woken about nine times a day: at midnight, sunrise, solar noon and sunset, twice in the afternoon, and when the weather left the forecast. Each time it read the sensors, the forecast and its own notes, and decided whether to write a new plan, for up to three days ahead. From March 24 to November 16, 2026 it wrote 725 plans, about three a day.
 
 A plan never switched a machine. Each step of it held 15 wishes, such as how far to cool ahead of a sunny noon, or how many gallons of mist a day may use. A fixed table turned the wishes into 39 settings, and the controller worked with those.
 
@@ -51,7 +51,7 @@ On November 16, 2026 we switched the planner off, and nine fixed rules in the co
 
 The building is probably the reason why planning brought so little. It is small and light, and it keeps neither warmth nor coolness for long. What a plan did in the morning was mostly gone by the evening.
 
-## What it does now
+## The daily review
 
 <!-- block: reviews -->
 

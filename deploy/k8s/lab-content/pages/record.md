@@ -31,7 +31,7 @@ The last point is an unfinished day, and the single walls are not in this chart.
 
 <!-- block: days -->
 
-In the 33 days the greenhouse was too humid 15.1% of the time and too cold 9.9%, almost never too dry and never too hot. Nights were harder than days, with 72.6% inside the band against 86.0%. The best day was December 21 with 89.6%, the worst December 5 with 54.5%. On that day the outdoor air was just above freezing and almost 90% humid, and drying the greenhouse with it would often have cost more heat than the owner allows.
+In the 33 days from November 19 to December 21, 2026 the greenhouse was too humid 15.1% of the time and too cold 9.9%, almost never too dry and never too hot. Nights were harder than days, with 72.6% inside the band against 86.0%. The best day was December 21 with 89.6%, the worst December 5 with 54.5%. On that day the outdoor air was just above freezing and almost 90% humid, and drying the greenhouse with it would often have cost more heat than the owner allows.
 
 ## What works
 
@@ -47,9 +47,9 @@ This list describes the weeks up to December 22, 2026. The worst comes first, an
 2. **The tank.** At the end of November 2026 the water of the hydroponic rack became too salty and too acidic, and for almost four weeks nobody was told. Since December 23, 2026 an alert watches the tank as long as the register lists plants in the rack. When the pH or the salt level has been out of range for 24 hours, the dashboard shows a warning, and at values that harm the plants the owner's phone rings too. It rang on the first morning.
 3. **Two cold, damp walls.** The north and west walls were outside the band for four fifths of the time, too cold, too humid or both. The rules went by the average of four probes, and the south probe hangs in the warm air of the furnace, so the furnace stopped while the other walls were still cold. On December 23, 2026 new software that goes by the middle value was ready, but not yet loaded.
 4. **Drying, fogging and heating chased each other.** The vent opened to let humid air out, most often at the end of a furnace burn. Dry winter air came in, and after about half of the openings the average read too dry within six minutes, driven most by the warm south probe. So the fogger started while the vent was still open: 65% of all fog bursts began this way. Then the cold air had to be heated, and after 93% of the openings the furnace ran again within 15 minutes of the vent closing. With the new software the fogger waits until ten minutes after the drying.
-5. **Too many starts.** Heaters, fans, vent and fogger started 127 times a day, and every start wears a machine. For an average day from October to April the simulation behind the rules had expected 29 to 44 starts and 87 to 94% of the time inside the band. It let the vent open one to seven times a day. The real one opened 24 times.
+5. **Too many starts.** Heaters, fans, vent and fogger started 127 times a day, and every start wears a machine. For an average day from October to April the simulation behind the rules had expected 29 to 44 starts and 87 to 94% of the time inside the band. It let the vent open one to ten times a day. The real one opened 24 times.
 6. **Evenings.** From 4 to 8 PM the greenhouse was inside its band 56% of the time, in the other hours 82%. The orchid mist ran until about 7 PM, long after sunset, into air that cools and can hold less water. On the only two evenings with the new rules and without that mist it was about 95%. On December 23, 2026 the pauses of the mist were halved, so that it ends in the afternoon.
-7. **Nobody was told.** For 209 days, until May 23, 2026, the electric heater gave no heat when the controller switched it on. It worked only on four days in March, by its own hand switch. The controller's clock was wrong on 87 days of the summer that followed. No message reported either: the programs checked that a relay was on, not that heat arrived.
+7. **Nobody was told.** For 209 days, until May 23, 2026, the electric heater gave no heat when the controller switched it on. It worked only for about four days in March, by its own hand switch. The controller's clock was wrong on 87 days of the summer that followed. No message reported either: the programs checked that a relay was on, not that heat arrived.
 
 The repairs, in order, are in [a public list of issues](https://github.com/jvallery/verdify-platform/issues/2179).
 
@@ -65,7 +65,7 @@ On each of the 33 days the south wall was too dry and the west wall too humid fo
 
 <!-- block: months-band -->
 
-The days before August 13, 2026 were counted in an older way. When our review of November 15, 2026 counted June to August again, each month came out 5 to 9 points higher or lower than here. So do not compare those months closely with later ones.
+The days before August 13, 2026 were counted in an older way. Our review of November 15, 2026 counted three months again: June 2026 came to 52.6% instead of 57.8%, July to 46.2% instead of 41.5%, and August to 43.5% instead of 34.5%. So do not compare months before September 2026 closely with later ones.
 
 Up to December 22, 2026 the coldest and the hottest reading on record had a cause in common: a restart after which the controller did not get its settings back from the server. On April 5, 2026 its upper limit stood at 0 F. It opened the vent and ran both fans for more than three hours, with 36 F outdoors, and the greenhouse fell from 60.8 to 44.0 F. On September 4, 2026 a limit that was too low blocked the fogger on a hot afternoon, half an hour after the mist had used up its water for the day, and the greenhouse reached 100.6 F. Since November 16 the limits are part of the controller's software, and the band is in its own memory.
 
@@ -81,4 +81,4 @@ Under the old software the greenhouse was inside its band 46.9% of the time from
 
 ## How the share is counted
 
-Since August 13, 2026 the day is cut into steps of five minutes. A step counts as inside when its mean temperature and its mean drying power both lie within the band of that moment. Steps without a reading do not count, nor do steps in which the sensors repeated one frozen value. The greenhouse as a whole is the average of the four wall probes, and day means from sunrise to sunset.
+Since August 13, 2026 the day is cut into steps of five minutes. A step counts as inside when its mean temperature and its mean drying power both lie within the band of that moment. Steps without a reading do not count, nor do steps in which the sensors repeated one frozen value. For the greenhouse as a whole, the average of the four wall probes counts. Where this page compares days with nights, a day lasts from sunrise to sunset.

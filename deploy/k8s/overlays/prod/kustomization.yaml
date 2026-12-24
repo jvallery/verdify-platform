@@ -62,12 +62,10 @@ resources:
   # correctness is the Lease fence, not the PDB). Additive — does NOT restart the
   # writer. The podSpec half is ingestor-fast-failover.patch.yaml, below.
   - ingestor-pdb.yaml
-  # TWO-TIER TRAEFIK (#199 / D7): the shared apps Traefik (.7.10) tier-1
-  # (verdify-tier1-forward) forwards the listed *.verdify.ai hosts to a dedicated in-namespace
+  # TWO-TIER TRAEFIK (#199 / D7): the shared Traefik forwards the *.verdify.ai hosts, by
+  # routes that are kept outside this repository (#2237), to a dedicated in-namespace
   # verdify-traefik tier-2 (verdify-web entryPoint) which host-routes verdify-t2-*
-  # to the ClusterIP services. This is the only prod product-domain ingress owner;
-  # the older direct www/lab IngressRoutes were retired with the .150 route cleanup.
-  # See traefik/ for the full set.
+  # to the ClusterIP services. See traefik/ for the full set.
   - traefik
   # #230: PodDisruptionBudgets giving every 2-replica
   # stateless surface (www/lab/api/mcp) + tier-2 verdify-traefik a disruption

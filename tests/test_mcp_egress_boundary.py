@@ -59,6 +59,22 @@ def test_no_additive_escape_or_mounted_identity_token(rendered):
     )
 
 
+def test_only_the_ingestor_gets_a_kubernetes_token(rendered):
+    accounts = {
+        x["metadata"]["name"]: x.get("automountServiceAccountToken", True)
+        for x in rendered
+        if x and x["kind"] == "ServiceAccount"
+    }
+    with_token = set()
+    for x in rendered:
+        spec = (x or {}).get("spec") or {}
+        spec = spec.get("jobTemplate", {}).get("spec", spec)
+        pod = spec.get("template", {}).get("spec") if isinstance(spec.get("template"), dict) else None
+        if pod and pod.get("automountServiceAccountToken", accounts[pod.get("serviceAccountName", "default")]):
+            with_token.add(x["metadata"]["name"])
+    assert with_token == {"verdify-ingestor"}
+
+
 def allowed(policy, address, port, protocol="TCP", pod_labels=None, namespace="verdify-prod"):
     address = ipaddress.ip_address(address)
     for rule in policy["spec"]["egress"]:

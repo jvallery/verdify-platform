@@ -869,10 +869,10 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
     # the product PVC shape stays here.
     cache_pvc = _resource(publisher_docs, "PersistentVolumeClaim", "verdify-lab-site-cache")
     assert cache_pvc["spec"]["accessModes"] == ["ReadWriteOnce"]
-    assert [item["name"] for item in publisher_spec["initContainers"]] == ["prepare-private-work-root"]
+    assert [item["name"] for item in publisher_spec["initContainers"]] == ["wait-for-db", "prepare-private-work-root"]
     assert [item["name"] for item in site_spec["initContainers"]] == ["prepare-private-public-root"]
 
-    publisher_init = publisher_spec["initContainers"][0]
+    wait_for_db, publisher_init = publisher_spec["initContainers"]
     site_prepare = site_spec["initContainers"][0]
     assert publisher_init["command"] == ["prepare-lab-cache", "--root", "/work/publisher"]
     assert site_prepare["command"] == ["python3", "/app/scripts/sync-lab-serving-cache.py", "--once"]
@@ -926,8 +926,10 @@ def test_deployed_cache_layout_is_unique_restricted_and_preserves_time_budget():
     assert {name for name, _ in limits} == {"DATABASE", "PHOTOS", "GUARD", "BUILD"}
     steps = sum(int(seconds) * (2 if name in ("DATABASE", "PHOTOS") else 1) for name, seconds in limits)
     prepare_cache, upload = 300, 360
+    loop = re.search(r" -t (\d+) .* -lt (\d+) .*sleep (\d+)", wait_for_db["args"][0], re.DOTALL)
+    answer, tries, pause = map(int, loop.groups())
     job_deadline = cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
-    assert prepare_cache + steps + upload < job_deadline
+    assert tries * (answer + pause) + prepare_cache + steps + upload < job_deadline
     assert latest_start + job_deadline + publisher_spec.get("terminationGracePeriodSeconds", 30) < 3600
 
     for pod_spec in (publisher_spec, site_spec):

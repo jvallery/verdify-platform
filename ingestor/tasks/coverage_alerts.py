@@ -316,6 +316,60 @@ def fog_without_water_alert(row: Mapping | None) -> dict | None:
     )
 
 
+# ── Lamps that do not follow (#2190) ─────────────────────────────────────────
+# The controller sends a lamp command through Home Assistant and does not compare the lamp with it. The ingestor reads both
+# circuits back from there every 5 minutes. A circuit has not followed when no reading since the command agrees with it
+# and the newest came 15 minutes after it or later. One that followed and was then switched by a person is no fault; a
+# hand switch before the first reading looks like a lost command. With no reading at all for 3 hours, Home Assistant does
+# not answer, refuses the sign-in or cannot reach the switch. Replayed from 3 November to 23 December 2026: the lost
+# commands of 17 November, 28 November and 7 December, nothing else; the longest gap in the readings was 116 minutes.
+LAMP_NAMES = {"grow_light_main": "main lights", "grow_light_grow": "grow lights"}
+LAMP_FOLLOW_MIN = 15.0
+LAMP_UNREAD_MIN = 180.0
+LAMPS_SQL = """
+WITH s AS (
+    SELECT equipment, ts, state, lag(state) OVER (PARTITION BY equipment ORDER BY ts) AS prev
+      FROM equipment_state
+     WHERE equipment = ANY($1::text[]) AND ts > now() - interval '2 days'
+), command AS (
+    SELECT DISTINCT ON (equipment) replace(equipment, '_intent', '') AS lamp, ts, state
+      FROM s WHERE equipment LIKE '%_intent' AND state IS DISTINCT FROM prev
+     ORDER BY equipment, ts DESC
+)
+SELECT l.lamp, c.state AS wanted_on, to_char(c.ts AT TIME ZONE 'America/Denver', 'HH24:MI') AS told_at,
+       to_char(max(r.ts) AT TIME ZONE 'America/Denver', 'Dy HH24:MI') AS read_at,
+       EXTRACT(EPOCH FROM max(r.ts) - c.ts)::double precision / 60 AS waited_min,
+       EXTRACT(EPOCH FROM now() - max(r.ts))::double precision / 60 AS read_age_min,
+       bool_or(r.ts >= c.ts AND r.state = c.state) AS followed
+  FROM unnest($1::text[]) AS l(lamp) LEFT JOIN command c USING (lamp) LEFT JOIN s r ON r.equipment = l.lamp
+ WHERE l.lamp NOT LIKE '%_intent'
+ GROUP BY l.lamp, c.state, c.ts
+ ORDER BY l.lamp DESC
+"""
+
+
+def lamps_alert(rows: Sequence[Mapping]) -> dict | None:
+    wrong, unread, said = {}, [], []
+    for r in rows:
+        name = LAMP_NAMES[r["lamp"]]
+        if r["read_age_min"] is None or r["read_age_min"] >= LAMP_UNREAD_MIN:
+            unread.append(name)
+            said.append(f"{name}: no reading " + (f"since {r['read_at']}" if r["read_at"] else "for two days"))
+        elif r["followed"] is False and r["waited_min"] >= LAMP_FOLLOW_MIN:
+            wrong[name] = "off" if r["wanted_on"] else "on"
+            told = "on" if r["wanted_on"] else "off"
+            said.append(f"{name}: told {told} at {r['told_at']}, still {wrong[name]}")
+    if not said:
+        return None
+    return _warning(
+        "lamps_not_following",
+        "equipment.grow_lights",
+        "equipment",
+        ("Lamps do not follow the controller (" if wrong else "Lamps do not report (") + "; ".join(said) + ")",
+        {"still": wrong, "unread": unread},
+    )
+
+
 # ── Gap 8: yesterday's daily record or compliance row missing after 06:00 local ──
 DAILY_RECORD_SQL = """
 SELECT (now() AT TIME ZONE 'America/Denver')::time >= time '06:00' AS after_six,
@@ -425,6 +479,7 @@ COVERAGE_TYPES = (
     "power_meter_stale",
     "fan_fog_power_mismatch",
     "fog_without_water",
+    "lamps_not_following",
     "daily_record_missing",
     "house_temp_band_drift",
     "relay_starts_high",
@@ -438,6 +493,7 @@ _CHECKS = (
     ("power_meter_stale", POWER_METER_SQL, (), False, power_meter_alert),
     ("fan_fog_power_mismatch", FAN_FOG_SQL, (list(FAN_FOG_NAMES),), True, fan_fog_power_alert),
     ("fog_without_water", FOG_WATER_SQL, (["fog", *WET_RELAYS],), False, fog_without_water_alert),
+    ("lamps_not_following", LAMPS_SQL, ([*LAMP_NAMES, *(f"{k}_intent" for k in LAMP_NAMES)],), True, lamps_alert),
     ("daily_record_missing", DAILY_RECORD_SQL, (), False, daily_record_alert),
     ("house_temp_band_drift", TEMP_BAND_SQL, (TEMP_BAND_MARGIN_F,), False, temp_band_alert),
     ("relay_starts_high", RELAY_STARTS_SQL, (sorted(RELAY_START_LIMITS),), True, relay_starts_alert),
@@ -1004,7 +1060,9 @@ def intake_only_alert(row: Mapping | None) -> dict | None:
 # 2026-11-16, none of 8,641.
 # vp#2368: the second way to open it finds a furnace that gives no heat on a mild day, while the electric heater still
 # holds the house: heat2 on for the whole hour, above 25 F outdoors on average. With a flame that does not happen: of
-# 1,505 runs above 20 F outdoors from 2026-11-17 to 12-23 the longest took 46 minutes.
+# 1,505 runs above 20 F outdoors from 2026-11-17 to 12-23 the longest took 46 minutes. It counts only while the weather
+# station gave the outdoor temperature for the whole hour: when the station falls silent, the controller sends its last
+# value again every minute, and that one can be hours old.
 FURNACE_ON_FRACTION = 0.9
 FURNACE_BELOW_BAND_F = 1.0
 FURNACE_WHOLE_HOUR = 0.999
@@ -1025,7 +1083,10 @@ SELECT EXISTS (SELECT 1 FROM prior) AS known,
        (COALESCE((SELECT sum(EXTRACT(EPOCH FROM nxt - ts)) FROM iv WHERE state), 0) / 3600.0)::double precision
            AS on_fraction,
        fn_crop_band_value('house', 'temp_low', now()) AS lo, h.house, h.house_rows,
-       (SELECT avg(outdoor_temp_f) FROM climate WHERE ts > now() - interval '1 hour') AS outdoor
+       (SELECT avg(outdoor_temp_f) FROM climate
+         WHERE ts > now() - interval '1 hour'
+           AND (SELECT bool_and(value = 'station') FROM system_state
+                 WHERE entity = 'outdoor_source' AND ts > now() - interval '1 hour')) AS outdoor
   FROM h
 """
 

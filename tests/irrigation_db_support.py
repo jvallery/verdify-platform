@@ -192,13 +192,20 @@ async def prepare_database(conn, *, hypertable: bool = True, migration: Path = M
     Returns whether equipment_state became a TimescaleDB hypertable (seven-day
     chunks, like production) - only where the extension is installable.
     """
+    # ROLES_SQL drops the schema public, and with it the extension, which the campaign made in production's version. This
+    # session has loaded that version, and TimescaleDB ends a session that would load a second one. The test image can
+    # hold a newer version too, which a CREATE EXTENSION without a version would take.
+    version = await conn.fetchval("SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
     await conn.execute(ROLES_SQL)
     timescale = False
     if hypertable:
         try:
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
+            same = f" VERSION '{version}'" if version else ""
+            await conn.execute(f"CREATE EXTENSION IF NOT EXISTS timescaledb{same}")
             timescale = True
         except Exception:  # noqa: BLE001 - a plain PostgreSQL keeps plain tables
+            if version:
+                raise
             timescale = False
     await conn.execute("SET ROLE verdify")
     try:

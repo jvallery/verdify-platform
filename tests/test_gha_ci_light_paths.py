@@ -288,6 +288,14 @@ def test_the_dashboard_fixture_takes_its_packages_from_the_lock_and_a_new_lock_s
         assert IMPACT.checks_for([path])["dashboard-check"] is True
 
 
+def test_a_change_of_the_scripts_that_the_dashboard_jobs_run_selects_these_jobs():
+    # Without this, the pull request that breaks one of them is green, and the next change of the dashboard is red.
+    for name in ("dashboard.sh", "dashboard-checks.sh", "lib.sh"):
+        assert (GHA / name).is_file()
+        assert IMPACT.checks_for([f"ci/gha/{name}"])["dashboard-check"] is True
+    assert IMPACT.checks_for(["ci/gha/validate.sh", "ci/gha/campaign.sh"])["dashboard-check"] is False
+
+
 def test_firmware_only_and_unrelated_schema_changes_skip_the_dashboard_job():
     assert IMPACT.checks_for(["firmware/greenhouse/controls.yaml", "firmware/lib/logic.h"])["dashboard-check"] is False
     assert IMPACT.checks_for(["verdify_schemas/review.py"])["dashboard-check"] is False
@@ -391,6 +399,95 @@ def test_the_validate_parts_carry_the_work_of_the_retired_registry_steps():
         assert target in text, target
     assert "replay_overrides" in text
     assert "tests/test_gha_firmware_secretless_compile.py" in text
+
+
+SCANNED = """#!/bin/sh
+[ "$1" = version ] && exit 0
+find . ! -type d ! -path './.git/*' | sort
+exit "${LEAK:-0}"
+"""
+
+
+@pytest.fixture
+def scan(tmp_path):
+    """Merges a pull request as GitHub does and runs gitleaks.sh there. Gives its exit code and the files it read."""
+    bin_, root = tmp_path / "bin", tmp_path / "repo"
+    for name, text in {
+        ".gitleaks.toml": "",
+        "ci/gha/gitleaks.sh": "",
+        "kept.md": "kept",
+        "moved.md": "moved",
+        "gone.md": "gone",
+        "on main.md": "before",
+    }.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    bin_.mkdir()
+    (bin_ / "gitleaks").write_text(SCANNED)
+    (bin_ / "gitleaks").chmod(0o755)
+
+    def commit():
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "x")
+
+    git(root, "init", "-qb", "main")
+    git(root, "config", "user.email", "ci")
+    git(root, "config", "user.name", "ci")
+    commit()
+
+    def run(change, event="pull_request", **extra):
+        git(root, "checkout", "-qb", "pr")
+        change(root)
+        commit()
+        git(root, "checkout", "-q", "main")
+        (root / "on main.md").write_text("after")
+        commit()
+        git(root, "merge", "-q", "--no-ff", "--no-edit", "pr")
+        result = subprocess.run(
+            ["bash", str(GHA / "gitleaks.sh")],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            env={"PATH": f"{bin_}:{os.environ['PATH']}", "GITHUB_EVENT_NAME": event, "TMPDIR": str(tmp_path)} | extra,
+        )
+        assert not [path for path in tmp_path.iterdir() if path not in (bin_, root)], "the copy is removed"
+        return result.returncode, {line[2:] for line in result.stdout.splitlines() if line.startswith("./")}
+
+    return run
+
+
+def _change_files(root):
+    (root / "gone.md").unlink()
+    (root / "a folder").mkdir()
+    (root / "moved.md").rename(root / "a folder/moved.md")
+    (root / "-new file\n.md").write_text("new")
+    (root / "ci/gha/lib.sh").write_text("new")
+
+
+def test_a_pull_request_scans_every_file_that_it_adds_or_changes(scan):
+    code, files = scan(_change_files)
+    assert code == 0
+    # find prints the name with a line break on two lines.
+    assert files == {"-new file", "a folder/moved.md", "ci/gha/lib.sh"}
+
+
+def test_a_finding_in_a_changed_file_fails_the_scan(scan):
+    assert scan(_change_files, LEAK="1")[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("changed", "event"),
+    [
+        ("kept.md", "schedule"),
+        ("kept.md", "workflow_dispatch"),
+        (".gitleaks.toml", "pull_request"),
+        ("ci/gha/gitleaks.sh", "pull_request"),
+    ],
+)
+def test_other_runs_and_new_rules_scan_every_file(scan, changed, event):
+    code, files = scan(lambda root: (root / changed).write_text("new"), event)
+    assert code == 0
+    assert files == {".gitleaks.toml", "ci/gha/gitleaks.sh", "gone.md", "kept.md", "moved.md", "on main.md"}
 
 
 def test_the_nightly_run_is_always_full():
@@ -679,24 +776,45 @@ def test_dashboard_is_the_aggregate_of_its_parts():
         assert part.split("-")[0] in checks
 
 
-def test_the_browser_jobs_run_the_whole_suite_between_them(tmp_path):
-    """Each browser job asks Playwright for its own part, 1/G to G/G once each: a part left out would fail no check."""
+def _dashboard_part(folder, part, pnpm):
+    """Runs one part of dashboard-checks.sh, with `pnpm` in place of the real one."""
     script = GHA / "dashboard-checks.sh"
     pins = dict(re.findall(r'\[ "\$(\w+)_version" = (\S+) \]', script.read_text()))
-    for name, version, answer in (("node", pins["node"], pins["playwright"]), ("pnpm", pins["pnpm"], "pnpm $*")):
-        stub = tmp_path / name
-        stub.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo {version}; else echo "{answer}"; fi\n')
+    for name, version, answer in (("node", pins["node"], f"echo {pins['playwright']}"), ("pnpm", pins["pnpm"], pnpm)):
+        stub = folder / name
+        stub.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo {version}; else {answer}; fi\n')
         stub.chmod(0o755)
+    environment = os.environ | {"DASHBOARD_PART": part, "PATH": f"{folder}:{os.environ['PATH']}"}
+    return subprocess.run(["bash", str(script)], capture_output=True, text=True, env=environment, timeout=120)
+
+
+def test_the_browser_jobs_run_the_whole_suite_between_them(tmp_path):
+    """Each browser job asks Playwright for its own part, 1/G to G/G once each: a part left out would fail no check.
+
+    All jobs give Playwright the same weights, one for each part; it fails when their number is another."""
     parts = [part for part in _workflow_jobs()["dashboard-part"]["strategy"]["matrix"]["part"] if part != "checks"]
-    output = "".join(
-        subprocess.run(
-            ["bash", str(script)],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=os.environ | {"DASHBOARD_PART": part, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
-        ).stdout
-        for part in parts
+    runs = [_dashboard_part(tmp_path, part, 'echo "pnpm $* $PWTEST_SHARD_WEIGHTS"') for part in parts]
+    output = "".join(run.stdout for run in runs)
+    assert [run.returncode for run in runs] == [0] * len(parts), output
+    found = re.findall(r"^pnpm run --if-present test:browser --shard=(\S+) (\S+)$", output, re.MULTILINE)
+    assert [shard for shard, _ in found] == [f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)], output
+    (weights,) = {weights for _, weights in found}
+    assert len([int(weight) for weight in weights.split(":") if int(weight) > 0]) == len(parts), weights
+
+
+@pytest.mark.parametrize("broken", ["", "lint", "typecheck", "test", "run --if-present contract:check"])
+def test_the_dashboard_checks_run_at_the_same_time_and_each_can_fail_the_job(tmp_path, broken):
+    """Every check starts before one of them ends, prints its log under its name, and fails the job by itself."""
+    checks = ["lint", "typecheck", "test", "run --if-present contract:check"]
+    # A check waits until all four have started, then ends: the broken one with 3.
+    pnpm = f"""case "$*" in install*) exit 0 ;; esac
+        : > "{tmp_path}/started-$(echo "$*" | tr -cd a-z)"; echo "log of $*"
+        for turn in $(seq 100); do set -- "$@"; [ "$(ls "{tmp_path}" | grep -c started-)" = {len(checks)} ] && break; sleep 0.1; done
+        [ "$turn" -lt 100 ] || exit 9; [ "$*" != "{broken}" ] || exit 3"""
+    run = _dashboard_part(tmp_path, "checks", pnpm)
+    assert run.returncode == (1 if broken else 0), run.stdout + run.stderr
+    logs = re.findall(r"^== dashboard: pnpm (.+) ==\nlog of (.+)$", run.stdout, re.MULTILINE)
+    assert logs == [(name, name) for name in checks], run.stdout
+    assert re.findall(r"^::error::dashboard: pnpm (.+) failed \((\d+)\)$", run.stdout, re.MULTILINE) == (
+        [(broken, "3")] if broken else []
     )
-    shards = re.findall(r"^pnpm run --if-present test:browser --shard=(\S+)$", output, re.MULTILINE)
-    assert shards == [f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)], output

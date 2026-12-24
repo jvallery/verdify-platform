@@ -56,11 +56,11 @@ The code is public, and you can read [the rules as the controller runs them](htt
 
 ## The rules at work
 
-Look at the waves in the green line. In the cold months each one is a run of the furnace.
+Look at the waves in the green line. In the cold months each one is a run of the furnace. The yellow area is the sun: it shows only when the sun was stronger or weaker, so it has no scale.
 
 <iframe class="home-panel-card__iframe" title="Temperature against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=30&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
-The second chart shows drying power for the same hours. Low is humid, high is dry.
+The second chart shows drying power, VPD in its legend, for the same hours. Low is humid, high is dry. The space below zero only holds the bars of the machines.
 
 <iframe class="home-panel-card__iframe" title="Drying power against the band, last 24 hours" src="https://graphs.verdify.ai/d-solo/site-home/?orgId=1&panelId=31&theme=light&from=now-24h&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
@@ -78,7 +78,7 @@ A person can start the fogger or the fans by hand for a limited time. Rules 8 an
 
 The controller makes no plan, uses no forecast, does not learn and does not change its own numbers. We tried a perfect forecast in a simulation: heating, cooling or drying in advance would have saved less than two cents of gas a day. The best use we found, a little less electric heat before and during sunshine, would have saved less than ten cents a day, and most of that needs no forecast. Until November 16, 2026 an AI wrote plans for the controller. We measured [what the AI did](/ai) and took it out.
 
-The rules are young. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
+The rules began on November 16, 2026. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
 
 ## When something breaks
 
