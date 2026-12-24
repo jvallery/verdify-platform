@@ -55,20 +55,16 @@ site/*
 !site/quartz/**
 site/quartz/.quartz-cache
 site/node_modules
-# Long-form docs ARE runtime for the ingestor image since #43/#400: the daily
-# site_content RAG refresh walks the in-repo docs tree (populate-site-content
-# SITE_DOC_ROOTS) now that the iris-VM vault mount is decommissioned. ~2 MB of
-# Markdown — negligible context weight. The tree is re-included after the
-# repo-wide `*.md` exclusion below (a bare
-# negation of one file under an excluded `docs` directory is exactly the kaniko
-# empty-COPY quirk documented at the db/ block).
 
-# --- other infra dirs not needed by the api/mcp/ingestor images ---
+# --- other folders not needed by the api/mcp/ingestor images ---
+docs
 grafana
 launch
 templates
 config
 db
+# No image runs the tests of the schema package.
+verdify_schemas/tests
 
 # db/ is excluded above (the api/mcp/ingestor images never touch it), but the
 # verdify-migrate image (db/Dockerfile.migrate) COPYs the schema, both runners,
@@ -130,10 +126,6 @@ db/ledger/*
 
 # --- top-level docs the images don't need ---
 *.md
-# The ingestor image COPYs docs/ (site_content corpus, #43/#400);
-# re-include it after the repo-wide Markdown exclusion, kaniko-safe.
-!docs
-!docs/**
 !verdify_schemas/README.md
 README.md
 GOAL.md

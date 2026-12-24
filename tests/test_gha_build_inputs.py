@@ -1,4 +1,4 @@
-"""Carried inputs: a main push publishes no image for files an image copies but never runs.
+"""Which images a main push builds: those that copy a changed file. Documents and tests are in no image.
 
 The classifier (ci/gha/verdify_path_impact.py) runs on a throwaway git repository
 that holds this repository's real Dockerfiles and .dockerignore, so the test
@@ -17,7 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 GHA = ROOT / "ci" / "gha"
-spec = importlib.util.spec_from_file_location("verdify_path_impact_carried", GHA / "verdify_path_impact.py")
+spec = importlib.util.spec_from_file_location("verdify_path_impact_build", GHA / "verdify_path_impact.py")
 IMPACT = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(IMPACT)
 
@@ -59,7 +59,7 @@ def repo(tmp_path: Path):
     git(tmp_path, "commit", "-qm", "base")
     base = git(tmp_path, "rev-parse", "HEAD")
 
-    def change(paths: list[str], *, push: bool = True, include_carried: bool = False, edit="# changed\n") -> dict:
+    def change(paths: list[str], *, push: bool = True, edit="# changed\n") -> dict:
         git(tmp_path, "checkout", "-q", base)
         for name in paths:
             path = tmp_path / name
@@ -68,9 +68,7 @@ def repo(tmp_path: Path):
         git(tmp_path, "add", "-A", "-f")
         git(tmp_path, "commit", "-qm", "change")
         head = git(tmp_path, "rev-parse", "HEAD")
-        if push:
-            return IMPACT.classify_push(tmp_path, base, head, include_carried=include_carried)
-        return IMPACT.buildcheck(tmp_path, base, head)
+        return (IMPACT.classify_push if push else IMPACT.buildcheck)(tmp_path, base, head)
 
     return change
 
@@ -86,39 +84,20 @@ def repo(tmp_path: Path):
         ["docs/notes/guide.md", "tests/test_something.py", "verdify_schemas/tests/test_schema.py"],
     ],
 )
-def test_a_documentation_or_test_merge_publishes_no_image(repo, paths):
+def test_a_documentation_or_test_merge_builds_no_image(repo, paths):
     result = repo(paths)
     assert "fallback" not in result
     assert (result["mode"], result["profiles"]) == ("validate", [])
-
-
-def test_the_receipt_names_the_images_that_held_carried_inputs(repo):
-    result = repo(["docs/notes/guide.md", "verdify_schemas/tests/test_schema.py"])
-    assert result["carried"]["ingestor"] == 2
-    assert set(result["carried"]) >= {"api", "mcp", "ingestor", "setpoint-server"}
+    assert repo(paths, push=False) == {}
 
 
 @pytest.mark.parametrize(
-    "path",
-    [
-        "ingestor/ingestor.py",
-        "uv.lock",
-        "ingestor/Dockerfile",
-        "verdify_schemas/__init__.py",
-    ],
+    "path", ["ingestor/ingestor.py", "uv.lock", "ingestor/Dockerfile", "verdify_schemas/__init__.py"]
 )
-def test_a_change_to_what_the_ingestor_runs_still_publishes_it(repo, path):
-    result = repo([path])
+def test_a_change_to_what_the_ingestor_runs_builds_it(repo, path):
+    result = repo([path, "docs/notes/guide.md"])
     assert result["mode"] == "build"
-    assert "ingestor" in result["profiles"]
-    assert path in result["reasons"]["ingestor"]
-
-
-def test_a_source_change_beside_documentation_publishes_and_lists_both(repo):
-    result = repo(["ingestor/ingestor.py", "docs/notes/guide.md"])
-    assert "ingestor" in result["profiles"]
-    assert result["reasons"]["ingestor"] == ["docs/notes/guide.md", "ingestor/ingestor.py"]
-    assert "carried" not in result or "ingestor" not in result["carried"]
+    assert result["reasons"]["ingestor"] == [path]
 
 
 def test_other_images_follow_their_own_inputs(repo):
@@ -151,24 +130,7 @@ def test_esphome_push_requires_a_recipe_change_even_across_a_mixed_push(repo):
     assert repo([*unrelated, recipe])["reasons"]["esphome-ci"] == [recipe]
 
 
-def test_a_pull_request_builds_no_image_for_carried_inputs(repo):
-    assert repo(["docs/notes/guide.md", "verdify_schemas/tests/test_schema.py"], push=False) == {}
-
-
-def test_a_manual_dispatch_publishes_carried_inputs(repo):
-    result = repo(["docs/notes/guide.md"], include_carried=True)
-    assert (result["mode"], result["profiles"]) == ("build", ["ingestor"])
-
-
-def test_build_workflow_counts_carried_inputs_only_on_dispatch():
+def test_build_workflow_classifies_a_push_and_a_dispatch_alike():
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
-    assert workflow.count("ci/gha/path-impact.sh --push --include-carried") == 1
     assert workflow.count("ci/gha/path-impact.sh --push\n") == 1
-    assert '"${GITHUB_EVENT_NAME}" = workflow_dispatch' in workflow
-
-
-def test_only_documentation_and_schema_tests_are_carried():
-    assert IMPACT.carried("docs/notes/guide.md")
-    assert IMPACT.carried("verdify_schemas/tests/fixtures/vectors.json")
-    assert not IMPACT.carried("verdify_schemas/setpoint.py")
-    assert not IMPACT.carried("ingestor/docs/readme.md")
+    assert workflow.count("run: ci/gha/path-impact.sh") == 1
