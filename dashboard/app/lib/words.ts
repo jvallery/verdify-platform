@@ -923,6 +923,7 @@ const PROBE = {
   "climate.outdoor_temp_f": "Outdoor temperature",
   "climate.outdoor_rh_pct": "Outdoor relative humidity",
   "climate.lux": "Light in the house, older meter",
+  "climate.ppfd_umol_m2_s": "Light in the house",
   "climate.soil_moisture_south_1": "South Wall soil moisture",
   "climate.soil_temp_south_1": "South Wall soil temperature",
   "climate.soil_ec_south_1": "South Wall soil EC",
