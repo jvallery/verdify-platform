@@ -134,13 +134,13 @@ def before_342() -> str:
     )
 
 
-# 41 days of the first furnace, by local time: it runs from 03:00 to 03:20 each day. On the last two days that are of
-# interest it also runs twice for 10 minutes, at 10:00 and at 15:00, and the event of the first stop is lost. Its counter
+# 41 days of the first furnace, by local time: it runs from 03:00 to 03:20 each day. On the two days that are stored again
+# below it also runs twice for 10 minutes, at 10:00 and at 15:00, and the event of the first stop is lost. Its counter
 # books a run when it stops, and starts again at midnight. A reading comes every minute.
 FURNACE = """
 CREATE TEMP TABLE local_day AS
-SELECT d::date AS day, d::timestamp AT TIME ZONE 'America/Denver' AS start, d::date IN ($1::date, $1::date - 1) AS lost
-  FROM generate_series($1::date - 9, $1::date + 32, interval '1 day') AS d;
+SELECT d::date AS day, d::timestamp AT TIME ZONE 'America/Denver' AS start, d::date IN ($1::date, $1::date - 3) AS lost
+  FROM generate_series($1::date - 9, $1::date + 31, interval '1 day') AS d;
 """
 FURNACE_ROWS = """
 INSERT INTO public.equipment_state (ts, equipment, state, greenhouse_id)
@@ -275,14 +275,15 @@ async def build(dsn: str) -> SimpleNamespace:
                 await send(dsn, ledger, key, at)
                 await grow_old(conn, ledger, key, days)
                 world.events[ledger, name] = (key, at)
-        # The oldest day that can still be stored again, and the days around it.
-        world.oldest = await conn.fetchval("SELECT (now() AT TIME ZONE 'America/Denver')::date - 32")
-        await conn.execute(FURNACE.replace("$1", f"'{world.oldest}'"))
+        # A day that can always be stored again, and one that never can. In between it depends on the hour and on a change
+        # of the clock.
+        today = await conn.fetchval("SELECT (now() AT TIME ZONE 'America/Denver')::date")
+        world.old_day, world.too_old = today - 31 * DAY, today - 34 * DAY
+        await conn.execute(FURNACE.replace("$1", f"'{world.old_day}'"))
         await conn.execute(FURNACE_ROWS)
-        world.too_old = world.oldest - DAY
-        for day in (world.oldest, world.too_old):
+        for day in (world.old_day, world.too_old):
             await conn.execute("SELECT public.fn_daily_record_store($1)", day)
-        world.stored = {day: await record(conn, day) for day in (world.oldest, world.too_old)}
+        world.stored = {day: await record(conn, day) for day in (world.old_day, world.too_old)}
         world.function = await conn.fetchval("SELECT pg_get_functiondef('public.fn_daily_record_store'::regproc)")
 
         # The archive.
@@ -365,9 +366,15 @@ async def build(dsn: str) -> SimpleNamespace:
             else:
                 await send(dsn, ledger, old[ledger], now - timedelta(seconds=30))
                 await grow_old(conn, ledger, old[ledger], 36)
-        world.count_before_job = {t: await conn.fetchval(f"SELECT count(*) FROM public.{t}") for t in LEDGERS}
-        await conn.execute("CALL public.trim_source_ledgers_job(0, NULL)")
-        world.count_after_job = {t: await conn.fetchval(f"SELECT count(*) FROM public.{t}") for t in LEDGERS}
+        async with conn.transaction():  # one now() for the count and the job: a reading gets too old every minute
+            world.young = {
+                ledger: await conn.fetchval(
+                    f"SELECT count(*) FROM public.{ledger} WHERE {clock} >= now() - interval '35 days'"
+                )
+                for ledger, (_, clock, _, _) in LEDGERS.items()
+            }
+            await conn.execute("CALL public.trim_source_ledgers_job(0, NULL)")
+        world.after_job = {t: await conn.fetchval(f"SELECT count(*) FROM public.{t}") for t in LEDGERS}
         world.old_gone = {
             ledger: await conn.fetchval(f"SELECT count(*) FROM public.{ledger} WHERE {column} = $1", old[ledger]) == 0
             for ledger, (column, _, _, _) in LEDGERS.items()
@@ -425,8 +432,8 @@ async def build(dsn: str) -> SimpleNamespace:
         world.statistics = await conn.fetchval("SELECT to_regclass('public.pg_stat_statements') IS NOT NULL")
 
         world.day_refused = await refusal(conn, f"SELECT public.fn_daily_record_store(DATE '{world.too_old}')")
-        await conn.execute("SELECT public.fn_daily_record_store($1)", world.oldest)
-        world.stored_after = {day: await record(conn, day) for day in (world.oldest, world.too_old)}
+        await conn.execute("SELECT public.fn_daily_record_store($1)", world.old_day)
+        world.stored_after = {day: await record(conn, day) for day in (world.old_day, world.too_old)}
         world.function_after = await conn.fetchval("SELECT pg_get_functiondef('public.fn_daily_record_store'::regproc)")
         return world
     finally:
@@ -504,7 +511,7 @@ def test_the_receipts_of_a_run_stay_a_chain(world):
 
 def test_the_daily_job_deletes_only_what_is_too_old(world):
     assert all(world.old_gone.values())
-    assert world.count_after_job == {ledger: rows - 1 for ledger, rows in world.count_before_job.items()}
+    assert world.after_job == world.young
     [(every, first, scheduled)] = [tuple(row) for row in world.job]
     assert every == DAY and scheduled
     assert (first.hour, first.minute, first.second) == (10, 45, 0)
@@ -526,7 +533,7 @@ def test_the_statistics_belong_to_the_owner_alone(world):
 
 def test_a_day_is_stored_again_only_while_its_samples_are_there(world):
     heat1 = {day: next(row for row in rows if row.get("equipment") == "heat1") for day, rows in world.stored.items()}
-    for day in (world.oldest, world.too_old):  # three runs of 40 minutes in all, one of them repaired from the counter
+    for day in (world.old_day, world.too_old):  # three runs of 40 minutes in all, one of them repaired from the counter
         assert (heat1[day]["starts"], heat1[day]["run_s"], heat1[day]["repaired_runs"]) == (3, 2400.0, 2)
     assert world.stored_after == world.stored
     assert world.day_refused == (
