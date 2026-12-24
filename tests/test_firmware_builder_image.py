@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import posixpath
-import re
 from pathlib import Path
 
 import yaml
@@ -12,8 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "deploy/k8s/components/firmware-builder/firmware-builder.yaml"
 FLASHER = ROOT / "deploy/k8s/components/firmware-builder/firmware-flasher.yaml"
-# ESPHome 2026.11.1 (#1990): the compile check's job image, built by ci/esphome-ci.Dockerfile on the upstream
-# index below, with PlatformIO 6.1.19 and the firmware's platform baked in.
+# The compile check's job image (#1990), built by ci/esphome-ci.Dockerfile on the upstream index below.
 ESPHOME_IMAGE = (
     "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci"
     "@sha256:b59ac67df2d4842112f8442a436154836da32c41595429c01e1e3adb120af5c8"
@@ -44,23 +41,6 @@ def test_firmware_builder_uses_the_qualified_immutable_esphome_image() -> None:
     assert builder["image"] == ESPHOME_IMAGE
     assert cronjob["spec"]["suspend"] is True
     assert not any(entry["name"] == "FLASH" for entry in builder["env"])
-
-
-def test_builder_project_resolves_the_tracked_platformio_pre_scripts() -> None:
-    cronjob = next(
-        document
-        for document in yaml.safe_load_all(MANIFEST.read_text())
-        if document and document.get("kind") == "CronJob"
-    )
-    builder = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"][0]
-    data = next(entry["value"] for entry in builder["env"] if entry["name"] == "ESPHOME_DATA_DIR")
-    project = posixpath.join(data, "build/greenhouse")
-    scripts = re.findall(r"^\s*- pre:(.+)$", (ROOT / "firmware/greenhouse.yaml").read_text(), re.MULTILINE)
-    assert scripts
-    for script in scripts:
-        resolved = posixpath.normpath(posixpath.join(project, script))
-        assert resolved.startswith("/work/firmware/"), resolved
-        assert (ROOT / resolved.removeprefix("/work/")).is_file(), resolved
 
 
 def test_builder_compiles_2026_11_1_on_platformio_and_requires_the_patch_line() -> None:

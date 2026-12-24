@@ -14,13 +14,11 @@ IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0d
 # The one accepted toolchain (#1990): the upstream index the job image is built on. The report
 # records it with the installed version.
 ACCEPTED_TOOLCHAINS = {VERSION: IMAGE}
-# ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default, which runs no
-# PlatformIO extra_scripts (so no API correction patch) and ignores platform_version. Select the
-# PlatformIO toolchain on the command line until the native build applies the patch (#2084).
+# ESPHome 2026.11.1 builds ESP32 with its native ESP-IDF toolchain by default. The firmware stays on
+# PlatformIO until this check has compiled it natively (#2223).
 TOOLCHAIN_ARGS = {VERSION: ["--toolchain", "platformio"]}
-# Printed by firmware/build_api_batch_patch.py when PlatformIO runs it; a compile without it
-# built without the reviewed API correction.
-PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome{version}"
+# The reviewed correction of ESPHome's API sources. As a program it refuses a build that was compiled without it.
+CORRECTION = "firmware/components/api_batch_patch/patch.py"
 TARGET = "greenhouse"  # firmware/greenhouse.yaml, the one image
 COMPILERS = frozenset(
     prefix + "-" + suffix
@@ -43,6 +41,31 @@ STATIC_DRAM_LIMIT = 114128
 # It prints one FIRMWARE_IMAGE_SIZE line. Static DRAM's budget line is 120,000 B; the gate above holds it tighter.
 OTA_SLOT_BYTES = 0x1C0000
 IMAGE_LIMIT_BYTES = OTA_SLOT_BYTES * 85 // 100
+# A release goes out over the air: it replaces the application, never the partition table or the boot loader on the
+# controller. So a build must have the controller's own table (firmware/partitions.csv) and must leave the settings
+# below as they are: the start of the application, its rollback after a bad update and the stored settings (NVS)
+# depend on them. None: the option is off.
+PARTITION_TABLE_SHA256 = "44e11987bb63688eb3fd048bb6560019238ebea4506d618f0958d444b2cef07a"
+BOOT_SETTINGS = {
+    "CONFIG_IDF_TARGET": '"esp32"',
+    "CONFIG_ESP32_REV_MIN_FULL": "0",
+    # Not CONFIG_ESPTOOLPY_FLASHMODE: ESP-IDF writes "dio" there for QIO and QOUT too.
+    "CONFIG_ESPTOOLPY_FLASHMODE_DIO": "y",
+    "CONFIG_ESPTOOLPY_FLASHFREQ": '"40m"',
+    "CONFIG_ESPTOOLPY_FLASHSIZE": '"4MB"',
+    "CONFIG_PARTITION_TABLE_OFFSET": "0x8000",
+    "CONFIG_PARTITION_TABLE_MD5": "y",
+    "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE": "y",
+    "CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK": None,
+    # The application stops the watchdog that the boot loader started.
+    "CONFIG_BOOTLOADER_WDT_DISABLE_IN_USER_CODE": None,
+    "CONFIG_SECURE_BOOT": None,
+    "CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT": None,
+    "CONFIG_SECURE_FLASH_ENC_ENABLED": None,
+    "CONFIG_NVS_ENCRYPTION": None,
+    # An older boot loader does not start an application with code in this memory.
+    "CONFIG_ESP_SYSTEM_ESP32_SRAM1_REGION_AS_IRAM": None,
+}
 RAM_LINE = re.compile(rb"RAM:\s+\[[^\]]*\]\s+[0-9.]+%\s+\(used (\d+) bytes from (\d+) bytes\)")
 
 
@@ -74,6 +97,30 @@ def image_size_gate(image_bytes):
             f"image {image_bytes} B above {IMAGE_LIMIT_BYTES} B, 85 % of the {OTA_SLOT_BYTES} B OTA slot"
         )
     return image_bytes
+
+
+def partition_table_gate(path):
+    """Print the hash of the built partition table and refuse any other table than the controller's."""
+    found = digest(path)
+    verdict = "PASS" if found == PARTITION_TABLE_SHA256 else "FAIL"
+    print(f"FIRMWARE_PARTITION_TABLE target={TARGET} sha256={found} {verdict}", flush=True)
+    if verdict == "FAIL":
+        raise RuntimeError(f"not the controller's partition table, whose sha256 is {PARTITION_TABLE_SHA256}")
+    return found
+
+
+def sdkconfig_gate(path):
+    """Print the generated sdkconfig and its hash, and refuse a change of the settings above."""
+    text = path.read_text()
+    options = dict(line.split("=", 1) for line in text.splitlines() if line.startswith("CONFIG_"))
+    wrong = {name: options.get(name) for name, value in BOOT_SETTINGS.items() if options.get(name) != value}
+    verdict = "FAIL" if wrong else "PASS"
+    # The whole file, folded in the log: when the hash changes, two runs show which options did.
+    print(f"::group::{path.name}\n{text}\n::endgroup::")
+    print(f"FIRMWARE_SDKCONFIG target={TARGET} sha256={digest(path)} {verdict}", flush=True)
+    if wrong:
+        raise RuntimeError(f"settings that must not change with an update over the air: {wrong}")
+    return digest(path)
 
 
 # CI dummy API key: it protects nothing and is never flashed (this check builds non-deployable
@@ -151,9 +198,8 @@ def source_files(root):
         result[path] = subprocess.check_output(["git", "cat-file", "blob", oid.decode()], cwd=root)
     if "firmware/" + TARGET + ".yaml" not in result:
         raise RuntimeError("declared firmware target missing")
-    # The original script applies a guarded correction to exactly this ESPHome.
-    patch_script = result.get("firmware/build_api_batch_patch.py", b"")
-    if not all(version.encode() in patch_script for version in ACCEPTED_TOOLCHAINS):
+    # The correction is made for exactly this ESPHome.
+    if not all(version.encode() in result.get(CORRECTION, b"") for version in ACCEPTED_TOOLCHAINS):
         raise RuntimeError("firmware/toolchain contract mismatch")
     return result
 
@@ -217,13 +263,21 @@ def main():
         sys.stdout.flush()
         if compiled.returncode != 0:
             raise subprocess.CalledProcessError(compiled.returncode, compiled.args)
-        if PATCH_LINE.format(version=installed).encode() not in (compiled.stdout or b""):
-            raise RuntimeError("compiled without the verified API correction patch")
+        project = firmware / ".esphome/build/greenhouse"
+        subprocess.run([sys.executable, str(tree / CORRECTION), str(project)], env=env, check=True)
+        built = json.loads((firmware / ".esphome/storage/greenhouse.yaml.json").read_text())
+        print(
+            f"FIRMWARE_BUILD target={TARGET} esphome={built['esphome_version']} toolchain={built['toolchain']} "
+            f"esp_idf={built['framework_version']}",
+            flush=True,
+        )
         static_dram = static_dram_gate(compiled.stdout)
-        binary = firmware / ".esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin"
+        binary = project / ".pioenvs/greenhouse/firmware.ota.bin"
         if not binary.is_file() or not binary.stat().st_size:
             raise RuntimeError("compiler succeeded without OTA-format binary")
         image_size_gate(binary.stat().st_size)
+        partition_table = partition_table_gate(project / ".pioenvs/greenhouse/partitions.bin")
+        sdkconfig = sdkconfig_gate(project / "sdkconfig.greenhouse")
         report["targets"].append(
             {
                 "target": TARGET,
@@ -233,8 +287,11 @@ def main():
                         {k: hashlib.sha256(v).hexdigest() for k, v in sorted(files.items())}, sort_keys=True
                     ).encode()
                 ).hexdigest(),
-                "generated_cpp_sha256": digest(firmware / ".esphome/build/greenhouse/src/main.cpp"),
-                "platformio_ini_sha256": digest(firmware / ".esphome/build/greenhouse/platformio.ini"),
+                "toolchain": built["toolchain"],
+                "generated_cpp_sha256": digest(project / "src/main.cpp"),
+                "platformio_ini_sha256": digest(project / "platformio.ini"),
+                "partition_table_sha256": partition_table,
+                "sdkconfig_sha256": sdkconfig,
                 "binary_sha256": digest(binary),
                 "binary_bytes": binary.stat().st_size,
                 "static_dram_bytes": static_dram,

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("owner_patch", ROOT / "firmware/build_api_batch_patch.py")
+SPEC = importlib.util.spec_from_file_location("owner_patch", ROOT / "firmware/components/api_batch_patch/patch.py")
 PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
 FIXTURE = ROOT / "tests/fixtures/esphome_api_batch/2026.11.1"
@@ -63,7 +63,7 @@ def test_selected_source_snapshot_no_allocations_or_mutation(tmp_path):
         start, end = PATCH.function_span(helper, signature)
         accessors += helper[start:end] + "\n"
     server_h = PATCH.transform_2026_11_1("components/api/api_server.h", (FIXTURE / "api_server.h").read_text())
-    snapshot = (ROOT / "firmware/patches/api_heap_snapshot_2026_11_1.inc").read_text()
+    snapshot = (ROOT / "firmware/components/api_batch_patch/api_heap_snapshot_2026_11_1.inc").read_text()
     assert snapshot in server_h
     source = (
         r"""

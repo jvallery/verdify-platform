@@ -15,7 +15,9 @@ import importlib.util
 import io
 import json
 import os
+import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +30,33 @@ PROGRAM = ROOT / "ci/gha/firmware_secretless_compile.py"
 _SPEC = importlib.util.spec_from_file_location("firmware_secretless_compile_under_test", PROGRAM)
 MODULE = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(MODULE)
+
+# The controller's partitions, as it logs them every 15 minutes (tag flash_profile, read on 2026-12-23).
+CONTROLLER_PARTITIONS = (
+    "otadata@0x9000+0x2000,phy_init@0xb000+0x1000,app0@0x10000+0x1c0000,app1@0x1d0000+0x1c0000,nvs@0x390000+0x6d000"
+)
+KINDS = {("data", "ota"): (1, 0), ("data", "phy"): (1, 1), ("data", "nvs"): (1, 2)}
+KINDS |= {("app", "ota_0"): (0, 0x10), ("app", "ota_1"): (0, 0x11)}
+
+
+def partition_rows(csv):
+    """(name, type, subtype, offset, size) of each row of a partition table file."""
+    lines = [line for line in csv.splitlines() if line and not line.startswith("#")]
+    rows = [[cell.strip() for cell in line.split(",")] for line in lines]
+    return [(name, *KINDS[kind, subtype], int(offset, 16), int(size, 16)) for name, kind, subtype, offset, size in rows]
+
+
+def partition_table(rows):
+    """The bytes that ESP-IDF's gen_esp32part.py makes of these rows: 32 for each, their MD5, 0xFF up to 0xC00."""
+    body = b"".join(
+        struct.pack("<2sBBLL16sL", b"\xaa\x50", kind, subtype, offset, size, name.encode(), 0)
+        for name, kind, subtype, offset, size in rows
+    )
+    return (body + b"\xeb\xeb" + b"\xff" * 14 + hashlib.md5(body, usedforsecurity=False).digest()).ljust(0xC00, b"\xff")
+
+
+ROWS = partition_rows((ROOT / "firmware/partitions.csv").read_text())
+SDKCONFIG = "\n".join(f"{k}={v}" if v else f"# {k} is not set" for k, v in MODULE.BOOT_SETTINGS.items()) + "\n"
 
 
 class FirmwareProfileTest(unittest.TestCase):
@@ -44,11 +73,15 @@ class FirmwareProfileTest(unittest.TestCase):
         f = self.root / "firmware"
         f.mkdir()
         (f / "greenhouse.yaml").write_text("api:\n  services:\n    - service: example\n      then: []\n")
-        (f / "build_api_batch_patch.py").write_text("VERSION='2026.11.1'\n")
+        self.correction = self.root / MODULE.CORRECTION
+        self.correction.parent.mkdir(parents=True)
+        self.correction.write_text("VERSION='2026.11.1'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         self.commands = []
         self.ram_used = 113000
+        self.partition_table = partition_table(ROWS)
+        self.sdkconfig = SDKCONFIG
 
     def tearDown(self):
         os.chdir(self.old)
@@ -89,6 +122,13 @@ class FirmwareProfileTest(unittest.TestCase):
             (out / ".pioenvs/greenhouse/firmware.ota.bin").write_bytes(b"NONDEPLOYABLE fixture binary")
             (out / "src/main.cpp").write_text("fixture generated C++")
             (out / "platformio.ini").write_text("fixture toolchain config")
+            (out / ".pioenvs/greenhouse/partitions.bin").write_bytes(self.partition_table)
+            (out / "sdkconfig.greenhouse").write_text(self.sdkconfig)
+            storage = config.parent / ".esphome/storage/greenhouse.yaml.json"
+            storage.parent.mkdir(exist_ok=True)
+            storage.write_text(
+                json.dumps({"esphome_version": self.version, "toolchain": "platformio", "framework_version": "5.5.4"})
+            )
             pkg = Path(kw["env"]["PLATFORMIO_CORE_DIR"]) / "packages/compiler"
             pkg.mkdir(parents=True, exist_ok=True)
             (pkg / "package.json").write_text('{"name":"compiler_fixture","version":"1.0"}')
@@ -96,18 +136,12 @@ class FirmwareProfileTest(unittest.TestCase):
             for prefix in ("xtensa-esp-elf", "xtensa-esp32-elf", "xtensa-esp32s2-elf", "xtensa-esp32s3-elf"):
                 for suffix in ("as", "g++", "gcc", "ld"):
                     (pkg / "bin" / f"{prefix}-{suffix}").write_bytes(b"NONDEPLOYABLE compiler fixture")
-            shown = self.version_override or self.version
-            patch_line = "" if self.omit_patch_line else MODULE.PATCH_LINE.format(version=shown) + "\n"
             return subprocess.CompletedProcess(
-                cmd,
-                0,
-                f"{patch_line}RAM:   [=         ]  34.5% (used {self.ram_used} bytes from 327680 bytes)\n".encode(),
+                cmd, 0, f"RAM:   [=         ]  34.5% (used {self.ram_used} bytes from 327680 bytes)\n".encode()
             )
         return subprocess.CompletedProcess(cmd, 0)
 
     version = "2026.11.1"
-    omit_patch_line = False
-    version_override = None
 
     def invoke(self, runner=None, version="2026.11.1", bound=None):
         self.version = version
@@ -121,7 +155,8 @@ class FirmwareProfileTest(unittest.TestCase):
 
         def dispatch(cmd, **kw):
             # platform helpers shell out to uname/file on macOS; only ESPHome is faked.
-            return REAL_RUN(cmd, **kw) if cmd[0] in ("git", "uname", "file") else selected(cmd, **kw)
+            real = cmd[0] in ("git", "uname", "file", sys.executable)
+            return REAL_RUN(cmd, **kw) if real else selected(cmd, **kw)
 
         with (
             patch.dict(os.environ, env),
@@ -130,7 +165,8 @@ class FirmwareProfileTest(unittest.TestCase):
             contextlib.redirect_stdout(out),
         ):
             MODULE.main()
-        return json.loads(out.getvalue().split("FIRMWARE_SECRETLESS_RECEIPT=")[1])
+        self.printed = out.getvalue()
+        return json.loads(self.printed.split("FIRMWARE_SECRETLESS_RECEIPT=")[1])
 
     def test_the_firmware_compiles_and_real_generated_cpp_negative_is_required(self):
         # An ignored operator secret and symlink are not read/exported.
@@ -184,8 +220,7 @@ class FirmwareProfileTest(unittest.TestCase):
         receipt = self.invoke(version="2026.11.1")
         self.assertEqual(receipt["esphome_version"], "2026.11.1")
         self.assertEqual(receipt["toolchain_image"], MODULE.IMAGE)
-        # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain, which would skip the
-        # PlatformIO extra_script that applies the API correction; PlatformIO is selected.
+        # 2026.11.1 defaults ESP32 to its native ESP-IDF toolchain; PlatformIO is selected.
         esphome = [c for c, _ in self.commands if c[0] == "esphome"]
         self.assertTrue(esphome)
         for c in esphome:
@@ -196,16 +231,15 @@ class FirmwareProfileTest(unittest.TestCase):
             self.invoke(version="2026.6.5")
         self.assertFalse(self.commands)
 
-    def test_compile_without_the_verified_api_patch_is_refused(self):
-        self.omit_patch_line = True
-        with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
-            self.invoke(version="2026.11.1")
-
-    def test_patch_line_of_another_release_is_refused(self):
-        # The line must name the installed release: a 2026.6.5 line on a 2026.11.1 compile is refused.
-        self.version_override = "2026.6.5"
-        with self.assertRaisesRegex(RuntimeError, "without the verified API correction patch"):
-            self.invoke(version="2026.11.1")
+    def test_a_build_without_the_api_correction_is_refused(self):
+        # patch.py ends like this when the compiled sources are not the corrected ones (tests/test_api_deferred_batch_patch.py).
+        self.correction.write_text(
+            "import sys\nassert sys.argv[1].endswith('/build/greenhouse')\nsys.exit('2026.11.1')\n"
+        )
+        self.commit()
+        self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        with self.assertRaisesRegex(subprocess.CalledProcessError, "api_batch_patch/patch.py"):
+            self.invoke()
 
     def test_dummy_api_key_is_a_labelled_32_byte_non_zero_key(self):
         # ESPHome 2026.11.1 rejects the all-zeros key; the dummy must decode to 32 bytes and say what it is.
@@ -217,8 +251,8 @@ class FirmwareProfileTest(unittest.TestCase):
         self.assertEqual(raw, MODULE.DUMMY_API_KEY_TEXT)
         self.assertIn(b"CI-NONDEPLOYABLE", raw)
 
-    def test_patch_script_must_cover_every_accepted_toolchain(self):
-        (self.root / "firmware/build_api_batch_patch.py").write_text("VERSION='2026.10.0'\n")
+    def test_the_correction_must_cover_every_accepted_toolchain(self):
+        self.correction.write_text("VERSION='2026.10.0'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         with self.assertRaisesRegex(RuntimeError, "toolchain contract mismatch"):
@@ -291,6 +325,47 @@ class FirmwareProfileTest(unittest.TestCase):
         self.assertTrue(all(0 < t["binary_bytes"] <= MODULE.IMAGE_LIMIT_BYTES for t in receipt["targets"]))
         with patch.object(MODULE, "IMAGE_LIMIT_BYTES", 4):
             with self.assertRaisesRegex(RuntimeError, "above 4 B, 85 % of the"):
+                self.invoke()
+
+    def test_the_check_prints_what_was_built(self):
+        (target,) = self.invoke()["targets"]
+        for line in (
+            "FIRMWARE_BUILD target=greenhouse esphome=2026.11.1 toolchain=platformio esp_idf=5.5.4",
+            f"FIRMWARE_PARTITION_TABLE target=greenhouse sha256={MODULE.PARTITION_TABLE_SHA256} PASS",
+            f"FIRMWARE_SDKCONFIG target=greenhouse sha256={hashlib.sha256(SDKCONFIG.encode()).hexdigest()} PASS",
+            f"::group::sdkconfig.greenhouse\n{SDKCONFIG}\n::endgroup::",
+        ):
+            self.assertIn(line + "\n", self.printed)
+        self.assertEqual(target["toolchain"], "platformio")
+        self.assertEqual(target["partition_table_sha256"], MODULE.PARTITION_TABLE_SHA256)
+        self.assertEqual(target["sdkconfig_sha256"], hashlib.sha256(SDKCONFIG.encode()).hexdigest())
+
+    def test_only_the_controllers_partition_table_is_accepted(self):
+        # An update over the air cannot change the table, so firmware/partitions.csv has the controller's rows (#2223).
+        rows = [f"{name}@{offset:#x}+{size:#x}" for name, _, _, offset, size in ROWS]
+        self.assertEqual(",".join(rows), CONTROLLER_PARTITIONS)
+        self.assertEqual(hashlib.sha256(partition_table(ROWS)).hexdigest(), MODULE.PARTITION_TABLE_SHA256)
+        # What ESPHome 2026.11.1 writes on its own: 12 KB more for the stored settings.
+        self.partition_table = partition_table([*ROWS[:-1], (*ROWS[-1][:-1], 0x70000)])
+        with self.assertRaisesRegex(RuntimeError, "not the controller's partition table"):
+            self.invoke()
+
+    def test_a_boot_setting_must_not_change(self):
+        changes = [
+            ("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y", "# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set"),
+            ("# CONFIG_SECURE_BOOT is not set", "CONFIG_SECURE_BOOT=y"),
+            # What ESP-IDF 5.5.4 writes for QIO: the option without a suffix stays at "dio".
+            (
+                "CONFIG_ESPTOOLPY_FLASHMODE_DIO=y",
+                "CONFIG_ESPTOOLPY_FLASHMODE_QIO=y\n# CONFIG_ESPTOOLPY_FLASHMODE_DIO is not set\n"
+                'CONFIG_ESPTOOLPY_FLASHMODE="dio"',
+            ),
+        ]
+        for old, new in changes:
+            self.assertEqual(SDKCONFIG.count(old + "\n"), 1)
+            self.sdkconfig = SDKCONFIG.replace(old, new)
+            name = old.removeprefix("# ").split("=")[0].split(" ")[0]
+            with self.assertRaisesRegex(RuntimeError, f"must not change with an update over the air: .'{name}'"):
                 self.invoke()
 
 

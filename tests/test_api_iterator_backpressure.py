@@ -2,13 +2,12 @@
 
 import hashlib
 import importlib.util
-import shutil
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/esphome_api_batch"
-SPEC = importlib.util.spec_from_file_location("patch", ROOT / "firmware/build_api_batch_patch.py")
+SPEC = importlib.util.spec_from_file_location("patch", ROOT / "firmware/components/api_batch_patch/patch.py")
 PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
 
@@ -131,23 +130,3 @@ int main(){using namespace esphome::api;
         check=True,
     )
     subprocess.run([str(tmp_path / "fixed")], check=True, timeout=60)
-
-
-def test_2026_11_1_unknown_iterator_rejected_before_any_api_source_write(tmp_path):
-    root = tmp_path / "src/esphome"
-    (root / "core").mkdir(parents=True)
-    (root / "components/api").mkdir(parents=True)
-    (root / "core/version.h").write_text('#define ESPHOME_VERSION "2026.11.1"\n')
-    for name in PATCH.UPSTREAM_HASHES_2026_11_1:
-        shutil.copyfile(FIXTURE_2026_11_1 / Path(name).name, root / name)
-    # Any other iterator (another release's, or one changed byte) is not the reviewed 2026.11.1 one.
-    iterator = root / "core/component_iterator.h"
-    iterator.write_bytes(iterator.read_bytes() + b"\n")
-    originals = {name: (root / name).read_bytes() for name in PATCH.UPSTREAM_HASHES_2026_11_1}
-    try:
-        PATCH.apply(tmp_path)
-    except ValueError as exc:
-        assert "upstream hash mismatch: core/component_iterator.h" in str(exc)
-    else:
-        raise AssertionError("unknown iterator accepted")
-    assert all((root / name).read_bytes() == content for name, content in originals.items())

@@ -21,11 +21,6 @@ esphome:
   friendly_name: Greenhouse
   name_add_mac_suffix: false
   min_version: 2026.1.4
-  platformio_options:
-    extra_scripts:
-      # Exact source/hash guard for the reviewed ESPHome (2026.11.1); no device/control change. It runs only
-      # on the PlatformIO toolchain (esp32: toolchain below); the native ESP-IDF build skips it (#2084).
-      - pre:../../../build_api_batch_patch.py
   includes:
     - lib/heap_diagnostics.h
     - lib/gap_log.h              # package 2.3 (contracts/gap-log.md): the gap log's format and rules
@@ -127,9 +122,10 @@ esphome:
 
 esp32:
   board: esp32dev
-  # ESPHome 2026.11.1 builds ESP32 natively by default, which runs no PlatformIO extra_scripts (so no
-  # API correction above) and ignores platform_version. Keep PlatformIO until #2084 (deprecated; removed
-  # in ESPHome 2027.2.0). The compile check and the firmware builder also pass --toolchain platformio.
+  # The controller's own table. ESPHome 2026.11.1 would write one with a larger nvs partition (0x70000).
+  partitions: partitions.csv
+  # ESPHome 2026.11.1 builds ESP32 natively by default, which ignores platform_version. PlatformIO goes in
+  # ESPHome 2027.2.0 (#2223). The compile check and the firmware builder also pass --toolchain platformio.
   toolchain: platformio
   framework:
     type: esp-idf
@@ -148,6 +144,13 @@ esp32:
       CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM: "16"
       CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM: "16"
 
+# The reviewed correction of ESPHome's API sources: out of memory, the API drops that client and the controller runs
+# on. It is made for exactly ESPHome 2026.11.1 and refuses any other source, by the hash of each file.
+external_components:
+  - source:
+      type: local
+      path: components
+api_batch_patch:
 
 packages:
   globals:   !include greenhouse/globals.yaml

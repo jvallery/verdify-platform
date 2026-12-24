@@ -114,19 +114,20 @@ git diff --binary -- . > "$PROVENANCE_DIR/git-diff.patch"
 git diff --cached --binary -- . > "$PROVENANCE_DIR/git-diff-cached.patch"
 git ls-files --others --exclude-standard -z -- \
     firmware/greenhouse.yaml \
+    firmware/partitions.csv \
     firmware/greenhouse \
     firmware/lib \
-    firmware/build_api_batch_patch.py \
-    firmware/patches \
+    firmware/components \
     > "$PROVENANCE_DIR/untracked-source-files.z"
 tr '\0' '\n' < "$PROVENANCE_DIR/untracked-source-files.z" > "$PROVENANCE_DIR/untracked-source-files.txt"
 
-for path in firmware/greenhouse.yaml firmware/greenhouse firmware/lib firmware/build_api_batch_patch.py firmware/patches; do
+for path in firmware/greenhouse.yaml firmware/partitions.csv firmware/greenhouse firmware/lib firmware/components; do
     if [[ -e "$path" ]]; then
         mkdir -p "$SOURCE_SNAPSHOT_DIR/$(dirname "$path")"
         cp -a "$path" "$SOURCE_SNAPSHOT_DIR/$path"
     fi
 done
+find "$SOURCE_SNAPSHOT_DIR" -type d -name __pycache__ -prune -exec rm -r {} + # written when ESPHome loads the component
 
 while IFS= read -r -d '' path; do
     [[ -f "$path" ]] || continue
