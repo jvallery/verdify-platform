@@ -40,19 +40,12 @@ ENTRIES: dict[str, HelpEntry] = {
             "firmware/greenhouse/controls.yaml::const uint32_t mister_min_off_ms = uint32_t(climate_law::MISTER_MIN_OFF_S",
         ),
     ),
-    # Outdoor freshness gates the moisture-exchange estimator and the summer vent label.
     "outdoor_staleness_max_s": HelpEntry(
-        summary="Oldest outdoor weather reading, in seconds, the controller still trusts.",
-        effect=(
-            "Outdoor temperature and humidity older than this are ignored: the controller then will not vent to dry "
-            "or humidify based on outdoor air, and falls back to heat or does nothing for moisture."
-        ),
-        raise_="Older outdoor readings still count: venting for moisture continues through short weather-data gaps.",
-        lower="Outdoor readings expire sooner: moisture venting stops quickly when weather data lags.",
-        refs=(
-            "firmware/lib/greenhouse_logic.h::&& in.outdoor_data_age_s < sp.outdoor_staleness_max_s;",
-            "firmware/lib/greenhouse_logic.h::const bool outdoor_data_fresh = in.outdoor_data_age_s < sp.outdoor_staleness_max_s;",
-        ),
+        summary="Oldest roof light reading the lamps can use, in seconds.",
+        effect="When the house meter is unavailable the lamps use the roof reading up to this age, at most 600 seconds.",
+        raise_="The roof reading remains available longer before the lamps follow the clock.",
+        lower="The lamps switch to the clock sooner when neither meter answers.",
+        refs=("firmware/greenhouse/controls.yaml::.roof_max_age_s = (uint32_t)id(outdoor_staleness_max_s)",),
     ),
     # Only feeds the moisture block-reason label in controls.yaml.
     "sw_direct_wet_gate_enabled": HelpEntry(

@@ -74,7 +74,7 @@ _ZONE_WORDS = {
 }
 assert set(_ZONE_WORDS) == set(ZONES) and set(ZONE_CROP) == set(ZONES), "zone words drifted from band_rows.ZONES"
 _SOLAR = "verdify_schemas/solar.py"
-_LOGIC = "firmware/lib/greenhouse_logic.h"
+_LAW = "firmware/lib/climate_law.h"
 _SOLAR_H = "firmware/lib/greenhouse_solar.h"
 _BAND_REFS = (f"{_SOLAR_H}::band_value_at_phase", "verdify_schemas/band_rows.py::BAND_PARAM_ROWS")
 
@@ -85,78 +85,56 @@ def _house_anchor(series: str, anchor: str) -> HelpEntry:
     if series == "temp_low":
         return HelpEntry(
             summary=f"Low edge of the house temperature band at {when}.",
-            effect=(
-                f"{curve} Below the low edge the gas heater (heat2, the backup) latches on until the house is back "
-                "at the heating target, a quarter of the way up the band; the electric heater (heat1, the primary "
-                "heat) runs below that target."
-            ),
+            effect=f"{curve} The electric heater starts below 3.5 °F above this edge and stops above 4.5 °F above it. The furnace starts below edge + 0.5 °F, or below edge + 1.5 °F to prepare for drying, and stops at edge + 3 °F.",
             raise_=f"Both heaters start warmer around {when}: the house is kept warmer then, and heating runs more.",
             lower=f"The house may run cooler around {when} before heat1, then gas heat2, start: less heating energy.",
             caution="Keep it below the band target and high edge at the same anchor.",
-            refs=(*_BAND_REFS, f"{_LOGIC}::band_heat_target_f", f"{_LOGIC}::heat2_latched = stage2_escalation_latch"),
+            refs=(*_BAND_REFS, f"{_LAW}::HEAT1_ON_ABOVE_LOW_F"),
         )
     if series == "temp_target":
         return HelpEntry(
-            summary=f"The temperature the house band is centred on at {when}.",
-            effect=(
-                f"{curve} The target is the middle the band is graded against. While venting to dry the air with "
-                "the vent hold on, the electric heater (heat1) reheats toward it; with band tracking above zero the "
-                "edges are pulled toward it."
-            ),
-            raise_=f"The middle of the band moves up around {when}; reheat during a drying vent aims warmer.",
-            lower=f"The middle of the band moves down around {when}; reheat during a drying vent aims cooler.",
-            caution="Keep it between the low and high edges at the same anchor; the controller clamps it into the band.",
-            refs=(*_BAND_REFS, f"{_LOGIC}::sp.temp_target", f"{_LOGIC}::apply_band_track_pinch"),
+            summary=f"Reference temperature at {when}.",
+            effect=f"{curve} The controller uses the low and high edges for its decisions, not this reference point.",
+            raise_=f"The reference moves up around {when}; the switching thresholds stay put.",
+            lower=f"The reference moves down around {when}; the switching thresholds stay put.",
+            caution="Keep the reference between the low and high edges at the same anchor.",
+            refs=(*_BAND_REFS, "firmware/greenhouse/controls.yaml::setpts.temp_target", f"{_LAW}::struct Band"),
         )
     if series == "temp_high":
         return HelpEntry(
             summary=f"High edge of the house temperature band at {when}.",
-            effect=(
-                f"{curve} Above the high edge the controller cools: it opens the vent with fan 1, and adds fan 2 "
-                "once the house is Cool Stage 2 Over High above the edge."
-            ),
+            effect=f"{curve} Above this edge the controller asks for the vent and one fan. Above the edge by more than 1.5 °F it asks for both fans.",
             raise_=f"Cooling starts later around {when}: the house runs warmer and the vent and fans run less.",
             lower=f"Cooling starts sooner around {when}: the house runs cooler, with more venting and fan time.",
             caution="Keep it above the band target and low edge at the same anchor. The controller keeps it at "
             "least 5 °F below Safety Max.",
-            refs=(*_BAND_REFS, f"{_LOGIC}::needs_cooling", f"{_LOGIC}::fan2_entry = temp_high"),
+            refs=(*_BAND_REFS, f"{_LAW}::FAN2_ON_ABOVE_HIGH_F"),
         )
     if series == "vpd_low":
         return HelpEntry(
             summary=f"Low edge of the house VPD band at {when} (below it the air is too humid).",
-            effect=(
-                f"{curve} Below the low edge the air is too wet: the controller dehumidifies by venting when outdoor "
-                "air is drier, or by holding warmth with the electric heater (heat1) on cold nights."
-            ),
+            effect=f"{curve} Drying is requested below this edge plus 0.05 kPa. The vent only opens to dry when the outdoor air is drier, the heat cost is within the limit at the start and the house is warm enough.",
             raise_=f"Drying starts sooner around {when}: less humid air, more venting or reheat.",
             lower=f"The house may stay more humid around {when} before drying starts: less venting and heat.",
             caution="Keep it below the VPD target and high edge at the same anchor.",
-            refs=(*_BAND_REFS, f"{_LOGIC}::vpd_dehum_exit", f"{_LOGIC}::closed_heat_dehum_wanted"),
+            refs=(*_BAND_REFS, f"{_LAW}::DRY_ON_ABOVE_VPD_LOW_KPA"),
         )
     if series == "vpd_target":
         return HelpEntry(
-            summary=f"The VPD the house band is centred on at {when}.",
-            effect=(
-                f"{curve} The controller weighs venting against outdoor air by whether it moves VPD toward this "
-                "target, and grades time in band against it. With band tracking above zero the VPD edges are pulled "
-                "toward it."
-            ),
-            raise_=f"The house aims drier around {when}: venting that dries the air is favoured.",
-            lower=f"The house aims more humid around {when}: venting that adds moisture is favoured.",
-            caution="Keep it between the VPD low and high edges at the same anchor.",
-            refs=(*_BAND_REFS, f"{_LOGIC}::sp.vpd_target", f"{_LOGIC}::estimate_moisture_exchange"),
+            summary=f"Reference VPD at {when}.",
+            effect=f"{curve} The controller uses the low and high edges for its decisions, not this reference point.",
+            raise_=f"The reference moves up around {when}; the switching thresholds stay put.",
+            lower=f"The reference moves down around {when}; the switching thresholds stay put.",
+            caution="Keep the reference between the low and high edges at the same anchor.",
+            refs=(*_BAND_REFS, "firmware/greenhouse/controls.yaml::setpts.vpd_target", f"{_LAW}::struct Band"),
         )
     return HelpEntry(  # vpd_high
         summary=f"High edge of the house VPD band at {when} (above it the air is too dry).",
-        effect=(
-            f"{curve} Above the high edge the air is too dry: once it has stayed there for the VPD watch dwell, the "
-            "controller humidifies with fog and, as VPD climbs further, the misters."
-        ),
+        effect=f"{curve} Above this edge the controller asks for fog. More than 0.3 kPa above it the controller also asks for mist. Temperature, drying and water holds can prevent wetting.",
         raise_=f"Humidifying starts later around {when}: drier air, less water and fog use.",
         lower=f"Humidifying starts sooner around {when}: more humid air, more fog and mister water.",
-        caution="Keep it above the VPD target and low edge at the same anchor. The misters' own thresholds "
-        "(VPD Mister Engage, VPD Mister All) sit above this edge.",
-        refs=(*_BAND_REFS, f"{_LOGIC}::in.vpd_kpa > sp.vpd_high", f"{_LOGIC}::humidify_ready"),
+        caution="Keep it above the VPD target and low edge at the same anchor.",
+        refs=(*_BAND_REFS, f"{_LAW}::MIST_ON_ABOVE_VPD_HIGH_KPA"),
     )
 
 
