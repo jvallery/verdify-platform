@@ -17,6 +17,7 @@
 #include <cmath>
 #include <string>
 #include <fstream>
+#include <functional>
 #include <sstream>
 
 static int tests_passed = 0;
@@ -4449,20 +4450,10 @@ static LightingSetpoints lighting_setpoints() {
     };
 }
 
-static LightingInputs lighting_inputs(
-    float lux,
-    int hour = 10,
-    bool occupied = false,
-    float exterior_lux = NAN,
-    bool exterior_lux_fresh = true
-) {
-    if (std::isnan(exterior_lux)) {
-        exterior_lux = lux;
-    }
+static LightingInputs lighting_inputs(float lux, int hour = 10, bool occupied = false, bool lux_known = true) {
     return {
-        .natural_lux = lux,
-        .exterior_lux = exterior_lux,
-        .exterior_lux_fresh = exterior_lux_fresh,
+        .lux = lux,
+        .lux_known = lux_known,
         .local_hour = hour,
         .occupied = occupied
     };
@@ -4545,7 +4536,7 @@ TEST(lighting_main_occupancy_lights_outside_the_window) {
     auto sp = lighting_setpoints();
     sp.occupancy_any_hour = true;
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(0.0f, 23, true, 0.0f), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(0.0f, 23, true), sp, s, false, 120000);
     ASSERT_FALSE(d.in_window);
     ASSERT_TRUE(d.occupancy_task_light_demand);
     ASSERT_FALSE(d.plant_supplement_demand);
@@ -4553,7 +4544,7 @@ TEST(lighting_main_occupancy_lights_outside_the_window) {
     ASSERT_TRUE(std::string(d.reason) == "occupancy_lux_low");
     // 03:00 too: no hour is excluded.
     auto s2 = initial_lighting_state();
-    auto early = evaluate_lighting(lighting_inputs(0.0f, 3, true, 0.0f), sp, s2, false, 120000);
+    auto early = evaluate_lighting(lighting_inputs(0.0f, 3, true), sp, s2, false, 120000);
     ASSERT_TRUE(early.want_on);
     PASS();
 }
@@ -4562,12 +4553,12 @@ TEST(lighting_main_without_occupancy_stays_dark_outside_the_window) {
     auto sp = lighting_setpoints();
     sp.occupancy_any_hour = true;
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(0.0f, 23, false, 0.0f), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(0.0f, 23, false), sp, s, false, 120000);
     ASSERT_FALSE(d.want_on);
     ASSERT_TRUE(std::string(d.reason) == "outside_window");
-    // Occupied but no fresh exterior lux: nothing lights, as inside the window.
+    // Occupied but no known lux: nothing lights, as inside the window.
     auto s2 = initial_lighting_state();
-    auto stale = evaluate_lighting(lighting_inputs(0.0f, 23, true, 0.0f, false), sp, s2, false, 120000);
+    auto stale = evaluate_lighting(lighting_inputs(0.0f, 23, true, false), sp, s2, false, 120000);
     ASSERT_FALSE(stale.want_on);
     PASS();
 }
@@ -4577,7 +4568,7 @@ TEST(lighting_main_without_occupancy_stays_dark_outside_the_window) {
 TEST(lighting_grow_occupancy_stays_inside_the_window) {
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(0.0f, 23, true, 0.0f), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(0.0f, 23, true), sp, s, false, 120000);
     ASSERT_FALSE(d.occupancy_task_light_demand);
     ASSERT_FALSE(d.want_on);
     ASSERT_TRUE(std::string(d.reason) == "outside_window");
@@ -4631,29 +4622,29 @@ TEST(lighting_state_machine_respects_per_light_window_and_minutes_goal) {
     PASS();
 }
 
-TEST(lighting_occupancy_task_demand_turns_on_when_exterior_lux_low) {
+TEST(lighting_occupancy_task_demand_turns_on_when_lux_low) {
     // ENV-5 (M14): occupancy task-light fires only INSIDE the photoperiod
-    // window. Hour 12 is inside [6,22); exterior lux below threshold.
+    // window. Hour 12 is inside [6,22); lux below threshold.
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(1000.0f, 12, true, 1000.0f, true), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(1000.0f, 12, true), sp, s, false, 120000);
     ASSERT_TRUE(d.want_on);
     ASSERT_TRUE(d.in_window);
-    ASSERT_TRUE(d.exterior_lux_available);
+    ASSERT_TRUE(d.lux_known);
     ASSERT_TRUE(d.occupancy_task_light_demand);
     ASSERT_TRUE(std::string(d.reason) == "occupancy_lux_low");
     PASS();
 }
 
 // ENV-5 (M14): the load-bearing dark-block guard. An evening visit (hour 23,
-// OUTSIDE the [6,22) window) with low exterior lux must NOT light — neither the
+// OUTSIDE the [6,22) window) with low lux must NOT light — neither the
 // occupancy task light nor the plant supplement. Pre-M14 the occupancy branch
 // omitted in_window and grow lights came on at 23:49 local, violating the >=6h
 // dark requirement the Vanda needs.
 TEST(lighting_occupancy_cannot_light_during_dark_block) {
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(1000.0f, 23, true, 1000.0f, true), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(1000.0f, 23, true), sp, s, false, 120000);
     ASSERT_FALSE(d.want_on);
     ASSERT_FALSE(d.in_window);
     ASSERT_FALSE(d.occupancy_task_light_demand);
@@ -4662,38 +4653,38 @@ TEST(lighting_occupancy_cannot_light_during_dark_block) {
     PASS();
 }
 
-TEST(lighting_occupancy_task_demand_stays_off_when_exterior_lux_high) {
+TEST(lighting_occupancy_task_demand_stays_off_when_lux_high) {
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(90000.0f, 12, true, 90000.0f, true), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(90000.0f, 12, true), sp, s, false, 120000);
     ASSERT_FALSE(d.want_on);
-    ASSERT_TRUE(d.exterior_lux_available);
+    ASSERT_TRUE(d.lux_known);
     ASSERT_FALSE(d.occupancy_task_light_demand);
     ASSERT_TRUE(std::string(d.reason) == "lux_sufficient");
     PASS();
 }
 
-TEST(lighting_occupancy_task_demand_requires_fresh_exterior_lux) {
-    // In-window (hour 12) so the stale-exterior-lux path is the one exercised,
+TEST(lighting_occupancy_task_demand_requires_a_known_lux) {
+    // In-window (hour 12) so the unknown-lux path is the one exercised,
     // not the ENV-5 dark-block. target_light_minutes met to suppress plant
     // demand, isolating the occupancy-lux-unavailable reason.
     auto sp = lighting_setpoints();
     sp.target_light_minutes = 0;  // plant minutes goal already met → no plant demand
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(1000.0f, 12, true, 1000.0f, false), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(1000.0f, 12, true, false), sp, s, false, 120000);
     ASSERT_FALSE(d.want_on);
-    ASSERT_FALSE(d.exterior_lux_available);
+    ASSERT_FALSE(d.lux_known);
     ASSERT_FALSE(d.occupancy_task_light_demand);
     ASSERT_TRUE(std::string(d.reason) == "occupancy_lux_unavailable");
     PASS();
 }
 
-TEST(lighting_occupancy_holds_until_exterior_off_threshold) {
-    // In-window (hour 12): occupancy hysteresis hold when exterior lux sits
+TEST(lighting_occupancy_holds_until_off_threshold) {
+    // In-window (hour 12): occupancy hysteresis hold when lux sits
     // between the on and off thresholds and the light is already on.
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
-    auto d = evaluate_lighting(lighting_inputs(1000.0f, 12, true, 45000.0f, true), sp, s, true, 180000);
+    auto d = evaluate_lighting(lighting_inputs(45000.0f, 12, true), sp, s, true, 180000);
     ASSERT_TRUE(d.want_on);
     ASSERT_TRUE(d.occupancy_task_light_demand);
     ASSERT_TRUE(std::string(d.reason) == "occupancy_hysteresis_hold");
@@ -4707,8 +4698,8 @@ TEST(lighting_occupancy_clear_turns_off_without_plant_demand) {
     // turn off for "outside_window".
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
-    evaluate_lighting(lighting_inputs(1000.0f, 12, true, 1000.0f, true), sp, s, false, 120000);
-    auto d = evaluate_lighting(lighting_inputs(1000.0f, 23, false, 1000.0f, true), sp, s, true, 1000000);
+    evaluate_lighting(lighting_inputs(1000.0f, 12, true), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(1000.0f, 23, false), sp, s, true, 1000000);
     ASSERT_FALSE(d.want_on);
     ASSERT_FALSE(d.occupancy_task_light_demand);
     ASSERT_FALSE(d.plant_supplement_demand);
@@ -4719,8 +4710,8 @@ TEST(lighting_occupancy_clear_turns_off_without_plant_demand) {
 TEST(lighting_occupancy_clear_keeps_on_when_plant_demand_remains) {
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
-    evaluate_lighting(lighting_inputs(1000.0f, 10, true, 1000.0f, true), sp, s, false, 120000);
-    auto d = evaluate_lighting(lighting_inputs(1000.0f, 10, false, 1000.0f, true), sp, s, true, 240000);
+    evaluate_lighting(lighting_inputs(1000.0f, 10, true), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(1000.0f, 10, false), sp, s, true, 240000);
     ASSERT_TRUE(d.want_on);
     ASSERT_FALSE(d.occupancy_task_light_demand);
     ASSERT_TRUE(d.plant_supplement_demand);
@@ -4734,7 +4725,7 @@ TEST(lighting_occupancy_task_demand_respects_min_off_dwell) {
     auto sp = lighting_setpoints();
     auto s = initial_lighting_state();
     s.last_transition_tick_ms = 100000;
-    auto d = evaluate_lighting(lighting_inputs(1000.0f, 12, true, 1000.0f, true), sp, s, false, 120000);
+    auto d = evaluate_lighting(lighting_inputs(1000.0f, 12, true), sp, s, false, 120000);
     ASSERT_FALSE(d.want_on);
     ASSERT_TRUE(d.occupancy_task_light_demand);
     ASSERT_TRUE(std::string(d.reason) == "min_off_hold");
@@ -4966,9 +4957,8 @@ TEST(lighting_solar_phasing_window_tracks_solar_minutes) {
     sp.cutoff_hour = 11;
 
     LightingInputs in{};
-    in.natural_lux = 1000.0f;        // below threshold → plant demand if in window
-    in.exterior_lux = 1000.0f;
-    in.exterior_lux_fresh = true;
+    in.lux = 1000.0f;                // below threshold → plant demand if in window
+    in.lux_known = true;
     in.occupied = false;
     in.sunrise_min = 360;            // 06:00
     in.sunset_min = 1200;            // 20:00
@@ -4997,9 +4987,8 @@ TEST(lighting_solar_phasing_falls_back_to_fixed_hours_when_unwired) {
     auto sp = lighting_setpoints();   // [6,22) clock window
     sp.solar_phasing = true;          // requested, but...
     LightingInputs in{};
-    in.natural_lux = 1000.0f;
-    in.exterior_lux = 1000.0f;
-    in.exterior_lux_fresh = true;
+    in.lux = 1000.0f;
+    in.lux_known = true;
     in.occupied = false;
     in.sunrise_min = 0;               // ...solar fields UNWIRED (zero)
     in.sunset_min = 0;
@@ -5027,9 +5016,8 @@ TEST(lighting_solar_phasing_falls_back_to_fixed_hours_when_unwired) {
 TEST(lighting_solar_phasing_off_ignores_solar_fields) {
     auto sp = lighting_setpoints();   // [6,22), solar_phasing default false
     LightingInputs in{};
-    in.natural_lux = 1000.0f;
-    in.exterior_lux = 1000.0f;
-    in.exterior_lux_fresh = true;
+    in.lux = 1000.0f;
+    in.lux_known = true;
     in.occupied = false;
     in.sunrise_min = 360;             // present but must be IGNORED
     in.sunset_min = 1200;
@@ -5039,6 +5027,410 @@ TEST(lighting_solar_phasing_off_ignores_solar_fields) {
     auto d = evaluate_lighting(in, sp, s, false, 120000, 60.0f);
     ASSERT_FALSE(d.in_window);
     ASSERT_TRUE(std::string(d.reason) == "outside_window");
+    PASS();
+}
+
+// ── The light the lamps go by (#2369) ─────────────────────────────────────
+
+constexpr int SUNRISE = 440, SUNSET = 998;  // December 22: 7:20 and 16:38
+
+static LampLightInputs light_inputs(float house_umol, float roof_lux = NAN, uint32_t roof_age_s = 0,
+                                    int now_minute = 720) {
+    return {
+        .house_umol = house_umol,
+        .roof_lux = roof_lux,
+        .roof_age_s = roof_age_s,
+        .roof_max_age_s = 600,
+        .now_minute = now_minute,
+        .sunrise_min = SUNRISE,
+        .sunset_min = SUNSET
+    };
+}
+
+static bool near(float a, float b, float tolerance) { return std::fabs(a - b) <= tolerance; }
+
+TEST(lamp_light_is_the_meter_in_the_house_as_lux_on_the_roof) {
+    using Pairs = std::vector<std::pair<float, float>>;
+    for (const auto& [umol, lux] : Pairs{{0.0f, 0.0f}, {175.0f, 40000.0f}, {210.0f, 48000.0f}, {2500.0f, 571428.6f}}) {
+        HouseLight house;
+        // The station says something else, and that does not matter.
+        const LampLight light = lamp_light(light_inputs(umol, 25000.0f), house, 1.0f);
+        ASSERT_TRUE(light.source == LampLightSource::kHouse);
+        ASSERT_TRUE(near(light.lux, lux, 0.1f));
+    }
+    ASSERT_TRUE(std::string(lamp_light_source_name(LampLightSource::kHouse)) == "house");
+    ASSERT_TRUE(std::string(lamp_light_source_name(LampLightSource::kRoof)) == "roof");
+    ASSERT_TRUE(std::string(lamp_light_source_name(LampLightSource::kClock)) == "clock");
+    PASS();
+}
+
+TEST(lamp_light_is_a_running_average_of_half_an_hour) {
+    // A step from 0 to 300: 63.2 % of it after 30 minutes, 86.5 % after an hour, however long a pass takes.
+    for (const float dt_s : {1.0f, 5.0f}) {
+        HouseLight house;
+        lamp_light(light_inputs(0.0f), house, dt_s);
+        for (float t = 0.0f; t < 1800.0f; t += dt_s) lamp_light(light_inputs(300.0f), house, dt_s);
+        ASSERT_TRUE(near(house.average_umol, 189.6f, 0.5f));
+        for (float t = 0.0f; t < 1800.0f; t += dt_s) lamp_light(light_inputs(300.0f), house, dt_s);
+        ASSERT_TRUE(near(house.average_umol, 259.4f, 0.5f));
+    }
+    // The pass in which millis() wraps has no length: nothing moves.
+    HouseLight house;
+    lamp_light(light_inputs(100.0f), house, 1.0f);
+    lamp_light(light_inputs(300.0f), house, 0.0f);
+    ASSERT_EQ(house.average_umol, 100.0f);
+    PASS();
+}
+
+TEST(lamp_light_goes_from_the_house_to_the_roof_to_the_clock) {
+    // No reading is NAN, below 0 or above the 2,500 that the meter measures.
+    for (const float no_reading : {NAN, -1.0f, 2501.0f, 65535.0f, INFINITY, -INFINITY}) {
+        HouseLight house;
+        LampLight light = lamp_light(light_inputs(no_reading, 25000.0f, 600), house, 1.0f);
+        ASSERT_TRUE(light.source == LampLightSource::kRoof);
+        ASSERT_EQ(light.lux, 25000.0f);
+        using Roof = std::vector<std::pair<float, uint32_t>>;
+        for (const auto& [roof_lux, age_s] : Roof{{25000.0f, 601}, {25000.0f, UINT32_MAX}, {NAN, 0}, {INFINITY, 0}}) {
+            light = lamp_light(light_inputs(no_reading, roof_lux, age_s), house, 1.0f);
+            ASSERT_TRUE(light.source == LampLightSource::kClock);
+            ASSERT_EQ(light.lux, 0.0f);
+        }
+        // The first reading counts at once and in full.
+        light = lamp_light(light_inputs(210.0f, 25000.0f), house, 1.0f);
+        ASSERT_TRUE(light.source == LampLightSource::kHouse);
+        ASSERT_TRUE(near(light.lux, 48000.0f, 0.1f));
+    }
+    PASS();
+}
+
+TEST(lamp_light_begins_anew_after_a_silence) {
+    HouseLight house;
+    lamp_light(light_inputs(300.0f), house, 1.0f);
+    lamp_light(light_inputs(NAN), house, 1.0f);
+    lamp_light(light_inputs(20.0f), house, 1.0f);
+    ASSERT_EQ(house.average_umol, 20.0f);
+    PASS();
+}
+
+TEST(lamp_light_leaves_the_meter_when_it_sees_light_after_dark) {
+    const auto counts = [](HouseLight& house, float umol, int minute) {
+        return lamp_light(light_inputs(umol, 25000.0f, 0, minute), house, 1.0f).source == LampLightSource::kHouse;
+    };
+    // Dark is from half an hour after sunset to half an hour before sunrise. By day any light is the sun's.
+    using Times = std::vector<std::pair<int, bool>>;
+    for (const auto& [minute, dark] : Times{{0, true}, {SUNRISE - 31, true}, {SUNRISE - 30, false}, {720, false},
+                                            {SUNSET + 29, false}, {SUNSET + 30, true}, {1439, true}}) {
+        HouseLight house;
+        ASSERT_TRUE(counts(house, 12.0f, minute));
+        ASSERT_EQ(counts(house, 13.0f, minute), !dark);
+    }
+    // One reading above 12 is enough, although the average is still low, for the rest of the night and the next day.
+    HouseLight house;
+    ASSERT_TRUE(counts(house, 0.0f, SUNSET + 30));
+    ASSERT_FALSE(counts(house, 60.0f, SUNSET + 31));
+    for (const int minute : {SUNSET + 32, 1439, 0, SUNRISE - 31, SUNRISE, 720, SUNSET + 29}) {
+        ASSERT_FALSE(counts(house, 0.0f, minute));
+    }
+    // The first reading of a later night decides anew, and so does each one after it.
+    ASSERT_TRUE(counts(house, 1.0f, SUNSET + 30));
+    ASSERT_TRUE(counts(house, 300.0f, 720));
+    ASSERT_FALSE(counts(house, 13.0f, SUNSET + 30));
+    ASSERT_FALSE(counts(house, 0.0f, SUNSET + 31));
+    PASS();
+}
+
+TEST(lamp_light_keeps_its_verdict_through_a_night_without_a_reading) {
+    for (const float last_night : {1.0f, 60.0f}) {
+        HouseLight house;
+        const auto counts = [&house](float umol, int minute) {
+            return lamp_light(light_inputs(umol, 25000.0f, 0, minute), house, 1.0f).source == LampLightSource::kHouse;
+        };
+        counts(last_night, 1439);
+        counts(100.0f, 720);
+        for (const int minute : {SUNSET + 30, 1439, 0, SUNRISE - 31}) ASSERT_FALSE(counts(NAN, minute));
+        ASSERT_EQ(counts(100.0f, 720), last_night == 1.0f);
+        // Silent only at dusk: the first reading that comes decides.
+        counts(NAN, SUNSET + 30);
+        ASSERT_TRUE(counts(1.0f, 1439));
+    }
+    PASS();
+}
+
+// The two lamp circuits with both light meters, one pass a second as in controls.yaml, on December 22 and with the
+// settings of that month: on below 40,000 lux, off at 48,000; the main lamps from 7 to 20 h, the shelf lamps to 22 h.
+struct LampHouse {
+    std::function<float(int)> sun = [](int) { return 0.0f; };  // at the meter in the house, by the minute of the day
+    float lamps_umol = 0.0f;                                   // what the main lamps add there
+    float roof_lux = NAN;                                      // the station's last value
+    uint32_t roof_age_s = 0;
+    bool occupied = false;
+    int second = 0;                                            // of the day
+    uint32_t now_ms = 1000;
+    HouseLight house;
+    LightingState state[2] = {initial_lighting_state(), initial_lighting_state()};
+    bool lamp[2] = {false, false};                             // the main lamps, the shelf lamps
+    LampLight light{};
+    std::string reason[2];
+    int switches = 0;                                          // of the main lamps
+
+    void restart() {
+        house = HouseLight{};
+        state[0] = state[1] = initial_lighting_state();
+        now_ms = 1000;
+    }
+    // Runs until the clock shows this time, today or tomorrow, and counts the switches on the way.
+    void until(int hour, int minute = 0) {
+        switches = 0;
+        do {
+            const int now_minute = second / 60;
+            const float umol = sun(now_minute) + (lamp[0] ? lamps_umol : 0.0f);
+            light = lamp_light(light_inputs(umol, roof_lux, roof_age_s, now_minute), house, 1.0f);
+            const LightingInputs in =
+                lighting_inputs(light.lux, now_minute / 60, occupied, light.source != LampLightSource::kClock);
+            for (int circuit = 0; circuit < 2; ++circuit) {
+                LightingSetpoints sp = lighting_setpoints();
+                sp.target_light_minutes = circuit == 0 ? 780 : 900;
+                sp.start_hour = 7;
+                sp.cutoff_hour = circuit == 0 ? 20 : 22;
+                sp.occupancy_any_hour = circuit == 0;
+                const auto dec = evaluate_lighting(in, sp, state[circuit], lamp[circuit], now_ms, 1.0f);
+                if (circuit == 0 && dec.want_on != lamp[0]) ++switches;
+                lamp[circuit] = dec.want_on;
+                reason[circuit] = dec.reason;
+            }
+            now_ms += 1000;
+            second = (second + 1) % 86400;
+        } while (second != (hour * 60 + minute) * 60);
+    }
+    bool both(bool on) const { return lamp[0] == on && lamp[1] == on; }
+    bool by(LampLightSource source) const { return light.source == source; }
+};
+
+static float clear_winter_sun(int minute) {
+    if (minute < SUNRISE || minute > SUNSET) return 0.0f;
+    return 420.0f * std::sin(3.14159f * (minute - SUNRISE) / (SUNSET - SUNRISE));
+}
+
+static std::function<float(int)> steady_sun(float umol) {
+    return [umol](int minute) { return minute < SUNRISE || minute > SUNSET ? 0.0f : umol; };
+}
+
+TEST(lamps_on_a_clear_day_go_off_once_and_on_once) {
+    LampHouse h;
+    h.sun = clear_winter_sun;
+    h.until(7);
+    ASSERT_TRUE(h.both(false));
+    h.until(9);
+    ASSERT_TRUE(h.both(true));
+    h.until(9, 45);
+    ASSERT_TRUE(h.both(false));
+    h.until(15, 30);
+    ASSERT_TRUE(h.both(false));
+    ASSERT_EQ(h.switches, 0);
+    h.until(16, 15);
+    ASSERT_TRUE(h.both(true));
+    h.until(20);
+    ASSERT_EQ(h.switches, 0);
+    ASSERT_TRUE(h.both(true));
+    h.until(20, 1);
+    ASSERT_TRUE(!h.lamp[0] && h.lamp[1]);
+    h.until(22);
+    ASSERT_TRUE(h.lamp[1]);
+    h.until(22, 1);
+    ASSERT_TRUE(h.both(false));
+    h.until(7);
+    ASSERT_EQ(h.switches, 0);
+    ASSERT_TRUE(h.both(false));
+    h.until(7, 1);
+    ASSERT_TRUE(h.both(true));
+    PASS();
+}
+
+TEST(lamps_do_not_follow_each_shadow) {
+    // Four minutes of shadow, four of sun, all day: 60 is far below one limit and 320 far above the other.
+    const auto shadows = [](int minute) { return minute / 4 % 2 ? 320.0f : 60.0f; };
+    LampHouse grey;
+    grey.until(9);
+    grey.sun = shadows;
+    grey.until(16);
+    ASSERT_TRUE(grey.both(true));
+    ASSERT_EQ(grey.switches, 0);
+    LampHouse sunny;
+    sunny.sun = steady_sun(300.0f);
+    sunny.until(9);
+    sunny.sun = shadows;
+    sunny.until(16);
+    ASSERT_TRUE(sunny.both(false));
+    ASSERT_EQ(sunny.switches, 0);
+    PASS();
+}
+
+TEST(lamps_go_by_the_roof_while_the_meter_is_silent) {
+    LampHouse h;
+    h.sun = steady_sun(300.0f);
+    h.roof_lux = 30000.0f;
+    h.until(12);
+    ASSERT_TRUE(h.both(false));
+    h.sun = [](int) { return NAN; };
+    h.until(12, 1);
+    ASSERT_TRUE(h.by(LampLightSource::kRoof));
+    ASSERT_TRUE(h.both(true));
+    h.roof_lux = 60000.0f;
+    h.until(12, 10);
+    ASSERT_TRUE(h.both(false));
+    // The meter is back, and counts from its first reading.
+    h.sun = steady_sun(100.0f);
+    h.until(12, 11);
+    ASSERT_TRUE(h.by(LampLightSource::kHouse));
+    ASSERT_TRUE(h.both(true));
+    PASS();
+}
+
+TEST(lamps_do_not_need_the_roof_while_the_meter_reads) {
+    // The station falls silent at a sunny noon. The lamps of the old rule kept that sun for ever.
+    LampHouse h;
+    h.sun = clear_winter_sun;
+    h.roof_lux = 90000.0f;
+    h.until(12);
+    h.roof_age_s = UINT32_MAX;
+    h.until(15);
+    ASSERT_TRUE(h.both(false));
+    h.until(17);
+    ASSERT_TRUE(h.by(LampLightSource::kHouse));
+    ASSERT_TRUE(h.both(true));
+    PASS();
+}
+
+TEST(lamps_go_by_the_clock_while_both_meters_are_silent) {
+    LampHouse h;
+    h.sun = [](int) { return NAN; };
+    h.roof_lux = 90000.0f;  // of a sunny noon, long ago
+    h.roof_age_s = UINT32_MAX;
+    h.until(7);
+    ASSERT_TRUE(h.both(false));
+    h.until(7, 1);
+    ASSERT_TRUE(h.by(LampLightSource::kClock));
+    ASSERT_TRUE(h.both(true));
+    h.until(20);
+    ASSERT_TRUE(h.both(true));
+    ASSERT_EQ(h.switches, 0);
+    // In the dark a person gets no light from an unknown reading.
+    h.occupied = true;
+    h.until(23);
+    ASSERT_TRUE(h.both(false));
+    PASS();
+}
+
+TEST(lamps_after_a_restart_at_noon_know_the_sun_from_the_first_reading) {
+    LampHouse h;
+    h.sun = steady_sun(300.0f);
+    h.until(12);
+    h.restart();
+    h.until(12, 30);
+    ASSERT_TRUE(h.both(false));
+    ASSERT_EQ(h.switches, 0);
+    PASS();
+}
+
+TEST(lamps_after_a_restart_at_night_stay_as_they_are) {
+    LampHouse h;
+    h.lamps_umol = 1.0f;
+    h.until(19);
+    h.restart();
+    h.until(19, 30);
+    ASSERT_TRUE(h.both(true));
+    ASSERT_EQ(h.switches, 0);
+    h.until(23);
+    h.restart();
+    h.until(3);
+    ASSERT_TRUE(h.both(false));
+    ASSERT_EQ(h.switches, 0);
+    PASS();
+}
+
+TEST(lamps_burn_all_day_while_the_meter_is_stuck_at_zero) {
+    LampHouse h;
+    h.roof_lux = 90000.0f;
+    h.until(7, 1);
+    h.until(20);
+    ASSERT_TRUE(h.both(true));
+    ASSERT_EQ(h.switches, 0);
+    PASS();
+}
+
+TEST(lamps_leave_a_meter_that_is_stuck_high_half_an_hour_after_sunset) {
+    LampHouse h;
+    h.until(10);
+    h.sun = [](int) { return 400.0f; };
+    h.roof_lux = 5000.0f;
+    h.until(17, 8);
+    ASSERT_TRUE(h.both(false));
+    h.until(17, 9);
+    ASSERT_TRUE(h.by(LampLightSource::kRoof));
+    ASSERT_TRUE(h.both(true));
+    // The next day is the roof's, also after a night in which the meter still shows 400.
+    h.until(7, 1);
+    h.until(20);
+    ASSERT_TRUE(h.by(LampLightSource::kRoof));
+    ASSERT_TRUE(h.both(true));
+    ASSERT_EQ(h.switches, 0);
+    // The meter is mended. The next evening shows it.
+    h.sun = clear_winter_sun;
+    h.until(17, 8);
+    ASSERT_TRUE(h.by(LampLightSource::kRoof));
+    h.until(17, 9);
+    ASSERT_TRUE(h.by(LampLightSource::kHouse));
+    PASS();
+}
+
+TEST(lamps_that_shine_on_the_meter_do_not_switch_themselves) {
+    // As measured, they give the meter 1. Even 34 more than the sun's 175 reach no limit.
+    for (const float lamps : {1.0f, 34.0f}) {
+        LampHouse h;
+        h.lamps_umol = lamps;
+        h.sun = steady_sun(175.0f);
+        h.until(7, 1);
+        h.until(20);
+        ASSERT_TRUE(h.lamp[0]);
+        ASSERT_EQ(h.switches, 0);
+    }
+    // Somebody hangs the meter under a lamp: 60 more. With the sun at 160 the lamps now switch themselves, slowly.
+    LampHouse h;
+    h.lamps_umol = 60.0f;
+    h.sun = steady_sun(160.0f);
+    h.roof_lux = 30000.0f;
+    h.until(9);
+    h.until(16);
+    ASSERT_TRUE(h.switches >= 2 && h.switches <= 12);
+    // The first evening shows it, and from then on they go by the roof.
+    h.until(17, 9);
+    ASSERT_TRUE(h.by(LampLightSource::kRoof));
+    h.until(7, 1);
+    h.until(20);
+    ASSERT_TRUE(h.by(LampLightSource::kRoof));
+    ASSERT_TRUE(h.lamp[0]);
+    ASSERT_EQ(h.switches, 0);
+    PASS();
+}
+
+TEST(lamps_for_a_person_go_by_the_same_light) {
+    LampHouse h;
+    h.occupied = true;
+    h.sun = steady_sun(300.0f);
+    h.roof_lux = 1000.0f;
+    h.until(12);
+    ASSERT_TRUE(h.both(false));
+    ASSERT_TRUE(h.reason[0] == "lux_sufficient");
+    h.sun = steady_sun(100.0f);
+    h.until(15);
+    ASSERT_TRUE(h.both(true));
+    ASSERT_TRUE(h.reason[0] == "occupancy_hysteresis_hold");
+    // In the dark hours the main lamps light for a person, the shelf lamps do not.
+    h.until(23);
+    ASSERT_TRUE(h.lamp[0] && !h.lamp[1]);
+    h.occupied = false;
+    h.until(23, 3);
+    ASSERT_TRUE(h.both(false));
     PASS();
 }
 

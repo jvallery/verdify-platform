@@ -146,9 +146,9 @@ if query MODBUS_ROWS "Modbus timeout query unavailable — bus health unknown" "
             # ESP32 probe addresses 1-10 per hardware.yaml:
             case "$addr" in
                 10)
-                    # #1184: the PAR meter is telemetry only and may not be fitted
-                    # yet; a silent meter warns and never rolls back an OTA.
-                    warn "par_probe (addr $addr) — $count timeouts in 2 min (PAR meter absent or silent; DLI stays unavailable)"
+                    # #1184, #2369: a silent PAR meter warns and never rolls back an
+                    # OTA. The lamps go by the roof station then.
+                    warn "par_probe (addr $addr) — $count timeouts in 2 min (PAR meter silent; the lamps go by the roof station, DLI stays unavailable)"
                     continue
                     ;;
                 1) name="case_probe" ;;

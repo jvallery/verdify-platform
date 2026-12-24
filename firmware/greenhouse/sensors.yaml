@@ -702,9 +702,10 @@ sensor:
       - timeout: 300s
 
   # PAR quantum sensor at canopy height (#1184, par_probe at address 10):
-  # function 03, holding register 0x0000, 1 count = 1 µmol/m²/s. Telemetry only;
-  # no control logic reads it. While the meter is absent or silent the value is
-  # unavailable (timeout). The database makes the light sum from it (v_dli_daily).
+  # function 03, holding register 0x0000, 1 count = 1 µmol/m²/s. The lamps go by
+  # it (#2369, lamp_light()), no other control does. While the meter is absent or
+  # silent the value is unavailable (timeout), and the lamps go by the roof station.
+  # The database makes the light sum from it (v_dli_daily).
   - platform: modbus_controller
     id: canopy_ppfd
     name: "Canopy PPFD"
@@ -745,7 +746,7 @@ sensor:
   # Outdoor weather — now sourced from Tempest UDP (see external_sensors.yaml)
   # Legacy HA imports removed. Tempest sensors: tempest_outdoor_temp, tempest_outdoor_rh, tempest_illuminance
 
-  # Expose Tempest illuminance as outdoor reference for grow light automation
+  # The weather station's light. The lamps go by it while the meter in the house does not count (lamp_light()).
   - platform: template
     id: outdoor_illuminance
     name: "Outdoor Illuminance"

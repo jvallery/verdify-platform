@@ -1563,26 +1563,35 @@ interval:
               prev_main_reason = "time_invalid";
               prev_grow_reason = "time_invalid";
             } else {
-              float exterior_lux = id(tempest_lux);
-              uint32_t tempest_age_s = 99999UL;
-              if(id(tempest_last_obs_ms) != 0){
-                tempest_age_s = (now_ms - id(tempest_last_obs_ms)) / 1000UL;
-              }
-              const bool exterior_lux_fresh = !isnan(exterior_lux)
-                && tempest_age_s <= (uint32_t)id(outdoor_staleness_max_s);
-
-              float cur_lux = exterior_lux;
-              if(isnan(cur_lux)) cur_lux = id(greenhouse_light_lux).state;
-              if(isnan(cur_lux)) cur_lux = 0.0f;
               const float lighting_dt_s = dt_ms > 0 ? ((float)dt_ms / 1000.0f) : 0.0f;
+
+              // #2369: the light the lamps go by, and its source: the meter in the house, the roof station or the clock.
+              static HouseLight house_light;
+              const LampLightInputs lamp_light_in = {
+                .house_umol = id(canopy_ppfd).state,
+                .roof_lux = id(tempest_lux),
+                .roof_age_s = sample_age_s(now_ms, id(tempest_last_obs_ms)),
+                .roof_max_age_s = (uint32_t)id(outdoor_staleness_max_s),
+                .now_minute = time.hour * 60 + time.minute,
+                .sunrise_min = sv2_solar.sunrise_min,
+                .sunset_min = sv2_solar.sunset_min
+              };
+              const LampLight light = lamp_light(lamp_light_in, house_light, lighting_dt_s);
+              const char* light_source = lamp_light_source_name(light.source);
+              static const char* light_source_pub = "";
+              static uint32_t light_source_pub_ms = 0;
+              if(strcmp(light_source, light_source_pub) != 0 || now_ms - light_source_pub_ms >= 300000UL){
+                id(gl_light_source).publish_state(light_source);
+                light_source_pub = light_source;
+                light_source_pub_ms = now_ms;
+              }
 
               // #295: wire the on-chip solar minute fields so each circuit can
               // solar-phase its photoperiod (sv2_solar is computed earlier in
               // this same 1s lambda). minute-of-day = time.hour:time.minute.
               LightingInputs light_in = {
-                .natural_lux = cur_lux,
-                .exterior_lux = exterior_lux,
-                .exterior_lux_fresh = exterior_lux_fresh,
+                .lux = light.lux,
+                .lux_known = light.source != LampLightSource::kClock,
                 .local_hour = time.hour,
                 .occupied = id(greenhouse_occupied),
                 .local_minute = time.minute,
@@ -1643,8 +1652,8 @@ interval:
                 if(!lamp_command_due(lamp, dec.want_on, sw->state, ha_ready, held)) return;
                 if(dec.want_on) sw->turn_on();
                 else sw->turn_off();
-                ESP_LOGI("grow_light","%s %s: %s | lux=%.0f | exterior=%.0f fresh=%d | light=%.0f/%.0f min | h=%d",
-                         label, dec.want_on ? "ON" : "OFF", dec.reason, cur_lux, exterior_lux, exterior_lux_fresh,
+                ESP_LOGI("grow_light","%s %s: %s | lux=%.0f (%s) | light=%.0f/%.0f min | h=%d",
+                         label, dec.want_on ? "ON" : "OFF", dec.reason, light.lux, light_source,
                          dec.qualified_light_minutes, dec.target_light_minutes, time.hour);
               };
               apply_light("main", id(grow_light_main), main_lamp, main_dec,

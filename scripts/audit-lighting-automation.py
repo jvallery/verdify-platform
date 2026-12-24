@@ -143,8 +143,8 @@ def static_checks(audit: Audit) -> None:
         all(
             token in (logic + types)
             for token in (
-                "exterior_lux_fresh",
-                "exterior_lux_available",
+                "LampLight lamp_light(",
+                "lux_known",
                 "occupancy_task_light_demand",
                 "plant_supplement_demand",
                 "occupancy_lux_low",
@@ -155,10 +155,10 @@ def static_checks(audit: Audit) -> None:
             )
         )
         and "&& in.occupied" in logic
-        and "&& exterior_lux_available" in logic
+        and "&& lux_known" in logic
         and "&& in_window" in logic,
         "firmware occupancy task-light contract",
-        "occupancy is a fresh-exterior-lux-gated demand split from plant supplementation",
+        "occupancy is a demand gated on a known light and split from plant supplementation",
         "firmware still lacks explicit lux-gated occupancy and plant demand separation",
     )
     audit.check(
@@ -167,10 +167,11 @@ def static_checks(audit: Audit) -> None:
         and ">= 60000" in controls
         and "main_changed" in controls
         and "grow_changed" in controls
-        and "tempest_age_s <= (uint32_t)id(outdoor_staleness_max_s)" in controls,
+        and "lamp_light(lamp_light_in, house_light, lighting_dt_s)" in controls
+        and ".roof_max_age_s = (uint32_t)id(outdoor_staleness_max_s)" in controls,
         "firmware lighting latency contract",
         "lighting evaluates every 5s while telemetry publishes on change or 60s heartbeat",
-        "controls.yaml still appears to gate lighting decisions on a 60s-only loop or lacks exterior lux freshness",
+        "controls.yaml still appears to gate lighting decisions on a 60s-only loop or lacks the light of lamp_light()",
     )
     audit.check(
         all(
@@ -242,11 +243,17 @@ def static_checks(audit: Audit) -> None:
     audit.check(
         all(
             token in hardware
-            for token in ("gl_main_state_text", "gl_main_reason", "gl_grow_state_text", "gl_grow_reason")
+            for token in (
+                "gl_main_state_text",
+                "gl_main_reason",
+                "gl_grow_state_text",
+                "gl_grow_reason",
+                "gl_light_source",
+            )
         ),
         "firmware lighting diagnostics",
-        "state/reason text sensors exist for both circuits",
-        "missing per-circuit lighting state/reason text sensors",
+        "state/reason text sensors exist for both circuits, and one for the light they go by",
+        "missing lighting state, reason or light-source text sensors",
     )
     audit.check(
         "Full Unix epochs exceed ESPHome sensor float precision" in sensors
@@ -266,7 +273,7 @@ def static_checks(audit: Audit) -> None:
     audit.check(
         all(param in set(SETPOINT_MAP.values()) for param in PER_CIRCUIT_PARAMS)
         and all(param in set(CFG_READBACK_MAP.values()) for param in CFG_READBACK_PARAMS)
-        and {"gl_main_state", "gl_main_reason", "gl_grow_state", "gl_grow_reason"} <= set(STATE_MAP),
+        and {"gl_main_state", "gl_main_reason", "gl_grow_state", "gl_grow_reason", "gl_light_source"} <= set(STATE_MAP),
         "ingestor entity map",
         "setpoint, readback, and state routes are mapped",
         "entity_map runtime maps are missing per-circuit lighting routes",
