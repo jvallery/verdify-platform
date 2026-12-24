@@ -845,6 +845,7 @@ SWEEP_IDS = [
     "API-IRR-02",
     "API-IRR-10 with minutes on all 30 days, not no_data",
     "API-IRR-11",
+    "API-IRR-14",
     "API-22",
     "API-23",
     "API-SOIL-01",

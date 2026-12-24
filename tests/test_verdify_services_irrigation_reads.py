@@ -22,6 +22,7 @@ import pytest
 import yaml
 
 from verdify_schemas import irrigation as irr
+from verdify_schemas import watering_need
 from verdify_services import reads as core
 from verdify_services.irrigation import program, runs
 from verdify_services.irrigation import reads as water
@@ -1019,6 +1020,7 @@ def test_the_route_module_carries_no_auth_and_no_sql():
         "API-IRR-02",
         "API-IRR-10",
         "API-IRR-11",
+        "API-IRR-14",
     }
     for route in routes.router.routes:
         assert {dependency.call for dependency in route.dependant.dependencies} == {read_routes.connection}, route.path
@@ -1188,7 +1190,7 @@ def test_the_schedules_route_checks_days_and_past_days(client):
 
 # ── Boundaries: read-only and bounded ───────────────────────────────────────
 
-MODULES = (water, runs, program)
+MODULES = (water, runs, program, watering_need)
 HYPERTABLES = ("climate", "equipment_state", "setpoint_changes", "setpoint_clamps", "setpoint_snapshot", "system_state")
 
 

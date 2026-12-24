@@ -906,6 +906,7 @@ are written through the Settings write (API-10).
 | API-IRR-11 | `GET /v1/irrigation/runs?from&to&line&cause&outcome` | Runs and outcomes, at most 31 days per page |
 | API-IRR-12 | `POST /v1/equipment/override` | `{kind: fans\|humidify\|vent_bypass\|clear\|restart, minutes}`. The replacement for the HA buttons (HA-02, HA-03); engine release only. Returns 202 |
 | API-IRR-13 | `POST /v1/irrigation/clear-fault` | `{line_id}`, or omit it for every mister: clears a mister watchdog latch (D-IRP-19). Returns 202 |
+| API-IRR-14 | `GET /v1/irrigation/need` | Wall runs needed a week beside the runs scheduled, with the readings behind the number (#2193). The rule is in `verdify_schemas/watering_need.py`, which the daily review reads too. A proposal: it changes no schedule. No MCP tool |
 
 As built (VD-40; `verdify_services/irrigation/reads.py`, with `runs.py` and `program.py` beside it):
 

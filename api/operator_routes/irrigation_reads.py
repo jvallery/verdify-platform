@@ -1,8 +1,8 @@
-"""API-IRR-01, -02, -10 and -11: the irrigation reads (VD-40, #1155).
+"""API-IRR-01, -02, -10, -11 and -14: the irrigation reads (VD-40, #1155; the watering need, #2193).
 
 No auth and no SQL: ``api/operator_api.py`` (#1148) includes ``router`` under ``/v1`` with its bearer, session and
 role checks, and each route calls one ``verdify_services.irrigation.reads`` function, the same ones the MCP read tools
-call (#1173). ``request.state.actor`` is the signed-in person the session check set.
+call (#1173). API-IRR-14 calls ``verdify_services.irrigation.need``, which has no MCP tool. ``request.state.actor`` is the signed-in person the session check set.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pydantic import AwareDatetime
 
 from operator_routes.reads import Connection
 from verdify_schemas.irrigation import IrrigationCause, RunOutcome, RunPurpose
+from verdify_services.irrigation import need as watering
 from verdify_services.irrigation import reads as irrigation
 
 router = APIRouter()
@@ -86,3 +87,10 @@ async def get_runs(
         cursor=cursor,
         purpose=None if purpose is None else purpose.value,
     )
+
+
+@router.get("/irrigation/need", operation_id="API-IRR-14", tags=["irrigation"], response_model=watering.WateringNeed)
+async def get_need(conn: Connection) -> watering.WateringNeed:
+    """Wall runs needed a week, from the soil probes and the water meter, beside the runs scheduled. A proposal: nothing
+    changes a schedule."""
+    return await watering.need(conn)

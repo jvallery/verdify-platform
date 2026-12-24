@@ -338,6 +338,7 @@ if in_part pure-logic; then
     tests/test_verdify_services_reads.py
     tests/test_greenhouse_brief.py
     tests/test_verdify_services_irrigation_reads.py
+    tests/test_watering_need.py
     tests/test_operator_api_contract.py
     tests/test_operator_api_auth.py
     tests/test_operator_writes.py

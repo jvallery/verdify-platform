@@ -281,6 +281,11 @@ function inBand(now) {
     })),
     // The metric keys whose sensor the registry marks as wrong (#2197, migration 340).
     untrusted: [],
+    // API-IRR-14 (#2193): the wall's runs needed a week beside the schedule. The base has no metered wall run yet.
+    wateringNeed: {
+      status: "not_measured", runs_needed: null, runs_scheduled: 0, target_low_pct: 40, target_high_pct: 60,
+      probes: [{ probe: "soil_moisture_south_1", status: "not_measured", runs_needed: null, morning_pct: 41.2 }], runs: [],
+    },
     fallback_active: false,
     irrFreshness: { observed_at: iso(at("07:12")), age_s: Math.round((now - at("07:12")) / 1000), stale: false },
     // The seeded sensor-fault backup slots (irrigation §4.3): L04 around solar noon, only while VPD sensing is degraded.
