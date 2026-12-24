@@ -48,7 +48,7 @@ Drying power is how strongly the air pulls water out of the leaves. It is measur
 | 8. Too hot | at 100 F | below 100 F | Vent open, both fans on, both heaters off, whatever the band says. |
 | 9. Too cold | at 40 F | above 40 F | Both heaters on, vent shut, fans, fog and mist off, whatever the band says. |
 
-Fog and mist wait while the greenhouse is below its low line. They also wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
+Fog and mist wait while the greenhouse is below its low line. Since December 24, 2026 they also wait while it dries with outdoor air, and for ten minutes after that. And they wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
 
 Drying costs heat, so rule 7 has conditions. The dew point outdoors must be at least 3 F lower than indoors, the greenhouse at least 1.5 F above its low line, the furnace off, and nothing being cooled. The heat lost for each kilogram of water must also stay under a limit that the owner sets. On December 22, 2026 it was 0.7 kWh.
 
@@ -78,7 +78,7 @@ A person can start the fogger or the fans by hand for a limited time. Rules 8 an
 
 The controller makes no plan, uses no forecast, does not learn and does not change its own numbers. We tried a perfect forecast in a simulation: heating, cooling or drying in advance would have saved less than two cents of gas a day. The best use we found, a little less electric heat before and during sunshine, would have saved less than ten cents a day, and most of that needs no forecast. Until November 16, 2026 an AI wrote plans for the controller. We measured [what the AI did](/ai) and took it out.
 
-The rules are young. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
+The rules began on November 16, 2026. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
 
 ## When something breaks
 
@@ -91,7 +91,7 @@ The rules are young. By December 22, 2026 the greenhouse had never needed rules 
 | The home automation server | The lamps cannot be switched. They are the only part that needs another computer. |
 | The controller itself | Nothing heats the greenhouse. There is no thermostat behind it. |
 
-As far as we know the greenhouse has never frozen: up to December 22, 2026 the lowest reading at any wall was 40.1 F. Until December 24, 2026 the probes gave no reading below 32 F, so after a freeze the controller would have kept the gas furnace off. Its new software of that day reads them below 32 F too.
+By December 22, 2026 the greenhouse had never frozen, as far as we know: the lowest reading at any wall was 40.1 F. Until December 24, 2026 the probes gave no reading below 32 F, so after a freeze the controller would have kept the gas furnace off. Its new software of that day reads them below 32 F too.
 
 When the greenhouse stays below 55 F for 15 minutes, falls below 40 F or rises above 100 F, the owner gets a message on the phone. Since December 23, 2026 another message comes earlier: when the furnace is on and the greenhouse still gets colder. If the gas fails in winter, no rule can hold the band: by our calculation the electric heater alone keeps the greenhouse only about 6 F above outdoors.
 

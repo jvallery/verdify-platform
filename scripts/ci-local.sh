@@ -348,11 +348,11 @@ if in_part pure-logic; then
     tests/test_operator_api_alert_metrics.py
     tests/test_alert_delivery_local.py
     tests/test_verdify_traefik_placement.py
-    tests/test_verdify_tier1_owner_exclusions.py
     tests/test_dashboard_manifests.py
     tests/test_contact_mail.py
     tests/test_egress_api_hermes_allowlist.py
     tests/test_egress_boundary.py
+    tests/test_database_port.py
     tests/test_no_site_addresses.py
     tests/test_egress_local_only.py
     tests/test_descheduler_enforce_source.py

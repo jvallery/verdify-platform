@@ -12,7 +12,7 @@ aliases:
   - economics
 ---
 
-From December 1 to 22, 2026 a day cost about 11 dollars, almost four times as much as a day in summer. Heat makes the difference. Gas for the furnace is the largest single item of the year, and it is also the number we trust least, because it is calculated and not measured.
+From December 1 to 22, 2026 a day cost about 11 dollars, almost four times as much as a day in summer. Heat makes the difference. Gas for the furnace was the largest single item of 2026, and it is also the number we trust least, because it is calculated and not measured.
 
 <!-- block: months-use -->
 
@@ -36,7 +36,7 @@ The furnace warms the greenhouse twelve times as fast, 19.4 F an hour against 1.
 
 The rules need more gas than the ones before them. From November 19 to December 21, 2026 the furnace ran two to three hours a day longer than it would have under the old rules in the same weather, by our estimate. The extra hours went hand in hand with fog, mist and the open vent. Water takes up heat when it evaporates, and then the vent lets the warm, damp air out and cold air in. [What works and what does not](/record) shows what the greenhouse gets in return.
 
-Look for the cold days in the next chart: gas moves the cost most.
+In the cold months gas moves the cost most. Look for the cold days in the next chart.
 
 <iframe class="home-panel-card__iframe" title="Cost of each day for electricity, gas and water, last 30 days" src="https://graphs.verdify.ai/d-solo/site-evidence-economics/?orgId=1&panelId=312&theme=light&from=now-30d&to=now" width="100%" height="460" frameborder="0" loading="lazy"></iframe>
 
@@ -65,5 +65,5 @@ This meter hardly sees the lamps. After dark in December 2026, with all lamps on
 On December 22, 2026 we saw three ways to save. We name no amounts, because nobody had checked them.
 
 - End the orchid mist in the afternoon. Water that evaporates after sunset costs heat twice: once to evaporate it, and once to warm the outside air that replaces the damp air. That was done the next day.
-- Do not run the fogger while the vent is open to dry the greenhouse.
+- Do not run the fogger while the vent is open to dry the greenhouse. The controller's new software of December 24, 2026 makes it wait.
 - Read the gas meter while only the furnace burns. That takes a few minutes and would correct the largest number on this page.

@@ -251,5 +251,5 @@ writes flag instead.
      -o jsonpath='{range .items[*]}{.status.containerStatuses[0].imageID}{"\n"}{end}'
    ```
 
-`verdify-prod` (the operator API, migrations and the tier-1 route) rolls back separately, through the revert of its
+`verdify-prod` (the operator API and migrations) rolls back separately, through the revert of its
 image pull request and the full sync (`docs/runbooks/prod-promotion.md`, Rollback).
