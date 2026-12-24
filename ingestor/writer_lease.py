@@ -54,8 +54,9 @@ LEASE_DURATION_S = int(os.environ.get("VERDIFY_WRITER_LEASE_DURATION_S", "15"))
 RENEW_PERIOD_S = int(os.environ.get("VERDIFY_WRITER_LEASE_RENEW_S", "4"))
 RETRY_PERIOD_S = float(os.environ.get("VERDIFY_WRITER_LEASE_RETRY_S", "1"))
 # HTTP timeout per API call. RENEW + 2 * (API_TIMEOUT + RETRY) must stay below
-# LEASE_DURATION, which covers two hung calls between fast renewals: with 10 + 5 one slow answer already cost the connection to the
-# controller (December 23, 2026).
+# LEASE_DURATION, which covers two hung calls between fast renewals: with 10 + 5
+# one slow answer already cost the connection to the controller
+# (December 23, 2026).
 API_TIMEOUT_S = float(os.environ.get("VERDIFY_WRITER_LEASE_API_TIMEOUT_S", "3"))
 
 _SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
