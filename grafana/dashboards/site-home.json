@@ -2383,7 +2383,7 @@
           "format": "time_series",
           "rawQuery": true,
           "refId": "K",
-          "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time"
+          "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time"
         },
         {
           "datasource": {
@@ -2477,7 +2477,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "(SELECT ts AS time, outdoor_temp_f AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     temp_f::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < now() + interval '72 hours'\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+          "rawSql": "(SELECT ts AS time, outdoor_temp_f AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     temp_f::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
           "refId": "B",
           "sql": {
             "columns": [
@@ -3886,7 +3886,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+          "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
           "refId": "K"
         },
         {
@@ -3981,7 +3981,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "(SELECT ts AS time,\n     (0.6108 * EXP(17.27 * ((outdoor_temp_f-32)/1.8) / (((outdoor_temp_f-32)/1.8)+237.3)) * (1.0 - outdoor_rh_pct/100.0))::float AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     vpd_kpa::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < now() + interval '72 hours'\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
+          "rawSql": "(SELECT ts AS time,\n     (0.6108 * EXP(17.27 * ((outdoor_temp_f-32)/1.8) / (((outdoor_temp_f-32)/1.8)+237.3)) * (1.0 - outdoor_rh_pct/100.0))::float AS \"Outdoor Forecast\"\n FROM climate WHERE outdoor_temp_f IS NOT NULL AND outdoor_rh_pct IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n     date_trunc('hour', ts) AS time,\n     vpd_kpa::float AS \"Outdoor Forecast\"\n FROM weather_forecast\n WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\n ORDER BY date_trunc('hour', ts), fetched_at DESC)\nORDER BY time",
           "refId": "B",
           "sql": {
             "columns": [
@@ -4654,7 +4654,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < now() + interval '72 hours'\nORDER BY date_trunc('hour', ts), fetched_at DESC) ORDER BY time",
+          "rawSql": "(SELECT ts AS time, solar_irradiance_w_m2 AS \"Solar Forecast\"\nFROM climate WHERE solar_irradiance_w_m2 IS NOT NULL\n  AND $__timeTo()::timestamptz > now() + interval '1 minute' ORDER BY ts DESC LIMIT 1)\nUNION ALL\n(SELECT DISTINCT ON (date_trunc('hour', ts))\n    date_trunc('hour', ts) AS time, solar_w_m2 AS \"Solar Forecast\"\nFROM weather_forecast WHERE ts > now() AND ts < LEAST(now() + interval '72 hours', $__timeTo()::timestamptz)\nORDER BY date_trunc('hour', ts), fetched_at DESC) ORDER BY time",
           "refId": "E",
           "sql": {
             "columns": [

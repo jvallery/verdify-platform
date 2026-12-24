@@ -308,6 +308,7 @@ const ALERT_TYPE = {
   power_meter_stale: "Greenhouse power meter silent",
   fan_fog_power_mismatch: "A fan or the fogger does not follow its command",
   fog_without_water: "The fogger runs without water",
+  lamps_not_following: "The lamps do not follow the controller, or do not report",
   daily_record_missing: "Daily record not written",
   house_temp_band_drift: "Temperature outside the band",
   relay_starts_high: "A relay is starting too often",
@@ -399,6 +400,7 @@ const ALERT_ABOUT = {
   power_meter_stale: "The greenhouse power meter sent no reading for 30 minutes, so electricity is not being metered.",
   fan_fog_power_mismatch: "Twice in a row the power meter read under 50 W with a fan or the fogger on, or over 50 W with all three off: look which of the three runs, then check the plug, the breaker and the relay of the wrong one.",
   fog_without_water: "On a day with 10 minutes or more of fog alone the water meter counted less than 1 gallon: look whether the fogger runs and gives mist, then check its water supply.",
+  lamps_not_following: "A light circuit was still on, or still off, 15 minutes after the controller had switched it, or no reading of the lamps came for 3 hours.",
   daily_record_missing: "After 06:00, yesterday's daily record or its time in band was still missing.",
   house_temp_band_drift: "For most of the last hour the house was more than 3 °F outside the band's temperature edges.",
   relay_starts_high: "A climate relay started more than 12 times in the last hour, or fog more than 15.",
@@ -568,6 +570,12 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
     "See on Data which probe or feed is silent, and since when.",
     "A probe: check its cable. The house goes on with the others.",
     "The weather or the forecast: it comes back by itself.",
+  ] },
+  lamps_not_following: { steps: [
+    "See on Lights which circuit is wrong, and switch it there by hand.",
+    "If it does not follow, Home Assistant or the lamps' switch does not answer. Check that both have power.",
+    "Until they answer, the lamps stay as they are, day and night.",
+    "If both run but Lights says Not reported, Home Assistant refuses the greenhouse's sign-in: make a new token. The controller still switches the lamps.",
   ] },
   soil_sensor_offline: { steps: [
     "Check the probe's cable, and that it sits firmly in the soil.",
