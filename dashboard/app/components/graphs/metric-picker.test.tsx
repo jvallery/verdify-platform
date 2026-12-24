@@ -52,8 +52,8 @@ test("a choice links to the view plus m=<key>; the climate traces and picked met
   expect(list.getByRole("link", { name: /Water used/ }).getAttribute("href")).toBe("/graphs?range=7d&set=band_vpd_low_sm&m=climate.flow_gpm&m=daily.water_gal");
   fireEvent.change(list.getByLabelText("Filter metrics"), { target: { value: "controller free heap" } });
   expect(list.getAllByRole("link").map((link) => link.textContent)).toEqual(["Controller free heapdiagnostics.heap_free_kb · kB · every 60 s · MEASURED"]);
-  fireEvent.change(list.getByLabelText("Filter metrics"), { target: { value: "ppfd" } });
-  expect(text(dialog())).toContain("Nothing matches “ppfd”.");
+  fireEvent.change(list.getByLabelText("Filter metrics"), { target: { value: "barometer" } });
+  expect(text(dialog())).toContain("Nothing matches “barometer”.");
 });
 
 test("a metric's registry note shows where it is offered", () => {

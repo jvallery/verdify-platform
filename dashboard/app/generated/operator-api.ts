@@ -803,7 +803,7 @@ export interface paths {
         };
         /**
          * The grow lights by day: on time, starts, the policy in force and qualified light minutes against target
-         * @description Graphs → Lighting (#1357). One entry per America/Denver day the window touches, up to now, for main and grow: on time and starts from the Lutron readback over the whole day; the controller's readback of its ON threshold, hysteresis, start hour, cutoff hour and target light minutes in force at the day's end; and the qualified light minutes, v_lighting_minutes_status_now's rule for every day: each minute from the start hour to the cutoff (or now) counts once when its mean Tempest outdoor lux is at or above the ON threshold or the light was on. The daily light sum is not here: API-04 serves it as daily.dli_mol_m2_day, from the PAR meter (#1184). Windows up to 31 days.
+         * @description Graphs → Lighting (#1357). One entry per America/Denver day the window touches, up to now, for main and grow: on time and starts from the Lutron readback over the whole day; the controller's readback of its ON threshold, hysteresis, start hour, cutoff hour and target light minutes in force at the day's end; and the qualified light minutes, by the controller's rule: each minute from the start hour to the cutoff (or now) counts once when the light the lamps went by was at or above the ON threshold or the light was on. That light is the running average of the meter in the house, or the roof's while the controller says so (gl_light_source) and on the days before it said anything (docs/firmware-control-contract.md, section 9.4). The daily light sum is not here: API-04 serves it as daily.dli_mol_m2_day, from the PAR meter (#1184). Windows up to 31 days.
          */
         readonly get: operations["API-22"];
         readonly put?: never;
@@ -2008,6 +2008,11 @@ export interface components {
                  */
                 readonly state: "on" | "off" | "unknown";
             }[];
+            /**
+             * @description By which light the lamps go: the light meter in the house, the weather station on the roof while that one is silent or failed its evening check, or the clock while neither counts (gl_light_source, #2369); null while the controller is not reporting or has not said it for ten minutes
+             * @enum {string|null}
+             */
+            readonly light_source?: "house" | "roof" | "clock" | null;
             /** @description What holds the misters off */
             readonly moisture_block_reason?: components["schemas"]["ReasonState"];
         };
@@ -2548,13 +2553,13 @@ export interface components {
                     readonly date: string;
                     /** @description OFF threshold: ON plus the hysteresis */
                     readonly lux_off: number | null;
-                    /** @description ON threshold, outdoor lux */
+                    /** @description ON threshold, lux on the roof */
                     readonly lux_on: number | null;
                     /** @description Seconds the Lutron readback was on in the day */
                     readonly on_s: number;
                     /** @description Today: counted up to now */
                     readonly partial: boolean;
-                    /** @description Minutes in the window with enough outdoor light or the light on; null without a policy readback */
+                    /** @description Minutes in the window with enough light or the light on; null without a policy readback */
                     readonly qualified_min: number | null;
                     /** @description The photoperiod window's start, local hour; null without a readback */
                     readonly start_hour: number | null;
@@ -2562,6 +2567,10 @@ export interface components {
                     readonly starts: number;
                     /** @description Target qualified light minutes */
                     readonly target_min: number | null;
+                    /** @description The OFF threshold, the same way */
+                    readonly umol_off: number | null;
+                    /** @description The ON threshold as the light meter in the house counts it, µmol/m²/s: 175 are 40,000 lux on the roof */
+                    readonly umol_on: number | null;
                     /** @description Minutes of the window counted so far */
                     readonly window_min: number | null;
                 }[];

@@ -148,13 +148,14 @@ writes API-SOIL-02. The soil targets leave Settings.
 |---|---|---|---|
 | 1 | Two circuits | For Main and Grow: on or off as the switch reports it; what the controller wants and why, in words (enough daylight, outside the window, a plant needs light, held on by hand, minimum on time); a mismatch between the two called out; today's window and minutes on | API-13, API-22 |
 | 2 | By hand (operators) | Turn on or off for 15 minutes (up to 120), the time left, Back to automatic | API-20, API-10 |
-| 3 | How they are switched | One sentence and a state: the lights are switched through Home Assistant; if it or the network is down they stay as they are. Shows whether the last command was confirmed | API-13 |
-| 4 | Settings | The twelve settings of each circuit in groups (window, daylight thresholds, hold times, out of service), each opening the setting drawer | API-09 |
+| 3 | How they are switched | One sentence and a state: the lights are switched through Home Assistant; if it or the network is down they stay as they are. Then by which light the controller goes now (the meter in the house, the roof or the clock) and what happens when that meter is silent. Shows whether the last command was confirmed | API-13 |
+| 4 | Settings | The twelve settings of each circuit in groups (window, daylight thresholds, hold times, out of service), each opening the setting drawer. Under the daylight thresholds: what the two limits are at the light meter in the house | API-09, API-22 |
 | 5 | Last 7 days | Minutes on per day per circuit as daily bars | API-22 |
 
 ### 4.2 History `/lights/history`
 
-The lighting graph that was Graphs → Lighting, unchanged in function.
+The lighting graph that was Graphs → Lighting. Its first panel is the light meter in the house, which the lights go by
+since December 27, 2026 (#2369); the light on the roof, which stands in for it, is the second. Both show the two limits.
 
 ---
 

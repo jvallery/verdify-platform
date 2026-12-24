@@ -158,7 +158,7 @@ const WAVES = {
   "climate.rh_south": [68, -8], "climate.rh_west": [71, -8], "climate.vpd_north": [0.58, 0.11], "climate.vpd_east": [0.66, 0.12], "climate.vpd_south": [0.68, 0.13],
   "climate.vpd_west": [0.6, 0.12], "forecast.temp_f": [47, 11], "forecast.rh_pct": [52, -14], "forecast.vpd_kpa": [0.5, 0.25],
   "climate.soil_moisture_south_1": [38, -2], "climate.flow_gpm": [0, 0], "climate.outdoor_temp_f": [45, 10], "climate.outdoor_rh_pct": [55, -15],
-  "climate.outdoor_lux": [30000, 30000], "climate.solar_irradiance_w_m2": [300, 300], "forecast.solar_w_m2": [300, 300],
+  "climate.ppfd_umol_m2_s": [130, 130], "climate.outdoor_lux": [30000, 30000], "climate.solar_irradiance_w_m2": [300, 300], "forecast.solar_w_m2": [300, 300],
   "diagnostics.heap_free_kb": [38, 1.5],
   // The case probe, the soil probes and the controller's hardware budget, inside their limits (law.mjs LIMITS).
   "climate.temp_case": [78, 4], "climate.rh_case": [42, -6], "climate.soil_temp_south_1": [61, 2], "climate.soil_ec_south_1": [820, 40],
@@ -758,10 +758,10 @@ function waterBody(world, { query }) {
   };
 }
 
-/** The controller's grow-light policy the fixture runs: Tempest lux thresholds, the photoperiod window and its target. */
+/** The controller's grow-light policy the fixture runs: the light thresholds, the photoperiod window and its target. */
 const LIGHT_POLICY = {
-  main: { start_hour: 7, cutoff_hour: 20, lux_on: 40000, lux_off: 48000, target_min: 780 },
-  grow: { start_hour: 7, cutoff_hour: 22, lux_on: 40000, lux_off: 48000, target_min: 900 },
+  main: { start_hour: 7, cutoff_hour: 20, lux_on: 40000, lux_off: 48000, umol_on: 175, umol_off: 210, target_min: 780 },
+  grow: { start_hour: 7, cutoff_hour: 22, lux_on: 40000, lux_off: 48000, umol_on: 175, umol_off: 210, target_min: 900 },
 };
 /** API-22: each light by America/Denver day up to now, from its Lutron runtime today and a steady day before. */
 function lightingBody(world, { query }) {
@@ -955,7 +955,7 @@ const READS = {
   "API-06": bandBody,
   "API-09": (world) => ({ items: world.settings, server_time: iso(world.now) }),
   "API-12": historyBody,
-  "API-13": (world) => ({ items: world.equipment, ...world.reasons }),
+  "API-13": (world) => ({ items: world.equipment, ...world.reasons, light_source: world.lightSource }),
   "API-14": alertsBody,
   "API-17": activityBody,
   "API-19": previewBody,

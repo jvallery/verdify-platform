@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 import type { LightingCircuit, Setting } from "../../lib/operator-api";
 import {
-  circuitSettings, completeMean, hasLightSettings, intentWords, lightsAnswer, lightsStatus, minutesOnDays, mismatch, paramOf, settingHref, settingValue, switchCheck, weekWindow, windowText,
+  circuitSettings, completeMean, hasLightSettings, houseLimitsText, intentWords, lightSourceText, lightsAnswer, lightsStatus, minutesOnDays, mismatch, paramOf, settingHref, settingValue, switchCheck, weekWindow, windowText,
   type LightItem,
 } from "./model";
 
@@ -48,6 +48,22 @@ test("the page's status line names what needs a look, or says both lights match"
   expect(lightsStatus([item({ observed_at: ago(20) }), item({ intent: null })], NOW)).toBe("Main light not reported · Grow light off, the controller has not said what it wants");
 });
 
+test("by which light the lights go now, in one sentence, and what happens when that meter fails", () => {
+  expect(lightSourceText("house")).toBe("The lights go by the light meter in the house now. It counts as its average over about half an hour, and the lights hardly shine on it: the controller checks that every night. If it is silent for five minutes, the weather station on the roof takes over; without both, the lights stay on through their light window.");
+  expect(lightSourceText("roof")).toBe("The lights go by the weather station on the roof now. The light meter in the house is silent, or it saw too much light after dark. Without the weather station too, the lights stay on through their light window.");
+  expect(lightSourceText("clock")).toBe("The lights go by the clock now. No light meter reports, so the lights stay on through their light window.");
+  // An older API or controller, and a code newer than this page.
+  expect(lightSourceText(null)).toBe("The controller has not said by which light the lights go.");
+  expect(lightSourceText("candle")).toBe("The lights go by candle now.");
+});
+
+test("the two limits at the light meter in the house, in whole micromoles; nothing from an API without them", () => {
+  expect(houseLimitsText({ umol_on: 175, umol_off: 210 })).toBe("These are lux on the roof. At the light meter in the house the light goes on below 175 and off from 210 micromoles per square meter and second.");
+  expect(houseLimitsText({ umol_on: 196.9, umol_off: 218.8 })).toContain("on below 197 and off from 219 ");
+  expect(houseLimitsText({ umol_on: 175, umol_off: null })).toBeNull();
+  expect(houseLimitsText(null)).toBeNull();
+});
+
 test("the week's window is the last seven local days, stable through the day", () => {
   expect(weekWindow("2026-11-02")).toEqual({ from: "2026-10-27T06:00:00.000Z", to: "2026-11-03T07:00:00.000Z" });
   expect(windowText({ start_hour: 7, cutoff_hour: 19 })).toBe("07:00–19:00");
@@ -58,9 +74,9 @@ test("minutes on per day: today is partial and labelled so far; the 7-day mean c
   const circuit = {
     light: "main", equipment: "grow_light_main", label: "Main",
     days: [
-      { date: "2026-11-01", partial: false, on_s: 36_000, starts: 2, start_hour: 7, cutoff_hour: 19, lux_on: 40000, lux_off: 48000, target_min: 960, window_min: 720, qualified_min: 700 },
-      { date: "2026-10-31", partial: false, on_s: 24_000, starts: 1, start_hour: 7, cutoff_hour: 19, lux_on: 40000, lux_off: 48000, target_min: 960, window_min: 720, qualified_min: 700 },
-      { date: "2026-11-02", partial: true, on_s: 600, starts: 1, start_hour: 7, cutoff_hour: 19, lux_on: 40000, lux_off: 48000, target_min: 960, window_min: 220, qualified_min: 110 },
+      { date: "2026-11-01", partial: false, on_s: 36_000, starts: 2, start_hour: 7, cutoff_hour: 19, lux_on: 40000, lux_off: 48000, umol_on: 175, umol_off: 210, target_min: 960, window_min: 720, qualified_min: 700 },
+      { date: "2026-10-31", partial: false, on_s: 24_000, starts: 1, start_hour: 7, cutoff_hour: 19, lux_on: 40000, lux_off: 48000, umol_on: 175, umol_off: 210, target_min: 960, window_min: 720, qualified_min: 700 },
+      { date: "2026-11-02", partial: true, on_s: 600, starts: 1, start_hour: 7, cutoff_hour: 19, lux_on: 40000, lux_off: 48000, umol_on: 175, umol_off: 210, target_min: 960, window_min: 220, qualified_min: 110 },
     ],
   } as LightingCircuit;
   const days = minutesOnDays(circuit);

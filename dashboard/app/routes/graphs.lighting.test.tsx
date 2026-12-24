@@ -34,7 +34,7 @@ async function open(path: string): Promise<FixtureApi> {
 afterEach(() => { cleanup(); stopFixtureApi(); vi.unstubAllGlobals(); document.documentElement.removeAttribute("style"); });
 
 const day = (date: string, overrides: Partial<LightingDay> = {}): LightingDay => ({
-  date, partial: false, on_s: 9 * HOUR, starts: 2, start_hour: 7, cutoff_hour: 20, lux_on: 40000, lux_off: 48000, target_min: 780, window_min: 780, qualified_min: 700, ...overrides,
+  date, partial: false, on_s: 9 * HOUR, starts: 2, start_hour: 7, cutoff_hour: 20, lux_on: 40000, lux_off: 48000, umol_on: 175, umol_off: 210, target_min: 780, window_min: 780, qualified_min: 700, ...overrides,
 });
 const data = (main: LightingDay[], grow: LightingDay[] = main): LightingDays => ({
   from: "2026-10-31T06:00:00Z", to: "2026-11-02T17:42:00Z",
@@ -71,11 +71,14 @@ test("the photoperiod shades span the earlier start to the later cutoff each day
   expect(windowNote(null)).toBeNull();
 });
 
-test("the ON and OFF thresholds are steps in lx per circuit, each day's readback from its midnight (or the window's start)", () => {
-  const days = data([day("2026-11-01"), day("2026-11-02", { lux_on: 35000, lux_off: 43000 })], [day("2026-11-01", { lux_on: null, lux_off: null })]);
+test("the ON and OFF thresholds are steps on both light panels per circuit, each day's readback from its midnight (or the window's start)", () => {
+  const none = { lux_on: null, lux_off: null, umol_on: null, umol_off: null };
+  const days = data([day("2026-11-01"), day("2026-11-02", { lux_on: 35000, lux_off: 43000, umol_on: 153.1, umol_off: 188.1 })], [day("2026-11-01", none)]);
   const x = { from: localHour("2026-11-01", 6), to: S };
   const steps = thresholdSteps(days, x);
   expect(steps.map((step) => [step.label, step.history.unit, step.history.readback.map((point) => [point.at, point.value])])).toEqual([
+    ["Main ON threshold", "µmol/m²/s", [[iso(x.from), 175], [iso(localHour("2026-11-02", 0)), 153.1]]],
+    ["Main OFF threshold", "µmol/m²/s", [[iso(x.from), 210], [iso(localHour("2026-11-02", 0)), 188.1]]],
     ["Main ON threshold", "lx", [[iso(x.from), 40000], [iso(localHour("2026-11-02", 0)), 35000]]],
     ["Main OFF threshold", "lx", [[iso(x.from), 48000], [iso(localHour("2026-11-02", 0)), 43000]]],
   ]);
@@ -95,7 +98,7 @@ test("light minutes by day: counted of wanted, hours on and starts; today counts
   expect(text(document.querySelector("p"))).toBe("Light minutes cover at most 31 days. Narrow the range to see them");
 });
 
-test("/lights/history: outdoor lux and solar radiation on one stack, the light lanes and occupancy, the rail's light writes and light minutes by day, with no daily light integral", async () => {
+test("/lights/history: the light in the house, on the roof and solar radiation on one stack, the light lanes and occupancy, the rail's light writes and light minutes by day, with no daily light integral", async () => {
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("matchMedia", media({ fine: true }));
   setTokens();
@@ -103,20 +106,22 @@ test("/lights/history: outdoor lux and solar radiation on one stack, the light l
   // The 72 h + 72 h default: the panels read the past 72 h, the lanes and light minutes the same, the forecast ahead.
   const window = (path: string) => { const params = new URL(path, "http://x").searchParams; return [params.getAll("metric").join(), params.get("from"), params.get("to")]; };
   expect(requests(api, "API-04").map((row) => window(row.path))).toEqual(expect.arrayContaining([
-    ["climate.outdoor_lux", iso(S - 72 * HOUR), iso(S)], ["climate.solar_irradiance_w_m2", iso(S - 72 * HOUR), iso(S)],
+    ["climate.ppfd_umol_m2_s", iso(S - 72 * HOUR), iso(S)], ["climate.outdoor_lux", iso(S - 72 * HOUR), iso(S)], ["climate.solar_irradiance_w_m2", iso(S - 72 * HOUR), iso(S)],
   ]));
   expect(requests(api, "API-04").some((row) => window(row.path)[0] === "forecast.solar_w_m2")).toBe(true);
   expect(requests(api, "API-22").map((row) => window(row.path).slice(1))).toEqual([[iso(S - 72 * HOUR), iso(S)]]);
   const lanes = new URL(requests(api, "API-05")[0].path, "http://x").searchParams.getAll("equipment");
   expect(lanes).toEqual(["grow_light_main", "grow_light_grow", "grow_light_main_intent", "grow_light_grow_intent", "occupancy"]);
   expect(requests(api, "API-17").map((row) => new URL(row.path, "http://x").searchParams.get("action"))).toEqual(["light.", "setting."]);
-  expect([...document.querySelectorAll(".chart-stack [data-panel]")].map((panel) => panel.getAttribute("data-panel"))).toEqual(["outdoor-lux", "solar"]);
+  expect([...document.querySelectorAll(".chart-stack [data-panel]")].map((panel) => panel.getAttribute("data-panel"))).toEqual(["house-light", "outdoor-lux", "solar"]);
   expect(created.some((plot) => plot.target.className === "lanes-canvas")).toBe(true);
   // Lighting and Sensors only, Sensors open for occupancy.
   expect([...document.querySelectorAll(".lanes-group-name")].map(text)).toEqual(["Lighting", "Sensors"]);
   expect(document.querySelector("[data-equipment=occupancy]")).not.toBeNull();
   expect(document.querySelectorAll(".stack-shade").length).toBeGreaterThan(0);
   const notes = [...document.querySelectorAll(".gr-notes li")].map(text);
+  expect(notes[0]).toMatch(/^The lights go by the light meter in the house, by its average over about half an hour · it reads [\d.]+ µmol\/m²\/s at Nov 2, 10:42$/);
+  expect(notes[1]).toBe("Before December 27, 2026 they went by the weather station on the roof, as they still do while that meter cannot be used");
   expect(notes).toEqual(expect.arrayContaining(["Shaded: the photoperiod window · Main 07:00–20:00 · Grow 07:00–22:00", "Occupancy turns the main lights on at any hour; the grow lights keep their photoperiod"]));
   const card = screen.getByRole("region", { name: "Light minutes by day" });
   expect(card.querySelectorAll("tbody tr")).toHaveLength(2);
@@ -125,6 +130,14 @@ test("/lights/history: outdoor lux and solar radiation on one stack, the light l
   // Every range link stays on this page.
   expect([...document.querySelectorAll<HTMLAnchorElement>(".gr-toolbar a[href]")].map((link) => link.getAttribute("href")).every((href) => href!.startsWith("/lights/history"))).toBe(true);
   expect(text(document.querySelector(".page-status"))).toMatch(/today Main \d+ of 780 light min, Grow \d+ of 900 light min$/);
+});
+
+test("a window in the past gives no reading as now's", async () => {
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  vi.stubGlobal("matchMedia", media({ fine: true }));
+  setTokens();
+  await open("/lights/history?from=2026-10-20&to=2026-10-21");
+  expect(text(document.querySelector(".gr-notes li"))).toBe("The lights go by the light meter in the house, by its average over about half an hour");
 });
 
 test("the server render draws no greenhouse data and no style attribute", () => {

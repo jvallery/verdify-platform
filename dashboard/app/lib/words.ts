@@ -254,15 +254,22 @@ const LIGHT_RESULT = {
 const LIGHT_REASON = {
   auto_disabled: "Automation off",
   time_invalid: "Controller clock not set: lights held off",
-  occupancy_lux_low: "On: someone is in and it is dark outside",
+  occupancy_lux_low: "On: someone is in and it is dark",
   occupancy_hysteresis_hold: "On: someone is in, holding until it is brighter",
   plant_lux_low: "On: too dark for the plants",
   plant_hysteresis_hold: "On: plant light, holding until it is brighter",
   outside_window: "Off: outside the light window",
-  occupancy_lux_unavailable: "Off: someone is in, outdoor light level unknown",
+  occupancy_lux_unavailable: "Off: someone is in, light level unknown",
   lux_sufficient: "Off: enough daylight",
   minutes_met: "Off: today's light minutes are met",
 } as const;
+
+/** `Equipment.light_source`: by which light the lamps go ("The lights go by … now"). */
+const LIGHT_SOURCE = {
+  house: "the light meter in the house",
+  roof: "the weather station on the roof",
+  clock: "the clock",
+} as const satisfies Record<NonNullable<Schemas["Equipment"]["light_source"]>, string>;
 
 /** The target API-20 records (`activity_log.target`), as an Activity row names it. */
 const LIGHT_TARGET = {
@@ -915,7 +922,7 @@ const PROBE = {
   "climate.intake_rh": "Intake relative humidity",
   "climate.outdoor_temp_f": "Outdoor temperature",
   "climate.outdoor_rh_pct": "Outdoor relative humidity",
-  "climate.lux": "Indoor light",
+  "climate.lux": "Light in the house, older meter",
   "climate.soil_moisture_south_1": "South Wall soil moisture",
   "climate.soil_temp_south_1": "South Wall soil temperature",
   "climate.soil_ec_south_1": "South Wall soil EC",
@@ -967,6 +974,7 @@ export const WORDS: { readonly [family: string]: { readonly [code: string]: stri
   moisture_block_reason: MOISTURE_BLOCK_REASON,
   light_result: LIGHT_RESULT,
   light_reason: LIGHT_REASON,
+  light_source: LIGHT_SOURCE,
   light_target: LIGHT_TARGET,
   alert_type: ALERT_TYPE,
   alert_about: ALERT_ABOUT,
@@ -1014,7 +1022,7 @@ export const WORDS: { readonly [family: string]: { readonly [code: string]: stri
   sending: SENDING,
 };
 export type WordFamily = "state_reason" | "alert_severity" | "alert_status" | "alert_category" | "problem_code" | "line_state" | "fog_block_reason"
-  | "moisture_block_reason" | "light_result" | "light_reason" | "light_target" | "alert_type" | "alert_about" | "equipment" | "run_by_hand" | "band_verdict"
+  | "moisture_block_reason" | "light_result" | "light_reason" | "light_source" | "light_target" | "alert_type" | "alert_about" | "equipment" | "run_by_hand" | "band_verdict"
   | "activity_action" | "irrigation_field" | "unit" | "run_outcome" | "fallback_window" | "vpd_source" | "line_fault" | "program_reject" | "occurrence_reason"
   | "law_rule" | "law_signal" | "law_direction" | "law_hold" | "law_relay" | "relay_state" | "law_lane" | "law_lane_group" | "drying_state" | "drying_verdict"
   | "drying_refusal" | "drying_check" | "limit_source" | "outdoor_source" | "band_source" | "gap_log" | "review_status" | "review_kind"

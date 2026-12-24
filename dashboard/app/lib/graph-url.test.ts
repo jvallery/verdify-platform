@@ -95,7 +95,7 @@ test("the eight presets in order; a preset picks its keys from API-03, never a r
   expect(graphSearch(withPreset(view("m=climate.flow_gpm"), "controller"))).toBe("range=72h&preset=controller");
   expect(graphSearch(withPreset(water, "climate"))).toBe("range=72h");
   expect(view("preset=climate").preset).toBeNull();
-  expect(presetKeys("light", METRICS)).toEqual(["climate.outdoor_lux", "climate.solar_irradiance_w_m2"]);
+  expect(presetKeys("light", METRICS)).toEqual(["climate.ppfd_umol_m2_s", "climate.outdoor_lux", "climate.solar_irradiance_w_m2"]);
   expect(presetKeys("outdoor", METRICS).every((key) => !key.startsWith("forecast."))).toBe(true);
   expect(presetKeys("outdoor", METRICS)).toEqual(expect.arrayContaining(["climate.outdoor_temp_f", "climate.outdoor_rh_pct"]));
   // A preset with keys of its own and none listed says so; a preset of charts of its own never does.

@@ -368,6 +368,7 @@ const V2_ENUMS: [family: string, schema: string, path: string[]][] = [
   ["relay_comparison", "RelayCheck", ["days", "[]", "comparison"]],
   ["setting_effect", "Setting", ["effect"]],
   ["equipment", "LawView", ["lead_fan"]],
+  ["light_source", "Equipment", ["light_source"]],
 ];
 
 test("every enum value of the climate law, daily record, review and system schemas has words", () => {

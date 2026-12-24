@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 /**
  * Lights (screens section 4.1, parity L-01 to L-09): the pure shaping of the Lights page. Each circuit as the switch
- * reports it against what the controller wants, its timer, whether the last switch was confirmed, its twelve settings in
- * four groups and its last seven days. The words here are the page's own; every code the API sends goes through
- * `words()`. No daily light integral: no lamp is switched by it, and Graphs draws it from the PAR meter.
+ * reports it against what the controller wants, its timer, whether the last switch was confirmed, by which light the
+ * controller goes, its twelve settings in four groups and its last seven days. The words here are the page's own; every
+ * code the API sends goes through `words()`. No daily light integral: no lamp is switched by it, and Graphs draws it from
+ * the PAR meter.
  */
 import type { DailyBarDay } from "../../charts/daily-bars";
 import { dateShift, formatValue, localDate, localDayStart, shortTime } from "../../lib/format";
@@ -88,6 +89,26 @@ export function switchCheck(item: Pick<LightItem, "intent" | "state" | "manual_u
   if (!known(item.intent)) return { status: "neutral", label: "Not compared", text: `The switch reports ${item.state}; the controller has not said what it wants.` };
   if (item.intent === item.state) return { status: "ok", label: "Confirmed", text: `The switch reports ${item.state}, as the controller wants.` };
   return { status: "warn", label: "Not confirmed", text: `The controller wants it ${item.intent}, and the switch still reports ${item.state}.` };
+}
+
+// ---------------------------------------------------------------------------------------------------- the light they go by
+const WHOLE_WINDOW = "the lights stay on through their light window";
+/** What stands behind each light the controller goes by, and what follows when it falls silent. */
+const SOURCE_FACTS: Readonly<Record<string, string>> = {
+  house: ` It counts as its average over about half an hour, and the lights hardly shine on it: the controller checks that every night. If it is silent for five minutes, the weather station on the roof takes over; without both, ${WHOLE_WINDOW}.`,
+  roof: ` The light meter in the house is silent, or it saw too much light after dark. Without the weather station too, ${WHOLE_WINDOW}.`,
+  clock: ` No light meter reports, so ${WHOLE_WINDOW}.`,
+};
+/** By which light the lights go now (API-13 `light_source`), first in one sentence, then what happens when a meter fails. */
+export function lightSourceText(source: string | null | undefined): string {
+  if (!source) return "The controller has not said by which light the lights go.";
+  return `The lights go by ${words("light_source", source)} now.${Object.hasOwn(SOURCE_FACTS, source) ? SOURCE_FACTS[source] : ""}`;
+}
+
+/** The two daylight limits as the light meter in the house counts them (API-22); null until the API gives them. */
+export function houseLimitsText(day: Pick<LightingDay, "umol_on" | "umol_off"> | null | undefined): string | null {
+  if (!day || day.umol_on === null || day.umol_off === null) return null;
+  return `These are lux on the roof. At the light meter in the house the light goes on below ${Math.round(day.umol_on)} and off from ${Math.round(day.umol_off)} micromoles per square meter and second.`;
 }
 
 // ---------------------------------------------------------------------------------------------------- the days (API-22)

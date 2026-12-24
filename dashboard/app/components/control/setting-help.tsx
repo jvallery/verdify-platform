@@ -125,10 +125,10 @@ const REWRITTEN: Readonly<Record<string, HelpText>> = {
     lower: "Each press ends sooner and the law takes the equipment back sooner.",
   },
   outdoor_staleness_max_s: {
-    summary: "The oldest outdoor reading, in seconds, the controller still uses to switch the lights by daylight.",
-    effect: "An outdoor reading older than this is ignored when the controller decides whether daylight is bright enough. The climate law has its own fixed limit for outdoor air.",
-    raise: "Older readings still count: the lights keep following daylight through short gaps in the weather data.",
-    lower: "Readings expire sooner: the lights stop following daylight as soon as the weather data lags.",
+    summary: "The oldest reading of the weather station on the roof, in seconds, that may still switch the grow lights.",
+    effect: "The grow lights go by the light meter in the house. While that meter is silent they go by the weather station on the roof, as long as its last reading is not older than this; after that they stay on through their light window. The climate law has its own fixed limit for outdoor air.",
+    raise: "Older readings still count: with the meter in the house silent, the lights keep following the roof through longer gaps in the weather data.",
+    lower: "Readings expire sooner: with the meter in the house silent, the lights stop following the roof as soon as the weather data lags.",
   },
 };
 
