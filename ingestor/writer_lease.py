@@ -302,8 +302,8 @@ class WriterLease:
                 raw = resp.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
+            if e.code == 404 and method == "GET":
+                return None  # no Lease yet. A write that finds none has failed, never succeeded.
             if e.code == 409:
                 # Conflict (resourceVersion stale / already-exists) → lost the race.
                 raise _Conflict() from e

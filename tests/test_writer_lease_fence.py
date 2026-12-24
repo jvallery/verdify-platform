@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import sys
 import time
+import urllib.error
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -290,6 +291,19 @@ async def test_C_the_window_counts_from_before_a_slow_renewal(monkeypatch):
     assert lease.is_held() is True
     clock.now = 1000.0 + wl.LEASE_DURATION_S
     assert lease.is_held() is False, "the holder still writes when a standby may already take over"
+
+
+@pytest.mark.parametrize("write", ["_put", "_create"])
+def test_C_a_write_that_finds_no_lease_is_no_renewal(monkeypatch, write):
+    lease = make_lease(FakeLeaseAPI(), "pod-a")
+
+    def not_found(request, **_):
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(wl.urllib.request, "urlopen", not_found)
+    assert WriterLease._get(lease) is None
+    with pytest.raises(urllib.error.HTTPError):
+        getattr(WriterLease, write)(lease, *([{}] if write == "_put" else []))
 
 
 # ── D. graceful release lets the standby acquire immediately ─────────────────
