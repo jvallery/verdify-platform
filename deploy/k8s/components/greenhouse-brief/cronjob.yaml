@@ -22,9 +22,9 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      # One Cortex completion plus the reads. The database and Cortex connects are each retried for up to
-      # 20 s (a new pod's first connections can fail for about 12 s), then a 90 s read timeout applies.
-      # A wedged run must not hold the next one under Forbid.
+      # The longest good run: up to 100 s until the database takes the connection (it refuses a new pod for its
+      # first seconds, seldom for up to a minute), the reads, up to 25 s until Cortex takes one, and 90 s for its
+      # answer. A wedged run must not hold the next one under Forbid, so the deadline stays below the 5 minutes.
       activeDeadlineSeconds: 240
       ttlSecondsAfterFinished: 3600
       template:

@@ -3,18 +3,14 @@
 # Pinned by hand to the same Traefik release as the shared apps Traefik, so that
 # behaviour matches. The digest is the linux/amd64 child of the release index.
 #
-# Provider scope (the load-bearing isolation):
-#   - kubernetescrd ONLY, namespaces=verdify-prod, labelselector traefik-tier=verdify.
-#     So this instance ONLY ever builds routers from the verdify-prod IngressRoutes
-#     that explicitly opt in with label traefik-tier=verdify.
-#   - Its only routing entryPoint is `verdify-web` (:8000). The shared apps Traefik
-#     uses entryPoints web/websecure, which this instance does NOT define, and the
-#     tier-2 IngressRoutes reference entryPoint `verdify-web`, which the apps Traefik
-#     does NOT define -> zero cross-claiming in either direction.
+# Where its routes come from: one file, generated-routes.yaml, which
+# scripts/generate-verdify-traefik-file.py makes from verdify-traefik-routes.yaml
+# (#1006). The proxy does not watch Kubernetes and holds no token. A new file gives
+# the ConfigMap a new name, and so the pods are replaced one by one.
 #
-# TLS is terminated at the OUTER tier (Cloudflare edge + apps Traefik default cert);
-# the tier-1 IngressRoute reaches this Service over plain HTTP inside the cluster, so
-# this instance only needs the HTTP `verdify-web` entryPoint.
+# Two entryPoints carry requests: `verdify-web` (:8000), and `verdify-tunnel` (:8001)
+# for the MCP and API routes of the tunnel (#1010). TLS ends in front of this proxy,
+# so both speak plain HTTP inside the cluster.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

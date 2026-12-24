@@ -22,7 +22,9 @@ operator commands live in `docs/runbooks/laptop-operator.md`.
 ## Traffic
 
 Prod public HTTP enters Cloudflare/tier-1 apps Traefik, then the prod tier-2
-`verdify-traefik` in `deploy/k8s/overlays/prod/traefik/`.
+`verdify-traefik` in `deploy/k8s/overlays/prod/traefik/`. `dashboard.verdify.ai`
+goes from tier-1 straight to `verdify-dashboard-web:3000`. The tier-1 routes are
+kept outside this repository.
 
 | Host | Route manifest | Target service |
 |---|---|---|

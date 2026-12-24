@@ -229,6 +229,10 @@ hand (step 7 [below](#put-a-recovered-copy-into-service)): the last minute of
 writes that it confirmed can be missing, and no recovery gets past a gap in the
 WAL.
 
+The nightly job also lists the backup `20261223T071719` with the status FAILED. It
+is a failed trial and can stay: the drill and a recovery start only from a complete
+backup, and the 7-day clean-up of backups and WAL passes over it.
+
 A copy from before 22 December 2026, 18:03 MST (2026-12-23T01:03Z) brings back,
 switched on, the two daily jobs that delete climate and power readings after 365
 days. The drill and the pair restore open a copy without background jobs and
@@ -294,6 +298,10 @@ only some rows are wrong or missing, [read them from a copy](#read-rows-from-a-c
 The copy goes on a new volume and the old one is kept, so every step can be undone (step 8). Meanwhile the controller
 runs the greenhouse by itself, except the lights ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). Alerts
 will fire.
+
+**Agents do not run steps 3 and 4 as they stand, by hand or in a script.** Step 4 deletes two volume claims, one of them the
+database's, and so does a new try of step 3. A person with that right runs them. A way that deletes no claim is in
+preparation (#2390) and will replace them.
 
 Nobody may sync `verdify-prod-dark` before step 6: a sync starts the writers. Work in one `bash`, on a new branch from
 `main`, with `kubectl`, `jq` and `perl`.

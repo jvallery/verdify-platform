@@ -78,7 +78,7 @@ A person can start the fogger or the fans by hand for a limited time. Rules 8 an
 
 The controller makes no plan, uses no forecast, does not learn and does not change its own numbers. We tried a perfect forecast in a simulation: heating, cooling or drying in advance would have saved less than two cents of gas a day. The best use we found, a little less electric heat before and during sunshine, would have saved less than ten cents a day, and most of that needs no forecast. Until November 16, 2026 an AI wrote plans for the controller. We measured [what the AI did](/ai) and took it out.
 
-The rules are young. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
+The rules began on November 16, 2026. By December 22, 2026 the greenhouse had never needed rules 3, 4, 8 and 9, so on that day nobody could say how well they hold it in summer.
 
 ## When something breaks
 

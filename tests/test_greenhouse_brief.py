@@ -15,6 +15,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / "api"
@@ -523,15 +524,15 @@ class AttestingConn(FakeConn):
         self.closed = True
 
 
-@pytest.mark.parametrize("refusal", [ConnectionRefusedError, TimeoutError, OSError])
-def test_the_first_database_connect_is_retried_through_a_12_s_refusal(monkeypatch, refusal):
+@pytest.mark.parametrize("refusal", [ConnectionRefusedError, TimeoutError, OSError, job.asyncpg.CannotConnectNowError])
+def test_the_first_database_connect_is_retried_through_a_minute_of_refusals(monkeypatch, refusal):
     clock = FakeClock(monkeypatch)
     attempts = []
     conn = AttestingConn()
 
     async def connect(**kwargs):
         attempts.append(kwargs["timeout"])
-        if clock.now - 1000.0 < 12:
+        if clock.now - 1000.0 < 60:
             raise refusal("synthetic start-up refusal")
         return conn
 
@@ -541,7 +542,7 @@ def test_the_first_database_connect_is_retried_through_a_12_s_refusal(monkeypatc
     monkeypatch.setattr(job.asyncpg, "connect", connect)
     monkeypatch.setattr(job, "run_once", run_once)
     assert asyncio.run(job.main(database_env())) == 0
-    assert len(attempts) == 7 and set(attempts) == {job.DB_CONNECT_TIMEOUT_S}
+    assert len(attempts) == 31 and set(attempts) == {job.DB_CONNECT_TIMEOUT_S}
     assert conn.closed
 
 
@@ -553,7 +554,16 @@ def test_a_database_that_stays_unreachable_fails_the_run_after_the_window(monkey
 
     monkeypatch.setattr(job.asyncpg, "connect", connect)
     assert asyncio.run(job.main(database_env())) == 1
-    assert 15 <= sum(clock.delays) < job.CONNECT_RETRY_WINDOW_S
+    assert 85 <= sum(clock.delays) < job.DB_CONNECT_RETRY_WINDOW_S == 90
+
+
+def test_the_longest_run_ends_before_the_job_is_stopped_and_before_the_next_one_is_due():
+    manifest = ROOT / "deploy/k8s/components/greenhouse-brief/cronjob.yaml"
+    cronjob = yaml.safe_load(manifest.read_text())["spec"]
+    database = job.DB_CONNECT_RETRY_WINDOW_S + job.DB_CONNECT_TIMEOUT_S
+    cortex = job.CONNECT_RETRY_WINDOW_S + job.CONNECT_TIMEOUT_S + job.DEADLINE_S
+    assert cronjob["schedule"] == "3-59/5 * * * *" and cronjob["concurrencyPolicy"] == "Forbid"
+    assert database + cortex < cronjob["jobTemplate"]["spec"]["activeDeadlineSeconds"] < 5 * 60
 
 
 def test_a_refused_database_login_is_not_retried(monkeypatch):

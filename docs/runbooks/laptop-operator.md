@@ -116,13 +116,14 @@ scripts/climate-law-report.py --before 2026-10-17 2026-11-13 --after 2026-11-18 
 ### Qualifying a migration: on a disposable copy
 
 `scripts/qualify-migration-successor.py` runs its rolled-back probe, final and after sessions on a disposable physical
-copy of `verdify-db` by default (`--target copy`): a VolumeSnapshot of the database volume restored to a new claim,
-under a PostgreSQL Job isolated by the restore drill's deny-all NetworkPolicy, deleted at the end of the run whether it
-passes or fails. Production sees one read-only session (`application_name` `verdify-qualify-readback`) that confirms
-the copy's migration ledger and seal digests equal production's. A qualification needs no quiet window and no
-Deployment scaled down; it takes 5 to 10 minutes, most of it the volume clone. Afterwards,
-`kubectl -n verdify-prod get job,pvc,volumesnapshot -l app.kubernetes.io/name=verdify-qualify-copy` lists nothing;
-if a run was killed before its own clean-up, delete the objects it names, by exact name. The final session also runs
+copy of `verdify-db` by default (`--target copy`). The copy comes from the backup archive: a Job made from
+`verdify-db-pitr-drill` recovers it into its pod's own throwaway space and then serves it on a socket, with the archive's
+read-only key and no way to anything but DNS and the archive. It takes the machine with the most free disk, and refuses
+when 40 GiB there would leave less than a fifth free. Production sees one read-only session (`application_name`
+`verdify-qualify-readback`) that confirms the copy's migration ledger and seal digests equal production's. The copy is
+production ten minutes ago, so wait at least that long after a migration. A qualification needs no quiet window and no
+Deployment scaled down; the copy takes about five minutes. The run ends its Job, and the copy goes with it: it makes no
+claim, volume or snapshot. The final session also runs
 the compressed-chunk reader check (`db/qualification/compressed-chunk-readers.sql`) and refuses a migration that
 leaves a runtime login unable to read a compressed hypertable. `--target production` runs the sessions on production
 itself, as before; it takes exclusive locks there, so use it only when no copy can be made, and only inside the
@@ -148,11 +149,14 @@ serving. Do not pause otherwise: a paused API also fails any scheduled job that 
 
 **How the counts come back.** The sync is not what restores them. `scripts/prod-sync-paused.py` reads the three
 replica counts from the render, scales the three to 0, submits the full sync and restores each to its Git count as
-soon as the PreSync hooks are done or the operation ends (30 minutes at most), whatever the outcome. The restore also
-runs when the script stops on an error, on Ctrl-C or on SIGTERM; it tries all three even when one fails, and exits
-non-zero naming any it could not restore. A sync that fails or stops in any wave therefore leaves the three at their
-Git counts; the later waves only re-apply the same counts. `tests/test_prod_sync_paused.py` runs it against the
-production render for a failed sync, a stalled sync, Ctrl-C, SIGTERM and a failing Deployment.
+soon as the migrate hook has succeeded or the operation ends, and after two minutes in any case: the API needs about
+40 seconds more to answer again, and the alert for a dead route rings after three minutes. For a migration that is
+known to take longer, give `--max-wait <seconds>`: a login check that meets its locks can make the hook fail, and then
+nothing has changed. The restore also runs when the script stops on an error, on Ctrl-C or on SIGTERM; it tries all
+three even when one fails, and exits non-zero naming any it could not restore. A sync that fails or stops in any wave
+therefore leaves the three at their Git counts; the later waves only re-apply the same counts.
+`tests/test_prod_sync_paused.py` runs it against the production render for a failed sync, a stalled sync, Ctrl-C,
+SIGTERM and a failing Deployment.
 
 The procedure for a full sync whose hook takes such locks:
 

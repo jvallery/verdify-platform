@@ -24,9 +24,9 @@ def documents():
 def test_generated_projection_and_all_routes_are_current(documents):
     actual = MODULE.compile_routes(documents)
     assert yaml.safe_load(MODULE.OUTPUT.read_text()) == actual
-    routes = [
-        d for d in documents if d["kind"] == "IngressRoute" and d["metadata"]["labels"].get("traefik-tier") == "verdify"
-    ]
+    routes = [d for d in documents if d["kind"] == "IngressRoute"]
+    # Routes for the shared ingress are kept outside this repository (#2237), so every route here is projected.
+    assert not [d["metadata"]["name"] for d in routes if d["metadata"]["labels"].get("traefik-tier") != "verdify"]
     assert len(actual["http"]["routers"]) == 1 + sum(len(d["spec"]["routes"]) for d in routes)
     for route in routes:
         for index, source in enumerate(route["spec"]["routes"]):
