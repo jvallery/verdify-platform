@@ -273,7 +273,7 @@ def static_checks(audit: Audit) -> None:
     audit.check(
         all(param in set(SETPOINT_MAP.values()) for param in PER_CIRCUIT_PARAMS)
         and all(param in set(CFG_READBACK_MAP.values()) for param in CFG_READBACK_PARAMS)
-        and {"gl_main_state", "gl_main_reason", "gl_grow_state", "gl_grow_reason"} <= set(STATE_MAP),
+        and {"gl_main_state", "gl_main_reason", "gl_grow_state", "gl_grow_reason", "gl_light_source"} <= set(STATE_MAP),
         "ingestor entity map",
         "setpoint, readback, and state routes are mapped",
         "entity_map runtime maps are missing per-circuit lighting routes",

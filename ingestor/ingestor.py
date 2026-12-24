@@ -3611,16 +3611,18 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
                     return
                 shared.payload_rejected_since.pop(obj_id, None)
             old = state.system.get(entity)
-            # climate_law_state (60 s heartbeat), outdoor_source (every 300 s) and climate_law_constants (hourly)
-            # are stored on every receipt: the newest row's age shows the law is running, how old the controller's
-            # outdoor reading choice is, and that the constants hash belongs to the build running now. The two
-            # grow-light reasons too (the light timer and resync read a reason within 120 s). The two grow-light
-            # states are stored on change and on a 10-minute keyframe (#1662), inside the lighting views' 15 minutes.
+            # climate_law_state (60 s heartbeat), outdoor_source and gl_light_source (every 300 s) and
+            # climate_law_constants (hourly) are stored on every receipt: the newest row's age shows the law is
+            # running, how old the controller's choice of outdoor reading and of the lamps' light is, and that the
+            # constants hash belongs to the build running now. The two grow-light reasons too (the light timer and
+            # resync read a reason within 120 s). The two grow-light states are stored on change and on a 10-minute
+            # keyframe (#1662), inside the lighting views' 15 minutes.
             force_refresh = entity in {
                 "gl_main_reason",
                 "gl_grow_reason",
                 "climate_law_state",
                 "outdoor_source",
+                "gl_light_source",
                 "climate_law_constants",
             } or light_state_keyframe_due(entity, time.monotonic())
             if old != val or force_refresh:

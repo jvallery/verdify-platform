@@ -275,10 +275,11 @@ def test_a_constants_hash_other_than_the_host_s_opens_an_info_alert():
     assert AlertEnvelope.model_validate(alert).alert_type == "law_constants_mismatch"
 
 
-def test_outdoor_source_is_stored_on_every_receipt_so_its_age_is_known():
+@pytest.mark.parametrize(("entity", "value"), [("outdoor_source", "station"), ("gl_light_source", "house")])
+def test_a_source_is_stored_on_every_receipt_so_its_age_is_known(entity, value):
     for _ in range(2):
-        observe("outdoor_source", "station")
-    assert ingestor.state.pending_states == [("outdoor_source", "station")] * 2
+        observe(entity, value)
+    assert ingestor.state.pending_states == [(entity, value)] * 2
 
 
 def test_the_sensor_fault_run_starts_at_its_first_row_so_a_restart_does_not_reopen_it():
