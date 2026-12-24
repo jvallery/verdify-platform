@@ -700,8 +700,19 @@ SUCCESSOR_342 = "342-short-ledgers.sql"
 SUCCESSOR_342_SHA256 = "781d1eea32f1cb76d9f381e05df3792cc91fba1f3cb804f65408d11a57b28c34"
 SUCCESSOR_342_DIGESTS = SUCCESSOR_341_DIGESTS
 SUCCESSOR_342_MCP_DIGEST = SUCCESSOR_341_MCP_DIGEST
+# Exact343 (#2390): TimescaleDB 2.29.2 -> 2.29.3 as the file's first command, on PostgreSQL 16.16, with pgvector 0.8.7
+# and two rebuilt indexes. The MCP seal hashes two functions of TimescaleDB, whose definitions name the library with its
+# version, so it moves. The ordinary seals leave extensions out. It follows 342.
+SUCCESSOR_343 = "343-timescaledb-2-29-3.sql"
+SUCCESSOR_343_SHA256 = "0122b3e6a6bdcc379c33f00033bb7e9a42c368b3f077e8fd22f1039f65d67bcc"
+SUCCESSOR_343_DIGESTS = SUCCESSOR_342_DIGESTS
+SUCCESSOR_343_MCP_DIGEST = "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
+# The TimescaleDB version before 323, then the migrations that move it, in order, and the version after each.
 TIMESCALE_BEFORE_323 = "2.25.2"
-TIMESCALE_AFTER_323 = "2.29.2"
+TIMESCALE_UPDATES = (
+    (SUCCESSOR_323, SUCCESSOR_323_SHA256, "2.29.2"),
+    (SUCCESSOR_343, SUCCESSOR_343_SHA256, "2.29.3"),
+)
 # Exact emergency hotfix predecessor: the 262 receipt was resealed to this
 # live digest while 263 was prepared. Only a pending 263 may admit either the
 # original reviewed 262 pair or this pair; mixed receipt/live values fail.
@@ -801,6 +812,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_340,
         SUCCESSOR_341,
         SUCCESSOR_342,
+        SUCCESSOR_343,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -889,6 +901,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_340_SHA256,
                 SUCCESSOR_341_SHA256,
                 SUCCESSOR_342_SHA256,
+                SUCCESSOR_343_SHA256,
             ),
             strict=True,
         ):
@@ -961,12 +974,14 @@ def psql(sql, environment):
 
 
 def resource_timescale_version(rows):
-    """The TimescaleDB version the resource contract requires: 2.29.2 once exact323 is stamped, else 2.25.2."""
-    row = rows.get(("db/migrations", "db/migrations/" + SUCCESSOR_323))
-    if row is None:
-        return TIMESCALE_BEFORE_323
-    require(row.get("sha256") == SUCCESSOR_323_SHA256, "reviewed 323 successor source drift")
-    return TIMESCALE_AFTER_323
+    """The TimescaleDB version the resource contract requires: the one that the newest stamped update left."""
+    version = TIMESCALE_BEFORE_323
+    for name, sha, after in TIMESCALE_UPDATES:
+        row = rows.get(("db/migrations", "db/migrations/" + name))
+        if row is not None:
+            require(row.get("sha256") == sha, f"reviewed {name[:3]} successor source drift")
+            version = after
+    return version
 
 
 def ledger_rows(environment):
@@ -1225,6 +1240,7 @@ COMMIT;"""
         (SUCCESSOR_340, SUCCESSOR_340_DIGESTS),
         (SUCCESSOR_341, SUCCESSOR_341_DIGESTS),
         (SUCCESSOR_342, SUCCESSOR_342_DIGESTS),
+        (SUCCESSOR_343, SUCCESSOR_343_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1406,6 +1422,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_341_MCP_DIGEST
         if SUCCESSOR_342 in later:
             expected_mcp = SUCCESSOR_342_MCP_DIGEST
+        if SUCCESSOR_343 in later:
+            expected_mcp = SUCCESSOR_343_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")

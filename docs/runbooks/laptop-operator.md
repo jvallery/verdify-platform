@@ -204,10 +204,16 @@ The procedure for a full sync whose hook takes such locks:
 #### Arming the migrate hook for a first-command migration
 
 A migration whose first line declares `-- verdify-migrate: first-command <statement>` (an extension update such as
-323, TimescaleDB 2.25.2 to 2.29.2) runs only when the hook is armed for exactly that statement. The hook is unarmed
+343, TimescaleDB 2.29.2 to 2.29.3) runs only when the hook is armed for exactly that statement. The hook is unarmed
 by default and is disarmed again once the migration is stamped. The armed state of #1830 is in #1955
 (`deploy/k8s/overlays/prod/migration-ledger.patch.yaml` and `deploy/k8s/overlays/prod/migrate-pause-check.yaml` at
 its merge commit), and the disarm is in #1963.
+
+**An image with the new version goes out first, in a sync of its own.** The hook runs before a sync changes the
+StatefulSet. With both in one sync it would ask the old server for a version that the old image does not have: the hook
+fails, and so does every later sync until the hook is taken back. Qualify the migration with `--copy-image` before the
+image goes out. A migrate image that holds such a migration is not released without the arming either: the guard
+refuses, and the sync fails.
 
 The campaign (`ci / campaign`) runs on the version that the last such first line names. So the campaign's image must
 have the new version before the pull request with the migration can pass: `images/ci-tools/README.md` in
