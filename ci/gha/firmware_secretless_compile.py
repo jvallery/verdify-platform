@@ -21,7 +21,7 @@ TOOLCHAIN_ARGS = {VERSION: ["--toolchain", "platformio"]}
 # Printed by firmware/build_api_batch_patch.py when PlatformIO runs it; a compile without it
 # built without the reviewed API correction.
 PATCH_LINE = "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome{version}"
-TARGETS = ("greenhouse", "greenhouse-recovery")
+TARGET = "greenhouse"  # firmware/greenhouse.yaml, the one image
 COMPILERS = frozenset(
     prefix + "-" + suffix
     for prefix in ("xtensa-esp-elf", "xtensa-esp32-elf", "xtensa-esp32s2-elf", "xtensa-esp32s3-elf")
@@ -33,44 +33,39 @@ COMPILERS = frozenset(
 # job has a fresh container. Without it (the plain ESPHome image) a private core
 # directory downloads them, as before.
 BAKED_CORE = Path("/opt/verdify-platformio")
-# Static DRAM gate (#1633 RULINGS W9a, review F3-UR-4): the greenhouse image's static RAM, as PlatformIO's size check
+# Static DRAM gate (#1633 RULINGS W9a, review F3-UR-4): the image's static RAM, as PlatformIO's size check
 # prints it ("RAM: [...] x% (used N bytes from M bytes)"), may not exceed phase 2's measured 114,128 B. The gate
-# prints one FIRMWARE_STATIC_DRAM line per target; the coordinator reads it before the merge and from the signed
+# prints one FIRMWARE_STATIC_DRAM line; the coordinator reads it before the merge and from the signed
 # build's log before the flash.
-STATIC_DRAM_LIMIT = {"greenhouse": 114128}
+STATIC_DRAM_LIMIT = 114128
 # Image size gate (#1719, the controller hardware budget): the OTA image may fill at most 85 % of its app slot.
 # The 4 MB build's partition table gives each of the two app slots 0x1C0000 B (1,835,008 B); 85 % is 1,559,756 B.
-# One FIRMWARE_IMAGE_SIZE line per target. Static DRAM's budget line is 120,000 B; the gate above holds it tighter.
+# It prints one FIRMWARE_IMAGE_SIZE line. Static DRAM's budget line is 120,000 B; the gate above holds it tighter.
 OTA_SLOT_BYTES = 0x1C0000
 IMAGE_LIMIT_BYTES = OTA_SLOT_BYTES * 85 // 100
 RAM_LINE = re.compile(rb"RAM:\s+\[[^\]]*\]\s+[0-9.]+%\s+\(used (\d+) bytes from (\d+) bytes\)")
 
 
-def static_dram_gate(target, output):
-    """Parse the compile output's RAM line, print the gate line, and fail above the target's limit."""
+def static_dram_gate(output):
+    """Parse the compile output's RAM line, print the gate line, and fail above the limit."""
     found = RAM_LINE.findall(output or b"")
-    limit = STATIC_DRAM_LIMIT.get(target)
     if not found:
-        if limit is not None:
-            raise RuntimeError(f"FIRMWARE_STATIC_DRAM: no RAM line in the {target} compile output")
-        return None
+        raise RuntimeError("FIRMWARE_STATIC_DRAM: no RAM line in the compile output")
     used, total = (int(x) for x in found[-1])
-    verdict = "PASS" if limit is None or used <= limit else "FAIL"
+    verdict = "PASS" if used <= STATIC_DRAM_LIMIT else "FAIL"
     print(
-        f"FIRMWARE_STATIC_DRAM target={target} used={used} limit={limit if limit is not None else 'none'} "
-        f"of={total} {verdict}",
-        flush=True,
+        f"FIRMWARE_STATIC_DRAM target={TARGET} used={used} limit={STATIC_DRAM_LIMIT} of={total} {verdict}", flush=True
     )
     if verdict == "FAIL":
-        raise RuntimeError(f"static DRAM {used} B above the {limit} B limit (RULINGS W9a)")
+        raise RuntimeError(f"static DRAM {used} B above the {STATIC_DRAM_LIMIT} B limit (RULINGS W9a)")
     return used
 
 
-def image_size_gate(target, image_bytes):
+def image_size_gate(image_bytes):
     """Print the image size against 85 % of the OTA slot and fail above it."""
     verdict = "PASS" if image_bytes <= IMAGE_LIMIT_BYTES else "FAIL"
     print(
-        f"FIRMWARE_IMAGE_SIZE target={target} bytes={image_bytes} limit={IMAGE_LIMIT_BYTES} slot={OTA_SLOT_BYTES} "
+        f"FIRMWARE_IMAGE_SIZE target={TARGET} bytes={image_bytes} limit={IMAGE_LIMIT_BYTES} slot={OTA_SLOT_BYTES} "
         f"pct={100.0 * image_bytes / OTA_SLOT_BYTES:.1f} {verdict}",
         flush=True,
     )
@@ -97,18 +92,6 @@ DUMMY = (
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def selected_targets():
-    # FIRMWARE_TARGET (the ci.yml firmware-secretless-compile-target matrix, #1535)
-    # compiles one declared target per shard; unset or empty compiles both, as before.
-    # The generated-cpp negative belongs to "greenhouse", so it runs in exactly one shard.
-    target = os.environ.get("FIRMWARE_TARGET", "")
-    if not target:
-        return TARGETS
-    if target not in TARGETS:
-        raise RuntimeError(f"unknown FIRMWARE_TARGET {target!r}; expected one of {', '.join(TARGETS)}")
-    return (target,)
 
 
 def compiler_provenance(packages_dir):
@@ -166,9 +149,8 @@ def source_files(root):
         if any(x in path.split("/") for x in ("secrets.yaml", ".esphome", "artifacts")):
             raise RuntimeError("secret/cache/artifact tracked input refused")
         result[path] = subprocess.check_output(["git", "cat-file", "blob", oid.decode()], cwd=root)
-    for target in TARGETS:
-        if "firmware/" + target + ".yaml" not in result:
-            raise RuntimeError("declared firmware target missing")
+    if "firmware/" + TARGET + ".yaml" not in result:
+        raise RuntimeError("declared firmware target missing")
     # The original script applies a guarded correction to exactly this ESPHome.
     patch_script = result.get("firmware/build_api_batch_patch.py", b"")
     if not all(version.encode() in patch_script for version in ACCEPTED_TOOLCHAINS):
@@ -178,7 +160,6 @@ def source_files(root):
 
 def main():
     root = Path.cwd()
-    targets = selected_targets()
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     bound = os.environ.get("FLEET_CI_HEAD_REVISION")
     if bound and bound != source:
@@ -192,7 +173,6 @@ def main():
         "deployable": False,
         "physical_qualification": False,
         "credentials": "public compile-only dummy values",
-        "shard": os.environ.get("FIRMWARE_TARGET") or "all",
         "targets": [],
     }
     with tempfile.TemporaryDirectory(prefix="verdify-firmware-ci-", dir=root.parent) as work:
@@ -220,77 +200,72 @@ def main():
             raise RuntimeError("wrong ESPHome version; no compile performed")
         report["esphome_version"] = installed
         report["toolchain_image"] = ACCEPTED_TOOLCHAINS[installed]
-        for target in targets:
-            tree = work / target
-            for name, content in files.items():
-                dest = tree / name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(content)
-            firmware = tree / "firmware"
-            (firmware / "secrets.yaml").write_text(DUMMY)
-            config = firmware / (target + ".yaml")
-            cmd = ["esphome", *TOOLCHAIN_ARGS.get(installed, []), "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
-            subprocess.run(cmd + ["config", str(config)], cwd=tree, env=env, check=True)
-            compiled = subprocess.run(
-                cmd + ["compile", str(config)], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        tree = work / TARGET
+        for name, content in files.items():
+            dest = tree / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+        firmware = tree / "firmware"
+        (firmware / "secrets.yaml").write_text(DUMMY)
+        config = firmware / (TARGET + ".yaml")
+        cmd = ["esphome", *TOOLCHAIN_ARGS.get(installed, []), "-s", "fw_version", "CI-NONDEPLOYABLE-" + source[:12]]
+        subprocess.run(cmd + ["config", str(config)], cwd=tree, env=env, check=True)
+        compiled = subprocess.run(
+            cmd + ["compile", str(config)], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
+        sys.stdout.write((compiled.stdout or b"").decode(errors="replace"))
+        sys.stdout.flush()
+        if compiled.returncode != 0:
+            raise subprocess.CalledProcessError(compiled.returncode, compiled.args)
+        if PATCH_LINE.format(version=installed).encode() not in (compiled.stdout or b""):
+            raise RuntimeError("compiled without the verified API correction patch")
+        static_dram = static_dram_gate(compiled.stdout)
+        binary = firmware / ".esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin"
+        if not binary.is_file() or not binary.stat().st_size:
+            raise RuntimeError("compiler succeeded without OTA-format binary")
+        image_size_gate(binary.stat().st_size)
+        report["targets"].append(
+            {
+                "target": TARGET,
+                "config_sha256": digest(config),
+                "source_manifest_sha256": hashlib.sha256(
+                    json.dumps(
+                        {k: hashlib.sha256(v).hexdigest() for k, v in sorted(files.items())}, sort_keys=True
+                    ).encode()
+                ).hexdigest(),
+                "generated_cpp_sha256": digest(firmware / ".esphome/build/greenhouse/src/main.cpp"),
+                "platformio_ini_sha256": digest(firmware / ".esphome/build/greenhouse/platformio.ini"),
+                "binary_sha256": digest(binary),
+                "binary_bytes": binary.stat().st_size,
+                "static_dram_bytes": static_dram,
+                "result": "compiled",
+                "deployable": False,
+            }
+        )
+        # Real generated API service regression: config-valid C++ must
+        # fail actual compilation. Reuse only this private dummy build.
+        text = config.read_text()
+        if text.count("  services:\n") != 1:
+            raise RuntimeError("native generated service insertion point changed")
+        config.write_text(
+            text.replace(
+                "  services:\n",
+                "  services:\n    - service: ci_generated_service_failure\n"
+                "      then:\n        - lambda: |-\n"
+                "            CI_NONDEPLOYABLE_GENERATED_SERVICE_MUST_NOT_EXIST();\n",
+                1,
             )
-            sys.stdout.write((compiled.stdout or b"").decode(errors="replace"))
-            sys.stdout.flush()
-            if compiled.returncode != 0:
-                raise subprocess.CalledProcessError(compiled.returncode, compiled.args)
-            if PATCH_LINE.format(version=installed).encode() not in (compiled.stdout or b""):
-                raise RuntimeError("compiled without the verified API correction patch")
-            static_dram = static_dram_gate(target, compiled.stdout)
-            binary = firmware / ".esphome/build/greenhouse/.pioenvs/greenhouse/firmware.ota.bin"
-            if not binary.is_file() or not binary.stat().st_size:
-                raise RuntimeError("compiler succeeded without OTA-format binary")
-            image_size_gate(target, binary.stat().st_size)
-            report["targets"].append(
-                {
-                    "target": target,
-                    "config_sha256": digest(config),
-                    "source_manifest_sha256": hashlib.sha256(
-                        json.dumps(
-                            {k: hashlib.sha256(v).hexdigest() for k, v in sorted(files.items())}, sort_keys=True
-                        ).encode()
-                    ).hexdigest(),
-                    "generated_cpp_sha256": digest(firmware / ".esphome/build/greenhouse/src/main.cpp"),
-                    "platformio_ini_sha256": digest(firmware / ".esphome/build/greenhouse/platformio.ini"),
-                    "binary_sha256": digest(binary),
-                    "binary_bytes": binary.stat().st_size,
-                    "static_dram_bytes": static_dram,
-                    "result": "compiled",
-                    "deployable": False,
-                }
-            )
-            if target == "greenhouse":
-                # Real generated API service regression: config-valid C++ must
-                # fail actual compilation. Reuse only this private dummy build.
-                text = config.read_text()
-                if text.count("  services:\n") != 1:
-                    raise RuntimeError("native generated service insertion point changed")
-                config.write_text(
-                    text.replace(
-                        "  services:\n",
-                        "  services:\n    - service: ci_generated_service_failure\n"
-                        "      then:\n        - lambda: |-\n"
-                        "            CI_NONDEPLOYABLE_GENERATED_SERVICE_MUST_NOT_EXIST();\n",
-                        1,
-                    )
-                )
-                subprocess.run(cmd + ["config", str(config)], cwd=tree, env=env, check=True)
-                negative = subprocess.run(
-                    cmd + ["compile", str(config)], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-                )
-                if (
-                    negative.returncode == 0
-                    or b"CI_NONDEPLOYABLE_GENERATED_SERVICE_MUST_NOT_EXIST" not in negative.stdout
-                ):
-                    raise RuntimeError("broken generated C++ did not fail compilation as expected")
-                report["generated_cpp_negative"] = {
-                    "result": "expected_compile_failure",
-                    "exit_code": negative.returncode,
-                }
+        )
+        subprocess.run(cmd + ["config", str(config)], cwd=tree, env=env, check=True)
+        negative = subprocess.run(
+            cmd + ["compile", str(config)], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
+        if negative.returncode == 0 or b"CI_NONDEPLOYABLE_GENERATED_SERVICE_MUST_NOT_EXIST" not in negative.stdout:
+            raise RuntimeError("broken generated C++ did not fail compilation as expected")
+        report["generated_cpp_negative"] = {
+            "result": "expected_compile_failure",
+            "exit_code": negative.returncode,
+        }
         report["compiler_provenance"] = compiler_provenance(core / "packages")
         report["platformio_packages"] = {p["name"]: p["version"] for p in report["compiler_provenance"]["packages"]}
         print("FIRMWARE_SECRETLESS_RECEIPT=" + json.dumps(report, sort_keys=True), flush=True)

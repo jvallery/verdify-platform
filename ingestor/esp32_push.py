@@ -1247,9 +1247,10 @@ async def push_component_bundle(
     return ComponentBundleResult(tuple(terminal), accepted_generation)
 
 
-# ── Whole-vector policy transactions (#584 Lane C) ───────────────────────────
-# One staged policy delivery (begin → chunks → validate → commit) must reach
-# the device as ONE non-interleavable unit: while it runs, the round-robin
+# ── Staged transactions (#584 Lane C) ────────────────────────────────────────
+# Written for the retired policy vector, hence the names; the irrigation program
+# and its commands go through it. One staged delivery (begin → chunks → commit)
+# must reach the device as ONE non-interleavable unit: while it runs, the round-robin
 # worker's ordinary per-parameter commands queue behind it on the same
 # physical chokepoint (_PUSH_LOCK) instead of splicing into the sequence.
 # Non-starvation is by construction: the call count and wall-clock budget are
@@ -1262,7 +1263,7 @@ _POLICY_TRANSACTION_ACTIVE = False
 
 @dataclass(frozen=True)
 class PolicyServiceCall:
-    """One native-API service invocation inside a policy transaction."""
+    """One native-API service invocation inside a staged transaction."""
 
     service: str
     payload: dict
@@ -1290,7 +1291,7 @@ class PolicyTransactionResult:
 
 
 def policy_transaction_active() -> bool:
-    """True while a whole-vector policy transaction owns the writer."""
+    """True while a staged transaction owns the writer."""
     return _POLICY_TRANSACTION_ACTIVE
 
 
@@ -1315,13 +1316,12 @@ async def push_policy_transaction(
     *,
     budget_s: float = _POLICY_TRANSACTION_BUDGET_S,
 ) -> PolicyTransactionResult:
-    """Execute one bounded, non-interleavable staged policy transaction.
+    """Execute one bounded, non-interleavable staged transaction.
 
     Preserves every existing writer guarantee: default-deny device-write gate,
     shadow mode, the k8s writer lease, reconnect fences (generation + client
     identity re-checked before every call), and heap pacing between commands.
-    The first failure terminates the sequence; the caller decides whether to
-    send an explicit ``policy_abort``.
+    The first failure terminates the sequence.
     """
     global _POLICY_TRANSACTION_ACTIVE
     loop = asyncio.get_running_loop()

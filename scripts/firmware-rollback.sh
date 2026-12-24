@@ -38,7 +38,7 @@ echo "  Binary: $ROLLBACK_BIN"
 if [[ ! -f "$ROLLBACK_BIN" ]]; then
     echo "  ✗ Rollback binary not found — cannot auto-roll-back."
     echo "  MANUAL RECOVERY: re-run previous commit's firmware-deploy,"
-    echo "                   or serial-console the ESP32 to flash recovery image."
+    echo "                   or flash a known good build over the serial console."
     exit 1
 fi
 

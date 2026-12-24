@@ -1,17 +1,12 @@
 """Canonical policy-vector codec tests (Lane A, #582; audit §8.9).
 
-Four layers of protection:
+Three layers of protection:
 
 1. **Frozen wire assignment** — the literal name → (wire_id, kind, scale,
    unit) table below must never drift; retired ids are never reused.
-2. **Golden fixtures** — byte- and hash-exact vectors shared with the C++
-   test (`firmware/test/test_policy_vector.cpp`) via
+2. **Golden fixtures** — byte- and hash-exact vectors in
    `fixtures/policy_vector_goldens.json`.
-3. **Generated-artifact drift gates** — the checked-in
-   `firmware/lib/policy_vector_generated.h` and
-   `firmware/test/policy_vector_goldens_generated.inc` must be byte-identical
-   to regenerated output.
-4. **Firmware entity drift** — every wire field maps to a real ESPHome entity
+3. **Firmware entity drift** — every wire field maps to a real ESPHome entity
    in `firmware/greenhouse/tunables.yaml` backed by a real global in
    `firmware/greenhouse/globals.yaml` (several globals are renamed relative
    to the registry name; the entity lambda is the source of truth). Wire
@@ -56,8 +51,7 @@ FIRMWARE_ABSENT_WIRE_FIELDS: frozenset[str] = frozenset()
 
 # ── 1. Frozen wire assignment ────────────────────────────────────────────────
 # PERMANENT. A change here is a wire-schema change: it requires a
-# WIRE_SCHEMA_VERSION bump, new goldens, and regenerated firmware headers —
-# never a silent renumbering. Retired ids move to RETIRED_WIRE_IDS: wire_id 6
+# WIRE_SCHEMA_VERSION bump and new goldens, never a silent renumbering. Retired ids move to RETIRED_WIRE_IDS: wire_id 6
 # (direct_wet_stress_latest_hour) retired in v2 and may never be reused.
 FROZEN_WIRE_TABLE: dict[str, tuple[int, str, int, str | None]] = {
     "band_track_fraction": (1, "u8", 20, "fraction"),
@@ -362,17 +356,6 @@ def test_activation_sha256_validation(goldens: dict) -> None:
         pv.activation_sha256(content, **{**kwargs, "valid_to_us": 2**64})
 
 
-def test_generated_cpp_artifacts_have_not_drifted() -> None:
-    """The checked-in generated header + goldens .inc must match regeneration."""
-    result = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts" / "gen-policy-vector-header.py"), "--check"],
-        capture_output=True,
-        text=True,
-        cwd=REPO_ROOT,
-    )
-    assert result.returncode == 0, f"generated C++ artifacts drifted:\n{result.stdout}{result.stderr}"
-
-
 def test_goldens_fixture_has_not_drifted() -> None:
     """The committed goldens JSON must match scripts/gen-policy-vector-goldens.py."""
     result = subprocess.run(
@@ -460,8 +443,8 @@ def test_firmware_absent_exemption_is_retired_and_stays_retired(firmware_entitie
 
 
 def test_the_frozen_layout_has_five_live_slots_and_43_reserved_ones_nothing_reads():
-    """#1633 release 4, shape B: the 48-slot layout stays byte-identical to the firmware's generated files. Five slots
-    are live settings; the other 43 are reserved: not settings, not in any help, intent or dispatch path."""
+    """#1633 release 4, shape B: five of the 48 slots are live settings; the other 43 are reserved: not settings, not
+    in any help, intent or dispatch path."""
     from verdify_schemas.climate_intent import CLIMATE_INTENT_FIELD_DOCS
     from verdify_schemas.setting_help import HELP
     from verdify_schemas.tunable_registry import LIVE_WIRE_FIELDS, REGISTRY, RESERVED_WIRE_SLOTS, TIER1_REG

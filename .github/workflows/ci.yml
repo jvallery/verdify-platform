@@ -230,23 +230,18 @@ jobs:
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
-  # The two firmware targets compile as two parallel shards on the baked
-  # verdify-esphome-ci image (FIRMWARE_TARGET, #1535); the greenhouse
-  # shard also runs the generated-cpp negative. "ci / firmware-secretless-compile"
-  # is the aggregate. Only a change to the firmware tree or the CI plumbing
-  # (path impact firmware-check) compiles.
+  # The firmware compiles on the baked verdify-esphome-ci image (#1535); the job
+  # also runs the generated-cpp negative. "ci / firmware-secretless-compile" is the
+  # required context and reports its result. Only a change to the firmware tree or
+  # the CI plumbing (path impact firmware-check) compiles.
   firmware-secretless-compile-target:
     name: ci
     needs: [trusted-precheck, path-impact]
     if: ${{ needs.path-impact.outputs.firmware-check == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [greenhouse, greenhouse-recovery]
     uses: ./.github/workflows/estate-checks.yml
     with:
-      name: firmware-secretless-compile-${{ matrix.target }}
-      run: FIRMWARE_TARGET=${{ matrix.target }} ci/gha/registry-step.sh firmware-secretless-compile
+      name: firmware-secretless-compile-greenhouse
+      run: ci/gha/registry-step.sh firmware-secretless-compile
       runner: verdify-platform-ci-esphome
       in-job-image: true
       timeout-minutes: 30

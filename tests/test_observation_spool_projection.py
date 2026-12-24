@@ -17,6 +17,15 @@ from verdify_schemas.telemetry import Diagnostics
 ROOT = Path(__file__).resolve().parents[1]
 DEFINITION = "FUNCTION public.fn_record_observational_source_event("
 DIAGNOSTICS_EXCLUDED = {"ts", "greenhouse_id"}  # ingestor.py: diag.model_dump(mode="json", exclude=...)
+# Readings of the old mode logic (#2188). The function still admits them, nobody sends them, and their columns stay NULL.
+DIAGNOSTICS_RETIRED = {
+    "relief_cycle_count",
+    "vent_latch_timer_s",
+    "sealed_timer_s",
+    "vpd_watch_timer_s",
+    "mist_backoff_timer_s",
+    "vent_mist_assist_active",
+}
 
 
 def newest_definition() -> tuple[str, str]:
@@ -57,8 +66,13 @@ def test_the_newest_definition_admits_the_five_kinds():
 
 
 def test_diagnostics_spools_exactly_the_admitted_keys():
-    """Every Diagnostics field is dumped, NULL included, so the model and the list must be equal."""
-    assert set(Diagnostics.model_fields) - DIAGNOSTICS_EXCLUDED == allowed_by_kind()["diagnostics"]
+    """Every Diagnostics field is dumped, NULL included, so the model and the list must be equal, retired readings aside."""
+    sent = set(Diagnostics.model_fields) - DIAGNOSTICS_EXCLUDED
+    assert not sent & DIAGNOSTICS_RETIRED
+    assert sent | DIAGNOSTICS_RETIRED == allowed_by_kind()["diagnostics"]
+    # A row without the retired keys is accepted only while the function asks for no diagnostics key.
+    _, body = newest_definition()
+    assert re.search(r"WHEN 'diagnostics' THEN .*?required:=ARRAY\[(.*?)\]", body, re.S)[1] == ""
     source = (ROOT / "ingestor/ingestor.py").read_text()
     assert 'diag.model_dump(mode="json", exclude={"ts", "greenhouse_id"})' in source
 
