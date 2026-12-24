@@ -1,0 +1,240 @@
+{
+  "migration": "348-equipment-runtime-reads-its-days.sql",
+  "measured_at": "2026-12-24T23:07:58Z",
+  "before": {
+    "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
+    "mcp": "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
+  },
+  "qualified_successor": {
+    "api": "e835063ad389cfc341b425551b750edd73cdc316721362029164421f49030536",
+    "ingestor": "8b59df4bf583085c7e957ed8ba7f7b9cee9a6c2f200455454ba2b5acd8725db3",
+    "mcp": "bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080"
+  },
+  "after_rollback": {
+    "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+    "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
+    "mcp": "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
+  },
+  "exact_final_migration_sha256": "ef1659a8cae3d658243eea86056f11370ed61b8bdd8856bf20c8a2bd2d72f10b",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "f35c3f109fbc80f818b2c46cae019a3141014de9527cc94f755756dfb39bf9f6",
+  "qualification_source_sha256": "3f0a60c7d148ef742c79a466765c8077a166de49fa15e52a981265ee3571d853",
+  "applied_first": [
+    {
+      "migration": "344-stored-run-times.sql",
+      "seq": 344,
+      "sha256": "f91f59d67e9dab22425a63fc3cad34c73a41672b9ed40374746cd83f7502147b"
+    },
+    {
+      "migration": "345-controller-address-leaves-the-table.sql",
+      "seq": 345,
+      "sha256": "a1c5db9c46f476c5e327b1ab3b9543d52adef0204d78875bdea56a5c0aeae9cc"
+    },
+    {
+      "migration": "346-tables-without-a-writer.sql",
+      "seq": 346,
+      "sha256": "d0d8fb2800cbdbeab3c10d256edd1ad8441dbe335ce56913ec5ceccdafecbfc2"
+    },
+    {
+      "migration": "347-backup-logins.sql",
+      "seq": 347,
+      "sha256": "27d9a9e372038f9f067ae82bb46fe9e095d0b02a92e70ffac56567343828f3c5"
+    }
+  ],
+  "applied_first_seals": {
+    "api": "4682d3c28f6e3125da991d65587c18f84b307cb01697840232d92ac1355ee3d9",
+    "ingestor": "f8e958246de3524f072c2dcc0983af15d37f60aa356aa04bdf1a9670bbfbd7e2",
+    "mcp": "215c095495670ae7cdd17e95ad49c8ecc8a0e821f416073f92aa9882fe57a70f"
+  },
+  "prelock": [
+    [
+      "public.activity_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.climate_action_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.control_assignments",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.control_experiments",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.daily_climate_metric_revisions",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.daily_summary",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.effective_policy_vectors",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.equipment",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.equipment_assets",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.greenhouse_sensor_config",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.greenhouses",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.image_observations",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.irrigation_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.irrigation_schedule",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.maintenance_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.mcp_runtime_boundary_receipt",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.playbook_content",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_delivery_outbox",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_device_snapshots",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.policy_exposures",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.positions",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.pressure_groups",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.runtime_ordinary_login_attestation_receipts",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.schema_migrations",
+      "SHARE ROW EXCLUSIVE"
+    ],
+    [
+      "public.sensors",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.site_content",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.switches",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.utility_cost",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_climate_merged",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_equipment_resource_catalog",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_greenhouse_now",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.v_runtime_climate_action_log_write",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.water_systems",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.weather_forecast_archive",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "public.zones",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.climate_action_log",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_climate_merged",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_equipment_resource_catalog",
+      "ACCESS EXCLUSIVE"
+    ],
+    [
+      "verdify_grafana_runtime.v_greenhouse_now",
+      "ACCESS EXCLUSIVE"
+    ]
+  ],
+  "compressed_readers": {
+    "reads": 24,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "checks": [
+      "five_start_up_checks",
+      "run_times_equal_the_stored_copy"
+    ],
+    "all_passed": true
+  },
+  "native_fixture_sha256": "ba3df2b61b58ad52c13bcd74b9b03a76670206f91d5160a7e0d2b496c99258d9",
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 343,
+    "ledger_max_seq": 343,
+    "ledger_sha256": "384188d020f900278c09dd524ca9d430ac92c8aacad206b35587e811b0ce98ae"
+  }
+}

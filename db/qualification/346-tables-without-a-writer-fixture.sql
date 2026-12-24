@@ -63,7 +63,7 @@ END $rights$;
 SET SESSION AUTHORIZATION verdify_grafana_runtime_login;
 DO $grafana$
 BEGIN
-    PERFORM * FROM verdify_grafana_runtime.v_climate_merged ORDER BY ts DESC LIMIT 1;
+    PERFORM * FROM verdify_grafana_runtime.v_climate_merged ORDER BY bucket DESC LIMIT 1;
     PERFORM * FROM verdify_grafana_runtime.v_greenhouse_now;
     IF NOT FOUND THEN RAISE EXCEPTION '346: Grafana reads no row of v_greenhouse_now'; END IF;
     PERFORM * FROM verdify_grafana_runtime.climate_action_log ORDER BY ts DESC LIMIT 1;

@@ -42,6 +42,10 @@ BEGIN
 END $large_objects$;
 
 CREATE ROLE verdify_db_dump_runtime_login LOGIN IN ROLE pg_read_all_data;
+-- A read of compressed rows by value calls these two; pg_read_all_data gives no function (325).
+GRANT EXECUTE ON FUNCTION _timescaledb_functions.bloom1_hash(anyelement),
+    _timescaledb_functions.bloom1_contains_any_hashes(_timescaledb_internal.bloom1, bigint[])
+    TO verdify_db_dump_runtime_login;
 CREATE ROLE verdify_db_base_backup_runtime_login LOGIN IN ROLE pg_read_all_settings, pg_read_all_stats;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_backup_start(text, boolean), pg_catalog.pg_backup_stop(boolean),
     pg_catalog.pg_switch_wal(), pg_catalog.pg_create_restore_point(text) TO verdify_db_base_backup_runtime_login;

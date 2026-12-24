@@ -18,7 +18,7 @@ BEGIN
     IF current_user <> 'verdify'
         OR NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations'
             AND seq=348 AND filename='db/migrations/348-equipment-runtime-reads-its-days.sql'
-            AND sha256='5bb4a15a5d1db6bd6d49abe89155e2c934e9b0fccc1da90ec123061d8e8d0501'
+            AND sha256='ef1659a8cae3d658243eea86056f11370ed61b8bdd8856bf20c8a2bd2d72f10b'
             AND stamp_method='runner')
         OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE source='db/migrations' AND seq>348)
         OR (SELECT count(*) FROM public.runtime_ordinary_login_attestation_receipts)<>2

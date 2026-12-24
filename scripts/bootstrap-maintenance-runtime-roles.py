@@ -24,14 +24,20 @@ EXPORTER_DUTY = "db_exporter"
 # The logins of the nightly dump and of the daily base backup (347): the built-in roles and server functions that
 # pg_dump and barman-cloud-backup need, and nothing else.
 BACKUP_DUTIES = {
-    "db_dump": (("pg_read_all_data",), ()),
+    "db_dump": (
+        ("pg_read_all_data",),
+        (
+            "_timescaledb_functions.bloom1_contains_any_hashes(_timescaledb_internal.bloom1,bigint[])",
+            "_timescaledb_functions.bloom1_hash(anyelement)",
+        ),
+    ),
     "db_base_backup": (
         ("pg_read_all_settings", "pg_read_all_stats"),
         (
-            "pg_backup_start(text,boolean)",
-            "pg_backup_stop(boolean)",
-            "pg_create_restore_point(text)",
-            "pg_switch_wal()",
+            "pg_catalog.pg_backup_start(text,boolean)",
+            "pg_catalog.pg_backup_stop(boolean)",
+            "pg_catalog.pg_create_restore_point(text)",
+            "pg_catalog.pg_switch_wal()",
         ),
     ),
 }
@@ -135,7 +141,7 @@ def backup_sql(duty):
     """A backup login has exactly its built-in roles, without the admin option, and may call exactly its functions."""
     roles, functions = BACKUP_DUTIES[duty]
     names = ",".join("'" + name + "'" for name in sorted(roles))
-    procedures = ",".join("'pg_catalog." + name + "'::regprocedure::oid" for name in functions)
+    procedures = ",".join("'" + name + "'::regprocedure::oid" for name in functions)
     others = "d.dbid IN (0,(SELECT oid FROM pg_database WHERE datname=current_database()))"
     if functions:
         others += (
@@ -148,7 +154,7 @@ def backup_sql(duty):
         " AND (SELECT array_agg(g.rolname::text ORDER BY g.rolname)=ARRAY[" + names + "] AND bool_and(m.inherit_option)"
         " AND NOT bool_or(m.admin_option)"
         " FROM pg_auth_members m JOIN pg_roles g ON g.oid=m.roleid WHERE m.member=r.oid)"
-        + "".join(" AND has_function_privilege(r.oid,'pg_catalog." + name + "','EXECUTE')" for name in functions)
+        + "".join(" AND has_function_privilege(r.oid,'" + name + "','EXECUTE')" for name in functions)
         + " AND NOT EXISTS(SELECT 1 FROM pg_shdepend d WHERE d.refclassid='pg_authid'::regclass AND d.refobjid=r.oid"
         + " AND "
         + others

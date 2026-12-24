@@ -40,7 +40,9 @@ DECLARE
     v_view record;
 BEGIN
     -- A view checks the right to call a function against the login that reads it, so only a read shows a missing one.
-    FOR v_login IN SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname LIKE 'verdify%login' LOOP
+    -- The dump's login stays out: pg_dump writes the text of a view and never reads one.
+    FOR v_login IN SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname LIKE 'verdify%login'
+                      AND rolname <> 'verdify_db_dump_runtime_login' LOOP
         FOR v_view IN SELECT c.oid, c.oid::regclass::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                        WHERE c.relkind IN ('v', 'm') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname NOT LIKE '%timescaledb%'
                          AND n.nspname <> 'information_schema' AND has_schema_privilege(v_login, n.oid, 'USAGE')

@@ -2007,7 +2007,7 @@ def sealed_sql_346():
 BACKUP_LOGINS_MIGRATION = (
     347,
     "347-backup-logins.sql",
-    "3515dbb04d672d34ce72cb522f12231cc0eb739e8e79527f5d6fb2295ac9fe46",
+    "27d9a9e372038f9f067ae82bb46fe9e095d0b02a92e70ffac56567343828f3c5",
 )
 # The logins of the nightly dump and the base backup. No seal reads them.
 SUCCESSOR_347 = SUCCESSOR_346
@@ -2030,7 +2030,7 @@ def sealed_sql_347():
 SHORT_VIEWS_MIGRATION = (
     348,
     "348-equipment-runtime-reads-its-days.sql",
-    "5bb4a15a5d1db6bd6d49abe89155e2c934e9b0fccc1da90ec123061d8e8d0501",
+    "ef1659a8cae3d658243eea86056f11370ed61b8bdd8856bf20c8a2bd2d72f10b",
 )
 # #2410: the seals contain the text of the two views.
 SUCCESSOR_348 = {
@@ -2058,7 +2058,7 @@ def sealed_sql_348():
 UNUSED_ROLES_MIGRATION = (
     349,
     "349-unused-logins-leave.sql",
-    "27af1fd167761dbd7233d3cd7dd19d400701ba3ee66f94d31f0f062f3c507e17",
+    "3a1c3b948fa2b116b9aae39a03a92a5000fbe0e6361c8b0df60c161c08757d25",
 )
 # #2118: four unused roles and one right of the api go.
 SUCCESSOR_349 = {
