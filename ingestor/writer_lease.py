@@ -9,8 +9,9 @@ split-brain). The exactly-one mechanism is therefore an application-level
   * the ingestor acquires Lease ``verdify-ingestor-writer`` (ns-scoped) BEFORE
     opening the ESP32 connection;
   * renews every ``RENEW_PERIOD`` s (default 4) with ``LEASE_DURATION`` 15s, from
-    start to start; two calls in a row may hang until ``API_TIMEOUT`` (3 s) and a
-    third try still fits if it is answered within 3 s;
+    start to start; after a fast renewal two calls in a row may hang until
+    ``API_TIMEOUT`` (3 s) if the third is answered in under 3 s, after the slowest
+    one (6 s) a single call may;
   * **gates every device push on holding a fresh, non-expired lease**;
   * if it cannot renew within ``LEASE_DURATION`` *for any reason — including an
     API-server partition* — it declares itself FENCED (``is_held()`` → False),
@@ -53,7 +54,7 @@ LEASE_DURATION_S = int(os.environ.get("VERDIFY_WRITER_LEASE_DURATION_S", "15"))
 RENEW_PERIOD_S = int(os.environ.get("VERDIFY_WRITER_LEASE_RENEW_S", "4"))
 RETRY_PERIOD_S = float(os.environ.get("VERDIFY_WRITER_LEASE_RETRY_S", "1"))
 # HTTP timeout per API call. RENEW + 2 * (API_TIMEOUT + RETRY) must stay below
-# LEASE_DURATION: with 10 + 5 one slow answer already cost the connection to the
+# LEASE_DURATION, which covers two hung calls between fast renewals: with 10 + 5 one slow answer already cost the connection to the
 # controller (December 23, 2026).
 API_TIMEOUT_S = float(os.environ.get("VERDIFY_WRITER_LEASE_API_TIMEOUT_S", "3"))
 
