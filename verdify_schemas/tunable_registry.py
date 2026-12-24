@@ -495,7 +495,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Main/overhead daily qualified-light-minutes target. A minute counts once when natural lux is above threshold or the actual switch is ON.",
+        notes="Main/overhead daily qualified-light-minutes target. A minute counts once when daylight reaches the ON threshold or the actual switch is ON.",
     ),
     "gl_main_lux_threshold": TunableDef(
         name="gl_main_lux_threshold",
@@ -510,7 +510,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Main/overhead circuit ON threshold from Tempest outdoor lux.",
+        notes="Main/overhead circuit ON threshold, in lux on the roof; the lamps go by the light meter in the house (#2369).",
     ),
     "gl_main_lux_hysteresis": TunableDef(
         name="gl_main_lux_hysteresis",
@@ -652,7 +652,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Grow/secondary daily qualified-light-minutes target. A minute counts once when natural lux is above threshold or the actual switch is ON.",
+        notes="Grow/secondary daily qualified-light-minutes target. A minute counts once when daylight reaches the ON threshold or the actual switch is ON.",
     ),
     "gl_grow_lux_threshold": TunableDef(
         name="gl_grow_lux_threshold",
@@ -667,7 +667,7 @@ REGISTRY: dict[str, TunableDef] = {
         push_owner="schedule",
         planner_pushable=False,
         tier=2,
-        notes="Grow/secondary circuit ON threshold from Tempest outdoor lux.",
+        notes="Grow/secondary circuit ON threshold, in lux on the roof; the lamps go by the light meter in the house (#2369).",
     ),
     "gl_grow_lux_hysteresis": TunableDef(
         name="gl_grow_lux_hysteresis",
@@ -896,9 +896,9 @@ REGISTRY: dict[str, TunableDef] = {
         wire_kind="u16",
         wire_scale=1,
         wire_unit="s",
-        notes="Operator setting; the reviewer advises only. Gate disables when outdoor data older than this. Sprint-15.1 "
-        "raised default 300→600 and floor 60→120 so dispatcher cadence "
-        "jitter doesn't intermittently disqualify the gate.",
+        notes="Operator setting; the reviewer advises only. Oldest roof reading the lamps may go by while the light "
+        "meter in the house cannot be used (#2369); the climate law has its own fixed limit. Sprint-15.1 raised default "
+        "300→600 and floor 60→120 because of dispatcher cadence jitter.",
     ),
     # ── Sprint-15.1 vent-close interlocks (fixes 4/5/7) ──────────────
     "sw_direct_wet_gate_enabled": TunableDef(

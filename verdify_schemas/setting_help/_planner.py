@@ -40,18 +40,24 @@ ENTRIES: dict[str, HelpEntry] = {
             "firmware/greenhouse/controls.yaml::const uint32_t mister_min_off_ms = uint32_t(climate_law::MISTER_MIN_OFF_S",
         ),
     ),
-    # Outdoor freshness gates the moisture-exchange estimator and the summer vent label.
+    # Only the lamps read it; the climate law has its own fixed limit (OUTDOOR_MAX_AGE_S).
     "outdoor_staleness_max_s": HelpEntry(
-        summary="Oldest outdoor weather reading, in seconds, the controller still trusts.",
+        summary="Oldest reading of the weather station on the roof, in seconds, that may still switch the grow lights.",
         effect=(
-            "Outdoor temperature and humidity older than this are ignored: the controller then will not vent to dry "
-            "or humidify based on outdoor air, and falls back to heat or does nothing for moisture."
+            "The grow lights go by the light meter in the house. While that meter is silent they go by the weather "
+            "station on the roof, as long as its last reading is not older than this; after that they stay on through "
+            "their light window. The climate law has its own fixed limit for outdoor air."
         ),
-        raise_="Older outdoor readings still count: venting for moisture continues through short weather-data gaps.",
-        lower="Outdoor readings expire sooner: moisture venting stops quickly when weather data lags.",
+        raise_=(
+            "Up to 600 seconds, older readings still count: with the meter in the house silent, the lights keep "
+            "following the roof through longer gaps in the weather data. Above 600 nothing changes, because the "
+            "controller forgets an outdoor reading after 600 seconds."
+        ),
+        lower="Readings expire sooner: with the meter in the house silent, the lights stop following the roof as soon as the weather data lags.",
         refs=(
-            "firmware/lib/greenhouse_logic.h::&& in.outdoor_data_age_s < sp.outdoor_staleness_max_s;",
-            "firmware/lib/greenhouse_logic.h::const bool outdoor_data_fresh = in.outdoor_data_age_s < sp.outdoor_staleness_max_s;",
+            "firmware/greenhouse/controls.yaml::.roof_max_age_s = (uint32_t)id(outdoor_staleness_max_s)",
+            "firmware/lib/greenhouse_logic.h::in.roof_age_s <= in.roof_max_age_s",
+            "firmware/greenhouse/controls.yaml::expire_sample_stamp(id(tempest_last_obs_ms), now_ms, running_alone_k::OUTDOOR_MAX_AGE_S * 1000UL)",
         ),
     ),
     # Only feeds the moisture block-reason label in controls.yaml.
