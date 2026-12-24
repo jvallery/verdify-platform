@@ -399,7 +399,7 @@ const ALERT_ABOUT = {
   boot_stuck: "Five minutes after a restart the controller had still not finished its start-up waits.",
   power_meter_stale: "The greenhouse power meter sent no reading for 30 minutes, so electricity is not being metered.",
   fan_fog_power_mismatch: "Twice in a row the power meter read under 50 W with a fan or the fogger on, or over 50 W with all three off: look which of the three runs, then check the plug, the breaker and the relay of the wrong one.",
-  fog_without_water: "The meter counted less than a gallon or could not measure this fog run separately. Check for mist, then check the water supply, the meter and the controller connection.",
+  fog_without_water: "The meter counted less than a gallon or could not measure this fog run separately: check for mist, the water supply, the meter and the controller connection.",
   lamps_not_following: "A light circuit was still on, or still off, 15 minutes after the controller had switched it, or no reading of the lamps came for 3 hours.",
   daily_record_missing: "After 06:00, yesterday's daily record or its time in band was still missing.",
   house_temp_band_drift: "For most of the last hour the house was more than 3 °F outside the band's temperature edges.",
