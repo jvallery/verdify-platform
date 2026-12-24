@@ -2017,7 +2017,7 @@ def test_daily_summary_runtime_includes_fertigation_relays():
 
     src = _tasks_src()
     runtime_block = src[
-        src.index("_RT_EQUIP = (") : src.index("rt_rows = await conn.fetch", src.index("_RT_EQUIP = ("))
+        src.index("_RT_EQUIP = (") : src.index("rt_rows = [", src.index("_RT_EQUIP = ("))
     ]
     for relay in (
         "drip_wall_fert",
@@ -2040,7 +2040,7 @@ def test_daily_summary_runtime_includes_fertigation_relays():
     ):
         assert column in summary_update
 
-    assert "FROM v_equipment_runtime_daily" in src
+    assert "await _equipment_runtime_day(conn, target_day)" in src
     assert "is_deploy_gate_eligible" in src
     assert "rt_eligible" in src
 
