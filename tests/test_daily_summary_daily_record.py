@@ -63,7 +63,7 @@ def test_a_day_the_record_does_not_cover_or_cannot_read_keeps_todays_figures():
 def test_both_summary_paths_take_the_record_before_they_compute_energy():
     source = (ROOT / "ingestor/tasks/daily.py").read_text()
     for start, end in (
-        ("async def grow_light_daily", "# ── utility_cost monthly roll-up"),
+        ("async def grow_light_daily", "async def _refresh_daily_summary_for_date"),
         ("async def _refresh_daily_summary_for_date", "async def daily_summary_live"),
     ):
         block = source[source.index(start) : source.index(end)]
@@ -88,11 +88,10 @@ def test_the_reporting_water_total_is_stored_on_a_day_that_is_not_scored():
 
 def test_irrigation_gallons_are_stored_on_a_day_that_is_not_scored():
     # #1668 item 4: a recorded wall run keeps its metered gallons whether or not the ledger day is scored; only the
-    # planning and mister water stay gated, and the monthly water roll-up still counts costed days only.
+    # planning and mister water stay gated.
     source = (ROOT / "ingestor/tasks/daily.py").read_text()
     block = source[
         source.index("async def _refresh_daily_summary_for_date") : source.index("async def daily_summary_live")
     ]
     irrigation = block[block.index("    irrigation_water_gal = (") : block.index("    fertigation_water_gal = ")]
     assert 'water_evidence["wall_irrigation_gal"] is not None' in irrigation and "water_available" not in irrigation
-    assert "WHERE cost_water IS NOT NULL" in source
