@@ -3,7 +3,7 @@
 import asyncio
 import re
 import sys
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,13 +14,19 @@ sys.path.insert(0, str(ROOT / "ingestor"))
 from tasks import daily  # noqa: E402
 
 DAY = date(2026, 12, 23)
+MIDNIGHT = datetime(2026, 12, 23, 7, tzinfo=UTC)
+NEXT_MIDNIGHT = MIDNIGHT + timedelta(days=1)
+
+
+def hours(value):
+    return MIDNIGHT + timedelta(hours=value)
 
 
 class Conn:
-    """The clock stands ``after`` past the first moment of DAY."""
+    """The database's clock stands at ``now``."""
 
-    def __init__(self, copy, after):
-        self.copy, self.after, self.sources = copy, after, []
+    def __init__(self, copy, now):
+        self.copy, self.now, self.sources = copy, now, []
 
     async def fetch(self, query, *args):
         assert args == (DAY, "vallery")
@@ -28,28 +34,31 @@ class Conn:
         return self.copy if self.sources[-1].startswith("mv_") else ["from the view"]
 
     async def fetchrow(self, query, day, wait):
-        return {"begun": self.after >= wait, "finished": self.after >= timedelta(days=1) + wait}
+        assert "least(($1::date + 1)::timestamp AT TIME ZONE 'America/Denver', now() - $2::interval) AS due" in query
+        return {"day_start": MIDNIGHT, "due": min(NEXT_MIDNIGHT, self.now - wait)}
 
 
-def rows(complete):
-    return [{"equipment": "fan1", "is_complete_day": True}, {"equipment": "heat2", "is_complete_day": complete}]
+def rows(*reach):
+    return [{"equipment": f"relay{n}", "observed_through": moment} for n, moment in enumerate(reach)]
 
 
 @pytest.mark.parametrize(
-    ("copy", "after", "wait_for_copy", "view"),
+    ("copy", "now", "wait_for_copy", "view"),
     [
-        (rows(False), timedelta(hours=12), True, False),  # today
-        (rows(True), timedelta(hours=30), True, False),  # a finished day
-        (rows(False), timedelta(hours=24, minutes=1), True, False),  # just after midnight: renewed at 00:02
-        (rows(False), timedelta(hours=25), True, True),  # the copy was not renewed
-        ([], timedelta(minutes=1), True, False),  # today, just after midnight
-        ([], timedelta(hours=2), True, True),  # the copy lacks the day
-        (rows(False), timedelta(hours=24, minutes=1), False, True),  # the task that runs once a day does not wait
-        (rows(True), timedelta(hours=24, minutes=1), False, False),
+        (rows(hours(11.6), hours(11.6)), hours(12), True, False),  # today, renewed 24 minutes ago
+        (rows(hours(8), hours(8)), hours(12), True, True),  # today, but the refresh stands still since 08:00
+        (rows(hours(11.6), hours(8)), hours(12), True, True),  # one relay is old
+        (rows(NEXT_MIDNIGHT), hours(30), True, False),  # a finished day
+        (rows(hours(23.5)), hours(24.02), True, False),  # just after midnight: renewed at 00:02
+        (rows(hours(23.5)), hours(25), True, True),  # the copy was not renewed
+        ([], hours(0.02), True, False),  # today, just after midnight
+        ([], hours(2), True, True),  # the copy lacks the day
+        (rows(hours(23.5)), hours(24.02), False, True),  # the task that runs once a day does not wait
+        (rows(NEXT_MIDNIGHT), hours(24.05), False, False),
     ],
 )
-def test_the_view_answers_only_when_the_copy_is_behind(copy, after, wait_for_copy, view):
-    conn = Conn(copy, after)
+def test_the_view_answers_only_when_the_copy_is_behind(copy, now, wait_for_copy, view):
+    conn = Conn(copy, now)
     got = asyncio.run(daily._equipment_runtime_day(conn, DAY, wait_for_copy=wait_for_copy))
     assert conn.sources == ["mv_equipment_runtime_daily", "v_equipment_runtime_daily"][: 2 if view else 1]
     assert got == (["from the view"] if view else copy)
