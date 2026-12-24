@@ -25,6 +25,17 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 REQUIRED = (*module.DUTIES, module.EXPORTER_DUTY)  # only the dashboard login's password may be missing
 
+GONE_IN_346 = ("control_assignments", "effective_policy_vectors", "policy_delivery_outbox", "policy_exposures")
+
+
+def without_the_tables_346_drops(body, tables):
+    for gone in tables:
+        body, found = re.subn(
+            r" AND NOT has_\w+_privilege\(current_user,'public\." + gone + r"','[A-Z,]+'\)\n", "", body
+        )
+        assert found == 2, gone
+    return body
+
 
 @pytest.fixture
 def configured(monkeypatch):
@@ -253,13 +264,18 @@ def test_a_dashboard_value_needs_the_contract_with_its_attestation_body(configur
     assert len(calls) == 1 and module.contract_sql() in calls[0][0]
 
 
-def test_the_dashboard_contract_binds_the_body_migration_282_creates():
+def test_the_dashboard_contract_binds_the_body_of_282_as_346_leaves_it():
     sql = DASHBOARD_MIGRATION.read_text()
     (found,) = re.finditer(r"CREATE FUNCTION ([\w.]+)\(([^)]*)\)(.*?)AS (\$\w+\$)(.*?)\4;", sql, re.S)
     name, args, attrs, _, body = found.groups()
     signature, body_sha, definer = module.DASHBOARD_FUNCTION
     assert signature == name + "(" + args + ")"
-    assert body_sha == hashlib.sha256(body.encode()).hexdigest()
+    assert (
+        body_sha
+        == hashlib.sha256(
+            without_the_tables_346_drops(body, ("control_experiments", *GONE_IN_346)).encode()
+        ).hexdigest()
+    )
     assert definer is ("SECURITY DEFINER" in attrs) and "SECURITY INVOKER" in attrs
     contract = module.dashboard_contract_sql()
     assert signature in contract and body_sha in contract and "rolname='" + DASHBOARD_LOGIN + "'" in contract
@@ -279,6 +295,8 @@ def test_exact_new_profile_retains_275_body_and_bounds_function_drift():
     for m in re.finditer(r"CREATE FUNCTION ([\w.]+)\(([^)]*)\)(.*?)AS (\$\w+\$)(.*?)\4;", sql, re.S):
         name, args, attrs, _, body = m.groups()
         signature = name + "(" + ",".join(a.strip().split()[-1] for a in args.split(",") if a.strip()) + ")"
+        if signature == "verdify_matview_refresh_runtime.fn_attest_login()":
+            body = without_the_tables_346_drops(body, GONE_IN_346)
         found[signature] = (hashlib.sha256(body.encode()).hexdigest(), "SECURITY DEFINER" in attrs)
     # 336 drops the writer watchdog's two functions with its roles (#2118).
     dropped = {signature for signature in found if signature.startswith("verdify_writer_watchdog_runtime.")}
@@ -468,4 +486,8 @@ def test_the_contract_keeps_every_other_predicate_of_the_qualified_helper():
         assert check in before and check in after
     for signature, (sha, definer) in module.FUNCTIONS.items():
         check = module.function_check(signature, sha, definer)
-        assert check in before and check in after, signature
+        assert check in after, signature
+        # 346 took the tables that it drops out of the attestation's body.
+        old = qualified.FUNCTIONS[signature][0]
+        assert (old != sha) == signature.endswith(".fn_attest_login()")
+        assert module.function_check(signature, old, definer) in before, signature
