@@ -2,6 +2,9 @@
 
 ## Status
 
+Since then: replaced by the climate law ([ADR-0013](adr/0013-climate-law-replaces-the-mode-machine.md), 2026-11-17). This
+is history, and its freeze rules and coordinator no longer exist.
+
 Final architecture direction for the next controller simplification. This
 supersedes any plan whose main effect is to add more planner-facing relay
 knobs. The earlier AI-tunable audit/design work remains useful evidence, but

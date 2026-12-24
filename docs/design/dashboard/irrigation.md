@@ -25,7 +25,8 @@ Evidence: paths are repo-relative at origin/main `0950a3bdb`; live facts (L01's 
 source, the meter's resolution) come from read-only checks on 2026-11-01. The decisions are Jason's own
 ([decisions](decisions.md)); where they differ the newest wins: Q-01 to Q-14, Round 2b, Round 2, then
 the D-IRP rows. `IRR-Gnn` ids are survey references. Stories are the US-WAT and US-AGT stories in
-[product](product.md); work items are the VD issues in the execution plan.
+[product](product.md). The VD numbers are the finished work items of the first build; open work is in the
+maintainer's task list ([AGENTS.md](../../../AGENTS.md), Contributing).
 
 ## 1. Decisions
 
@@ -564,8 +565,8 @@ upload starts, L03 last (#1276). The running image owns that hook, so it protect
 after the one that installs it.
 
 **Ship.** Use `make firmware-deploy`. It compiles the image on the host that runs it, so where it runs
-follows Q-11 in [decisions](decisions.md): no exception is assumed, R3 asks Jason before it runs, and
-nothing is compiled on the Mac until he answers. The preflight has no weekly or 48-hour rule
+follows Q-11 in [decisions](decisions.md): in the cluster, or on the Mac when that is needed. It asks
+nobody first. The preflight has no weekly or 48-hour rule
 ([decisions](decisions.md), 2026-11-05), so a fix-forward ships as soon as it is ready. Verify
 with the `diagnostics.firmware_version` query in `docs/runbooks/laptop-operator.md` §3, then check that
 `irr_program_id` shows `src=rom` before the first push and `src=nvs` after it. Once the first push is
@@ -953,9 +954,7 @@ trigger. Site values use `set_setting`.
   tool in MVP.
 - **Not a plan.** `trigger_id` and `planner_instance`, both optional, are stored only in the
   `activity_log` detail. These tools never read, lock or update
-  `planner_trigger_ledger`, so they never satisfy or fail a planning trigger; Iris still ends every
-  trigger with `set_plan` or `acknowledge_trigger`. Each description says "Changes watering only; it
-  does not count as your plan for this trigger."
+  `planner_trigger_ledger`, so they never satisfy or fail a planning trigger.
 - **Lockstep.** Each tool gets a `TOOL_AUDIENCES` entry in `mcp/server.py` (startup fails without one). Iris's
   three reads also stand in `tools.include` in `deploy/k8s/components/hermes-iris/hermes-config.yaml`, which
   `tests/test_mcp_audience_auth.py` holds equal to its audience. The server instructions in `mcp/server.py`
@@ -1098,8 +1097,7 @@ firmware".
 
 ## 10. Delivery
 
-The work items are the VD issues in the execution plan (lanes L4, L5 and L7); its
-§5 gives the order: the L01 bridge; the reads (minutes by zone work on today's relay edges); the engine
+The first build was delivered as the VD work items, in this order: the L01 bridge; the reads (minutes by zone work on today's relay edges); the engine
 release (platform before the OTA, inert until `irr_program_id` appears); the clean lines, L01 first;
 then the fertilizer lines, L02 with L03, then L08 and L10 (L05 and L06 stay reserved). PRs that touch
 `verdify_schemas/**`, `ingestor/entity_map.py` or `mcp/server.py` name their restart (rule 7).

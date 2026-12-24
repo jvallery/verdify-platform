@@ -1,5 +1,8 @@
 # Band lineage qualification — #424 / #749
 
+> Since then: finished. The climate law replaced the band code described here (2026-11-17), and nothing waits for this
+> qualification. How the band reaches the controller today is in [contracts](../agents/contracts.md).
+
 This is a source-backed observation contract, not an assertion that the running
 device has been observed or that the historical VPD discrepancy is resolved.
 No write, mode change, diagnostic actuation or OTA is authorized here.
@@ -97,9 +100,9 @@ Gate R recovery checks, never as new Gate P proof. No recovery binding is widene
 
 The old 0% public readback-match report cannot by itself establish a control
 contradiction: it compares different/unverified sources. Conversely, this source
-audit does not resolve a real VPD discrepancy. #424 remains open until passive
-current-source/generation observations explicitly disposition it and the public
-SQL/API lineage surfaces are repaired through forward migration and delivery.
+audit does not resolve a real VPD discrepancy. At the time, #424 was to
+stay open until passive current-source/generation observations had settled it and
+the public SQL/API lineage surfaces were repaired; the climate law made both moot.
 
 Migration 197's `v_band_device_divergence` has a separate false-green path:
 `band_house_*` rows in `setpoint_snapshot` are inserted by

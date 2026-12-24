@@ -16,7 +16,7 @@ but may describe services or overlays that have since moved or been retired.
 | Dev | Historical/deleted | `verdify-dev` | removed | n/a | Decommissioned/deleted 2026-06-16; do not add new work here. |
 | Staging | Historical/deleted | `verdify-staging` | removed | n/a | Decommissioned/deleted; do not add new work here. |
 
-ArgoCD application manifests live in `deploy/k8s/argocd/apps/`. Promotion and
+The Argo CD Application manifests are kept outside this repository. Promotion and
 operator commands live in `docs/runbooks/laptop-operator.md`.
 
 ## Traffic
@@ -34,8 +34,8 @@ kept outside this repository.
 | `graphs.verdify.ai` | `deploy/k8s/components/grafana/graphs-ingressroute.yaml` | `verdify-grafana:3000` |
 
 Former dev routes such as `*.k3s.verdify.ai` / `*-dev.verdify.ai` are
-historical after the 2026-06-16 single-env decommission unless reintroduced by a
-new validated issue.
+historical after the 2026-06-16 single-env decommission and do not
+come back by themselves: a new hostname starts as `AGENTS.md` (Hazards) says.
 
 ## Core Workloads
 

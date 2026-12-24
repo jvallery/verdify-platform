@@ -34,6 +34,9 @@ Migration 278 sets 15s statement/idle-transaction limits on the existing read-on
 Grafana login. Recreate Grafana before claiming the default reaches its pool.
 No base-table privileges or other runtime logins change.
 
+Since then: both stages are live, and anonymous access is off (`GF_AUTH_ANONYMOUS_ENABLED=false` in
+`deploy/k8s/components/grafana/grafana.yaml`). The steps stay as the record of the order.
+
 Delivery is staged. First deploy the compatibility adapter, publisher and
 migration while the existing public paths remain available. Verify saved-panel
 interactive rendering and repeated PNG cache HIT behavior through the real
@@ -41,8 +44,8 @@ public hostname. Then set `GF_AUTH_ANONYMOUS_ENABLED=false`, restart Grafana via
 GitOps, verify native shares still work, and prove unauthenticated `/api/ds/query`
 and datasource-resource requests return 401. Verify every metadata link and
 at least the Home/Climate panels in the lab, including time selection and PNGs.
-Keep the issue open until those live proofs and the private-field/query probes
-are recorded. If compatibility fails before the access cutover, restore the prior API and
+The delivery is done when those live proofs and the private-field/query probes
+have passed. If compatibility fails before the access cutover, restore the prior API and
 publisher pins plus route/cache config. Retain the current migrate pin: migration
 278 is ledgered and must never be removed, edited or run through an older runner.
 A timeout reversal, if needed, is a new forward migration. After cutover prefer

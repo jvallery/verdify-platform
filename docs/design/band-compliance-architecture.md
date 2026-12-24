@@ -11,6 +11,9 @@ Every load-bearing claim is backed by a query or `file:line` read. Where the sou
 The historical companion work tracker, `verdify-unified-backlog-2026-05-29.md`, is archived outside this repository
 (workstream "Band + Compliance Rearchitecture", items D4-D8 and G1-G9).
 
+Since then: history. The [climate law](../adr/0013-climate-law-replaces-the-mode-machine.md) reads one house band, and
+compliance is graded against that band only ([contracts](../agents/contracts.md)). No coordinator exists.
+
 ---
 
 ## 1. Why — the current method is broken

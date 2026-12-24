@@ -13,7 +13,8 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
 
 - Work from the repository with kubectl, the in-cluster database and scoped runtime credentials. Keep code,
   schemas, migrations, CI, k8s manifests, Grafana dashboards and docs aligned on **`main`**.
-- Live firmware, Argo CD, database, credential and public-edge changes need an explicit live command, scoped
+- Live firmware, Argo CD, database, credential and public-edge changes wait for no approval. Only a possible
+  loss of data, access for a new outside party and spending money are the owner's to decide. Every change needs scoped
   credentials, a passing preflight, observable verification and a retained rollback position.
 - **The GitHub repository is the source of truth.** What is deployed is what is in Git (manifests, image digests,
   dashboards, migrations, firmware source). Never hand-edit live cluster resources as the durable fix: change Git,
@@ -127,8 +128,9 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   carries the controller health columns (minute heap minimum, largest block, worst loop, restart count, NVS use,
   gap-log state); `diagnostics.band_source` reads `onchip_curve` (`corridor` means the band's clock is not yet
   trusted; it clears once a time server answers).
-- **The manual sequence** with `make firmware-deploy` (it passes `FIRMWARE_DB_BACKEND`, default `kube`, through
-  preflight, the version wait and both sensor-health sweeps):
+- **What `make firmware-deploy` does, step by step.** Use the target, not the steps: it also refuses a dirty tree and
+  rolls back when the sweep fails. The `pin` in step 5 is the one part that you run yourself afterwards. (It passes `FIRMWARE_DB_BACKEND`, default `kube`, through
+  preflight, the version wait and both sensor-health sweeps.)
   1. `VERDIFY_DB_BACKEND=kube bash scripts/firmware-deploy-preflight.sh`
   2. `FW_VERSION="$(date +%Y.%-m.%-d.%H%M).$(git rev-parse --short HEAD)"; echo "$FW_VERSION" > firmware/artifacts/pending-fw-version.txt`
   3. `ESPHOME_BIN=<esphome> SECRETS_SRC=<secrets.yaml> scripts/firmware-esphome-worktree.sh -s fw_version "$FW_VERSION" compile`, then the same with `upload --device <controller address>`

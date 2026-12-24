@@ -61,7 +61,7 @@ Longhorn physical-node recovery.
 
 ### Coordinated real-environment qualification plan
 
-ROOT owns execution and merges the exact source before promotion. Do not run
+Whoever runs this merges the exact source before promotion; it waits for nobody's approval. Do not run
 these stages concurrently with production writer or migration changes.
 
 1. Preserve production UID/node/digest, enabled limits, exact accepted queue
@@ -84,9 +84,9 @@ these stages concurrently with production writer or migration changes.
    relocation boundary. It does not simulate hard loss of a physical host,
    unfenced dual attachment or power loss. Physical-node outage is not performed
    by this source lane; record its limitation explicitly. Never start a second
-   device consumer. Any actual NFS or node-recovery change requires the existing
-   Proxmox agent's coordination through ROOT.
-5. ROOT may perform the bounded sole-writer Recreate at exact promoted digest,
+   device consumer. An actual NFS or node-recovery change is a task
+   for the repository that owns the storage or the nodes.
+5. Perform the bounded sole-writer Recreate at exact promoted digest,
    preserving accepted queue work and measuring actual replay counts/gaps. Prove
    exactly one controller connection, fresh telemetry, unchanged old source
    lineage and no replay-derived current confirmation. Verify Argo full sync
@@ -182,6 +182,9 @@ performance. The integrated source suite passed 88 focused tests (equipment sour
 events, counter source and initial-subscription gap observer).
 
 ## Attended adoption and rollback
+
+Since then: adopted. The claim is mounted and all queues are on ("Current S2 boundary" above), so the steps, their
+adoption window and their division of work are history. The rollback rules at the end still hold.
 
 This procedure is prepared source guidance. It has not been executed. Root owns
 image promotion, the bounded single-writer pause and attended full sync; coordinate

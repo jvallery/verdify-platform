@@ -210,7 +210,7 @@ The procedure for a full sync whose hook takes such locks:
    kubectl -n verdify-prod get pods -l app.kubernetes.io/component=hermes-iris -o jsonpath='{range .items[*]}{.metadata.creationTimestamp} {.status.containerStatuses[0].restartCount} {.status.conditions[?(@.type=="Ready")].status} {.status.conditions[?(@.type=="Ready")].lastTransitionTime}{"\n"}{end}'
    ```
    If it is not, recreate it (`kubectl -n verdify-prod delete pod -l app.kubernetes.io/component=hermes-iris`)
-   and report the probe output on #1740.
+   and write the probe output into the task or pull request of the release.
 
 #### Arming the migrate hook for a first-command migration
 

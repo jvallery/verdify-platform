@@ -10,6 +10,10 @@ releases (R1 read-only dashboard, R1.1 water reads, R2 setting writes, R3 irriga
 
 Status: Draft v2 (2026-11-01)
 
+> **Superseded in part.** The planner and its Plan page are gone (2026-11-17): a daily review replaced them, and
+> [dashboard v2](v2/README.md) is the design of record. Iris reads and writes only its review. What agents may write
+> today is in [architecture](architecture.md) §5.6 and [contracts](../../agents/contracts.md).
+
 **[README](README.md)** · [product](product.md) · [screens](screens.md) · [architecture](architecture.md) ·
 [irrigation](irrigation.md) · [design system](design-system.md) ·
 [OpenAPI](openapi/dashboard-api.v1.yaml) · [decisions](decisions.md)
@@ -55,8 +59,9 @@ write through `verdify_services`; the ingestor's dispatcher stays the only devic
   confirmations, mandatory dry runs, risk tiers, per-domain kill switches.
 - **Two roles, one switch.** Operator and viewer, from the Authentik groups `verdify-dashboard-operators` and
   `verdify-dashboard-viewers`. `DASHBOARD_WRITES_ENABLED` is the rollback flag; Stop is never blocked.
-- **Every agent writes.** Iris and every MCP agent read and write within registry bounds, attributed as `iris` or
-  `agent:<name>`. Cut: envelopes, shadow and propose stages, approval inboxes, agent caps.
+- **Named agents write.** They change the water, the operator switches, the soil targets and the planting records within
+  the registry bounds, attributed as `agent:<name>`. No agent writes a climate value: the band and the drying cost limit
+  are the owner's. Iris, the daily reviewer, only reads (#2199). Cut: envelopes, shadow and propose stages, approval inboxes, agent caps.
 - **Irrigation without paperwork.** A line goes live after a one-time physical check, recorded as a note. Cut: bench
   tests, calibration gates, observe periods, review dates, OTA cadence rules, RTC and STOP hardware, caretaker limits.
 - **Smaller scope, honest UI.** Home Assistant shrinks to occupancy and Lutron, plus the hydro read until VD-70. Later:
@@ -115,7 +120,7 @@ Viewers see every screen read-only; every write shows REQUESTED → CONFIRMED (o
 | User stories | 93 in 11 areas: 75 MVP, 9 Next, 9 Later |
 | Screens | 9: 8 MVP, Plants Later |
 | API operations | 32 on `/v1` (19 core: API-01 to API-07, API-09 to API-17 and API-19 to API-21; 13 irrigation: API-IRR-01 to API-IRR-08 and API-IRR-10 to API-IRR-14), plus 7 BFF, session and health routes: 39 operationIds; API-08, API-18, API-IRR-09 and OPS-03 are reserved. Release C retired API-07 and the later API-25 ([v2 API spec](v2/api.md) section 7) |
-| MCP tools for every agent | 8 irrigation tools (3 read, 5 write), plus `set_setting`, `settings` and `activity`; Iris's `set_plan` and `set_tunable` keep writing plans |
+| MCP tools | Named agents: 8 irrigation tools (3 read, 5 write), `set_setting` (operator switches only), `settings`, `activity`, and the climate, band, soil and planting tools. Iris: seven reads and `review_write`. `set_plan` and `set_tunable` no longer exist. The list in force is `TOOL_AUDIENCES` in `mcp/server.py` |
 | Migrations and images | 7 additive migrations (M1 `desired_state` and `activity_log`, M2 dashboard login and sessions, M2b the dashboard login's reads and writes, M3 irrigation tables, M4 minutes by zone, M5 lighting release, M6 daily scorecard), and later the light meter's; 1 new image, `verdify-dashboard-web` |
 | Irrigation | 11 lines (L01–L11): 9 schedulable (L05 and L06 reserved, no bring-up now), L03 opens with feeds, L11 fog stays climate only; 4 wet zones; at most 24 schedules on the controller |
 

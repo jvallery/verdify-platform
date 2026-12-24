@@ -263,6 +263,9 @@ US-ACT-02 to 04, US-AUTH-01.
 
 ### J7 · An agent adjusts a schedule
 
+Since then (#2199): Iris only reads. A named agent does what Iris does below, without a trigger, and is not refused on a
+manual schedule.
+
 **Who:** P3 (Iris here; any named agent works the same way); P1 sees it. **Stories:** US-AGT-01 to 06, US-WAT-07,
 US-ACT-01.
 
@@ -756,7 +759,7 @@ the audiences by [architecture](architecture.md) §5.6.
 #### US-AGT-03 · Every agent has a name, and any one can be cut off
 *P3, P1, P4 · MVP · MCP.* As the owner-operator, I want every agent write attributed to that agent and any one agent easy to cut off, so that Activity tells me which agent did what and a misbehaving agent cannot keep overriding me.
 - A new `agent` audience joins `KNOWN_AUDIENCES` (`mcp/server.py`); each agent's own token resolves to source `agent:<name>` (the admin token to `agent:admin`), Iris stays `iris`, and a write with no resolvable identity is refused.
-- Agents run in the cluster and reach `http://verdify-mcp.verdify-prod.svc:8000/mcp` from a pod admitted by the one added `allow-mcp-from-named-agents` NetworkPolicy; Jason names the first agent when its key is sealed, and off-cluster agents are out of scope. Token values live in the jvallery/agents KSOPS lane, never in Git or a browser.
+- Agents run in the cluster and reach `http://verdify-mcp.verdify-prod.svc:8000/mcp` from a pod admitted by the one added `allow-mcp-from-named-agents` NetworkPolicy; agents outside the cluster use `https://mcp.verdify.ai/mcp` with their own key ([decisions](decisions.md) Q-06). Token values live in the jvallery/agents KSOPS lane, never in Git or a browser.
 - Removing an agent's key from Secret `verdify-mcp-agents` refuses that agent within 3 minutes of the change syncing, and adding one admits a new `agent:<name>`, both without restarting MCP; Iris and the other agents keep working, and Activity filtered to `agent:<name>` shows no write after the removal.
 
 #### US-AGT-04 · A clear yes or no
@@ -766,6 +769,8 @@ the audiences by [architecture](architecture.md) §5.6.
 - A retry with the same `request_id` and payload returns the stored result (`replayed: true`); the same `request_id` with a different payload is refused with `request_id_reused`.
 
 #### US-AGT-05 · Iris respects manual
+Since then (2026-11-17): history. Iris writes no plan and no setting, so it has nothing to skip.
+
 *P3 · MVP · MCP.* As Iris, I want to know which settings and irrigation items a person took manual, so that I never overwrite a person's choice.
 - The planner context gains a "MANUAL SETTINGS: held by a person; your plan values for these are ignored" section (parameter, value, who, since) from `v_desired_state_current`, plus the manual schedules and lines, and tells Iris to keep every Tier-1 parameter in its plans, as `set_plan` requires.
 - `set_plan` and `set_tunable` stay exactly as today (same `setpoint_plan` rows and replies, no refusal), and the dispatcher keeps the person's value on a manual setting; Iris's `set_setting` on a manual setting is refused with `manual`, and it has no irrigation write (#2199).
@@ -775,6 +780,8 @@ the audiences by [architecture](architecture.md) §5.6.
 *P3 · Retired by #2199 (2026-12-22).* Iris no longer plans: the daily reviewer reads the watering with the three irrigation read tools and changes none of it.
 
 #### US-AGT-07 · Agents change settings within bounds
+Since then (2026-11-17): `set_setting` is for named agents and admin and takes only the operator switches; no agent writes a climate value, and `set_plan` and `set_tunable` are gone.
+
 *P3 · MVP · MCP.* As an agent, I want to set any writable setting within registry min/max, so that routine tuning needs no person and no SQL.
 - `set_setting(param, value or release=true, manual=false, reason, request_id)`, open to the `iris`, `agent` and `admin` audiences, validates through `verdify_services.settings` and appends one `desired_state` row attributed to the caller (`iris` or `agent:<name>`); it needs no `trigger_id`, accepts any writable row and returns the stored value after snapping, with state `requested`. It refuses Iris with `manual` on a manual setting; anyone else's write wins.
 - Iris keeps `set_plan` and `set_tunable`, which write `setpoint_plan` as today: an Iris one-shot is still an `iris-oneshot` plan row that expires as before.

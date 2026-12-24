@@ -85,4 +85,4 @@ EXECUTE on `fn_record_equipment_direct_state_snapshot(...)` to `verdify_experime
 own: the ingestor's attestation checks an exact set of functions, so that grant goes back only with an ingestor and
 credential hook change that lists it again.
 
-Record any restore on the release's tracking issue.
+Record any restore on its task or pull request.

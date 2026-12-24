@@ -4,6 +4,8 @@
 - Date: 2026-11-01
 - Owners: firmware-control and irrigation (platform) modules
 - Requirement IDs: `NSR-003`, `NSR-004`, `NSR-007`
+- Since then (2026-12-22, #2199): Iris, the daily reviewer, only reads irrigation. Named agents and admin keep the
+  writes of decision 8.
 - Amends: [ADR-007](0007-irrigation-topology-and-commissioning.md)
 - Design: [Irrigation program v2](../design/dashboard/irrigation.md)
 

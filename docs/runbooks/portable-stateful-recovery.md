@@ -26,21 +26,21 @@ and change no other DB spec field. Preserve storage-template ignores. Normal
 non-pruning, selector-free Argo sync runs all hooks. Do not release new
 images as part of this manifest-only change. Verify the complete pending diff.
 
-For the node7 exclusion drill, request a hold of node7 from the maintenance queue
-(the Lease path above) for the attended window; do not cordon it from this lane.
+For the node7 exclusion drill, make node7 unschedulable with the planned-maintenance tool
+(the Lease path above) for as long as the drill runs; never cordon it by hand.
 The first selector rollout can be the relocation proof: record the old DB UID
 and last successful read, confirm a new DB Pod on an eligible different worker,
 and measure failed-read interval and Ready/readback recovery. Do not delete a
-second healthy Pod merely to repeat that same transition. The maintenance
-queue releases its own hold; preserve any pre-existing hold. Verify no ingestor
+second healthy Pod merely to repeat that same transition. The tool
+releases the node again; leave a node that was already held as it is. Verify no ingestor
 rollout, restart or socket replacement occurred.
 
 After reattach, verify the same PVC/volume/database system identity and schema
 ledger, pre-existing immutable row witnesses, fresh telemetry, API readiness and
 public health. Record observed recovery time, not an unmeasured HA guarantee.
 Verify Grafana and Hermes ready with the same images/claims and a successful
-public Grafana response and gateway readiness. On failure, tell the maintenance
-queue so it releases its hold; do not uncordon from this lane.
+public Grafana response and gateway readiness. On failure, let the tool
+release the node; do not uncordon it by hand.
 
 If relocation fails, stop expansion. Preserve failed Pod/events and exact
 volume identity. Restore only the prior selector from the preimage via the
@@ -110,13 +110,13 @@ replacement was retained and retried, the origin became Ready on node7 in
 186.7 seconds. Node5 was uncordoned at 11:33:09 UTC. Both serving caches stayed
 available, and the next natural publisher completed on node7. This proves
 operator-assisted Pod replacement; it is not a Deployment template rollout
-while the old host is cordoned. That exact acceptance clause stays open until
-a drain tests it.
+while the old host is cordoned. The next planned drain
+of that host tests it; nothing waits for it.
 
 The `verdify.ai/placement-verification` Pod-template annotation provides the
 reviewable origin-only template change for that final window. Complete CI and
-review the full production diff before requesting the node hold from the
-maintenance queue, wait for an idle publisher, then perform the normal
-selector-free non-pruning sync. Preserve failed attempts and hand the node back
-to the queue. Do not restart
+review the full production diff before the planned-maintenance tool takes the
+node, wait for an idle publisher, then perform the normal
+selector-free non-pruning sync. Preserve failed attempts and let the tool
+release the node. Do not restart
 the ingestor, create a controller connection or force-detach a volume.
