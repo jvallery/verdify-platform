@@ -45,6 +45,26 @@ def test_dockerfiles_do_not_override_managed_reserved_oci_labels():
         assert "org.opencontainers.image.source=" in dockerfile
 
 
+def test_lab_publisher_leaves_build_time_to_the_build_script():
+    # The lab publisher's file keeps revision=$GIT_SHA (it is not in
+    # SELECTED_DOCKERFILES above), so the build time is the only label the
+    # recipe must not write: the build script writes it from the real build.
+    dockerfile = (REPO_ROOT / "scripts/Dockerfile.lab-publisher").read_text()
+    assert "org.opencontainers.image.created" not in dockerfile
+    assert "BUILD_TIME" not in dockerfile
+    assert "org.opencontainers.image.revision=$GIT_SHA" in dockerfile
+
+    # The reproducible-builds timestamp stands before the first RUN that
+    # installs or runs Python, and stays an ARG so it never reaches the
+    # running container.
+    lines = dockerfile.splitlines()
+    arg_lines = [i for i, line in enumerate(lines) if line.startswith("ARG SOURCE_DATE_EPOCH=")]
+    assert len(arg_lines) == 1
+    first_run = next(i for i, line in enumerate(lines) if line.startswith("RUN "))
+    assert arg_lines[0] < first_run
+    assert "ENV SOURCE_DATE_EPOCH" not in dockerfile
+
+
 def test_runtime_images_carry_their_revision_and_run_as_the_deployed_user():
     for relative in SELECTED_DOCKERFILES:
         dockerfile = (REPO_ROOT / relative).read_text()
