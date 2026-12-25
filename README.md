@@ -2,7 +2,7 @@
 
 **A real greenhouse, run in the open.**
 
-367 sq ft in Longmont, Colorado, at 5,090 feet: dry air, strong sun and cold nights. One deterministic controller runs it, and everything it measures and does is recorded.
+367 sq ft in Longmont, Colorado, at 5,090 feet: dry air, strong sun and cold nights. One deterministic controller runs it, and what it measures and does is recorded.
 
 Verdify is the whole control system of that greenhouse: the firmware of its ESP32 controller, the service that talks to the controller, the database, the APIs, the operator dashboard, the public lab site and a daily AI review. **A change here can switch real fans, heaters, lights and irrigation valves.**
 
@@ -41,7 +41,7 @@ Reviewer (Iris: Hermes hermes-iris → OpenAI GPT-6 Luna / xhigh → MCP): once 
 reads the daily record and writes one review row
 ```
 
-**When something is away.** The controller keeps running without the host or the network. Without a trusted clock it holds a wider corridor band in place of the owner's band. It keeps the last 24 hours in flash and replays them after a disconnect. Lighting is the one part that cannot run alone: the lamps are switched through Home Assistant, by the setpoint server. The full table is in [docs/CONTROL-ARCHITECTURE.md](docs/CONTROL-ARCHITECTURE.md), which is the control document.
+**When something is away.** The controller keeps running without the host or the network. Without a trusted clock it holds a wider corridor band in place of the owner's band. It keeps the last 24 hours in flash and replays them after a disconnect. Lighting is the one part that cannot run alone: the controller decides when, but the lamps are switched through Home Assistant. The full table is in [docs/CONTROL-ARCHITECTURE.md](docs/CONTROL-ARCHITECTURE.md), which is the control document.
 
 **What is measured.** Band compliance, graded in five-minute buckets against the band the controller served; relay cycles and run time; energy and water use; and the drying meter. All of it is in the daily record.
 
@@ -81,7 +81,7 @@ Some files are generated: edit the source and run the generator. [docs/agents/co
 | Operator API | [`api/operator_api.py`](api/operator_api.py) | the same image as the public API |
 | MCP server | [`mcp/server.py`](mcp/server.py) | [`mcp/Dockerfile`](mcp/Dockerfile) |
 | Dashboard | [`dashboard/server.mjs`](dashboard/server.mjs) | [`dashboard/Dockerfile`](dashboard/Dockerfile) |
-| Setpoint server (grow lights) | [`scripts/setpoint-server.py`](scripts/setpoint-server.py) | [`scripts/Dockerfile.setpoint-server`](scripts/Dockerfile.setpoint-server) |
+| Setpoint server (grow lights by hand) | [`scripts/setpoint-server.py`](scripts/setpoint-server.py) | [`scripts/Dockerfile.setpoint-server`](scripts/Dockerfile.setpoint-server) |
 | Migrations | [`db/migrate.sh`](db/migrate.sh) | [`db/Dockerfile.migrate`](db/Dockerfile.migrate) |
 | Lab publisher | [`scripts/lab-publish-k3s.sh`](scripts/lab-publish-k3s.sh) | [`scripts/Dockerfile.lab-publisher`](scripts/Dockerfile.lab-publisher) |
 | Reviewer | [`deploy/k8s/components/hermes-iris/`](deploy/k8s/components/hermes-iris), prompt in [`ingestor/review_prompt.py`](ingestor/review_prompt.py) | an upstream image |
@@ -179,7 +179,7 @@ The ingestor, the setpoint server and the database run as single replicas on pur
 ## Monitoring and troubleshooting
 
 - **Alerts:** the ingestor checks the readings every five minutes and keeps one row for each open problem. A critical row reaches the owner; warnings show on the dashboard. [docs/observability/alerts.md](docs/observability/alerts.md) says what rings and what does not.
-- **Metrics:** the operator API exposes the product metrics at `/metrics`. [docs/runbooks/health-coverage-keys.md](docs/runbooks/health-coverage-keys.md) maps each workload to its metric.
+- **Metrics:** the operator API exposes the product metrics at `/metrics`. [docs/runbooks/health-coverage-keys.md](docs/runbooks/health-coverage-keys.md) says which metric shows that a part is up.
 
 | Symptom | Start with |
 |---|---|
@@ -198,7 +198,7 @@ The complete list is in [docs/runbooks/README.md](docs/runbooks/README.md).
 - **Production:** revert the merge of the image pull request, but keep a migration image that contains every applied migration. Then sync and run the smoke checks again.
 - **Dashboard:** revert its image pull request. To switch off dashboard writes without a release, set `DASHBOARD_WRITES_ENABLED` to `false` in [`deploy/k8s/dashboard/`](deploy/k8s/dashboard).
 - **Firmware:** flash the previous build of the band-edge law, as [the runbook](docs/runbooks/firmware-signed-artifacts.md) describes. Older firmware is not a way back, because the host no longer sends the settings that it expects.
-- **Database:** there is a nightly dump, a daily base backup and a continuous WAL archive, and a restore is rehearsed every week. [db-backup-pair-restore.md](docs/runbooks/db-backup-pair-restore.md) has the procedures. A dropped table comes back only from its archive ([drop-archives.md](docs/runbooks/drop-archives.md)).
+- **Database:** there is a nightly dump, a daily base backup and a continuous WAL archive, and a restore of the nightly dump is rehearsed every week. [db-backup-pair-restore.md](docs/runbooks/db-backup-pair-restore.md) has the procedures. A dropped table comes back only from its archive ([drop-archives.md](docs/runbooks/drop-archives.md)).
 
 Never prune or delete the database or its volumes to make a deployment easier.
 
