@@ -156,3 +156,15 @@ def isolated_mutation_test_dsn() -> str:
     if not parts.path.removeprefix("/").startswith("verdify_test_"):
         raise ValueError("mutation fixture database must use verdify_test_ prefix")
     return dsn
+
+
+@pytest.fixture(scope="module")
+def campaign_dsn():
+    """The campaign step's private database with production's schema (tests/campaign_schema.py), without a row."""
+    import campaign_schema
+
+    if not os.environ.get("VERDIFY_ISOLATED_TEST_DSN"):
+        pytest.skip("needs the private TimescaleDB of the campaign step (VERDIFY_ISOLATED_TEST_DSN)")
+    dsn = isolated_mutation_test_dsn()
+    asyncio.run(campaign_schema.load(dsn))
+    return dsn

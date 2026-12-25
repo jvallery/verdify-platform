@@ -37,6 +37,9 @@ class CampaignSchemaTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "source database"):
                 prepare(DUMP, self.stamp, self.root)
 
+    def test_the_file_of_this_checkout_has_the_newest_migration(self):
+        self.assertIn("CREATE TABLE public.climate (", schema_script())
+
     async def test_each_missing_direct_grant_fails_install(self):
         fixture = self.root / "schema.sql"
         fixture.write_text(prepare(DUMP, self.stamp, self.root))

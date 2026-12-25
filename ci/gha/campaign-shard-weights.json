@@ -11,6 +11,7 @@
     "tests/test_dashboard_db_alert_silences.py": 4,
     "tests/test_dashboard_db_band_compliance.py": 12,
     "tests/test_dashboard_db_band_dryout_305.py": 10,
+    "tests/test_dashboard_db_campaign_schema.py": 7,
     "tests/test_dashboard_db_climate_alerts.py": 5,
     "tests/test_dashboard_db_compressed_readers.py": 3,
     "tests/test_dashboard_db_contact_mail.py": 4,

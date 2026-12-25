@@ -1,12 +1,35 @@
-"""Prepare and read the reviewed schema of a qualified database, never its rows."""
+"""The schema that production has, for every database test: tests/fixtures/campaign-schema.sql and campaign-roles.sql.
 
+A test calls ``load(dsn)`` (or takes the fixture ``campaign_dsn``) and has all objects, owners, roles and grants of
+production in its private database, and no row. The tables are ordinary ones: a test that is about chunks makes its
+hypertable with ``create_hypertable`` itself.
+
+The first line of the schema names the newest migration, so a new migration fails every database test until the file
+is renewed. ``renew`` does that without production (docs/agents/contracts.md, "The schema of the database tests").
+"""
+
+import asyncio
 import hashlib
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/campaign-schema.sql"
+# Roles belong to the server and not to a database, so they have a file of their own.
+ROLES = ROOT / "tests/fixtures/campaign-roles.sql"
+OWNER = "verdify"
+DUMP = (
+    "--schema-only",
+    "--no-comments",
+    "--no-security-labels",
+    "--no-subscriptions",
+    "--no-publications",
+    "--exclude-schema=_timescaledb_internal",
+)
 # Direct ACL entries at 349. Migrations 336, 338 and 349 removed HA backfill,
 # API and planner access respectively. The owner and dump login also have entries.
 READERS = (
@@ -22,6 +45,39 @@ FUNCTIONS = (
     "_timescaledb_functions.bloom1_hash(anyelement)",
     "_timescaledb_functions.bloom1_contains_any_hashes(_timescaledb_internal.bloom1,bigint[])",
 )
+
+
+async def load(dsn: str, path: Path = FIXTURE, root: Path = ROOT) -> None:
+    """Production's roles and schema in the empty private database of ``dsn``, which names a superuser."""
+    import asyncpg
+
+    admin = await asyncpg.connect(dsn)
+    try:
+        if not await admin.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", OWNER):
+            await admin.execute(ROLES.read_text())
+        version = await admin.fetchval("SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
+        if version and not await admin.fetchval("SELECT to_regclass('public.schema_migrations') IS NOT NULL"):
+            # In production the owner owns the extension too, and that decides who may execute its functions.
+            await admin.execute("DROP EXTENSION timescaledb")
+    finally:
+        await admin.close()
+    # The dump sets the search_path and more for its session, so it gets sessions of its own.
+    owner = await asyncpg.connect(dsn, user=OWNER)
+    try:
+        if version:
+            await owner.execute(f"SET client_min_messages = error; CREATE EXTENSION timescaledb VERSION '{version}'")
+        await install(owner, path, root)
+    finally:
+        await owner.close()
+
+
+async def empty(conn) -> None:
+    """Take the rows of every table in public, and start the sequences again."""
+    tables = await conn.fetchval(
+        "SELECT string_agg(format('public.%I', relname), ', ') FROM pg_class "
+        "WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace"
+    )
+    await conn.execute(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
 
 
 async def install(conn, path: Path = FIXTURE, root: Path = ROOT) -> None:
@@ -61,9 +117,23 @@ def prepare(dump: str, ledger: str, root: Path = ROOT) -> str:
     if ledger.strip() != migration_stamp(root):
         raise ValueError("source database does not match the newest migration")
     # asyncpg accepts SQL, not psql's random session guard. Reject other commands.
-    sql = re.sub(r"(?m)^\\(?:un)?restrict [A-Za-z0-9]+$", "", dump)
+    sql = re.sub(r"(?m)^\\(?:un)?restrict [A-Za-z0-9]+$\n?|^-- Dumped (?:from|by) .*\n", "", dump)
     validate(sql)
-    return f"-- Campaign schema: {ledger.strip()}\n{sql}"
+    return f"-- Campaign schema: {ledger.strip()}\n{sql.rstrip()}\n"
+
+
+def prepare_roles(dump: str) -> str:
+    """The roles of production, from pg_dumpall --roles-only: no password, no comment, no role of the test server."""
+    if "PASSWORD" in dump:
+        raise ValueError("a password is in the roles")
+    lines = [
+        re.sub(r" GRANTED BY \w+;$", ";", line)
+        for line in dump.splitlines()
+        if re.match(r"(CREATE ROLE|ALTER ROLE|GRANT) \S", line) and not re.match(r"\w+ ROLE postgres\b", line)
+    ]
+    return (
+        "-- The roles of production, without passwords. Made by tests/campaign_schema.py.\n" + "\n".join(lines) + "\n"
+    )
 
 
 def validate(sql: str) -> None:
@@ -87,12 +157,60 @@ def validate(sql: str) -> None:
 def schema_script(path: Path = FIXTURE, root: Path = ROOT) -> str:
     stamp, _, sql = path.read_text().partition("\n")
     if stamp != f"-- Campaign schema: {migration_stamp(root)}":
-        raise ValueError("renew the campaign schema from the qualified successor (tests/campaign_schema.py)")
+        raise ValueError("a migration left the campaign schema behind: renew it (docs/agents/contracts.md)")
     # Apply the same checks to the checked-in file, not just to fresh dumps.
     validate(sql)
     return sql
 
 
+def pending(path: Path = FIXTURE, root: Path = ROOT) -> list[Path]:
+    """The migrations that the file does not have yet, in the order of the ledger."""
+    line = path.read_text().partition("\n")[0]
+    last, digest = line.removeprefix("-- Campaign schema: ").split(" ")
+    if hashlib.sha256((root / last).read_bytes()).hexdigest() != digest:
+        raise ValueError(f"{last} changed after the campaign schema was made; an applied migration never changes")
+    folder = root / "db/migrations"
+    names = sorted(p.name for p in folder.glob("[0-9][0-9][0-9]*.sql"))
+    return [folder / name for name in names if name > Path(last).name]
+
+
+def body(sql: str) -> str:
+    """What a migration does. The blocks around it compare digests of production, which a copy without rows lacks."""
+    sql = sql.rpartition("END $predecessor$;")[2]
+    return sql.partition("DO $successor$")[0]
+
+
+async def renew(dsn: str, binaries: Path, path: Path = FIXTURE, root: Path = ROOT) -> tuple[str, str]:
+    """The schema and the roles after the newest migration, made on an empty private server: load, run the new, dump."""
+    import asyncpg
+
+    new = pending(path, root)
+    with tempfile.TemporaryDirectory() as directory:
+        start = Path(directory, "schema.sql")
+        start.write_text(f"-- Campaign schema: {migration_stamp(root)}\n{path.read_text().partition(chr(10))[2]}")
+        await load(dsn, start, root)
+    for migration in new:
+        owner = await asyncpg.connect(dsn, user=OWNER)
+        try:
+            await owner.execute(body(migration.read_text()))
+        finally:
+            await owner.close()
+
+    def program(name, *args):
+        command = [binaries / name, *args, "--dbname", dsn]
+        return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+    dump = program("pg_dump", *DUMP)
+    return prepare(dump, migration_stamp(root), root), prepare_roles(
+        program("pg_dumpall", "--roles-only", "--no-role-passwords")
+    )
+
+
 if __name__ == "__main__":
-    dump_path, ledger_path = map(Path, sys.argv[1:])
-    sys.stdout.write(prepare(dump_path.read_text(), ledger_path.read_text()))
+    if sys.argv[1:2] != ["renew"] or len(sys.argv) != 3:
+        sys.exit(
+            "usage: SCORECARD_TEST_PG_BIN=<PostgreSQL 16 programs> campaign_schema.py renew <DSN of a private server>"
+        )
+    schema, roles = asyncio.run(renew(sys.argv[2], Path(os.environ["SCORECARD_TEST_PG_BIN"])))
+    FIXTURE.write_text(schema)
+    ROLES.write_text(roles)
