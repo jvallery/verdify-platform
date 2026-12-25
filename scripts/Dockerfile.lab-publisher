@@ -85,8 +85,11 @@ ARG GIT_SHA=unknown
 ARG GIT_REF=unknown
 ENV VERDIFY_GIT_SHA=$GIT_SHA \
     VERDIFY_GIT_REF=$GIT_REF
+# The build script manages the revision and creation date labels itself (kaniko
+# --label, from the checkout it builds); a LABEL line here would override them
+# with the build args, which the workflow does not pass to this image. The
+# api, mcp and ingestor recipes leave those two labels to the build script too.
 LABEL org.opencontainers.image.source="https://github.com/jvallery/verdify-platform" \
-      org.opencontainers.image.revision=$GIT_SHA \
       org.opencontainers.image.title="verdify-lab-publisher"
 
 CMD ["lab-publish-k3s"]
