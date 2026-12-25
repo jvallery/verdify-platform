@@ -54,6 +54,25 @@ def test_empty_takes_every_row_and_leaves_the_triggers_on(campaign_dsn):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("comment", ["NULL", "'another database'"])
+def test_empty_refuses_a_database_that_load_did_not_make(campaign_dsn, comment):
+    async def run():
+        conn = await asyncpg.connect(campaign_dsn, user=campaign.OWNER)
+        name = await conn.fetchval("SELECT quote_ident(current_database())")
+        try:
+            await conn.execute("INSERT INTO greenhouses (id, name) VALUES ('vallery', 'Test') ON CONFLICT DO NOTHING")
+            await conn.execute(f"COMMENT ON DATABASE {name} IS {comment}")
+            with pytest.raises(asyncpg.RaiseError, match="refused"):
+                await campaign.empty(conn)
+            assert await conn.fetchval("SELECT count(*) FROM greenhouses") == 1
+            assert await conn.fetchval("SHOW session_replication_role") == "origin"
+        finally:
+            await conn.execute(f"COMMENT ON DATABASE {name} IS '{campaign.MARKER}'")
+            await conn.close()
+
+    asyncio.run(run())
+
+
 def test_the_loaded_database_is_the_file_and_takes_the_next_migration(campaign_dsn, tmp_path):
     """``renew`` without a new migration returns both files as they are, and with one it adds what that one does."""
     binaries = Path(os.environ["SCORECARD_TEST_PG_BIN"])

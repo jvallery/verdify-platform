@@ -1,11 +1,8 @@
-"""Migration 326 (#1979) on a private TimescaleDB: time in band for each zone probe, beside the house average.
+"""Time in band for each zone probe, beside the house average.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The test builds 290, 305, 311 and 324 as their own tests do,
-then runs the statements between 326's $predecessor$ and $successor$ blocks. The test day is five local days before
-today, so the refresh's probe backfill reaches it whatever day CI runs. It writes two hours of one-minute climate rows
-(08:00 to 10:00 local) in which the probes read differently, against a served band whose temperature top moves from
-75 F to 85 F at 09:00 local:
+The test day is five local days before today, so the refresh's probe backfill reaches it whatever day CI runs. It has
+two hours of one-minute climate rows (08:00 to 10:00 local) in which the probes read differently, against a served band
+whose temperature top moves from 75 F to 85 F at 09:00 local:
 
   north  80 F until minute 75, then 70 F; VPD 0.9 kPa   -> above the band until 09:00, in band after it
   south  70 F; VPD 0.9 kPa, then 1.5 kPa from minute 90  -> VPD above the band for the last 30 minutes
@@ -15,32 +12,19 @@ today, so the refresh's probe backfill reaches it whatever day CI runs. It write
 Each probe's minutes are checked against an independent reading of its own columns under the same rules: 5-minute
 buckets from the local midnight, the bucket mean against the band in force for that bucket, edges inclusive.
 
-The house rows of the test day and of an earlier day are stored first, then the refresh duty's call runs. It must store
+The house rows of the test day and of an earlier day are stored first, then the refresh job's call runs. It must store
 the test day's probes through the probe backfill and leave both house rows, and their daily_summary copies,
 byte-identical. The earlier day is before the first day the band audit rows cover, so it gets no probe rows.
 """
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import asyncpg
 import pytest
-from test_dashboard_db_band_compliance import (
-    LOGIN,
-    OWNER,
-    PRODUCTION_ROLES,
-    REFRESH_DUTY,
-    as_admin,
-    connect,
-    fetch,
-    private_dsn,
-    schema_script,
-)
-from test_dashboard_db_band_compliance import migration_body as body_290
+from test_dashboard_db_band_compliance import LOGIN, OWNER, connect, fetch, seed
 
-ROOT = Path(__file__).resolve().parents[1]
 DENVER = ZoneInfo("America/Denver")
 DAY = datetime.now(DENVER).date() - timedelta(days=5)
 EARLY_DAY = DAY - timedelta(days=3)  # stored, but before the first day the band audit rows cover
@@ -51,12 +35,6 @@ SWITCH = W0 + timedelta(hours=1)  # the band's temperature top moves from 75 F t
 MINUTES = 120
 PROBES = ("north", "south", "east", "west")
 ROLES = ("temp_low", "temp_high", "vpd_low", "vpd_high")
-
-
-def body(name: str) -> str:
-    sql = (ROOT / "db/migrations" / name).read_text()
-    assert sql.count("END $predecessor$;") == 1 and sql.count("DO $successor$") == 1
-    return sql.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
 
 
 def band_at(ts: datetime) -> dict[str, float]:
@@ -135,45 +113,11 @@ def independent_minutes(probe: str) -> dict[str, int]:
 
 
 async def install(dsn: str) -> None:
-    admin = await connect(dsn)
-    try:
-        if await admin.fetchval("SELECT to_regclass('public.daily_band_compliance') IS NOT NULL"):
-            pytest.fail("test_dashboard_db_probe_band_326 needs a fresh database")
-    finally:
-        await admin.close()
-    await as_admin(dsn, PRODUCTION_ROLES)
-    await as_admin(dsn, schema_script())
-    await as_admin(dsn, REFRESH_DUTY)
+    columns = ("ts", "temp_avg", "vpd_avg", *(f"temp_{p}" for p in PROBES), *(f"vpd_{p}" for p in PROBES))
+    await seed(dsn, columns, climate_rows(), band_rows(), (DAY, EARLY_DAY))
     owner = await connect(dsn, OWNER)
     try:
-        await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + body_290())
-        for name in (
-            "305-band-nightly-dryout.sql",
-            "311-one-compliance-definition.sql",
-            "324-frozen-climate-rows-not-graded.sql",
-        ):
-            await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + body(name))
-        await owner.execute(
-            "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
-        )
-        columns = ["ts", "temp_avg", "vpd_avg", *(f"temp_{p}" for p in PROBES), *(f"vpd_{p}" for p in PROBES)]
-        await owner.executemany(
-            f"INSERT INTO public.climate (greenhouse_id, {', '.join(columns)}) "
-            f"VALUES ('vallery', {', '.join(f'${i + 1}' for i in range(len(columns)))})",
-            climate_rows(),
-        )
-        await owner.executemany(
-            "INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id, zone, band_role) "
-            "VALUES ($1, 'band_house_' || $2, $3, 'vallery', 'house', $2)",
-            band_rows(),
-        )
-        await owner.executemany(
-            "INSERT INTO public.daily_summary (date, greenhouse_id) VALUES ($1, 'vallery')", [(DAY,), (EARLY_DAY,)]
-        )
-        await owner.execute(
-            "SET search_path = pg_catalog, public, pg_temp;\n" + body("326-per-probe-band-compliance.sql")
-        )
-        # Both house days are stored before the refresh, as production's are; their rows are kept to compare.
+        # Both house days are stored before the refresh; their rows are kept to compare.
         for day in (DAY, EARLY_DAY):
             await owner.execute("SELECT public.fn_band_compliance_store($1)", day)
         await owner.execute(
@@ -191,10 +135,9 @@ async def install(dsn: str) -> None:
 
 
 @pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    asyncio.run(install(value))
-    return value
+def dsn(campaign_dsn):
+    asyncio.run(install(campaign_dsn))
+    return campaign_dsn
 
 
 def run(coroutine):

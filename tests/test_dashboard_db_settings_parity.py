@@ -1,15 +1,12 @@
-"""MCP set_setting and API-10 store the same rows on a private TimescaleDB (#1150, #1171).
+"""MCP set_setting and the operator API's setting write store the same rows, on production's schema.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The database and the operator API are
-tests/test_dashboard_db_writes.py's. The tool runs through mcp/server.py under the FastMCP stub, as in
-tests/test_dashboard_db_mcp_settings.py, on an owner connection: those two files hold each surface to its production
-grants, and this one compares what the surfaces store.
+The operator API writes as the dashboard login (tests/test_dashboard_db_writes.py). The tool runs through mcp/server.py
+under the FastMCP stub, as the MCP login.
 
 Each write starts from the same state: one runs, its rows are read, the tables go back, then the other runs. Otherwise
 the second write's ``before`` and ``manual.before`` would differ. Every column is compared (``SELECT *``, so a new
 column joins by itself) except row ids, the ones inside ``detail``, timestamps, ``source``, ``actor`` and
-``request_id``. ``request_sha256`` matches because MCP hashes the REST twin's operation id (#1147).
+``request_id``. ``request_sha256`` matches because MCP hashes the REST twin's operation id.
 """
 
 from __future__ import annotations
@@ -18,7 +15,7 @@ import json
 import uuid
 
 import pytest
-from test_dashboard_db_282 import OWNER, connect
+from test_dashboard_db_280 import MCP, connect
 from test_dashboard_db_services import owner_execute
 from test_dashboard_db_writes import (  # noqa: F401
     client,
@@ -55,7 +52,7 @@ def compared(row: dict, ignored: set[str]) -> dict:
 @pytest.mark.parametrize("held", [None, 1.0], ids=["nothing_held", "a_person_holds_it"])
 def test_set_setting_and_api_10_store_the_same_rows(client, dsn, operator, server, monkeypatch, held):  # noqa: F811
     async def db():
-        return await connect(dsn, OWNER)
+        return await connect(dsn, MCP)
 
     monkeypatch.setattr(server, "_db", db)
 

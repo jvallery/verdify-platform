@@ -1,29 +1,20 @@
-"""Migration 339 on a private PostgreSQL: the lighting reads take only the rows that decide, and the controller's score
-needs no complete row (#2118 items D and F, #2235).
+"""The lighting reads take only the rows that decide, and the controller's score needs no complete row.
 
-The campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets VERDIFY_ISOLATED_TEST_DSN;
-without it this file skips. The world is a long history of the lamps' settings under the functions and views as they
-were before 339. Then the statements between 339's $predecessor$ and $successor$ blocks run once. world.before and
-world.after hold the same reads on both sides of that step.
+The world is a long history of the lamps' settings: 3000 hours of confirmed changes and of the controller's reports.
+A policy gives the settings of the time it is asked for, and reads one row for each setting. The score takes each
+figure from the newest diagnostics row that has it, and a silent controller scores zero.
 """
 
 import asyncio
 import json
-import re
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import asyncpg
 import pytest
-from test_dashboard_db_286 import jit_block
-from test_dashboard_db_286 import migration_body as body_of_286
-from test_dashboard_db_band_compliance import private_dsn
+from campaign_schema import OWNER
 
-ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = (ROOT / "db/schema.sql").read_text()
-BODY = (ROOT / "db/migrations/339-fast-reads.sql").read_text()
-BODY = BODY.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
+from verdify_schemas.tunable_registry import REGISTRY
 
 START = datetime(2026, 8, 1, tzinfo=UTC)
 HOURS = 3000  # every hour a confirmed change of each setting, and a report of its value
@@ -37,6 +28,8 @@ SETTINGS = {
     "gl_grow_lux_threshold": 40000, "gl_grow_lux_hysteresis": 7000, "gl_grow_min_on_s": 110, "gl_grow_min_off_s": 60,
     "sw_gl_grow_auto_mode": 0,
 }  # fmt: skip
+# Both histories hold the controller's other settings too, and the planner chooses its index by how many there are.
+OTHERS = sorted(set(REGISTRY) - set(SETTINGS))
 REPORTED_ONLY = {"gl_main_min_on_s", "gl_grow_min_off_s", "sw_gl_main_auto_mode"}
 NO_TIME = "gl_main_dli_target"  # confirmed, but nothing says when
 NEWEST = START + timedelta(hours=HOURS)
@@ -47,57 +40,6 @@ LATE = START + timedelta(hours=1200)  # the changes of this hour were confirmed 
 def value(setting: str, hour: int) -> float:
     """A setting goes round five values, a switch goes on and off."""
     return SETTINGS[setting] + hour % (2 if setting.startswith("sw_") else 5)
-
-
-def part(start: str, end: str) -> str:
-    assert SCHEMA.count(start) == 1, start
-    begin = SCHEMA.index(start)
-    return SCHEMA[begin : SCHEMA.index(end, begin) + len(end)]
-
-
-def status_columns() -> str:
-    """The columns that the panel's view takes from v_lighting_minutes_status_now."""
-    view = part("CREATE VIEW public.v_lighting_traceability_now AS", ";\n")
-    names = re.findall(r"v_lighting_minutes_status_now\.(\w+)", view)
-    types = {"target_light_minutes": "integer", "lux_on_threshold": "float8", "lux_hysteresis": "float8"}
-    return ", ".join(f"{name} {types.get(name, 'boolean' if name == 'auto_enabled' else 'text')}" for name in names)
-
-
-def before_339() -> str:
-    functions = ("fn_solar_altitude", "fn_lighting_policy", "fn_lighting_lux_threshold_recommendation")
-    functions += ("fn_lighting_circuit_policy", "fn_lighting_minutes_policy")
-    return "\n".join(
-        [
-            f"""
-DO $$ BEGIN CREATE ROLE verdify_dashboard_runtime; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-CREATE TABLE public.crops (id int, name text, stage text, target_dli float8, is_active boolean, greenhouse_id text);
-CREATE TABLE public.crop_target_profiles (greenhouse_id text, crop_type text, growth_stage text, dli_target_mol float8);
-CREATE TABLE public.climate (ts timestamptz, greenhouse_id text, outdoor_lux float8, solar_irradiance_w_m2 float8);
-CREATE TABLE public.system_state (ts timestamptz, entity text, value text);
-CREATE TABLE public.v_lighting_minutes_status_now ({status_columns()});
-CREATE TABLE public.v_sensor_staleness (is_stale boolean);
-CREATE TABLE public.alert_log (severity text, disposition text);
-CREATE TABLE public.diagnostics (ts timestamptz, wifi_rssi float8, uptime_s float8, heap_bytes float8);
-CREATE FUNCTION public.fn_equipment_health() RETURNS integer LANGUAGE sql AS 'SELECT 80';
-""",
-            *(
-                part(f"CREATE TABLE public.{name} (", ";\n")
-                for name in (
-                    "setpoint_changes",
-                    "setpoint_snapshot",
-                    "equipment_state",
-                    "water_meter_materializer_state",
-                )
-            ),
-            "CREATE INDEX ON public.setpoint_changes (parameter, ts DESC);",
-            "CREATE INDEX ON public.setpoint_snapshot (parameter, ts DESC);",
-            *(part(f"CREATE FUNCTION public.{name}(", "\n$$;\n") for name in functions),
-            jit_block(),
-            body_of_286(),
-            part("CREATE VIEW public.v_lighting_traceability_now AS", ";\n"),
-            part("CREATE VIEW public.v_system_health_score AS", ";\n"),
-        ]
-    )
 
 
 async def fill(conn: asyncpg.Connection) -> None:
@@ -111,6 +53,11 @@ async def fill(conn: asyncpg.Connection) -> None:
             for ts in [START + timedelta(hours=hour)]
             for name in changed
             for confirmed in [None if name == NO_TIME else ts + timedelta(minutes=5) if ts == LATE else ts]
+        ]
+        + [
+            (START + timedelta(hours=hour), name, 1.0, "band", "vallery", START + timedelta(hours=hour), "confirmed")
+            for hour in range(0, HOURS, 20)
+            for name in OTHERS
         ]
         # None of these four decides: not confirmed yet, given up, set by hand, reported by the controller itself.
         + [
@@ -130,16 +77,21 @@ async def fill(conn: asyncpg.Connection) -> None:
             (START + timedelta(hours=hour), name, value(name, hour), "vallery")
             for hour in range(HOURS)
             for name in SETTINGS
-        ],
+        ]
+        + [(START + timedelta(hours=hour), name, 1.0, "vallery") for hour in range(0, HOURS, 20) for name in OTHERS],
     )
     await conn.execute(
         """
-INSERT INTO public.v_lighting_minutes_status_now (light_key, target_light_minutes, lux_on_threshold, lux_hysteresis, auto_enabled)
-VALUES ('main', 704, 30004, 6004, true), ('grow', 804, 1, 7004, true);
-INSERT INTO public.system_state VALUES (now(), 'gl_main_decision_epoch', '1766500000'), (now(), 'gl_grow_decision_epoch', 'none');
-INSERT INTO public.v_sensor_staleness VALUES (true), (false), (false);
-INSERT INTO public.alert_log VALUES ('critical', 'open'), ('warning', 'open'), ('critical', 'resolved');
-ANALYZE;
+INSERT INTO public.setpoint_snapshot (ts, parameter, value) VALUES (now(), 'gl_grow_lux_threshold', 1);
+INSERT INTO public.system_state (ts, entity, value)
+VALUES (now(), 'gl_main_decision_epoch', '1766500000'), (now(), 'gl_grow_decision_epoch', 'none');
+INSERT INTO public.sensor_registry (sensor_id, type, source_table, source_column, expected_interval_s)
+VALUES ('silent', 'relay', 'equipment_state', 'heat1', 3600), ('fan1', 'relay', 'equipment_state', 'fan1', 3600),
+    ('fan2', 'relay', 'equipment_state', 'fan2', 3600);
+INSERT INTO public.equipment_state (ts, equipment, state) VALUES (now(), 'fan1', true), (now(), 'fan2', false);
+INSERT INTO public.alert_log (alert_type, message, severity, disposition)
+VALUES ('a', 'a', 'critical', 'open'), ('b', 'b', 'warning', 'open'), ('c', 'c', 'critical', 'resolved');
+ANALYZE public.setpoint_changes, public.setpoint_snapshot, public.equipment_state;
 """
     )
 
@@ -170,31 +122,25 @@ async def reads(conn: asyncpg.Connection) -> SimpleNamespace:
 
 
 @pytest.fixture(scope="module")
-def world():
-    dsn = private_dsn()
-
+def world(campaign_dsn):
     async def build():
-        conn = await asyncpg.connect(dsn)
+        conn = await asyncpg.connect(campaign_dsn, user=OWNER)
         try:
-            await conn.execute("SET search_path = pg_catalog, public, pg_temp")
-            await conn.execute(before_339())
+            await conn.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery')")
             await fill(conn)
-            before = await reads(conn)
-            await conn.execute(BODY)
-            return SimpleNamespace(dsn=dsn, before=before, after=await reads(conn))
+            return SimpleNamespace(dsn=campaign_dsn, **vars(await reads(conn)))
         finally:
             await conn.close()
 
     return asyncio.run(build())
 
 
-def on(world, check) -> None:
+def on(world, check, user: str = OWNER) -> None:
     """Run ``check`` on a connection whose changes are undone."""
 
     async def run():
-        conn = await asyncpg.connect(world.dsn)
+        conn = await asyncpg.connect(world.dsn, user=user)
         try:
-            await conn.execute("SET search_path = pg_catalog, public, pg_temp")
             transaction = conn.transaction()
             await transaction.start()
             await check(conn)
@@ -228,10 +174,19 @@ def expected(circuit: str, at: datetime) -> dict[str, float]:
 
 def test_the_policy_of_now_and_the_panels_view_stay_as_they_were(world):
     for name in ("fn_lighting_minutes_policy", "fn_lighting_circuit_policy"):
-        assert world.after.policies[name, NEWEST] == world.before.policies[name, NEWEST]
-        assert set(world.after.policies[name, NEWEST]) == {"main", "grow"}
-    assert world.after.view == world.before.view
-    main, grow = world.after.view[1], world.after.view[0]
+        assert set(world.policies[name, NEWEST]) == {"main", "grow"}
+    for circuit, minutes in world.policies["fn_lighting_minutes_policy", NEWEST].items():
+        assert {key: minutes[key] for key in expected(circuit, NEWEST)} == expected(circuit, NEWEST)
+        # The circuit policy does not read the controller's reports: a setting without a change has its default, and
+        # the circuit without a switch follows the shared one.
+        want = expected(circuit, NEWEST)
+        want["dli_target"] = want.pop("legacy_dli_target")
+        del want["target_light_minutes"]
+        want |= {"min_on_s": 120} if circuit == "main" else {"min_off_s": 60}
+        row = world.policies["fn_lighting_circuit_policy", NEWEST][circuit]
+        assert {key: row[key] for key in want} == want
+    grow, main = world.view
+    assert (main["light_key"], grow["light_key"]) == ("main", "grow")
     assert (main["policy_matches_cfg"], grow["policy_matches_cfg"]) == (True, False)
     assert (main["firmware_decision_epoch"], grow["firmware_decision_epoch"]) == (1766500000, None)
     assert (main["desired_target_light_minutes"], main["cfg_target_light_minutes"]) == (1, 704)
@@ -240,19 +195,16 @@ def test_the_policy_of_now_and_the_panels_view_stay_as_they_were(world):
 @pytest.mark.parametrize("at", [*EARLIER, LATE])
 @pytest.mark.parametrize("circuit", ["main", "grow"])
 def test_an_earlier_time_gets_the_settings_of_that_time(world, circuit, at):
-    row = world.after.policies["fn_lighting_minutes_policy", at][circuit]
+    row = world.policies["fn_lighting_minutes_policy", at][circuit]
     assert {key: row[key] for key in expected(circuit, at)} == expected(circuit, at)
-    # Until 339 every time got the newest settings.
-    before, today = (world.before.policies["fn_lighting_minutes_policy", ts][circuit] for ts in (at, NEWEST))
-    assert {key: before[key] for key in before if key != "ts"} == {key: today[key] for key in today if key != "ts"}
 
 
 def test_one_row_is_read_for_each_setting(world):
-    assert min(*world.before.policy_rows.values(), *world.before.view_rows.values()) > 18 * HOURS
-    # The minutes policy looks up 18 settings, the circuit policy 22 and the view 8. Four changes do not decide.
-    policy, view = world.after.policy_rows, world.after.view_rows
-    assert policy["setpoint_changes"] <= 18 + 22 + 4 and policy["setpoint_snapshot"] == len(REPORTED_ONLY)
-    assert view["setpoint_changes"] <= 8 + 4 and view["setpoint_snapshot"] <= 8
+    # The minutes policy looks up 18 settings, the circuit policy 22 and the view 8 more. Four changes do not decide.
+    policy, view = world.policy_rows, world.view_rows
+    assert 0 < policy["setpoint_changes"] <= 18 + 22 + 4 and policy["setpoint_snapshot"] == len(REPORTED_ONLY)
+    assert 0 < view["setpoint_changes"] <= 18 + 22 + 4 + 8 + 4
+    assert 0 < view["setpoint_snapshot"] <= len(REPORTED_ONLY) + 8
 
 
 def test_the_light_history_decides_only_while_no_threshold_was_ever_set(world):
@@ -260,7 +212,8 @@ def test_the_light_history_decides_only_while_no_threshold_was_ever_set(world):
         minutes = "SELECT light_key, lux_on_threshold, lux_hysteresis FROM fn_lighting_minutes_policy($1, 'vallery')"
         before_any = START - timedelta(days=1, hours=5)  # noon at the greenhouse
         await conn.execute(
-            """INSERT INTO climate SELECT ts, 'vallery', 12000, 100
+            """INSERT INTO climate (ts, greenhouse_id, outdoor_lux, solar_irradiance_w_m2)
+               SELECT ts, 'vallery', 12000, 100
                  FROM generate_series($1::timestamptz - interval '2 hours', $1, interval '1 minute') ts""",
             before_any,
         )
@@ -308,16 +261,17 @@ def test_the_score_takes_each_figure_from_the_newest_row_that_has_it(world):
     async def check(conn):
         await conn.execute(
             """
-INSERT INTO diagnostics VALUES (now(), NULL, NULL, NULL), (now() - interval '15 seconds', NULL, 7200, NULL),
-    (now() - interval '20 seconds', -55, NULL, 80), (now() - interval '1 minute', -79, 60, 10),
-    (now() - interval '11 minutes', -50, 90, 90);
+INSERT INTO diagnostics (ts, wifi_rssi, uptime_s, heap_bytes, probe_health)
+VALUES (now(), NULL, NULL, NULL, 'FAULT'), (now() - interval '15 seconds', NULL, 7200, NULL, 'OK'),
+    (now() - interval '20 seconds', -55, NULL, 80, 'OK'), (now() - interval '1 minute', -79, 60, 10, 'OK'),
+    (now() - interval '11 minutes', -50, 90, 90, 'OK');
 """
         )
         rows = {row["component"]: row for row in await conn.fetch(SCORE)}
         assert {name: float(row["score_pct"]) for name, row in rows.items()} == {
             "sensor_health": 66.7,
             "alert_load": 87,
-            "equipment_health": 80,
+            "equipment_health": 100 - 15,  # the newest row reports a faulty probe
             "controller": 40 + 25 + 30,
         }
         assert json.loads(rows["controller"]["details"]) == {"wifi_rssi_dbm": -55, "uptime_s": 7200, "heap_bytes": 80}
@@ -327,7 +281,10 @@ INSERT INTO diagnostics VALUES (now(), NULL, NULL, NULL), (now() - interval '15 
 
 def test_a_silent_controller_scores_zero_instead_of_vanishing(world):
     async def check(conn):
-        await conn.execute("INSERT INTO diagnostics VALUES (now() - interval '11 minutes', -50, 7200, 90)")
+        await conn.execute(
+            "INSERT INTO diagnostics (ts, wifi_rssi, uptime_s, heap_bytes) "
+            "VALUES (now() - interval '11 minutes', -50, 7200, 90)"
+        )
         rows = {row["component"]: row["score_pct"] for row in await conn.fetch(SCORE)}
         assert rows["controller"] == 0
         assert len(rows) == 4
@@ -337,9 +294,8 @@ def test_a_silent_controller_scores_zero_instead_of_vanishing(world):
 
 def test_the_dashboard_may_read_how_far_the_ledger_is_booked(world):
     async def check(conn):
-        await conn.execute("SET LOCAL ROLE verdify_dashboard_runtime")
         assert await conn.fetchval("SELECT count(*) FROM water_meter_materializer_state") == 0
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await conn.execute("DELETE FROM water_meter_materializer_state")
 
-    on(world, check)
+    on(world, check, "verdify_dashboard_runtime_login")

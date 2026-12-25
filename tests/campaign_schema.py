@@ -45,6 +45,8 @@ FUNCTIONS = (
     "_timescaledb_functions.bloom1_hash(anyelement)",
     "_timescaledb_functions.bloom1_contains_any_hashes(_timescaledb_internal.bloom1,bigint[])",
 )
+# load() leaves it as the comment of the database that it filled, and empty() works in no other. A dump has no comments.
+MARKER = "made by tests/campaign_schema.py: every row may go"
 
 # A site constant in a function's declarations, up to its second decimal, and the decimals after that.
 SITE_CONSTANT = re.compile(r"(?im)^(\s*(?:lat|lon)\w*\s[^;\n]*:=[^;\n]*?)(-?\d+\.\d{3,})")
@@ -70,6 +72,9 @@ async def load(dsn: str, path: Path = FIXTURE, root: Path = ROOT) -> None:
         if version:
             await owner.execute(f"SET client_min_messages = error; CREATE EXTENSION timescaledb VERSION '{version}'")
         await install(owner, path, root)
+        await owner.execute(
+            f"DO $$ BEGIN EXECUTE format('COMMENT ON DATABASE %I IS %L', current_database(), '{MARKER}'); END $$"
+        )
         # The dump leaves them without data, and then a read fails. In production each has been refreshed. One reads
         # another, so one that comes too early waits for the next turn.
         await owner.execute("RESET ALL")
@@ -87,13 +92,23 @@ async def load(dsn: str, path: Path = FIXTURE, root: Path = ROOT) -> None:
 
 
 async def empty(conn) -> None:
-    """Take the rows of every table in public, and start the sequences again. ``conn`` is a session of the owner."""
+    """Take the rows of every table in public, and start the sequences again. ``conn`` is a session of the owner.
+
+    It refuses a database that load() did not make.
+    """
     tables = await conn.fetchval(
         "SELECT string_agg(format('public.%I', relname), ', ') FROM pg_class "
         "WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace"
     )
-    # The append-only tables have triggers that refuse a TRUNCATE. One request: an error undoes the setting as well.
+    # The append-only tables have triggers that refuse a TRUNCATE. One request: without the mark nothing after the check
+    # runs, and an error undoes the setting as well.
     await conn.execute(
+        f"""DO $$ BEGIN
+            IF shobj_description((SELECT oid FROM pg_database WHERE datname = current_database()), 'pg_database')
+                IS DISTINCT FROM '{MARKER}' THEN
+                RAISE EXCEPTION 'refused: this database was not made by tests/campaign_schema.py';
+            END IF;
+        END $$; """
         f"SET session_replication_role = replica; TRUNCATE {tables} RESTART IDENTITY CASCADE; "
         "RESET session_replication_role"
     )

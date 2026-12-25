@@ -1,116 +1,71 @@
-"""Migration 284 (VD-74, M2b) on a private database: the dashboard login's reads and writes on existing objects.
+"""What the dashboard login reads and writes on production's schema.
 
-The CI campaign step runs each tests/test_dashboard_db_*.py file against a fresh loopback
-PostgreSQL with TimescaleDB and hands it over in VERDIFY_ISOLATED_TEST_DSN. Without one the module skips, and
-a skip fails campaign qualification. The migration chain cannot replay there (254 and later check production
-digest literals), so irrigation_db_support.prepare_irrigation_tables creates the roles and runs the bodies of
-281, 282 and 283. This file adds the other objects 284 names from db/schema.sql and 280's body, sets the ACLs
-217 left on the functions it grants, records what each login reaches, and only then runs 284's body. Every list
-of granted objects comes from parsing that body; test_284_dashboard_grants_delivery.py pins the body, so a removed
-grant fails there, and here too when a service read needs it. The seals and the api, ingestor and MCP attestations
-need the production catalog: the rolled-back native qualification proves them (the same delivery test). Every write
-rolls back.
+The login holds exactly the relations, columns, sequences and functions listed here. It reads each of them, writes the
+desired state, the activity log, the alerts' handling and the band anchors as the services do, and is refused the
+setpoints, the telemetry and every other change. Every write rolls back.
 """
 
 from __future__ import annotations
 
 import asyncio
-import re
-from dataclasses import dataclass, field
 
-import irrigation_db_support as support
+import asyncpg
 import pytest
+from campaign_schema import OWNER
 from conftest import isolated_mutation_test_dsn
 
 from verdify_services import reads
 
-asyncpg = pytest.importorskip("asyncpg")
-
-try:
-    DSN = isolated_mutation_test_dsn()
-except ValueError:
-    DSN = None
-
-pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST_DSN (campaign private PostgreSQL)")
-
-ROOT = support.REPO_ROOT
-MIGRATION = ROOT / "db/migrations/284-dashboard-runtime-grants.sql"
-DESIRED_STATE_MIGRATION = ROOT / "db/migrations/280-desired-state-activity-log.sql"
 DUTY = "verdify_dashboard_runtime"
 LOGIN = "verdify_dashboard_runtime_login"
-OTHER_LOGINS = ("verdify_api_runtime_login", "verdify_ingestor_runtime_login", "verdify_mcp_runtime_login")
 OK, DENIED = "ok", "42501"
 
-# What 284 names beyond what 281, 282 and 283 need, from db/schema.sql in dependency order: its
-# tables, what its views read, the helpers beneath the band functions and the updated_at triggers.
-OBJECTS = (
-    ("alert_log", "TABLE"),
-    ("alert_log_id_seq", "SEQUENCE"),
-    ("alert_log_id_seq", "SEQUENCE OWNED BY"),
-    ("alert_log id", "DEFAULT"),
-    ("alert_log alert_log_pkey", "CONSTRAINT"),
-    ("crop_band_anchors", "TABLE"),
-    ("crop_band_anchors_id_seq", "SEQUENCE"),
-    ("crop_band_anchors_id_seq", "SEQUENCE OWNED BY"),
-    ("crop_band_anchors id", "DEFAULT"),
-    ("crop_band_anchors crop_band_anchors_pkey", "CONSTRAINT"),
-    ("daily_summary", "TABLE"),
-    ("diagnostics", "TABLE"),
-    ("energy", "TABLE"),
-    ("equipment", "TABLE"),
-    ("plan_journal", "TABLE"),
-    ("plan_journal plan_journal_pkey", "CONSTRAINT"),
-    ("planner_trigger_ledger", "TABLE"),
-    ("planner_trigger_ledger_id_seq", "SEQUENCE"),
-    ("planner_trigger_ledger_id_seq", "SEQUENCE OWNED BY"),
-    ("planner_trigger_ledger id", "DEFAULT"),
-    ("planner_trigger_ledger planner_trigger_ledger_pkey", "CONSTRAINT"),
-    ("sensor_registry", "TABLE"),
-    ("setpoint_clamps", "TABLE"),
-    ("setpoint_snapshot", "TABLE"),
-    ("slack_alert_runbooks", "TABLE"),
-    ("slack_alert_runbooks_id_seq", "SEQUENCE"),
-    ("slack_alert_runbooks_id_seq", "SEQUENCE OWNED BY"),
-    ("slack_alert_runbooks id", "DEFAULT"),
-    ("switches", "TABLE"),
-    ("water_meter_materializer_state", "TABLE"),
-    ("weather_forecast", "TABLE"),
-    ("zones", "TABLE"),
-    ("v_active_plan", "VIEW"),
-    ("v_data_pipeline_health", "VIEW"),
-    ("v_equipment_relay_map", "VIEW"),
-    ("v_open_alerts", "VIEW"),
-    ("v_planner_trigger_health", "VIEW"),
-    ("v_sensor_staleness", "VIEW"),
-    ("v_water_meter_daily", "VIEW"),
-    ("v_water_attribution_daily", "VIEW"),
-    ("update_updated_at_column()", "FUNCTION"),
-    ("alert_log trg_alert_log_updated_at", "TRIGGER"),
-    ("crop_band_anchors trg_crop_band_anchors_updated_at", "TRIGGER"),
-    ("fn_current_season()", "FUNCTION"),
-    ("fn_hermite_phase(double precision, double precision, double precision, double precision, double precision, "
-     "double precision)", "FUNCTION"),
-    ("fn_solar_sunrise_hour(timestamp with time zone)", "FUNCTION"),
-    ("fn_solar_sunset_hour(timestamp with time zone)", "FUNCTION"),
-    ("fn_solar_phase(timestamp with time zone)", "FUNCTION"),
-    ("fn_crop_band_value(text, text, timestamp with time zone, text, text, text)", "FUNCTION"),
-    ("fn_band_setpoints(timestamp with time zone)", "FUNCTION"),
-    ("fn_equip_at(text, timestamp with time zone)", "FUNCTION"),
-    ("fn_zone_vpd_targets(timestamp with time zone)", "FUNCTION"),
-)  # fmt: skip
-# 217 removed PUBLIC from the direct helpers and kept it on the transitive ones, such as fn_solar_phase.
-HELPER_ACLS = """
-REVOKE ALL ON FUNCTION public.fn_band_setpoints(timestamptz) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.fn_crop_band_value(text,text,timestamptz,text,text,text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.fn_current_season() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.fn_equip_at(text,timestamptz) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.fn_zone_vpd_targets(timestamptz) FROM PUBLIC;
-"""
-# Production owns v_greenhouse_now with no dashboard grant; its helpers need a much larger subset.
-STAND_IN = "CREATE VIEW public.v_greenhouse_now AS SELECT 1 AS stand_in;"
+# Everything the login holds beyond PUBLIC in the public schema. A migration that grants or revokes changes this list.
+READS = """
+    activity_log alert_log climate crop_band_anchors crop_catalog crop_events crop_occupancy crops
+    daily_band_compliance daily_record daily_summary dashboard_session data_gaps desired_state diagnostics
+    equipment_state greenhouse_brief harvests irrigation_command irrigation_ledger irrigation_line
+    irrigation_push irrigation_slot plan_journal planner_trigger_ledger positions setpoint_changes
+    setpoint_clamps setpoint_plan setpoint_snapshot shelf_water_lines shelves soil_moisture_targets system_state
+    v_daily_scorecard v_dashboard_energy v_dashboard_gap_replay v_dashboard_relay_day v_dashboard_review
+    v_data_gaps_unreplayed v_desired_state_current v_dli_daily v_irrigation_day_coverage v_irrigation_line_state
+    v_position_current v_relay_counter_reconciliation_daily v_sensor_staleness v_water_attribution_daily
+    v_water_event_attribution v_water_meter_daily v_water_relay_runs water_meter_events
+    water_meter_materializer_state weather_forecast zones
+""".split()
+WRITES = {
+    "activity_log": "INSERT",
+    "crop_events": "INSERT",
+    "crop_occupancy": "INSERT",
+    "crops": "INSERT",
+    "dashboard_session": "DELETE INSERT",
+    "desired_state": "INSERT",
+    "greenhouse_brief": "DELETE INSERT",
+    "harvests": "INSERT",
+    "irrigation_command": "INSERT",
+    "irrigation_slot": "DELETE INSERT UPDATE",
+}
+UPDATES = {
+    "alert_log": "acknowledged_at acknowledged_by disposition notes resolution resolved_at resolved_by",
+    "crop_band_anchors": "value width_above width_below",
+    "crop_occupancy": "during",
+    "crops": "cleared_at count end_reason expected_harvest is_active notes position position_id stage updated_at variety zone zone_id",
+    "greenhouse_brief": "checked_at outdated_at",
+    "irrigation_line": "check_note checked_at checked_by daily_cap_min enabled manual paused_until reason schedule_member source updated_at updated_by vpd_member vpd_reserve_min",
+    "soil_moisture_targets": "max_pct min_pct notes reason saturation_pct updated_at updated_by updated_source wilt_pct",
+}
+COLUMN_READS = {
+    "dli_validity_intervals": "availability greenhouse_id operator_validated provenance unavailable_reason valid_from valid_to validity_revision",
+    "sensor_registry": "sensor_id trusted",
+}
+SEQUENCES = """
+    activity_log_id_seq crop_events_id_seq crop_occupancy_id_seq crops_id_seq desired_state_id_seq
+    harvests_id_seq irrigation_slot_slot_id_seq
+""".split()
 # Enough rows that each read below takes its populated path. A row per series and anchor for the house
 # gives the band functions complete curves.
 ROWS = """
+INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery');
 INSERT INTO public.climate (ts, temp_avg, rh_avg, vpd_avg, flow_gpm, outdoor_temp_f, outdoor_rh_pct, water_total_gal)
 VALUES (now() - interval '1 minute', 75, 60, 1.2, 0.05, 60, 30, 100);
 INSERT INTO public.diagnostics (ts, firmware_version, uptime_s, heap_bytes, wifi_rssi)
@@ -128,16 +83,6 @@ INSERT INTO public.setpoint_snapshot (ts, parameter, value, zone, band_role) VAL
     (now() - interval '1 minute', 'band_house_temp_high', 80, 'house', 'temp_high'),
     (now() - interval '1 minute', 'mister_engage_kpa', 1.4, NULL, NULL),
     (now() - interval '1 minute', 'fog_escalation_kpa', 0.6, NULL, NULL);
-INSERT INTO public.plan_journal (plan_id, created_at, valid_from, expires_at, lifecycle_status, hypothesis)
-VALUES ('vd74-plan', now() - interval '1 hour', now() - interval '1 hour', now() + interval '6 hours', 'effective',
-        'test');
-INSERT INTO public.setpoint_plan (ts, parameter, value, plan_id, source, created_at, is_active, expires_at) VALUES
-    (now() - interval '30 minutes', 'fog_escalation_kpa', 0.6, 'vd74-plan', 'iris', now() - interval '1 hour', true,
-     now() + interval '6 hours'),
-    (now() + interval '1 hour', 'fog_escalation_kpa', 0.7, 'vd74-plan', 'iris', now() - interval '1 hour', true,
-     now() + interval '6 hours');
-INSERT INTO public.planner_trigger_ledger (event_type, expected_at, due_at, status) VALUES
-    ('SUNRISE', now() - interval '3 hours', now() + interval '1 hour', 'expected');
 INSERT INTO public.alert_log (ts, alert_type, severity, category, sensor_id, message, source, disposition) VALUES
     (now() - interval '2 hours', 'leak_detected', 'critical', 'system', 'water', 'test', 'system', 'open'),
     (now() - interval '2 hours', 'setpoint_delivery_stuck', 'warning', 'system', NULL, 'test', 'system', 'open');
@@ -154,7 +99,7 @@ SELECT 'house', series, anchor, 70, 1, 1
   FROM unnest(ARRAY['temp_low', 'temp_target', 'temp_high', 'vpd_low', 'vpd_target', 'vpd_high']) series
  CROSS JOIN unnest(ARRAY['sr', 'sm', 'ss', 'mid']) anchor;
 """
-# Each function the file grants, called as the services call it.
+# Each function the login may execute, called as the services call it.
 CALLS = {
     "public.fn_band_setpoints(timestamptz)": "SELECT * FROM public.fn_band_setpoints(now())",
     "public.fn_crop_band_value(text,text,timestamptz,text,text,text)": (
@@ -165,47 +110,10 @@ CALLS = {
     "public.fn_irrigation_minutes_daily(date,date)": (
         "SELECT * FROM public.fn_irrigation_minutes_daily(current_date, current_date)"
     ),
-    "public.fn_mcp_armed_assignment_context()": "SELECT * FROM public.fn_mcp_armed_assignment_context()",
+    "public.fn_dli_validity(timestamptz,text)": "SELECT * FROM public.fn_dli_validity(now(), 'vallery')",
+    "verdify_dashboard_runtime.fn_attest_login()": "SELECT verdify_dashboard_runtime.fn_attest_login()",
     "public.fn_zone_vpd_targets(timestamptz)": "SELECT * FROM public.fn_zone_vpd_targets(now())",
 }
-
-
-@dataclass
-class Grants:
-    selects: list[str] = field(default_factory=list)
-    inserts: list[str] = field(default_factory=list)
-    sequences: list[str] = field(default_factory=list)
-    functions: list[str] = field(default_factory=list)
-    columns: dict[str, list[str]] = field(default_factory=dict)
-
-
-def parsed_grants() -> Grants:
-    """284's GRANT statements: the one list every test here reads."""
-    code = re.sub(r"--[^\n]*", "", support.migration_body(MIGRATION))
-    found = Grants()
-    statements = re.findall(rf"GRANT\s+(.+?)\s+ON\s+(SEQUENCE\s+|FUNCTION\s+)?(.+?)\s+TO\s+{DUTY}\s*;", code, re.S)
-    assert len(statements) == len(re.findall(r"\bGRANT\b", code))
-    for privileges, kind, objects in statements:
-        names = re.findall(r"public\.\w+(?:\([^)]*\))?", objects)
-        assert names, objects
-        if kind.strip() == "FUNCTION":
-            assert privileges == "EXECUTE"
-            found.functions += names
-        elif kind.strip() == "SEQUENCE":
-            assert privileges == "USAGE"
-            found.sequences += names
-        elif privileges == "SELECT":
-            found.selects += names
-        elif privileges == "INSERT":
-            found.inserts += names
-        else:
-            columns = re.fullmatch(r"UPDATE\s*\(([^)]*)\)", privileges)
-            assert columns, privileges
-            found.columns[names[0]] = [column.strip() for column in columns[1].split(",")]
-    return found
-
-
-GRANTS = parsed_grants()
 
 
 def run(coro):
@@ -213,7 +121,8 @@ def run(coro):
 
 
 async def connect(user: str | None = None):
-    return await asyncpg.connect(DSN, user=user) if user else await asyncpg.connect(DSN)
+    dsn = isolated_mutation_test_dsn()
+    return await asyncpg.connect(dsn, user=user) if user else await asyncpg.connect(dsn)
 
 
 async def reach(conn, login: str) -> dict[str, set]:
@@ -258,47 +167,17 @@ async def reach(conn, login: str) -> dict[str, set]:
     }
 
 
-async def install() -> dict[str, dict[str, set]]:
-    conn = await connect()
+async def install() -> None:
+    owner = await connect(OWNER)
     try:
-        fresh = await conn.fetchval(
-            "SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) AND to_regnamespace($1) IS NULL", DUTY
-        )
-        if not fresh:
-            pytest.fail("test_dashboard_db_284 needs a fresh server: the dashboard duty already exists")
-        await support.prepare_irrigation_tables(conn)
-        sections = support.schema_sections()
-        await conn.execute("SET ROLE verdify")
-        try:
-            await conn.execute("SET check_function_bodies = false")
-            await conn.execute("\n".join(sections[(name, kind, "public")] for name, kind in OBJECTS))
-            await conn.execute("RESET check_function_bodies")
-            # Now (API-02) reads the controller-health columns 314 and 315 added after the dump; no grant changes.
-            await conn.execute(support.diagnostics_health_columns_sql())
-            await conn.execute(STAND_IN)
-            await conn.execute(HELPER_ACLS)
-            await conn.execute(
-                "SET search_path = pg_catalog, public, pg_temp;\n" + support.migration_body(DESIRED_STATE_MIGRATION)
-            )
-            await conn.execute("RESET search_path")
-        finally:
-            await conn.execute("RESET ROLE")
-        await conn.execute(ROWS)
-        before = {login: await reach(conn, login) for login in (LOGIN, *OTHER_LOGINS)}
-        await conn.execute("SET ROLE verdify")
-        try:
-            await conn.execute("SET search_path = pg_catalog, public, pg_temp;\n" + support.migration_body(MIGRATION))
-            await conn.execute("RESET search_path")
-        finally:
-            await conn.execute("RESET ROLE")
-        return before
+        await owner.execute(ROWS)
     finally:
-        await conn.close()
+        await owner.close()
 
 
 @pytest.fixture(scope="module")
-def before():
-    return run(install())
+def seeded(campaign_dsn):
+    run(install())
 
 
 async def attempts(statements) -> list[str]:
@@ -323,38 +202,22 @@ async def attempts(statements) -> list[str]:
     return outcomes
 
 
-def test_the_parsed_list_has_each_kind_of_grant():
-    assert "public.climate" in GRANTS.selects and "public.v_active_plan" in GRANTS.selects
-    assert GRANTS.inserts == ["public.desired_state", "public.activity_log"]
-    assert GRANTS.sequences == ["public.desired_state_id_seq", "public.activity_log_id_seq"]
-    assert set(GRANTS.functions) == set(CALLS)
-    # The issue's column lists, so a wider grant cannot pass the update test below by widening what it parses.
-    assert GRANTS.columns == {
-        "public.alert_log": [
-            "disposition",
-            "acknowledged_at",
-            "acknowledged_by",
-            "notes",
-            "resolved_at",
-            "resolved_by",
-            "resolution",
-        ],
-        "public.crop_band_anchors": ["value", "width_below", "width_above"],
-    }
+def test_the_login_reads_each_listed_relation(seeded):
+    assert run(attempts([(f"SELECT * FROM public.{name} LIMIT 1",) for name in READS])) == [OK] * len(READS)
 
 
-def test_the_login_reads_each_listed_relation_and_nothing_before_284(before):
-    assert run(attempts([(f"SELECT * FROM {name} LIMIT 1",) for name in GRANTS.selects])) == [OK] * len(GRANTS.selects)
-    held = {name for name, _ in before[LOGIN]["relations"]}
-    assert not held & set(GRANTS.selects)  # 283 keeps its own grants; 284 repeats none of them
+def test_the_login_reads_only_the_listed_columns_of_a_relation(seeded):
+    for name, columns in COLUMN_READS.items():
+        assert run(
+            attempts([(f"SELECT {columns.replace(' ', ', ')} FROM public.{name}",), (f"SELECT * FROM public.{name}",)])
+        ) == [OK, DENIED], name
 
 
-def test_the_login_executes_each_listed_function(before):
-    # test_284_adds_exactly_its_list_to_the_login_and_nothing_to_any_other shows it held none of them before.
-    assert run(attempts([(CALLS[name],) for name in GRANTS.functions])) == [OK] * len(GRANTS.functions)
+def test_the_login_executes_each_listed_function(seeded):
+    assert run(attempts([(call,) for call in CALLS.values()])) == [OK] * len(CALLS)
 
 
-def test_the_band_functions_return_values_through_the_helpers_beneath_them(before):
+def test_the_band_functions_return_values_through_the_helpers_beneath_them(seeded):
     async def check():
         conn = await connect(LOGIN)
         try:
@@ -373,7 +236,7 @@ def test_the_band_functions_return_values_through_the_helpers_beneath_them(befor
     assert equip is False  # the newest fan1 row
 
 
-def test_the_login_inserts_desired_state_and_activity_log_with_their_sequences(before):
+def test_the_login_inserts_desired_state_and_activity_log_with_their_sequences(seeded):
     async def check():
         conn = await connect(LOGIN)
         transaction = conn.transaction()
@@ -397,29 +260,31 @@ def test_the_login_inserts_desired_state_and_activity_log_with_their_sequences(b
     assert desired["id"] > 0 and desired["manual"] is True and activity > 0 and current == 1.5
 
 
-@pytest.mark.parametrize("name", sorted(GRANTS.columns))
-def test_the_login_updates_only_the_listed_columns(before, name):
+@pytest.mark.parametrize("name", ["alert_log", "crop_band_anchors"])
+def test_the_login_updates_only_the_listed_columns(seeded, name):
     async def fetch():
         conn = await connect()
         try:
             rows = await conn.fetch(
                 "SELECT attname::text FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 "
                 "AND NOT attisdropped ORDER BY attnum",
-                name,
+                f"public.{name}",
             )
-            row_id = await conn.fetchval(f"SELECT min(id) FROM {name}")
+            row_id = await conn.fetchval(f"SELECT min(id) FROM public.{name}")
             return [row[0] for row in rows], row_id
         finally:
             await conn.close()
 
     columns, row_id = run(fetch())
-    granted = GRANTS.columns[name]
+    granted = UPDATES[name].split()
     assert set(granted) < set(columns)
-    outcomes = run(attempts([(f"UPDATE {name} SET {column} = {column} WHERE id = $1", row_id) for column in columns]))
+    outcomes = run(
+        attempts([(f"UPDATE public.{name} SET {column} = {column} WHERE id = $1", row_id) for column in columns])
+    )
     assert dict(zip(columns, outcomes, strict=True)) == {c: OK if c in granted else DENIED for c in columns}
 
 
-def test_ack_resolve_and_a_band_write_run_as_the_services_run_them(before):
+def test_ack_resolve_and_a_band_write_run_as_the_services_run_them(seeded):
     """The columns of verdify_services' statements, and the updated_at triggers with no column grant."""
 
     async def check():
@@ -455,7 +320,7 @@ def test_ack_resolve_and_a_band_write_run_as_the_services_run_them(before):
     assert len(anchors) == 4 and all(row["moved"] for row in anchors) and widths == "UPDATE 4"
 
 
-def test_the_login_is_refused_everything_else(before):
+def test_the_login_is_refused_everything_else(seeded):
     statements = {
         "INSERT INTO public.setpoint_changes (ts, parameter, value, source) VALUES (now(), 'x', 1, 'manual')": DENIED,
         "UPDATE public.setpoint_changes SET value = 1": DENIED,
@@ -463,11 +328,6 @@ def test_the_login_is_refused_everything_else(before):
         "INSERT INTO public.setpoint_plan (ts, parameter, value, plan_id) VALUES (now(), 'x', 1, 'x')": DENIED,
         "UPDATE public.setpoint_plan SET value = 1": DENIED,
         "DELETE FROM public.setpoint_plan": DENIED,
-        "SELECT * FROM public.control_experiments LIMIT 1": DENIED,
-        "SELECT * FROM public.control_assignments LIMIT 1": DENIED,
-        "SELECT * FROM public.effective_policy_vectors LIMIT 1": DENIED,
-        "SELECT * FROM public.policy_delivery_outbox LIMIT 1": DENIED,
-        "SELECT * FROM public.policy_exposures LIMIT 1": DENIED,
         "SELECT * FROM public.v_greenhouse_now LIMIT 1": DENIED,
         "UPDATE public.desired_state SET value = 1": DENIED,
         "DELETE FROM public.desired_state": DENIED,
@@ -487,30 +347,31 @@ def test_the_login_is_refused_everything_else(before):
     assert dict(zip(statements, run(attempts([(sql,) for sql in statements])), strict=True)) == statements
 
 
-def test_284_adds_exactly_its_list_to_the_login_and_nothing_to_any_other(before):
-    async def after():
+def test_the_login_holds_exactly_the_listed_rights(seeded):
+    async def held():
         conn = await connect()
         try:
-            names = await conn.fetch("SELECT unnest($1::text[])::regprocedure::text AS name", GRANTS.functions)
-            return {login: await reach(conn, login) for login in (LOGIN, *OTHER_LOGINS)}, {row["name"] for row in names}
+            names = await conn.fetch("SELECT unnest($1::text[])::regprocedure::text AS name", list(CALLS))
+            return await reach(conn, LOGIN), {row["name"] for row in names}
         finally:
             await conn.close()
 
-    now, functions = run(after())
-    expected = {
-        "relations": {(name, "SELECT") for name in GRANTS.selects} | {(name, "INSERT") for name in GRANTS.inserts},
-        "columns": {(name, column, "UPDATE") for name, columns in GRANTS.columns.items() for column in columns},
-        "sequences": {(name, "USAGE") for name in GRANTS.sequences},
+    now, functions = run(held())
+    assert now == {
+        "relations": {(f"public.{name}", "SELECT") for name in READS}
+        | {(f"public.{name}", privilege) for name, listed in WRITES.items() for privilege in listed.split()},
+        "columns": {
+            (f"public.{name}", column, privilege)
+            for privilege, columns in (("UPDATE", UPDATES), ("SELECT", COLUMN_READS))
+            for name, listed in columns.items()
+            for column in listed.split()
+        },
+        "sequences": {(f"public.{name}", "USAGE") for name in SEQUENCES},
         "functions": functions,
     }
-    for kind, added in expected.items():
-        assert now[LOGIN][kind] - before[LOGIN][kind] == added, kind
-        assert before[LOGIN][kind] <= now[LOGIN][kind], kind
-    for login in OTHER_LOGINS:
-        assert now[login] == before[login], login
 
 
-def test_the_login_still_attests(before):
+def test_the_login_still_attests(seeded):
     async def check():
         conn = await connect(LOGIN)
         try:
@@ -521,8 +382,8 @@ def test_the_login_still_attests(before):
     assert run(check()) is True
 
 
-def test_the_operator_api_reads_run_as_the_login(before):
-    """/v1/now and /v1/equipment: what answered 503 until these grants."""
+def test_the_operator_api_reads_run_as_the_login(seeded):
+    """/v1/now and /v1/equipment."""
 
     async def check():
         conn = await connect(LOGIN)

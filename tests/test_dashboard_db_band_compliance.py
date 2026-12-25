@@ -1,13 +1,10 @@
-"""Migration 290 (#1358) on a private TimescaleDB: time in band graded against the band the controller served.
+"""Time in band is graded against the band the controller served, on production's schema.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The test loads db/schema.sql, creates the matview-refresh duty
-and login with migration 276's shape, then runs the statements between 290's $predecessor$ and $successor$ blocks
-(those compare production digest literals; the rolled-back native qualification proves them). It writes one
-America/Denver day of 20 s climate with a hole and a NaN, and band_house_* audit rows every 300 s (+17 s, as the
-dispatcher writes them) with a one-hour gap and a half-hour gap in vpd_high alone, then checks every 5-minute grade
-against an independent Python reading of the definition, the day's rollup, the copy into daily_summary, and the
-CronJob's call: only the duty login may make it, and it fills the missing days back to 2026-09-01.
+One America/Denver day of 20 s climate has a hole and a NaN. The band_house_* audit rows come every 300 s (+17 s, as
+the dispatcher writes them) with a one-hour gap, and a half-hour gap in vpd_high alone. Every 5-minute grade is
+checked against an independent Python reading of the definition. The day's rollup, its copy in daily_summary and the
+scorecard have to agree with the grades. Only the login of the refresh job may refresh, and it fills the missing days
+back to 2026-09-01.
 """
 
 import asyncio
@@ -24,7 +21,6 @@ import pytest
 from conftest import isolated_mutation_test_dsn
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/290-band-compliance.sql"
 OWNER = "verdify"
 LOGIN = "verdify_matview_refresh_runtime_login"
 DENVER = ZoneInfo("America/Denver")
@@ -46,29 +42,6 @@ BEGIN
     END IF;
 END $roles$;
 """
-
-# Migration 276's matview-refresh duty: a NOLOGIN duty with USAGE on its own schema and a login that holds only it.
-REFRESH_DUTY = """
-DO $duty$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verdify_matview_refresh_runtime') THEN
-        CREATE ROLE verdify_matview_refresh_runtime NOLOGIN NOINHERIT;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verdify_matview_refresh_runtime_login') THEN
-        CREATE ROLE verdify_matview_refresh_runtime_login LOGIN INHERIT;
-    END IF;
-END $duty$;
-GRANT verdify_matview_refresh_runtime TO verdify_matview_refresh_runtime_login;
-CREATE SCHEMA IF NOT EXISTS verdify_matview_refresh_runtime;
-GRANT USAGE ON SCHEMA verdify_matview_refresh_runtime TO verdify_matview_refresh_runtime;
-CREATE MATERIALIZED VIEW IF NOT EXISTS public.mv_zone_band_grade AS SELECT now() AS bucket WITH NO DATA;
-"""
-
-
-def migration_body() -> str:
-    sql = MIGRATION.read_text()
-    assert sql.count("END $predecessor$;") == 1 and sql.count("DO $successor$") == 1
-    return sql.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
 
 
 def schema_script() -> str:
@@ -131,45 +104,42 @@ def band_rows() -> list[tuple[datetime, str, float]]:
     return rows
 
 
-async def install(dsn: str) -> None:
-    admin = await connect(dsn)
-    try:
-        if await admin.fetchval("SELECT to_regclass('public.daily_band_compliance') IS NOT NULL"):
-            pytest.fail("test_dashboard_db_band_compliance needs a fresh database")
-    finally:
-        await admin.close()
-    await as_admin(dsn, PRODUCTION_ROLES)
-    await as_admin(dsn, schema_script())
-    await as_admin(dsn, REFRESH_DUTY)
+async def seed(dsn: str, columns: tuple[str, ...], climate: list[tuple], bands: list[tuple], days=()) -> None:
+    """The greenhouse, its readings, the audit rows (ts, role, value) of the house band, and a summary row a day."""
     owner = await connect(dsn, OWNER)
     try:
-        await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + migration_body())
-        await owner.execute(
-            "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
-        )
+        await owner.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery')")
         await owner.executemany(
-            "INSERT INTO public.climate (ts, greenhouse_id, temp_avg, vpd_avg) VALUES ($1, 'vallery', $2, $3)",
-            readings(),
+            f"INSERT INTO public.climate ({', '.join(columns)}) "
+            f"VALUES ({', '.join(f'${i + 1}' for i in range(len(columns)))})",
+            climate,
         )
         await owner.executemany(
             "INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id, zone, band_role) "
             "VALUES ($1, 'band_house_' || $2, $3, 'vallery', 'house', $2)",
-            band_rows(),
+            bands,
         )
-        await owner.execute(
-            "INSERT INTO public.daily_summary (date, greenhouse_id, temp_compliance_pct, vpd_compliance_pct) "
-            "VALUES ($1, 'vallery', 26.8, 72.3)",
-            DAY,
+        await owner.executemany(
+            "INSERT INTO public.daily_summary (date, greenhouse_id) VALUES ($1, 'vallery')", [(day,) for day in days]
         )
     finally:
         await owner.close()
 
 
+async def install(dsn: str) -> None:
+    await seed(dsn, ("ts", "temp_avg", "vpd_avg"), readings(), band_rows())
+    # The store has to replace these two shares.
+    await as_admin(
+        dsn,
+        "INSERT INTO public.daily_summary (date, greenhouse_id, temp_compliance_pct, vpd_compliance_pct) "
+        f"VALUES ('{DAY}', 'vallery', 26.8, 72.3)",
+    )
+
+
 @pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    asyncio.run(install(value))
-    return value
+def dsn(campaign_dsn):
+    asyncio.run(install(campaign_dsn))
+    return campaign_dsn
 
 
 def run(coroutine):

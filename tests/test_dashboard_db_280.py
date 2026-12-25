@@ -1,129 +1,40 @@
-"""Migration 280 (VD-30) on a private TimescaleDB: grants, the wake and idempotency, as each login.
+"""The desired state and the activity log on production's schema, as the MCP and ingestor logins.
 
-The CI campaign step starts a fresh server for each
-tests/test_dashboard_db_*.py file and sets VERDIFY_ISOLATED_TEST_DSN; without
-it this file skips, and a skip fails campaign qualification. The test loads
-db/schema.sql, creates the ingestor and MCP duties and logins with migration
-217's and 259's attributes, then runs the statements between the migration's
-$predecessor$ and $successor$ blocks. Those two blocks compare production
-digest literals, so the rolled-back native qualification on the production
-catalog proves them and the first sync proves attestation live.
+MCP appends to both tables and never writes setpoint_changes; the ingestor reads the desired state and appends to the
+activity log. The tables are append-only, one insert statement sends one empty wake, a request id applies once for each
+source, and MCP changes only the three value columns of a band anchor. Every check runs as the real login with
+production's grants.
 """
 
 import asyncio
-import os
 import uuid
-from pathlib import Path
 
 import asyncpg
 import pytest
-from conftest import isolated_mutation_test_dsn
+from campaign_schema import OWNER
 
-ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/280-desired-state-activity-log.sql"
 INGESTOR = "verdify_ingestor_runtime_login"
 MCP = "verdify_mcp_runtime_login"
-OWNER = "verdify"
 DENIED = asyncpg.exceptions.InsufficientPrivilegeError  # SQLSTATE 42501
-
-# Production's owner is the bootstrap superuser; db/schema.sql also grants to twin_ro.
-PRODUCTION_ROLES = """
-DO $roles$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verdify') THEN
-        CREATE ROLE verdify SUPERUSER LOGIN;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'twin_ro') THEN
-        CREATE ROLE twin_ro NOLOGIN;
-    END IF;
-END $roles$;
-"""
-
-# Migration 217 (ingestor) and 258/259 (MCP): a NOLOGIN NOINHERIT duty and an
-# INHERIT login that holds only that duty; USAGE on public as both granted it.
-RUNTIME_ROLES = """
-DO $runtime$
-DECLARE duty text;
-BEGIN
-    FOREACH duty IN ARRAY ARRAY['verdify_ingestor_runtime', 'verdify_mcp_runtime'] LOOP
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = duty) THEN
-            EXECUTE format('CREATE ROLE %I NOLOGIN', duty);
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = duty || '_login') THEN
-            EXECUTE format('CREATE ROLE %I LOGIN', duty || '_login');
-        END IF;
-        EXECUTE format('ALTER ROLE %I NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE '
-                       'NOREPLICATION NOBYPASSRLS', duty);
-        EXECUTE format('ALTER ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE '
-                       'NOREPLICATION NOBYPASSRLS', duty || '_login');
-        EXECUTE format('ALTER ROLE %I SET search_path = pg_catalog, public, pg_temp', duty);
-        EXECUTE format('ALTER ROLE %I SET search_path = pg_catalog, public, pg_temp', duty || '_login');
-        EXECUTE format('GRANT %I TO %I WITH ADMIN FALSE, INHERIT TRUE, SET TRUE', duty, duty || '_login');
-        EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', duty);
-    END LOOP;
-END $runtime$;
--- The predecessor reads these checks rely on: MCP reads both tables (259, 261).
-GRANT SELECT ON public.setpoint_changes, public.crop_band_anchors TO verdify_mcp_runtime;
-"""
-
-
-def migration_body() -> str:
-    """The statements 280 runs between its predecessor and successor blocks."""
-    sql = MIGRATION.read_text()
-    assert sql.count("END $predecessor$;") == 1 and sql.count("DO $successor$") == 1
-    return sql.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
-
-
-def schema_script() -> str:
-    # pg_dump wraps the dump in psql \restrict meta-commands; the server needs only the SQL.
-    lines = (ROOT / "db/schema.sql").read_text().splitlines()
-    return "\n".join(line for line in lines if not line.startswith("\\"))
-
-
-def private_dsn() -> str:
-    if not os.environ.get("VERDIFY_ISOLATED_TEST_DSN"):
-        pytest.skip("needs the private TimescaleDB of the campaign step (VERDIFY_ISOLATED_TEST_DSN)")
-    return isolated_mutation_test_dsn()
 
 
 async def connect(dsn: str, user: str | None = None) -> asyncpg.Connection:
     return await asyncpg.connect(dsn, user=user) if user else await asyncpg.connect(dsn)
 
 
-async def as_admin(dsn: str, sql: str) -> None:
-    admin = await connect(dsn)
-    try:
-        await admin.execute(sql)
-    finally:
-        await admin.close()
-
-
-async def install(dsn: str) -> None:
-    admin = await connect(dsn)
-    try:
-        if await admin.fetchval("SELECT to_regclass('public.desired_state') IS NOT NULL"):
-            pytest.fail("test_dashboard_db_280 needs a fresh database: public.desired_state already exists")
-    finally:
-        await admin.close()
-    await as_admin(dsn, PRODUCTION_ROLES)
-    # Its own session: the dump creates the extensions first and leaves search_path empty.
-    await as_admin(dsn, schema_script())
-    await as_admin(dsn, RUNTIME_ROLES)
+async def add_greenhouse(dsn: str) -> None:
+    """The row that the foreign keys of the alerts, the band anchors and the crops need."""
     owner = await connect(dsn, OWNER)
     try:
-        await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + migration_body())
-        await owner.execute(
-            "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
-        )
+        await owner.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery')")
     finally:
         await owner.close()
 
 
 @pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    asyncio.run(install(value))
-    return value
+def dsn(campaign_dsn):
+    asyncio.run(add_greenhouse(campaign_dsn))
+    return campaign_dsn
 
 
 def run(coroutine):
@@ -315,21 +226,20 @@ def test_one_insert_statement_sends_exactly_one_empty_wake(dsn):
 def test_request_id_applies_once_per_source(dsn):
     async def check():
         insert = (
-            "INSERT INTO public.activity_log (source, actor, action, target, detail, request_id, request_sha256, "
-            "experiment_id) VALUES ($1, 'db-test', 'setting.write', 'mister_engage_kpa', '{\"value\": 1.55}', $2, "
-            "$3, $4)"
+            "INSERT INTO public.activity_log (source, actor, action, target, detail, request_id, request_sha256) "
+            "VALUES ($1, 'db-test', 'setting.write', 'mister_engage_kpa', '{\"value\": 1.55}', $2, $3)"
         )
-        request, experiment = uuid.uuid4(), uuid.uuid4()
+        request = uuid.uuid4()
         mcp = await connect(dsn, MCP)
         try:
-            await mcp.execute(insert, "agent:db-test", request, b"\x01" * 32, experiment)
+            await mcp.execute(insert, "agent:db-test", request, b"\x01" * 32)
             with pytest.raises(asyncpg.exceptions.UniqueViolationError):
-                await mcp.execute(insert, "agent:db-test", request, b"\x02" * 32, None)
-            await mcp.execute(insert, "dashboard", request, b"\x01" * 32, None)  # another source may reuse it
-            await mcp.execute(insert, "agent:db-test", None, None, None)
-            await mcp.execute(insert, "agent:db-test", None, None, None)  # NULL request ids never collide
+                await mcp.execute(insert, "agent:db-test", request, b"\x02" * 32)
+            await mcp.execute(insert, "dashboard", request, b"\x01" * 32)  # another source may reuse it
+            await mcp.execute(insert, "agent:db-test", None, None)
+            await mcp.execute(insert, "agent:db-test", None, None)  # NULL request ids never collide
             rows = await mcp.fetch(
-                "SELECT source, request_id, experiment_id, greenhouse_id FROM public.activity_log "
+                "SELECT source, request_id, greenhouse_id FROM public.activity_log "
                 "WHERE target = 'mister_engage_kpa' ORDER BY id"
             )
         finally:
@@ -340,7 +250,7 @@ def test_request_id_applies_once_per_source(dsn):
             ("agent:db-test", None),
             ("agent:db-test", None),
         ]
-        assert rows[0]["experiment_id"] == experiment and {row["greenhouse_id"] for row in rows} == {"vallery"}
+        assert {row["greenhouse_id"] for row in rows} == {"vallery"}
 
     run(check())
 

@@ -1,88 +1,39 @@
-"""verdify_services.settings and .alerts on a private TimescaleDB (VD-67, #1180), as the MCP login.
+"""The settings and alerts services on production's schema, as the MCP login with its real grants.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The database is prepared as
-tests/test_dashboard_db_services.py prepares it (db/schema.sql, the ingestor and MCP logins, migration 280).
-The MCP login then gets exactly the 259 and 261 grants the services use, read from those migrations, so a
-statement production would refuse fails here too.
-
-Covers the acceptance criteria that need PostgreSQL: writes and snapping, the manual rule, the crop band rows
-(fn_zone_vpd_targets and band_anchors.crop_band_anchor_values see the move), the status reasons with their
-since, the alert merge with its stable id and one count, ack and resolve, and the open set.
+Covers what needs PostgreSQL: writes and snapping, the manual rule, the crop band rows (fn_zone_vpd_targets and
+band_anchors.crop_band_anchor_values see the move), the status reasons with their since, the alert merge with its
+stable id and one count, ack and resolve, and the open set.
 """
 
 import asyncio
 import importlib.util
 import json
-import re
 import sys
 import uuid
+from pathlib import Path
 
 import pytest
-from test_dashboard_db_280 import MCP, ROOT, connect, install, private_dsn
+from test_dashboard_db_280 import MCP, add_greenhouse, connect
 from test_dashboard_db_services import owner_execute, owner_fetch
 
 from verdify_services import alerts, settings
 from verdify_services.actor import Actor
 from verdify_services.problems import ServiceError
 
+ROOT = Path(__file__).resolve().parents[1]
 PERSON = Actor.person("jason", "operator", owner=True)
 IRIS = Actor.iris()
 AGENT = Actor.agent("db-test")
-MIGRATIONS = (
-    ROOT / "db/migrations/259-mcp-ordinary-runtime-boundary.sql",
-    ROOT / "db/migrations/261-outcome-kpi-ordinary-acl.sql",
-)
-# What the services read and write as the MCP login; each must be a production grant (259 or 261).
-MCP_PRIVILEGES = {
-    "alert_log": {"SELECT", "UPDATE"},
-    "climate": {"SELECT"},
-    "crop_band_anchors": {"SELECT"},
-    "equipment_state": {"SELECT"},
-    "setpoint_changes": {"SELECT"},
-    "setpoint_clamps": {"SELECT"},
-    "setpoint_snapshot": {"SELECT"},
-    "system_state": {"SELECT"},
-}
-MCP_FUNCTIONS = ("public.fn_current_season()", "public.fn_zone_vpd_targets(timestamptz)")
-GRANT = re.compile(
-    r"GRANT\s+([A-Z][A-Z, ]*?)\s+ON\s+(?:TABLE\s+)?(?!FUNCTION|SEQUENCE|SCHEMA)(.+?)\s+TO\s+verdify_mcp_runtime\s*;",
-    re.S,
-)
-
-
-def production_grants() -> dict[str, set[str]]:
-    """Relation → privileges migrations 259 and 261 grant verdify_mcp_runtime (tables and views)."""
-    granted: dict[str, set[str]] = {}
-    for path in MIGRATIONS:
-        for match in GRANT.finditer(path.read_text()):
-            privileges = {privilege.strip() for privilege in match.group(1).split(",")}
-            for relation in match.group(2).split(","):
-                granted.setdefault(relation.strip().removeprefix("public."), set()).update(privileges)
-    return granted
-
-
-def mcp_grants_sql() -> str:
-    granted = production_grants()
-    statements = []
-    for relation, privileges in sorted(MCP_PRIVILEGES.items()):
-        assert privileges <= granted.get(relation, set()), (relation, privileges, granted.get(relation))
-        statements.append(f"GRANT {', '.join(sorted(privileges))} ON public.{relation} TO verdify_mcp_runtime;")
-    executes = MIGRATIONS[1].read_text()
-    assert all(function in executes for function in MCP_FUNCTIONS)  # 261's EXECUTE grants (PUBLIC has them here)
-    return "\n".join(statements)
-
-
-@pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    asyncio.run(install(value))
-    asyncio.run(owner_execute(value, mcp_grants_sql()))
-    return value
 
 
 def run(coroutine):
     return asyncio.run(coroutine)
+
+
+@pytest.fixture(scope="module")
+def dsn(campaign_dsn):
+    run(add_greenhouse(campaign_dsn))
+    return campaign_dsn
 
 
 async def as_mcp(dsn, check):
