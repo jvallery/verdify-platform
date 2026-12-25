@@ -2,114 +2,222 @@
 
 **A real greenhouse, run in the open.**
 
-367 sq ft. Longmont, Colorado. 5,090 feet. 15% humidity. 95°F solar peaks. Mixed crops. One deterministic controller.
+367 sq ft in Longmont, Colorado, at 5,090 feet: dry air, strong sun and cold nights. One deterministic controller runs it, and everything it measures and does is recorded.
 
-The band is the policy: what the house should be at each point of the solar day.
-An ESP32 controller decides climate alone, every second, with one band-edge law
-(`firmware/lib/climate_law.h`) whose thresholds are fixed offsets from the band
-edges and whose constants are compiled from one file. The host serves the band
-and one price (the drying cost limit), stores telemetry, grades compliance and
-raises alerts. The AI reviewer (Iris) reads the record once a day and writes no
-climate value. [docs/CONTROL-ARCHITECTURE.md](docs/CONTROL-ARCHITECTURE.md) is
-the control document.
+Verdify is the whole control system of that greenhouse: the firmware of its ESP32 controller, the service that talks to the controller, the database, the APIs, the operator dashboard, the public lab site and a daily AI review. **A change here can switch real fans, heaters, lights and irrigation valves.**
 
-**[verdify.ai](https://verdify.ai)**
+- [verdify.ai](https://verdify.ai): the project
+- [lab.verdify.ai](https://lab.verdify.ai): the lab notebook, with live charts
+- [graphs.verdify.ai](https://graphs.verdify.ai): the public charts
 
-## Architecture
+## Contents
+
+[How it works](#how-it-works) · [What is in this repository](#what-is-in-this-repository) · [Entry points](#entry-points) · [Dependencies and consumers](#dependencies-and-consumers) · [Setup](#setup) · [Configuration](#configuration) · [Tests and checks](#tests-and-checks) · [Contributing](#contributing) · [Delivery](#delivery) · [Monitoring and troubleshooting](#monitoring-and-troubleshooting) · [Rollback and recovery](#rollback-and-recovery) · [Documents](#documents) · [Ownership and license](#ownership-and-license)
+
+## How it works
+
+The control system has three parts.
+
+1. **The band** is the policy: the owner's temperature and VPD edges across the solar day (sunrise, solar noon, sunset, solar midnight). Only the owner changes it, in the dashboard. The controller stores it.
+2. **The controller** decides climate alone, every second, with one band-edge law ([`firmware/lib/climate_law.h`](firmware/lib/climate_law.h)). Its thresholds are fixed offsets from the band edges, and its constants are compiled from one file, [`verdify_schemas/climate_law.yaml`](verdify_schemas/climate_law.yaml). Inside the band only the electric heater works steadily; every other action starts at an edge. The protection limits (100°F and 40°F) do not depend on the band or the host.
+3. **The reviewer** (Iris) reads the daily record once a day and writes a short review. It may propose band edits with their simulated price. It writes no climate value.
 
 ```
 crop_band_anchors (DB) + drying cost limit (DB) + operator switches, irrigation, lighting
-  └── Ingestor (the only device writer): pushes on change or readback mismatch,
-      confirms every pushed value by its readback, stores telemetry, grades, alerts
+  └── Ingestor (the only writer to the controller): pushes on change or readback mismatch,
+      confirms pushed values by their readback, stores telemetry, grades, alerts
         └── ESP32 controller: band curve from stored anchors and its clock,
             the band-edge law every second, relay layer, irrigation engine,
             lighting, gap log in flash
 
 TimescaleDB (telemetry, relay events, band, settings, compliance, daily record, alerts)
-  ├── Operator dashboard (dashboard.verdify.ai: band editor, settings, water, review)
-  ├── Grafana (public and private dashboards)
-  ├── FastAPI (public and operator APIs, product metrics)
+  ├── Operator API and dashboard (dashboard.verdify.ai: band editor, settings, water, review)
+  ├── Public API (api.verdify.ai: health, pictures, charts, contact form)
   ├── MCP server (typed read tools, irrigation tools, operator switches)
-  └── Quartz (static lab site with embedded panels)
+  ├── Grafana (public and private dashboards)
+  └── Lab publisher (Quartz: the static lab site with embedded panels)
 
 Reviewer (Iris: Hermes hermes-iris → OpenAI GPT-6 Luna / xhigh → MCP): once a day
-reads the daily record and writes one review row; it proposes band edits and
-writes no climate value.
+reads the daily record and writes one review row
 ```
 
-Everything runs in one production environment on k3s; relay control stays local on
-the ESP32, which keeps holding the band with no host, clock or network.
+**When something is away.** The controller keeps running without the host or the network. Without a trusted clock it holds a wider corridor band in place of the owner's band. It keeps the last 24 hours in flash and replays them after a disconnect. Lighting is the one part that cannot run alone: the lamps are switched through Home Assistant, by the setpoint server. The full table is in [docs/CONTROL-ARCHITECTURE.md](docs/CONTROL-ARCHITECTURE.md), which is the control document.
 
-## Components
+**What is measured.** Band compliance, graded in five-minute buckets against the band the controller served; relay cycles and run time; energy and water use; and the drying meter. All of it is in the daily record.
+
+What grows in the greenhouse, and how it is fed, is in [docs/planner/greenhouse-reference.md](docs/planner/greenhouse-reference.md).
+
+## What is in this repository
 
 | Directory | What |
-|-----------|------|
-| `ingestor/` | Python async service — ESP32 data capture, 15 periodic tasks, entity routing |
-| `api/` | FastAPI public API, the operator API behind the dashboard, and the product metrics |
-| `firmware/` | ESPHome YAML + C++ headers: the band-edge climate law (`lib/climate_law.h`), the irrigation engine and lighting |
-| `mcp/` | FastMCP server: typed read tools, irrigation tools and the operator switches for agents |
-| `dashboard/` | The operator web app for `dashboard.verdify.ai` |
-| `deploy/k8s/` | Kustomize sources for production, the dashboard and the descheduler |
-| `scripts/` | Operational scripts: smoke checks, generators, site publishing |
-| `grafana/` | Grafana dashboard JSON + provisioning config (dashboards render into ConfigMaps under `deploy/k8s/components/grafana/`) |
-| `db/` | Schema, analytical views, functions, and migrations |
-| `templates/` | The prompt for the caption of the daily camera pictures |
-| `config/` | AI model config |
-| `tests/` | Smoke, drift, and integration tests |
-| `site/` | Canonical Quartz static-site generator for `lab.verdify.ai` |
+|---|---|
+| [`firmware/`](firmware) | The controller: ESPHome YAML and C++ headers for the climate law, the irrigation engine, lighting and the gap log, with native tests |
+| [`ingestor/`](ingestor) | Async Python service: captures the controller's data, pushes settings and runs 15 periodic tasks |
+| [`api/`](api) | FastAPI: the public API, the operator API behind the dashboard and the product metrics |
+| [`mcp/`](mcp) | FastMCP server: typed read tools, irrigation tools and operator switches for agents |
+| [`dashboard/`](dashboard) | The operator web app: React Router, with a small server that signs people in and forwards to the operator API |
+| [`verdify_schemas/`](verdify_schemas) | The data contract: Pydantic models, the settings registry, the law's constants |
+| [`verdify_services/`](verdify_services) | Reads and writes that the API and the MCP server share |
+| [`verdify_public/`](verdify_public) | The rules for what may appear on public pages |
+| [`db/`](db) | Migrations, the migration runner, views and functions |
+| [`grafana/`](grafana) | Dashboard sources and provisioning |
+| [`site/`](site) | The Quartz generator of the lab site; its pages are in [`deploy/k8s/lab-content/`](deploy/k8s/lab-content) |
+| [`deploy/k8s/`](deploy/k8s) | Kustomize sources for production, the dashboard, the lab pages and the descheduler |
+| [`scripts/`](scripts) | Generators, smoke checks, recovery, firmware release and the lab publisher |
+| [`ci/`](ci), [`.github/`](.github) | The CI steps and workflows |
+| [`tests/`](tests) | Python tests: logic, drift guards, manifests, database, and smoke tests of the live system |
+| [`docs/`](docs) | Architecture, contracts, runbooks, decisions and dated history |
+| [`config/`](config), [`templates/`](templates) | The AI model configuration, and the prompt for the daily picture's caption |
 
-## Development
+Some files are generated: edit the source and run the generator. [docs/agents/contracts.md](docs/agents/contracts.md#generated-files) lists the main ones.
+
+## Entry points
+
+| Program | Starts from | Image recipe |
+|---|---|---|
+| Controller firmware | [`firmware/greenhouse.yaml`](firmware/greenhouse.yaml) | built and signed by a release Job |
+| Ingestor | [`ingestor/ingestor.py`](ingestor/ingestor.py) | [`ingestor/Dockerfile`](ingestor/Dockerfile) |
+| Public API | [`api/main.py`](api/main.py) | [`api/Dockerfile`](api/Dockerfile) |
+| Operator API | [`api/operator_api.py`](api/operator_api.py) | the same image as the public API |
+| MCP server | [`mcp/server.py`](mcp/server.py) | [`mcp/Dockerfile`](mcp/Dockerfile) |
+| Dashboard | [`dashboard/server.mjs`](dashboard/server.mjs) | [`dashboard/Dockerfile`](dashboard/Dockerfile) |
+| Setpoint server (grow lights) | [`scripts/setpoint-server.py`](scripts/setpoint-server.py) | [`scripts/Dockerfile.setpoint-server`](scripts/Dockerfile.setpoint-server) |
+| Migrations | [`db/migrate.sh`](db/migrate.sh) | [`db/Dockerfile.migrate`](db/Dockerfile.migrate) |
+| Lab publisher | [`scripts/lab-publish-k3s.sh`](scripts/lab-publish-k3s.sh) | [`scripts/Dockerfile.lab-publisher`](scripts/Dockerfile.lab-publisher) |
+| Reviewer | [`deploy/k8s/components/hermes-iris/`](deploy/k8s/components/hermes-iris), prompt in [`ingestor/review_prompt.py`](ingestor/review_prompt.py) | an upstream image |
+
+## Dependencies and consumers
+
+**It needs** the greenhouse controller and its probes, two Shelly power meters, Home Assistant (lamps and other entities), a weather station, a Kubernetes cluster with Argo CD, and a model provider for the daily review and the picture caption. The database is PostgreSQL 16 with TimescaleDB.
+
+**It is used by** the operator through the dashboard, visitors of the lab site and the public charts, and agents through the MCP server, which needs a token.
+
+**Kept outside this repository** by the maintainer: DNS, the public entry and certificates, secret values, the Argo CD Application definitions, storage and backups' off-site copies, alert rules, and the website at `verdify.ai`.
+
+## Setup
+
+You need Python 3.12 or newer (CI uses 3.13), `make` and a Unix shell. Building the firmware, the manifests or the dashboard also needs the tools named below.
 
 ```bash
-# Prerequisites: Docker, Python 3.12+ (3.13 preferred for parity with CI/runtime)
-
-# Create/update repo-local tooling environment (.venv)
-make setup
-
-# Full offline pre-merge gate (scripts/ci-local.sh)
-make ci
-
-# Individual commands
-make lint              # Ruff linter
-make format            # Auto-format Python
-make test-firmware     # Native firmware logic tests + replay
-make firmware-check    # Compile ESP32 firmware
-make planner-dry       # Render planner prompt (no API call)
-make test              # tests/, including live-stack smoke tests (needs kubectl + prod access)
-make help              # List all targets
+make setup     # creates .venv from uv.lock
+make lint      # Ruff
+make help      # lists the targets that have a description
 ```
 
-**Tooling:** ruff (lint + format), pytest, pre-commit hooks, and GitHub Actions
-on in-cluster runners. Images are built with Kaniko, pushed to the estate
-registry and promoted by digest pins.
-**Config:** `pyproject.toml` is the single source of truth for deps, lint rules, and test config. `uv.lock` holds the tested version and the hashes of every package these deps bring in: `make setup`, CI and the api, mcp and ingestor images install from it. After a change of a dependency run `uv lock` (uv 0.12 or newer) and commit both files. The setpoint server and lab publisher images keep their own lists.
+- **Python packages:** `pyproject.toml` is the source for dependencies, lint rules and test settings, and `uv.lock` holds the exact versions and hashes. After you change a dependency, run `uv lock` (uv 0.12 or newer) and commit both files. The images of the setpoint server and the lab publisher keep their own lists.
+- **Dashboard:** `dashboard/package.json` names the exact Node and pnpm versions. In `dashboard/`, run `pnpm install --frozen-lockfile`, then `pnpm lint`, `pnpm typecheck`, `pnpm test` or `pnpm build`.
+- **Manifests:** `kustomize build deploy/k8s/overlays/prod` renders production. The render must contain no Secret.
 
-### Agents
+There is no complete local copy of the system. An empty database cannot be built from this repository today: `db/schema.sql` is an old dump, and later migrations check for the state of production. Work with the offline tests and fixtures.
 
-Agent guidance lives in `AGENTS.md`, which Claude Code and Codex both read.
+## Configuration
 
-## The Greenhouse
+- **Environment:** [`.env.example`](.env.example) lists the variables with example values. Never commit a filled-in copy.
+- **Production:** settings are in the manifests under `deploy/k8s/`. [`deploy/k8s/SECRETS.md`](deploy/k8s/SECRETS.md) is the contract for the names and keys of secrets; the values are never here.
+- **Greenhouse settings:** [`verdify_schemas/tunable_registry.py`](verdify_schemas/tunable_registry.py) is the contract between host and firmware: range, step, owner and readback of each setting.
+- **Device writes** happen only where `VERDIFY_DEVICE_WRITE_ENABLED=1`, which only the production overlay sets. Never set it in a development environment.
 
-The control system has three parts:
+## Tests and checks
 
-1. **The band**: the owner's temperature and VPD edges across the solar day
-   (sunrise, solar noon, sunset, solar midnight), edited in the dashboard and
-   stored on the controller.
-2. **The controller**: the band-edge law, every second, on the ESP32. Inside the
-   band only the electric heater works steadily; every other action starts at an
-   edge. Protection limits (100°F and 40°F) hold whatever the host does.
-3. **The reviewer**: Iris reads the daily record once a day, writes a short
-   review and may propose band edits with their simulated price. Only the owner
-   changes the band.
+Run one focused check while you work, and let the pull request run the full gate.
 
-Telemetry, readbacks, dashboards and the lab notebook show what happened.
+```bash
+make lint
+.venv/bin/python -m pytest -q tests/test_public_api.py   # one test file
+make test-irrigation-program                             # one native firmware suite
+make test-climate-law                                    # the climate law
+make planner-dry                                         # the review prompt, from a fixture
+make migration-rollback-safety                           # classifies the migrations
+```
 
-## KPIs
+| Command | Note |
+|---|---|
+| `make ci` | The full offline gate ([`scripts/ci-local.sh`](scripts/ci-local.sh)). Heavy: CI runs it for you |
+| `make test-firmware` | All native firmware tests and the replay over the recorded data |
+| `make firmware-check` | Compiles the firmware and flashes nothing. Heavy |
+| `make climate-law-sim` | Closed-loop simulation over a weather year. Meant for CI |
 
-Band compliance (graded in five-minute buckets against the band the controller
-served), relay cycles and run time, energy and water use, and the drying meter,
-all in the daily record.
+> [!WARNING]
+> `make test`, `make test-fast`, `make test-v` and `make check` are **not** offline checks: they run against the live system. `greenhouse-quiet-on` and `-off`, `hermes-restart`, `firmware-deploy` and `firmware-rollback` act on the real greenhouse or its services. Read a target before you run it.
 
-## License
+The focused commands for each area are in [docs/agents/contracts.md](docs/agents/contracts.md#focused-commands) and [docs/agents/web.md](docs/agents/web.md).
 
-MIT
+## Contributing
+
+1. Read [AGENTS.md](AGENTS.md). It is the guide for people and coding agents, and it lists the hazards.
+2. Make the smallest complete change on a branch from `main`, and say in the pull request what it changes and why.
+3. Thirteen required checks run on the maintainer's own runners ([docs/ci/ci-contexts.md](docs/ci/ci-contexts.md)). A pull request merges when they are green.
+4. A change to `verdify_schemas/`, `ingestor/entity_map.py` or `mcp/server.py` names the restart that it needs in the pull request.
+
+**From a fork:** the checks refuse pull requests from forks, because the runners are private. A maintainer reads the change and pushes it as a branch of this repository.
+
+**Rules that break things when ignored**
+
+- Never edit an applied migration. Migrations go forward only.
+- Land a schema and its migration before or with the code that uses them. The ingestor drops a row that fails its model.
+- A new controller setting needs a readback.
+- Keep private details out: credentials, addresses, serial numbers and anything about the household.
+
+To report something, open an [issue](https://github.com/jvallery/verdify-platform/issues) with what you saw, where, and when (UTC). For a security problem, open an issue that asks the maintainer to get in touch, and leave out the details.
+
+## Delivery
+
+Production runs on Kubernetes, delivered by Argo CD from `main`. A merge builds the images whose paths changed and proposes their digests in two standing pull requests. What happens next depends on the part.
+
+| Part | How it goes live | How to check it |
+|---|---|---|
+| Dashboard | Merging its image pull request deploys it | `scripts/dashboard-smoke.sh --expected-web-sha <commit>` |
+| Production services | The maintainer merges the image pull request, then syncs the whole Application by hand. Migrations run first | `scripts/k3s-smoke.sh smoke`, and `device-monitor`, which must show exactly one connection to the controller |
+| Lab pages (text) | Merging puts the text on the site within 70 minutes | The page itself |
+| Descheduler | Merge, then a sync by hand | Its next scheduled run |
+| Firmware | Built, signed, verified and flashed by attended release Jobs. Run the preflight before every flash | The running version, then the checks after the flash in the runbook |
+
+These steps need access to the cluster. The exact procedures are in [AGENTS.md](AGENTS.md), [docs/runbooks/prod-promotion.md](docs/runbooks/prod-promotion.md), [docs/runbooks/dashboard.md](docs/runbooks/dashboard.md), [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md) and [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md).
+
+The ingestor, the setpoint server and the database run as single replicas on purpose. Two ingestors would send the controller conflicting commands.
+
+## Monitoring and troubleshooting
+
+- **Alerts:** the ingestor checks the readings every five minutes and keeps one row for each open problem. A critical row reaches the owner; warnings show on the dashboard. [docs/observability/alerts.md](docs/observability/alerts.md) says what rings and what does not.
+- **Metrics:** the operator API exposes the product metrics at `/metrics`. [docs/runbooks/health-coverage-keys.md](docs/runbooks/health-coverage-keys.md) maps each workload to its metric.
+
+| Symptom | Start with |
+|---|---|
+| The house is cold | [house-is-cold.md](docs/runbooks/house-is-cold.md) |
+| The controller does not answer | [controller-is-dead.md](docs/runbooks/controller-is-dead.md) |
+| The database is lost or wrong | [db-backup-pair-restore.md](docs/runbooks/db-backup-pair-restore.md) |
+| Readings arrive late or are missing | [ingestor-source-spool.md](docs/runbooks/ingestor-source-spool.md); then look for `row failed schema validation` in the ingestor's log |
+| A setting does not reach the controller | [writer-staged-reconcile.md](docs/runbooks/writer-staged-reconcile.md) |
+| The lab site is out of date | [lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md) |
+| A sync finished, but old images still run | [laptop-operator.md](docs/runbooks/laptop-operator.md), section 2 |
+
+The complete list is in [docs/runbooks/README.md](docs/runbooks/README.md).
+
+## Rollback and recovery
+
+- **Production:** revert the merge of the image pull request, but keep a migration image that contains every applied migration. Then sync and run the smoke checks again.
+- **Dashboard:** revert its image pull request. To switch off dashboard writes without a release, set `DASHBOARD_WRITES_ENABLED` to `false` in [`deploy/k8s/dashboard/`](deploy/k8s/dashboard).
+- **Firmware:** flash the previous build of the band-edge law, as [the runbook](docs/runbooks/firmware-signed-artifacts.md) describes. Older firmware is not a way back, because the host no longer sends the settings that it expects.
+- **Database:** there is a nightly dump, a daily base backup and a continuous WAL archive, and a restore is rehearsed every week. [db-backup-pair-restore.md](docs/runbooks/db-backup-pair-restore.md) has the procedures. A dropped table comes back only from its archive ([drop-archives.md](docs/runbooks/drop-archives.md)).
+
+Never prune or delete the database or its volumes to make a deployment easier.
+
+## Documents
+
+| Document | Read it for |
+|---|---|
+| [AGENTS.md](AGENTS.md) | Delivery paths, hazards and rules |
+| [docs/CONTROL-ARCHITECTURE.md](docs/CONTROL-ARCHITECTURE.md) | How control works, and what happens when a part is away |
+| [docs/firmware-control-contract.md](docs/firmware-control-contract.md) | The contract between host and firmware |
+| [docs/climate-law-constants.md](docs/climate-law-constants.md) | The constants of the climate law |
+| [docs/agents/contracts.md](docs/agents/contracts.md) | Contracts between the layers, generated files, focused commands |
+| [docs/planner/greenhouse-reference.md](docs/planner/greenhouse-reference.md) | The greenhouse: crops, feeding and equipment |
+| [docs/design/lab-site.md](docs/design/lab-site.md) | What the lab site is, and how to change a sentence |
+| [docs/runbooks/README.md](docs/runbooks/README.md) | All current runbooks |
+| [docs/adr/](docs/adr) | Decisions and their reasons |
+
+The dated reviews, designs and research files under `docs/` are history, not instructions.
+
+## Ownership and license
+
+The repository is maintained by its owner, [@jvallery](https://github.com/jvallery); [OWNERSHIP.md](OWNERSHIP.md) says how to report a problem. The project is meant to be used under the MIT license; the repository does not hold a separate license file yet.
