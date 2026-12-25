@@ -61,6 +61,8 @@ test("the band's points, the drying cost limit and the lights say what they do t
   expect(settingHelp(rowOf("band_vpd_high_mid"))!.effect).toContain("the law runs the fogger, and further above it the misters");
   expect(settingHelp(rowOf("dry_cost_limit_kwh_per_kg"))!.caution).toContain("Drying page");
   expect(settingHelp(rowOf("gl_grow_target_light_minutes"))!.summary).toBe("Minutes of light a day the grow light aims for, counting bright daylight and lamp time.");
+  // The roof's reading only stands in for the light meter in the house (#2369), here and in the texts API-09 serves.
+  expect(settingHelp(rowOf("outdoor_staleness_max_s"))!.effect).toContain("While that meter is silent they go by the weather station on the roof");
   expect(readOnlyWords(rowOf("band_temp_low_sr"))?.label).toBe("Set on Band");
   expect(readOnlyWords(rowOf("dry_cost_limit_kwh_per_kg"))?.label).toBe("Set on Drying");
   expect(readOnlyWords(rowOf("band_house_temp_low"))?.label).toBe("Worked out by the host");

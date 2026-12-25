@@ -459,11 +459,12 @@ _REGISTRY: tuple[MetricBinding, ...] = (
     # light
     _climate(
         "ppfd_umol_m2_s",
-        "PPFD (canopy)",
+        "Light in the house (PPFD)",
         _LIGHT,
         "µmol/m²/s",
         zone="house",
-        note="DFRobot SEN0641 quantum sensor at canopy height (#1184); the lamps hardly reach it",
+        note="The light meter the lamps go by since the second controller update (#2369): a DFRobot SEN0641 at canopy height; the "
+        "lamps themselves hardly reach it",
     ),
     # Daily light integral from that PPFD (migration 308): one value per completed America/Denver day, null with
     # v_dli_daily's reason until a whole day is covered.
@@ -488,7 +489,8 @@ _REGISTRY: tuple[MetricBinding, ...] = (
         "Outdoor illuminance (controller copy)",
         _LIGHT,
         "lx",
-        note="The controller's copy of the Tempest reading, used for grow-light automation",
+        note="The controller's copy of the Tempest reading; the lamps go by it only while the light meter in the house "
+        "cannot be used",
     ),
     _climate("solar_irradiance_w_m2", "Solar irradiance", _LIGHT, "W/m²", note=_TEMPEST),
     _climate("uv_index", "UV index", _LIGHT, "index", note=_TEMPEST),

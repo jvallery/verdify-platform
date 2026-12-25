@@ -33,7 +33,7 @@ export function probeKind(sensor: string): ProbeKind {
   const column = sensor.replace(/^[a-z]+\./, "");
   if (column.startsWith("soil_")) return "soil";
   if (column.startsWith("outdoor_")) return "outdoor";
-  if (column === "lux") return "light";
+  if (column === "lux" || column === "ppfd_umol_m2_s") return "light";
   if (/^(temp|rh)_|_rh$/.test(column)) return "air";
   return "other";
 }

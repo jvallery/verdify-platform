@@ -245,6 +245,11 @@ Take every identity from the build and verify receipts. Never derive one from
 local git or `date`: the archive's short SHA has 8 characters and a local one 9,
 so a recomputed version can never match.
 
+An update may go at any hour and with people in the greenhouse: the live checks below
+decide. A restart ends a watering run that is under way, and the ledger then shows it as
+`short`. Read `irrigation_ledger` after the flash and start the missing pulses or minutes
+with a run-now.
+
 ```sh
 export VERDIFY_DB_BACKEND=kube
 k() { kubectl --context vallery -n verdify-prod "$@"; }
