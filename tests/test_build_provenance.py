@@ -45,14 +45,21 @@ def test_dockerfiles_do_not_override_managed_reserved_oci_labels():
         assert "org.opencontainers.image.source=" in dockerfile
 
 
-def test_lab_publisher_leaves_build_time_to_the_build_script():
-    # The lab publisher's file keeps revision=$GIT_SHA (it is not in
-    # SELECTED_DOCKERFILES above), so the build time is the only label the
-    # recipe must not write: the build script writes it from the real build.
+def test_lab_publisher_leaves_the_reserved_labels_to_the_build_script():
+    # The build script writes the revision and creation date labels from the
+    # checkout it builds (kaniko --label); a LABEL line in the recipe would
+    # override them with build args the workflow does not pass to this image.
+    # The api, mcp and ingestor recipes leave those two labels to the build
+    # script too (SELECTED_DOCKERFILES above); this file keeps source and
+    # title, and the git args and env for the runtime.
     dockerfile = (REPO_ROOT / "scripts/Dockerfile.lab-publisher").read_text()
     assert "org.opencontainers.image.created" not in dockerfile
+    assert "org.opencontainers.image.revision" not in dockerfile
     assert "BUILD_TIME" not in dockerfile
-    assert "org.opencontainers.image.revision=$GIT_SHA" in dockerfile
+    assert 'org.opencontainers.image.source="https://github.com/jvallery/verdify-platform"' in dockerfile
+    assert 'org.opencontainers.image.title="verdify-lab-publisher"' in dockerfile
+    assert "ENV VERDIFY_GIT_SHA=$GIT_SHA" in dockerfile
+    assert "VERDIFY_GIT_REF=$GIT_REF" in dockerfile
 
     # The reproducible-builds timestamp stands before the first RUN that
     # installs or runs Python, and stays an ARG so it never reaches the
