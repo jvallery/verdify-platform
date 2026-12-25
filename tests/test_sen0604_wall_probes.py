@@ -1,6 +1,5 @@
 """Keep the SEN0604 wire settings, published entities and storage bindings aligned."""
 
-import hashlib
 import json
 
 import pytest
@@ -59,17 +58,6 @@ def test_every_temperature_register_is_read_signed():
     converted = [block for block in SENSORS.split("\n  - platform:") if "- lambda: ${modbus_temp_lambda}" in block]
     assert len(converted) == 8  # the six air probes and the two soil probes
     assert all("value_type: S_WORD" in block for block in converted)
-
-
-def test_native_qualification_is_bound_to_exact_migration():
-    migration = ROOT / "db/migrations/322-sen0604-wall-soil-telemetry.sql"
-    receipt = json.loads(
-        (ROOT / "tests/fixtures/322-sen0604-wall-soil-telemetry-native-qualification.json").read_text()
-    )
-    assert receipt["exact_final_migration_sha256"] == hashlib.sha256(migration.read_bytes()).hexdigest()
-    assert receipt["native_fixture"]["all_passed"]
-    assert receipt["final_migration_rollback_verified"]
-    assert receipt["before"] == receipt["after_rollback"]
 
 
 def test_grafana_has_both_walls_all_six_channels_and_direct_ppfd():

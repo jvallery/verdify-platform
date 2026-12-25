@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from c0_release_support import attestation_probe, install_actual_attestation_probe
-from test_c0_migration_delivery import owning as owning
+from c0_release_support import owning as owning
 from test_scorecard_semantics import isolated_pg as plain_pg
 
 from ingestor import partial_energy

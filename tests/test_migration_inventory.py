@@ -1,9 +1,16 @@
-"""Exercise the delivery runner with the registered migration inventory."""
+"""The delivery runner with the registered migrations, all of them at once.
+
+For each migration from 254 on: the digest of its file, its place in the order, the predecessor that it names, the seals
+that it moves, and that the release hook accepts exactly those seals once it is stamped. No migration needs a test file
+of its own for that.
+"""
 
 import hashlib
 import importlib.util
+import itertools
 import json
 import shutil
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +23,22 @@ SPEC = importlib.util.spec_from_file_location(
 delivery = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(delivery)
 NAME = delivery.SUCCESSOR_249
+LOGINS = {"api": "verdify_api_runtime_login", "ingestor": "verdify_ingestor_runtime_login"}
+# The hook takes these five from the ledger alone, so their files are pinned here. Later ones: SUCCESSOR_NNN_SHA256.
+BEFORE_255 = {
+    "250-band-divergence-provenance.sql": "e3d015be232c12a14f7b4e90200dce357861099568f8a140f9f5a1a0deae7f2a",
+    "251-experiment-v2-legacy-expired-recovery-terminalization.sql": "0740d10a6680f58e12245507bb37cb755e9b0fd9c63990d536eba1e27ecfd4eb",
+    "252-fixed-panel-source-history.sql": "144d55f7e667416249412fc297aa00e515907d7ee4866b77c841996aab75b69a",
+    "253-gate-p-sealed-recovery-target.sql": "c47cd3ff31d2665d2299b5d402c189feae40d14d5d0c8c2322be4dec636447d2",
+    "254-post-253-ordinary-login-attestation.sql": "d4f5a0d5366caf4ed74835aa5a768ed8261cd5683afe09a0c1c14b4f07ef1cd8",
+}
+# The recorded qualification of a migration leaves the repository when production has applied it. This is the newest one
+# whose record has left; each later one needs its record before it merges (docs/agents/contracts.md).
+LAST_WITHOUT_RECORD = 349
 SOURCE = ROOT / "db/migrations" / NAME
+# A restored database has other seals than the migration left. Name the migration here when its registered seals were
+# measured again after a restore (docs/runbooks/db-backup-pair-restore.md, step 6).
+RESEALED_AFTER_RESTORE = frozenset()
 
 
 def resource_inventory():
@@ -253,6 +275,7 @@ def test_registered_successors_require_exact_order_bytes_and_seal_transitions():
     files = delivery.inventory(ROOT / "db/migrations")
     names = sorted(name for name in files if int(name[:3]) >= 254)
     delivery.reviewed_post_254(names, files)
+    assert {name: sha for name, sha in files.items() if 250 <= int(name[:3]) <= 254} == BEFORE_255
     previous = {}
     for index, name in enumerate(names):
         key = f"SUCCESSOR_{name[:3]}"
@@ -273,10 +296,116 @@ def test_registered_successors_require_exact_order_bytes_and_seal_transitions():
                 predecessor = names[index - 1]
                 assert predecessor in sql and files[predecessor] in sql, name
             for duty, digest in current.items():
-                if previous[duty] != digest:
+                if previous[duty] != digest and name not in RESEALED_AFTER_RESTORE:
                     if previous[duty] is not None:
                         assert previous[duty] in sql, (name, duty)
                     assert digest in sql, (name, duty)
         previous = current
     with pytest.raises(delivery.DeliveryError, match="unreviewed"):
         delivery.reviewed_post_254([*names, "999-unregistered.sql"], files)
+
+
+def registered():
+    return sorted(name for name in delivery.inventory(ROOT / "db/migrations") if int(name[:3]) >= 254)
+
+
+def seals(name):
+    key = f"SUCCESSOR_{name[:3]}"
+    digests = getattr(delivery, key + "_DIGESTS")
+    return {**{duty: digests[login] for duty, login in LOGINS.items()}, "mcp": getattr(delivery, key + "_MCP_DIGEST")}
+
+
+def test_registered_migrations_run_in_one_transaction_and_hold_no_place_holder():
+    spec = importlib.util.spec_from_file_location(
+        "rollback_safety", ROOT / "scripts/check_migration_rollback_safety.py"
+    )
+    safety = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = safety
+    spec.loader.exec_module(safety)
+    for name in registered():
+        path = ROOT / "db/migrations" / name
+        assert not safety.classify(path).self_committing, name
+        assert "PENDING" not in path.read_text(), name
+        for digest in getattr(delivery, f"SUCCESSOR_{name[:3]}_DIGESTS").values():
+            assert len(set(digest)) > 8, f"{name} still has a place holder for a seal"
+
+
+def database(state):
+    """What the hook reads before and after the runner, from a database with these seals and receipts."""
+    ordinary = {
+        key: state[key.removesuffix("_receipt")] for key in ("api", "ingestor", "api_receipt", "ingestor_receipt")
+    }
+    ordinary |= {"receipt_count": 2, "column_update": None, "table_update": False}
+    granted = ("scorecard", "scorecard_exec", "band_exec", "season_exec", "zone_exec", "anchor_read", "profile_read")
+    mcp = {"mcp": state["mcp"], "mcp_receipt": state["mcp"], "mcp_login": True, "mcp_arm_read": False}
+    mcp |= {"mcp_experiment_read": False, **{f"outcome_{name}": True for name in granted}}
+
+    def read(sql, environment):
+        if "fn_mcp_runtime_boundary_digest" in sql:
+            return json.dumps(mcp)
+        return json.dumps(ordinary) if "fn_runtime_ordinary_boundary_digest" in sql else "a" * 64
+
+    return read
+
+
+def test_the_hook_accepts_the_seals_of_the_newest_stamped_migration_and_no_others(monkeypatch):
+    """The hook reads the seals again after its commit and cannot go back, so a gap in its chain fails that sync."""
+    contract = {"version": delivery.transition.RESOURCE_VERSION, "predecessor_ledger_sha256": "a" * 64}
+    names = registered()
+    for index, name in enumerate(names):
+        if int(name[:3]) < delivery.OBSERVED_MINUTE_COLUMN_DROP_SEQ:
+            continue
+        monkeypatch.setattr(delivery, "psql", database(seals(name)))
+        delivery.verify_post_249(contract, {}, later=names[: index + 1])
+        for duty in seals(name):
+            monkeypatch.setattr(delivery, "psql", database({**seals(name), duty: "0" * 64}))
+            with pytest.raises(delivery.DeliveryError, match="boundary is not exact"):
+                delivery.verify_post_249(contract, {}, later=names[: index + 1])
+
+
+def test_the_resource_contract_requires_the_timescaledb_version_that_the_ledger_says():
+    """The hook compares it with the live version before the runner starts, so an update counts once it is stamped."""
+    files = delivery.inventory(ROOT / "db/migrations")
+    rows, stamped = {}, set()
+    for name, sha, version in delivery.TIMESCALE_UPDATES:
+        assert files[name] == sha and f"UPDATE TO '{version}'" in (ROOT / "db/migrations" / name).read_text()
+        before = delivery.resource_timescale_version(rows)
+        rows[("db/migrations", "db/migrations/" + name)] = {"sha256": sha}
+        assert before != delivery.resource_timescale_version(rows) == version
+        drifted = {**rows, ("db/migrations", "db/migrations/" + name): {"sha256": "0" * 64}}
+        with pytest.raises(delivery.DeliveryError, match="successor source drift"):
+            delivery.resource_timescale_version(drifted)
+        stamped.add(name)
+    updates = {
+        name
+        for name in registered()
+        if "\nALTER EXTENSION timescaledb UPDATE" in (ROOT / "db/migrations" / name).read_text()
+        or "first-command ALTER EXTENSION timescaledb" in (ROOT / "db/migrations" / name).read_text()
+    }
+    assert updates == stamped
+
+
+def recorded_qualification(name, before):
+    """What scripts/qualify-migration-successor.py measured for this exact file on a copy of production."""
+    record = ROOT / "tests/fixtures" / f"{Path(name).stem}-native-qualification.json"
+    assert record.exists(), (
+        f"{name}: run scripts/qualify-migration-successor.py with --fixture {record.relative_to(ROOT)}"
+    )
+    evidence = json.loads(record.read_text())
+    assert evidence["final_migration_qualification_pending"] is False
+    assert evidence["migration"] == name
+    assert evidence["exact_final_migration_sha256"] == getattr(delivery, f"SUCCESSOR_{name[:3]}_SHA256")
+    assert evidence["qualified_successor"] == seals(name)
+    assert evidence["before"] == evidence["after_rollback"]
+    assert evidence.get("applied_first_seals", evidence["before"]) == seals(before)
+    assert evidence["final_migration_rollback_verified"] is True
+    assert evidence["inside_transaction_receipts_match"] is True
+    assert evidence["compressed_readers"]["all_passed"] is True
+    assert evidence["target"] == "copy"
+
+
+def test_each_new_migration_has_its_recorded_qualification():
+    names = registered()
+    for before, name in itertools.pairwise(names):
+        if int(name[:3]) > LAST_WITHOUT_RECORD and name not in RESEALED_AFTER_RESTORE:
+            recorded_qualification(name, before)

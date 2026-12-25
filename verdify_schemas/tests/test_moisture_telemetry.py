@@ -17,7 +17,7 @@ Two layers, no DB required:
 
 The DB-backed column guard for the view itself lives in test_drift_guards.py
 (`MoistureEstimatorTelemetryRow` vs v_moisture_estimator_telemetry), and the
-fixture proof in db/migrations/tests/test-187-moisture-estimator-telemetry.sql.
+the view itself is tested in tests/test_dashboard_db_solar_and_soil.py.
 """
 
 from __future__ import annotations

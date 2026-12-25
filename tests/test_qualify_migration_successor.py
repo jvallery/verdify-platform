@@ -3,7 +3,7 @@
 A successor whose merged predecessors are not applied in production yet is measured
 with each predecessor applied and stamped first, as db/apply-migrations.sh would,
 inside the same rolled-back sessions. These tests replay the psql sessions without
-a database; tests/test_281_irrigation_minutes_delivery.py covers 281's own plan.
+a database.
 """
 
 import copy
@@ -116,11 +116,9 @@ def replay(monkeypatch, *, applied=None, final_applied=None, native=None, after=
     return sent
 
 
-def test_without_options_the_sessions_are_byte_identical_to_280s_recorded_probe():
+def test_without_options_the_sessions_apply_no_other_migration():
     sql = (ROOT / "db/migrations/280-desired-state-activity-log.sql").read_text()
-    recorded = json.loads((ROOT / "tests/fixtures/280-desired-state-native-qualification.json").read_text())
     plan = qualifier.sessions(sql)
-    assert hashlib.sha256(plan["probe"].encode()).hexdigest() == recorded["native_probe_source_sha256"]
     assert plan == qualifier.sessions(sql, (), None)
     assert "QUALIFY applied" not in plan["probe"] + plan["final"]
 

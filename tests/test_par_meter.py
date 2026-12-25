@@ -13,6 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from verdify_schemas.telemetry import ClimateRow
+from verdify_services.series import METRICS
+
 ROOT = Path(__file__).resolve().parents[1]
 HARDWARE = (ROOT / "firmware/greenhouse/hardware.yaml").read_text()
 SENSORS = (ROOT / "firmware/greenhouse/sensors.yaml").read_text()
@@ -113,3 +116,17 @@ def test_the_analog_light_meter_loses_nothing_to_the_converter_floor():
     assert _published_lux(1.775) == pytest.approx(35250, abs=1)  # the highest reading so far, April 28, 2026
     assert _published_lux(3.3) == pytest.approx(65535)  # 5 V at the input
     assert math.isnan(_published_lux(math.nan))  # no voltage yet, no reading
+
+
+def test_a_reading_that_no_light_can_give_is_not_stored(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "ingestor"))
+    import entity_map
+
+    column = entity_map.ESPHOME_FEEDBACK_MAP["canopy_ppfd"]
+    assert column in ClimateRow.model_fields and METRICS[f"climate.{column}"].raw.column == column
+    for reading, stored in ((0.0, 0.0), ("812", 812.0), (2500.0, 2500.0)):
+        assert entity_map.normalize_feedback_value(column, reading) == stored
+    for reading in (math.nan, math.inf, 2600.0, -1.0, None, "unavailable"):
+        assert entity_map.normalize_feedback_value(column, reading) is None, reading
+    with pytest.raises(ValueError):
+        ClimateRow.model_validate({"ts": "2026-11-07T12:00:00+00:00", column: -1.0})

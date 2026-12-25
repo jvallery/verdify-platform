@@ -28,6 +28,14 @@ Edit the source, then regenerate.
 - **Name the restart** ("rule 7", `scripts/check-service-restart-drift.sh`). A change to `verdify_schemas/**`, `ingestor/entity_map.py` or `mcp/server.py` names its restart in the commit message or pull request body, as `Post-merge restart: verdify-mcp, verdify-ingestor` or `Restart: none — <reason>`, because MCP once served a stale schema for more than 40 hours.
 - **Flags and entities.** New override flags go in `firmware/lib/greenhouse_types.h` and every consumer. Renaming or removing an entity in `firmware/greenhouse/controls.yaml` updates `ingestor/entity_map.py`.
 
+## A new migration
+
+A migration of the production database is registered in the pull request that adds it. `tests/test_migration_inventory.py` checks all of them alike, so a migration needs no test file about its own text. Test what it does in a `tests/test_dashboard_db_*.py` file, on the renewed schema (below).
+
+1. Register the file in `scripts/c0-migration-delivery.py` (`SUCCESSOR_<n>`, its SHA-256 and the seals that it leaves) and in `scripts/bootstrap-six-runtime-roles.py` (a row in `LEDGER`, the seals in `SEALS`).
+2. Measure the seals with `scripts/qualify-migration-successor.py` on a disposable copy ([laptop-operator.md](../runbooks/laptop-operator.md)). It writes the record `tests/fixtures/<file>-native-qualification.json`; without a record that matches the file the pull request fails. The records up to migration 349 were deleted; Git keeps them. Once production has applied a migration, its record can go too: raise `LAST_WITHOUT_RECORD` in the inventory test.
+3. Renew the schema of the database tests.
+
 ## The schema of the database tests
 
 Every database test (`tests/test_dashboard_db_*.py` and the others of the campaign step) starts from the schema that production has: `tests/fixtures/campaign-schema.sql` (a schema-only dump, no row) and `tests/fixtures/campaign-roles.sql` (the roles, without passwords). `tests/campaign_schema.py` loads them; a test takes the fixture `campaign_dsn` and adds only made-up rows. It never runs an old migration, so it always tests the definition that is live. The file differs from production in one point: it has coarser site constants, which `prepare` writes and `validate` checks.

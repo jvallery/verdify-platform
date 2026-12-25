@@ -111,70 +111,11 @@ if in_part pure-logic; then
   PURE_LOGIC_TESTS=(
     tests/test_setpoint_listener_reconnect.py
     tests/test_portable_stateful_placement.py
-    tests/test_275_c0_delivery.py
-    tests/test_277_getter_delivery.py
-    tests/test_279_source_clock_delivery.py
-    tests/test_280_desired_state_delivery.py
-    tests/test_281_irrigation_minutes_delivery.py
-    tests/test_282_dashboard_login_delivery.py
-    tests/test_283_irrigation_tables_delivery.py
-    tests/test_284_dashboard_grants_delivery.py
-    tests/test_285_daily_scorecard_delivery.py
-    tests/test_286_lighting_policy_delivery.py
-    tests/test_287_retire_high_wind_delivery.py
-    tests/test_288_retire_irrigation_registry_delivery.py
-    tests/test_289_alert_silences_delivery.py
-    tests/test_290_band_compliance_delivery.py
-    tests/test_291_energy_daily_delivery.py
-    tests/test_293_crop_plantings_delivery.py
+    tests/test_schema_contract.py
     tests/test_crops_position_resolver.py
     tests/test_crops_control_boundary.py
-    tests/test_294_cortex_planner_delivery.py
-    tests/test_296_knowledge_embeddings_delivery.py
-    tests/test_301_greenhouse_brief_delivery.py
-    tests/test_302_planner_section_delivery.py
-    tests/test_303_soil_targets_delivery.py
-    tests/test_304_water_day_delivery.py
-    tests/test_305_band_dryout_delivery.py
-    tests/test_306_vpd_envelope_delivery.py
-    tests/test_307_climate_ppfd_delivery.py
-    tests/test_308_dli_par_delivery.py
-    tests/test_309_one_band_delivery.py
-    tests/test_310_daily_record_delivery.py
-    tests/test_311_one_compliance_definition_delivery.py
-    tests/test_312_operator_metrics_reads_delivery.py
-    tests/test_313_planner_review_delivery.py
     tests/test_daily_review_task.py
-    tests/test_314_controller_health_and_gap_ledger_delivery.py
     tests/test_observation_spool_projection.py
-    tests/test_315_replayed_gaps_counter_check_and_health_delivery.py
-    tests/test_316_experiment_v2_and_shadow_drops_delivery.py
-    tests/test_317_served_band_readers_and_relay_record_delivery.py
-    tests/test_318_retire_plan_cycle_lessons_delivery.py
-    tests/test_319_band_divergence_mode_delivery.py
-    tests/test_320_dashboard_projections_delivery.py
-    tests/test_321_ingestor_gap_reads_water_reset_delivery.py
-    tests/test_323_timescaledb_update_delivery.py
-    tests/test_324_frozen_climate_rows_delivery.py
-    tests/test_325_bloom_sparse_index_readers_delivery.py
-    tests/test_326_per_probe_band_compliance_delivery.py
-    tests/test_327_compressed_chunk_readers_delivery.py
-    tests/test_328_retired_runtime_logins_delivery.py
-    tests/test_329_grafana_water_attribution_facade_delivery.py
-    tests/test_330_keep_climate_and_energy_readings_delivery.py
-    tests/test_331_lab_site_views_delivery.py
-    tests/test_334_review_reads_weekly_checks_delivery.py
-    tests/test_335_water_and_power_counted_right_delivery.py
-    tests/test_336_retired_parts_delivery.py
-    tests/test_337_database_logins_delivery.py
-    tests/test_338_api_login_loses_unused_rights_delivery.py
-    tests/test_339_fast_reads_delivery.py
-    tests/test_340_true_charts_delivery.py
-    tests/test_341_objects_without_a_reader_delivery.py
-    tests/test_342_short_ledgers_delivery.py
-    tests/test_343_timescaledb_2_29_3_delivery.py
-    tests/test_344_stored_run_times_delivery.py
-    tests/test_345_to_349_delivery.py
     tests/test_daily_summary_stored_run_times.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
@@ -270,7 +211,6 @@ if in_part pure-logic; then
     tests/test_grafana_cm_check.py
     tests/test_grafana_manifest_security.py
     tests/test_grafana_saved_public.py
-    tests/test_278_grafana_delivery.py
     tests/test_ha_light_writer_boundary.py
     tests/test_lamp_commands_native.py
     tests/test_ha_trim.py
@@ -395,9 +335,7 @@ if in_part rest; then
   # files in the second list put ingestor/ itself on sys.path; one process would
   # resolve `ingestor` to whichever was imported first.
   $PY -m pytest -q -rs \
-    tests/test_c0_boundary_transition.py \
     tests/test_c0_migration_delivery.py \
-    tests/test_c0_resource_transition.py \
     tests/test_inline_climate_capture.py \
     tests/test_ordinary_boundary_diff.py \
     tests/test_shelly_modbus_source.py \
@@ -427,7 +365,6 @@ if in_part rest; then
     tests/test_fixed_panel_native_source.py \
     tests/test_event_alert_auto_resolve.py \
     tests/test_1762_push_failure_settled.py \
-    tests/test_forecast_verification_contract.py \
     tests/test_grafana_admin_sso.py \
     tests/test_grafana_dashboard_sync_contract.py \
     tests/test_grafana_render_cache.py \

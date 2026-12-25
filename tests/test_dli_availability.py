@@ -1,8 +1,9 @@
+"""The light sum of a day (DLI) is served with its reason when there is none, never as the old proxy's number."""
+
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/195-dli-availability-provenance.sql"
 
 
 def _dashboard_panels():
@@ -13,51 +14,6 @@ def _dashboard_panels():
             panel = stack.pop()
             stack.extend(panel.get("panels", []))
             yield path, panel
-
-
-def test_migration_preserves_raw_proxy_and_creates_product_contract():
-    sql = MIGRATION.read_text()
-    assert "CREATE TABLE IF NOT EXISTS public.dli_validity_intervals" in sql
-    assert "CREATE OR REPLACE VIEW public.v_dli_current" in sql
-    assert "CREATE OR REPLACE VIEW public.v_dli_daily" in sql
-    assert "forensic_proxy_dli_mol_m2_day" in sql
-    assert "Migration 195 is categorically unavailable" in sql
-    assert "source_coverage AS" not in sql
-    assert "COMMENT ON COLUMN public.climate.dli_today" in sql
-    assert "COMMENT ON COLUMN public.daily_summary.dli_final" in sql
-    assert "UPDATE public.climate" not in sql
-    assert "UPDATE public.daily_summary" not in sql
-    assert "DELETE FROM public.climate" not in sql
-    assert "DELETE FROM public.daily_summary" not in sql
-
-
-def test_product_views_do_not_promote_legacy_numeric_proxy():
-    sql = MIGRATION.read_text()
-    daily_kpi = sql.split("CREATE OR REPLACE VIEW public.v_daily_kpi", 1)[1].split(
-        "CREATE OR REPLACE VIEW public.v_iris_planning_context", 1
-    )[0]
-    assert "round(crop_dli_mol_m2_day::numeric, 1) AS dli" in daily_kpi
-    assert "round(dli_final::numeric, 1) AS dli" not in daily_kpi
-    for field in (
-        "dli_availability",
-        "dli_unavailable_reason",
-        "dli_provenance",
-        "dli_validity_revision",
-        "dli_valid_from",
-        "dli_valid_to",
-    ):
-        assert field in daily_kpi
-
-
-def test_broken_dli_sensor_is_not_active_or_required_metadata():
-    sql = MIGRATION.read_text()
-    assert "UPDATE public.sensor_registry" in sql
-    assert "source_table = 'climate'" in sql
-    assert "source_column = 'dli_today'" in sql
-    assert "SET active = false" in sql
-    assert "UPDATE public.greenhouse_sensor_config" in sql
-    assert "SET is_required = false" in sql
-    assert "v_sensor_staleness already filters active=true" in sql
 
 
 def test_mcp_uses_the_typed_unavailable_contract():

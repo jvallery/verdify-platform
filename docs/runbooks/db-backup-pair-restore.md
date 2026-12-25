@@ -484,7 +484,8 @@ checks and a build of the migrate image: count on more than an hour.
 
 **Step 6** is a release with a full sync. Each release compares the receipts with digests in Git, so the three from the
 Job's log go in as the newest: `SUCCESSOR_<n>_DIGESTS` and `SUCCESSOR_<n>_MCP_DIGEST` in
-`scripts/c0-migration-delivery.py`, `SUCCESSOR_<n>` in `scripts/bootstrap-six-runtime-roles.py`, and the test of
-migration `<n>`. Merge them, promote the new images and run the full sync ([prod-promotion.md](prod-promotion.md)). Its
-hooks give every service login its password, and it starts the writers. Run `recover git --checkout .` for the same pull request, `recover render` before
-the sync, the operator checks after it, and then step 7.
+`scripts/c0-migration-delivery.py`, `SEALS` in `scripts/bootstrap-six-runtime-roles.py`, and the migration's name in
+`RESEALED_AFTER_RESTORE` of `tests/test_migration_inventory.py`. Merge them, promote the new images and run the full
+sync ([prod-promotion.md](prod-promotion.md)). Its hooks give every service login its password, and it starts the
+writers. Run `recover git --checkout .` for the same pull request, `recover render` before the sync, the operator checks
+after it, and then step 7.
