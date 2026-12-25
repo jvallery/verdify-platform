@@ -10,17 +10,13 @@ back to 2026-09-01.
 import asyncio
 import bisect
 import math
-import os
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import asyncpg
 import pytest
-from conftest import isolated_mutation_test_dsn
 
-ROOT = Path(__file__).resolve().parents[1]
 OWNER = "verdify"
 LOGIN = "verdify_matview_refresh_runtime_login"
 DENVER = ZoneInfo("America/Denver")
@@ -31,41 +27,9 @@ ROLES = ("temp_low", "temp_high", "vpd_low", "vpd_high")
 BASE = {"temp_low": 62.0, "temp_high": 68.0, "vpd_low": 0.6, "vpd_high": 0.9}
 CARRY = timedelta(seconds=600)
 
-PRODUCTION_ROLES = """
-DO $roles$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verdify') THEN
-        CREATE ROLE verdify SUPERUSER LOGIN;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'twin_ro') THEN
-        CREATE ROLE twin_ro NOLOGIN;
-    END IF;
-END $roles$;
-"""
-
-
-def schema_script() -> str:
-    # pg_dump wraps the dump in psql \restrict meta-commands; the server needs only the SQL.
-    lines = (ROOT / "db/schema.sql").read_text().splitlines()
-    return "\n".join(line for line in lines if not line.startswith("\\"))
-
-
-def private_dsn() -> str:
-    if not os.environ.get("VERDIFY_ISOLATED_TEST_DSN"):
-        pytest.skip("needs the private TimescaleDB of the campaign step (VERDIFY_ISOLATED_TEST_DSN)")
-    return isolated_mutation_test_dsn()
-
 
 async def connect(dsn: str, user: str | None = None) -> asyncpg.Connection:
     return await asyncpg.connect(dsn, user=user) if user else await asyncpg.connect(dsn)
-
-
-async def as_admin(dsn: str, sql: str) -> None:
-    admin = await connect(dsn)
-    try:
-        await admin.execute(sql)
-    finally:
-        await admin.close()
 
 
 def temp_at(ts: datetime) -> float:
@@ -128,12 +92,15 @@ async def seed(dsn: str, columns: tuple[str, ...], climate: list[tuple], bands: 
 
 async def install(dsn: str) -> None:
     await seed(dsn, ("ts", "temp_avg", "vpd_avg"), readings(), band_rows())
-    # The store has to replace these two shares.
-    await as_admin(
-        dsn,
-        "INSERT INTO public.daily_summary (date, greenhouse_id, temp_compliance_pct, vpd_compliance_pct) "
-        f"VALUES ('{DAY}', 'vallery', 26.8, 72.3)",
-    )
+    owner = await connect(dsn, OWNER)
+    try:
+        # The store has to replace these two shares.
+        await owner.execute(
+            "INSERT INTO public.daily_summary (date, greenhouse_id, temp_compliance_pct, vpd_compliance_pct) "
+            f"VALUES ('{DAY}', 'vallery', 26.8, 72.3)"
+        )
+    finally:
+        await owner.close()
 
 
 @pytest.fixture(scope="module")

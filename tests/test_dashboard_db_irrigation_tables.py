@@ -1,15 +1,8 @@
-"""Migration M3 (VD-38, #1153): irrigation tables, seeds, grants and the redefined minutes, on a private database.
+"""The irrigation tables on production's schema: columns, record rules, grants, the line state and the minutes.
 
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a
-fresh loopback PostgreSQL with TimescaleDB and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``.
-Without one the module skips, and a skip fails campaign qualification. The migration chain
-cannot replay there (254 and later check production digest literals), so
-``irrigation_db_support.prepare_irrigation_tables`` creates the roles, loads the production
-objects M4 and M3 read from ``db/schema.sql`` and runs the statements between the
-``$predecessor$`` and ``$successor$`` blocks of 281 (M4), 282 (the dashboard login) and 283 (M3),
-as #1146's test does. The seals and the api, ingestor and MCP attestations need the production
-catalog: the rolled-back native qualification proves them
-(``tests/test_283_irrigation_tables_delivery.py``). Every scenario that adds rows rolls back.
+Each login may do exactly what its service needs, and only a person records a check. A wrong schedule, line, command,
+push or ledger row is refused by the table itself. The minutes take cause and slot from the ledger and from a sent
+run command. Every scenario that adds rows rolls back.
 """
 
 from __future__ import annotations
@@ -25,6 +18,7 @@ import uuid
 
 import irrigation_db_support as support
 import pytest
+from campaign_schema import OWNER
 from conftest import isolated_mutation_test_dsn
 
 from verdify_schemas import irrigation as irr
@@ -45,37 +39,6 @@ TABLES = ("irrigation_line", "irrigation_slot", "irrigation_command", "irrigatio
 VECTORS = support.REPO_ROOT / "verdify_schemas/tests/fixtures/irrigation_program_vectors.json"
 DAY = dt.date
 
-# irrigation §3 with the D-IRP-06 caps: name, zone, kind, relay, equipment, water_system,
-# device_idx, clean_partner, reserved, enabled, vpd_member, schedule_member, daily_cap_min,
-# vpd_reserve_min.
-SEEDS = {
-    "L01": ("Drip • Wall", "wall", "drip", "wall_drips", "drip_wall", "wall_drip_clean", 0, None, False, True,
-            None, None, 60, None),
-    "L02": ("Drip • Wall (Fert.)", "wall", "fert_drip", "wall_drips_fertilized", "drip_wall_fert", "wall_drip_fert",
-            1, "L01", False, False, None, None, 0, None),
-    "L03": ("Valve • Fert. Master", "supply", "master", "fertilizer_master_valve", "fert_master_valve", None, 2,
-            None, False, False, None, None, 0, None),
-    "L04": ("Mister • Center", "center", "mister", "center_mister", "mister_center", "center_mister_clean", 3, None,
-            False, True, True, False, 120, 60),
-    "L05": ("Drip • Center", "center", "drip", "center_drips", "drip_center", "center_drip_clean", 4, None, True,
-            False, None, None, 30, None),
-    "L06": ("Drip • Center (Fert.)", "center", "fert_drip", "center_drips_fertilized", "drip_center_fert",
-            "center_drip_fert", 5, "L05", True, False, None, None, 0, None),
-    "L07": ("Mister • South Wall", "south", "mister", "south_wall_mister", "mister_south", "south_mister_clean", 6,
-            None, False, False, False, False, 45, 15),
-    "L08": ("Mister • South Wall (Fert.)", "south", "fert_mister", "south_wall_mister_fertilized",
-            "mister_south_fert", "south_mister_fert", 7, "L07", False, False, None, None, 0, None),
-    "L09": ("Mister • West Wall", "west", "mister", "west_wall_mister", "mister_west", "west_mister_clean", 8,
-            None, False, False, False, False, 45, 15),
-    "L10": ("Mister • West Wall (Fert.)", "west", "fert_mister", "west_wall_mister_fertilized", "mister_west_fert",
-            "west_mister_fert", 9, "L09", False, False, None, None, 0, None),
-    "L11": ("Fog (AquaFog XE 2000)", "house", "fog", "fog_rly", "fog", "center_fog", 10, None, False, False, None,
-            None, 0, None),
-}  # fmt: skip
-SEED_COLUMNS = (
-    "name, zone, kind, relay, equipment, water_system, device_idx, clean_partner, reserved, enabled, "
-    "vpd_member, schedule_member, daily_cap_min, vpd_reserve_min"
-)
 LINE_COLUMNS = [
     ("line_id", "text"), ("greenhouse_id", "text"), ("name", "text"), ("zone", "text"), ("kind", "text"),
     ("relay", "text"), ("equipment", "text"), ("water_system", "text"), ("device_idx", "smallint"),
@@ -123,8 +86,8 @@ def run(coro):
     return asyncio.run(coro)
 
 
-async def connect(user: str | None = None):
-    return await asyncpg.connect(DSN, user=user) if user else await asyncpg.connect(DSN)
+async def connect(user: str = OWNER):
+    return await asyncpg.connect(DSN, user=user)
 
 
 def local(text: str) -> dt.datetime:
@@ -133,11 +96,12 @@ def local(text: str) -> dt.datetime:
 
 
 @pytest.fixture(scope="module")
-def database():
+def database(campaign_dsn):
     async def setup():
         conn = await connect()
         try:
-            timescale = await support.prepare_irrigation_tables(conn)
+            await support.make_hypertable(conn)
+            await support.seed_program(conn)
             await conn.execute(support.DAYS_FIXTURE.read_text())
             # Today is the newest climate day; the fixture carries no climate rows.
             await conn.execute("INSERT INTO public.climate (ts, greenhouse_id) VALUES (now(), 'vallery')")
@@ -147,11 +111,10 @@ def database():
                 "VALUES ('00000000-0000-4000-8000-000000000383', 'run', 'L07', 'dashboard', 'jason')"
             )
             await conn.execute("ANALYZE")
-            return timescale
         finally:
             await conn.close()
 
-    return run(setup())
+    run(setup())
 
 
 async def attempts(user: str, statements) -> list[str]:
@@ -183,7 +146,7 @@ def read_statements(relations):
 # ── Catalog ─────────────────────────────────────────────────────────────────
 
 
-def test_tables_views_and_the_minutes_contract(database):
+def test_tables_the_line_state_and_the_minutes_function(database):
     async def check():
         conn = await connect()
         try:
@@ -199,7 +162,6 @@ def test_tables_views_and_the_minutes_contract(database):
                 ]
 
             out = {name: await columns(name) for name in (*TABLES, "v_irrigation_line_state")}
-            out["minutes"] = await columns("v_irrigation_minutes_daily")
             out["function"] = await conn.fetchrow(
                 "SELECT pg_get_function_result(p.oid) AS result, p.prosecdef, p.provolatile::text AS volatile, "
                 "p.proisstrict, p.proconfig, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p "
@@ -231,7 +193,7 @@ def test_tables_views_and_the_minutes_contract(database):
                 for r in await conn.fetch(
                     "SELECT relname, pg_get_userbyid(relowner) AS owner FROM pg_class "
                     "WHERE relnamespace = 'public'::regnamespace AND relname = ANY($1::text[])",
-                    [*TABLES, "v_irrigation_line_state", "v_irrigation_minutes_daily"],
+                    [*TABLES, "v_irrigation_line_state"],
                 )
             }
             out["triggers"] = await conn.fetchval(
@@ -266,8 +228,7 @@ def test_tables_views_and_the_minutes_contract(database):
         "pulses", "outcome", "reason", "event_seq", "command_id", "actor", "recorded_at",
     ]  # fmt: skip
     assert dict(out["irrigation_ledger"])["slot_id"] == "integer"
-    # The minutes keep M4's exact columns, and the reader its signature, definer rights and owner.
-    assert out["minutes"] == MINUTES_COLUMNS
+    # The minutes' columns, definer rights and owner.
     function = out["function"]
     assert function["result"] == "TABLE(" + ", ".join(f"{n} {t}" for n, t in MINUTES_COLUMNS) + ")"
     assert function["prosecdef"] and function["volatile"] == "s" and function["proisstrict"]
@@ -292,10 +253,10 @@ def test_tables_views_and_the_minutes_contract(database):
     assert out["triggers"] == 0  # no trigger and no NOTIFY: the services wake the ingestor themselves
 
 
-# ── Seeds ───────────────────────────────────────────────────────────────────
+# ── Rows ────────────────────────────────────────────────────────────────────
 
 
-def test_seeds_are_the_design_and_equal_the_seed_vector(database):
+def test_the_stored_rows_compile_to_the_seed_vector(database):
     async def fetch():
         conn = await connect()
         try:
@@ -306,28 +267,13 @@ def test_seeds_are_the_design_and_equal_the_seed_vector(database):
             await conn.close()
 
     lines, slots = run(fetch())
-    names = [c.strip() for c in SEED_COLUMNS.split(",")]
-    assert {r["line_id"]: tuple(r[c] for c in names) for r in lines} == SEEDS
+    # No check on any line, and the controller's index follows from the line's number.
     for row in lines:
-        # Source system, actor migration, manual false and no check on any line (D-IRP-07).
-        assert (row["greenhouse_id"], row["source"], row["updated_by"], row["manual"]) == (
-            "vallery",
-            "system",
-            "migration",
-            False,
-        )
+        assert row["greenhouse_id"] == "vallery" and row["manual"] is False and row["paused_until"] is None
         assert row["checked_by"] is None and row["checked_at"] is None and row["check_note"] is None
-        assert row["paused_until"] is None and row["device_idx"] == int(row["line_id"][1:]) - 1
-    assert [r["line_id"] for r in lines if r["enabled"]] == ["L01", "L04"]
-    assert [r["line_id"] for r in lines if r["reserved"]] == ["L05", "L06"]
-    assert [
-        (r["slot_id"], r["line_id"], r["days"], r["start_kind"], r["start_min"], r["on_s"], r["count"], r["gap_s"])
-        for r in slots
-    ] == [(n, "L04", 127, "solar_noon", start, 45, 4, 60) for n, start in ((1, -120), (2, 0), (3, 120))]
-    assert all(r["degraded_only"] and r["enabled"] and r["label"] == "vanda-degraded" for r in slots)
-    assert all((r["prewet_s"], r["flush_s"], r["manual"], r["source"], r["updated_by"]) == (0, 0, False, "system",
-               "migration") for r in slots)  # fmt: skip
-    # The rows equal the program of #1151's seed vector, byte for byte, through #1152's compiler.
+        assert row["device_idx"] == int(row["line_id"][1:]) - 1
+    assert all((r["prewet_s"], r["flush_s"], r["enabled"], r["manual"]) == (0, 0, True, False) for r in slots)
+    # The rows equal the program of the seed vector, byte for byte, through the compiler.
     seed = next(v for v in json.loads(VECTORS.read_text())["vectors"] if v["name"] == "seed")
     compiled = irr.compile_program(
         [irr.LineSpec.from_row(r) for r in lines], [irr.ScheduleSpec.from_row(r) for r in slots], irr.site_values()
@@ -401,8 +347,6 @@ def writer_statements(login: str):
         (NEW_PUSH, hashlib.sha256(SEED_RECORD).hexdigest(), SEED_RECORD),
         ("TRUNCATE public.irrigation_slot",),
         ("INSERT INTO public.setpoint_changes (ts, parameter, value, source) VALUES (now(), 'x', 1, 'manual')",),
-        ("SELECT * FROM public.control_experiments LIMIT 1",),
-        ("SELECT * FROM public.fn_mcp_armed_assignment_context()",),
     ]
 
 
@@ -424,8 +368,6 @@ def writer_expected(may_check: bool):
         DENIED,  # and pushes
         DENIED,  # no TRUNCATE
         DENIED,  # nothing on setpoint_changes
-        DENIED,
-        DENIED,  # the armed-assignment context is the ingestor's (and 259's MCP grant, below)
     ]
 
 
@@ -434,12 +376,10 @@ def test_dashboard_login_reads_writes_and_records_checks(database):
 
 
 def test_mcp_login_reads_and_writes_but_never_records_a_check(database):
-    expected = writer_expected(may_check=False)
-    expected[-1] = OK  # 259 already granted the MCP duty its armed-assignment context
-    assert run(attempts(MCP, writer_statements(MCP))) == expected
+    assert run(attempts(MCP, writer_statements(MCP))) == writer_expected(may_check=False)
 
 
-def test_ingestor_records_outcomes_and_asks_whether_an_experiment_is_armed(database):
+def test_ingestor_records_outcomes_and_writes_no_program(database):
     command = "00000000-0000-4000-8000-000000000383"
     statements = [
         *read_statements((*TABLES, "v_irrigation_line_state")),
@@ -469,13 +409,11 @@ def test_ingestor_records_outcomes_and_asks_whether_an_experiment_is_armed(datab
         ("DELETE FROM public.irrigation_slot",),
         ("UPDATE public.irrigation_line SET enabled = true WHERE line_id = 'L07'",),
         (NEW_COMMAND,),
-        ("SELECT * FROM public.fn_mcp_armed_assignment_context()",),
-        ("SELECT * FROM public.control_experiments LIMIT 1",),
         ("INSERT INTO public.setpoint_changes (ts, parameter, value, source) VALUES (now(), 'x', 1, 'manual')",),
     ]
     assert run(attempts(INGESTOR, statements)) == [
         *[OK] * 6,
-        DENIED,  # per-run gallons are the readers' (dashboard and MCP)
+        OK,  # per-run gallons, for the daily review
         OK,  # mark a command sent, with its args
         DENIED,
         OK,  # record an occurrence
@@ -490,17 +428,12 @@ def test_ingestor_records_outcomes_and_asks_whether_an_experiment_is_armed(datab
         DENIED,
         DENIED,  # nor a line
         DENIED,  # nor request commands
-        OK,  # is an experiment armed (SECURITY DEFINER; its reader went with #2199)
-        DENIED,  # 283 grants no SELECT on control_experiments
-        DENIED,  # this grant set reaches nothing on setpoint_changes
+        DENIED,  # it records a sent setting through a view, never in the table itself
     ]
 
 
 def test_api_login_reaches_nothing_new(database):
-    statements = [
-        *read_statements((*TABLES, "v_irrigation_line_state", "v_water_event_attribution")),
-        ("SELECT * FROM public.fn_mcp_armed_assignment_context()",),
-    ]
+    statements = read_statements((*TABLES, "v_irrigation_line_state", "v_water_event_attribution"))
     assert run(attempts(API, statements)) == [DENIED] * len(statements)
 
 
@@ -512,7 +445,7 @@ def test_grants_are_exactly_the_listed_ones(database):
                 "SELECT c.relname, a.grantee::regrole::text AS grantee, a.privilege_type FROM pg_class c "
                 "CROSS JOIN LATERAL aclexplode(c.relacl) a WHERE c.relnamespace = 'public'::regnamespace "
                 "AND (c.relname LIKE 'irrigation%' OR c.relname IN ('v_irrigation_line_state', "
-                "'v_irrigation_minutes_daily', 'v_water_event_attribution')) AND a.grantee <> c.relowner"
+                "'v_water_event_attribution')) AND a.grantee <> c.relowner"
             )
             columns = await conn.fetch(
                 "SELECT c.relname, t.attname, a.grantee::regrole::text AS grantee, a.privilege_type FROM pg_attribute t "
@@ -521,9 +454,8 @@ def test_grants_are_exactly_the_listed_ones(database):
             )
             functions = await conn.fetch(
                 "SELECT p.proname, a.grantee::regrole::text AS grantee FROM pg_proc p "
-                "CROSS JOIN LATERAL aclexplode(p.proacl) a WHERE p.oid IN "
-                "('public.fn_irrigation_minutes_daily(date, date)'::regprocedure, "
-                "'public.fn_mcp_armed_assignment_context()'::regprocedure) AND a.grantee <> p.proowner"
+                "CROSS JOIN LATERAL aclexplode(p.proacl) a "
+                "WHERE p.oid = 'public.fn_irrigation_minutes_daily(date, date)'::regprocedure AND a.grantee <> p.proowner"
             )
             return relations, columns, functions
         finally:
@@ -533,14 +465,12 @@ def test_grants_are_exactly_the_listed_ones(database):
     dash, mcp, ingestor = "verdify_dashboard_runtime", "verdify_mcp_runtime", "verdify_ingestor_runtime"
     readable = (*TABLES, "v_irrigation_line_state")
     expected = {(r, d, "SELECT") for r in (*readable, "v_water_event_attribution") for d in (dash, mcp)}
-    expected |= {(r, ingestor, "SELECT") for r in readable}
+    expected |= {(r, ingestor, "SELECT") for r in (*readable, "v_water_event_attribution")}
     expected |= {("irrigation_slot", d, p) for d in (dash, mcp) for p in ("INSERT", "UPDATE", "DELETE")}
     expected |= {("irrigation_command", d, "INSERT") for d in (dash, mcp)}
     expected |= {("irrigation_push", ingestor, "INSERT"), ("irrigation_ledger", ingestor, "INSERT")}
     expected |= {("irrigation_slot_slot_id_seq", d, "USAGE") for d in (dash, mcp)}
     expected |= {(s, ingestor, "USAGE") for s in ("irrigation_push_revision_seq", "irrigation_ledger_id_seq")}
-    # 281's readers of the minutes view, unchanged.
-    expected |= {("v_irrigation_minutes_daily", d, "SELECT") for d in (mcp, ingestor)}
     assert {(r["relname"], r["grantee"], r["privilege_type"]) for r in relations} == expected
     editable = (
         "enabled", "vpd_member", "schedule_member", "daily_cap_min", "vpd_reserve_min", "paused_until", "manual",
@@ -560,10 +490,9 @@ def test_grants_are_exactly_the_listed_ones(database):
     }
     assert {(r["relname"], r["attname"], r["grantee"], r["privilege_type"]) for r in columns} == expected_columns
     assert sorted((r["proname"], r["grantee"]) for r in functions) == [
+        ("fn_irrigation_minutes_daily", dash),
         ("fn_irrigation_minutes_daily", ingestor),
         ("fn_irrigation_minutes_daily", mcp),
-        ("fn_mcp_armed_assignment_context", ingestor),
-        ("fn_mcp_armed_assignment_context", mcp),
     ]
 
 
@@ -659,7 +588,6 @@ def test_each_record_rule_is_checked(database, name):
         conn = await connect()
         try:
             async with conn.transaction():
-                await conn.execute("SET LOCAL ROLE verdify")
                 try:
                     async with conn.transaction():
                         await conn.execute(RULES[name])
@@ -768,7 +696,7 @@ def test_line_state_reads_the_newest_relay_edge_and_the_raw_irr_text(database):
             await conn.close()
 
     before, after, now = run(scenario())
-    assert sorted(after) == list(SEEDS) and len(after) == 11
+    assert sorted(after) == list(support.LINES) and len(after) == 11
     assert all(r["irr_state"] is None and r["irr_events"] is None for r in before.values())
     wall = after["L01"]
     assert (wall["relay_on"], wall["relay_at"], wall["relay_age_s"]) == (True, now - dt.timedelta(seconds=90), 90)
@@ -784,7 +712,11 @@ def test_line_state_reads_the_newest_relay_edge_and_the_raw_irr_text(database):
 # ── Minutes: cause and slot from the ledger ─────────────────────────────────
 
 
-async def snapshot(conn, sql="SELECT * FROM public.v_irrigation_minutes_daily", *args):
+# Every day from before the first edge to today.
+MINUTES = "SELECT * FROM public.fn_irrigation_minutes_daily('2025-01-01', (now() AT TIME ZONE 'America/Denver')::date)"
+
+
+async def snapshot(conn, sql=MINUTES, *args):
     return {tuple(r) for r in await conn.fetch(sql, *args)}
 
 
@@ -796,7 +728,7 @@ def by_line(rows, day):
     return {line: sorted(found, key=lambda r: (r[4], r[6] or 0)) for line, found in out.items()}
 
 
-def test_runs_with_no_ledger_row_or_command_keep_m4s_rows(database):
+def test_runs_with_no_ledger_row_or_command_keep_the_lines_own_cause(database):
     async def compare():
         conn = await connect()
         try:
@@ -807,7 +739,7 @@ def test_runs_with_no_ledger_row_or_command_keep_m4s_rows(database):
             await conn.close()
 
     rows, expected = run(compare())
-    assert rows == expected  # 281's topology cause and a NULL slot for every run
+    assert rows == expected
     assert {r[4] for r in rows} == {"unknown", "feed", "vpd"} and {r[6] for r in rows} == {None}
 
 
@@ -823,7 +755,7 @@ COMMAND = (
 
 
 async def scenario_rows(edges=(), ledger=(), commands=(), queries=(), statements=()):
-    """Add rows and run each write (sql, *args) in ``statements``, then read the view and each
+    """Add rows and run each write (sql, *args) in ``statements``, then read every day and each
     (sql, *args) in ``queries``, all in the same rolled-back transaction."""
     conn = await connect()
     try:
@@ -846,7 +778,7 @@ async def scenario_rows(edges=(), ledger=(), commands=(), queries=(), statements
 
 
 def test_l01_run_10_s_after_a_bridge_command_reads_run_now_and_60_s_after_reads_unknown(database):
-    # 2026-09-01 is a complete day with every relay off (M4's fixture).
+    # 2026-09-01 is a complete day with every relay off in the fixture.
     day = DAY(2026, 9, 1)
     first, second = local("2026-09-01 07:00:00"), local("2026-09-01 12:00:00")
     edges = [
@@ -865,19 +797,19 @@ def test_l01_run_10_s_after_a_bridge_command_reads_run_now_and_60_s_after_reads_
         ("stop", "L01", "sent", local("2026-09-01 15:00:00")),
         ("run", "L05", "sent", local("2026-09-01 15:00:00")),
     ]
-    view, reader = run(
+    every_day, reader = run(
         scenario_rows(
             edges,
             commands=commands,
             queries=[("SELECT * FROM public.fn_irrigation_minutes_daily($1, $1)", day)],
         )
     )
-    wall = by_line(view, day)["L01"]
+    wall = by_line(every_day, day)["L01"]
     assert [r[4:] for r in wall] == [
         ("run_now", "clean", None, 5.0, 1, None, False),
         ("unknown", "clean", None, 5.0, 2, None, False),  # 60 s after, and the 15:00 run with no sent run command
     ]
-    assert {r for r in reader} == {r for r in view if r[1] == day}
+    assert {r for r in reader} == {r for r in every_day if r[1] == day}
 
 
 def test_ledger_rows_give_cause_and_slot_and_others_keep_the_topology_cause(database):
@@ -908,10 +840,10 @@ def test_ledger_rows_give_cause_and_slot_and_others_keep_the_topology_cause(data
         # Skipped occurrences never opened a valve and match nothing.
         ("L04", 1, day, "fallback", None, None, "skipped"),
     ]
-    view, reader = run(
+    every_day, reader = run(
         scenario_rows(edges, ledger, queries=[("SELECT * FROM public.fn_irrigation_minutes_daily($1, $1)", day)])
     )
-    lines = by_line(view, day)
+    lines = by_line(every_day, day)
     assert [r[4:] for r in lines["L04"]] == [
         ("fallback", "clean", 2, 1.5, 2, None, False),
         ("vpd", "clean", None, 1.0, 1, None, False),
@@ -921,11 +853,11 @@ def test_ledger_rows_give_cause_and_slot_and_others_keep_the_topology_cause(data
         ("prewet", "clean", 7, 2.0, 1, None, False),
     ]
     assert [r[4:] for r in lines["L02"]] == [("feed", "fert", 7, 5.0, 1, None, False)]
-    # L03 has no ledger row of its own: its runs keep 281's cause, and zone supply.
+    # L03 has no ledger row of its own: its runs keep the line's own cause, and zone supply.
     assert [r[2:] for r in lines["L03"]] == [("supply", "L03", "feed", "fert", None, 5.0, 1, None, False)]
     assert [r[4:7] for r in lines["L07"]] == [("schedule", "clean", 4)]
     assert [r[4:7] for r in lines["L09"]] == [("vpd", "clean", None)]
-    assert reader == {r for r in view if r[1] == day}
+    assert reader == {r for r in every_day if r[1] == day}
 
 
 def test_the_newest_containing_row_wins_the_bridge_window_is_inclusive_and_greenhouses_stay_apart(database):
@@ -968,7 +900,7 @@ def test_the_newest_containing_row_wins_the_bridge_window_is_inclusive_and_green
             t("2026-09-01 16:00:00"),
         ),
     ]
-    view, reader = run(
+    every_day, reader = run(
         scenario_rows(
             edges,
             ledger,
@@ -977,7 +909,7 @@ def test_the_newest_containing_row_wins_the_bridge_window_is_inclusive_and_green
             statements=elsewhere,
         )
     )
-    lines = by_line(view, day)
+    lines = by_line(every_day, day)
     # The 10:05 pulse is in both L04 windows and takes the newer; the 11:00 pulse only the open one.
     assert [r[4:] for r in lines["L04"]] == [
         ("schedule", "clean", 21, 0.8, 1, None, False),
@@ -989,10 +921,10 @@ def test_the_newest_containing_row_wins_the_bridge_window_is_inclusive_and_green
         ("unknown", "clean", None, 3.0, 2, None, False),  # 31 s after, and the 16:00:10 run
     ]
     assert [r[4:] for r in lines["L07"]] == [("vpd", "clean", None, 0.8, 1, None, False)]
-    assert reader == {r for r in view if r[1] == day}
+    assert reader == {r for r in every_day if r[1] == day}
 
 
-def test_the_reader_attributes_runs_already_on_at_its_first_day_as_the_view_does(database):
+def test_a_run_already_on_at_the_first_day_of_a_range_keeps_its_cause(database):
     t = local
     edges = [
         # A bridge run from 23:58:10 to 00:05 with a same-state snapshot at 23:59: the reader for
@@ -1009,20 +941,20 @@ def test_the_reader_attributes_runs_already_on_at_its_first_day_as_the_view_does
         ("SELECT * FROM public.fn_irrigation_minutes_daily($1, $1)", DAY(2026, 9, 3)),
         ("SELECT * FROM public.fn_irrigation_minutes_daily($1, $2)", DAY(2026, 9, 2), DAY(2026, 9, 3)),
     ]
-    view, reader_day, reader_both = run(scenario_rows(edges, ledger, commands, queries))
-    third = by_line(view, DAY(2026, 9, 3))
+    every_day, reader_day, reader_both = run(scenario_rows(edges, ledger, commands, queries))
+    third = by_line(every_day, DAY(2026, 9, 3))
     assert [r[4:] for r in third["L01"]] == [("run_now", "clean", None, 5.0, 0, None, False)]
     assert [r[4:] for r in third["L05"]] == [("schedule", "clean", 9, 30.0, 0, None, False)]
-    second = by_line(view, DAY(2026, 9, 2))
+    second = by_line(every_day, DAY(2026, 9, 2))
     assert [r[4:] for r in second["L05"]] == [
         ("schedule", "clean", 9, 60.0, 1, None, False),
         ("unknown", "clean", None, 60.0, 1, None, False),
     ]
-    assert reader_day == {r for r in view if r[1] == DAY(2026, 9, 3)}
-    assert reader_both == {r for r in view if r[1] in (DAY(2026, 9, 2), DAY(2026, 9, 3))}
+    assert reader_day == {r for r in every_day if r[1] == DAY(2026, 9, 3)}
+    assert reader_both == {r for r in every_day if r[1] in (DAY(2026, 9, 2), DAY(2026, 9, 3))}
 
 
-def test_the_reader_equals_the_view_for_any_range_with_program_rows(database):
+def test_a_range_returns_the_rows_of_its_days_with_program_rows(database):
     t = local
     edges = [
         (t("2026-10-31 23:40:00"), "drip_wall", True), (t("2026-11-01 00:20:00"), "drip_wall", False),
@@ -1040,6 +972,7 @@ def test_the_reader_equals_the_view_for_any_range_with_program_rows(database):
                 for row in ledger:
                     await conn.execute(LEDGER, *row)
                 today = await conn.fetchval("SELECT (now() AT TIME ZONE 'America/Denver')::date")
+                every_day = await snapshot(conn)
                 out = []
                 for low, high in (
                     (DAY(2026, 5, 27), DAY(2026, 7, 11)),
@@ -1048,14 +981,9 @@ def test_the_reader_equals_the_view_for_any_range_with_program_rows(database):
                     (DAY(2026, 11, 1), today),
                     (DAY(2025, 1, 1), today),
                 ):
-                    view = await snapshot(
-                        conn,
-                        "SELECT * FROM public.v_irrigation_minutes_daily WHERE local_day BETWEEN $1 AND $2",
-                        low,
-                        high,
-                    )
+                    days = {r for r in every_day if low <= r[1] <= high}
                     reader = await snapshot(conn, "SELECT * FROM public.fn_irrigation_minutes_daily($1, $2)", low, high)
-                    out.append((low, high, view, reader))
+                    out.append((low, high, days, reader))
                 return out
             finally:
                 await tr.rollback()
@@ -1063,9 +991,9 @@ def test_the_reader_equals_the_view_for_any_range_with_program_rows(database):
             await conn.close()
 
     out = run(compare())
-    for low, high, view, reader in out:
-        assert view == reader, (low, high)
-    november = {r for *_, view, _ in out for r in view if r[1] == DAY(2026, 11, 1) and r[3] == "L01"}
+    for low, high, days, reader in out:
+        assert days == reader, (low, high)
+    november = {r for *_, days, _ in out for r in days if r[1] == DAY(2026, 11, 1) and r[3] == "L01"}
     assert {r[4:8] for r in november} == {("schedule", "clean", 11, 20.0)}
 
 
@@ -1077,17 +1005,14 @@ def p95(samples):
     return ordered[math.ceil(0.95 * len(ordered)) - 1]
 
 
-# Not collected by the campaign (the name is not test_*). On its 2-CPU pod under CI load
-# the reads took 25 s, and loading two years of rows used most of the step's 25-minute
-# deadline. The production number comes from the native qualification, and
-# tests/test_283_irrigation_tables_delivery.py asserts it. Run by hand with
-# VERDIFY_ISOLATED_TEST_DSN set: pytest -o python_functions='perf_*' <this file>
+# Not collected by the campaign (the name is not test_*): under the load of CI the reads and the two years of rows took
+# most of its time. Run by hand with VERDIFY_ISOLATED_TEST_DSN set: pytest -o python_functions='perf_*' <this file>
 def perf_production_sized_thirty_day_read_stays_under_two_seconds_at_p95(database):
-    """M4's timing case, kept for the redefinition, with a ledger and bridge commands at program density.
+    """The timing case of the minutes with a ledger and bridge commands at program density.
 
     Two years of edges and meter events at the April-July 2026 density; every run probes the
     ledger and every L01 run the commands. API-IRR-10 reads fn_irrigation_minutes_daily, whose
-    30-day p95 is the gate; the view's time is reported.
+    30-day p95 is the gate.
     """
 
     async def scenario():
@@ -1098,6 +1023,8 @@ def perf_production_sized_thirty_day_read_stays_under_two_seconds_at_p95(databas
             try:
                 for table in ("equipment_state", "water_meter_events", "data_gaps", "irrigation_command"):
                     await conn.execute(f"DELETE FROM public.{table}")
+                # As the server of production is set: compiling a plan over so many chunks takes half a minute.
+                await conn.execute("SET LOCAL jit = off")
                 now = await conn.fetchval("SELECT now()")
                 edges, events, gaps = support.production_sized_rows(now)
                 ledger, commands = support.production_sized_ledger(edges)
@@ -1105,17 +1032,11 @@ def perf_production_sized_thirty_day_read_stays_under_two_seconds_at_p95(databas
                 await support.load_production_sized_ledger(conn, ledger, commands)
                 today = support.local_day(now)
                 low = today - dt.timedelta(days=29)
-                function, view = [], []
+                function = []
                 for _ in range(20):
                     started = time.perf_counter()
                     rows = await conn.fetch("SELECT * FROM public.fn_irrigation_minutes_daily($1, $2)", low, today)
                     function.append(time.perf_counter() - started)
-                for _ in range(3):
-                    started = time.perf_counter()
-                    view_rows = await conn.fetch(
-                        "SELECT * FROM public.v_irrigation_minutes_daily WHERE local_day BETWEEN $1 AND $2", low, today
-                    )
-                    view.append(time.perf_counter() - started)
                 started = time.perf_counter()
                 long_rows = await conn.fetch(
                     "SELECT * FROM public.fn_irrigation_minutes_daily($1, $2)", today - dt.timedelta(days=399), today
@@ -1127,9 +1048,8 @@ def perf_production_sized_thirty_day_read_stays_under_two_seconds_at_p95(databas
                     len(ledger),
                     len(commands),
                     {tuple(r) for r in rows},
-                    {tuple(r) for r in view_rows},
+                    {tuple(r) for r in long_rows if r["local_day"] >= low},
                     function,
-                    view,
                     long_rows,
                     long_read,
                     causes,
@@ -1139,14 +1059,14 @@ def perf_production_sized_thirty_day_read_stays_under_two_seconds_at_p95(databas
         finally:
             await conn.close()
 
-    edges, ledger, commands, rows, view_rows, function, view, long_rows, long_read, causes = run(scenario())
+    edges, ledger, commands, rows, same_days, function, long_rows, long_read, causes = run(scenario())
     report = (
-        f"hypertable={database} edges={edges} ledger={ledger} commands={commands} "
-        f"function_p95={p95(function):.3f}s view_max={max(view):.3f}s read_400d={long_read:.3f}s"
+        f"edges={edges} ledger={ledger} commands={commands} "
+        f"function_p95={p95(function):.3f}s read_400d={long_read:.3f}s"
     )
     print(report)
     assert edges > 200_000 and ledger > 2_500 and commands > 10, report
-    assert rows == view_rows and len(rows) > 100, report
+    assert rows == same_days and len(rows) > 100, report
     assert {"vpd", "schedule", "feed", "run_now"} <= causes, report
     assert len({r[1] for r in long_rows}) == 399, report
     assert p95(function) < 2.0, report

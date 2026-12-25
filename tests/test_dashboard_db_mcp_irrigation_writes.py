@@ -1,26 +1,18 @@
-"""VD-61 (#1174) on a private PostgreSQL: the five irrigation write tools as the MCP login.
+"""The five irrigation write tools as the MCP login, on production's schema.
 
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a fresh loopback PostgreSQL
-and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``; without one this module skips. The database, its seed and its grants
-are tests/test_dashboard_db_irrigation_writes.py's: M3's lines and three vanda-degraded schedules, ``irr_engine`` false,
-``irrig_wall_duration_min`` 12. The tools run through mcp/server.py under the FastMCP stub, each on a connection as the
-MCP login, with the caller set as ``call_tool`` sets it. VD-41's test proves the services; this one proves what the tools
-add: the manual default, the pause that carries no flag, the engine answers passed through, and that a water write leaves
-every plan table alone (climate refactor 4.2 retired set_plan; the plan tables stay, and the ``plan_tables`` fixture adds
-them with 259's grants, checked).
-
-The ingestor's ``CommandStore`` runs from ``ingestor/tasks/irrigation.py``'s own source, as the bridge's database test
-loads it. Its device call for ``clear_fault`` is VD-42's (#1157; tests/test_irrigation_sync.py proves the service call).
+The rows are tests/test_dashboard_db_irrigation_writes.py's, which proves the services; this file proves what the tools
+add: the manual default, the pause that carries no flag, the engine answers passed through, and that a water write
+leaves every plan table alone. The tools run through mcp/server.py under the FastMCP stub, each on a connection as the
+MCP login, with the caller set as ``call_tool`` sets it. The ingestor's ``CommandStore`` runs from
+``ingestor/tasks/irrigation.py``'s own source; tests/test_irrigation_sync.py proves its device call for ``clear_fault``.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
-import re
 import uuid
 
-import irrigation_db_support as support
 import pytest
 from test_dashboard_db_irrigation_bridge import OnePool, load_command_store
 from test_dashboard_db_irrigation_writes import (
@@ -37,7 +29,6 @@ from test_dashboard_db_irrigation_writes import (
     run,
     schedule_fields,
     seeded,  # noqa: F401
-    seeds,  # noqa: F401
     set_engine,
     sql,
 )
@@ -55,24 +46,6 @@ STEWARD = ("agent:steward", "steward")
 ADMIN = ("agent:admin", "admin")
 NO_ENGINE = "arrives with the irrigation firmware"
 PLANNER = "local"
-
-# The plan tables (kept, written by nothing since climate refactor 4.2) beyond the writes test's subset, from
-# db/schema.sql in dependency order.
-PLAN_OBJECTS = (
-    ("planner_trigger_ledger", "TABLE"),
-    ("planner_trigger_ledger_id_seq", "SEQUENCE"),
-    ("planner_trigger_ledger_id_seq", "SEQUENCE OWNED BY"),
-    ("planner_trigger_ledger id", "DEFAULT"),
-    ("planner_trigger_ledger planner_trigger_ledger_pkey", "CONSTRAINT"),
-    ("setpoint_plan setpoint_plan_pkey", "CONSTRAINT"),
-    ("plan_journal_one_effective_per_greenhouse", "INDEX"),
-    ("normalize_param_name(text)", "FUNCTION"),
-    ("normalize_plan_param()", "FUNCTION"),
-    ("normalize_planner_trigger_terminal_state()", "FUNCTION"),
-    ("planner_trigger_ledger trg_normalize_planner_trigger_terminal_state", "TRIGGER"),
-    ("setpoint_plan trg_normalize_plan_param", "TRIGGER"),
-)
-PLAN_RELATIONS = ("plan_journal", "planner_trigger_ledger", "setpoint_plan")
 
 
 @pytest.fixture()
@@ -684,34 +657,8 @@ def test_a_request_id_that_is_not_a_uuid_is_invalid_request(tools):
 
 
 @pytest.fixture()
-def plan_tables(seeds):  # noqa: F811
-    """The plan tables on top of the writes test's database; the MCP login holds what 259 gives it."""
-    boundary = support.MCP_BOUNDARY_MIGRATION.read_text()
-    reads_block = re.search(r"GRANT SELECT ON\s+(public\.alert_log.*?)\s+TO verdify_mcp_runtime;", boundary, re.S)
-    writes_block = re.search(
-        r"GRANT INSERT, UPDATE ON\s+(public\.alert_log.*?)\s+TO verdify_mcp_runtime;", boundary, re.S
-    )
-    for block in (reads_block, writes_block):
-        assert block, "259's grants moved"
-        assert {f"public.{name}" for name in PLAN_RELATIONS} <= {name.strip() for name in block[1].split(",")}
-
-    async def install():
-        conn = await connect()
-        try:
-            if await conn.fetchval("SELECT to_regclass('public.planner_trigger_ledger') IS NULL"):
-                sections = support.schema_sections()
-                await conn.execute("SET ROLE verdify")
-                try:
-                    await conn.execute("\n".join(sections[(name, kind, "public")] for name, kind in PLAN_OBJECTS))
-                finally:
-                    await conn.execute("RESET ROLE")
-                relations = ", ".join(f"public.{name}" for name in PLAN_RELATIONS)
-                await conn.execute(f"GRANT SELECT, INSERT, UPDATE ON {relations} TO verdify_mcp_runtime")
-            await conn.execute(f"TRUNCATE {', '.join(f'public.{name}' for name in PLAN_RELATIONS)} RESTART IDENTITY")
-        finally:
-            await conn.close()
-
-    run(install())
+def plan_tables(seeded):  # noqa: F811
+    sql("TRUNCATE public.plan_journal, public.planner_trigger_ledger, public.setpoint_plan RESTART IDENTITY CASCADE")
 
 
 def pending_sunrise() -> str:

@@ -1,13 +1,4 @@
-"""#1327 and #1328 on a private PostgreSQL: the planting writes as the dashboard login (the service) and as the MCP
-login (the tools).
-
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a fresh loopback PostgreSQL
-and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``; without one this module skips. The database starts from
-tests/test_dashboard_db_irrigation_writes.py's (M4, 282's dashboard login, 283's lines, 280's activity log and its
-stand-in grants). This file adds the crop tables and their triggers from db/schema.sql, 255's assignment-revision
-trigger (production's crops carries it), a small location tree and then 293's body, run as the owner, so the
-occupancy table, its one-planting-per-cell exclusion and the dashboard and MCP grants are migration 293's own. The MCP
-duty's pre-293 privileges on crops, crop_events, harvests, crop_catalog and zones are stand-ins, read from production.
+"""The planting writes as the dashboard login (the service) and as the MCP login (the tools), on production's schema.
 
 What these tests hold: a held cell is refused with ``position_occupied`` and nothing is written; ``replace`` trims or
 ends the occupant; a repeat with the same request id replays and writes nothing; a move closes the old ranges and
@@ -35,7 +26,6 @@ from test_dashboard_db_irrigation_writes import (
     connect,
     refused,
     run,
-    seeds,  # noqa: F401
     sql,
 )
 from test_mcp_audience_auth import clean_auth_env, mcp_server, mcp_types  # noqa: F401
@@ -53,123 +43,37 @@ asyncpg = pytest.importorskip("asyncpg")
 
 pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST_DSN (campaign private PostgreSQL)")
 
-LINEAGE = support.REPO_ROOT / "db/migrations/255-fixed-panel-crop-assignment-lineage.sql"
-PLANTINGS = support.REPO_ROOT / "db/migrations/293-crop-plantings.sql"
-REVIEW_READS = support.REPO_ROOT / "db/migrations/334-review-reads-weekly-checks.sql"
-CROP_TABLES = ("zones", "shelves", "positions", "crop_catalog", "crops", "crop_events", "harvests")
-KIND_ORDER = ("TABLE", "SEQUENCE", "SEQUENCE OWNED BY", "DEFAULT", "CONSTRAINT", "FK CONSTRAINT")
-TRIGGERS = ("crops_log_clear", "crops_log_planted", "crops_log_stage_change")
-# 293 updates water_systems rows; the table alone is enough (no rows, no foreign keys).
-WATER_SYSTEMS = (
-    ("water_systems", "TABLE"),
-    ("water_systems_id_seq", "SEQUENCE"),
-    ("water_systems_id_seq", "SEQUENCE OWNED BY"),
-    ("water_systems id", "DEFAULT"),
-    ("water_systems water_systems_pkey", "CONSTRAINT"),
-)
-# Two zones: the east hydro rack (cells 1-12), the east top shelf (bays 1-4) and the center hanging spot. 293's
-# layout updates and its layout check need these exact slugs and label shapes.
+# Two zones: the east hydro rack (cells 1-12), the east top shelf (bays 1-4) and the center hanging spot.
 TREE = """
+INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery greenhouse');
 INSERT INTO public.zones (id, slug, name) VALUES (1, 'east', 'East'), (2, 'center', 'Center');
-INSERT INTO public.shelves (id, zone_id, slug, name, kind, tier) VALUES
-    (1, 1, 'east_hydro', 'East hydro rack', 'nft', NULL),
-    (2, 1, 'east_shelf_top', 'East top shelf', 'shelf', 1),
-    (3, 2, 'center_hang', 'Center hanging', 'hang', NULL);
-INSERT INTO public.positions (shelf_id, label, slot_number, mount_type)
-SELECT 1, 'EAST-HYDRO-' || n, n, 'nft_port' FROM generate_series(1, 12) n;
-INSERT INTO public.positions (shelf_id, label, slot_number, mount_type)
-SELECT 2, 'EAST-SHELF-T' || n, n, 'shelf_slot' FROM generate_series(1, 4) n;
-INSERT INTO public.positions (shelf_id, label, slot_number, mount_type) VALUES (3, 'CENTER-HANG-1', 1, 'hanging_hook');
-"""
-# The MCP duty's privileges before 293 (production, information_schema, 2026-11-06); 293 adds the rest.
-MCP_STAND_INS = """
-GRANT SELECT, INSERT, UPDATE ON public.crops TO verdify_mcp_runtime;
-GRANT SELECT, INSERT ON public.crop_events, public.harvests TO verdify_mcp_runtime;
-GRANT SELECT ON public.crop_catalog, public.zones TO verdify_mcp_runtime;
-GRANT USAGE ON SEQUENCE public.crops_id_seq, public.crop_events_id_seq, public.harvests_id_seq TO verdify_mcp_runtime;
-"""
-# What the crop, observation and lifecycle tools read beyond the crop tables, with the MCP duty's privileges.
-OBSERVATION_OBJECTS = (
-    ("observations", "TABLE"),
-    ("observations_id_seq", "SEQUENCE"),
-    ("observations_id_seq", "SEQUENCE OWNED BY"),
-    ("observations id", "DEFAULT"),
-    ("nutrient_recipes", "TABLE"),
-    ("v_crop_lifecycle", "VIEW"),
-)
-OBSERVATION_STAND_INS = """
-GRANT SELECT, INSERT ON public.observations TO verdify_mcp_runtime;
-GRANT USAGE ON SEQUENCE public.observations_id_seq TO verdify_mcp_runtime;
-GRANT SELECT ON public.nutrient_recipes, public.v_crop_lifecycle TO verdify_mcp_runtime;
+INSERT INTO public.shelves (id, zone_id, slug, name, kind, tier, wall, display_order, label_short) VALUES
+    (1, 1, 'east_hydro', 'East hydro rack', 'nft', NULL, 'east', 20, 'Hydro'),
+    (2, 1, 'east_shelf_top', 'East top shelf', 'shelf', 1, 'east', 21, 'East top'),
+    (3, 2, 'center_hang', 'Center hanging', 'hang', NULL, 'center', 10, 'Hanging');
+INSERT INTO public.positions (shelf_id, label, slot_number, mount_type, layout_group, layout_row, layout_col)
+SELECT 1, 'EAST-HYDRO-' || n, n, 'nft_port', chr(65 + (n - 1) / 10), 0, n FROM generate_series(1, 12) n;
+INSERT INTO public.positions (shelf_id, label, slot_number, mount_type, layout_row, layout_col)
+SELECT 2, 'EAST-SHELF-T' || n, n, 'shelf_slot', 0, n FROM generate_series(1, 4) n;
+INSERT INTO public.positions (shelf_id, label, slot_number, mount_type, layout_row, layout_col)
+VALUES (3, 'CENTER-HANG-1', 1, 'hanging_hook', 0, 1);
 """
 STEWARD = ("agent:steward", "steward")
 DAY = dt.timedelta(days=1)
 CHECK = {"alive": 8, "new_growth": True, "trend": "better"}
 
 
-def crop_schema_sql() -> str:
-    sections = support.schema_sections()
-    keys = [
-        key
-        for kind in KIND_ORDER
-        for key in sections
-        if key[1] == kind
-        and key[2] == "public"
-        and any(key[0] == t or key[0].startswith(f"{t} ") or key[0] == f"{t}_id_seq" for t in CROP_TABLES)
-    ]
-    keys += [(f"{name}()", "FUNCTION", "public") for name in TRIGGERS]
-    keys += [(f"crops trg_{name}", "TRIGGER", "public") for name in TRIGGERS]
-    keys += [(name, kind, "public") for name, kind in WATER_SYSTEMS]
-    return "\n".join(sections[key] for key in keys)
-
-
-def lineage_sql() -> str:
-    """255's revision table, its two trigger functions, owner, revokes and triggers; not its fixed-panel part."""
-    text = LINEAGE.read_text()
-    return text[text.index("CREATE TABLE public.crop_assignment_revisions") : text.index("ALTER TABLE public.fixed_")]
-
-
 @pytest.fixture(scope="module")
-def tree(seeds):  # noqa: F811
-    async def setup():
-        conn = await connect()
-        try:
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
-            await conn.execute("CREATE SCHEMA IF NOT EXISTS verdify_vision_runtime AUTHORIZATION verdify")
-            await conn.execute("SET ROLE verdify")
-            try:
-                await conn.execute(crop_schema_sql())
-                await conn.execute(TREE)
-            finally:
-                await conn.execute("RESET ROLE")
-            await conn.execute(lineage_sql())
-            # 255 hands the history to the database owner, which is verdify in prod but not on the
-            # campaign's private PostgreSQL; align it so 293 (run as verdify) can read it, as in prod.
-            await conn.execute(
-                "ALTER TABLE public.crop_assignment_revisions OWNER TO verdify; "
-                "ALTER FUNCTION public.fn_capture_crop_assignment_revision() OWNER TO verdify; "
-                "ALTER FUNCTION public.fn_reject_crop_assignment_history_mutation() OWNER TO verdify"
-            )
-            await conn.execute("SET ROLE verdify")
-            try:
-                await conn.execute(
-                    "SET search_path = pg_catalog, public, pg_temp;\n" + support.migration_body(PLANTINGS)
-                )
-            finally:
-                await conn.execute("RESET search_path")
-                await conn.execute("RESET ROLE")
-            await conn.execute(MCP_STAND_INS)
-        finally:
-            await conn.close()
-
-    run(setup())
+def tree(campaign_dsn):
+    sql(TREE)
 
 
 @pytest.fixture(autouse=True)
 def empty(tree):
+    # crops refuses TRUNCATE, because each change of a row has to reach the assignment history.
     sql(
         "DELETE FROM public.crop_occupancy; DELETE FROM public.crop_events; DELETE FROM public.harvests; "
-        "DELETE FROM public.crops; TRUNCATE public.activity_log"
+        "DELETE FROM public.observations; DELETE FROM public.crops; TRUNCATE public.activity_log"
     )
 
 
@@ -447,9 +351,11 @@ def test_the_review_input_holds_the_newest_two_checks_of_each_planting():
         context = call("verdify_ingestor_runtime_login", heartbeat.gather_review_context, dt.date(2026, 11, 16))
         return render_context(context).split("## Weekly plant checks", 1)[1].splitlines()[2:]
 
-    sql("GRANT SELECT ON public.crops TO verdify_ingestor_runtime")  # the ingestor has it in production
-    assert section() == ["Not available."]
-    sql(support.migration_body(REVIEW_READS))
+    sql("REVOKE SELECT ON public.crop_events FROM verdify_ingestor_runtime")
+    try:
+        assert section() == ["Not available."]
+    finally:
+        sql("GRANT SELECT ON public.crop_events TO verdify_ingestor_runtime")
     assert section() == ["None yet."]
 
     first, second, ended = (plant([f"EAST-HYDRO-{cell}"]).value.id for cell in (1, 2, 3))
@@ -621,8 +527,6 @@ def test_tool_annotate_planting_takes_a_note_or_the_whole_weekly_check(tools):
 
 def test_the_crop_tools_neither_store_nor_return_a_health_score(tools):
     """#2196. The score that a person once gave stays in the table."""
-    sections = support.schema_sections()
-    sql("".join(sections[(name, kind, "public")] for name, kind in OBSERVATION_OBJECTS) + OBSERVATION_STAND_INS)
     planting = answer(as_caller(tools, tools.record_planting(crop="W6 test greens", positions=["EAST-HYDRO-1"])))["id"]
     sql("INSERT INTO public.observations (crop_id, obs_type, health_score) VALUES ($1, 'note', 0.9)", planting)
 

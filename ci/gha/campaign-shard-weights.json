@@ -52,7 +52,6 @@
     "tests/test_dashboard_db_water_power_335.py": 15,
     "tests/test_dashboard_db_water_reset_321.py": 3,
     "tests/test_dashboard_db_writes.py": 14,
-    "tests/test_forecast_verification_contract.py": 11,
     "tests/test_scorecard_semantics.py": 7
   }
 }

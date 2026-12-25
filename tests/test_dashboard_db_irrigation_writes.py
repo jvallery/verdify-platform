@@ -1,12 +1,9 @@
-"""VD-41 (#1156) on a private PostgreSQL: the irrigation writes as the dashboard and MCP logins.
+"""The irrigation writes as the dashboard and the MCP login, on production's schema.
 
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a fresh loopback
-PostgreSQL with TimescaleDB and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``; without one this module skips.
-``irrigation_db_support.prepare_irrigation_tables`` builds M4, the dashboard login (282) and M3 (283). This file adds
-M1 and what the line reader touches from db/schema.sql, as VD-40's test does, and stand-ins for the dashboard login's
-M2b grants (VD-74, #1233). The MCP login gets only what its own migrations give it, so a column it may not write (the
-check) fails here as it would in production. The writes commit (``recorded_write`` opens its own transaction), so
-each test starts from the seed: M3's lines and its three vanda-degraded schedules, ``irr_engine`` false.
+Schedules, lines, runs, stops, overrides and cleared faults: what each stores with its activity row, what each refuses
+and why, and that a repeated request replays. A column that a login may not write (the check, for MCP) fails here as in
+production. The writes commit, so each test starts from the same rows: the first program of ``irrigation_db_support``
+with its three fallback schedules, and ``irr_engine`` false.
 """
 
 from __future__ import annotations
@@ -22,6 +19,7 @@ import irrigation_db_support as support
 import jsonschema
 import pytest
 import yaml
+from campaign_schema import OWNER
 from conftest import isolated_mutation_test_dsn
 
 from verdify_schemas.irrigation import IrrFault, IrrRun, IrrState, format_irr_state
@@ -44,44 +42,15 @@ PERSON = Actor.person("jason", "operator")
 AGENT = Actor.agent("steward")
 ACTORS = {DASHBOARD: PERSON, MCP: AGENT}
 OPENAPI = yaml.safe_load((support.REPO_ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
-M1 = support.REPO_ROOT / "db/migrations/280-desired-state-activity-log.sql"
 DENVER = ZoneInfo("America/Denver")
-
-# What the line reader touches beyond irrigation_db_support's subset, from db/schema.sql in dependency order.
-READS_OBJECTS = (
-    ("idx_system_state_entity", "INDEX"),
-    ("alert_log", "TABLE"),
-    ("alert_log_id_seq", "SEQUENCE"),
-    ("alert_log_id_seq", "SEQUENCE OWNED BY"),
-    ("alert_log id", "DEFAULT"),
-    ("alert_log alert_log_pkey", "CONSTRAINT"),
-    ("idx_alert_log_type", "INDEX"),
-    ("setpoint_snapshot", "TABLE"),
-    ("setpoint_snapshot_ts_idx", "INDEX"),
-    ("idx_snapshot_param", "INDEX"),
-    ("setpoint_clamps", "TABLE"),
-    ("plan_journal", "TABLE"),
-    ("plan_journal plan_journal_pkey", "CONSTRAINT"),
-    ("crop_band_anchors", "TABLE"),
-    ("diagnostics", "TABLE"),
-)
-# 259 grants these to the MCP duty; VD-74 grants them, and the rest below, to the dashboard duty.
-STAND_IN_GRANTS = """
-GRANT SELECT ON public.alert_log, public.climate, public.equipment_state, public.setpoint_changes,
-    public.setpoint_clamps, public.setpoint_snapshot, public.system_state, public.diagnostics TO verdify_mcp_runtime, verdify_dashboard_runtime;
-GRANT SELECT ON public.v_desired_state_current, public.v_irrigation_day_coverage TO verdify_dashboard_runtime;
-GRANT SELECT, INSERT ON public.activity_log TO verdify_dashboard_runtime;
-GRANT USAGE ON SEQUENCE public.activity_log_id_seq TO verdify_dashboard_runtime;
-GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date) TO verdify_dashboard_runtime;
-"""
 
 
 def run(coro):
     return asyncio.run(coro)
 
 
-async def connect(user: str | None = None):
-    return await asyncpg.connect(DSN, user=user) if user else await asyncpg.connect(DSN)
+async def connect(user: str = OWNER):
+    return await asyncpg.connect(DSN, user=user)
 
 
 async def admin(sql: str, *args):
@@ -121,52 +90,12 @@ def openapi_errors(name: str, instance) -> list[str]:
     return [error.message for error in validator.iter_errors(instance)]
 
 
-@pytest.fixture(scope="module")
-def seeds():
-    async def setup():
-        conn = await connect()
-        try:
-            await support.prepare_irrigation_tables(conn)
-            sections = support.schema_sections()
-            await conn.execute("SET ROLE verdify")
-            try:
-                await conn.execute("\n".join(sections[(name, kind, "public")] for name, kind in READS_OBJECTS))
-                await conn.execute("SET search_path = pg_catalog, public, pg_temp;\n" + support.migration_body(M1))
-            finally:
-                await conn.execute("RESET search_path")
-                await conn.execute("RESET ROLE")
-            await conn.execute(STAND_IN_GRANTS)
-            return [dict(row) for row in await conn.fetch("SELECT * FROM public.irrigation_line")]
-        finally:
-            await conn.close()
-
-    return run(setup())
-
-
 @pytest.fixture(autouse=True)
-def seeded(seeds):
-    async def reset():
+def seeded(campaign_dsn):
+    async def seed():
         conn = await connect()
         try:
-            await conn.execute(
-                "TRUNCATE public.equipment_state, public.climate, public.system_state, public.data_gaps, public.diagnostics, "
-                "public.setpoint_snapshot, public.activity_log, public.desired_state, public.irrigation_ledger, "
-                "public.irrigation_command, public.irrigation_push"
-            )
-            await conn.execute("DELETE FROM public.irrigation_slot WHERE slot_id > 3")
-            await conn.execute("UPDATE public.irrigation_slot SET manual = false, enabled = true")
-            for row in seeds:
-                await conn.execute(
-                    "UPDATE public.irrigation_line SET enabled = $2, vpd_member = $3, schedule_member = $4, "
-                    "daily_cap_min = $5, vpd_reserve_min = $6, paused_until = NULL, manual = false, checked_by = NULL, "
-                    "checked_at = NULL, check_note = NULL WHERE line_id = $1",
-                    row["line_id"],
-                    row["enabled"],
-                    row["vpd_member"],
-                    row["schedule_member"],
-                    row["daily_cap_min"],
-                    row["vpd_reserve_min"],
-                )
+            await support.seed_program(conn)
             await conn.execute(
                 "INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id) VALUES "
                 "(now() - interval '30 seconds', 'irrig_wall_duration_min', 12, 'vallery'), "
@@ -180,7 +109,7 @@ def seeded(seeds):
         finally:
             await conn.close()
 
-    run(reset())
+    run(seed())
 
 
 class Listener:
@@ -1117,7 +1046,7 @@ def test_an_irr_state_outside_the_grammar_is_no_reading():
 
 
 def water_today(equipment: str) -> float:
-    """A closed relay run today and a climate row, so M4 reads the day; returns the line's minutes as M4 counts them."""
+    """A closed relay run today and a climate row, so the day has data; returns the line's minutes as the function counts them."""
 
     async def add():
         conn = await connect()

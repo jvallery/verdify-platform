@@ -1,8 +1,7 @@
-"""VD-60 (#1173) on a private PostgreSQL: the three irrigation read tools as the MCP login.
+"""The three irrigation read tools as the MCP login, on production's schema: they return the services' JSON and refusals.
 
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a fresh loopback PostgreSQL
-and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``; without one this module skips. The database and its fixture rows are
-tests/test_dashboard_db_irrigation_reads.py's, and the tools run through ``mcp/server.py`` under the FastMCP stub.
+The rows are tests/test_dashboard_db_irrigation_reads.py's, and the tools run through ``mcp/server.py`` under the FastMCP
+stub.
 """
 
 from __future__ import annotations
@@ -80,7 +79,7 @@ def test_the_tools_return_the_services_json(database, tools):  # noqa: F811
         assert page == runs.model_dump(mode="json", by_alias=True)
         assert [item["line_id"] for item in page["items"]] == ["L01"]
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_tools_refuse_as_the_design_says(database, tools):  # noqa: F811
@@ -95,4 +94,4 @@ def test_the_tools_refuse_as_the_design_says(database, tools):  # noqa: F811
             "outcome",
         )
 
-    scenario(database, body)
+    scenario(body)

@@ -1,10 +1,4 @@
-"""VD-42 (#1157) on a private PostgreSQL: the compile's read, irrigation_push, the ledger's golden replay and the alerts.
-
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a fresh loopback PostgreSQL
-and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``; without one this module skips. ``irrigation_db_support`` builds M4,
-the dashboard login (282) and M3 (283); this file adds migration 280's statements (``v_desired_state_current``) and
-stand-ins for what production grants the ingestor login outside these migrations: SELECT on ``system_state``,
-``climate`` and ``equipment_state``.
+"""The compile's read, irrigation_push, the ledger's golden replay and the irrigation alerts, on production's schema.
 
 Everything runs as ``verdify_ingestor_runtime_login``, so a statement outside its grants fails here. The stores and
 ``_sync_ledger`` run from ``ingestor/tasks/irrigation.py``'s own source and the alert producers from
@@ -29,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 
 import irrigation_db_support as support
 import pytest
+from campaign_schema import OWNER
 from conftest import isolated_mutation_test_dsn
 
 from verdify_schemas import irrigation as irr
@@ -51,41 +46,17 @@ if INGESTOR_DIR not in sys.path:
 import shared  # noqa: E402
 
 INGESTOR = "verdify_ingestor_runtime_login"
-ACTIVITY_MIGRATION = support.REPO_ROOT / "db" / "migrations" / "280-desired-state-activity-log.sql"
 ALERTS = support.REPO_ROOT / "ingestor" / "tasks" / "alerts.py"
 VECTORS = support.REPO_ROOT / "verdify_schemas" / "tests" / "fixtures" / "irrigation_program_vectors.json"
 EPOCH_DAY = dt.date(1970, 1, 1)
-
-STAND_IN_GRANTS = """
-CREATE TABLE public.alert_log (
-    id bigserial PRIMARY KEY, ts timestamptz DEFAULT now(), sensor_id text,
-    source text, alert_type text, details jsonb, resolved_at timestamptz
-);
-GRANT SELECT ON public.alert_log TO verdify_ingestor_runtime;
-GRANT SELECT ON public.system_state, public.climate, public.equipment_state TO verdify_ingestor_runtime;
-"""
-# The seed's three windows on L04 stay; L01 and L04 are enabled.
-RESET = """
-DELETE FROM public.alert_log;
-DELETE FROM public.irrigation_ledger;
-DELETE FROM public.irrigation_push;
-DELETE FROM public.irrigation_command;
-DELETE FROM public.irrigation_slot WHERE slot_id > 3;
-DELETE FROM public.desired_state;
-DELETE FROM public.equipment_state;
-DELETE FROM public.climate;
-DELETE FROM public.system_state;
-UPDATE public.irrigation_line SET enabled = line_id IN ('L01', 'L04'), vpd_member = CASE WHEN line_id = 'L04' THEN true
-    WHEN line_id IN ('L07', 'L09') THEN false END, schedule_member = CASE WHEN line_id IN ('L04', 'L07', 'L09') THEN false END;
-"""
 
 
 def run(coro):
     return asyncio.run(coro)
 
 
-async def connect(user: str | None = None):
-    return await asyncpg.connect(DSN, user=user) if user else await asyncpg.connect(DSN)
+async def connect(user: str = OWNER):
+    return await asyncpg.connect(DSN, user=user)
 
 
 async def admin_fetch(sql: str, *args):
@@ -110,33 +81,6 @@ async def admin_execute(sql: str, *args):
 
 def execute(sql: str, *args) -> None:
     run(admin_execute(sql, *args))
-
-
-@pytest.fixture(scope="module")
-def database():
-    async def setup():
-        conn = await connect()
-        try:
-            await support.prepare_irrigation_tables(conn)
-            sections = support.schema_sections()
-            await conn.execute("SET ROLE verdify")
-            try:
-                await conn.execute(
-                    "\n".join(
-                        sections[(name, "TABLE", "public")] for name in ("setpoint_snapshot", "crop_band_anchors")
-                    )
-                )
-                await conn.execute(
-                    "SET search_path = pg_catalog, public, pg_temp;\n" + support.migration_body(ACTIVITY_MIGRATION)
-                )
-            finally:
-                await conn.execute("RESET search_path")
-                await conn.execute("RESET ROLE")
-            await conn.execute(STAND_IN_GRANTS)
-        finally:
-            await conn.close()
-
-    run(setup())
 
 
 class OnePool:
@@ -221,8 +165,15 @@ def alerts(task):
 
 
 @pytest.fixture(autouse=True)
-def seeded(database, monkeypatch):
-    run(admin_execute(RESET))
+def seeded(campaign_dsn, monkeypatch):
+    async def seed():
+        conn = await connect()
+        try:
+            await support.seed_program(conn)
+        finally:
+            await conn.close()
+
+    run(seed())
     monkeypatch.setattr(shared, "transport_generation", 7)
     monkeypatch.setattr(shared, "irrigation_readback", {})
     monkeypatch.setattr(shared, "irr_state_changes", deque())
@@ -1324,7 +1275,8 @@ def test_inferred_misses_persist_and_escalate_without_recounting(task, alerts):
     [first] = of_type(engine_alerts(alerts, planned + timedelta(hours=3)), "irrigation_run_missed")
     assert first["severity"] == "warning"
     execute(
-        "INSERT INTO public.alert_log (source,alert_type,details) VALUES ('system','irrigation_run_missed',$1::jsonb)",
+        "INSERT INTO public.alert_log (source, alert_type, message, details) "
+        "VALUES ('system', 'irrigation_run_missed', 'missed', $1::jsonb)",
         json.dumps(first["details"]),
     )
     [second] = of_type(engine_alerts(alerts, planned + timedelta(days=1, hours=3)), "irrigation_run_missed")
