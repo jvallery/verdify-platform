@@ -292,6 +292,7 @@ for (const viewport of [PHONE, DESKTOP]) {
 const REDIRECT_TITLES: Readonly<Record<string, string>> = { "/review": "Review", "/record": "Daily record", "/lights/history": "Light history" };
 
 test("the old paths redirect with their query to their v2 view, a log-filtered /activity to the log, and /more is not found", async ({ page, request }) => {
+  test.slow(); // about ten pages in one test: on a busy worker that took 31 s
   await useFixture(request, "in-band");
   for (const { path, to } of REDIRECTS) {
     const response = await page.request.get(`${path}?x=1`, { maxRedirects: 0 });

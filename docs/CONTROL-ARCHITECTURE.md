@@ -125,7 +125,7 @@ owner applies it in the band editor or does not. Its inputs and outputs are in
 | To the controller | Occupancy state and the occupancy inhibit switch | The state expires after 60 minutes |
 | To the controller | Manual runs (`manual_override` service: `fans`, `vent_bypass`, `humidify`, `clear`, `restart`) with their minutes, and `manual_override_timeout_min` for the panel buttons | The timeout, yes; a running manual run, no |
 | To the controller | Time (SNTP) | Not across a power cut; a clock kept across a soft reset is not trusted for the band until a time server answers |
-| From the controller | Sensor values, relay states, anchor and limit readbacks, the law state record, relay counters, the drying meter, outdoor source, band source, constants hash, controller health readings, gap log state and replay, firmware version | Relay counters, fan run seconds and the gap log persist |
+| From the controller | Sensor values, relay states, anchor and limit readbacks, the law state record, relay counters, the drying meter, outdoor source, band source, constants hash, controller health readings, gap log state and replay, firmware version | Relay counters with their run seconds and the gap log persist |
 
 The lighting values, the irrigation programs and commands, and the soft water budget cross the same wire and are
 unchanged by the refactor.
@@ -237,7 +237,7 @@ holds that protect equipment and water (the fertiliser master, a drip, the daily
 |---|---|
 | WiFi down | Keeps running; no restart (`wifi.reboot_timeout: 0s`). A stuck WiFi stack stays stuck until a manual restart, with the house still controlled. |
 | Ingestor, API or reviewer down | No effect on climate. |
-| Reboot | Constants compiled; anchors and the drying cost limit from flash; every relay but the furnace available at once, the furnace after 300 s; no climate relay switched until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall reading the law uses computed over all four wall probes, or 60 s, whichever comes first; before it, the first valid indoor temperature or 60 s); fan run seconds and relay counters restored; no manual run survives. |
+| Reboot | Constants compiled; anchors and the drying cost limit from flash; every relay but the furnace available at once, the furnace after 300 s; no climate relay switched until the boot grace ends (from the fourth flash, #1738: a valid indoor temperature and every wall reading the law uses computed over all four wall probes, or 60 s, whichever comes first; before it, the first valid indoor temperature or 60 s); relay counters and their run seconds restored; no manual run survives. |
 | Clock not trusted (no SNTP sync since boot) | The corridor band; fog and misters work. Irrigation and lighting keep their own clock tests. |
 | No outdoor data | The intake probe on the controller's own sensor bus takes over from the weather station; with neither fresh (600 s) there is no drying with outdoor air. |
 | Wall probes invalid | The case sensor, less its 1.6 F offset, for the temperature rules; fog, misters and drying hold. |
@@ -269,9 +269,10 @@ free, after three quarter writes in a row over 200 ms, or on an NVS error.
   5 s) and on a 60 s heartbeat.
 - **Drying meter** (`climate_drying_meter`): seconds of drying, water and heat carried out, all for as long as the
   vent is open for it, and seconds wanted and refused. Counts from 0 at every boot.
-- **Relay counters** (`relay_counters`): lifetime starts per relay and fan run seconds, persisted. The daily record
-  is built from relay events; the counters are the independent check. The host also accepts version 2, which adds the
-  run seconds of both heaters, the fogger and the vent; the running firmware sends version 1.
+- **Relay counters** (`relay_counters`): lifetime starts and run seconds per relay, persisted. The daily record is
+  built from relay events; the counters are the independent check. Since the first controller update (`1b062c2f`) the
+  controller sends version 2, which adds the run seconds of both heaters, the fogger and the vent; the host still
+  accepts version 1.
 - **Outdoor source** (`station`, `intake`, `none`), **band source** (`onchip_curve` or `corridor`), `sntp_valid`,
   and the **constants hash** (`climate_law_constants`), compared with the release's hash by the host.
 - **Controller health**, each per minute: free heap minute low, largest heap block minute low, control loop worst

@@ -250,7 +250,7 @@ def test_utilities_drying_refusal_probes_and_owner_held(dsn):
         row = await conn.fetchrow(cov.DRYING_REFUSED_SQL)
         assert (row["wanted"], row["cost"]) == (61, 61) and cov.drying_refused_alert(row) is not None
 
-        for m in range(25):
+        for m in range(90):
             await conn.execute(
                 "INSERT INTO climate (ts, temp_north, temp_south, temp_east, temp_west) VALUES ($1, 70, 70.5, 71, 83)",
                 t0 - m * MIN,

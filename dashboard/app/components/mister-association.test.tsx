@@ -29,12 +29,12 @@ function zone(line: IrrigationLine, from: IrrigationStatus = status(), session =
   return { section, flags, lines: [...section.querySelectorAll(":scope > p")].map((node) => text(node)) };
 }
 
-test("center: VPD control ON and Schedule OFF as words with no pill when nothing changed, and the house average", () => {
+test("center: VPD control ON and Schedule OFF as words with no pill when nothing changed, and the house reading", () => {
   const { section, flags, lines } = zone(lineOf(status(), "L04"));
   expect(text(section.querySelector(".mister-flags"))).toBe("VPD controlOnScheduleOff");
   // D-UX-07: an untouched flag the controller confirmed long ago carries no CONFIRMED pill.
   expect(flags).toEqual(["On", "Off"]);
-  expect(lines).toEqual(["VPD from the house average"]);
+  expect(lines).toEqual(["VPD from the house reading"]);
   // The zone's state, fault and last water are its mister's row and the card head, not repeated here.
   expect(text(section)).not.toMatch(/Last misted|Not misting/);
 });

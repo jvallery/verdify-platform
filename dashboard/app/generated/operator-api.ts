@@ -1510,7 +1510,7 @@ export interface components {
                 readonly vpd_min_kpa: number;
             };
             readonly law_lines: components["schemas"]["BandLawLines"];
-            /** @description The last 24 h of the measured house average on t, by America/Denver clock time: a step before now holds today's 10-min bucket, a later step yesterday's */
+            /** @description The last 24 h of the measured house reading on t, by America/Denver clock time: a step before now holds today's 10-min bucket, a later step yesterday's */
             readonly measured: {
                 /** @description Per step, the bucket its values come from; null if none */
                 readonly at: readonly (number | null)[];
@@ -2129,7 +2129,7 @@ export interface components {
             readonly vpd_member?: boolean | null;
             readonly vpd_reserve_min?: number | null;
             /**
-             * @description Own probe, peer mean or house average (D-IRP-13)
+             * @description Own probe, peer mean or house reading (D-IRP-13)
              * @enum {string|null}
              */
             readonly vpd_source?: "own" | "peer" | "house" | null;

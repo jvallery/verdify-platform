@@ -906,7 +906,7 @@ class DryingRefusedAllDayDetails(_DetailsBase):
 
 
 class ProbesDisagreeDetails(_DetailsBase):
-    # 90 % of the last 30 minutes' rows with a wall probe spread above 12 F; off_median names probes over 6 F off.
+    # off_median names the wall probes over 12 F from the middle value in 90 % of the last two hours' rows (#2187).
     rows: int = Field(..., ge=0)
     disagreeing: int = Field(..., ge=0)
     max_spread_f: float

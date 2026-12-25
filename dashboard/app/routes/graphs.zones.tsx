@@ -48,7 +48,7 @@ const WAITING: readonly PanelPlan[] = [
 /** Zones' range chips (redesign §5.6): small multiples read best over a day to a week. */
 const ZONE_RANGES = [{ id: "24h", label: "24 h" }, { id: "72h", label: "72 h" }, { id: "7d", label: "7 d" }] as const;
 
-/** The focused zone's panels: its own temperature, VPD and RH (center: the house average). The controller holds no target. */
+/** The focused zone's panels: its own temperature, VPD and RH (center: the house reading). The controller holds no target. */
 export function zoneMetrics(zone: Zone, catalog: readonly MetricDef[]): MetricDef[] {
   return [zoneKey(zone, "temp"), zoneKey(zone, "vpd"), zoneKey(zone, "rh")].flatMap((key) => catalog.find((metric) => metric.key === key) ?? []);
 }
@@ -65,15 +65,15 @@ export function spreadWords(metric: ZoneMetric, unit: string, series: Series | n
 /** What a zone's tag says about where its numbers come from, for the status line: "south from peer probes". */
 export function tagWords(zone: Zone, tag: ZoneTag): string | null {
   if (zone === "center" || tag === "MEASURED") return null;
-  return `${zone} from ${tag === "PEER" ? "peer probes" : "the house average"}`;
+  return `${zone} from ${tag === "PEER" ? "peer probes" : "the house reading"}`;
 }
 
 /** What the tag says about the focused zone's charts: they only ever draw the zone's own samples. */
 export function tagNote(zone: Zone, tag: ZoneTag): string {
   const name = ZONE_WORDS[zone];
-  if (zone === "center") return "Center has no probe: its tile and these charts read the house average.";
+  if (zone === "center") return "Center has no probe: its tile and these charts read the house reading.";
   if (tag === "MEASURED") return `${name}'s tile reads its own probe.`;
-  const source = tag === "PEER" ? "the mean of the fresh peer probes" : "the house average";
+  const source = tag === "PEER" ? "the mean of the fresh peer probes" : "the house reading";
   return `${name}'s tile reads ${source} while its probe is out. These charts draw only ${name}'s own samples: a missing sample stays a gap.`;
 }
 
@@ -103,7 +103,7 @@ type Shared = {
  * and one row per metric (temperature and VPD, RH on `metric=`), each row on one y range, every cell against the one
  * house band, on one cursor; then the spread between the warmest and the coolest probe per row. A column's head names
  * the zone and where its numbers come from, and opens it. `?zone=south` focuses one zone: its temperature, VPD and RH as
- * one chart stack against the house band. Center has no probe, so it draws the house average, labelled HOUSE. A missing
+ * one chart stack against the house band. Center has no probe, so it draws the house reading, labelled HOUSE. A missing
  * sample stays a gap, never filled from peers. A window that includes now follows the clock every 60 s. No greenhouse
  * data renders in SSR.
  */
@@ -240,7 +240,7 @@ function ZoneGrid({ rows, spec, shared, onSpread }: { rows: readonly ZoneMetric[
     </div>
     <ChartStack label={`Spread between the warmest and the coolest probe, ${windowWords(spec, window).toLowerCase()}`} panels={spreadPanels} band={null} now={now ?? 0}
       xRange={window?.x ?? { from: 0, to: 1 }} syncKey={`verdify:graphs-zones:${key}`} excursions={false} csvName="zone-spread"
-      foot={<span className="meta">The warmest probe less the coolest, in each bucket where at least two probes reported; center reads the house average and is left out</span>} />
+      foot={<span className="meta">The warmest probe less the coolest, in each bucket where at least two probes reported; center reads the house reading and is left out</span>} />
   </section>;
 }
 
