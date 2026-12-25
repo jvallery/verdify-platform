@@ -2,8 +2,9 @@
 
 What stands, runs and grows in the greenhouse on December 23, 2026. In brackets, how a number is known: **measured**
 (own probes and meters), **taped** (April 2026), **maker** (label or data sheet), **notes** (the owner's, spring of
-2026), **owner** (his word) or **calculated**. "House" is the average of the wall probes. The band, the schedules and
-the crop register change: read them from the live system.
+2026), **owner** (his word) or **calculated**. "House" is the average of the wall probes. Since the first controller
+update (`1b062c2f`) the controller goes by their middle value instead, about 1 F lower. The band, the schedules and the
+crop register change: read them from the live system.
 
 ## Physical
 

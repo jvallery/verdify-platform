@@ -11,7 +11,7 @@
  *   that key's `cadence_s` old, else PEER while a peer probe is fresh, else HOUSE.
  *
  * The value shown is the one the tag names: the zone's own, the mean of the fresh peer probes (south, west and east, the
- * zone itself excluded), or the house average. A missing value is null with its reason, never 0.
+ * zone itself excluded), or the house reading. A missing value is null with its reason, never 0.
  */
 import { clockTime, epochOf, localDay } from "../charts/time-axis";
 import type { IrrigationLine, MetricDef, Series } from "./operator-api";
@@ -35,7 +35,7 @@ const HOUSE_KEYS: Readonly<Record<ZoneMetric, string>> = { temp: "climate.temp_a
 const MISTER_LINES: Readonly<Partial<Record<Zone, string>>> = { south: "L07", west: "L09" };
 const SOURCE_TAGS: Readonly<Record<string, ZoneTag>> = { own: "MEASURED", peer: "PEER", house: "HOUSE" };
 
-/** The zone's own column: center has no probe, so it reads the house average. */
+/** The zone's own column: center has no probe, so it reads the house reading. */
 export const zoneKey = (zone: Zone, metric: ZoneMetric): string => (zone === "center" ? HOUSE_KEYS[metric] : `climate.${metric}_${zone}`);
 /** What the tag needs from API-04: every probe's VPD key, one read. */
 export const PROBE_VPD_KEYS: readonly string[] = ZONES.filter((zone) => zone !== "center").map((zone) => zoneKey(zone, "vpd"));
@@ -115,15 +115,15 @@ export function zoneValue(zone: Zone, metric: ZoneMetric, tag: ZoneTag, data: Zo
 /**
  * Where a tile's numbers come from, in words (D-UX-07, Jason 2026-11-05: no bare code): null for MEASURED, the normal
  * case. `news` is true when a zone with a probe is not reading it, which the tile marks amber.
- * - Center: "no probe · house average".
+ * - Center: "no probe · house reading".
  * - PEER: "probe offline · West + East average", naming the fresh peers the value averages (every peer when none is fresh).
- * - A probe zone on HOUSE: "probe offline · house average".
+ * - A probe zone on HOUSE: "probe offline · house reading".
  */
 export type ZoneSource = { readonly text: string; readonly news: boolean };
 export function zoneSourceWords(zone: Zone, tag: ZoneTag, data: ZoneData): ZoneSource | null {
   if (tag === "MEASURED") return null;
-  if (zone === "center") return { text: "no probe · house average", news: false };
-  if (tag === "HOUSE") return { text: "probe offline · house average", news: true };
+  if (zone === "center") return { text: "no probe · house reading", news: false };
+  if (tag === "HOUSE") return { text: "probe offline · house reading", news: true };
   const fresh = peersOf(zone).filter((peer) => freshSample(zoneKey(peer, "vpd"), data));
   const names = (fresh.length ? fresh : peersOf(zone)).map((peer) => ZONE_WORDS[peer]);
   return { text: `probe offline · ${names.join(" + ")} average`, news: true };

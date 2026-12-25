@@ -48,7 +48,7 @@ Drying power is how strongly the air pulls water out of the leaves. It is measur
 | 8. Too hot | at 100 F | below 100 F | Vent open, both fans on, both heaters off, whatever the band says. |
 | 9. Too cold | at 40 F | above 40 F | Both heaters on, vent shut, fans, fog and mist off, whatever the band says. |
 
-Fog and mist wait while the greenhouse is below its low line. They also wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
+Fog and mist wait while the greenhouse is below its low line. Since the controller update of December 2026 they also wait while it dries with outdoor air, and for ten minutes after that, unless it has to be cooled. The daily mist for the orchids is not held back by this. And fog and mist wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
 
 Drying costs heat, so rule 7 has conditions. The dew point outdoors must be at least 3 F lower than indoors, the greenhouse at least 1.5 F above its low line, the furnace off, and nothing being cooled. The heat lost for each kilogram of water must also stay under a limit that the owner sets. On December 22, 2026 it was 0.7 kWh.
 
@@ -89,13 +89,12 @@ The rules began on November 16, 2026. By December 22, 2026 the greenhouse had ne
 | All four wall probes | It takes the temperature from the sensor in its own case, less 1.6 F. Fog, mist and drying stop. |
 | That sensor too | It goes by the outdoor temperature. Without that, it switches all climate machines off. |
 | The home automation server | The lamps cannot be switched. They are the only part that needs another computer. |
-| All heat, until the greenhouse freezes | With the software of December 23, 2026 no air probe gives a reading below 32 F, not even the one in the controller's case. The controller then keeps the gas furnace off, even after the gas or the power comes back. |
 | The controller itself | Nothing heats the greenhouse. There is no thermostat behind it. |
 
-As far as we know the greenhouse has never frozen: up to December 22, 2026 the lowest reading at any wall was 40.1 F. On December 23, 2026 new software with which the probes also work below 32 F was ready, but not yet loaded.
+By December 22, 2026 the greenhouse had never frozen, as far as we know: the lowest reading at any wall was 40.1 F. Until the controller update of December 2026 the probes gave no reading below 32 F, so after a freeze the controller would have kept the gas furnace off. Its new software reads them below 32 F too.
 
 When the greenhouse stays below 55 F for 15 minutes, falls below 40 F or rises above 100 F, the owner gets a message on the phone. Since December 23, 2026 another message comes earlier: when the furnace is on and the greenhouse still gets colder. If the gas fails in winter, no rule can hold the band: by our calculation the electric heater alone keeps the greenhouse only about 6 F above outdoors.
 
 ## One number for the whole greenhouse
 
-The rules use one temperature and one drying power for the whole greenhouse. On December 23, 2026 that was still the average of four probes, one on each wall. It was a weakness, because [each wall has its own climate](/greenhouse). The south probe also hangs in the warm air of the furnace. In more than 500 furnace starts with the vent shut, from November 19 to December 21, 2026, it rose 7.7 F on average within 17 minutes, and the other three rose 2.4 F. It lifted the average by about 1.8 F, so the furnace stopped too early for the other walls. The new software goes by the middle value of the probes instead. [What works and what does not](/record) shows the result, wall by wall.
+The rules use one temperature and one drying power for the whole greenhouse. Until the controller update of December 2026 that was the average of four probes, one on each wall. It was a weakness, because [each wall has its own climate](/greenhouse). The south probe also hangs in the warm air of the furnace. In more than 500 furnace starts with the vent shut, from November 19 to December 21, 2026, it rose 7.7 F on average within 17 minutes, and the other three rose 2.4 F. It lifted the average by about 1.8 F, so the furnace stopped too early for the other walls. Since then the rules go by the middle value: the highest and the lowest probe are left out, and the mean of the other two counts. [What works and what does not](/record) shows the result, wall by wall.

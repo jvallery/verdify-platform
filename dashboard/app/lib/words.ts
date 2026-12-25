@@ -111,7 +111,7 @@ const RUN_OUTCOME = {
 const VPD_SOURCE = {
   own: "VPD from its own probe",
   peer: "VPD from peer probes",
-  house: "VPD from the house average",
+  house: "VPD from the house reading",
 } as const satisfies Record<VpdSource, string>;
 
 /** `IrrigationLine.fault` (D-IRP-19): the mister watchdog's back-off or latch; its end time follows the words. */
@@ -207,7 +207,7 @@ const FOG_BLOCK_REASON = {
   wet_taper: "Wetting tapered off for the time of day",
   rh_ceiling: "Humidity at the fog ceiling",
   temp_low: "Too cold to fog",
-  vent_interlock: "Waiting for the vent to close",
+  vent_interlock: "Held while the house dries, and for 10 minutes after",
   relay_min_off: "Fog resting between runs",
   sensor_fault: "No indoor reading: equipment off",
   fert_master: "The fertilizer line is open",
@@ -225,7 +225,7 @@ const MOISTURE_BLOCK_REASON = {
   pulse_gap: "Resting between mist pulses",
   leak_detected: "Held: water flowing with every Verdify valve closed",
   water_budget: "Misting held: today's soft water budget is used",
-  vent_interlock: "Waiting for the vent to close",
+  vent_interlock: "Held while the house dries, and for 10 minutes after",
   no_humidity_demand: "Humidity in band: no misting needed",
   no_vpd_demand: "VPD in band: no misting needed",
   engage_delay: "Waiting out the misting engage delay",
@@ -318,7 +318,7 @@ const ALERT_TYPE = {
   relay_counter_mismatch: "Relay counters and the daily record disagree",
   utility_out_of_baseline: "Yesterday's utility use was unusual",
   drying_refused_all_day: "Drying refused all day on price",
-  probes_disagree: "Wall probes disagree",
+  probes_disagree: "One wall probe differs",
   owner_value_changed: "An owner's value changed on the controller",
   outdoor_none_indoor_degraded: "No outdoor reading and too few indoor probes",
   outdoor_intake_only: "Outdoor air read from the intake probe only",
@@ -407,7 +407,7 @@ const ALERT_ABOUT = {
   relay_counter_mismatch: "Yesterday the controller's own counters and the stored record differed by more than 2 starts or 10 %, or by more than 30 min of run time.",
   utility_out_of_baseline: "Yesterday's electricity, gas or water was over 1.5 times the usual high of the last 30 days, or the meter covered under 70 % of the day.",
   drying_refused_all_day: "Yesterday the house wanted drying, and every time drying was refused because it cost more than the limit.",
-  probes_disagree: "The wall temperature probes were more than 12 °F apart for 30 minutes.",
+  probes_disagree: "A wall temperature probe was more than 12 °F from the middle value of the four for 2 hours.",
   owner_value_changed: "A value the owner set was confirmed, then the controller reported a different value for 15 minutes.",
   outdoor_none_indoor_degraded: "For 10 minutes there was no outdoor reading and fewer than four indoor probes answered.",
   outdoor_intake_only: "The weather station was silent for 30 minutes, so the controller reads outdoor air from the intake probe.",
@@ -430,7 +430,7 @@ const ALERT_ABOUT = {
   soil_dryout: "A soil probe read below its zone's wilting point for its whole window.",
   soil_sensor_offline: "A soil probe has stopped sending readings.",
   temp_safety: "The house was below 40 °F or above 100 °F, where the protection limits override everything.",
-  house_cold: "The house average was under 55 °F for 15 minutes.",
+  house_cold: "The house reading was under 55 °F for 15 minutes.",
   vpd_extreme: "The house VPD was below 0.3 kPa or above 3.0 kPa.",
   writer_absent: "The host's telemetry writer holds no lease, so nothing new is being stored.",
   telemetry_stall: "The newest climate record is more than 10 minutes old.",

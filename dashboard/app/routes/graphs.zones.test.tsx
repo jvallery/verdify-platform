@@ -181,7 +181,7 @@ test("?zone=south&range=72h: south's own stack against the house band, no target
   expect(screen.getByRole("link", { name: "Previous 72 h" }).getAttribute("href")).toBe("/graphs/zones?zone=south&from=2026-10-27T17:42:00Z&to=2026-10-30T17:42:00Z");
 });
 
-test("every zone reads the house band and no target; center has no probe: the house average, labelled HOUSE", async () => {
+test("every zone reads the house band and no target; center has no probe: the house reading, labelled HOUSE", async () => {
   chartStubs();
   const north = await open("/graphs/zones?zone=north");
   expect(requests(north, "API-06").map((row) => query(row.path).get("zone"))).toEqual(["house"]);
@@ -261,9 +261,9 @@ test("the spread's words: the widest spread and when; nothing while no bucket ha
 
 test("the tag's words, every case", () => {
   expect(tagWords("south", "PEER")).toBe("south from peer probes");
-  expect(tagWords("west", "HOUSE")).toBe("west from the house average");
+  expect(tagWords("west", "HOUSE")).toBe("west from the house reading");
   expect(tagWords("east", "MEASURED")).toBeNull();
   expect(tagWords("center", "HOUSE")).toBeNull();
-  expect(tagNote("west", "HOUSE")).toBe("West's tile reads the house average while its probe is out. These charts draw only West's own samples: a missing sample stays a gap.");
+  expect(tagNote("west", "HOUSE")).toBe("West's tile reads the house reading while its probe is out. These charts draw only West's own samples: a missing sample stays a gap.");
   expect(tagNote("east", "MEASURED")).toBe("East's tile reads its own probe.");
 });
