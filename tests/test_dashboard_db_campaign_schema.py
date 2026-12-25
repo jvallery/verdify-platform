@@ -39,6 +39,21 @@ def test_each_of_the_fourteen_grants_is_missed(campaign_dsn):
     asyncio.run(run())
 
 
+def test_empty_takes_every_row_and_leaves_the_triggers_on(campaign_dsn):
+    async def run():
+        conn = await asyncpg.connect(campaign_dsn, user=campaign.OWNER)
+        try:
+            await conn.execute("INSERT INTO greenhouses (id, name) VALUES ('vallery', 'Test')")
+            await campaign.empty(conn)
+            assert await conn.fetchval("SELECT count(*) FROM greenhouses") == 0
+            with pytest.raises(asyncpg.PostgresError, match="append-only"):
+                await conn.execute("TRUNCATE crop_assignment_revisions")
+        finally:
+            await conn.close()
+
+    asyncio.run(run())
+
+
 def test_the_loaded_database_is_the_file_and_takes_the_next_migration(campaign_dsn, tmp_path):
     """``renew`` without a new migration returns both files as they are, and with one it adds what that one does."""
     binaries = Path(os.environ["SCORECARD_TEST_PG_BIN"])

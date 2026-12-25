@@ -1,9 +1,10 @@
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock
 
-from campaign_schema import FUNCTIONS, READERS, install, migration_stamp, prepare, schema_script
+from campaign_schema import FUNCTIONS, READERS, install, migration_stamp, prepare, schema_script, validate
 
 DUMP = r"""\restrict example
 CREATE TABLE public.schema_migrations (seq integer);
@@ -39,6 +40,19 @@ class CampaignSchemaTest(unittest.IsolatedAsyncioTestCase):
 
     def test_the_file_of_this_checkout_has_the_newest_migration(self):
         self.assertIn("CREATE TABLE public.climate (", schema_script())
+
+    def test_the_file_has_coarser_site_constants(self):
+        for declaration in (
+            "lat CONSTANT DOUBLE PRECISION := {};",
+            "lon_deg double precision := {};",
+            "lat_rad float8 := RADIANS({});",
+        ):
+            fine = f"    {declaration.format('-12.3456')}\n{DUMP}"
+            self.assertIn(declaration.format("-12.35"), prepare(fine, self.stamp, self.root))
+            with self.assertRaisesRegex(ValueError, "site constant"):
+                validate(re.sub(r"(?m)^\\.*$", "", fine))
+        # Other constants of the same functions stay as they are.
+        self.assertIn("x := 280.46646;", prepare(f"    x := 280.46646;\n{DUMP}", self.stamp, self.root))
 
     async def test_each_missing_direct_grant_fails_install(self):
         fixture = self.root / "schema.sql"

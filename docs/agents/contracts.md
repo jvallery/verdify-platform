@@ -30,7 +30,7 @@ Edit the source, then regenerate.
 
 ## The schema of the database tests
 
-Every database test (`tests/test_dashboard_db_*.py` and the others of the campaign step) starts from the schema that production has: `tests/fixtures/campaign-schema.sql` (a schema-only dump, no row) and `tests/fixtures/campaign-roles.sql` (the roles, without passwords). `tests/campaign_schema.py` loads them; a test takes the fixture `campaign_dsn` and adds only made-up rows. It never runs an old migration, so it always tests the definition that is live.
+Every database test (`tests/test_dashboard_db_*.py` and the others of the campaign step) starts from the schema that production has: `tests/fixtures/campaign-schema.sql` (a schema-only dump, no row) and `tests/fixtures/campaign-roles.sql` (the roles, without passwords). `tests/campaign_schema.py` loads them; a test takes the fixture `campaign_dsn` and adds only made-up rows. It never runs an old migration, so it always tests the definition that is live. The file differs from production in one point: it has coarser site constants, which `prepare` writes and `validate` checks.
 
 The first line of the schema file names the newest migration and its digest. A pull request with a new migration fails `tests/test_campaign_schema.py` and every database test until it renews the files. That needs no production access, only an empty private server with PostgreSQL 16 and TimescaleDB in production's version, for example the database image of this repository:
 

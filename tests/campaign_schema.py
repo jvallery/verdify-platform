@@ -46,6 +46,9 @@ FUNCTIONS = (
     "_timescaledb_functions.bloom1_contains_any_hashes(_timescaledb_internal.bloom1,bigint[])",
 )
 
+# A site constant in a function's declarations, up to its second decimal, and the decimals after that.
+SITE_CONSTANT = re.compile(r"(?im)^(\s*(?:lat|lon)\w*\s[^;\n]*:=[^;\n]*?)(-?\d+\.\d{3,})")
+
 
 async def load(dsn: str, path: Path = FIXTURE, root: Path = ROOT) -> None:
     """Production's roles and schema in the empty private database of ``dsn``, which names a superuser."""
@@ -67,17 +70,33 @@ async def load(dsn: str, path: Path = FIXTURE, root: Path = ROOT) -> None:
         if version:
             await owner.execute(f"SET client_min_messages = error; CREATE EXTENSION timescaledb VERSION '{version}'")
         await install(owner, path, root)
+        # The dump leaves them without data, and then a read fails. In production each has been refreshed. One reads
+        # another, so one that comes too early waits for the next turn.
+        await owner.execute("RESET ALL")
+        views = "SELECT oid::regclass::text FROM pg_class WHERE relkind = 'm' AND NOT relispopulated"
+        waiting = [view for (view,) in await owner.fetch(views)]
+        for view in waiting:
+            try:
+                await owner.execute(f"REFRESH MATERIALIZED VIEW {view}")
+            except asyncpg.ObjectNotInPrerequisiteStateError:
+                if len(waiting) > 20:
+                    raise
+                waiting.append(view)
     finally:
         await owner.close()
 
 
 async def empty(conn) -> None:
-    """Take the rows of every table in public, and start the sequences again."""
+    """Take the rows of every table in public, and start the sequences again. ``conn`` is a session of the owner."""
     tables = await conn.fetchval(
         "SELECT string_agg(format('public.%I', relname), ', ') FROM pg_class "
         "WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace"
     )
-    await conn.execute(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+    # The append-only tables have triggers that refuse a TRUNCATE. One request: an error undoes the setting as well.
+    await conn.execute(
+        f"SET session_replication_role = replica; TRUNCATE {tables} RESTART IDENTITY CASCADE; "
+        "RESET session_replication_role"
+    )
 
 
 async def install(conn, path: Path = FIXTURE, root: Path = ROOT) -> None:
@@ -118,6 +137,8 @@ def prepare(dump: str, ledger: str, root: Path = ROOT) -> str:
         raise ValueError("source database does not match the newest migration")
     # asyncpg accepts SQL, not psql's random session guard. Reject other commands.
     sql = re.sub(r"(?m)^\\(?:un)?restrict [A-Za-z0-9]+$\n?|^-- Dumped (?:from|by) .*\n", "", dump)
+    # The file has coarser site constants than the database.
+    sql = SITE_CONSTANT.sub(lambda match: f"{match[1]}{float(match[2]):.2f}", sql)
     validate(sql)
     return f"-- Campaign schema: {ledger.strip()}\n{sql.rstrip()}\n"
 
@@ -145,6 +166,8 @@ def validate(sql: str) -> None:
         sql,
     ):
         raise ValueError("expected schema-only SQL without connection or role definitions")
+    if SITE_CONSTANT.search(sql):
+        raise ValueError("a site constant has more than two decimals")
     # This repository is public. A person still reads the dump: these four patterns are only the obvious ones.
     if re.search(
         r"(?i)\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2}\b|https?://|[\w.+-]+@[\w-]+\.[a-z]{2,}"

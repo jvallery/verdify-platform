@@ -115,8 +115,8 @@ CREATE FUNCTION public.compute_solar_position() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    lat CONSTANT DOUBLE PRECISION := 40.1672;
-    lon CONSTANT DOUBLE PRECISION := -105.1019;
+    lat CONSTANT DOUBLE PRECISION := 40.17;
+    lon CONSTANT DOUBLE PRECISION := -105.10;
     ts_utc TIMESTAMP WITH TIME ZONE;
     y INT; m INT; d INT; h DOUBLE PRECISION;
     A INT; B INT; JD DOUBLE PRECISION; JC DOUBLE PRECISION;
@@ -6225,8 +6225,8 @@ CREATE FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) RET
     LANGUAGE plpgsql IMMUTABLE
     AS $$
 DECLARE
-    lat_rad double precision := RADIANS(40.167);
-    lon_deg double precision := -105.102;
+    lat_rad double precision := RADIANS(40.17);
+    lon_deg double precision := -105.10;
     local_ts timestamp without time zone;
     utc_ts timestamp without time zone;
     local_date date;
@@ -6349,8 +6349,8 @@ CREATE FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone)
     LANGUAGE plpgsql IMMUTABLE
     AS $$
 DECLARE
-    lat_rad double precision := RADIANS(40.167);
-    lon_deg double precision := -105.102;
+    lat_rad double precision := RADIANS(40.17);
+    lon_deg double precision := -105.10;
     zenith_rad double precision := RADIANS(90.833);
     local_ts timestamp without time zone;
     utc_ts timestamp without time zone;
@@ -6413,8 +6413,8 @@ CREATE FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) 
     LANGUAGE plpgsql IMMUTABLE
     AS $$
 DECLARE
-    lat_rad double precision := RADIANS(40.167);
-    lon_deg double precision := -105.102;
+    lat_rad double precision := RADIANS(40.17);
+    lon_deg double precision := -105.10;
     zenith_rad double precision := RADIANS(90.833);
     local_ts timestamp without time zone;
     utc_ts timestamp without time zone;
