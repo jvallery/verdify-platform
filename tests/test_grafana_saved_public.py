@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import threading
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -29,6 +30,42 @@ def test_exactly_approved_catalog_and_source_panels():
             }
 
         assert set(row["panels"]) == ids(dashboard["panels"])
+
+
+# Fields that only the internal dashboards show. A public panel shows what the house does, not why it was held.
+INTERNAL_FIELDS = re.compile(
+    r"solar_altitude|solar_azimuth|fn_solar|occupan|occupied|firmware_reason|block_reason|block reason|overrides_active",
+    re.IGNORECASE,
+)
+FOLDED_STATE = "CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END"
+
+
+def _public_panels():
+    root = Path(__file__).resolve().parents[1]
+
+    def flat(panels):
+        for panel in panels:
+            yield panel
+            yield from flat(panel.get("panels", []))
+
+    for uid in CATALOG:
+        folder = "provisioning/dashboards/json/weather" if uid == "greenhouse-weather" else f"dashboards/{uid}"
+        for panel in flat(json.loads((root / f"grafana/{folder}.json").read_text())["panels"]):
+            yield uid, panel
+
+
+def test_public_panels_leave_out_internal_fields():
+    seen = 0
+    for uid, panel in _public_panels():
+        seen += 1
+        text = json.dumps(panel)
+        assert not INTERNAL_FIELDS.search(text), f"{uid} panel {panel.get('id')} shows an internal field"
+        assert "moisture_assist_state" not in text.replace(FOLDED_STATE, ""), f"{uid} panel {panel.get('id')}"
+        for target in panel.get("targets", []):
+            sql = target.get("rawSql", "")
+            if "system_state" in sql:
+                assert re.search(r"entity\s*(=|IN\s*\()\s*'", sql), f"{uid} panel {panel.get('id')} reads every entity"
+    assert seen > 150
 
 
 def test_metadata_filters_copy_only_and_native_query_contract_stays_unchanged():

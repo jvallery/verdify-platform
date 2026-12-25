@@ -3191,174 +3191,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Sun angle and compass bearing. Altitude: 0\u00b0=horizon, 90\u00b0=zenith, negative=night. Azimuth: 0\u00b0=N, 90\u00b0=E, 180\u00b0=S, 270\u00b0=W.",
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "drawStyle": "line",
-                "fillOpacity": 5,
-                "lineInterpolation": "smooth",
-                "lineWidth": 2,
-                "showPoints": "never",
-                "spanNulls": true,
-                "axisColorMode": "text",
-                "axisPlacement": "auto",
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "unit": "degree"
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Altitude"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FDD835",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "left"
-                  },
-                  {
-                    "id": "custom.axisLabel",
-                    "value": "Altitude (\u00b0)"
-                  },
-                  {
-                    "id": "min",
-                    "value": -20
-                  },
-                  {
-                    "id": "max",
-                    "value": 75
-                  },
-                  {
-                    "id": "custom.fillOpacity",
-                    "value": 0
-                  },
-                  {
-                    "id": "custom.lineWidth",
-                    "value": 2
-                  },
-                  {
-                    "id": "custom.gradientMode",
-                    "value": "none"
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        6,
-                        4
-                      ]
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Azimuth"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FDD835",
-                      "mode": "fixed"
-                    }
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "right"
-                  },
-                  {
-                    "id": "custom.axisLabel",
-                    "value": "Azimuth (\u00b0)"
-                  },
-                  {
-                    "id": "min",
-                    "value": 0
-                  },
-                  {
-                    "id": "max",
-                    "value": 360
-                  },
-                  {
-                    "id": "custom.fillOpacity",
-                    "value": 0
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "dash": [
-                        6,
-                        4
-                      ],
-                      "fill": "dash"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 22
-          },
-          "id": 14,
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true,
-              "calcs": []
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "targets": [
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), solar_altitude_deg AS \"Altitude\"\nFROM climate WHERE $__timeFilter(ts) AND solar_altitude_deg IS NOT NULL ORDER BY ts",
-              "refId": "A"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), solar_azimuth_deg AS \"Azimuth\"\nFROM climate WHERE $__timeFilter(ts) AND solar_azimuth_deg IS NOT NULL ORDER BY ts",
-              "refId": "B"
-            }
-          ],
-          "title": "Solar Position",
-          "type": "timeseries",
-          "transparent": true
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "description": "Both Lutron switch circuits, the crop-driven policy window, occupancy, and sun state.",
+          "description": "Both Lutron switch circuits and the crop-driven policy window.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -3459,76 +3292,6 @@ data:
                         "type": "value"
                       }
                     ]
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Occupancy"
-                },
-                "properties": [
-                  {
-                    "id": "mappings",
-                    "value": [
-                      {
-                        "type": "value",
-                        "options": {
-                          "occupied": {
-                            "color": "#2196F3",
-                            "text": "Occupied",
-                            "index": 0
-                          },
-                          "empty": {
-                            "color": "rgba(253,216,53,0.30)",
-                            "text": "",
-                            "index": 1
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#2196F3",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Sun"
-                },
-                "properties": [
-                  {
-                    "id": "mappings",
-                    "value": [
-                      {
-                        "type": "value",
-                        "options": {
-                          "Day": {
-                            "color": "#FDD835",
-                            "text": "Day",
-                            "index": 0
-                          },
-                          "Night": {
-                            "color": "#112231",
-                            "text": "Night",
-                            "index": 1
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "#FDD835",
-                      "mode": "fixed"
-                    }
                   }
                 ]
               },
@@ -3676,24 +3439,6 @@ data:
               "format": "time_series",
               "rawSql": "SELECT h AS time, CASE\n  WHEN EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') >= p.sunrise_hour\n   AND EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') < p.cutoff_hour\n  THEN 'Window open' ELSE 'Window closed' END AS \"Policy Window\"\nFROM generate_series(date_trunc('hour', $__timeFrom()::timestamptz), LEAST($__timeTo()::timestamptz, now()), interval '1 hour') h\nCROSS JOIN LATERAL fn_lighting_policy(h, 'vallery') p ORDER BY h",
               "refId": "C"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), value AS \"Occupancy\"\nFROM system_state WHERE entity = 'occupancy' AND $__timeFilter(ts) ORDER BY ts",
-              "refId": "D"
-            },
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "verdify-tsdb"
-              },
-              "format": "time_series",
-              "rawSql": "SELECT $__time(ts), CASE WHEN solar_altitude_deg > 0 THEN 'Day' ELSE 'Night' END AS \"Sun\"\nFROM climate WHERE $__timeFilter(ts) AND solar_altitude_deg IS NOT NULL ORDER BY ts",
-              "refId": "E"
             }
           ],
           "title": "Lighting Control State",
@@ -4065,7 +3810,7 @@ data:
           },
           "gridPos": {
             "h": 8,
-            "w": 12,
+            "w": 24,
             "x": 0,
             "y": 22
           },
@@ -4089,11 +3834,11 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT\n  light_key AS \"Circuit\",\n  target_light_minutes AS \"Target\",\n  qualified_light_minutes AS \"Qual\",\n  remaining_light_minutes AS \"Remain\",\n  round(exterior_lux)::int AS \"Ext lux\",\n  CASE WHEN occupancy_active THEN 'YES' ELSE 'NO' END AS \"Occ\",\n  CASE\n    WHEN occupancy_lux_demand THEN 'TASK'\n    WHEN plant_supplement_demand THEN 'PLANT'\n    ELSE 'OFF'\n  END AS \"Demand\",\n  CASE WHEN actual_on THEN 'ON' ELSE 'OFF' END AS \"Switch\",\n  firmware_reason AS \"Reason\",\n  CASE WHEN policy_matches_cfg THEN 'MATCH' ELSE 'DRIFT' END AS \"Cfg\",\n  CASE WHEN firmware_decision_fresh THEN 'FRESH' ELSE 'STALE' END AS \"FW\"\nFROM v_lighting_traceability_now\nORDER BY light_key",
+              "rawSql": "SELECT\n  light_key AS \"Circuit\",\n  target_light_minutes AS \"Target\",\n  qualified_light_minutes AS \"Qual\",\n  remaining_light_minutes AS \"Remain\",\n  round(exterior_lux)::int AS \"Ext lux\",\n  CASE WHEN actual_on THEN 'ON' ELSE 'OFF' END AS \"Switch\",\n  CASE WHEN policy_matches_cfg THEN 'MATCH' ELSE 'DRIFT' END AS \"Cfg\",\n  CASE WHEN firmware_decision_fresh THEN 'FRESH' ELSE 'STALE' END AS \"FW\"\nFROM v_lighting_traceability_now\nORDER BY light_key",
               "refId": "A"
             }
           ],
-          "title": "Lighting Demand Now",
+          "title": "Lighting Policy and Switches Now",
           "type": "table",
           "transparent": true
         },
@@ -8535,7 +8280,7 @@ data:
           "transparent": true
         },
         {
-          "description": "Latest controller, mister, fan, occupancy, and override state values with 24-hour change counts.",
+          "description": "Latest controller, mister and fan state values with 24-hour change counts.",
           "fieldConfig": {
             "defaults": {
               "mappings": [],
@@ -8583,7 +8328,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (entity)\n    entity,\n    REPLACE(REPLACE(value, chr(160), ' '), '\u2192', 'to ') AS value,\n    ts\n  FROM system_state\n  WHERE ts >= now() - interval '24 hours'\n    AND entity IN (\n      'greenhouse_state', 'mode_reason', 'mister_state', 'mister_zone',\n      'lead_fan', 'overrides_active', 'occupancy', 'last_transition'\n    )\n  ORDER BY entity, ts DESC\n), changes AS (\n  SELECT entity,\n         COUNT(*) FILTER (WHERE prev_value IS NULL OR value IS DISTINCT FROM prev_value) AS changes_24h\n  FROM (\n    SELECT entity, value,\n           LAG(value) OVER (PARTITION BY entity ORDER BY ts) AS prev_value\n    FROM system_state\n    WHERE ts >= now() - interval '24 hours'\n      AND entity IN (\n        'greenhouse_state', 'mode_reason', 'mister_state', 'mister_zone',\n        'lead_fan', 'overrides_active', 'occupancy', 'last_transition'\n      )\n  ) s\n  GROUP BY entity\n)\nSELECT\n  CASE l.entity\n    WHEN 'greenhouse_state' THEN 'Controller state'\n    WHEN 'mode_reason' THEN 'Mode reason'\n    WHEN 'mister_state' THEN 'Mister state'\n    WHEN 'mister_zone' THEN 'Active mist zone'\n    WHEN 'lead_fan' THEN 'Lead fan'\n    WHEN 'overrides_active' THEN 'Overrides'\n    WHEN 'occupancy' THEN 'Occupancy'\n    WHEN 'last_transition' THEN 'Last transition'\n    ELSE l.entity\n  END AS \"Signal\",\n  l.value AS \"Current value\",\n  to_char(l.ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI') AS \"Updated MDT\",\n  COALESCE(c.changes_24h, 0) AS \"24h changes\"\nFROM latest l\nLEFT JOIN changes c USING (entity)\nORDER BY array_position(ARRAY[\n  'greenhouse_state', 'mode_reason', 'last_transition', 'mister_state',\n  'mister_zone', 'lead_fan', 'overrides_active', 'occupancy'\n]::text[], l.entity);",
+              "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (entity)\n    entity,\n    REPLACE(REPLACE(value, chr(160), ' '), '\u2192', 'to ') AS value,\n    ts\n  FROM system_state\n  WHERE ts >= now() - interval '24 hours'\n    AND entity IN (\n      'greenhouse_state', 'mode_reason', 'mister_state', 'mister_zone',\n      'lead_fan', 'last_transition'\n    )\n  ORDER BY entity, ts DESC\n), changes AS (\n  SELECT entity,\n         COUNT(*) FILTER (WHERE prev_value IS NULL OR value IS DISTINCT FROM prev_value) AS changes_24h\n  FROM (\n    SELECT entity, value,\n           LAG(value) OVER (PARTITION BY entity ORDER BY ts) AS prev_value\n    FROM system_state\n    WHERE ts >= now() - interval '24 hours'\n      AND entity IN (\n        'greenhouse_state', 'mode_reason', 'mister_state', 'mister_zone',\n        'lead_fan', 'last_transition'\n      )\n  ) s\n  GROUP BY entity\n)\nSELECT\n  CASE l.entity\n    WHEN 'greenhouse_state' THEN 'Controller state'\n    WHEN 'mode_reason' THEN 'Mode reason'\n    WHEN 'mister_state' THEN 'Mister state'\n    WHEN 'mister_zone' THEN 'Active mist zone'\n    WHEN 'lead_fan' THEN 'Lead fan'\n    WHEN 'last_transition' THEN 'Last transition'\n    ELSE l.entity\n  END AS \"Signal\",\n  l.value AS \"Current value\",\n  to_char(l.ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI') AS \"Updated MDT\",\n  COALESCE(c.changes_24h, 0) AS \"24h changes\"\nFROM latest l\nLEFT JOIN changes c USING (entity)\nORDER BY array_position(ARRAY[\n  'greenhouse_state', 'mode_reason', 'last_transition', 'mister_state',\n  'mister_zone', 'lead_fan'\n]::text[], l.entity);",
               "refId": "A"
             }
           ],
@@ -17284,7 +17029,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), moisture_assist_state AS \"Moisture assist\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
               "refId": "C",
               "sql": {
                 "columns": [
@@ -17312,7 +17057,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN wet_assist_allowed THEN 'wet_allowed' ELSE coalesce(nullif(wet_assist_block_reason, ''), 'wet_not_requested') END AS \"Wet authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN wet_assist_allowed THEN 'wet_allowed' ELSE 'wet_not_allowed' END AS \"Wet authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
               "refId": "D",
               "sql": {
                 "columns": [
@@ -17340,7 +17085,7 @@ data:
               "editorMode": "code",
               "format": "time_series",
               "rawQuery": true,
-              "rawSql": "SELECT $__time(ts), CASE WHEN fog_allowed THEN 'fog_allowed' ELSE coalesce(nullif(fog_block_reason, ''), 'fog_not_requested') END AS \"Fog authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), CASE WHEN fog_allowed THEN 'fog_allowed' ELSE 'fog_not_allowed' END AS \"Fog authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
               "refId": "E",
               "sql": {
                 "columns": [
@@ -17421,7 +17166,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MDT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       moisture_assist_state AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE coalesce(nullif(wet_assist_block_reason, ''), 'not_requested') END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE coalesce(nullif(fog_block_reason, ''), 'not_requested') END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
+              "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MDT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
               "refId": "A",
               "sql": {
                 "columns": [
@@ -17451,7 +17196,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Counts of decisions where wet assist or fog authority was withheld over the visible time range.",
+          "description": "Counts of decisions with wet assist or fog allowed and not allowed over the visible time range.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -17494,7 +17239,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Block reason"
+                  "options": "Authority"
                 },
                 "properties": [
                   {
@@ -17560,7 +17305,7 @@ data:
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "WITH reasons AS (\n  SELECT 'wet: ' || coalesce(nullif(wet_assist_block_reason, ''), 'not_requested') AS reason\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n     AND NOT wet_assist_allowed\n  UNION ALL\n  SELECT 'fog: ' || coalesce(nullif(fog_block_reason, ''), 'not_requested') AS reason\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n     AND NOT fog_allowed\n)\nSELECT reason AS \"Block reason\", count(*)::int AS \"Decisions\"\n  FROM reasons\n GROUP BY 1\n ORDER BY 2 DESC\n LIMIT 12",
+              "rawSql": "WITH decisions AS (\n  SELECT CASE WHEN wet_assist_allowed THEN 'wet: allowed' ELSE 'wet: not allowed' END AS authority\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n  UNION ALL\n  SELECT CASE WHEN fog_allowed THEN 'fog: allowed' ELSE 'fog: not allowed' END AS authority\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n)\nSELECT authority AS \"Authority\", count(*)::int AS \"Decisions\"\n  FROM decisions\n GROUP BY 1\n ORDER BY 1",
               "refId": "A",
               "sql": {
                 "columns": [
@@ -17581,7 +17326,7 @@ data:
               }
             }
           ],
-          "title": "Wet/Fog Authority Blocks",
+          "title": "Wet/Fog Authority",
           "type": "barchart",
           "transparent": true
         }

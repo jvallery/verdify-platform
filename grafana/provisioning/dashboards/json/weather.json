@@ -2373,7 +2373,7 @@
       "description": "Low clouds block more sun; high cirrus less so. Forecast only.",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 50
       },
@@ -2532,8 +2532,8 @@
       "description": "Tempest ambient light sensor. Total visible light including reflections.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 12,
         "y": 50
       },
       "datasource": {
@@ -2613,153 +2613,6 @@
           "rawSql": "SELECT $__time(ts), outdoor_lux AS \"Lux\" FROM climate WHERE $__timeFilter(ts) AND outdoor_lux IS NOT NULL ORDER BY ts",
           "format": "time_series",
           "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 54,
-      "type": "timeseries",
-      "title": "Solar Position",
-      "description": "Sun altitude (height above horizon) and azimuth (compass bearing). Explains daily irradiance shape.",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 50
-      },
-      "datasource": {
-        "uid": "verdify-tsdb",
-        "type": "grafana-postgresql-datasource"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true,
-            "lineInterpolation": "linear"
-          },
-          "unit": "currencyUSD"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Altitude"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FDD835",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "unit",
-                "value": "degree"
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "left"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Altitude \u00b0"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.gradientMode",
-                "value": "none"
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 2
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    6,
-                    4
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Azimuth"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#78909C"
-                }
-              },
-              {
-                "id": "unit",
-                "value": "degree"
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Azimuth \u00b0"
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 1
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "calcs": [
-            "lastNotNull",
-            "min",
-            "max"
-          ],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), solar_altitude_deg AS \"Altitude\" FROM climate WHERE $__timeFilter(ts) AND solar_altitude_deg IS NOT NULL AND solar_altitude_deg > 0 ORDER BY ts",
-          "format": "time_series",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "rawSql": "SELECT $__time(ts), solar_azimuth_deg AS \"Azimuth\" FROM climate WHERE $__timeFilter(ts) AND solar_azimuth_deg IS NOT NULL AND solar_altitude_deg > 0 ORDER BY ts",
-          "format": "time_series",
-          "refId": "B"
         }
       ]
     },

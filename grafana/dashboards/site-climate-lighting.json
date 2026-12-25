@@ -219,174 +219,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Sun angle and compass bearing. Altitude: 0\u00b0=horizon, 90\u00b0=zenith, negative=night. Azimuth: 0\u00b0=N, 90\u00b0=E, 180\u00b0=S, 270\u00b0=W.",
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 5,
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "showPoints": "never",
-            "spanNulls": true,
-            "axisColorMode": "text",
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "unit": "degree"
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Altitude"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FDD835",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "left"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Altitude (\u00b0)"
-              },
-              {
-                "id": "min",
-                "value": -20
-              },
-              {
-                "id": "max",
-                "value": 75
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 2
-              },
-              {
-                "id": "custom.gradientMode",
-                "value": "none"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    6,
-                    4
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Azimuth"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FDD835",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Azimuth (\u00b0)"
-              },
-              {
-                "id": "min",
-                "value": 0
-              },
-              {
-                "id": "max",
-                "value": 360
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "dash": [
-                    6,
-                    4
-                  ],
-                  "fill": "dash"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 22
-      },
-      "id": 14,
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": []
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts), solar_altitude_deg AS \"Altitude\"\nFROM climate WHERE $__timeFilter(ts) AND solar_altitude_deg IS NOT NULL ORDER BY ts",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts), solar_azimuth_deg AS \"Azimuth\"\nFROM climate WHERE $__timeFilter(ts) AND solar_azimuth_deg IS NOT NULL ORDER BY ts",
-          "refId": "B"
-        }
-      ],
-      "title": "Solar Position",
-      "type": "timeseries",
-      "transparent": true
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "verdify-tsdb"
-      },
-      "description": "Both Lutron switch circuits, the crop-driven policy window, occupancy, and sun state.",
+      "description": "Both Lutron switch circuits and the crop-driven policy window.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -487,76 +320,6 @@
                     "type": "value"
                   }
                 ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Occupancy"
-            },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "occupied": {
-                        "color": "#2196F3",
-                        "text": "Occupied",
-                        "index": 0
-                      },
-                      "empty": {
-                        "color": "rgba(253,216,53,0.30)",
-                        "text": "",
-                        "index": 1
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#2196F3",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Sun"
-            },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "Day": {
-                        "color": "#FDD835",
-                        "text": "Day",
-                        "index": 0
-                      },
-                      "Night": {
-                        "color": "#112231",
-                        "text": "Night",
-                        "index": 1
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#FDD835",
-                  "mode": "fixed"
-                }
               }
             ]
           },
@@ -704,24 +467,6 @@
           "format": "time_series",
           "rawSql": "SELECT h AS time, CASE\n  WHEN EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') >= p.sunrise_hour\n   AND EXTRACT(hour FROM h AT TIME ZONE 'America/Denver') < p.cutoff_hour\n  THEN 'Window open' ELSE 'Window closed' END AS \"Policy Window\"\nFROM generate_series(date_trunc('hour', $__timeFrom()::timestamptz), LEAST($__timeTo()::timestamptz, now()), interval '1 hour') h\nCROSS JOIN LATERAL fn_lighting_policy(h, 'vallery') p ORDER BY h",
           "refId": "C"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts), value AS \"Occupancy\"\nFROM system_state WHERE entity = 'occupancy' AND $__timeFilter(ts) ORDER BY ts",
-          "refId": "D"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "format": "time_series",
-          "rawSql": "SELECT $__time(ts), CASE WHEN solar_altitude_deg > 0 THEN 'Day' ELSE 'Night' END AS \"Sun\"\nFROM climate WHERE $__timeFilter(ts) AND solar_altitude_deg IS NOT NULL ORDER BY ts",
-          "refId": "E"
         }
       ],
       "title": "Lighting Control State",
@@ -1093,7 +838,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 24,
         "x": 0,
         "y": 22
       },
@@ -1117,11 +862,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT\n  light_key AS \"Circuit\",\n  target_light_minutes AS \"Target\",\n  qualified_light_minutes AS \"Qual\",\n  remaining_light_minutes AS \"Remain\",\n  round(exterior_lux)::int AS \"Ext lux\",\n  CASE WHEN occupancy_active THEN 'YES' ELSE 'NO' END AS \"Occ\",\n  CASE\n    WHEN occupancy_lux_demand THEN 'TASK'\n    WHEN plant_supplement_demand THEN 'PLANT'\n    ELSE 'OFF'\n  END AS \"Demand\",\n  CASE WHEN actual_on THEN 'ON' ELSE 'OFF' END AS \"Switch\",\n  firmware_reason AS \"Reason\",\n  CASE WHEN policy_matches_cfg THEN 'MATCH' ELSE 'DRIFT' END AS \"Cfg\",\n  CASE WHEN firmware_decision_fresh THEN 'FRESH' ELSE 'STALE' END AS \"FW\"\nFROM v_lighting_traceability_now\nORDER BY light_key",
+          "rawSql": "SELECT\n  light_key AS \"Circuit\",\n  target_light_minutes AS \"Target\",\n  qualified_light_minutes AS \"Qual\",\n  remaining_light_minutes AS \"Remain\",\n  round(exterior_lux)::int AS \"Ext lux\",\n  CASE WHEN actual_on THEN 'ON' ELSE 'OFF' END AS \"Switch\",\n  CASE WHEN policy_matches_cfg THEN 'MATCH' ELSE 'DRIFT' END AS \"Cfg\",\n  CASE WHEN firmware_decision_fresh THEN 'FRESH' ELSE 'STALE' END AS \"FW\"\nFROM v_lighting_traceability_now\nORDER BY light_key",
           "refId": "A"
         }
       ],
-      "title": "Lighting Demand Now",
+      "title": "Lighting Policy and Switches Now",
       "type": "table",
       "transparent": true
     },
