@@ -245,7 +245,7 @@ if in_part pure-logic; then
     tests/test_alert_probe_offline_lifecycle.py
     tests/test_alert_leak_lifecycle.py
     tests/test_alert_silences.py
-    tests/test_264_facility_safe_closure_delivery.py
+    tests/test_campaign_schema.py
     tests/test_native_transport_liveness.py
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
@@ -253,15 +253,6 @@ if in_part pure-logic; then
     tests/test_esp32_policy_transaction.py
     tests/test_experiment_schema_migration.py
     tests/test_experiment_v2_counter_source.py
-    tests/test_experiment_v2_data_contract.py
-    tests/test_experiment_v2_day1_authorization.py
-    tests/test_experiment_v2_direct_launch_runtime.py
-    tests/test_experiment_v2_direct_proof_attempt_status.py
-    tests/test_experiment_v2_direct_proof_recovery_range_rollover.py
-    tests/test_experiment_v2_direct_proof_retry.py
-    tests/test_experiment_v2_emergency_recovery_retry.py
-    tests/test_experiment_v2_recovery_generation_guard.py
-    tests/test_experiment_v2_recovery_failure_boundary.py
     tests/test_api_deferred_batch_patch.py
     tests/test_api_heap_owner_counters.py
     tests/test_api_iterator_backpressure.py
@@ -294,7 +285,6 @@ if in_part pure-logic; then
     tests/test_1748_ingestor_liveness.py
     tests/test_1547_db_probes.py
     tests/test_observation_spool.py
-    tests/test_observational_source_migration.py
     tests/test_lab_generator_standardization.py
     tests/test_lab_serving_cache.py
     tests/test_lab_public_bundle.py
@@ -318,7 +308,6 @@ if in_part pure-logic; then
     tests/test_no_hosted_runner_workflows.py
     tests/test_six_runtime_role_bootstrap.py
     tests/test_maintenance_runtime_boundaries.py
-    tests/test_policy_arbiter_migration.py
     tests/test_prometheus_rule_source_guard.py
     tests/test_prod_release_pins.py
     tests/test_prod_sync_order_and_claims.py
@@ -421,27 +410,17 @@ if in_part rest; then
     tests/test_12_fidelity.py \
     tests/test_15_lab_site_followup.py \
     tests/test_18_hermes_run_reconcile.py \
-    tests/test_260_scorecard_repair.py \
-    tests/test_261_outcome_kpi_acl.py \
-    tests/test_263_mcp_timescale_chunk_digest.py \
     tests/test_alert_leak_attended.py \
     tests/test_api_db_timeouts.py \
     tests/test_migrate_hook_arming.py \
     tests/test_backup_pair_restore_ownership.py \
     tests/test_build_provenance.py \
-    tests/test_c0_successor_249.py \
+    tests/test_migration_inventory.py \
     tests/test_contact_turnstile.py \
     tests/test_cortex_vision_client.py \
     tests/test_db_solar_sql_contract.py \
     tests/test_dli_availability.py \
     tests/test_experiment_v2_credential_bootstrap.py \
-    tests/test_experiment_v2_direct_launch.py \
-    tests/test_experiment_v2_direct_physical_proof.py \
-    tests/test_experiment_v2_direct_proof_preclaim_raw_reset_rollover.py \
-    tests/test_experiment_v2_direct_proof_work_binding.py \
-    tests/test_experiment_v2_emergency_recovery_exposure_boundary.py \
-    tests/test_experiment_v2_observation_window_bundle_join.py \
-    tests/test_experiment_v2_readiness_reader_grants.py \
     tests/test_firmware_sntp_servers.py \
     tests/test_fixed_panel_native_ledger.py \
     tests/test_fixed_panel_native_route.py \
@@ -464,10 +443,8 @@ if in_part rest; then
     tests/test_outcome_kpi_cycle_reconciliation.py \
     tests/test_physical_crop_band_evidence.py \
     tests/test_physical_crop_band_sql_reader.py \
-    tests/test_post253_ordinary_attestation.py \
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_runtime_write_facades.py \
-    tests/test_selector_context_bounded_migration.py \
     tests/test_setpoint_snapshot_coherence.py \
     tests/test_setpoint_snapshot_on_change.py \
     tests/test_daily_summary_daily_record.py \

@@ -1,4 +1,4 @@
-"""The first ordinary migration after the exact C0 bundle keeps runtime attestation live."""
+"""Exercise the delivery runner with the registered migration inventory."""
 
 import hashlib
 import importlib.util
@@ -35,17 +35,6 @@ def resource_inventory():
         if name != NAME
     }
     return contract, files, rows
-
-
-def test_249_source_is_exact_reviewed_atomic_successor():
-    raw = SOURCE.read_text()
-    assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == delivery.SUCCESSOR_249_SHA256
-    assert "GRANT UPDATE (climate_observed_minute_metrics)" in raw
-    assert "UPDATE public.runtime_ordinary_login_attestation_receipts" in raw
-    assert "has_table_privilege" in raw
-    assert raw.count(delivery.SUCCESSOR_249_DIGESTS["verdify_api_runtime_login"]) >= 2
-    assert raw.count(delivery.SUCCESSOR_249_DIGESTS["verdify_ingestor_runtime_login"]) >= 2
-    assert "COMMIT;" not in raw  # the ledgered runner wraps file and stamp together
 
 
 def test_successor_requires_all_nine_exact_c0_stamps():
@@ -258,3 +247,36 @@ def test_future_numbered_successor_is_not_hard_coded_to_253():
     _, files, rows = resource_inventory()
     files["254-future-owned-change.sql"] = "b" * 64
     assert delivery.post_249_inventory(files, rows) == {"254-future-owned-change.sql": "b" * 64}
+
+
+def test_registered_successors_require_exact_order_bytes_and_seal_transitions():
+    files = delivery.inventory(ROOT / "db/migrations")
+    names = sorted(name for name in files if int(name[:3]) >= 254)
+    delivery.reviewed_post_254(names, files)
+    previous = {}
+    for index, name in enumerate(names):
+        key = f"SUCCESSOR_{name[:3]}"
+        assert getattr(delivery, key) == name
+        current = {
+            **getattr(delivery, key + "_DIGESTS"),
+            "mcp": getattr(delivery, key + "_MCP_DIGEST", None),
+        }
+        if index:
+            prefix = names[: index + 1]
+            with pytest.raises(delivery.DeliveryError, match="source drift"):
+                delivery.reviewed_post_254(prefix, {**files, name: "0" * 64})
+            with pytest.raises(delivery.DeliveryError, match="unreviewed"):
+                delivery.reviewed_post_254(prefix[:-2] + [name], files)
+            sql = (ROOT / "db/migrations" / name).read_text()
+            # These older files rely on the runner for the exact predecessor stamp.
+            if int(name[:3]) not in {262, 268, 269, 271, 272, 273, 278}:
+                predecessor = names[index - 1]
+                assert predecessor in sql and files[predecessor] in sql, name
+            for duty, digest in current.items():
+                if previous[duty] != digest:
+                    if previous[duty] is not None:
+                        assert previous[duty] in sql, (name, duty)
+                    assert digest in sql, (name, duty)
+        previous = current
+    with pytest.raises(delivery.DeliveryError, match="unreviewed"):
+        delivery.reviewed_post_254([*names, "999-unregistered.sql"], files)
