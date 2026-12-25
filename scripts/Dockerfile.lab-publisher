@@ -7,6 +7,12 @@
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS final
 
+# Reproducible-builds timestamp for the tools that run during the build (Python
+# writes .pyc files checked by content, not by time). An ARG, not an ENV: it
+# must not reach the running container. The build script writes the creation
+# date label itself, from the real build time.
+ARG SOURCE_DATE_EPOCH=315532800
+
 # apt-get upgrade picks up Debian security fixes the base tag predates
 # (libbrotli1 +deb12u1, CVE-2026-111497).
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
@@ -76,14 +82,11 @@ ENV HOME=/home/node \
     LAB_WORK_ROOT=/work/publisher
 
 ARG GIT_SHA=unknown
-ARG BUILD_TIME=unknown
 ARG GIT_REF=unknown
 ENV VERDIFY_GIT_SHA=$GIT_SHA \
-    VERDIFY_BUILD_TIME=$BUILD_TIME \
     VERDIFY_GIT_REF=$GIT_REF
 LABEL org.opencontainers.image.source="https://github.com/jvallery/verdify-platform" \
       org.opencontainers.image.revision=$GIT_SHA \
-      org.opencontainers.image.created=$BUILD_TIME \
       org.opencontainers.image.title="verdify-lab-publisher"
 
 CMD ["lab-publish-k3s"]
