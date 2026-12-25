@@ -1,15 +1,7 @@
-"""VD-54 on a private PostgreSQL: the Now, plan and equipment reads' acceptance fixtures.
+"""The Now, plan and equipment reads on production's schema, as the dashboard's login.
 
-The CI campaign step starts a fresh server for each
-tests/test_dashboard_db_*.py file and sets VERDIFY_ISOLATED_TEST_DSN; without
-it this file skips. It builds a private schema from db/schema.sql's own DDL
-for every table and view the reads touch, migration 280's desired_state and
-v_desired_state_current, and migration 283's irrigation_line, irrigation_command
-and irrigation_ledger (running[].cause, #1155). The reads run as a role holding
-only SELECT on those relations (a subset of what M2b, #1233, and migration 283
-grant the dashboard login), so a read of anything else fails here. The reads
-measure every age from the server's now(), so each fixture is placed relative to
-it.
+A read of anything that login may not see fails here. The reads measure every age from the server's now(), so each
+fixture is placed relative to it.
 """
 
 from __future__ import annotations
@@ -18,10 +10,10 @@ import asyncio
 import json
 import os
 from datetime import timedelta
-from pathlib import Path
 
-import irrigation_db_support as support
+import campaign_schema as campaign
 import pytest
+from conftest import isolated_mutation_test_dsn
 
 from verdify_schemas.policy_vector import LIVE_WIRE_FIELDS
 from verdify_schemas.tunable_registry import BAND_OWNED_REG, REGISTRY
@@ -34,124 +26,17 @@ pytestmark = pytest.mark.skipif(
     reason="needs the campaign step's private PostgreSQL (VERDIFY_ISOLATED_TEST_DSN)",
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = "vd54_reads"
-ROLE = "vd54_dashboard_reads"
-SCHEMA_DDL = (
-    ("CREATE TABLE public.climate (", ");\n"),
-    ("CREATE TABLE public.diagnostics (", ");\n"),
-    ("CREATE TABLE public.system_state (", ");\n"),
-    ("CREATE TABLE public.equipment_state (", ");\n"),
-    ("CREATE TABLE public.setpoint_snapshot (", ");\n"),
-    ("CREATE TABLE public.plan_journal (", ");\n"),
-    ("CREATE TABLE public.setpoint_plan (", ");\n"),
-    ("CREATE TABLE public.planner_trigger_ledger (", ");\n"),
-    ("CREATE TABLE public.setpoint_changes (", ");\n"),
-    ("CREATE TABLE public.setpoint_clamps (", ");\n"),
-    ("CREATE TABLE public.water_meter_events (", ");\n"),
-    ("CREATE TABLE public.alert_log (", ");\n"),
-    ("CREATE SEQUENCE public.alert_log_id_seq", ";\n"),
-    ("ALTER SEQUENCE public.alert_log_id_seq OWNED BY", ";\n"),
-    ("ALTER TABLE ONLY public.alert_log ALTER COLUMN id SET DEFAULT", ";\n"),
-)
-MIGRATION_DDL = (
-    ("db/migrations/280-desired-state-activity-log.sql", "CREATE TABLE public.desired_state (", ");\n"),
-    ("db/migrations/280-desired-state-activity-log.sql", "CREATE VIEW public.v_desired_state_current AS", ";\n"),
-    ("db/migrations/280-desired-state-activity-log.sql", "CREATE TABLE public.activity_log (", ");\n"),
-    ("db/migrations/283-irrigation-tables.sql", "CREATE TABLE public.irrigation_line (", ");\n"),
-    ("db/migrations/283-irrigation-tables.sql", "CREATE TABLE public.irrigation_command (", ");\n"),
-    ("db/migrations/283-irrigation-tables.sql", "CREATE TABLE public.irrigation_ledger (", ");\n"),
-)
-READ_TABLES = (
-    "climate",
-    "diagnostics",
-    "system_state",
-    "equipment_state",
-    "setpoint_snapshot",
-    "plan_journal",
-    "setpoint_plan",
-    "planner_trigger_ledger",
-    "setpoint_changes",
-    "setpoint_clamps",
-    "water_meter_events",
-    "alert_log",
-    "irrigation_command",
-    "irrigation_ledger",
-    "activity_log",  # API-13: a grow light's timed manual switch (manual_until) is its newest light.on/off row
-)
-READ_VIEWS = ("v_desired_state_current",)
-ALL_TABLES = (*READ_TABLES, "desired_state", "irrigation_line")
-
-
-def extract(text: str, start: str, end: str) -> str:
-    assert text.count(start) == 1, start
-    begin = text.index(start)
-    return text[begin : text.index(end, begin) + len(end)].replace("public.", f"{SCHEMA}.")
-
-
-def ddl() -> list[str]:
-    schema = (ROOT / "db/schema.sql").read_text()
-    statements = [extract(schema, start, end) for start, end in SCHEMA_DDL]
-    # Now (API-02) reads the controller-health columns 314 and 315 added after the dump.
-    statements.append(support.diagnostics_health_columns_sql(SCHEMA))
-    statements.extend(extract((ROOT / path).read_text(), start, end) for path, start, end in MIGRATION_DDL)
-    return statements
-
-
-async def install(conn) -> None:
-    await conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; CREATE SCHEMA {SCHEMA}")
-    for statement in ddl():
-        await conn.execute(statement)
-    await conn.execute(
-        f"""
-        DO $$ BEGIN CREATE ROLE {ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-        GRANT USAGE ON SCHEMA {SCHEMA} TO {ROLE};
-        GRANT SELECT ON {", ".join(f"{SCHEMA}.{name}" for name in (*READ_TABLES, *READ_VIEWS))} TO {ROLE};
-        """
-    )
-
-
-async def remove(conn) -> None:
-    await conn.execute("RESET ROLE")
-    await conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
-    await conn.execute(
-        f"DO $$ BEGIN DROP OWNED BY {ROLE}; DROP ROLE {ROLE}; EXCEPTION WHEN undefined_object THEN NULL; END $$"
-    )
-
-
-@pytest.fixture(scope="module")
-def dsn():
-    from conftest import isolated_mutation_test_dsn
-
-    value = isolated_mutation_test_dsn()
-
-    async def setup():
-        conn = await asyncpg.connect(value)
-        try:
-            await install(conn)
-        finally:
-            await conn.close()
-
-    async def teardown():
-        conn = await asyncpg.connect(value)
-        try:
-            await remove(conn)
-        finally:
-            await conn.close()
-
-    asyncio.run(setup())
-    yield value
-    asyncio.run(teardown())
+LOGIN = "verdify_dashboard_runtime_login"
 
 
 def scenario(dsn, body):
-    """Run ``body(conn, t0)`` on emptied tables; ``t0`` is the server's now() before the fixture."""
+    """Run ``body(conn, t0)`` as the owner on emptied tables; ``t0`` is the server's now() before the fixture."""
 
     async def run():
-        conn = await asyncpg.connect(dsn)
+        conn = await asyncpg.connect(dsn, user=campaign.OWNER)
         try:
-            await conn.execute(f"SET search_path = {SCHEMA}")
-            await conn.execute(f"TRUNCATE {', '.join(ALL_TABLES)} RESTART IDENTITY")
+            await campaign.empty(conn)
+            await conn.execute("INSERT INTO greenhouses (id, name) VALUES ('vallery', 'Vallery')")
             await body(conn, await conn.fetchval("SELECT now()"))
         finally:
             await conn.close()
@@ -159,13 +44,13 @@ def scenario(dsn, body):
     asyncio.run(run())
 
 
-async def as_reader(conn, read, *args, **kwargs):
-    """A read as the role with only the read grants."""
-    await conn.execute(f"SET ROLE {ROLE}")
+async def as_reader(call, *args, **kwargs):
+    """``call`` on a connection of the dashboard's login."""
+    conn = await asyncpg.connect(isolated_mutation_test_dsn(), user=LOGIN)
     try:
-        return await read(conn, *args, **kwargs)
+        return await call(conn, *args, **kwargs)
     finally:
-        await conn.execute("RESET ROLE")
+        await conn.close()
 
 
 # ── fixture rows ────────────────────────────────────────────────────────────
@@ -278,13 +163,13 @@ def mismatch(param, value):
 # ── API-02: the band ────────────────────────────────────────────────────────
 
 
-def test_now_reservoir_keeps_independent_sample_times_and_missing_channels(dsn):
+def test_now_reservoir_keeps_independent_sample_times_and_missing_channels(campaign_dsn):
     async def body(conn, t0):
         await reporting_now(conn, t0)
         await climate(conn, t0 - 5 * MIN, hydro_ph=6.4, hydro_ec_us_cm=1889)
         await climate(conn, t0 - 3 * MIN, hydro_water_temp_f=75.4)
         await climate(conn, t0 - 25 * timedelta(hours=1), hydro_ph=5.0)
-        current = await as_reader(conn, reads.now)
+        current = await as_reader(reads.now)
         assert current.hydroponics.ph == reads.Reading(value=6.4, observed_at=t0 - 5 * MIN)
         assert current.hydroponics.ec_us_cm.value == 1889
         assert current.hydroponics.water_temp_f.observed_at == t0 - 3 * MIN
@@ -292,16 +177,16 @@ def test_now_reservoir_keeps_independent_sample_times_and_missing_channels(dsn):
         assert current.hydroponics.ph_range == reads.BandPosition(low=5.5, high=6.5, verdict="in")
         assert current.hydroponics.ec_us_cm_range == reads.BandPosition(low=800, high=2000, verdict="in")
         await conn.execute("UPDATE climate SET hydro_ec_us_cm = NULL, hydro_ph = 5.4")
-        reservoir = (await as_reader(conn, reads.now)).hydroponics
+        reservoir = (await as_reader(reads.now)).hydroponics
         assert reservoir.ph_range.verdict == "below" and reservoir.ec_us_cm_range.verdict == "unavailable"
         missing = reservoir.ec_us_cm
         assert missing.value is None and missing.observed_at is None
         assert missing.reason == "No reservoir sample in the last 24 h"
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)
 
 
-def test_now_reports_the_house_band_not_the_legacy_limits(dsn):
+def test_now_reports_the_house_band_not_the_legacy_limits(campaign_dsn):
     async def body(conn, t0):
         await reporting_now(conn, t0)
         await climate(conn, t0 - 50 * S, outdoor_temp_f=53.7, outdoor_rh_pct=51.5)
@@ -315,7 +200,7 @@ def test_now_reports_the_house_band_not_the_legacy_limits(dsn):
         for parameter, value in {"temp_low": 40.0, "temp_high": 95.0, "vpd_low": 0.35, "vpd_high": 2.8}.items():
             await snapshot(conn, t0 - 10 * S, parameter, value)  # the legacy wide limits, newer than the band
 
-        now = await as_reader(conn, reads.now)
+        now = await as_reader(reads.now)
         assert now.band.temp_f == reads.BandPosition(low=74.92, high=84.92, verdict="in")
         assert now.band.vpd_kpa == reads.BandPosition(low=0.873, high=1.303, verdict="in")
         assert (now.band.rh_pct, now.band.observed_at) == (None, band_at)
@@ -326,7 +211,7 @@ def test_now_reports_the_house_band_not_the_legacy_limits(dsn):
         assert not now.freshness.climate.stale and not now.freshness.ingestor.stale
         assert not now.freshness.readback.stale and now.freshness.diagnostics.stale  # never seen
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)
 
 
 # ── API-13 and API-02: equipment, running, bursts, mode ─────────────────────
@@ -347,7 +232,7 @@ async def irrigation_line(conn, line_id, name, zone, kind, relay, equipment, dev
     )
 
 
-def test_running_names_why_each_wet_line_is_on(dsn):
+def test_running_names_why_each_wet_line_is_on(campaign_dsn):
     """run_causes()'s join (#1155): the ledger row, the bridge command, then the line's topology cause."""
 
     async def body(conn, t0):
@@ -373,7 +258,7 @@ def test_running_names_why_each_wet_line_is_on(dsn):
         )
         await states(conn, "drip_wall_fert", [(t0 - 4 * MIN, True), (t0 - MIN, False)])  # on and off: not running
 
-        running = {item.equipment: item for item in (await as_reader(conn, reads.now)).running}
+        running = {item.equipment: item for item in (await as_reader(reads.now)).running}
         assert set(running) == {"heat1", "mister_center", "drip_center", "drip_wall", "drip_center_fert"}
         assert running["heat1"].cause is None
         assert (running["mister_center"].line_id, running["mister_center"].cause) == ("L04", "vpd")
@@ -381,10 +266,10 @@ def test_running_names_why_each_wet_line_is_on(dsn):
         assert (running["drip_wall"].line_id, running["drip_wall"].cause) == ("L01", "run_now")
         assert (running["drip_center_fert"].line_id, running["drip_center_fert"].cause) == ("L06", "feed")
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)
 
 
-def test_equipment_reads_the_newest_state_and_collapses_repeats(dsn):
+def test_equipment_reads_the_newest_state_and_collapses_repeats(campaign_dsn):
     async def body(conn, t0):
         await reporting_now(conn, t0)
         day = t0 - reads.local_midnight(t0)
@@ -416,7 +301,7 @@ def test_equipment_reads_the_newest_state_and_collapses_repeats(dsn):
             ],
         )
 
-        items = {item.equipment: item for item in (await as_reader(conn, reads.equipment)).items}
+        items = {item.equipment: item for item in (await as_reader(reads.equipment)).items}
         assert (items["grow_light_main"].manual_until, items["grow_light_grow"].manual_until) == (t0 + 9 * MIN, None)
         assert items["fan1"].manual_until is None
         fan1 = items["fan1"]
@@ -432,7 +317,7 @@ def test_equipment_reads_the_newest_state_and_collapses_repeats(dsn):
         drip = items["drip_wall"]  # known from its newest older row, with no since
         assert (drip.state, drip.since, drip.observed_at, drip.cycles_today) == ("off", None, t0 - 40 * D, 0)
 
-        now = await as_reader(conn, reads.now)
+        now = await as_reader(reads.now)
         running = {item.equipment: item for item in now.running}
         assert set(running) == {"heat1", "mister_center", "grow_light_main"}
         assert (running["heat1"].since, running["heat1"].line_id, running["heat1"].cause) == (t0 - 10 * MIN, None, None)
@@ -443,10 +328,10 @@ def test_equipment_reads_the_newest_state_and_collapses_repeats(dsn):
             reads.Override(kind="humidify", since=t0 - 2 * MIN, ends_at=None, held_reason="occupancy"),
         ]
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)
 
 
-def test_a_burst_ends_at_its_sent_commands_minutes(dsn):
+def test_a_burst_ends_at_its_sent_commands_minutes(campaign_dsn):
     """ends_at reads the override command sent within 2 min before the edge, where the login can read it (M3)."""
 
     async def body(conn, t0):
@@ -463,30 +348,30 @@ def test_a_burst_ends_at_its_sent_commands_minutes(dsn):
             "VALUES ('override', $1::jsonb, $2, $3, 'dashboard', 'jason')",
             [(json.dumps(args), status, sent_at) for args, status, sent_at in commands],
         )
-        await conn.execute(f"REVOKE SELECT ON {SCHEMA}.irrigation_command FROM {ROLE}")
+        await conn.execute("REVOKE SELECT ON irrigation_command FROM verdify_dashboard_runtime")
         try:
             # Without a grant on it the read cannot see it, and no burst has an end time.
-            assert {item.ends_at for item in (await as_reader(conn, reads.now)).overrides} == {None}
+            assert {item.ends_at for item in (await as_reader(reads.now)).overrides} == {None}
         finally:
-            await conn.execute(f"GRANT SELECT ON {SCHEMA}.irrigation_command TO {ROLE}")
-        ends = {item.kind: item.ends_at for item in (await as_reader(conn, reads.now)).overrides}
+            await conn.execute("GRANT SELECT ON irrigation_command TO verdify_dashboard_runtime")
+        ends = {item.kind: item.ends_at for item in (await as_reader(reads.now)).overrides}
         assert ends == {"fans": t0 + 12 * MIN, "vent_bypass": None}  # a push-button burst has none
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)
 
 
 # ── API-02 and API-13: freshness and the reporting test ─────────────────────
 
 
-def test_a_stale_heartbeat_or_climate_reads_unknown_with_ages(dsn):
+def test_a_stale_heartbeat_or_climate_reads_unknown_with_ages(campaign_dsn):
     async def stale_heartbeat(conn, t0):
         await heartbeat(conn, t0 - 4 * MIN)
         await climate(conn, t0 - 10 * S, temp_avg=79.0, vpd_avg=1.0)
         await states(conn, "fan1", [(t0 - 2 * H, False)])
-        now = await as_reader(conn, reads.now)
+        now = await as_reader(reads.now)
         assert now.freshness.ingestor.stale and now.freshness.ingestor.age_s >= 240
         assert now.band.temp_f.verdict == "unavailable" and now.running == [] and now.leak.active is None
-        fan1 = (await as_reader(conn, reads.equipment)).items[0]
+        fan1 = (await as_reader(reads.equipment)).items[0]
         assert (fan1.state, fan1.observed_at) == ("unknown", t0 - 2 * H)
 
     async def stale_climate(conn, t0):
@@ -499,19 +384,19 @@ def test_a_stale_heartbeat_or_climate_reads_unknown_with_ages(dsn):
         await states(conn, "heat1", [(t0 - 50 * MIN, True)])
         await states(conn, "grow_light_main", [(t0 - 12 * MIN, True)])
         await states(conn, "grow_light_main_intent", [(t0 - 1 * H, True)])
-        now = await as_reader(conn, reads.now)
+        now = await as_reader(reads.now)
         assert not now.freshness.ingestor.stale and now.freshness.climate.stale
         assert now.freshness.climate.age_s >= 360 and now.band.vpd_kpa.verdict == "unavailable"
         # The 6-minute-old meter reading is not "no water now".
         assert (now.leak.active, now.leak.flow_gpm, now.leak.gal_last_10min) == (None, None, None)
-        items = {item.equipment: item for item in (await as_reader(conn, reads.equipment)).items}
+        items = {item.equipment: item for item in (await as_reader(reads.equipment)).items}
         assert {item.state for item in items.values()} == {"unknown"}
         assert items["fan1"].observed_at == t0 - 2 * H and items["heat1"].observed_at == t0 - 50 * MIN
         assert items["grow_light_main"].observed_at == t0 - 12 * MIN and items["grow_light_main"].intent == "unknown"
         assert {item.since for item in items.values()} == {None}
 
-    scenario(dsn, stale_heartbeat)
-    scenario(dsn, stale_climate)
+    scenario(campaign_dsn, stale_heartbeat)
+    scenario(campaign_dsn, stale_climate)
 
 
 async def diagnostics_row(conn, ts, **columns):
@@ -530,14 +415,14 @@ FULL_DIAGNOSTICS = {
 }
 
 
-def test_now_controller_serves_the_newest_non_null_values_up_to_the_newest_diagnostics_row(dsn):
+def test_now_controller_serves_the_newest_non_null_values_up_to_the_newest_diagnostics_row(campaign_dsn):
     # The law firmware publishes a diagnostics row about every 15 s and carries these six values on one a minute.
     async def sparse_after_full(conn, t0):
         await reporting_now(conn, t0)
         await diagnostics_row(conn, t0 - 40 * S, **FULL_DIAGNOSTICS)
         await diagnostics_row(conn, t0 - 25 * S, active_probe_count=4)
         await diagnostics_row(conn, t0 - 10 * S, active_probe_count=4)
-        controller = (await as_reader(conn, reads.now)).controller
+        controller = (await as_reader(reads.now)).controller
         assert (
             controller.firmware_version,
             controller.uptime_s,
@@ -553,7 +438,7 @@ def test_now_controller_serves_the_newest_non_null_values_up_to_the_newest_diagn
         await diagnostics_row(conn, t0 - 20 * MIN, **FULL_DIAGNOSTICS)  # more than 15 min before the newest row
         await diagnostics_row(conn, t0 - 4 * MIN, active_probe_count=4)
         await diagnostics_row(conn, t0 - 10 * S, active_probe_count=4)
-        controller = (await as_reader(conn, reads.now)).controller
+        controller = (await as_reader(reads.now)).controller
         assert (
             controller.firmware_version,
             controller.uptime_s,
@@ -567,12 +452,12 @@ def test_now_controller_serves_the_newest_non_null_values_up_to_the_newest_diagn
     async def no_row_in_a_day(conn, t0):
         await reporting_now(conn, t0)
         await diagnostics_row(conn, t0 - 25 * H, **FULL_DIAGNOSTICS)
-        controller = (await as_reader(conn, reads.now)).controller
+        controller = (await as_reader(reads.now)).controller
         assert controller.firmware_version is None and controller.observed_at is None
 
-    scenario(dsn, sparse_after_full)
-    scenario(dsn, full_row_too_old)
-    scenario(dsn, no_row_in_a_day)
+    scenario(campaign_dsn, sparse_after_full)
+    scenario(campaign_dsn, full_row_too_old)
+    scenario(campaign_dsn, no_row_in_a_day)
 
 
 # ── API-02: the writer ──────────────────────────────────────────────────────
@@ -586,7 +471,7 @@ async def desired_rows(conn, took, params, value=1.0):
     )
 
 
-def test_writer_counts_differing_settings_and_leaves_clamped_ones_out(dsn):
+def test_writer_counts_differing_settings_and_leaves_clamped_ones_out(campaign_dsn):
     # Release 4 (#1633): of five settings, three differ, two are clamped.
     params = candidate_params(5)
     assert len(params) == 5
@@ -607,7 +492,7 @@ def test_writer_counts_differing_settings_and_leaves_clamped_ones_out(dsn):
             params[0],
         )
         await alert(conn, t0 - 30 * MIN, "setpoint_delivery_stuck", "warning")
-        writer = (await as_reader(conn, reads.now)).writer
+        writer = (await as_reader(reads.now)).writer
         assert (writer.stuck, writer.differing, writer.oldest_since) == (True, 3, took)
         assert writer.last_at == t0 - 3 * MIN and 180 <= writer.age_s <= 240
 
@@ -624,14 +509,14 @@ def test_writer_counts_differing_settings_and_leaves_clamped_ones_out(dsn):
                 param,
                 mismatch(param, 1.0),
             )
-        writer = (await as_reader(conn, reads.now)).writer
+        writer = (await as_reader(reads.now)).writer
         assert (writer.stuck, writer.differing, writer.oldest_since) == (False, 0, None)
 
-    scenario(dsn, stuck)
-    scenario(dsn, clamped)
+    scenario(campaign_dsn, stuck)
+    scenario(campaign_dsn, clamped)
 
 
-def test_writer_differing_counts_from_the_first_row_after_the_last_match_with_keyframe_only_history(dsn):
+def test_writer_differing_counts_from_the_first_row_after_the_last_match_with_keyframe_only_history(campaign_dsn):
     # Readbacks are stored on change with an hourly keyframe (#1662). The last matching row is a keyframe 50 min
     # old; a controller restart to a boot default was stored 1 min ago. Rule K1: a restart does not count yet.
     params = candidate_params(1)
@@ -643,7 +528,7 @@ def test_writer_differing_counts_from_the_first_row_after_the_last_match_with_ke
         await snapshot(conn, t0 - 110 * MIN, params[0], 1.0)
         await snapshot(conn, t0 - 50 * MIN, params[0], 1.0)
         await snapshot(conn, t0 - 1 * MIN, params[0], mismatch(params[0], 1.0))
-        writer = (await as_reader(conn, reads.now)).writer
+        writer = (await as_reader(reads.now)).writer
         assert (writer.differing, writer.oldest_since) == (0, None)
 
     async def lost(conn, t0):
@@ -653,17 +538,17 @@ def test_writer_differing_counts_from_the_first_row_after_the_last_match_with_ke
         await snapshot(conn, t0 - 50 * MIN, params[0], 1.0)
         await snapshot(conn, t0 - 20 * MIN, params[0], mismatch(params[0], 1.0))
         await snapshot(conn, t0 - 2 * MIN, params[0], mismatch(params[0], 1.0))  # its keyframe
-        writer = (await as_reader(conn, reads.now)).writer
+        writer = (await as_reader(reads.now)).writer
         assert (writer.differing, writer.oldest_since) == (1, t0 - 20 * MIN)
 
-    scenario(dsn, restarted)
-    scenario(dsn, lost)
+    scenario(campaign_dsn, restarted)
+    scenario(campaign_dsn, lost)
 
 
 # ── API-02: the leak and the one open-alert count ───────────────────────────
 
 
-def test_leak_alert_stays_until_resolved_and_reads_flow_stopped(dsn):
+def test_leak_alert_stays_until_resolved_and_reads_flow_stopped(campaign_dsn):
     async def body(conn, t0):
         await heartbeat(conn, t0 - 20 * S)
         flow = [(8, 1.1), (5, 0.6), (3, 0.05), (2, 0.0)]
@@ -696,7 +581,7 @@ def test_leak_alert_stays_until_resolved_and_reads_flow_stopped(dsn):
             ],
         )
 
-        now = await as_reader(conn, reads.now)
+        now = await as_reader(reads.now)
         assert now.leak == reads.Leak(
             active=False,
             since=t0 - 30 * MIN,
@@ -708,7 +593,7 @@ def test_leak_alert_stays_until_resolved_and_reads_flow_stopped(dsn):
         assert now.alerts == reads.AlertCounts(open=2, critical=1, warning=0, info=1)
 
         await climate(conn, t0 - 30 * S, flow_gpm=0.4, temp_avg=79.0, vpd_avg=1.0)  # flow starts again
-        leak = (await as_reader(conn, reads.now)).leak
+        leak = (await as_reader(reads.now)).leak
         assert (leak.alert_id, leak.stopped_at, leak.flow_gpm) == (oldest, None, 0.4)
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)

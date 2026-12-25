@@ -1,11 +1,7 @@
-"""Graph reads on a production-sized fixture (VD-56): API-04 to API-06 and v_daily_scorecard.
+"""The graph reads on production's schema, as the dashboard's login, with a month of rows.
 
-Runs in the in-cluster campaign step on a private TimescaleDB (``VERDIFY_ISOLATED_TEST_DSN``),
-never on the Mac. It loads ``db/schema.sql``, runs migration 290's body
-(daily_band_compliance and the scorecard view that reads it) from the migration's own text,
-then writes 31 days of climate and diagnostics at 60 s, equipment rows, band rows, a recorded
-outage, 30 scorecard days with their time in band, and a week of hourly climate rows and daily
-summaries 380 days back.
+The fixture has 31 days of climate and diagnostics at 60 s, equipment rows, band rows, a recorded outage, 30 scorecard
+days with their time in band, and a week of hourly climate rows and daily summaries 380 days back.
 """
 
 from __future__ import annotations
@@ -13,19 +9,17 @@ from __future__ import annotations
 import asyncio
 import math
 import os
-import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import asyncpg
-import irrigation_db_support as support
+import campaign_schema as campaign
 import pytest
+from conftest import isolated_mutation_test_dsn
 
 from verdify_services import series as s
 
-ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(
     not os.environ.get("VERDIFY_ISOLATED_TEST_DSN"),
     reason="needs the campaign's private TimescaleDB (VERDIFY_ISOLATED_TEST_DSN); never run against production",
@@ -38,91 +32,10 @@ SIX = [
     "climate.flow_gpm",
     "diagnostics.heap_free_kb",
 ]
-DOLLAR = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 
 
 def run(coroutine):
     return asyncio.run(coroutine)
-
-
-async def connect() -> asyncpg.Connection:
-    from conftest import isolated_mutation_test_dsn
-
-    return await asyncpg.connect(isolated_mutation_test_dsn())
-
-
-def dump_statements(sql: str):
-    """Split a pg_dump into statements: quotes, identifiers and dollar bodies keep their semicolons."""
-    sql = re.sub(r"^\\[^\n]*$", "", sql, flags=re.MULTILINE)  # psql meta-commands (\restrict)
-    start, index, size = 0, 0, len(sql)
-    while index < size:
-        char = sql[index]
-        if char == "-" and sql.startswith("--", index):
-            end = sql.find("\n", index)
-            index = size if end < 0 else end
-        elif char == "'":
-            index += 1
-            while index < size and not (sql[index] == "'" and not sql.startswith("''", index)):
-                index += 2 if sql.startswith("''", index) else 1
-            index += 1
-        elif char == '"':
-            index = sql.find('"', index + 1) + 1
-        elif char == "$" and (match := DOLLAR.match(sql, index)):
-            end = sql.find(match.group(0), match.end())
-            index = size if end < 0 else end + len(match.group(0))
-        elif char == ";":
-            statement = sql[start : index + 1].strip()
-            if statement.strip(";").strip():
-                yield statement
-            start = index = index + 1
-        else:
-            index += 1
-
-
-# 290's body grants the matview-refresh duty EXECUTE in its own schema; the estate's roles do not exist here.
-BAND_PREREQUISITES = """
-DO $roles$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verdify_matview_refresh_runtime') THEN
-        CREATE ROLE verdify_matview_refresh_runtime NOLOGIN;
-    END IF;
-END $roles$;
-CREATE SCHEMA IF NOT EXISTS verdify_matview_refresh_runtime;
-CREATE MATERIALIZED VIEW IF NOT EXISTS public.mv_zone_band_grade AS SELECT now() AS bucket WITH NO DATA;
-"""
-
-
-def band_compliance_sql() -> str:
-    """Migrations 290, 305, 311, 324 and 326 between their predecessor and successor blocks, which compare production
-    digests.
-
-    305 adds the night dry-out minutes and 311 the capacity-limited minutes; 311 appends both to the scorecard view.
-    324 leaves frozen rows out of the grade, and 326 appends each zone probe's time in band to the scorecard view.
-    """
-    bodies = []
-    for name in (
-        "290-band-compliance.sql",
-        "305-band-nightly-dryout.sql",
-        "311-one-compliance-definition.sql",
-        "324-frozen-climate-rows-not-graded.sql",
-        "326-per-probe-band-compliance.sql",
-    ):
-        migration = (ROOT / "db/migrations" / name).read_text()
-        bodies.append(migration.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0])
-    return BAND_PREREQUISITES + "\n".join(bodies)
-
-
-def climate_columns_sql() -> str:
-    """The climate columns migrations added after the db/schema.sql dump, from each migration's own text.
-
-    The 307 PPFD and 322 SEN0604 migrations extend the climate table. Extract their ALTER statements since this
-    fixture has its own permissions and does not need the runtime write facade.
-    """
-    migration = (ROOT / "db/migrations/307-climate-ppfd-column.sql").read_text()
-    statements = re.findall(r"^ALTER TABLE public\.climate ADD COLUMN [^;]*;", migration, re.M)
-    assert statements == ["ALTER TABLE public.climate ADD COLUMN ppfd_umol_m2_s double precision;"]
-    soil = (ROOT / "db/migrations/322-sen0604-wall-soil-telemetry.sql").read_text()
-    (soil_columns,) = re.findall(r"^ALTER TABLE public\.climate\s+ADD COLUMN [^;]*;", soil, re.M)
-    return "\n".join([*statements, soil_columns])
 
 
 @dataclass(frozen=True)
@@ -138,18 +51,6 @@ class Fixture:
     ledger_from: date
     missed_day: date
     alerts_from: date
-
-
-async def _load_schema() -> None:
-    conn = await connect()
-    try:
-        for statement in dump_statements((ROOT / "db/schema.sql").read_text()):
-            try:
-                await conn.execute(statement)
-            except asyncpg.PostgresError:
-                pass  # owners, grants and roles of the production estate do not exist here
-    finally:
-        await conn.close()
 
 
 async def _fill(conn: asyncpg.Connection) -> Fixture:
@@ -171,14 +72,7 @@ async def _fill(conn: asyncpg.Connection) -> Fixture:
         missed_day=today - timedelta(days=3),
         alerts_from=today - timedelta(days=15),
     )
-    await conn.execute(
-        "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
-    )
-    await conn.execute(band_compliance_sql())
-    await conn.execute(climate_columns_sql())
-    await conn.execute(support.gap_ledger_sql(grants=False))  # 314: GAPS_SQL reads v_data_gaps_unreplayed
-    await conn.execute(support.diagnostics_health_columns_sql())  # 314 and 315: the controller-health keys
-    await conn.execute(support.energy_view_sql(grants=False))  # 248 and 312: the energy.* keys
+    await conn.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery')")
     # 31 days at 60 s with a 30-minute outage; solar_altitude_deg set so the solar trigger stays idle.
     await conn.execute(
         """INSERT INTO public.climate (ts, greenhouse_id, temp_avg, temp_north, rh_avg, vpd_avg,
@@ -343,22 +237,20 @@ async def _fill(conn: asyncpg.Connection) -> Fixture:
     return fixture
 
 
-async def _prepare() -> Fixture:
-    await _load_schema()
-    conn = await connect()
-    try:
-        return await _fill(conn)
-    finally:
-        await conn.close()
-
-
 @pytest.fixture(scope="module")
-def db() -> Fixture:
-    return run(_prepare())
+def db(campaign_dsn) -> Fixture:
+    async def prepare():
+        conn = await asyncpg.connect(campaign_dsn, user=campaign.OWNER)
+        try:
+            return await _fill(conn)
+        finally:
+            await conn.close()
+
+    return run(prepare())
 
 
 async def _with_connection(work):
-    conn = await connect()
+    conn = await asyncpg.connect(isolated_mutation_test_dsn(), user="verdify_dashboard_runtime_login")
     try:
         return await work(conn)
     finally:
