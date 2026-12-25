@@ -17,8 +17,8 @@ _DISPATCHER = "ingestor/tasks/dispatcher.py"
 
 # ── Grow-light circuits ──────────────────────────────────────────────────────
 # One evaluate_lighting() state machine per circuit (greenhouse_logic.h), fed from controls.yaml
-# block B6 (main_sp / grow_sp). Lux is the outdoor weather-station lux, the indoor sensor only
-# when that is missing.
+# block B6 (main_sp / grow_sp). Its light comes from lamp_light(): the light meter in the house as
+# "lux on the roof", the weather station on the roof while that one cannot be used.
 _CIRCUITS = {"main": "main (overhead)", "grow": "grow"}
 
 
@@ -32,7 +32,7 @@ def _lighting(circuit: str) -> dict[str, HelpEntry]:
         f"gl_{circuit}_target_light_minutes": HelpEntry(
             summary=f"Daily minutes of light {lights} aim for, counting bright daylight and lamp time.",
             effect=(
-                f"Inside the light window each minute counts once if outdoor light is above the lux threshold or "
+                f"Inside the light window each minute counts once if daylight reaches the daylight threshold or "
                 f"{lights} are on. While the day's count is below this target and it is dim, the controller turns "
                 f"{lights} on; once the target is met they stay off. The count restarts each day."
             ),
@@ -42,11 +42,12 @@ def _lighting(circuit: str) -> dict[str, HelpEntry]:
             refs=_light_refs(circuit, "target_light_minutes"),
         ),
         f"gl_{circuit}_lux_threshold": HelpEntry(
-            summary=f"Outdoor light level (lux) below which {lights} count it as dim and may turn on.",
+            summary=f"Daylight, in lux on the roof, below which {lights} count it as dim and may turn on.",
             effect=(
-                f"Below this lux, inside the window and short of the daily minutes, the controller turns {lights} "
-                f"on. Daylight at or above it counts toward the daily minutes. Once on, the lights stay on until lux "
-                f"passes this value plus the lux hysteresis."
+                f"Below this, inside the window and short of the daily minutes, the controller turns {lights} on. "
+                f"Daylight at or above it counts toward the daily minutes. The controller goes by the light meter in "
+                f"the house, averaged over about half an hour: 40,000 lux on the roof are 175 micromoles per square "
+                f"meter and second there. Once on, the lights stay on until it is brighter by the daylight margin."
             ),
             raise_=f"{lights.capitalize()} come on in brighter daylight, so they run more often and longer.",
             lower=f"{lights.capitalize()} come on only in darker conditions; more of the day relies on sunlight.",
@@ -55,8 +56,9 @@ def _lighting(circuit: str) -> dict[str, HelpEntry]:
         f"gl_{circuit}_lux_hysteresis": HelpEntry(
             summary=f"Extra lux above the threshold daylight must reach before {lights} turn back off.",
             effect=(
-                f"Once on, {lights} stay on until outdoor lux exceeds the lux threshold plus this margin, so passing "
-                f"clouds do not flick them on and off."
+                f"Once on, {lights} stay on until daylight reaches the threshold plus this margin, so passing clouds "
+                f"do not flick them on and off. 8,000 lux on the roof are 35 micromoles per square meter and second "
+                f"at the light meter in the house."
             ),
             raise_="Lights hold on longer as the sky brightens; fewer on/off cycles.",
             lower="Lights turn off sooner when it brightens; more cycling on partly cloudy days.",

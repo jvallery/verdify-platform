@@ -50,7 +50,7 @@ Drying power is how strongly the air pulls water out of the leaves. It is measur
 
 Fog and mist wait while the greenhouse is below its low line. Since the controller update of December 2026 they also wait while it dries with outdoor air, and for ten minutes after that, unless it has to be cooled. The daily mist for the orchids is not held back by this. And fog and mist wait while the air is less than 8 F above its dew point, the temperature at which water settles on the leaves.
 
-Drying costs heat, so rule 7 has conditions. The dew point outdoors must be at least 3 F lower than indoors, the greenhouse at least 1.5 F above its low line, the furnace off, and nothing being cooled. The heat lost for each kilogram of water must also stay under a limit that the owner sets. On December 22, 2026 it was 0.7 kWh.
+Drying costs heat, so rule 7 has conditions. The dew point outdoors must be at least 3 F lower than indoors, the greenhouse at least 1.5 F above its low line, the furnace off, and nothing being cooled. The heat lost for each kilogram of water must also stay under a limit that the owner sets. On December 22, 2026 it was 0.7 kWh. When it is too humid and only the cold holds the drying back, the furnace comes on earlier, below the low line + 1.5 F, and warms the greenhouse until the drying can start.
 
 The code is public, and you can read [the rules as the controller runs them](https://github.com/jvallery/verdify-platform/blob/main/firmware/lib/climate_law.h).
 
@@ -89,6 +89,7 @@ The rules began on November 16, 2026. By December 22, 2026 the greenhouse had ne
 | All four wall probes | It takes the temperature from the sensor in its own case, less 1.6 F. Fog, mist and drying stop. |
 | That sensor too | It goes by the outdoor temperature. Without that, it switches all climate machines off. |
 | The home automation server | The lamps cannot be switched. They are the only part that needs another computer. |
+| The light meter in the greenhouse | The lamps go by the weather station on the roof. Without that too, they stay on through their hours. |
 | The controller itself | Nothing heats the greenhouse. There is no thermostat behind it. |
 
 By December 22, 2026 the greenhouse had never frozen, as far as we know: the lowest reading at any wall was 40.1 F. Until the controller update of December 2026 the probes gave no reading below 32 F, so after a freeze the controller would have kept the gas furnace off. Its new software reads them below 32 F too.

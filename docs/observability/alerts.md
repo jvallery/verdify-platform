@@ -38,8 +38,9 @@ One of them watches the heat, since 23 December 2026: the gas furnace has been s
 
 ## What nobody is told
 
-- **A lamp that stays dark while its switch is on.** The lamps have no power meter, and the indoor light reading is not reliable enough to judge by. When a lamp's switch does not follow the controller, or no reading of it has come for 3 hours, the dashboard warns (`lamps_not_following`). When Home Assistant refuses the sign-in, it warns at once (`home_assistant_refused`).
+- **A lamp that stays dark while its switch is on.** The lamps have no power meter, and the light meter in the house hardly sees them: after dark all of them together add about 1 micromole there. When a lamp's switch does not follow the controller, or no reading of it has come for 3 hours, the dashboard warns (`lamps_not_following`). When Home Assistant refuses the sign-in, it warns at once (`home_assistant_refused`).
 - **A vent that does not move.** Nothing reports its position.
+- **A light meter in the house that sticks at 0.** The lamps then stay on through their hours, for about $10 more a month in December and about $40 in June (calculated). A silent meter is reported (`sensor_offline`), and the lamps go by the weather station on the roof.
 - **Plants that do badly.** The sensors measure the air, the water and the soil, not the leaves.
 
 ## To change an alert

@@ -363,7 +363,7 @@ const equipment = z.object({
     // Grow lights only: the timer's end (#1377) and the controller's reason (#1335); a strict parse would drop them.
     manual_until: maybe(text), auto_reason: maybe(text),
   })),
-  fog_block_reason: reasonState.optional(), moisture_block_reason: reasonState.optional(),
+  fog_block_reason: reasonState.optional(), moisture_block_reason: reasonState.optional(), light_source: maybe(code),
 });
 const alert = z.object({
   id: int, alert_type: text, category: text, severity: code, message: text, zone: maybe(text), metric_value: maybe(num), threshold_value: maybe(num),
@@ -389,7 +389,7 @@ const lightingDays = z.object({
     light: code, equipment: text, label: text,
     days: z.array(z.object({
       date: text, partial: z.boolean(), on_s: int, starts: int, start_hour: int.nullable(), cutoff_hour: int.nullable(), lux_on: num.nullable(), lux_off: num.nullable(),
-      target_min: int.nullable(), window_min: int.nullable(), qualified_min: int.nullable(),
+      umol_on: maybe(num), umol_off: maybe(num), target_min: int.nullable(), window_min: int.nullable(), qualified_min: int.nullable(),
     })),
   })),
 });

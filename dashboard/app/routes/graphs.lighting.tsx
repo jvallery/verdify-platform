@@ -4,7 +4,6 @@ import { useSearchParams } from "react-router";
 import { ChartStack, type StackPanel } from "../charts/chart-stack";
 import { EquipmentLanes, MANUAL_LEAD_S } from "../charts/equipment-lanes";
 import { RangeToolbar } from "../charts/range-toolbar";
-import { clockTime, localDay } from "../charts/time-axis";
 import { buildTimeSeriesModel, chartNotes } from "../charts/time-series";
 import type { SettingSteps, XRange } from "../charts/types";
 import { chartLinks } from "../charts/uplot-chart";
@@ -14,7 +13,7 @@ import { ResolutionLine, elapsedText } from "../components/graphs/resolution-lin
 import { Page } from "../components/layout/page";
 import { PageHeader } from "../components/layout/page-header";
 import { Panel, PanelError } from "../components/panel";
-import { dateShift, dayTitle, formatValue, wallClockInstant } from "../lib/format";
+import { dateShift, dayTitle, wallClockInstant } from "../lib/format";
 import { forecastSpan } from "../lib/graph-overlay";
 import { GRAPH_POLL_MS, readFailure, slotRead, useGraphClock, useWindowReads, type WindowRead } from "../lib/graph-reads";
 import { windowWords } from "../lib/graph-story";
@@ -29,6 +28,7 @@ export const meta = () => viewMeta("lights-history");
 export const links = () => chartLinks();
 
 const REGISTRY = [{ id: "registry", params: {} }] as const;
+export const HOUSE_METRIC = "climate.ppfd_umol_m2_s";
 export const LUX_KEY = "climate.outdoor_lux";
 export const SOLAR_KEY = "climate.solar_irradiance_w_m2";
 export const SOLAR_FORECAST_KEY = "forecast.solar_w_m2";
@@ -83,21 +83,25 @@ export function windowNote(data: LightingDays | null): string | null {
   return parts.length ? `Shaded: the photoperiod window · ${parts.join(" · ")}` : null;
 }
 
+const EDGES = [
+  { edge: "ON", field: "umol_on", unit: "µmol/m²/s" }, { edge: "OFF", field: "umol_off", unit: "µmol/m²/s" },
+  { edge: "ON", field: "lux_on", unit: "lx" }, { edge: "OFF", field: "lux_off", unit: "lx" },
+] as const;
 /**
- * The ON and OFF thresholds as steps on the lux panel: each circuit's readback in force each day (API-22), from the day's
- * start (or the window's) up to now.
+ * The ON and OFF thresholds as steps on the two light panels: each circuit's readback in force each day (API-22), from the
+ * day's start (or the window's) up to now, as the light meter in the house counts it and in lux on the roof.
  */
 export function thresholdSteps(data: LightingDays | null, x: XRange): SettingSteps[] {
   if (!data) return [];
-  return data.circuits.flatMap((circuit) => (["on", "off"] as const).flatMap((edge): SettingSteps[] => {
+  return data.circuits.flatMap((circuit) => EDGES.flatMap(({ edge, field, unit }): SettingSteps[] => {
     const readback = circuit.days.flatMap((day) => {
-      const value = edge === "on" ? day.lux_on : day.lux_off;
+      const value = day[field];
       return value === null ? [] : [{ at: isoOf(Math.max(x.from, localHour(day.date, 0))), value }];
     });
     if (!readback.length) return [];
     return [{
-      label: `${circuit.label} ${edge === "on" ? "ON" : "OFF"} threshold`,
-      history: { param: `lighting.${circuit.light}_lux_${edge}`, unit: "lx", min: null, max: null, from: isoOf(x.from), to: isoOf(x.to), desired: [], readback },
+      label: `${circuit.label} ${edge} threshold`,
+      history: { param: `lighting.${circuit.light}_${field}`, unit, min: null, max: null, from: isoOf(x.from), to: isoOf(x.to), desired: [], readback },
     }];
   }));
 }
@@ -108,8 +112,8 @@ const dayName = (date: string, partial: boolean) => (partial ? "Today" : dayTitl
 /**
  * Light minutes by day (#1357): for each circuit and day, the light minutes counted against the minutes wanted (the
  * bar's track is the minutes wanted), the hours the light was on and how many times it started. Today counts up to now.
- * Values come from API-22, the controller's own rule: a minute in the light window counts with enough outdoor light or
- * the light on.
+ * Values come from API-22, the controller's own rule: a minute in the light window counts with enough light or the light
+ * on.
  */
 export function LightDays({ data, message }: { data: LightingDays | null; message?: string }) {
   if (!data) return <p className="meta">{message ?? "Loading light minutes…"}</p>;
@@ -147,13 +151,14 @@ function spanOf(spec: WindowSpec, window: GraphWindow | null): string {
 
 /**
  * Graphs → Lighting (#1357): when the main and grow lights ran, why, and how much light the plants got, on the Climate
- * tab's chart stack, range chips and 72 h + 72 h default. The panels are the Tempest's outdoor lux, which the controller
- * decides on, with each circuit's ON and OFF thresholds as steps and the photoperiod windows shaded, and the solar
- * irradiance with the forecast ahead. The lanes are the lights' Lutron readback with an amber strip where the
- * controller's intent differs, and occupancy, which turns the main lights on at any hour. The rail marks the light
- * switches and the grow-light setting changes. Under the stack, light minutes by day against the minutes wanted, with
- * the hours on and the starts. This page writes nothing; no greenhouse data renders in SSR. It lives under Lights at
- * `/lights/history` (README section 3.1), and `/graphs/lighting` redirects here.
+ * tab's chart stack, range chips and 72 h + 72 h default. The panels are the light meter in the house, which the
+ * controller decides on (#2369), and the Tempest's lux on the roof, which stands in for it, both with each circuit's ON
+ * and OFF thresholds as steps and the photoperiod windows shaded, and the solar irradiance with the forecast ahead. The
+ * lanes are the lights' Lutron readback with an amber strip where the controller's intent differs, and occupancy, which
+ * turns the main lights on at any hour. The rail marks the light switches and the grow-light setting changes. Under the
+ * stack, light minutes by day against the minutes wanted, with the hours on and the starts. This page writes nothing; no
+ * greenhouse data renders in SSR. It lives under Lights at `/lights/history` (README section 3.1), and `/graphs/lighting`
+ * redirects here.
  */
 export default function GraphsLighting() {
   const [params] = useSearchParams();
@@ -168,9 +173,10 @@ export default function GraphsLighting() {
   const key = window?.key ?? windowKey(spec);
   const measured = window?.measured ? within400(window.measured) : null;
   const metric = (wanted: string): MetricDef | null => catalog?.find((item) => item.key === wanted) ?? null;
-  const lux = metric(LUX_KEY), solar = metric(SOLAR_KEY), solarForecast = metric(SOLAR_FORECAST_KEY);
+  const house = metric(HOUSE_METRIC), lux = metric(LUX_KEY), solar = metric(SOLAR_KEY), solarForecast = metric(SOLAR_FORECAST_KEY);
 
-  const luxId = `${key}|lux`, solarId = `${key}|solar`, forecastId = `${key}|solar-forecast`;
+  const houseId = `${key}|house`, luxId = `${key}|lux`, solarId = `${key}|solar`, forecastId = `${key}|solar-forecast`;
+  const houseRead = slotRead(useWindowReads("API-04", measured && house ? [{ id: houseId, params: { metric: [HOUSE_METRIC], from: isoOf(measured.from), to: isoOf(measured.to) } }] : [], null), houseId);
   const luxRead = slotRead(useWindowReads("API-04", measured && lux ? [{ id: luxId, params: { metric: [LUX_KEY], from: isoOf(measured.from), to: isoOf(measured.to) } }] : [], null), luxId);
   const solarRead = slotRead(useWindowReads("API-04", measured && solar ? [{ id: solarId, params: { metric: [SOLAR_KEY], from: isoOf(measured.from), to: isoOf(measured.to) } }] : [], null), solarId);
   const ahead = window && now !== null && solarForecast ? forecastSpan(window, now) : null;
@@ -198,7 +204,7 @@ export default function GraphsLighting() {
   }, [lightWrites.data, settingWrites.data, settingsCatalog, now, measuredFrom]);
   const eventsRead = lightWrites.data !== null || settingWrites.data !== null;
 
-  const reads: WindowRead<unknown>[] = [registry, luxRead, solarRead, forecastRead, lanes, days, lightWrites, settingWrites];
+  const reads: WindowRead<unknown>[] = [registry, houseRead, luxRead, solarRead, forecastRead, lanes, days, lightWrites, settingWrites];
   const anyError = reads.some((read) => read.error !== null);
   useEffect(() => { setFailing(anyError); }, [anyError]);
   const failed = reads.filter((read) => read.error !== null && read.data === null);
@@ -208,7 +214,8 @@ export default function GraphsLighting() {
   const shades = useMemo(() => photoperiodShades(days.data, x), [days.data, x.from, x.to]);
   const loading = (name: string, read: WindowRead<unknown>) => (read.data ? undefined : read.error ? readFailure(read.error, `the ${name} chart`) : registry.error !== null && !catalog ? "Couldn't load the metric list." : `Loading ${name}…`);
   const panels: StackPanel[] = [
-    { id: "outdoor-lux", name: "Outdoor light", unit: "lx", metrics: lux ? [lux] : [], series: luxRead.data, message: loading("outdoor light", luxRead) },
+    { id: "house-light", name: "Light in the house", unit: "µmol/m²/s", metrics: house ? [house] : [], series: houseRead.data, message: loading("light in the house", houseRead) },
+    { id: "outdoor-lux", name: "Light on the roof", unit: "lx", metrics: lux ? [lux] : [], series: luxRead.data, message: loading("light on the roof", luxRead) },
     { id: "solar", name: "Solar radiation", unit: "W/m²", metrics: solar ? [solar] : [], series: solarRead.data, message: loading("solar radiation", solarRead) },
   ];
   const notes = window && now !== null ? [...new Set(panels.filter((panel) => panel.series).flatMap((panel) => chartNotes(buildTimeSeriesModel({
@@ -232,8 +239,6 @@ export default function GraphsLighting() {
   const previous = window && now !== null ? stepSpec(spec, window, -1, now) : null;
   const next = window && now !== null ? stepSpec(spec, window, 1, now) : null;
   const zoomOut = window && now !== null ? zoomOutSpec(spec, window, now) : null;
-  const multiDay = window !== null && localDay(window.x.from) !== localDay(window.x.to - 1);
-  const latest = luxRead.data ? [...(luxRead.data.series[LUX_KEY]?.avg ?? [])].reverse().find((value) => value !== null && value !== undefined) ?? null : null;
 
   return <Page className="lights-history">
     <PageHeader view="lights-history" status={status} />
@@ -247,7 +252,7 @@ export default function GraphsLighting() {
     {failed.length > 0 && <PanelError thing="part of this window" text={registry.error !== null && !catalog ? "Couldn't load the metric list." : "Couldn't load part of this window."}
       onRetry={() => { for (const read of failed) read.refetch(); }} />}
     {window && <ul className="chart-notes gr-notes" aria-label="About this window">
-      <li>Outdoor light is the Tempest's, which the controller decides on (the indoor sensor is not used){latest !== null && now !== null ? ` · now ${formatValue(latest, "lx")} at ${clockTime(now, multiDay)}` : ""}</li>
+      <li>Since the second controller update the lights go by the light meter in the house, by its average over about half an hour; before that, by the weather station on the roof, which still stands in while that meter cannot be used</li>
       {shadeNote && <li>{shadeNote}</li>}
       <li>Occupancy turns the main lights on at any hour; the grow lights keep their photoperiod</li>
       {notes.map((note) => <li key={note} className={note.includes("STALE") ? "chart-note-stale" : undefined}>{note}</li>)}
@@ -258,7 +263,7 @@ export default function GraphsLighting() {
       foot={<ResolutionLine window={window} bucketSeconds={bucket} daily={daily} now={now} />} />
     <Panel title="Light minutes by day" thing="the light minutes" state={!lanesOn ? "empty" : days.data ? "ready" : days.error !== null ? "error" : "loading"} onRetry={days.refetch}
       empty={<p className="meta">{daysMessage}</p>}
-      foot="A minute counts inside the light window when the outdoor light is bright enough or the light is on. This is the controller's own count; it does not measure the light the plants receive.">
+      foot="A minute counts inside the light window when it is bright enough at the meter the lights go by, or when the light is on. This is the controller's own rule; it does not measure the light the plants receive.">
       <LightDays data={days.data} message={daysMessage} />
     </Panel>
   </Page>;
