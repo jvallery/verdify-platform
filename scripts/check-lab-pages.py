@@ -43,7 +43,6 @@ MAX_BYTES = 900_000
 # Shared with the public, but broken, empty, misleading or not for these pages.
 NOT_EMBEDDED = {
     "site-climate": {19},
-    "site-climate-lighting": {14},
     "site-home": {36, 40, 41},
     "site-irrigation": {8, 9, 11},
 }

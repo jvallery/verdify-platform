@@ -1399,7 +1399,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), moisture_assist_state AS \"Moisture assist\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
           "refId": "C",
           "sql": {
             "columns": [
@@ -1427,7 +1427,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN wet_assist_allowed THEN 'wet_allowed' ELSE coalesce(nullif(wet_assist_block_reason, ''), 'wet_not_requested') END AS \"Wet authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN wet_assist_allowed THEN 'wet_allowed' ELSE 'wet_not_allowed' END AS \"Wet authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
           "refId": "D",
           "sql": {
             "columns": [
@@ -1455,7 +1455,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__time(ts), CASE WHEN fog_allowed THEN 'fog_allowed' ELSE coalesce(nullif(fog_block_reason, ''), 'fog_not_requested') END AS \"Fog authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), CASE WHEN fog_allowed THEN 'fog_allowed' ELSE 'fog_not_allowed' END AS \"Fog authority\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts",
           "refId": "E",
           "sql": {
             "columns": [
@@ -1536,7 +1536,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MDT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       moisture_assist_state AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE coalesce(nullif(wet_assist_block_reason, ''), 'not_requested') END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE coalesce(nullif(fog_block_reason, ''), 'not_requested') END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
+          "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MDT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
           "refId": "A",
           "sql": {
             "columns": [
@@ -1566,7 +1566,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Counts of decisions where wet assist or fog authority was withheld over the visible time range.",
+      "description": "Counts of decisions with wet assist or fog allowed and not allowed over the visible time range.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1609,7 +1609,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Block reason"
+              "options": "Authority"
             },
             "properties": [
               {
@@ -1675,7 +1675,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH reasons AS (\n  SELECT 'wet: ' || coalesce(nullif(wet_assist_block_reason, ''), 'not_requested') AS reason\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n     AND NOT wet_assist_allowed\n  UNION ALL\n  SELECT 'fog: ' || coalesce(nullif(fog_block_reason, ''), 'not_requested') AS reason\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n     AND NOT fog_allowed\n)\nSELECT reason AS \"Block reason\", count(*)::int AS \"Decisions\"\n  FROM reasons\n GROUP BY 1\n ORDER BY 2 DESC\n LIMIT 12",
+          "rawSql": "WITH decisions AS (\n  SELECT CASE WHEN wet_assist_allowed THEN 'wet: allowed' ELSE 'wet: not allowed' END AS authority\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n  UNION ALL\n  SELECT CASE WHEN fog_allowed THEN 'fog: allowed' ELSE 'fog: not allowed' END AS authority\n    FROM climate_action_log\n   WHERE $__timeFilter(ts)\n)\nSELECT authority AS \"Authority\", count(*)::int AS \"Decisions\"\n  FROM decisions\n GROUP BY 1\n ORDER BY 1",
           "refId": "A",
           "sql": {
             "columns": [
@@ -1696,7 +1696,7 @@
           }
         }
       ],
-      "title": "Wet/Fog Authority Blocks",
+      "title": "Wet/Fog Authority",
       "type": "barchart",
       "transparent": true
     }
