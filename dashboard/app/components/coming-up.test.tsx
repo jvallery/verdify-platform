@@ -52,3 +52,11 @@ test("each read fails alone with Retry, never reading nothing scheduled; before 
   expect(coming("engine")).toEqual([RUNS_BEFORE_ENGINE]);
   expect(coming("run")).toEqual([]);
 });
+
+test.each(["API-09", "API-13"])("a failed %s read names the missing lights information", async (id) => {
+  await open("in-band", { fail: { [id]: 503 } });
+  const failed = card().querySelector(".now-next-failed")!;
+  expect(text(failed)).toMatch(/^Couldn't load the lights'/);
+  expect(within(failed as HTMLElement).getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(text(card())).not.toContain(NOTHING_NEXT);
+});

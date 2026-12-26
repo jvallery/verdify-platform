@@ -7,7 +7,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { text } from "../test-render";
 import { OPERATOR, advance, renderWithApi, startFixtureApi, stopFixtureApi, writes, type FixtureApi } from "../../lib/test-fixture-api";
-import { PlantingDrawer, type PlantingMode } from "./drawers";
+import { PlantDrawer, PlantingDrawer, type PlantingMode } from "./drawers";
 
 afterEach(() => { cleanup(); stopFixtureApi(); });
 
@@ -15,6 +15,28 @@ afterEach(() => { cleanup(); stopFixtureApi(); });
 const LETTUCE = 16;
 /** The planting with eight weekly checks in `crops-planted`, 8 plants alive in the newest. */
 const CHECKED = 5;
+
+test("a cleared planting total stays blank and a cleared date prevents a write", async () => {
+  const api = startFixtureApi({ fixture: "crops-planted" });
+  renderWithApi(<PlantDrawer positions={["EAST-HYDRO-41"]} cellCount={1} template={null} onClose={() => {}} onSaved={() => {}} />);
+  await advance(10);
+  fireEvent.change(screen.getByLabelText("Crop"), { target: { value: "Lettuce" } });
+  const total = screen.getByLabelText("Plants in all (optional)") as HTMLInputElement;
+  expect(total.value).toBe("1");
+  fireEvent.change(total, { target: { value: "" } });
+  expect(total.value).toBe("");
+  fireEvent.change(screen.getByLabelText("Planted"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save planting" }));
+  await advance(10);
+  expect(screen.getByText("Choose the planted date")).toBeTruthy();
+  expect(writes(api)).toEqual([]);
+  fireEvent.change(screen.getByLabelText("Planted"), { target: { value: "2026-11-01" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save planting" }));
+  await advance(10);
+  expect(writes(api)).toHaveLength(1);
+  expect(writes(api)[0].body).not.toHaveProperty("count");
+  expect(writes(api)[0].body).toHaveProperty("planted_at", "2026-11-01");
+});
 
 async function open(mode: PlantingMode | null = null, session = OPERATOR, id = LETTUCE, prepare: (api: FixtureApi) => void = () => {}) {
   const api = startFixtureApi({ fixture: "crops-planted" });

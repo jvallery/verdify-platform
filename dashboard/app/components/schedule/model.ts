@@ -442,7 +442,7 @@ export function weekCells(monday: string, { agenda, lines, today, first, last }:
     const capLines = [...new Set(runs.map((occurrence) => occurrence.line_id))].map((id) => info.lineOf(id)?.daily_cap_min ?? 0).filter((cap) => cap > 0);
     const capSum = capLines.length ? capLines.reduce((sum, cap) => sum + cap, 0) : null;
     // Known outcomes set the level; an unknown one is a gap, never missed.
-    const level: StripLevel | null | undefined = !inRange ? null : when === "future" ? undefined : missed > 0 ? 3 : shortfall > 0 ? 1 : 0;
+    const level: StripLevel | null | undefined = !inRange ? null : when === "future" ? undefined : missed > 0 ? 3 : shortfall > 0 ? 1 : unknown > 0 ? null : 0;
     let summary: string;
     if (!inRange) summary = "no data";
     else if (when === "future") summary = next ? `${next} next` : "nothing scheduled";
@@ -451,6 +451,7 @@ export function weekCells(monday: string, { agenda, lines, today, first, last }:
     else if (shortfall) summary = `${ran} ran, ${shortfall} short`;
     else if (ran) summary = ran === ok ? `${ran} ran ok` : `${ran} ran`;
     else summary = skipped ? `${skipped} skipped` : "no runs";
+    if (inRange && unknown) summary = [summary === "no runs" || summary === "nothing scheduled" ? null : summary, `${unknown} unknown`].filter(Boolean).join(", ");
     return { date, inRange, when, ok, next, missed, short: shortfall, skipped, unknown, minutes, capSum, level, summary, fallback: inRange ? fallback : 0 };
   });
 }

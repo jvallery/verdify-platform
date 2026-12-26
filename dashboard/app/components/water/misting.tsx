@@ -22,10 +22,10 @@ function MistingItem({ row }: { row: MistingRow }) {
 }
 
 /** The panel's state from its two reads: the law decides; a law that stopped reporting shows its last record as STALE. */
-export function mistingPanelState(law: { data: LawView | null; failed: boolean; pending: boolean }, equipment: { data: Equipment | null; pending: boolean }): PanelState {
+export function mistingPanelState(law: { data: LawView | null; failed: boolean; pending: boolean }, equipment: { data: Equipment | null; pending: boolean; failed: boolean }): PanelState {
   if (law.data === null) return law.failed ? "error" : "loading";
   if (equipment.data === null && equipment.pending) return "loading";
-  return law.data.reporting ? "ready" : "stale";
+  return law.failed || equipment.failed || !law.data.reporting ? "stale" : "ready";
 }
 
 /**

@@ -48,7 +48,7 @@ test("1440 px: Site today and Misting sit beside the zones from 1200 px, sticky;
   await expect(site.getByRole("link", { name: "Change the daily mist and fog limit in Settings" })).toHaveAttribute("href", "/settings?edit=mister_daily_volume_max_gal");
   await expect(site.getByRole("link", { name: "Change the soft daily budget for mist and fog in Settings" })).toHaveAttribute("href", "/settings?edit=mister_water_budget_gal");
   await expect(site.locator('[data-limit="saf4"]')).toContainText("21 / 360 gal");
-  await expect(site.locator('[data-limit="saf4"]')).toContainText("Nothing is exempt from this limit.");
+  await expect(site.locator('[data-limit="saf4"]')).toContainText("Only fog at the 100 °F protection limit is exempt; that water still counts.");
   await expect(site.locator('[data-limit="occupancy"]')).toHaveText("Occupancy: nobody detected, misting allowed (last person 05:10)");
   const misting = page.getByRole("region", { name: "Misting" });
   await expect(misting.locator('.wat-mist-row[data-rule="mist"] .wat-mist-head')).toContainText("Not wanted");

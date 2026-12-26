@@ -32,6 +32,21 @@ afterEach(() => { cleanup(); stopFixtureApi(); vi.unstubAllGlobals(); document.d
 
 const panel = (name: string) => screen.getByRole("region", { name });
 
+test("By hand uses the automation readback rather than assuming Automatic", async () => {
+  const api = await open();
+  const respond = api.respond;
+  api.respond = (request) => {
+    const answer = respond(request);
+    if (request.url?.includes("/v1/settings")) {
+      for (const item of answer.body.items) if (item.param === "sw_gl_main_auto_mode") item.readback.value = 0;
+    }
+    return answer;
+  };
+  await advance(60_000);
+  expect(text(panel("Main light by hand"))).toContain("Automation off");
+  expect(text(panel("Main light by hand"))).not.toContain("Automatic");
+});
+
 test("each circuit: the switch's state, what the controller wants and why, and today's window and time on", async () => {
   const api = await open();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Lights");

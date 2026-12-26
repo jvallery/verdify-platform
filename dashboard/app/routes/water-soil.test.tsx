@@ -109,6 +109,29 @@ test("Soil: when the soil target rows fail the page says so with Retry, and Stop
   expect(screen.getAllByRole("button", { name: /Stop all water|Stop all/ }).length).toBeGreaterThan(0);
 });
 
+test("Soil: unreadable thresholds give a field error and do not close or write", async () => {
+  const api = open("/water/soil");
+  await load();
+  fireEvent.click(screen.getByRole("button", { name: "Edit West Wall moisture range" }));
+  const form = within(screen.getByRole("form", { name: "Edit West Wall moisture range" }));
+  const field = form.getByLabelText("Low end of the range");
+  fireEvent.change(field, { target: { value: "abc" } });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await advance(0);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(form.getByText("Enter a number")).toBeTruthy();
+  expect(writes(api)).toEqual([]);
+});
+
+test.each(["API-30", "API-13"])("Misting marks held data stale when %s fails to refresh", async (id) => {
+  const api = open("/water");
+  await load();
+  expect(panel("Misting").getAttribute("data-state")).toBe("ready");
+  api.respond({ method: "POST", url: "/__control", body: JSON.stringify({ fixture: "in-band", fail: { [id]: 503 } }) });
+  await advance(15_000);
+  expect(panel("Misting").getAttribute("data-state")).toBe("stale");
+});
+
 test("History: the day's water from the daily record, named as the source, with watering and mist as two figures (#2194)", async () => {
   open("/water/history?range=90d", { fixture: "in-band" });
   await load();

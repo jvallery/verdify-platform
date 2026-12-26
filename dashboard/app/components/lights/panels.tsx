@@ -14,7 +14,7 @@ import { StatusIcon } from "../banner";
 import { Kv } from "../kv";
 import { EmptyState, Panel, type PanelState } from "../panel";
 import { Segmented } from "../segmented";
-import { LightButtons, manualUntil, type LightControl } from "../equipment/light-controls";
+import { LightButtons, automationWords, manualUntil, type LightControl } from "../equipment/light-controls";
 import {
   CIRCUITS, HAND_MINUTES, circuitSettings, completeMean, hasLightSettings, intentWords, minutesOnDays, mismatch, settingHref, stateWord, switchCheck, switchStale, todayOf, windowText,
   type Circuit, type HandMinutes, type LightItem,
@@ -85,7 +85,7 @@ export function ByHandPanel({ controls, items, equipment, minutes, setMinutes, n
           const until = item ? manualUntil(item) : null;
           return <section key={circuit.light} className="lights-hand-row" aria-label={`${circuit.name} by hand`}>
             <h3>{circuit.name} <span className="meta">{stateWord(item?.state)}</span></h3>
-            <p className="meta">{until !== null ? `By hand until ${shortTime(until)}${leftWords(until, now) ? `, ${leftWords(until, now)}` : ""}` : "Automatic"}</p>
+            <p className="meta">{until !== null ? `By hand until ${shortTime(until)}${leftWords(until, now) ? `, ${leftWords(until, now)}` : ""}` : automationWords(controls[index].setting)}</p>
             {item ? <LightButtons control={controls[index]} item={{ ...item, label: circuit.name }} minutes={minutes} />
               : <p className="meta">Not reported, so it cannot be switched from here.</p>}
           </section>;

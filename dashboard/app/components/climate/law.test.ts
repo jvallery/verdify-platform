@@ -115,7 +115,11 @@ test("the drying decision is a checklist in the law's order with its evidence, t
   const none = { ...refused, inputs: { ...refused.inputs, outdoor: { ...refused.inputs.outdoor, source: "none" } }, drying: { ...refused.drying, cost_kwh_per_kg: null } };
   const blind = dryingChecks(none);
   expect(blind[3].detail).toBe("No outdoor reading.");
-  expect(plain(String(blind[5].detail))).toBe("No price without an outdoor reading; the limit is 0.70 kWh/kg.");
+  expect(plain(String(blind[5].detail))).toBe("No price now: no outdoor reading. The limit is 0.70 kWh/kg.");
+  const wet = dryingChecks({ ...refused, drying: { ...refused.drying, cost_kwh_per_kg: null, refused_reason: "not_drier" } });
+  expect(plain(String(wet[5].detail))).toBe("No price now: outdoor air is not drier. The limit is 0.70 kWh/kg.");
+  const unknown = dryingChecks({ ...refused, drying: { ...refused.drying, cost_kwh_per_kg: null, checks: [{ id: "outdoor_drier", ok: null }, { id: "worth_it", ok: null }] } });
+  expect(plain(String(unknown[1].detail))).toBe("No price now. The limit is 0.70 kWh/kg.");
   expect(dryingChecks({ ...refused, drying: { ...refused.drying, checks: [{ id: "humid", ok: null }] } })[0].mark).toBe("unknown");
 });
 

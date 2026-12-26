@@ -2,7 +2,7 @@
 import { Link } from "react-router";
 import type { IrrigationStatus } from "../../lib/operator-api";
 import { OperatorOnly } from "../../lib/session";
-import { BACKUP_TERM, BUDGET_HELP, BUDGET_PARAM, BUDGET_TERM, SAF4_HELP, SAF4_PARAM, SAF4_PRIMARY, SAF4_TERM, flowWords, occupancyWords, settingUrl } from "../../lib/water";
+import { BACKUP_TERM, BUDGET_HELP, BUDGET_PARAM, BUDGET_TERM, SAF4_EXCEPTION, SAF4_HELP, SAF4_PARAM, SAF4_PRIMARY, SAF4_TERM, flowWords, occupancyWords, settingUrl } from "../../lib/water";
 import { cls } from "../common";
 import { Meter, meterWords } from "../data/meter";
 import { useNow } from "../freshness";
@@ -18,8 +18,8 @@ function Change({ to, name }: { to: string; name: string }) {
 }
 
 /**
- * Site today (screens section 3.1, #1349), Water → Today's aside: the daily mist and fog limit, the hard limit nothing
- * is exempt from, and the soft daily budget the owner sets, each as a meter in whole gallons with its value, Change (for
+ * Site today (screens section 3.1, #1349), Water → Today's aside: the daily mist and fog limit, with only fog at the
+ * 100 °F protection limit exempt, and the soft daily budget the owner sets, each as a meter in whole gallons with its value, Change (for
  * an operator; it opens the setting's drawer) and an info tip; then water with no Verdify valve open, occupancy and backup
  * misting, each in words with its `[data-limit]`. A count the API does not have reads "—", never 0; a flow or backup
  * misting that is the news carries its colour on its words. On a phone it holds the limit, the flow and occupancy, so the
@@ -35,7 +35,7 @@ export function SiteToday({ status, today }: { status: Pick<IrrigationStatus, "l
     <li className="wat-site-meter" data-limit="saf4">
       <span className="wat-site-term"><span className="wat-site-name">{SAF4_TERM}<InfoTip term={SAF4_TERM}><p>{SAF4_HELP}</p></InfoTip> <span className="wat-site-primary meta">{SAF4_PRIMARY}</span></span><Change to={SAF4_LINK} name={SAF4_TERM} /></span>
       <Meter label={`${SAF4_TERM}, gallons today`} unit="gal" value={saf4.used} cap={saf4.max} domain="water" showWords />
-      <p className="meta wat-site-note">Nothing is exempt from this limit.</p>
+      <p className="meta wat-site-note">{SAF4_EXCEPTION}</p>
     </li>
     <li className={cls("wat-site-meter", !budgetReached && "wat-site-quiet")} data-limit="budget">
       <span className="wat-site-term"><span className="wat-site-name">{BUDGET_TERM}<InfoTip term={BUDGET_TERM}><p>{BUDGET_HELP}</p></InfoTip></span><Change to={BUDGET_LINK} name={BUDGET_TERM} /></span>

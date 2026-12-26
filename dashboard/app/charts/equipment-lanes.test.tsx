@@ -104,6 +104,18 @@ test("unknown spans are hatched where API-05 returns them and never drawn as off
   expect(rows.filter((cells) => cells[0] === "Vent").map((cells) => cells[1])).toEqual(["off", "unknown", "off"]);
 });
 
+test("an unrecognized equipment state remains visible as unknown", async () => {
+  const states = load<StateLanes>(statesFixture);
+  const lane = { ...states.lanes[0], intervals: [{ start: states.from, end: states.to, state: "unrecognized" }] };
+  const input = { ...states, lanes: [lane] };
+  const model = buildLanes(input);
+  expect(model.rows[0].spans[0].state).toBe("unknown");
+  expect(model.rows[0].idle).toBe(false);
+  expect(lanesKey(model).map((item) => item.kind)).toContain("hatch");
+  const { container } = await mount({ states: input });
+  expect((await openTable(container))[0][1]).toBe("unknown");
+});
+
 test("each system folds its idle rows under its header, which opens them; Sensors folds whole", async () => {
   const { container, plot } = await mount();
   const folds = screen.getAllByRole("button").filter((button) => button.className === "lanes-group-fold");

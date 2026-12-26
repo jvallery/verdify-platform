@@ -14,7 +14,7 @@ import { finite } from "../data/viz";
 import { Details } from "../details";
 import { Kv } from "../kv";
 import { EmptyState, Panel } from "../panel";
-import { capital, dryingVerdict, kilograms, kilowattHours, runTime, verdictTone } from "./law";
+import { capital, dryingVerdict, kilograms, kilowattHours, missingPrice, runTime, verdictTone } from "./law";
 import { lawPanelState } from "./law-blocks";
 
 const UNIT = "kWh/kg";
@@ -28,7 +28,7 @@ const pct = (value: number, max: number) => `${Math.round(Math.min(100, Math.max
 
 /**
  * The price against the limit on one bar (screens §2.3 block 1): the price the controller computes now as a fill from 0,
- * the limit as a labelled mark. With no price the track is hatched and says "no outdoor reading". Over the limit the
+ * the limit as a labelled mark. With no price the track is hatched and says "no price". Over the limit the
  * fill is `--warn`; under it the accent. The same numbers sit above it in words (`dryingAnswer`).
  */
 export function PriceBar({ cost, limit }: { cost: number | null | undefined; limit: number | null | undefined }) {
@@ -38,7 +38,7 @@ export function PriceBar({ cost, limit }: { cost: number | null | undefined; lim
   return <svg className={cls("price-bar", apiDown && "is-neutral", !finite(cost) && "is-unknown")} width="100%" height="34" aria-hidden="true" focusable="false">
     <rect className="price-track" x="0" y="8" width="100%" height="10" rx="5" />
     {finite(cost) ? <rect className={cls("price-fill", over && "is-over")} x="0" y="8" width={pct(cost, max)} height="10" rx="5" />
-      : <text className="price-none" x="50%" y="16" textAnchor="middle">no outdoor reading</text>}
+      : <text className="price-none" x="50%" y="16" textAnchor="middle">no price</text>}
     {finite(limit) && <>
       <line className="price-limit" x1={pct(limit, max)} x2={pct(limit, max)} y1="3" y2="23" />
       <text className="price-limit-label" x={pct(limit, max)} y="33" textAnchor={limit / max > 0.85 ? "end" : "middle"}>Limit {formatValue(limit, UNIT)}</text>
@@ -60,16 +60,16 @@ function againstLimit(cost: number, limit: number | null | undefined): string {
  * kWh/kg." · "Drying is wanted but refused: it would cost 0.82 kWh/kg and the limit is 0.70 kWh/kg." · "Drying is not
  * wanted: the air is not humid enough. Drying now would cost 0.63 kWh/kg, under the limit of 0.70 kWh/kg."
  */
-export function dryingAnswer(drying: Pick<LawDrying, "state" | "refused_reason" | "cost_kwh_per_kg" | "limit_kwh_per_kg">): string {
+export function dryingAnswer(drying: Pick<LawDrying, "state" | "refused_reason" | "cost_kwh_per_kg" | "limit_kwh_per_kg">, view?: Pick<LawView, "inputs" | "drying">): string {
   const { cost_kwh_per_kg: cost, limit_kwh_per_kg: limit, refused_reason: reason } = drying;
-  const noPrice = "There is no price now: no outdoor reading.";
+  const noPrice = missingPrice(view);
   switch (drying.state) {
     case "running":
       return finite(cost) ? `Drying is running at ${formatValue(cost, UNIT)}, ${againstLimit(cost, limit)}.` : "Drying is running.";
     case "refused": {
       if (reason === "cost" && finite(cost)) return `Drying is wanted but refused: it would cost ${formatValue(cost, UNIT)} and the limit is ${formatValue(limit, UNIT)}.`;
       const why = reason && reason !== "none" ? words("drying_refusal", reason) : "the controller gave no reason";
-      const price = finite(cost) ? ` Its price now, ${formatValue(cost, UNIT)}, is ${againstLimit(cost, limit)}.` : reason === "no_outdoor" ? "" : ` ${noPrice}`;
+      const price = finite(cost) ? ` Its price now, ${formatValue(cost, UNIT)}, is ${againstLimit(cost, limit)}.` : reason === "no_outdoor" || reason === "not_drier" ? "" : ` ${noPrice}`;
       return `Drying is wanted but refused: ${why}.${price}`;
     }
     case "not_wanted":
@@ -88,7 +88,7 @@ export function DryingNowPanel({ read }: { read: PanelRead<LawView> }) {
     pill={drying ? <StatusBadge status={verdictTone(drying.state)} size="sm">{dryingVerdict({ state: drying.state, refused_reason: null })}</StatusBadge> : undefined}
     empty={<EmptyState message="The controller has not reported its climate law yet." />} link={{ to: "/climate", label: "The decision" }}>
     {drying && <>
-      <p className="drying-answer" data-drying={drying.state}>{dryingAnswer(drying)}</p>
+      <p className="drying-answer" data-drying={drying.state}>{dryingAnswer(drying, view ?? undefined)}</p>
       <PriceBar cost={drying.cost_kwh_per_kg} limit={drying.limit_kwh_per_kg} />
       {today && <p className="meta">Today so far: {runTime(today.seconds)} of drying in {today.runs ?? "—"} {today.runs === 1 ? "run" : "runs"}, {kilograms(today.water_g)} of water
         removed for {kilowattHours(today.heat_wh)} of heat{today.lower_bound ? " (at least: a restart lost part of the count)" : ""}.</p>}
