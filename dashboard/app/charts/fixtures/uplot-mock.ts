@@ -212,4 +212,4 @@ export function setTokens(root: HTMLElement = document.documentElement) {
 export type Writable<T> = T extends string | number | boolean | null | undefined ? T
   : T extends readonly (infer U)[] ? Writable<U>[] : { -readonly [K in keyof T]: Writable<T[K]> };
 /** A fresh copy of a JSON fixture, typed, that the test may change. */
-export const load = <T,>(value: unknown): Writable<T> => structuredClone(value) as Writable<T>;
+export const load = <T,>(value: Writable<T>): Writable<T> => structuredClone(value);

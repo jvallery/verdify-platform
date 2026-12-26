@@ -289,6 +289,7 @@ def test_the_dashboard_fixture_takes_its_packages_from_the_lock_and_a_new_lock_s
 
 
 def test_a_change_of_the_scripts_that_the_dashboard_jobs_run_selects_these_jobs():
+    assert IMPACT.checks_for(["site/quartz/components/GrafanaEmbeds.tsx"])["dashboard-check"] is True
     # Without this, the pull request that breaks one of them is green, and the next change of the dashboard is red.
     for name in ("dashboard.sh", "dashboard-checks.sh", "lib.sh"):
         assert (GHA / name).is_file()

@@ -243,3 +243,72 @@ def test_grafana_service_never_selects_band_curve_maintenance_jobs():
         for peer in database_policy["spec"]["ingress"][0]["from"]
     }
     assert allowed_components == {"grafana", "grafana-maintenance"}
+
+
+def test_render_cache_serves_the_same_panel_once(tmp_path):
+    """Run both nginx servers on private sockets with a local stand-in for the renderer."""
+    import shutil
+    import subprocess
+    import tempfile
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    if not shutil.which("nginx"):
+        pytest.skip("requires nginx, provided by CI validation")
+
+    requests = []
+
+    class Renderer(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Cache-Control", "private")
+            self.end_headers()
+            self.wfile.write(b"panel")
+
+    config = (COMPONENT / "nginx-render-cache.conf").read_text()
+    # Keep socket names short even inside a deeply nested pytest working directory.
+    with tempfile.TemporaryDirectory() as directory, HTTPServer(("localhost", 0), Renderer) as api:
+        front = Path(directory) / "front"
+        backend = Path(directory) / "misses"
+        config = config.replace("/var/cache/nginx/render", "cache")
+        config = config.replace("listen 8080;", f"listen unix:{front};")
+        config = re.sub(r"listen [\d.]+:8081;", f"listen unix:{backend};", config)
+        config = re.sub(r"proxy_pass http://[\d.]+:8081;", f"proxy_pass http://unix:{backend}:;", config)
+        assert re.findall(r"(?m)^\s*listen (.*);", config) == [f"unix:{front}", f"unix:{backend}"]
+        config = config.replace("verdify-api:8080", f"{api.server_address[0]}:{api.server_port}")
+        (tmp_path / "nginx.conf").write_text(
+            "daemon off; master_process off; pid nginx.pid; error_log stderr; events {}\n"
+            "http { access_log off; client_body_temp_path body; proxy_temp_path proxy; fastcgi_temp_path fastcgi; "
+            "uwsgi_temp_path uwsgi; scgi_temp_path scgi;\n" + config + "\n}"
+        )
+
+        def get(path):
+            return subprocess.check_output(
+                ["curl", "-siS", "--unix-socket", str(front), "http://localhost" + path], text=True, timeout=5
+            )
+
+        thread = threading.Thread(target=api.serve_forever, daemon=True)
+        with subprocess.Popen(["nginx", "-e", "stderr", "-p", str(tmp_path), "-c", "nginx.conf"]) as server:
+            thread.start()
+            try:
+                deadline = time.monotonic() + 5
+                while not front.exists():
+                    assert server.poll() is None and time.monotonic() < deadline
+                    time.sleep(0.02)
+                assert "404 Not Found" in get("/admin")
+                miss = get("/render/one?panel=4")
+                assert "X-Cache-Status: MISS" in miss and miss.endswith("panel")
+                hit = get("/render/one?_qts=2&panel=4")
+                assert "X-Cache-Status: HIT" in hit and hit.endswith("panel")
+                assert "Cache-Control: public" in hit and "private" not in hit
+                assert "X-Cache-Status: MISS" in get("/render/one?panel=5")
+                assert requests == ["/render/one?panel=4", "/render/one?panel=5"]
+            finally:
+                server.terminate()
+                api.shutdown()
+                thread.join()
