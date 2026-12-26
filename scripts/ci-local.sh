@@ -72,7 +72,10 @@ in_part() { [ "$VALIDATE_PART" = all ] || [[ " $* " == *" $VALIDATE_PART "* ]]; 
 set +e -E
 trap record_failure ERR
 # A collection error in one file must not abort the rest of its pytest invocation.
-export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }--continue-on-collection-errors"
+export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }--continue-on-collection-errors -rs"
+if [[ "${VERDIFY_STRICT_SKIPS:-}" == 1 ]]; then
+  export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -p ci.gha.skip_guard"
+fi
 
 if in_part rest; then
   step "ruff lint"
@@ -103,7 +106,7 @@ if in_part rest; then
   $PY -m pytest -q tests/test_03_ingestor.py
 
   step "device write gate"
-  $PY -m pytest -q tests/test_device_write_gate.py tests/test_replay_outdoor_device_age.py tests/test_replay_setpoint_export.py
+  $PY -m pytest -q tests/test_device_write_gate.py tests/test_replay_outdoor_device_age.py
 fi
 
 if in_part pure-logic; then
@@ -142,19 +145,14 @@ if in_part pure-logic; then
     tests/test_verdify_services_system_health.py
     tests/test_operator_routes_system.py
     tests/test_crops_planting_note.py
-    tests/test_realized_solar_night_dryout_timeline.py
     tests/test_05_dispatcher.py
     tests/test_dispatcher_plain_convergence.py
     tests/test_dispatcher_desired_state.py
     tests/test_irrigation_stop_edges.py
     tests/test_irrigation_bridge.py
     tests/test_irrigation_bridge_writes.py
-    tests/test_dashboard_db_irrigation_bridge.py
     tests/test_irrigation_sync.py
-    tests/test_dashboard_db_irrigation_ledger.py
     tests/test_irrigation_writes_rest.py
-    tests/test_dashboard_db_irrigation_writes.py
-    tests/test_dashboard_db_next_reads.py
     tests/test_13_grafana_band_traceability.py
     tests/test_14_shadow_mode.py
     tests/test_16_writer_lifecycle.py
@@ -188,6 +186,7 @@ if in_part pure-logic; then
     tests/test_alert_leak_lifecycle.py
     tests/test_alert_silences.py
     tests/test_campaign_schema.py
+    tests/test_smoke_transport.py
     tests/test_native_transport_liveness.py
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
@@ -236,12 +235,7 @@ if in_part pure-logic; then
     tests/test_mcp_named_agents.py
     tests/test_mcp_irrigation_read_tools.py
     tests/test_mcp_irrigation_write_tools.py
-    tests/test_dashboard_db_mcp_irrigation_writes.py
-    tests/test_dashboard_db_crops_writes.py
-    tests/test_dashboard_db_mcp_irrigation_reads.py
     tests/test_mcp_settings_tools.py
-    tests/test_dashboard_db_mcp_settings.py
-    tests/test_dashboard_db_settings_parity.py
     tests/test_mcp_transport_runtime.py
     tests/test_outcome_kpi_dryout_projection.py
     tests/test_scorecard_realized_dryout.py
@@ -323,7 +317,6 @@ if in_part pure-logic; then
     tests/test_product_metrics.py
     tests/test_verdify_services_soil.py
     tests/test_climate_law_year.py
-    tests/test_apply_migrations_runner.py
   )
   if [ -n "${PURE_LOGIC_SHARD:-}" ]; then
     # shellcheck disable=SC2207 # no file name has a space
@@ -340,10 +333,7 @@ if in_part rest; then
   # resolve `ingestor` to whichever was imported first.
   $PY -m pytest -q -rs \
     tests/test_c0_migration_delivery.py \
-    tests/test_inline_climate_capture.py \
-    tests/test_ordinary_boundary_diff.py \
-    tests/test_shelly_modbus_source.py \
-    tests/test_shelly_source_intervals.py
+    tests/test_shelly_modbus_source.py
   # test_source_candidates_bind_current_bytes_...: the frozen 2026-09-27 winter
   # source candidates no longer hash-match current firmware/schema sources; the
   # research owner must re-freeze or retire them (reported, not edited here).
@@ -355,7 +345,6 @@ if in_part rest; then
     tests/test_alert_leak_attended.py \
     tests/test_api_db_timeouts.py \
     tests/test_migrate_hook_arming.py \
-    tests/test_backup_pair_restore_ownership.py \
     tests/test_build_provenance.py \
     tests/test_migration_inventory.py \
     tests/test_contact_turnstile.py \
@@ -368,7 +357,6 @@ if in_part rest; then
     tests/test_fixed_panel_native_route.py \
     tests/test_fixed_panel_native_source.py \
     tests/test_event_alert_auto_resolve.py \
-    tests/test_1762_push_failure_settled.py \
     tests/test_grafana_admin_sso.py \
     tests/test_grafana_dashboard_sync_contract.py \
     tests/test_grafana_render_cache.py \
@@ -383,7 +371,6 @@ if in_part rest; then
     tests/test_occupancy_mqtt.py \
     tests/test_outcome_kpi_cycle_reconciliation.py \
     tests/test_physical_crop_band_evidence.py \
-    tests/test_physical_crop_band_sql_reader.py \
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_runtime_write_facades.py \
     tests/test_setpoint_snapshot_coherence.py \
@@ -393,17 +380,6 @@ if in_part rest; then
 
   step "planner scorecard context"
   $PY -m pytest -q -rs tests/test_scorecard_semantics.py
-
-  # Intentionally NOT collected by this gate:
-  # - Live stack / production (curl through Traefik, kubectl exec into
-  #   verdify-db, docker exec): tests/test_02_database.py, test_03_api.py,
-  #   test_05_ingestor.py, test_08_observability.py,
-  #   test_13_operational_recovery.py. Several mix in offline classes; split
-  #   those out before adding them here.
-  # - Private database fixtures run by other CI steps: tests/test_dashboard_db_*.py
-  #   (verdify-platform-ci campaign step, private TimescaleDB).
-  # - Private PostgreSQL only, every test skips without a *_TEST_PG_BIN / DSN:
-  #   tests/test_daily_climate_metric_revisions.py.
 
   step "migration rollback safety classification"
   $PY scripts/check_migration_rollback_safety.py

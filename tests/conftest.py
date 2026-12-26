@@ -98,6 +98,9 @@ def db_query(sql: str) -> str:
         cmd = ["docker", "exec", "verdify-timescaledb", "psql", "-U", "verdify", "-d", "verdify", "-t", "-A", "-c", sql]
     else:
         raise ValueError("unsupported VERDIFY_DB_BACKEND; select kube or explicit local docker")
+    # Both -c commands run in one psql session. Ignore startup files and
+    # stop before the query if the read-only setting fails.
+    cmd[-2:-2] = ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", "SET default_transaction_read_only = on"]
     result = subprocess.run(
         cmd,
         capture_output=True,

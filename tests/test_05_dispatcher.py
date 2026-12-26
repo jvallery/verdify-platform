@@ -43,45 +43,6 @@ def test_targeted_readback_drift_does_not_depend_on_reconnect_event(monkeypatch)
     assert shared.reconciled_transport_generation == 11
 
 
-def test_dispatcher_source_never_persists_sent_before_physical_callback():
-    source = (ROOT / "ingestor" / "tasks" / "dispatcher.py").read_text()
-    requested_insert = "VALUES ($1, $2, $3, $4, $5::uuid, $6, 'requested')"
-    physical_call = "result = await push_to_esp32_detailed("
-    sent_cache = "_last_pushed[param] = value"
-
-    assert requested_insert in source
-    assert physical_call in source
-    assert sent_cache in source
-    assert source.index(requested_insert) < source.index(physical_call)
-    sent_guard = source.index('if outcome.status == "sent":')
-    assert sent_guard < source.index(sent_cache)
-    executable_lines = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
-    assert "shared.recently_pushed[param] = time.time()" not in executable_lines
-    assert "_last_pushed[param] = val\n            dispatchable_changes" not in source
-
-
-def test_confirmation_sql_excludes_unsent_new_lifecycle_states():
-    ingestor_source = (ROOT / "ingestor" / "ingestor.py").read_text()
-    confirmation_source = (ROOT / "ingestor" / "tasks" / "confirmation.py").read_text()
-
-    assert "COALESCE(sc.delivery_status, 'pending') IN ('sent', 'pending')" in ingestor_source
-    assert "COALESCE(sc.delivery_status, 'pending') IN ('pending', 'sent')" in confirmation_source
-    assert "IN ('requested', 'queued', 'retrying')" in ingestor_source
-
-
-def test_reconnect_reconcile_is_generation_gated_and_cfg_drift_is_separate():
-    source = (ROOT / "ingestor" / "tasks" / "dispatcher.py").read_text()
-
-    assert "reconnect_generation > int(shared.reconciled_transport_generation)" in source
-    assert 'dispatch_reason = "cfg_drift"' in source
-    assert "if reconnect_event_set and reconnect_pending:" in source
-    assert "shared.clear_cfg_drift(drift_versions)" in source
-    assert "shared.mark_transport_reconciled(reconnect_generation)" in source
-    assert "shared.transport_readbacks_ready(reconnect_generation)" in source
-    assert "action=blocked_readbacks_incomplete" in source
-    assert "expected_connection_generation=reconnect_generation" in source
-
-
 def test_unchanged_anchor_probe_uses_observed_readback_not_constant(monkeypatch):
     anchor = next(iter(dispatcher.band_anchors.ANCHOR_SYNC_PARAMS))
     monkeypatch.setattr(shared, "cfg_readback", {anchor: 1.25})

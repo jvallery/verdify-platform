@@ -71,7 +71,7 @@ def test_float32_noise_is_not_a_change_and_a_real_change_is():
     assert chosen == set()
 
 
-def test_a_reconnect_stores_every_readback():
+def test_new_generation_selects_every_readback():
     frozen = {"temp_high": 80.0, "mister_water_budget_gal": 125.0}
     store = ingestor.ReadbackStore({name: (value, T0, 3) for name, value in frozen.items()})
     chosen = ingestor.readbacks_to_store(frozen, store, now=T0 + timedelta(seconds=60), generation=4, written_at={})
