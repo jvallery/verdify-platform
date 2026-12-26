@@ -1,0 +1,196 @@
+"""Operational recovery regression tests.
+
+Covers fixes from ingestor/sprint-25.1:
+  - tasks.py must not import the ingestor.py entrypoint for direct ESP32 push
+  - ESP32 push echo suppression must use shared process state
+  - service modules must not hardcode the coordinator worktree on sys.path
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from verdify_schemas.tunable_registry import (
+    CROP_BAND_REG,
+)
+
+INGESTOR_PATH = str(Path(__file__).resolve().parent.parent / "ingestor")
+if INGESTOR_PATH not in sys.path:
+    sys.path.insert(0, INGESTOR_PATH)
+
+
+def _tasks_src() -> str:
+    """Full source of the tasks implementation.
+
+    Issue #46 split ingestor/tasks.py into the ingestor/tasks/ package; read the
+    whole package so the source-string invariants still hold.
+    """
+    pkg = Path(INGESTOR_PATH, "tasks")
+    if pkg.is_dir():
+        return "\n".join(p.read_text() for p in sorted(pkg.glob("*.py")))
+    return Path(INGESTOR_PATH, "tasks.py").read_text()
+
+
+def test_tasks_does_not_import_ingestor_entrypoint_for_push():
+    """Importing ingestor.py from tasks.py creates split module state under
+    systemd because the service entrypoint is __main__."""
+    src = _tasks_src()
+    assert "from ingestor import push_to_esp32" not in src
+    assert "from esp32_push import push_to_esp32" in src
+
+
+def test_service_modules_use_repo_relative_schema_path():
+    sources = (Path(INGESTOR_PATH, "ingestor.py").read_text(), _tasks_src())
+    for src in sources:
+        assert 'sys.path.insert(0, "/' not in src
+        assert "Path(__file__).resolve().parent.parent" in src
+
+
+def test_gap_tracking_uses_disconnect_timestamp():
+    src = Path(INGESTOR_PATH, "ingestor.py").read_text()
+    assert "last_disconnected_at" in src
+    assert "since disconnect" in src
+    assert "last_connected_at" not in src
+
+
+def test_climate_db_failures_spool_before_retry():
+    src = Path(INGESTOR_PATH, "ingestor.py").read_text()
+    assert "CLIMATE_SPOOL_PATH" in src
+    assert 'STATE_DIR / "spool" / "climate.jsonl"' in src
+    assert "_spool_climate_row(row)" in src
+    assert "await _drain_climate_spool(pool)" in src
+
+
+def test_retired_watchdogs_are_absent_from_the_production_source():
+    source = Path("deploy/k8s/overlays/prod/kustomization.yaml").read_text()
+    patches = Path("deploy/k8s/overlays/prod/source-owned-runtime-fields.patch.yaml").read_text()
+    for name in ("db-watchdog", "writer-watchdog"):
+        assert name + ".yaml" not in source
+        assert "name: verdify-" + name not in patches
+        assert not Path("deploy/k8s/overlays/prod/" + name + ".yaml").exists()
+
+
+def test_prod_ingestor_state_is_durable_pvc():
+    pvc_src = Path("deploy/k8s/overlays/prod/ingestor-state-pvc.yaml").read_text()
+    patch_src = Path("deploy/k8s/overlays/prod/ingestor-state-volume.yaml").read_text()
+    assert "kind: PersistentVolumeClaim" in pvc_src
+    assert "name: verdify-ingestor-state" in pvc_src
+    assert "storageClassName: longhorn-v1-workspace-rwo" in pvc_src
+    assert "persistentVolumeClaim:" in patch_src
+    assert "claimName: verdify-ingestor-state" in patch_src
+    assert "emptyDir: {}" not in patch_src
+
+
+def test_echo_suppression_covers_delayed_esphome_state_publish():
+    src = Path(INGESTOR_PATH, "ingestor.py").read_text()
+    assert "_PUSH_ECHO_SUPPRESS_S = 900" in src
+    assert "_time.time() - pushed_at < _PUSH_ECHO_SUPPRESS_S and _same_pushed_value(param, val)" in src
+
+
+def test_esp32_push_marks_shared_recently_pushed(monkeypatch):
+    # Device-write gate (#79) is default-deny; this test exercises the actual
+    # push mechanics, so enable the interlock.
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    import esp32_push
+    import shared
+
+    class FakeClient:
+        def number_command(self, key, val):
+            self.last = ("number", key, val)
+
+    monkeypatch.setitem(shared.esp32, "client", FakeClient())
+    monkeypatch.setitem(shared.esp32, "keys", {"set_temp_low__f": 123})
+    monkeypatch.setattr(shared, "recently_pushed", {})
+    monkeypatch.setattr(shared, "recently_pushed_values", {})
+
+    pushed = asyncio.run(esp32_push.push_to_esp32([("set_temp_low__f", 64.0, "number")]))
+
+    assert pushed == 1
+    assert "temp_low" in shared.recently_pushed
+    assert shared.recently_pushed_values["temp_low"] == 64.0
+
+
+def test_occupancy_push_targets_presence_state_not_inhibit_tunable(monkeypatch):
+    # Device-write gate (#79) is default-deny; enable it to exercise the push.
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    import esp32_push
+    import shared
+    from entity_map import EQUIPMENT_SWITCH_MAP
+
+    class FakeClient:
+        def __init__(self):
+            self.commands = []
+
+        def switch_command(self, key, state):
+            self.commands.append((key, state))
+
+    client = FakeClient()
+    monkeypatch.setitem(shared.esp32, "client", client)
+    monkeypatch.setitem(shared.esp32, "keys", {"greenhouse_occupied": 456})
+    monkeypatch.setattr(esp32_push, "_LAST_COMMAND_TS", 0.0, raising=False)
+
+    pushed = asyncio.run(esp32_push.push_occupancy_to_esp32(True, "test"))
+
+    assert pushed == 1
+    assert client.commands == [(456, True)]
+    assert EQUIPMENT_SWITCH_MAP["greenhouse_occupied"] == "occupancy"
+
+
+def test_occupancy_fresh_detection_latches_effective_presence():
+    import occupancy
+
+    class FakeConn:
+        def __init__(self):
+            self.inserts = []
+
+        async def execute(self, _sql, *args):
+            self.inserts.append(args)
+
+    conn = FakeConn()
+    observed_at = datetime.now(UTC)
+
+    effective, until = asyncio.run(occupancy._record_occupancy_observation(conn, True, "test", observed_at))
+
+    assert effective is True
+    assert until > observed_at
+    assert (occupancy.OCCUPANCY_ENTITY, "occupied") in conn.inserts
+    assert (occupancy.OCCUPANCY_SOURCE_ENTITY, "test") in conn.inserts
+
+
+def test_occupancy_stale_detection_fails_safe_to_empty():
+    import occupancy
+
+    class FakeConn:
+        def __init__(self):
+            self.inserts = []
+
+        async def execute(self, _sql, *args):
+            self.inserts.append(args)
+
+    conn = FakeConn()
+    observed_at = datetime.now(UTC) - timedelta(minutes=occupancy.OCCUPANCY_LATCH_MIN + 1)
+
+    effective, until = asyncio.run(occupancy._record_occupancy_observation(conn, True, "test", observed_at))
+
+    assert effective is False
+    assert until <= datetime.now(UTC)
+    assert (occupancy.OCCUPANCY_ENTITY, "empty") in conn.inserts
+    assert (occupancy.OCCUPANCY_TIMEOUT_REASON_ENTITY, "stale_detection:test") in conn.inserts
+
+
+def test_recording_quiet_mode_no_longer_writes_band_or_target_overlays():
+    from quiet_mode import QUIET_MODE_SETPOINTS
+
+    assert QUIET_MODE_SETPOINTS == {}
+    assert not (set(QUIET_MODE_SETPOINTS) & set(CROP_BAND_REG))
+
+
+def test_manual_overlay_source_classification_still_precedes_band_source():
+    import tasks
+
+    assert tasks._dispatch_source("temp_low", {}, {"temp_low"}) == "manual"
+    assert tasks._dispatch_source("temp_low", {}, set()) == "band"
+    assert tasks._dispatch_source("mister_all_kpa", {}, {"mister_all_kpa"}) == "manual"

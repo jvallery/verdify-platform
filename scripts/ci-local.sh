@@ -105,6 +105,9 @@ if in_part rest; then
   step "ingestor unit tests"
   $PY -m pytest -q tests/test_03_ingestor.py
 
+  step "offline observability and recovery contracts"
+  $PY -m pytest -q tests/test_observability_contract.py tests/test_recovery_contract.py
+
   step "device write gate"
   $PY -m pytest -q tests/test_device_write_gate.py tests/test_replay_outdoor_device_age.py
 fi

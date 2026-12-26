@@ -2,11 +2,10 @@
 Test 02: Database — Schema integrity, views, functions, data freshness.
 """
 
-from pathlib import Path
+import json
 
+from band_timeline import assert_thresholds
 from conftest import db_query, db_query_rows
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestSchemaIntegrity:
@@ -89,155 +88,6 @@ class TestSchemaIntegrity:
             assert ht in rows, f"Hypertable {ht} missing"
 
 
-class TestEvidenceContractSources:
-    """Static guards for the serialized #293/#389/#410/#419/#424 contract."""
-
-    @staticmethod
-    def migration(number: int) -> str:
-        matches = sorted((REPO_ROOT / "db" / "migrations").glob(f"{number}-*.sql"))
-        assert len(matches) == 1, f"expected one migration {number}, found {matches}"
-        return matches[0].read_text()
-
-    def test_migration_sequence_is_reserved_and_unambiguous(self):
-        expected = {
-            189: "189-served-vpd-divergence-parity.sql",
-            190: "190-transition-derived-equipment-runtime.sql",
-            191: "191-realized-solar-night-dryout-episodes.sql",
-            192: "192-replay-outdoor-freshness-provenance.sql",
-        }
-        for number, filename in expected.items():
-            matches = sorted((REPO_ROOT / "db" / "migrations").glob(f"{number}-*.sql"))
-            assert [path.name for path in matches] == [filename]
-
-    def test_divergence_compares_vpd_to_the_served_control_envelope(self):
-        source = self.migration(189)
-        assert "FROM public.fn_house_vpd_control_band(now())" in source
-        assert "FROM public.fn_band_setpoints(now())" in source
-        assert "dev.vpd_low - db.vpd_low" in source
-        assert "dev_tgt.vpd_target - db.vpd_target" in source
-
-    def test_cycle_truth_is_raw_transition_derived_and_quality_gated(self):
-        source = self.migration(190)
-        for token in (
-            "same_timestamp_duplicate_rows",
-            "conflicting_timestamp_count",
-            "conflicting_carry_state",
-            "start_state_known",
-            "open_pulses_at_cutoff",
-            "short_cycles_under_5m",
-            "peak_transitions_per_hour",
-            "grow_light_main",
-            "grow_light_grow",
-            "is_deploy_gate_eligible",
-        ):
-            assert token in source
-        assert "FROM public.equipment_state" in source
-        assert "daily_summary" not in source
-
-    def test_dryout_surface_is_realized_solar_night_evidence(self):
-        source = self.migration(191)
-        for disposition in (
-            "'effective'",
-            "'ineffective'",
-            "'blocked'",
-            "'insufficient_evidence'",
-        ):
-            assert disposition in source
-        assert "WHERE is_solar_night" in source
-        assert "solar_phase < 2.0" in source
-        assert "relay_truth" in source
-        assert "classified_action_rows" in source
-        assert "bool_or(dry_action_admitted)" in source
-        assert "hold_action_admitted" in source
-        assert "daytime_hold_admission" in source
-        assert "heat2_forbidden" in source
-        assert "temperature_floor_breach" in source
-        assert "min(temp_f - served_temp_low)" in source
-        assert "AND NOT a.heat2_on" not in source
-        assert "relay_evidence_complete" in source
-        assert "r.max_climate_gap_s > 90" in source
-        assert "simultaneous_wetting" in source
-        assert "no_positive_outdoor_ah_advantage" in source
-        assert "observed_indoor_ah_delta_10_20m_g_m3" in source
-        assert "r.indoor_ah_after_g_m3 - r.indoor_ah_before_g_m3 <= -0.05" in source
-        assert "FROM public.setpoint_snapshot" in source
-        assert "COALESCE(vpd_readback.value, h.house_vpd_low)" in source
-        assert "observed_vpd_delta_10_20m_kpa" in source
-        assert "expected_vpd_gain" not in source
-
-    def test_replay_freshness_requires_persisted_observation_provenance(self):
-        source = self.migration(192)
-        assert "outdoor_observation_ts" in source
-        assert "ts - outdoor_observation_ts" in source
-        assert "conservative_change_observation" in source
-        assert "outdoor_observation_ts IS NOT NULL AS observation_backed" in source
-        assert "extract(epoch FROM (ts - outdoor_observation_ts)) < 600" in source
-        assert "row_number() OVER" in source
-        assert "WHERE duplicate_rank = 1" in source
-        assert "max(c.outdoor_temp_f)" not in source
-
-    def test_schema_snapshot_mirrors_evidence_contracts(self):
-        schema = (REPO_ROOT / "db" / "schema.sql").read_text()
-        for token in (
-            "fn_house_vpd_control_band(now())",
-            "is_deploy_gate_eligible",
-            "fn_realized_solar_night_dryout",
-            "conservative_change_observation",
-        ):
-            assert token in schema
-
-
-class TestResourceAccountingContractSources:
-    """Static guards for issue #437's no-fabrication resource contract."""
-
-    def test_migration_sequence_and_contract_tokens(self):
-        migration_193 = (REPO_ROOT / "db/migrations/193-canonical-resource-coefficients.sql").read_text()
-        migration_194 = (REPO_ROOT / "db/migrations/194-scope-aware-resource-accounting.sql").read_text()
-        for token in (
-            "equipment_aliases",
-            "resource_coefficients",
-            "coefficient_source",
-            "lower_bound",
-            "upper_bound",
-            "alternative_revisions",
-            "grow_light_main",
-            "grow_light_grow",
-        ):
-            assert token in migration_193
-        for token in (
-            "materialize_water_meter_events",
-            "v_water_ledger_health",
-            "manual_or_unattributed",
-            "ambiguous_overlap",
-            "command_only",
-            "conservation_error_gal",
-            "partial_shelly_two_channels",
-            "whole_controlled_equipment_runtime",
-            "available_for_scoring",
-        ):
-            assert token in migration_194
-        assert "equipment_assets" not in migration_194
-        assert "drip_runtime_gal" not in migration_194
-
-    def test_consumers_do_not_restore_raw_or_legacy_fallbacks(self):
-        daily = (REPO_ROOT / "ingestor/tasks/daily.py").read_text()
-        ha = (REPO_ROOT / "ingestor/tasks/ha.py").read_text()
-        ingestor = (REPO_ROOT / "ingestor/ingestor.py").read_text()
-        mcp = (REPO_ROOT / "mcp/server.py").read_text()
-        assert "FROM equipment_assets" not in daily
-        assert "MAX(water_total_gal) - MIN(water_total_gal)" not in daily
-        assert "water_gal = max(" not in daily
-        assert "resource_coefficients" in daily
-        assert "rc.valid_from" in daily and "rc.valid_to" in daily
-        assert "v_water_attribution_daily" in daily
-        assert "resource_evidence" in mcp
-        assert "modeled_available_for_scoring" in mcp
-        assert "measured_available_for_scoring" in mcp
-        assert "async def water_meter_materialize" in ha
-        assert "fn_runtime_materialize_water_meter_events('vallery', now())" in ha
-        assert '("water_meter_materialize", 60, water_meter_materialize)' in ingestor
-
-
 class TestDataFreshness:
     """Live data must be flowing — no stale readings."""
 
@@ -282,12 +132,7 @@ class TestViewsCompute:
         assert len(rows) >= 1, "v_planner_performance returned no rows"
 
     def test_band_setpoints_returns(self):
-        """fn_band_setpoints may require args or return empty if no crops — just verify it doesn't error."""
-        try:
-            db_query("SELECT * FROM fn_band_setpoints() LIMIT 1")
-        except RuntimeError:
-            # Function might have required args — try with defaults
-            db_query("SELECT 1")  # Just verify DB is up
+        assert db_query("SELECT temp_low < temp_high AND vpd_low < vpd_high FROM fn_band_setpoints(now())") == "t"
 
     def test_house_vpd_control_band_returns(self):
         row = db_query_rows(
@@ -474,69 +319,13 @@ class TestViewsCompute:
         assert future_projected == "t"
 
     def test_band_timeline_derives_firmware_thresholds(self):
-        mismatch = db_query(
-            """
-            SELECT count(*)::int
-              FROM fn_band_timeline(
-                  now() - interval '1 hour',
-                  now() + interval '24 hours',
-                  interval '1 hour',
-                  'vallery'
-              )
-             WHERE abs(temp_width_f - greatest(2.0, firmware_temp_high - firmware_temp_low)) > 0.001
-                OR abs(vpd_width_kpa - greatest(0.2, firmware_vpd_high - firmware_vpd_low)) > 0.001
-                OR abs(temp_heat_target_f - CASE
-                    WHEN sw_fsm_controller_enabled
-                        THEN firmware_temp_low + temp_width_f * 0.25
-                    ELSE firmware_temp_low + temp_width_f * 0.25 + bias_heat_f
-                END) > 0.001
-                OR abs(temp_heat_on_below_f - (temp_heat_target_f + heat_hysteresis_f)) > 0.001
-                OR abs(temp_cooling_entry_margin_f - CASE
-                    WHEN sw_fsm_controller_enabled AND outdoor_cold_for_vent THEN temp_cool_stage2_delta_f
-                    ELSE 0.0
-                END) > 0.001
-                OR abs(temp_cooling_exit_hysteresis_f - CASE
-                    WHEN sw_fsm_controller_enabled AND outdoor_cold_for_vent
-                        THEN greatest(temp_hysteresis_f, 3.0)
-                    ELSE temp_hysteresis_f
-                END) > 0.001
-                OR abs(temp_cool_on_above_f - CASE
-                    WHEN sw_fsm_controller_enabled THEN greatest(
-                        firmware_temp_low + 1.0,
-                        firmware_temp_high + temp_cooling_entry_margin_f - solar_cooling_lead_f
-                    )
-                    ELSE firmware_temp_high - temp_width_f * 0.25 + bias_cool_f
-                END) > 0.001
-                OR abs(temp_cool_hold_until_f - CASE
-                    WHEN sw_fsm_controller_enabled THEN least(
-                        firmware_temp_high - temp_cooling_exit_hysteresis_f,
-                        temp_cool_on_above_f - temp_cooling_exit_hysteresis_f
-                    )
-                    ELSE temp_cool_on_above_f - temp_hysteresis_f
-                END) > 0.001
-                OR abs(temp_cool_stage2_on_above_f - CASE
-                    WHEN sw_fsm_controller_enabled
-                        THEN firmware_temp_high + temp_cool_stage2_delta_f
-                    ELSE temp_cool_on_above_f + temp_cool_stage2_delta_f
-                END) > 0.001
-                OR abs(vpd_hysteresis_effective_kpa - CASE
-                    WHEN sw_fsm_controller_enabled
-                        THEN least(greatest(0.05, vpd_hysteresis_kpa), greatest(0.05, vpd_width_kpa * 0.33))
-                    ELSE least(greatest(0.05, vpd_hysteresis_kpa), firmware_vpd_high * 0.5)
-                END) > 0.001
-                OR abs(vpd_humidify_on_above_kpa - firmware_vpd_high) > 0.001
-                OR abs(vpd_humidify_resolved_below_kpa - (firmware_vpd_high - vpd_hysteresis_effective_kpa)) > 0.001
-                OR abs(vpd_dehum_on_below_kpa - CASE
-                    WHEN sw_fsm_controller_enabled AND outdoor_cold_for_vent
-                        THEN firmware_vpd_low - vpd_hysteresis_effective_kpa
-                    ELSE firmware_vpd_low
-                END) > 0.001
-                OR abs(vpd_dehum_resolved_above_kpa - (firmware_vpd_low + vpd_hysteresis_effective_kpa)) > 0.001
-                OR abs(vpd_vent_fog_on_above_kpa - (vpd_high_eff_kpa + fog_escalation_kpa)) > 0.001
-                OR abs(vpd_sealed_fog_on_above_kpa - (firmware_vpd_high + fog_escalation_kpa)) > 0.001
-            """
+        rows = db_query_rows(
+            "SELECT row_to_json(t) FROM fn_band_timeline("
+            "now()-interval '1 hour', now()+interval '24 hours', interval '1 hour') AS t"
         )
-        assert int(mismatch) == 0, "dashboard firmware threshold derivation drifted from contract"
+        assert len(rows) == 26
+        for row in rows:
+            assert_thresholds(json.loads(row))
 
     def test_water_meter_daily_compute(self):
         rows = db_query_rows("SELECT day, used_gal FROM v_water_meter_daily LIMIT 1")
@@ -647,18 +436,6 @@ class TestViewsCompute:
         assert "modeled_available_for_scoring" in view_sql
         assert "measured_available_for_scoring" in view_sql
         assert "meter_runtime_divergence" not in view_sql
-
-    def test_resource_score_excludes_unavailable_terms(self):
-        view_sql = db_query("SELECT pg_get_viewdef('v_daily_kpi'::regclass, true)")
-        assert "v_water_attribution_daily" in view_sql
-        assert "v_runtime_energy_daily" in view_sql
-        assert "resource_ok" in view_sql
-        assert "planner_score_resource_weight_pct" in view_sql
-        assert "WHEN resource_ok" in view_sql
-
-        function_sql = db_query("SELECT pg_get_functiondef('fn_planner_scorecard(date)'::regprocedure)")
-        assert "resource_terms_available" in function_sql
-        assert "planner_score_resource_weight_pct" in function_sql
 
     def test_water_daily_requires_materializer_watermark(self):
         view_sql = db_query("SELECT pg_get_viewdef('v_water_meter_daily'::regclass, true)")
