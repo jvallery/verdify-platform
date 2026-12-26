@@ -126,6 +126,7 @@ def side_by_side(tool, module, shards):
 
 
 def main(tool):
+    os.environ["PYTEST_ADDOPTS"] = os.environ.get("PYTEST_ADDOPTS", "") + " -rs"
     loader = importlib.machinery.SourceFileLoader("verdify_campaign_ci", tool)
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)

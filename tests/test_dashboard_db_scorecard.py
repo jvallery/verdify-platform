@@ -8,6 +8,8 @@ import asyncio
 import asyncpg
 import campaign_schema
 
+from verdify_schemas.mcp_responses import ScorecardResponse
+
 DAYS = """
 INSERT INTO daily_summary (date, compliance_pct, temp_compliance_pct, vpd_compliance_pct, stress_hours_heat,
     stress_hours_cold, stress_hours_vpd_high, stress_hours_vpd_low)
@@ -29,6 +31,7 @@ def test_the_scorecard_is_the_stored_day(campaign_dsn):
 
             async def card(day):
                 rows = await mcp.fetch(f"SELECT metric, value FROM fn_planner_scorecard('{day}')")
+                assert rows and {row["metric"] for row in rows} <= ScorecardResponse.metric_names()
                 assert len(rows) == len({row["metric"] for row in rows})
                 return {row["metric"]: row["value"] and float(row["value"]) for row in rows}
 

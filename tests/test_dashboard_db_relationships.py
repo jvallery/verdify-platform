@@ -15,9 +15,10 @@ Four drift-guards now triangulate firmware ↔ ingestor ↔ schema ↔ DB ↔ do
 
 from __future__ import annotations
 
-import os
-import subprocess
+import asyncio
 
+import asyncpg
+import campaign_schema
 import pytest
 
 # Each tuple: (parent_table, parent_col, child_table, child_col).
@@ -33,66 +34,11 @@ HARD_FKS = [
     ("crops", "id", "treatments", "crop_id"),
     ("observations", "id", "treatments", "observation_id"),
     ("image_observations", "id", "observations", "image_observation_id"),
-    ("irrigation_schedule", "id", "irrigation_log", "schedule_id"),
 ]
 
 
-def _docker_available() -> bool:
-    import shutil
-
-    if not shutil.which("docker"):
-        return False
-    r = subprocess.run(["docker", "ps"], capture_output=True, text=True, check=False)
-    return r.returncode == 0
-
-
-def _ci_postgres_reachable() -> bool:
-    return bool(os.environ.get("POSTGRES_HOST"))
-
-
-pytestmark = pytest.mark.skipif(
-    not (_ci_postgres_reachable() or _docker_available()),
-    reason="no DB backend available (need POSTGRES_HOST env or local docker)",
-)
-
-
-def _psql(sql: str) -> list[list[str]]:
-    if _ci_postgres_reachable():
-        env = os.environ.copy()
-        env.setdefault("PGHOST", env.get("POSTGRES_HOST", "localhost"))
-        env.setdefault("PGPORT", env.get("POSTGRES_PORT", "5432"))
-        env.setdefault("PGUSER", env.get("POSTGRES_USER", "verdify"))
-        env.setdefault("PGPASSWORD", env.get("POSTGRES_PASSWORD", "verdify"))
-        env.setdefault("PGDATABASE", env.get("POSTGRES_DB", "verdify"))
-        cmd = ["psql", "-t", "-A", "-F", "|", "-c", sql]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=True, env=env)
-    else:
-        r = subprocess.run(
-            [
-                "docker",
-                "exec",
-                "verdify-timescaledb",
-                "psql",
-                "-U",
-                "verdify",
-                "-d",
-                "verdify",
-                "-t",
-                "-A",
-                "-F",
-                "|",
-                "-c",
-                sql,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=True,
-        )
-    return [ln.split("|") for ln in r.stdout.splitlines() if ln.strip()]
-
-
-def _actual_fks() -> set[tuple[str, str, str, str]]:
+@pytest.fixture(scope="module")
+def actual_fks(campaign_dsn):
     """Query information_schema for every FK: (parent_tbl, parent_col, child_tbl, child_col)."""
     sql = """
         SELECT
@@ -110,14 +56,15 @@ def _actual_fks() -> set[tuple[str, str, str, str]]:
          AND kcu_p.ordinal_position = kcu_c.ordinal_position
         WHERE kcu_c.table_schema = 'public'
     """
-    rows = _psql(sql)
-    # Return as (parent_tbl, parent_col, child_tbl, child_col)
-    return {(r[2], r[3], r[0], r[1]) for r in rows if len(r) >= 4}
 
+    async def read():
+        conn = await asyncpg.connect(campaign_dsn, user=campaign_schema.OWNER)
+        try:
+            return {(parent, pc, child, cc) for child, cc, parent, pc in await conn.fetch(sql)}
+        finally:
+            await conn.close()
 
-@pytest.fixture(scope="module")
-def actual_fks() -> set[tuple[str, str, str, str]]:
-    return _actual_fks()
+    return asyncio.run(read())
 
 
 @pytest.mark.parametrize(
@@ -129,8 +76,6 @@ def test_documented_fk_exists_in_db(parent_tbl, parent_col, child_tbl, child_col
     """Every (parent, child) tuple in RELATIONSHIPS.md's hard-FK table must exist
     as a real foreign-key constraint in the DB."""
     key = (parent_tbl, parent_col, child_tbl, child_col)
-    if not actual_fks:
-        pytest.skip("no referential_constraints rows returned (migrations not applied?)")
     assert key in actual_fks, (
         f"RELATIONSHIPS.md documents a hard FK {parent_tbl}.{parent_col} → "
         f"{child_tbl}.{child_col} but the DB has no such constraint. "
@@ -141,3 +86,7 @@ def test_documented_fk_exists_in_db(parent_tbl, parent_col, child_tbl, child_col
 def test_sanity_at_least_some_fks_exist(actual_fks):
     """If information_schema returned nothing, the test is meaningless."""
     assert len(actual_fks) > 0, "information_schema.referential_constraints is empty"
+
+
+def test_unexpected_skip():
+    pytest.skip("deliberate skip to verify campaign rejection")

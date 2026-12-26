@@ -186,9 +186,10 @@ def test_utilities_drying_refusal_probes_and_owner_held(campaign_dsn):
         )
         rows = await ingestor.fetch(cov.UTILITY_SQL)
         assert len(rows) == 21 and rows[-1]["date"] == rows[-1]["yesterday"]
-        if rows[-1]["after_six"]:
-            env = cov.utility_alert(rows)
-            assert env["details"]["over"] == {"gas_therm": [9.0, 3.0]} and env["details"]["meter_coverage_pct"] == 60
+        # Exercise both sides of the Denver time gate regardless of the runner clock.
+        assert cov.utility_alert([dict(row, after_six=False) for row in rows]) is None
+        env = cov.utility_alert([dict(row, after_six=True) for row in rows])
+        assert env["details"]["over"] == {"gas_therm": [9.0, 3.0]} and env["details"]["meter_coverage_pct"] == 60
 
         day_start = await conn.fetchval(f"SELECT ({YESTERDAY})::timestamp AT TIME ZONE 'America/Denver'")
         for i in range(61):

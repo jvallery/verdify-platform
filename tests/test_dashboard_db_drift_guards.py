@@ -10,18 +10,18 @@ Each guard:
   - Flags fields the schema declares but the DB doesn't have (renamed /
     dropped) — this is the real regression path.
 
-Runs against live Docker Postgres. If `docker` isn't available, these skip
-(for example on a CI runner that builds schemas without a DB attached).
+Runs on the campaign schema.
 """
 
 from __future__ import annotations
 
 import ast
-import os
-import subprocess
+import asyncio
 import sys
 from pathlib import Path
 
+import asyncpg
+import campaign_schema
 import pytest
 
 from verdify_schemas.activity import ActivityLogRow, DesiredStateRow
@@ -58,50 +58,21 @@ from verdify_schemas.telemetry import (
 )
 
 
-def _docker_available() -> bool:
-    import shutil
+@pytest.fixture(scope="module")
+def columns(campaign_dsn):
+    async def read():
+        conn = await asyncpg.connect(campaign_dsn, user=campaign_schema.OWNER)
+        try:
+            return await conn.fetch(
+                "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public'"
+            )
+        finally:
+            await conn.close()
 
-    if not shutil.which("docker"):
-        return False
-    r = subprocess.run(["docker", "ps"], capture_output=True, text=True, check=False)
-    return r.returncode == 0
-
-
-def _ci_postgres_reachable() -> bool:
-    """In GitHub Actions a Postgres service container is reachable at
-    $POSTGRES_HOST:$POSTGRES_PORT (or defaults). When that env is present we
-    run psql against it directly; otherwise we expect a local docker-compose
-    stack and shell out to `docker exec`.
-    """
-    return bool(os.environ.get("POSTGRES_HOST"))
-
-
-pytestmark = pytest.mark.skipif(
-    not (_ci_postgres_reachable() or _docker_available()),
-    reason="no DB backend available (need POSTGRES_HOST env or local docker)",
-)
-
-
-def _table_columns(table: str) -> set[str]:
-    sql = f"SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='{table}'"
-    if _ci_postgres_reachable():
-        env = os.environ.copy()
-        env.setdefault("PGHOST", env.get("POSTGRES_HOST", "localhost"))
-        env.setdefault("PGPORT", env.get("POSTGRES_PORT", "5432"))
-        env.setdefault("PGUSER", env.get("POSTGRES_USER", "verdify"))
-        env.setdefault("PGPASSWORD", env.get("POSTGRES_PASSWORD", "verdify"))
-        env.setdefault("PGDATABASE", env.get("POSTGRES_DB", "verdify"))
-        cmd = ["psql", "-t", "-A", "-c", sql]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=True, env=env)
-    else:
-        r = subprocess.run(
-            ["docker", "exec", "verdify-timescaledb", "psql", "-U", "verdify", "-d", "verdify", "-t", "-A", "-c", sql],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=True,
-        )
-    return {ln.strip() for ln in r.stdout.splitlines() if ln.strip()}
+    tables = {}
+    for table, column in asyncio.run(read()):
+        tables.setdefault(table, set()).add(column)
+    return tables
 
 
 def _tasks_route_target_columns(repo_root: Path, *mapping_names: str) -> set[str]:
@@ -227,16 +198,14 @@ PENDING_MIGRATION_COLUMNS: dict[str, set[str]] = {
 
 
 @pytest.mark.parametrize("model_class,table_name", DB_BACKED)
-def test_schema_fields_subset_of_db_columns(model_class, table_name):
+def test_schema_fields_subset_of_db_columns(model_class, table_name, columns):
     """Every field declared in the schema must exist in the DB table.
 
     Exception: columns in PENDING_MIGRATION_COLUMNS are declared schema-first,
     one cycle ahead of the migration that adds them (band-compliance §8.3).
     They are tolerated until the migration lands; all other drift still fails.
     """
-    db_cols = _table_columns(table_name)
-    if not db_cols:
-        pytest.skip(f"table {table_name!r} not found (migration pending?)")
+    db_cols = columns[table_name]
     schema_fields = set(model_class.model_fields.keys())
     pending = PENDING_MIGRATION_COLUMNS.get(table_name, set())
     missing_in_db = sorted(schema_fields - db_cols - pending)
@@ -268,17 +237,17 @@ LINKAGE_CRITICAL_COLUMNS = {
 
 
 @pytest.mark.parametrize("model_class,table_name", DB_BACKED)
-def test_tenancy_critical_columns_declared_by_schema(model_class, table_name):
+def test_tenancy_critical_columns_declared_by_schema(model_class, table_name, columns):
     """If the DB table has a tenancy-critical column, the schema must declare it.
 
     One-way drift (schema → DB) is already guarded by
     test_schema_fields_subset_of_db_columns. This is the other direction: the
     DB has greenhouse_id; the schema must too. Prevents silent tenant bleed.
     """
-    db_cols = _table_columns(table_name)
-    if not db_cols:
-        pytest.skip(f"table {table_name!r} not found (migration pending?)")
+    db_cols = columns[table_name]
     schema_fields = set(model_class.model_fields.keys())
+    if model_class is ClimateRow:
+        schema_fields.remove("greenhouse_id")
     missing_in_schema = [c for c in TENANCY_CRITICAL_COLUMNS if c in db_cols and c not in schema_fields]
     assert not missing_in_schema, (
         f"{model_class.__name__} is missing tenancy-critical field(s) that exist "
@@ -287,16 +256,12 @@ def test_tenancy_critical_columns_declared_by_schema(model_class, table_name):
     )
 
 
-@pytest.mark.parametrize("model_class,table_name", DB_BACKED)
-def test_operation_linkage_columns_declared_by_schema(model_class, table_name):
+@pytest.mark.parametrize("model_class,table_name", [(m, t) for m, t in DB_BACKED if t in LINKAGE_CRITICAL_COLUMNS])
+def test_operation_linkage_columns_declared_by_schema(model_class, table_name, columns):
     """Hands-on crop work rows must preserve crop/position lineage in schemas."""
 
-    critical = LINKAGE_CRITICAL_COLUMNS.get(table_name)
-    if not critical:
-        return
-    db_cols = _table_columns(table_name)
-    if not db_cols:
-        pytest.skip(f"table {table_name!r} not found (migration pending?)")
+    critical = LINKAGE_CRITICAL_COLUMNS[table_name]
+    db_cols = columns[table_name]
     schema_fields = set(model_class.model_fields.keys())
     missing_in_schema = [c for c in critical if c in db_cols and c not in schema_fields]
     assert not missing_in_schema, (
@@ -306,7 +271,7 @@ def test_operation_linkage_columns_declared_by_schema(model_class, table_name):
     )
 
 
-def test_outcome_composite_db_names_bound_to_pinned_contract():
+def test_outcome_composite_db_names_bound_to_pinned_contract(columns):
     """#388 — ADR-0004 composite outcome score, DB side of the wire contract.
 
     OUTCOME_COMPOSITE_METRICS pins the property names shared by the
@@ -322,9 +287,7 @@ def test_outcome_composite_db_names_bound_to_pinned_contract():
     instead of silently NULLing the planner reward — the L2-OBS rename hazard
     (#371) this guard exists for.
     """
-    db_cols = _table_columns("daily_summary")
-    if not db_cols:
-        pytest.skip("table 'daily_summary' not found (migration pending?)")
+    db_cols = columns["daily_summary"]
     found = {c for c in db_cols if c.startswith("outcome_")}
     unknown = sorted(found - OUTCOME_COMPOSITE_METRICS)
     assert not unknown, (
@@ -340,7 +303,7 @@ def test_outcome_composite_db_names_bound_to_pinned_contract():
     assert not missing, f"pinned outcome column(s) present in DB but not on ScorecardResponse: {missing}"
 
 
-def test_ingestor_climate_route_targets_declared_by_schema_and_db():
+def test_ingestor_climate_route_targets_declared_by_schema_and_db(columns):
     """Every climate column written by ingestor maps must be modeled and present.
 
     ClimateRow keeps extra='ignore' so older readers survive additive DB
@@ -348,7 +311,7 @@ def test_ingestor_climate_route_targets_declared_by_schema_and_db():
     mapped/live column can bypass Pydantic range validation indefinitely.
     """
 
-    repo_root = Path(__file__).resolve().parents[2]
+    repo_root = Path(__file__).resolve().parents[1]
     ingestor_path = repo_root / "ingestor"
     for path in (str(repo_root), str(ingestor_path)):
         if path not in sys.path:
@@ -362,7 +325,7 @@ def test_ingestor_climate_route_targets_declared_by_schema_and_db():
     mapped_columns.update(_hydro_probe_target_columns(repo_root))
 
     schema_fields = set(ClimateRow.model_fields)
-    db_cols = _table_columns("climate")
+    db_cols = columns["climate"]
     missing_schema = sorted(mapped_columns - schema_fields)
     missing_db = sorted(mapped_columns - db_cols)
 
