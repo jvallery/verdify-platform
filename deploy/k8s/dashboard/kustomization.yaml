@@ -54,7 +54,7 @@ generatorOptions:
 images:
   - name: verdify-dashboard-web
     newName: registry.vallery.net/verdifyconsultancy/verdify-dashboard-web
-    digest: sha256:48d38e2e342b45c3f592484c6eaceaebc95116902826bea69c3c3d8a25ace597
+    digest: sha256:2e2ac66019f8fff5956895e92ef76ac57174da9b789154ca0aa4a1eea6ee28c2
 
 replicas:
   - name: verdify-dashboard-web
