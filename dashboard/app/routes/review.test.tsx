@@ -192,7 +192,7 @@ test("a failed later health page retains stale complete totals, never fresh part
   await settle();
   const tile = document.querySelector("[data-tile=failures]")!;
   expect(text(tile)).toContain("Of 9 reviews since 3 Oct.");
-  expect(text(tile)).toContain("STALE");
+  expect(text(tile)).toContain("Stale");
 });
 
 test("loading, then a failed read with Retry in each block, and STALE over the last page after a failed poll", async () => {
