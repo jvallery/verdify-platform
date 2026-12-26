@@ -7,6 +7,8 @@ rotate the owner first and then the others one by one.
 The Secret names and keys are the contract in [`deploy/k8s/SECRETS.md`](../../deploy/k8s/SECRETS.md). The values come
 from the maintainer's production secret bundle, outside this repository.
 
+The commands here use the current `kubectl` context. `kubectl config current-context` must say `vallery` before you begin.
+
 ## The logins
 
 | Login | Secret and key | Who logs in with it | Way |
@@ -40,13 +42,14 @@ scripts/verdify-db.sh prod -c "SELECT rolname, rolsuper FROM pg_roles WHERE rolc
 - **Never show a value.** Do not print it, log it, paste it, put it on a command line or write it to a plain file.
 - **The new value** is 64 lowercase hexadecimal characters from 32 random bytes. The hooks refuse another shape for the
   logins of way B, and some programs put the password into a URL without encoding it. It differs from the password of
-  every other login: the hooks check that as well.
+  every other login. The hooks compare only some of them with each other, so do not rely on them for this.
 - **Ingestor:** one replica, strategy `Recreate`. It is the only writer to the controller, so restart it once and check
   the connection.
 - **No other release at the same time.** A full sync rolls out everything that waits on `main`. For ways B and C diff the
   render against production first ([`laptop-operator.md`](laptop-operator.md) section 2).
-- A program keeps its open connections when the password changes. Only a new connection needs the new one, so the order
-  below leaves no program without a password that works for longer than its restart.
+- A program keeps its open connections when the password changes. Only a new connection needs the new one, so a
+  program that runs goes on. A pod that starts between the arrival of the new Secret and the change in the database has the
+  new value too early and cannot log in, until the change is made. So go from one to the other without a break.
 
 ## Before every way
 
@@ -56,8 +59,9 @@ scripts/verdify-db.sh prod -c "SELECT rolname, rolsuper FROM pg_roles WHERE rolc
 3. Keep the old encrypted revision. It is the way back.
 4. After the merge, check that the Secret arrived, by its name, its keys and its `resourceVersion` only.
 
-If the Secret is immutable, it cannot take a new value. The Secrets of the Grafana, setpoint server, lab publisher,
-vision and matview logins are. Give the new value a Secret with a new name, and point the program, its bootstrap hook
+If the Secret is immutable, it cannot take a new value. The eight in the table "Runtime database logins" of
+[`deploy/k8s/SECRETS.md`](../../deploy/k8s/SECRETS.md#runtime-database-logins-643) are meant to be; `kubectl -n verdify-prod
+describe secret NAME` does not show it, so look at the source in the production bundle. Give the new value a Secret with a new name, and point the program, its bootstrap hook
 in `deploy/k8s/components/runtime-role-boundary/` and `deploy/k8s/SECRETS.md` at it in one pull request.
 
 ## Way A: the owner
@@ -83,7 +87,8 @@ The hooks of these four set the database's password from the Secret at **every**
 
 1. Run the full sync of [`laptop-operator.md`](laptop-operator.md) section 2 at the commit that production has. The
    hooks install the new value and log in with it.
-2. Restart the program at once, because its pods still have the old value:
+2. Restart the program at once, because its pods still have the old value. Do it also when the sync **failed**: the hooks
+   that set the passwords run early, so the new one can be in the database although a later hook stopped the sync.
 
    ```sh
    kubectl -n verdify-prod rollout restart deployment/verdify-api         # or verdify-mcp, or verdify-ingestor
@@ -98,7 +103,8 @@ changes the password, and the pods that run lose their next connection. So do no
 The hooks set these passwords only while the role has none. They refuse a Secret that does not match an existing
 password, and the sync fails. So take the old password away and let the hook install the new one:
 
-1. Choose a time when no Job of the program runs. For a CronJob, wait until its run has ended.
+1. Choose a time when no Job of the program runs. For a CronJob, wait until its run has ended. `verdify-greenhouse-brief`
+   runs every five minutes with the dashboard login: one or two of its runs fail meanwhile, and the next one is good.
 2. Take the password away. From here on the login cannot open a new connection:
 
    ```sh
@@ -115,12 +121,20 @@ used yet.
 
 ## Check
 
-- The hooks of the sync succeeded, and their Pods are new.
+- The hooks of the sync succeeded, and their Pods are new. Look within ten minutes: the Jobs are deleted after that.
 - The program is Ready and has no `password authentication failed` in its log. For a CronJob, read its next run.
 - The database's log shows no refused login: `kubectl -n verdify-prod logs statefulset/verdify-db -c postgres --since=15m`.
-- The old value is refused. Try it once from a session that holds it only in memory, and note only "refused".
-- After the ingestor, API or MCP: `scripts/k3s-smoke.sh smoke` and `device-monitor`
-  ([operator checks](prod-promotion.md#operator-checks)). `device-monitor` shows exactly one connection to the controller.
+- The old value is refused. Test it over the pod's network address. On the pod's own socket and on `localhost`, which
+  `scripts/verdify-db.sh` and its `--tunnel` use, the server asks for no password and accepts everybody. Type the old value
+  at the prompt, and note only "refused":
+
+  ```sh
+  LOGIN=verdify_api_runtime_login
+  kubectl -n verdify-prod exec -it statefulset/verdify-db -c postgres -- \
+    sh -c 'psql -W -h "$(hostname -i)" -U "$0" -d verdify -c "SELECT 1"' "$LOGIN"
+  ```
+- After the ingestor, API or MCP: the smoke checks with the API's commit and digest, and `device-monitor`
+  ([operator checks](prod-promotion.md#operator-checks) has the commands). `device-monitor` shows exactly one connection to the controller.
 
 ## The way back
 
