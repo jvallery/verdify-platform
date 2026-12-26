@@ -1,11 +1,25 @@
-# Public API load bounds (#1008)
+# Public API load bounds
 
-The existing fixed 1080px authenticated source-frame reader remains unchanged. A 20-second in-process cache is keyed only by the two allowed camera identities because legacy `h` never changes the actual upstream frame. Each process retains at most two 8MiB frames and two in-flight fetch tasks. Concurrent callers share one task per camera; caller cancellation/timeouts cannot free a still-running upstream thread and start duplicates. Failed refreshes never relabel an expired frame current. `X-Camera-Cache` reports a fresh in-process hit; edge/browser cache hits are a separate layer. Two API replicas can each fetch one frame per camera, so this is a bounded per-process cache, not a claimed cluster-wide single fetch.
+What keeps one busy client from using up the public API, the cameras or the network recorder behind them.
 
-The canonical HTTP route definitions compile through the tokenless file-provider generator. API rate limits on the tunnel listener count by CF-Connecting-IP, which Cloudflare sets, so each public client has its own bucket. On the ordinary listener a caller could write that header, so the limits there use the socket-peer IP (`ipStrategy.depth=0`) and all clients behind the tier-1 proxy share one bucket. Neither is a per-person fairness guarantee. Limits are per edge replica and address: API 20 requests/s, burst30; camera paths 2/s, burst6. Each edge replica admits at most 12 API requests in flight globally. The public Service has two proxy replicas; do not report these as a distributed global quota.
+| Bound | Value | Where |
+|---|---|---|
+| API requests | 20 a second, burst 30, for each client address | `deploy/k8s/overlays/prod/traefik/` (rendered to `generated-routes.yaml`) |
+| Camera paths | 2 a second, burst 6, for each client address | the same |
+| API requests at the same time | 12 | the same |
+| Camera frame | one fetch at a time for each camera and API process, kept for 20 seconds, at most 8 MiB | `verdify_public/camera_cache.py`, `api/main.py` |
 
-Verify one valid frame plus an in-process hit on each intended API replica, generic upstream-failure behavior and a bounded 429 burst on an **invalid camera identity**. That negative path never calls the NVR or DB. Do not use a camera-frame burst as a load test against the family's security NVR.
+- The limits count in each of the two `verdify-traefik` replicas for itself. They are no total for the site.
+- On the tunnel's entry point a client is its `CF-Connecting-IP`, which Cloudflare sets. On the ordinary entry point a
+  caller could write that header, so the limit there uses the peer's address, and all clients behind the first proxy
+  share one bucket.
+- The two API replicas each keep their own frame. `X-Camera-Cache` says `HIT` when the answer came from the process. A
+  frame that has expired is never served as current. Callers that come during a fetch share it, and a caller that leaves
+  does not end it. The height `h` does not change the frame that is fetched.
+- Each real fetch writes one log line `public_camera_upstream_refresh` with the camera and the size.
 
-Cloudflare edge/WAF policy and Turnstile Secret custody remain owner follow-through. This source packet does not change DNS, Cloudflare policy or credentials, and does not claim whole-issue acceptance for those unresolved clauses.
+## Check
 
-Successful upstream frame refreshes emit `public_camera_upstream_refresh` with only the fixed camera identity and byte count. Compare two same-Pod TTL requests (including an ignored query parameter) against one refresh log entry and MISS/HIT headers. The provider deliberately disables access logs; no provider logging, credential or camera settings are changed.
+1. Ask one API replica for a valid frame twice within 20 seconds: `MISS`, then `HIT`, and one refresh line in its log.
+2. Send a short burst for a camera that **does not exist** until a 429 comes. That path reaches neither the recorder nor
+   the database. Never use real frames as a load test.

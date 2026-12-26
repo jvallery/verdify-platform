@@ -23,7 +23,8 @@ bands, relax resource caps or invoke OTA to manufacture qualification.
 
 The exact six-series mapping, capture-v2 format, freshness/generation checks and
 Gate P hold are documented in
-[band-lineage qualification](runbooks/band-lineage-qualification.md). The offline
+[band-lineage qualification](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/runbooks/band-lineage-qualification.md), a finished
+record in the history. The offline
 capture tool validates an artifact; its supplying collector must authenticate
 the underlying raw observations. It does not authenticate transport itself.
 

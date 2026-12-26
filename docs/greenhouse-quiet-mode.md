@@ -1,8 +1,7 @@
-# Greenhouse Recording Quiet Mode
+# Greenhouse recording quiet mode
 
-Recording quiet mode is a timed operator overlay for keeping the greenhouse as quiet as practical while someone is recording inside or nearby.
-
-It is not a firmware safety override and it does not flash the ESP32. The dispatcher writes a manual overlay through the normal `setpoint_changes` path, then restores the captured pre-quiet setpoints when the timer expires or when the operator disables it.
+Quiet mode is a timed note that somebody is recording in the greenhouse. It changes no setpoint, no band and no switch,
+and it stops no equipment. The controller goes on as always: fans, vent, heat, irrigation and lamps can all start.
 
 ## Commands
 
@@ -12,32 +11,28 @@ make greenhouse-quiet-status
 make greenhouse-quiet-off
 ```
 
-`QUIET_MINUTES` defaults to 30 and is capped at 240 by the command-line tool.
+`QUIET_MINUTES` defaults to 30, and 240 is the most the tool accepts. The tool writes to the database that `DB_DSN`, or all
+of `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` and `DB_NAME`, name. Without them it takes `localhost:5432`.
 
-If the recording also needs the grow lights turned off:
+With `--lights-off` the tool also asks the setpoint server on `127.0.0.1:8200` to switch the two lamp circuits off, once:
 
 ```bash
 python3 scripts/greenhouse-quiet-mode.py enable --minutes 30 --lights-off
 ```
 
-## What It Suppresses
+Nothing holds the lamps off after that, and nothing switches them on again when the time is over.
 
-- Routine fan/vent cycling by temporarily widening the normal temperature band.
-- Routine mist/fog behavior by temporarily widening the VPD band and delaying moisture escalation.
-- Grow-light automation by turning off `sw_gl_auto_mode`. Current light state is left unchanged unless `--lights-off` is passed.
-- Irrigation by turning off the wall and center irrigation switches.
+## What it writes
 
-## What Still Runs
+Rows in `system_state`: `recording_quiet_mode`, `recording_quiet_until`, `recording_quiet_reason` and
+`recording_quiet_restore`. The last one is always empty now. Older versions kept the setpoints there that they had
+overwritten. The dispatcher reads the rows, and when the time is over it writes that the mode has expired.
 
-Firmware safety rails still run. If the greenhouse hits hard safety heat or cooling conditions, the ESP32 can still start protective equipment. Quiet mode is meant for recording convenience, not plant-risk acceptance.
+## What makes the greenhouse quieter
 
-## State
-
-The tool stores state in `system_state`:
-
-- `recording_quiet_mode`
-- `recording_quiet_until`
-- `recording_quiet_restore`
-- `recording_quiet_reason`
-
-The ingestor dispatcher checks those rows every cycle. While active, it keeps the quiet overlay from being undone by normal planner or crop-band refreshes. When expired, it restores the captured values once and marks the mode `expired_restored`.
+- **Mist and fog** pause while somebody is seen in the greenhouse, if the operator switch `sw_occupancy_inhibit` is on. The
+  controller does this by itself, with or without quiet mode, for at most an hour a visit. That
+  holds for all mist and fog, also for the fog against dangerous heat.
+- **Irrigation** is paused for each line, or for all of them, on the dashboard's Water page.
+- **Lamps** are switched on the dashboard's Equipment page.
+- **Fans, vent and heat** follow the band and have no quiet setting.

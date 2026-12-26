@@ -343,7 +343,7 @@ export interface paths {
         readonly put?: never;
         /**
          * Record a planting across the places named
-         * @description positions are place texts (EAST-HYDRO-12, EAST-HYDRO-1..10, hydro 1-30, rail A top, west top 1-3, south floor, hanging, center); API-CROP-06 previews them. Codes: invalid_request (a place it cannot read), ambiguous_position (current lists the candidates), position_occupied (a requested cell is held at planted_at; replace ends or trims the occupant instead), request_id_reused. Writes records only: no setting, band or target changes (the grow-light window still follows the active crops' DLI targets, fn_lighting_policy).
+         * @description positions are place texts (EAST-HYDRO-12, EAST-HYDRO-1..10, hydro 1-30, rail A top, west top 1-3, south floor, hanging, center); API-CROP-06 previews them. Codes: invalid_request (a place it cannot read), ambiguous_position (current lists the candidates), position_occupied (a requested cell is held at planted_at; replace ends or trims the occupant instead), request_id_reused. Writes records only: no setting, band or target changes (the lamps follow the recorded light settings; the active crops' DLI targets count only where no setting is recorded, fn_lighting_minutes_policy).
          */
         readonly post: operations["API-CROP-07"];
         readonly delete?: never;
@@ -567,7 +567,7 @@ export interface paths {
         readonly put?: never;
         /**
          * Bursts and restart through manual_override (replaces the Home Assistant buttons)
-         * @description fans, humidify and vent_bypass set only the controller's deadline latch for that burst to now + minutes; clear zeroes them; restart reboots the controller safely. It never changes occupancy. Now shows a burst from the controller's readback, not from this command. No MCP tool in MVP. Before the engine firmware: 503 unavailable.
+         * @description fans, humidify and vent_bypass set only the controller's deadline latch for that burst to now + minutes; clear zeroes them; restart reboots the controller safely. It never changes occupancy. Now shows a burst from the controller's readback, not from this command. No MCP tool in MVP. Without the engine: 503 unavailable.
          */
         readonly post: operations["API-IRR-12"];
         readonly delete?: never;
@@ -607,7 +607,7 @@ export interface paths {
         readonly put?: never;
         /**
          * Clear a mister watchdog latch (irr_command clear_fault)
-         * @description With line_id (L04, L07 or L09), clears that zone's D-IRP-19 latch; without it, every latch. There is no drip leak latch (Round 2 #3). Before the engine firmware: 503 unavailable.
+         * @description With line_id (L04, L07 or L09), clears that zone's D-IRP-19 latch; without it, every latch. There is no drip leak latch (Round 2 #3). Without the engine: 503 unavailable.
          */
         readonly post: operations["API-IRR-13"];
         readonly delete?: never;
@@ -647,7 +647,7 @@ export interface paths {
         readonly put?: never;
         /**
          * Run now
-         * @description Starts at once or is refused: line_busy, manifold_busy, cap_reached, line_disabled, line_paused, line_faulted, not_schedule_member (mist, until the controller runs #1343's firmware). Any wired, enabled line runs once (#1343), and fog (L11) runs once for minutes (#1343 follow-up), 503 unavailable until the controller runs the firmware that takes it. The master valve L03 takes no run of its own: it opens only with a fertilized relay (L02, L06, L08, L10), never with clean water (#1336). The API refuses what it can see in the newest irr_state (422); otherwise the line's irr_state shows whether it started. Before the engine firmware only L01 runs, through the btn_wall_clean bridge, for its configured irrig_wall_duration_min (minutes, if sent, must equal it); any other line is 503 unavailable and nothing is stored.
+         * @description Starts at once or is refused: line_busy, manifold_busy, cap_reached, line_disabled, line_paused, line_faulted, not_schedule_member (mist, on a firmware from before #1343). Any wired, enabled line runs once (#1343), and fog (L11) runs once for minutes (#1343 follow-up), 503 unavailable on a firmware from before that. The master valve L03 takes no run of its own: it opens only with a fertilized relay (L02, L06, L08, L10), never with clean water (#1336). The API refuses what it can see in the newest irr_state (422); otherwise the line's irr_state shows whether it started. Without the engine only L01 runs, through the btn_wall_clean bridge, for its configured irrig_wall_duration_min (minutes, if sent, must equal it); any other line is 503 unavailable and nothing is stored.
          */
         readonly post: operations["API-IRR-06"];
         readonly delete?: never;
@@ -765,7 +765,7 @@ export interface paths {
         readonly put?: never;
         /**
          * Stop one line, or every line when line_id is omitted
-         * @description Never blocked, including by DASHBOARD_WRITES_ENABLED; never heap-deferred; sent ahead of any program push and re-sent until the relays read OFF (at most 2 min). Ends what is running now and disables nothing: VPD misting, survival fog and the next scheduled run can still start (disable the line to keep it off), and the dashboard's Stop result toast (VD-05) and the MCP tool description (VD-64, VD-61) say so. Before the engine firmware it works on one line or every line through the run-now bridge: it ends the legacy drip job (the sw_irrig_* enables) and turns the open wet relays off; their guards block only turn-on, so VPD misting may pulse again.
+         * @description Never blocked, including by DASHBOARD_WRITES_ENABLED; never heap-deferred; sent ahead of any program push and re-sent until the relays read OFF (at most 2 min). Ends what is running now and disables nothing: VPD misting, survival fog and the next scheduled run can still start (disable the line to keep it off), and the dashboard's Stop result toast (VD-05) and the MCP tool description (VD-64, VD-61) say so. Without the engine it works on one line or every line through the run-now bridge: it ends the legacy drip job (the sw_irrig_* enables) and turns the open wet relays off; their guards block only turn-on, so VPD misting may pulse again.
          */
         readonly post: operations["API-IRR-07"];
         readonly delete?: never;
@@ -1001,7 +1001,7 @@ export interface paths {
         readonly get?: never;
         /**
          * Write a setting
-         * @description Validates (known and writable, type and range, snap), then appends one desired_state row and one activity_log row in one transaction and wakes the dispatcher. Codes: unknown_target, read_only, out_of_range, request_id_reused. A crop_band anchor write also updates its crop_band_anchors rows; an irrigation_site setting is delivered in the irrigation program, not by the dispatcher (R12). Before the engine firmware an irrigation_site write is stored and reads requested with state_reason no_engine until a program compiled after it is confirmed. The Equipment page's Back to automatic (a new write of sw_gl_main_auto_mode or sw_gl_grow_auto_mode with value 1 and reason "Back to automatic"; the page sends manual false since #1335, so a light on Auto is not counted manual) also starts a resync in the operator API, so the light matches the controller when the page has closed (#1300). Once the write reads confirmed it leaves the page 22 s for its own API-20 command, then, holding the light's lock that API-20 shares, sends one when the write is still the newest and confirmed, no light command was recorded since it, the controller decided the light within 120 s and not as auto_disabled or time_invalid, no Turn on or Turn off started meanwhile, and the intent and the Lutron state are known and differ. Its activity_log row is API-20's (light.on or light.off under the writer, reason Back to automatic) with detail.via server_resync and detail.write_id. A resync lives in one operator API process, so a restart drops one still waiting; the BFF's writes flag does not reach it.
+         * @description Validates (known and writable, type and range, snap), then appends one desired_state row and one activity_log row in one transaction and wakes the dispatcher. Codes: unknown_target, read_only, out_of_range, request_id_reused. A crop_band anchor write also updates its crop_band_anchors rows; an irrigation_site setting is delivered in the irrigation program, not by the dispatcher (R12). Without the engine an irrigation_site write is stored and reads requested with state_reason no_engine until a program compiled after it is confirmed. The Equipment page's Back to automatic (a new write of sw_gl_main_auto_mode or sw_gl_grow_auto_mode with value 1 and reason "Back to automatic"; the page sends manual false since #1335, so a light on Auto is not counted manual) also starts a resync in the operator API, so the light matches the controller when the page has closed (#1300). Once the write reads confirmed it leaves the page 22 s for its own API-20 command, then, holding the light's lock that API-20 shares, sends one when the write is still the newest and confirmed, no light command was recorded since it, the controller decided the light within 120 s and not as auto_disabled or time_invalid, no Turn on or Turn off started meanwhile, and the intent and the Lutron state are known and differ. Its activity_log row is API-20's (light.on or light.off under the writer, reason Back to automatic) with detail.via server_resync and detail.write_id. A resync lives in one operator API process, so a restart drops one still waiting; the BFF's writes flag does not reach it.
          */
         readonly put: operations["API-10"];
         readonly post?: never;
@@ -1041,7 +1041,7 @@ export interface paths {
         };
         /**
          * Every probe zone's soil-moisture target (#1345)
-         * @description One row per probe zone (south_1, south_2, west) from soil_moisture_targets (migration 303): wilt_pct, min_pct, max_pct and saturation_pct in percent, always 0 <= wilt < min < max < saturation <= 100; the note; the probe (climate column) and sensor it applies to and the crops.zone whose plantings let soil_dryout page; who last changed it, when and why. No crop name: targets are plant-agnostic. Beside the rows, the sensors that sensor_registry marks as not trusted (migration 340).
+         * @description One row per probe zone (south_1, south_2, west; south_2's probe is detached and has only its history) from soil_moisture_targets (migration 303): wilt_pct, min_pct, max_pct and saturation_pct in percent, always 0 <= wilt < min < max < saturation <= 100; the note; the probe (climate column) and sensor it applies to and the crops.zone whose plantings let soil_dryout page; who last changed it, when and why. No crop name: targets are plant-agnostic. Beside the rows, the sensors that sensor_registry marks as not trusted (migration 340).
          */
         readonly get: operations["API-SOIL-01"];
         readonly put?: never;
@@ -1218,7 +1218,6 @@ export interface components {
             /**
              * @example setting.write
              * @example setting.release
-             * @example plan.write
              * @example alert.ack
              * @example irrigation.schedule.update
              */
@@ -1226,7 +1225,7 @@ export interface components {
             readonly actor: components["schemas"]["Actor"];
             /** Format: date-time */
             readonly confirmed_at?: string | null;
-            /** @description Before and after, e.g. {"before": 1.6, "value": 1.55, "requested": 1.53, "manual": {"before": false, "after": true}}; a plan lists its changes; trigger_id when an agent gave one */
+            /** @description Before and after, e.g. {"before": 1.6, "value": 1.55, "requested": 1.53, "manual": {"before": false, "after": true}}; an old plan.write lists its changes; trigger_id when an agent gave one */
             readonly detail?: Record<string, unknown>;
             readonly id: number;
             readonly reason?: string | null;
@@ -1237,7 +1236,7 @@ export interface components {
             readonly request_id?: string | null;
             /** @description Readback outcome of a setting or program write */
             readonly state?: components["schemas"]["ReadbackState"] | null;
-            /** @description Param, plan id, alert id, line or slot id */
+            /** @description Param, alert id, line or slot id; a plan id in rows of the retired plan.write (the last is of 2026-11-16) */
             readonly target: string;
             /** Format: date-time */
             readonly ts: string;
@@ -1245,9 +1244,9 @@ export interface components {
         readonly ActivityPage: components["schemas"]["Page"] & {
             readonly items: readonly components["schemas"]["ActivityEntry"][];
         };
-        /** @description Who wrote (R4). system is the platform itself, for example the forecast action engine */
+        /** @description Who wrote (R4). system is the platform itself, for example the lights that follow occupancy */
         readonly Actor: {
-            /** @description Authentik username, iris, the agent name (admin for the admin MCP token) or forecast-engine */
+            /** @description Authentik username, iris, the agent name (admin for the admin MCP token), or the part of the platform; forecast-engine only in old rows */
             readonly name: string;
             /**
              * @example dashboard
@@ -2156,7 +2155,7 @@ export interface components {
             }[];
             /** @description The five physical lines over the relays (#1336) */
             readonly circuits: readonly components["schemas"]["Circuit"][];
-            /** @description The live controller connection has the irrigation engine (irr_command); false before the engine firmware */
+            /** @description The live controller connection has the irrigation engine (irr_command); false without the engine */
             readonly engine: boolean;
             /** @description degraded_only slots are running (D-IRP-12) */
             readonly fallback_active: boolean;
@@ -2522,7 +2521,7 @@ export interface components {
             readonly server_time: string;
             readonly timing: components["schemas"]["LawTiming"];
         };
-        /** @description leak_detected: flow on the one site meter with every Verdify valve closed, so also the hose, sink or hydro. It raises the leak alert ("Water flowing with every Verdify valve closed") and nothing else: nothing latches, and the engine firmware forces nothing off (Round 2 #3, Q-05). Until that release the current firmware keeps its fog, mister and drip interlock. The flow banner shows while alert_id is set and reads "Flow stopped at HH:MM" once stopped_at is set, never an all clear */
+        /** @description leak_detected: flow on the one site meter with every Verdify valve closed, so also the hose, sink or hydro. It raises the leak alert ("Water flowing with every Verdify valve closed") and nothing else: nothing latches, and the engine forces nothing off (Round 2 #3, Q-05). A firmware from before the engine keeps its fog, mister and drip interlock. The flow banner shows while alert_id is set and reads "Flow stopped at HH:MM" once stopped_at is set, never an all clear */
         readonly Leak: {
             readonly active: boolean | null;
             /** @description The open leak_detected alert's merged-row id (Alert.id); null when none is open */
@@ -3096,14 +3095,14 @@ export interface components {
             /** @description Newest pushed revision */
             readonly revision?: number | null;
             /**
-             * @description null before the engine firmware; rom = the built-in program
+             * @description null without the engine; rom = the built-in program
              * @enum {string|null}
              */
             readonly src: "nvs" | "rom" | null;
             readonly state: components["schemas"]["ReadbackState"];
         };
         /**
-         * @description Computed on every read (architecture §5.5); display only. A dispatcher clamp reads not_confirmed at once, with state_reason clamped (release C retired held, which a clamp or an armed experiment read). Irrigation items and the irrigation_site settings use requested, confirmed and not_confirmed against the controller's program hash; before the engine firmware they stay requested. not_confirmed is only a request at least 5 min old the readback does not match; a setting nobody requested with no readback reads no_readback (#1333).
+         * @description Computed on every read (architecture §5.5); display only. A dispatcher clamp reads not_confirmed at once, with state_reason clamped (release C retired held, which a clamp or an armed experiment read). Irrigation items and the irrigation_site settings use requested, confirmed and not_confirmed against the controller's program hash; without the engine they stay requested. not_confirmed is only a request at least 5 min old the readback does not match; a setting nobody requested with no readback reads no_readback (#1333).
          * @enum {string}
          */
         readonly ReadbackState: "requested" | "confirmed" | "not_confirmed" | "no_readback" | "overridden" | "released";
@@ -3452,7 +3451,7 @@ export interface components {
             readonly line_id: components["schemas"]["LineId"];
             /** @description 0 for skipped, missed and cap occurrences */
             readonly open_s: number;
-            /** @description From the ledger; unknown when its outcome never reached the platform. A run with no ledger row (a VPD episode, or a run before the engine firmware) reads ok */
+            /** @description From the ledger; unknown when its outcome never reached the platform. A run with no ledger row (a VPD episode, or a run from before the engine) reads ok */
             readonly outcome: components["schemas"]["RunOutcome"];
             readonly pulses?: number | null;
             readonly purpose?: components["schemas"]["RunPurpose"];
@@ -3477,7 +3476,7 @@ export interface components {
          * @enum {string}
          */
         readonly RunPurpose: "irrigation" | "climate";
-        /** @description Drips: minutes. Fertilizer drips (L02, L06): minutes, prewet_s, flush_s. Misters: on_s, count, gap_s. Fertilizer misters (L08, L10): on_s, count and gap_s within the mister bounds, plus prewet_s and flush_s. Fog (L11): minutes, 1-30. Before the engine firmware only L01 runs, for its configured irrig_wall_duration_min */
+        /** @description Drips: minutes. Fertilizer drips (L02, L06): minutes, prewet_s, flush_s. Misters: on_s, count, gap_s. Fertilizer misters (L08, L10): on_s, count and gap_s within the mister bounds, plus prewet_s and flush_s. Fog (L11): minutes, 1-30. Without the engine only L01 runs, for its configured irrig_wall_duration_min */
         readonly RunRequest: {
             readonly count?: number;
             readonly flush_s?: number;
@@ -3721,7 +3720,7 @@ export interface components {
             readonly step?: number | null;
             /** @description For a registry row, TunableDef.unit (VD-29), filled from the same firmware entity and drift-tested; null when the setting has no unit */
             readonly unit?: string | null;
-            /** @description false with read_only_reason; the irrigation_site rows are writable before the engine firmware too (their writes wait, state_reason no_engine) */
+            /** @description false with read_only_reason; the irrigation_site rows are writable without the engine too (their writes wait, state_reason no_engine) */
             readonly writable: boolean;
         };
         /** @description What a setting is and what changing it does to the controller (#1332). One source for the dashboard and MCP. raise and lower are null on a read-only row; for a switch they say what turning it on and off does. */
@@ -3864,7 +3863,7 @@ export interface components {
             /** Format: date-time */
             readonly to: string;
         };
-        /** @description Why a value is not confirmed, when the platform knows (architecture §5.5): clamped (a dispatcher clamp; applied_value), deferred (controller heap low), push_failed (setpoint_changes.delivery_status after the request), writer_down (the ingestor heartbeat is older than 180 s: "Ingestor not running since HH:MM"), controller_not_reporting (heartbeat fresh, newest climate row older than 300 s: "Controller not reporting since HH:MM"), no_engine (an irrigation_site write stored before the engine firmware: "applies with the irrigation firmware"; it stays requested) or no_match ("Sent HH:MM; no matching readback yet"). since gives each HH:MM */
+        /** @description Why a value is not confirmed, when the platform knows (architecture §5.5): clamped (a dispatcher clamp; applied_value), deferred (controller heap low), push_failed (setpoint_changes.delivery_status after the request), writer_down (the ingestor heartbeat is older than 180 s: "Ingestor not running since HH:MM"), controller_not_reporting (heartbeat fresh, newest climate row older than 300 s: "Controller not reporting since HH:MM"), no_engine (an irrigation_site write stored without the engine: "applies with the irrigation firmware"; it stays requested) or no_match ("Sent HH:MM; no matching readback yet"). since gives each HH:MM */
         readonly StateReason: {
             /** @description What the dispatcher sent instead, when clamped */
             readonly applied_value?: number | null;

@@ -29,6 +29,14 @@ request that adds the migration changes that cell to the migration number, and a
 for every other object the migration drops. One number may have several rows; together their Objects columns must name
 every object the migration drops, and each row names only the objects its own archive holds.
 
+Migration 309 (15 November 2026) is older than this procedure, so it has no row above. Its archive was written by hand
+before the sync: directory `archive/pre309-20261115T172056Z` on `verdify-db-dumps`. #1622 records that the rows of
+`gpu_power` and `infra_cpu` are in it. The migration also dropped `openclaw_interaction_log`, `achievable_envelope`,
+`weather_station`, `daily_summary_compliance_backup_20260430`, `daily_zone_compliance` and `compliance_zone_weights`, the
+materialized view `mv_zone_band_grade`, and columns of `daily_summary`. Its header says that the dropped data was
+archived; no list of the files and no digest was recorded. So look into the directory before you rely on it for one of
+these.
+
 ## Writing an archive
 
 The archive is written by a one-shot Job from the template `deploy/k8s/components/db-backup/drop-archive-job.yaml`

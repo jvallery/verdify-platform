@@ -1,105 +1,38 @@
-# Trusted MCP client attribution (#1010)
+# Which client made an MCP call
 
-The per-tool MCP event records its actual transport peer. A public client is
-attributed by joining that event to the isolated Cloudflare ingress record;
-forwarded headers never replace the MCP peer or audience identity.
+Each tool call leaves one `mcp_tool_call` event with its transport peer ([mcp-call-audit.md](mcp-call-audit.md)). For a
+call through the public address the peer is this repository's own proxy, so the client is found by joining the event to
+the proxy's access log. Forwarded headers never replace the peer or the audience.
 
-## Source and delivery boundary
+## The path
 
-The source-prepared path is:
+`Cloudflare -> cloudflared -> the tunnel's listener -> verdify-mcp-tunnel-forward -> verdify-traefik:81 (8001) -> verdify-t2-mcp-tunnel-0@file -> verdify-mcp:8000`
 
-`Cloudflare -> cloudflared -> tunnelclient:9444 -> verdify-mcp-tunnel-forward -> verdify-traefik:81/8001 -> verdify-t2-mcp-tunnel-0@file -> MCP:8000`.
+The first hops, up to `verdify-mcp-tunnel-forward`, are kept outside this repository. Port 8001 of `verdify-traefik`
+accepts only the shared proxy, and only the MCP host and path. The ordinary route to MCP removes `CF-Connecting-IP` and
+`CF-Ray`. A caller inside the cluster can still send its own `CF-Ray` to MCP directly; that does not make it an external
+call.
 
-The shared `tunnelclient` listener and the route `verdify-mcp-tunnel-forward` are
-kept outside this repository (#2237). The listener's NetworkPolicy admits only
-cloudflared Pods in the Cloudflare namespace. It is
-ClusterIP-only, trusts no X-Forwarded-* claims, and is absent from the apps VIP.
-The new Verdify 8001 listener permits only the tier-1 Traefik workload in its
-namespace; the namespace and Pod selectors are in the same policy peer. The
-file renderer accepts only the exact MCP host, path, backend and middleware
-contract on this listener.
+## What the logs hold
 
-Ordinary web/websecure, Verdify 8000 and direct internal MCP remain available.
-The ordinary MCP router removes CF-Connecting-IP and CF-Ray before forwarding.
-An internal client may still submit its own CF-Ray claim directly to MCP; that
-does not make it an external or trusted call.
+- **Access log of `verdify-traefik`** (JSON): time, duration, `ClientHost`, host, method, router, entry point and status,
+  and the headers `CF-Connecting-IP` and `CF-Ray`. Everything else is dropped. The path is left out on purpose, because
+  Traefik puts the query string into it. `ClientHost` can come from a forwarded header: it is context, never proof.
+- **MCP event:** `edge_request_id_claim` holds a well-formed `CF-Ray`, and nothing when the value is doubled, malformed or
+  too long. It changes neither `peer_ip`, `client_ip_source` nor the authorization.
 
-This source does not move the public tunnel row, which is kept outside this
-repository: only the exact `mcp.verdify.ai` row moves to
-`https://traefik-tunnel-client.traefik-apps.svc.cluster.local:443`, preserving the
-qualified TLS origin name, CA and original Host. That change is delivered there;
-a pinned parent Application is never blanket- or prune-synced. Register the new
-routes and boundary in the central ownership record in the same piece of work.
+## When a call counts as attributed
 
-Post-merge restart: verdify-mcp, when its new image is released.
-The source and content-hashed routing changes also roll verdify-traefik with
-zero unavailable replicas. This change has no migration or ingestor change.
-Release only the reviewed MCP image: copy its digest by hand from the standing
-image pull request into the `images:` block of
-`deploy/k8s/overlays/prod/kustomization.yaml`, and leave that pull request, which
-moves the others too, open.
-Before every delivery, compare the entire intended production render and stop
-if it would replace the ingestor or apply unrelated drift.
+All three must hold:
 
-## Log contract
+1. The access record has `entryPointName="verdify-tunnel"`, `RouterName="verdify-t2-mcp-tunnel-0@file"` and
+   `RequestHost="mcp.verdify.ai"`. Its `CF-Connecting-IP` is then the client. On any other router the header is untrusted.
+2. Its `CF-Ray` equals the event's `edge_request_id_claim`, the event's `peer_ip` is the address of the very pod that
+   wrote the access record, and `client_ip_source` is `transport_peer`. A caller inside that copies a Ray fails here.
+3. The two lie in the same short time, and audience, tool, status and result fit. One HTTP request can hold several tool
+   calls, so do not expect one event for each request.
 
-Tier-2 JSON access logs default-drop both fields and headers. Retained fields
-are timestamp, duration, unqualified Traefik ClientHost, request host/method, router,
-entrypoint and HTTP status. Only CF-Connecting-IP and CF-Ray headers remain.
-ClientHost may derive from X-Forwarded-For and is logging context, never transport
-proof. The join uses the MCP event peer and exact emitting proxy Pod metadata.
-RequestPath is deliberately absent: Traefik 3.7.1 includes its query string.
-Authorization, Cookie, bodies, arguments and results are not logged.
-
-The MCP event adds only `edge_request_id_claim`: one ASCII CF-Ray-shaped value
-of 16–32 hexadecimal characters followed by a hyphen and a three-letter uppercase
-datacenter code. Duplicate, malformed or oversized values are omitted. This
-claim never changes `peer_ip`, `client_ip_source`, authorization or dispatch.
-
-Only all of the following together qualify an external attribution receipt:
-
-1. The access record has `entryPointName="verdify-tunnel"`,
-   `RouterName="verdify-t2-mcp-tunnel-0@file"` and
-   `RequestHost="mcp.verdify.ai"`. Its canonical CF address equals the actual
-   test client's public egress; a CF header on another router is untrusted.
-2. The access record's CF-Ray exactly matches the MCP event's bounded
-   `edge_request_id_claim`. The event's actual `peer_ip` matches the exact tier-2
-   Pod emitting that access record, using captured Pod UID/IP metadata, and
-   `client_ip_source` remains `transport_peer`. An internal
-   caller copying the Ray fails this transport check.
-3. The records fall within the one bounded test request's time window and show
-   the expected audience, read-only tool, HTTP response and dispatch result.
-   Preserve event timestamps from Loki. Do not assume one event per HTTP request
-   for arbitrary clients: a protocol request may batch multiple tool calls.
-
-An IP is connection attribution, not a person's identity. Audience remains
-separate. Check the selected Cloudflare host's Worker and pseudo-IPv4 behavior
-before treating its canonical address as the original visitor address.
-
-## Live verification and inverse
-
-Before an edge write, check that no other change to the same routes is in
-progress (open pull requests and the Application's running operation). Deliver
-the Verdify receiver first. Prove 8001 is rejected from an existing unauthorized
-Pod and LAN source, accepted from the exact tier-1 workload, and inaccessible
-through the ordinary public listener. Preserve the current internal MCP path
-and all unrelated ingress behavior.
-
-After the exact Network revision and catalog child are delivered, verify all
-three cloudflared connectors and the complete hostname-map diff. Use an existing
-approved audience and a single bounded public DB-backed read-only tool call.
-Read credentials in memory; never print or persist them. Collect the exact join
-above from Loki and test forged CF/XFF/Ray claims through the ordinary ingress
-and the public Cloudflare path. Invalid claims must not change attribution.
-No actuator call, new credential, firmware action, ESP32 connection or ingestor
-restart is required. If a usable existing public credential/path is unavailable,
-record that actual blocker rather than weakening authentication.
-
-On regression restore the exact MCP tunnel row and catalog pin first. The new
-receiver then becomes inert. Remove the new Verdify route/listener/port/policy
-only after no active row uses them. Keep the delivered per-tool audit event and
-all other host rows. External attribution counts as proven when it, the spoof rejection
-and the records in Loki have current live evidence.
+An address is a connection, not a person.
 
 References: [Cloudflare headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/),
-[Traefik access logs](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/observability/logs-and-accesslogs/).
+[Traefik access logs](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/).

@@ -14,7 +14,10 @@ data, Lutron switch control and, until a direct reader replaces it, the hydropon
 no commissioning states, observe modes, envelopes or review dates: a line goes live once a person ticks
 Checked.
 
-Status: Draft v2 (2026-11-02), with Jason's Round 2 and 2b answers and the Q-01 to Q-14 defaults applied
+Status: the design of 2 November 2026, with Jason's Round 2 and 2b answers and the Q-01 to Q-14 defaults applied. It is
+built and live: the controller runs the irrigation engine, and schedules exist. Section 2 and every "today" describe
+1 November 2026, before the engine. Iris only reviews now and tunes nothing. What runs is in
+[contracts.md](../../agents/contracts.md) and the [OpenAPI file](openapi/dashboard-api.v1.yaml).
 
 Related: [README](README.md) · [Product](product.md) · [Screens](screens.md) ·
 [Architecture](architecture.md) · [Irrigation](irrigation.md) · [Design system](design-system.md) ·
@@ -61,9 +64,9 @@ a decision as written, v2 keeps what the decision does and drops any procedure i
 | D-IRP-24 | Home Assistant keeps only occupancy data and Lutron switch control, plus the hydroponic probe read until a direct reader replaces it (Round 2). Every other touchpoint goes (§7). The RUN CLEAN buttons go in the engine release, which adds run-now on the dashboard and in MCP; until then the platform presses the wall button itself (§6.5) | Changed |
 | D-IRP-25 | NTP only. No RTC and no STOP button | Changed |
 | D-IRP-26 | Dropped. An experiment refuses no change | Accepted, then dropped in Round 2 |
-| D-IRP-27 | The WiFi `reboot_timeout` stays at 300 s (`firmware/greenhouse.yaml:247`) | Accepted |
+| D-IRP-27 | The WiFi `reboot_timeout` is `0s` (`firmware/greenhouse.yaml`): the controller never restarts because WiFi is lost, and runs alone | Accepted at 300 s, then changed (decision 22) |
 
-## 2. Current state
+## 2. State on 1 November 2026, before the engine
 
 - **No schedule exists, and L01 has not run since 2026-05-29.** #450 retired the fixed-clock jobs, and
   their globals are zeroed at boot (`firmware/greenhouse.yaml:95-119`). The wall drip's only trigger is
@@ -222,7 +225,7 @@ Examples (illustrative):
 - **More than one VPD member.** The existing rank arbiter picks the zone (`arbitrate_wet_zone`,
   `firmware/lib/greenhouse_solar.h:236-251`, center at rank 1). The legacy stress score halves center
   (`mister_center_penalty` 0.5) and would move water away from the center zone.
-- **Iris's VPD cadence tunables are unchanged.** Iris keeps `mister_engage_kpa`, `mister_pulse_on_s`,
+- **The VPD cadence settings are unchanged,** and Iris no longer writes them: `mister_engage_kpa`, `mister_pulse_on_s`,
   `mister_pulse_gap_s`, `mister_min_off_s` and `mister_vpd_weight`.
 - **VPD source per zone (D-IRP-13).** A zone uses its own probe when the reading is fresh and finite.
   Otherwise it uses the mean of the fresh peer probes (south, west, east), and failing that the house
@@ -246,7 +249,7 @@ Examples (illustrative):
 | Cap | Value | Counts | Stops |
 |---|---|---|---|
 | SAF-4 `mister_daily_volume_max_gal` | 360 gal/day | Water through every mister relay (VPD, scheduled, fertilizer) plus climate fog, as counted today | All mist and non-survival fog. Survival fog is exempt but still counted |
-| Soft budget `mister_water_budget_gal` | 300 gal (Iris tunable) | Same | Mist and climate fog. Only VPD pulses in a VPD emergency may bypass it; schedules never do |
+| Soft budget `mister_water_budget_gal` | 300 gal (setting) | Same | Mist and climate fog. Only VPD pulses in a VPD emergency may bypass it; schedules never do |
 | Zone duty (`daily_cap_min`, L04/L07/L09) | 120 / 45 / 45 min | Every pulse on the zone, whatever its origin | That zone |
 | VPD reserve (`vpd_reserve_min`) | 60 / 15 / 15 min | n/a | Scheduled pulses once the minutes used reach the cap minus the reserve |
 | Drip line cap (`daily_cap_min`) | L01 60, L05 30 min; fertilizer lines none | Every run, prewet and flush included | That line |

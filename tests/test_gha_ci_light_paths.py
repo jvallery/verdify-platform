@@ -416,6 +416,7 @@ def scan(tmp_path):
         ".gitleaks.toml": "",
         "ci/gha/gitleaks.sh": "",
         "scripts/check-private-names.py": "import os; raise SystemExit(int(os.environ.get('PRIVATE', '0')))",
+        "scripts/check-doc-links.py": "import os; raise SystemExit(int(os.environ.get('DEAD_LINK', '0')))",
         "kept.md": "kept",
         "moved.md": "moved",
         "gone.md": "gone",
@@ -476,8 +477,9 @@ def test_a_finding_in_a_changed_file_fails_the_scan(scan):
     assert scan(_change_files, LEAK="1")[0] == 1
 
 
-def test_a_private_name_fails_the_scan_and_gitleaks_still_runs(scan):
-    code, files = scan(_change_files, PRIVATE="1")
+@pytest.mark.parametrize("finding", ["PRIVATE", "DEAD_LINK"])
+def test_a_private_name_or_a_dead_link_fails_the_scan_and_gitleaks_still_runs(scan, finding):
+    code, files = scan(_change_files, **{finding: "1"})
     assert code == 1
     assert "ci/gha/lib.sh" in files
 
@@ -494,7 +496,7 @@ def test_a_private_name_fails_the_scan_and_gitleaks_still_runs(scan):
 def test_other_runs_and_new_rules_scan_every_file(scan, changed, event):
     code, files = scan(lambda root: (root / changed).write_text("new"), event)
     assert code == 0
-    rules = {".gitleaks.toml", "ci/gha/gitleaks.sh", "scripts/check-private-names.py"}
+    rules = {".gitleaks.toml", "ci/gha/gitleaks.sh", "scripts/check-private-names.py", "scripts/check-doc-links.py"}
     assert files == rules | {"gone.md", "kept.md", "moved.md", "on main.md"}
 
 

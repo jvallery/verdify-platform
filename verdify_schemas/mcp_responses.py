@@ -1,7 +1,7 @@
 """MCP read-tool response envelopes.
 
 The typed read-only MCP tools (climate, scorecard, outcome_kpi, equipment_state,
-forecast, history, get_setpoints, plan_status) all return JSON strings.
+forecast, history, get_setpoints) all return JSON strings.
 Until Sprint 23 these were free-form dicts — Iris received whatever the SQL
 happened to project. Now each tool builds its response through the matching model
 below + `.model_dump_json()`, so a future SQL refactor that drops a column fails
@@ -9,8 +9,7 @@ at the boundary instead of silently returning a smaller shape.
 
 Skipped intentionally:
 - `query` — generic SELECT escape hatch; cannot be typed.
-- `set_*` and `*_evaluate` write tools — already typed via Plan.
-- `plan_run` — fire-and-forget trigger, returns {"ok", "note"}; trivial.
+- the write tools — `verdify_services` validates what they store.
 - `alerts list` — already structured; can add later if useful.
 """
 
@@ -367,7 +366,7 @@ class PlanStatusWaypoint(BaseModel):
 
 
 class PlanStatusResponse(BaseModel):
-    """`plan_status()` tool response — current plan + future waypoints."""
+    """Current plan + future waypoints. The planner's tools were removed: no tool returns this."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -387,7 +386,7 @@ class ToolError(BaseModel):
 
 
 class PlanRunResponse(BaseModel):
-    """`plan_run(mode)` tool response — fire-and-forget trigger."""
+    """Answer of a planning trigger. The planner's tools were removed: no tool returns this."""
 
     model_config = ConfigDict(extra="ignore")
 

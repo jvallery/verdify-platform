@@ -11,7 +11,7 @@ white cards, chips, pills and mono eyebrows. It adds no colour.
 > **Superseded in part.** Since 2026-11-17 [dashboard v2](v2/README.md) is the design of record for the navigation, the
 > themes and every screen; this page explains the build of 2026-11-04.
 
-The next experience revision is in [the November experience design](experience-2026-11.md). Its explicit changes supersede the older navigation and presentation decisions below when delivered.
+The November 2026 revision that came after it is delivered; its design is [in the history](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/design/dashboard/experience-2026-11.md).
 
 Status: Built (2026-11-04): WP0 to WP5 landed together; where the build settles a detail this spec leaves open, or
 differs from it, [screens](screens.md)' "As built" tables and [design system](design-system.md) §4 to §7 say so.

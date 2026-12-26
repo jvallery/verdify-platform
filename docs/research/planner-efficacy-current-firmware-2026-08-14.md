@@ -1,6 +1,6 @@
 # Planner efficacy, second pass: current-firmware epoch
 
-> The study package `research/planner-efficacy/` was removed from `main` after its campaign closed (#1657). Its files, including every path this page names, are kept at the Git tag `research-package-archive-20261117`.
+> The study package `research/planner-efficacy/` was removed from `main` after its campaign closed (#1657). Its files are kept at the Git tag `research-package-archive-20261117`. A link to code that has been removed since leads to the commit of this study.
 
 - **Firmware:** `2026.7.10.1500.09ee886`
 - **Firmware source:** `09ee886f1a6fbd6452064460e1a57e5dc1399a70`
@@ -1163,8 +1163,8 @@ the frozen export hashes are recorded.
 The production planner is **not** `planner_graph`. The production
 [`ha-stateless-spread` patch](../../deploy/k8s/overlays/prod/ha-stateless-spread.patch.yaml)
 records zero graph runs; the live path is
-[`ingestor/iris_planner.py`](../../ingestor/iris_planner.py) →
-[`scripts/gather-plan-context.sh`](../../scripts/gather-plan-context.sh) → the
+[`ingestor/iris_planner.py`](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/ingestor/iris_planner.py) →
+[`scripts/gather-plan-context.sh`](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/scripts/gather-plan-context.sh) → the
 [Iris Hermes profile](../../deploy/k8s/components/hermes-iris/hermes-config.yaml)
 → [`mcp/server.py`](../../mcp/server.py). Implement and prove the treatment
 firewall on that path first.
@@ -1178,7 +1178,7 @@ planner's virtual prior template only. It must omit physical active
 plan/setpoints, admission/fallback state, recent arm outcomes and scorecards,
 evaluation backlog, and mutable lessons. Make the checked-in source and its
 verbatim generated
-[`gather-script-configmap.yaml`](../../deploy/k8s/components/ingestor-gather-script/gather-script-configmap.yaml)
+[`gather-script-configmap.yaml`](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/deploy/k8s/components/ingestor-gather-script/gather-script-configmap.yaml)
 one generated artifact with a byte-sync CI test; a stale mounted copy fails
 startup rather than silently using the general context packet.
 
@@ -1198,14 +1198,14 @@ both arms, and evaluation/lesson writes remain quarantined until unblinding.
 Change [`mcp/server.py`](../../mcp/server.py) `set_plan` and `set_tunable` from
 actuation-eligible database writers into compatibility **proposal** writers. A
 central arbiter is the sole admission path. Convert
-[`forecast-action-engine.py`](../../scripts/forecast-action-engine.py) from a
+[`forecast-action-engine.py`](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/scripts/forecast-action-engine.py) from a
 direct `setpoint_plan`/`setpoint_changes` writer into a deterministic proposal
 producer, and reject legacy direct writes to experiment-owned parameters while
 an assignment is armed.
 
 For future graph-path parity, generate its contract from the canonical registry;
 this does not substitute for the Iris/Hermes controls above. The copied
-[`planner_graph/verdify_contract.py`](../../planner_graph/verdify_contract.py)
+[`planner_graph/verdify_contract.py`](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/planner_graph/verdify_contract.py)
 is already stale: it has 39 copied defaults versus 40 canonical Tier-1 fields,
 omits `band_track_fraction`, `cool_stage2_exit_hysteresis_f`,
 `night_vpd_bias_kpa`, and `vent_exchange_fraction`, and retains obsolete
@@ -1414,7 +1414,7 @@ Fail safe as follows:
 - individual legacy setters reject experiment-owned mutations while armed.
 
 The current
-[firmware-twin manifest](../../deploy/k8s/components/firmware-twin/twin-shadow-deployment.yaml)
+[firmware-twin manifest](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/deploy/k8s/components/firmware-twin/twin-shadow-deployment.yaml)
 is an offline fixed-corpus loop, is absent from both production overlays, and
 explicitly falls back for missing setpoint inputs; it cannot satisfy the live
 shadow gate. First extract every experiment-relevant decision now split across
@@ -1428,7 +1428,7 @@ telemetry and device-vector feed; decode all 49 values and hashes; copy-sync the
 generated headers rather than hand-copying policy fields; and publish paired
 live action/hash divergence. Replace the proof manifest's mutable runtime GCC/Python
 build and startup `pip install` with the durable
-[`twin/Dockerfile`](../../twin/Dockerfile) image, built in-cluster, pushed to
+[`twin/Dockerfile`](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/twin/Dockerfile) image, built in-cluster, pushed to
 zot, and digest-pinned; remove TCP/443 egress and runtime compilation. Add the
 component and DB-only NetworkPolicy to the production kustomization. Add a
 security-barrier `v_policy_twin_asof_input` view that pairs each tick with the
@@ -1453,7 +1453,7 @@ safe defaults `mode=off`, empty experiment ID, and legacy writes enabled. Set
 an explicit shadow/live mode and experiment ID only in
 [`overlays/prod/device-write-configmap.yaml`](../../deploy/k8s/overlays/prod/device-write-configmap.yaml);
 keep the corresponding
-[`prod-dark` patch](../../deploy/k8s/overlays/prod-dark/device-write-configmap.yaml)
+[`prod-dark` patch](https://github.com/jvallery/verdify-platform/blob/efa85343b9cfa842a209f569ecb9e50bf993e51d/deploy/k8s/overlays/prod-dark/device-write-configmap.yaml)
 non-actuating:
 
 ```text

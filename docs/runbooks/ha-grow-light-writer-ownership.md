@@ -29,18 +29,6 @@ sent a service command; use HA trace/context records if event provenance is
 required. Do not infer physical Lutron load state from the Alarm.com
 `light.greenhouse_{main,grow}` wrappers.
 
-The 2026-09-28 read-only snapshot found one Ready `verdify-setpoint-server`
-pod with `replicas=1`, `strategy=Recreate`, image digest
-`sha256:aae6c8ba5aa79f3103be95c4bf21c553a1e6968bdc19dfc4f7415cbc1b3ba5ab`.
-Both canonical Lutron switches and both ESPHome proxy switches were `off`;
-the exterior override boolean was `off` and its timer `idle`. HA had the
-exterior override engage/enforce/release automations loaded, and no HA
-automation entity named for a greenhouse or grow-light policy. The separate
-Alarm.com `light.greenhouse_grow` wrapper reported `on` while the canonical
-Lutron switch was `off`, demonstrating why wrapper state is not a command
-confirmation. This snapshot establishes presence and state, not the origin of
-each prior Lutron transition.
-
 The focused source assertion is `tests/test_ha_light_writer_boundary.py`.
 It accepts both exact Lutron targets, rejects climate switches, ESPHome proxy
 targets, Alarm.com wrappers, and unsupported services before an HA request,

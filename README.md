@@ -220,4 +220,4 @@ The dated reviews, designs and research files under `docs/` are history, not ins
 
 ## Ownership and license
 
-The repository is maintained by its owner, [@jvallery](https://github.com/jvallery); [OWNERSHIP.md](OWNERSHIP.md) says how to report a problem. The project is meant to be used under the MIT license; the repository does not hold a separate license file yet.
+The repository is maintained by its owner, [@jvallery](https://github.com/jvallery); [OWNERSHIP.md](OWNERSHIP.md) says how to report a problem. The code is under the MIT license ([LICENSE](LICENSE)); the vendored parts of the dashboard name their own. [SECURITY.md](SECURITY.md) says how to report a weakness.

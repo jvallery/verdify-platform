@@ -226,10 +226,10 @@ firmware-rollback: ## Flash this host's last-good.ota.bin back onto the ESP32 (t
 sensor-health: ## Run sensor health sweep (layer 3 of Firmware Change Protocol)
 	SINCE='$(or $(SINCE),5 minutes)' EXPECTED_FW_VERSION='$(EXPECTED_FW_VERSION)' bash scripts/sensor-health-sweep.sh
 
-greenhouse-quiet-on: ## Temporarily suppress routine greenhouse automations for recording (QUIET_MINUTES=30)
+greenhouse-quiet-on: ## Record a timed quiet mode for a recording; it changes no setpoint (QUIET_MINUTES=30)
 	$(PYTHON) scripts/greenhouse-quiet-mode.py enable --minutes $(QUIET_MINUTES)
 
-greenhouse-quiet-off: ## Restore greenhouse quiet-mode setpoints now
+greenhouse-quiet-off: ## End the recorded quiet mode now; there is nothing to restore
 	$(PYTHON) scripts/greenhouse-quiet-mode.py disable
 
 greenhouse-quiet-status: ## Show recording quiet-mode status

@@ -25,7 +25,7 @@ validates at its boundary; drift is caught by CI.
 
 | File | Purpose | Layers that use it |
 |---|---|---|
-| `tunables.py` | Canonical set of dispatcher-emitted parameters + `TunableParameter` validator | mcp `set_plan` / `set_tunable`, ingestor dispatcher, schema tests |
+| `tunables.py` | Canonical set of dispatcher-emitted parameters + `TunableParameter` validator | the ingestor dispatcher and band anchors, schema tests |
 | `plan.py` | `Plan`, `PlanTransition`, `PlanHypothesisStructured`, `PlanJournalRow` | `audit-climate-intent-contract.py`, schema tests |
 | `setpoint.py` | `SetpointChange`, `SetpointPlanRow`, `SetpointSnapshot`, `SetpointClamp` | ingestor confirmation loop, dispatcher audit |
 | `telemetry.py` | `ClimateRow`, `Diagnostics`, `EquipmentStateEvent`, `EnergySample`, `SystemStateRow`, `OverrideEvent` | ingestor write paths, MCP `query` tool consumers |
@@ -50,12 +50,11 @@ validates at its boundary; drift is caught by CI.
 3. **Validators enforce physics invariants.** `vpd_low < vpd_high`,
    `temp_low < temp_high`, `0 <= rh_pct <= 100`, `outcome_score in [1, 10]`.
    The same invariants as the ingestor's `_PHYSICS_INVARIANTS`, but at the
-   schema level — so a bad plan fails at the MCP boundary, not after it's
-   partially written to `setpoint_plan`.
+   schema level.
 4. **`extra="ignore"` on DB-row models; `extra="forbid"` on input envelopes.**
    DB-row schemas tolerate new columns (additive migrations are the common
    case). Input envelopes (CropCreate, etc.) reject unknown
-   fields — if the planner sends a typo'd key we want to hear about it.
+   fields — if an agent sends a typo'd key we want to hear about it.
 
 ## Adding a new schema
 
@@ -76,14 +75,14 @@ validates at its boundary; drift is caught by CI.
 ### Validate input at the MCP boundary
 
 ```python
-from verdify_schemas import Plan
+from verdify_schemas import ObservationCreate
 from pydantic import ValidationError
 
 try:
-    plan = Plan.model_validate_json(raw_transitions)
+    observation = ObservationCreate.model_validate(raw)
 except ValidationError as e:
-    return json.dumps({"error": "Plan validation failed", "details": json.loads(e.json())})
-# plan is now typed; every transition has a valid TunableParameter, etc.
+    return json.dumps({"error": "Observation validation failed", "details": json.loads(e.json())})
+# observation is now typed; an unknown field or a value out of range was refused.
 ```
 
 ### Validate rows at ingestor write boundary
