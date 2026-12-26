@@ -196,6 +196,8 @@ function useRunning(): Now["overrides"] | null {
   const shell = useShellNow();
   const now = shell.data;
   if (!now || shell.error instanceof SessionEnded || !reporting(now)) return null;
+  // A listed run stands, but an empty list from stale data is no proof, as after a Stop (`readAfterStop`).
+  if (now.overrides.length === 0 && now.freshness.climate.stale) return null;
   return now.overrides;
 }
 

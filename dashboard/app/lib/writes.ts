@@ -643,7 +643,7 @@ export function stopResult({ running, engine, confirmed, line = null, others = [
   if (!confirmed || !currentReport(freshness)) {
     return { kind: "failure", message: "The controller hasn't confirmed the stop.", detail: "Close the spigot to stop water now.", disable: [] };
   }
-  const message = line && others.length ? `Stopped ${lineDisplayName(line)}. Still running: ${others.map(lineDisplayName).join(", ")}.`
+  const message = line && others.length ? `${running.length ? `Stopped ${lineDisplayName(line)}` : `${lineDisplayName(line)} reads closed`}. Still running: ${others.map(lineDisplayName).join(", ")}.`
     // Nothing was seen running, so the Stop stopped nothing the page knows of: water that still flows is another matter.
     : running.length === 0 ? "No valve reads open. If water still flows, close the spigot." : "Stopped every running valve.";
   if (engine === false) return { kind: "success", message, detail: "VPD misting and fog can still start on their own.", disable: [] };

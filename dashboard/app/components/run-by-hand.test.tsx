@@ -223,6 +223,24 @@ test("Stop that hangs or gets a 5xx reads not known, and a second press works; a
   vi.restoreAllMocks();
 });
 
+test("an empty list from stale controller data never reads as nothing running, after a Stop either", async () => {
+  await open({ fixture: "push-button-burst" });
+  const next = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const answer = await next(input, init);
+    if (input !== "/api/v1/now") return answer;
+    const now = await answer.json() as { freshness: { climate: object } };
+    const body = { ...now, overrides: [], freshness: { ...now.freshness, climate: { ...now.freshness.climate, age_s: 300, stale: true } } };
+    return { ...answer, headers: answer.headers, status: 200, ok: true, json: async () => body } as unknown as Response;
+  }));
+  press("Stop: Run the fans");
+  await advance(0);
+  await readBack(20_000);
+  expect(document.querySelector("[data-runs=none]")).toBeNull();
+  expect(text(document.querySelector("[data-runs=unknown]"))).toBe(RUNS_UNKNOWN);
+  expect(button("Stop every run by hand")).not.toBeNull();
+});
+
 test("Stop whose reads hang reads not known within 20 s of the press", async () => {
   fakeAbortTimeouts();
   await open({ fixture: "push-button-burst" });

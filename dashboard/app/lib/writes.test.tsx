@@ -791,5 +791,5 @@ test("Stop of one line while another runs names the one that still runs", async 
   await advance(0);
   await pressStop("Stop L01");
   await advance(5000);
-  expect(toasts("status")[0]).toMatch(/^Stopped Wall drip\. Still running: Center mister\./);
+  expect(toasts("status")[0]).toMatch(/^Wall drip reads closed\. Still running: Center mister\./);
 });
