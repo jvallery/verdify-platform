@@ -1101,3 +1101,8 @@ def test_the_reader_check_reads_as_each_login_and_writes_nothing():
     for word in ("INSERT ", "UPDATE ", "DELETE ", "GRANT ", "REVOKE ", "CREATE ", "ALTER ", "DROP "):
         assert word not in sql.upper()
     assert sql.count("'QUALIFY compressed_readers '") == 1
+
+
+@pytest.mark.parametrize("reads", [None, 0, -1, True, "1"])
+def test_a_pass_without_a_positive_read_count_is_refused(reads):
+    assert qualifier.reader_refusal({"all_passed": True, "failures": [], "reads": reads})

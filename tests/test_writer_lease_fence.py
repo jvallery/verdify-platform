@@ -25,6 +25,7 @@ A1 (never-two) is the hard life-safety gate.
 from __future__ import annotations
 
 import copy
+import json
 import re
 import sys
 import time
@@ -89,14 +90,22 @@ class FakeLeaseAPI:
         self.obj = obj
         return obj
 
+    def request(self, method, url, body=None, content_type=None):
+        if method == "GET":
+            assert url.endswith("/leases/" + wl.LEASE_NAME)
+            return self.get()
+        assert content_type == "application/json"
+        obj = json.loads(body)
+        assert obj["metadata"]["name"] == wl.LEASE_NAME
+        if method == "POST":
+            assert url.endswith("/leases")
+            return self.create(obj)
+        assert method == "PUT" and url.endswith("/leases/" + wl.LEASE_NAME)
+        return self.put(obj)
 
-def make_lease(api: FakeLeaseAPI, identity: str, duration: int = 15) -> WriterLease:
-    """Construct a WriterLease wired to the fake API, with fencing forced on.
 
-    We do not exercise the real HTTPS/SA-token path here (that is integration-
-    tested live on the cluster); we inject the fake store at the _get/_create/
-    _put boundary, which is the exact seam the renew loop uses.
-    """
+def make_lease(api: FakeLeaseAPI, identity: str) -> WriterLease:
+    """Use the real lease client above an in-memory request transport."""
     lease = WriterLease.__new__(WriterLease)
     lease.enabled = True
     lease._can_fence = True
@@ -112,42 +121,8 @@ def make_lease(api: FakeLeaseAPI, identity: str, duration: int = 15) -> WriterLe
     import asyncio as _asyncio
 
     lease._stop = _asyncio.Event()
-    # Override the per-instance lease duration for fast tests.
-    lease._test_duration = duration
-
-    # Patch the REST seam onto this instance.
-    lease._get = api.get  # type: ignore[method-assign]
-    lease._create = lambda: _create(lease, api)  # type: ignore[method-assign]
-    lease._put = lambda obj: _put(lease, api, obj)  # type: ignore[method-assign]
+    lease._request = api.request
     return lease
-
-
-def _create(lease: WriterLease, api: FakeLeaseAPI) -> bool:
-    body = {
-        "apiVersion": "coordination.k8s.io/v1",
-        "kind": "Lease",
-        "metadata": {"name": wl.LEASE_NAME, "namespace": lease._namespace},
-        "spec": {
-            "holderIdentity": lease.identity,
-            "leaseDurationSeconds": lease._test_duration,
-            "acquireTime": wl._now_iso(),
-            "renewTime": wl._now_iso(),
-            "leaseTransitions": 0,
-        },
-    }
-    try:
-        api.create(body)
-        return True
-    except _Conflict:
-        return False
-
-
-def _put(lease: WriterLease, api: FakeLeaseAPI, obj: dict) -> bool:
-    try:
-        api.put(obj)
-        return True
-    except _Conflict:
-        return False
 
 
 # The renew loop uses wl.LEASE_DURATION_S for the global is_expired/is_held math, so
@@ -161,8 +136,8 @@ def _set_fast_windows(monkeypatch, duration):
 def test_A_exactly_one_under_contention(monkeypatch):
     _set_fast_windows(monkeypatch, duration=10)
     api = FakeLeaseAPI()
-    a = make_lease(api, "pod-a", duration=10)
-    b = make_lease(api, "pod-b", duration=10)
+    a = make_lease(api, "pod-a")
+    b = make_lease(api, "pod-b")
 
     # First acquire wins.
     assert a._try_acquire_or_renew() is True
@@ -185,8 +160,8 @@ def test_A_exactly_one_under_contention(monkeypatch):
 def test_B_failover_only_after_expiry(monkeypatch):
     _set_fast_windows(monkeypatch, duration=60)
     api = FakeLeaseAPI()
-    a = make_lease(api, "pod-a", duration=60)
-    b = make_lease(api, "pod-b", duration=60)
+    a = make_lease(api, "pod-a")
+    b = make_lease(api, "pod-b")
 
     def pass_by(seconds):  # moves the time that A wrote, so a wrong one is still noticed
         written = datetime.strptime(api.obj["spec"]["renewTime"], "%Y-%m-%dT%H:%M:%S.%fZ")
@@ -214,7 +189,7 @@ def test_B_failover_only_after_expiry(monkeypatch):
 async def test_C_renew_or_die_self_fence(monkeypatch):
     _set_fast_windows(monkeypatch, duration=60)
     api = FakeLeaseAPI()
-    a = make_lease(api, "pod-a", duration=60)
+    a = make_lease(api, "pod-a")
 
     # Acquire + mark held.
     assert a._try_acquire_or_renew() is True
@@ -329,6 +304,8 @@ async def test_C_the_window_counts_from_before_a_slow_renewal(monkeypatch):
 def test_C_a_write_that_finds_no_lease_is_no_renewal(monkeypatch, write):
     lease = make_lease(FakeLeaseAPI(), "pod-a")
 
+    del lease._request  # Exercise the HTTP status handling below the fake transport.
+
     def not_found(request, **_):
         raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
 
@@ -339,24 +316,25 @@ def test_C_a_write_that_finds_no_lease_is_no_renewal(monkeypatch, write):
 
 
 # ── D. graceful release lets the standby acquire immediately ─────────────────
-def test_D_release_enables_immediate_takeover(monkeypatch):
-    _set_fast_windows(monkeypatch, duration=15)
+@pytest.mark.asyncio
+async def test_D_release_enables_immediate_takeover(monkeypatch):
+    monkeypatch.setattr(wl, "RETRY_PERIOD_S", 0.01)
     api = FakeLeaseAPI()
-    a = make_lease(api, "pod-a", duration=15)
-    b = make_lease(api, "pod-b", duration=15)
-
-    assert a._try_acquire_or_renew() is True
-    # B blocked while A holds a fresh 15s lease.
-    assert b._try_acquire_or_renew() is False
-
-    # A releases gracefully (SIGTERM path): clear holderIdentity in the store.
-    cur = api.get()
-    cur["spec"]["holderIdentity"] = None
-    api.put(cur)
-
-    # B acquires IMMEDIATELY — no need to wait out the 15s window.
-    assert b._try_acquire_or_renew() is True
-    assert api.obj["spec"]["holderIdentity"] == "pod-b"
+    a, b = make_lease(api, "pod-a"), make_lease(api, "pod-b")
+    try:
+        assert await a.acquire(timeout=2)
+        assert a.strictly_held()
+        assert api.obj["spec"]["leaseDurationSeconds"] == wl.LEASE_DURATION_S
+        assert not b._try_acquire_or_renew()
+        await a.release()
+        assert not a.is_held() and a._renew_task is None
+        assert api.obj["spec"]["holderIdentity"] is None
+        assert await b.acquire(timeout=2)
+        await a.release()  # A late shutdown must not release the new holder.
+        assert api.obj["spec"]["holderIdentity"] == "pod-b"
+    finally:
+        await a.release()
+        await b.release()
 
 
 # ── E. flag gating / off-cluster degrade = always-held no-op ─────────────────
@@ -385,7 +363,7 @@ def test_E_enabled_but_off_cluster_degrades(monkeypatch):
 def test_E_strict_hold_requires_command_validity_margin(monkeypatch):
     _set_fast_windows(monkeypatch, duration=15)
     api = FakeLeaseAPI()
-    lease = make_lease(api, "pod-a", duration=15)
+    lease = make_lease(api, "pod-a")
     assert lease._try_acquire_or_renew() is True
     lease._held = True
     lease._last_renew = time.monotonic() - 11.5

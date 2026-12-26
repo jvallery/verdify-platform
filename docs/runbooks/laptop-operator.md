@@ -138,7 +138,9 @@ Deployment scaled down; the copy takes about five minutes. The run ends its Job,
 claim, volume or snapshot. The copy runs production's image. A migration that needs the next database image names it
 with `--copy-image NAME@sha256:DIGEST`, and the evidence then names it too (`copy_image`). The final session also runs
 the compressed-chunk reader check (`db/qualification/compressed-chunk-readers.sql`) and refuses a migration that
-leaves a runtime login unable to read a compressed hypertable. Before that it runs the start-up checks of the logins and
+reports no successful reads or leaves a runtime login unable to read a compressed hypertable. For a login
+with only view access, it reads one accessible dependent view per hypertable, preferring one that exposes
+the time column so the query can select the newest compressed window. Before that it runs the start-up checks of the logins and
 reads each view as every login that may (`db/qualification/runtime-logins.sql`). `--target production` runs the sessions on production
 itself, as before; it takes exclusive locks there, so use it only when no copy can be made, and only inside the
 window below.
