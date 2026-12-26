@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from c0_release_support import attestation_probe, install_actual_attestation_probe
+from c0_release_support import TIMESCALE_VERSION, attestation_probe, install_actual_attestation_probe
 from c0_release_support import owning as owning
 from test_scorecard_semantics import isolated_pg as plain_pg
 
@@ -299,7 +299,7 @@ def predecessor(isolated_pg):
         "verdify_api_runtime": {"v_energy_estimate_reconciliation", "v_resource_accounting_health"},
         "verdify_ingestor_runtime": {"energy", "v_energy_daily", "v_runtime_energy_daily"},
     }
-    assert q("SELECT extversion FROM pg_extension WHERE extname='timescaledb'") == "2.25.2"
+    assert q("SELECT extversion FROM pg_extension WHERE extname='timescaledb'") == TIMESCALE_VERSION
     return q
 
 
@@ -334,6 +334,10 @@ def test_null_poll_breaks_interval_and_no_trailing_extrapolation(database):
         database,
         [sample(), energy.build_sample({}, NOW + timedelta(seconds=120)), sample(NOW + timedelta(seconds=600))],
     )
+    (row,) = daily(database)
+    assert row["measured_kwh"] == 0.033 and row["observed_hours"] == 0.033
+    assert row["sample_count"] == 1 and row["available_for_scoring"] is False
+    assert row["measured_scope"] == "partial_shelly_two_channels"
 
 
 def interval_sql(select):
@@ -343,10 +347,6 @@ def interval_sql(select):
     assert calculation == health_calculation
     assert "CREATE VIEW public.v_energy_observation_intervals" not in source
     return "WITH intervals AS (" + calculation + ") " + select
-    (row,) = daily(database)
-    assert row["measured_kwh"] == 0.033 and row["observed_hours"] == 0.033
-    assert row["sample_count"] == 1 and row["available_for_scoring"] is False
-    assert row["measured_scope"] == "partial_shelly_two_channels"
 
 
 @pytest.mark.parametrize("age,seconds", [(0, 300), (240, 60), (299, 1)])

@@ -4,7 +4,7 @@ Synthetic baseline only: resource-view stand-ins, date_bin instead of Timescale,
 synthetic crop anchors, and a legacy band-function dependency sentinel. This is
 not a production restore, complete migration history, or physical qualification.
 The hash-pinned historical runner preserves the original per-file behavior.
-The owning fixture runs today's runner; test_shelly_source_intervals uses it.
+The owning fixture runs today's runner; test_dashboard_db_shelly_source_intervals uses it.
 Set SCORECARD_TEST_PG_BIN to server/client binaries; no ambient DB is contacted.
 """
 
@@ -29,6 +29,7 @@ LEGACY_RUNNER_SHA256 = "88995161bec0957e126fcd24564ec921605e3b8b0c553a21bfb3aa02
 SPEC = importlib.util.spec_from_file_location("c0_migration_delivery", ROOT / "scripts/c0-migration-delivery.py")
 delivery = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(delivery)
+TIMESCALE_VERSION = delivery.TIMESCALE_UPDATES[-1][2]
 LOGINS = delivery.transition.boundary.LOGINS
 PATHS = tuple(ROOT / "db/migrations" / name for name in delivery.transition.MIGRATIONS)
 DIGESTS = """SELECT jsonb_object_agg(login, encode(public.fn_runtime_ordinary_boundary_digest(login), 'hex'))
@@ -408,7 +409,7 @@ def owning(isolated_pg, tmp_path):
     query("""
         CREATE TABLE public.equipment_state (fixture_only boolean);
         REVOKE CREATE ON SCHEMA public FROM PUBLIC;""")
-    assert query("SELECT extversion FROM pg_extension WHERE extname='timescaledb'") == "2.25.2"
+    assert query("SELECT extversion FROM pg_extension WHERE extname='timescaledb'") == TIMESCALE_VERSION
     install_actual_attestation_probe(query)
     contract = fixture_contract()
     contract["server_version_num"] = int(query("SHOW server_version_num"))

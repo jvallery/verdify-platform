@@ -2,7 +2,7 @@
 
 These twenty synthetic cases mirror the retained native private-PG qualification.
 The private_pg fixture runs only when SCORECARD_TEST_PG_BIN names the directory of the
-PostgreSQL 16 programs. CI does not set it, so the tests that use it skip there. No
+PostgreSQL 16 programs. The campaign runner provides these programs. No
 production connection or full migration runner is used.
 Synthetic helper cardinality and solar fixtures do not certify actual installed
 helpers, genuine episode results, authenticated MCP transport, or device safety.

@@ -15,6 +15,7 @@ for tool in g++ git curl tar make; do
 done
 
 ci_require_runner_tools
+export VERDIFY_STRICT_SKIPS=1
 
 ci_fetch_history
 impact="$(mktemp -d)"

@@ -6,6 +6,7 @@ import importlib.util
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import types
@@ -24,7 +25,7 @@ SPEC.loader.exec_module(PATCH)
 FIXTURE_2026_11_1 = ROOT / "tests/fixtures/esphome_api_batch/2026.11.1"
 
 
-def _compile_and_run(tmp_path, name, source, extra=()):
+def _compile_and_run(tmp_path, name, source, extra=(), *, check=True):
     path = tmp_path / (name + ".cpp")
     path.write_text(source)
     compiler = os.environ.get("CXX") or shutil.which("g++" if sys.platform == "linux" else "clang++")
@@ -47,7 +48,7 @@ def _compile_and_run(tmp_path, name, source, extra=()):
         check=True,
         timeout=60,
     )
-    return subprocess.run([str(binary)], check=True, timeout=60)
+    return subprocess.run([str(binary)], check=check, timeout=60)
 
 
 def _upstream_2026_11_1(root):
@@ -120,12 +121,8 @@ struct EntityBase { int key; };
 int main() { EntityBase e[4]; DeferredBatch b; fail_at = 1; b.add_item(&e[0], 1, 24); return 0; }
 """
     )
-    try:
-        _compile_and_run(tmp_path, "upstream_batch", source)
-    except subprocess.CalledProcessError as exc:
-        assert exc.returncode != 0
-    else:
-        raise AssertionError("upstream vector batch survived an allocation failure")
+    result = _compile_and_run(tmp_path, "upstream_batch", source, check=False)
+    assert result.returncode == -signal.SIGABRT
 
 
 def test_2026_11_1_native_deferred_batch_faults_order_and_full_bursts(tmp_path):

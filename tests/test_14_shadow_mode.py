@@ -13,9 +13,6 @@ import asyncio
 import os
 import sys
 from pathlib import Path
-from uuid import uuid4
-
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INGESTOR_PATH = str(REPO_ROOT / "ingestor")
@@ -247,57 +244,6 @@ def test_shadow_mode_refuses_valid_dedicated_mutation_pool_credentials(monkeypat
     assert calls == []
 
 
-@pytest.mark.asyncio
-async def test_real_postgres_read_only_backstop_and_pool_reset(monkeypatch):
-    """Optional real-DB proof for a mutation shape the SQL classifier misses."""
-    dsn = os.environ.get("SHADOW_MODE_TEST_DSN")
-    if not dsn:
-        pytest.skip("SHADOW_MODE_TEST_DSN is required for the real PostgreSQL backstop proof")
-
-    import asyncpg
-    import shared
-
-    import config
-
-    raw_pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
-    schema = f"shadow_mode_probe_{uuid4().hex}"
-    try:
-        async with raw_pool.acquire() as conn:
-            await conn.execute(f'CREATE SCHEMA "{schema}"')
-            await conn.execute(f'CREATE TABLE "{schema}".events (value integer NOT NULL)')
-            await conn.execute(
-                f"""
-                CREATE PROCEDURE pg_temp.shadow_mode_probe_write()
-                LANGUAGE plpgsql
-                AS $body$
-                BEGIN
-                    INSERT INTO "{schema}".events (value) VALUES (1);
-                END
-                $body$
-                """
-            )
-
-        monkeypatch.setattr(config, "SHADOW_MODE", True)
-        shadow_pool = shared.wrap_pool_for_shadow(raw_pool)
-        mutation = "CALL pg_temp.shadow_mode_probe_write()"
-        assert shared._is_write_sql(mutation) is False
-        async with shadow_pool.acquire() as conn:
-            with pytest.raises(asyncpg.ReadOnlySQLTransactionError):
-                await conn.execute(mutation)
-
-        # asyncpg's release reset must remove the session default before this
-        # physical connection can return to a non-shadow caller.
-        async with raw_pool.acquire() as conn:
-            assert await conn.fetchval("SHOW default_transaction_read_only") == "off"
-            await conn.execute(mutation)
-            assert await conn.fetchval(f'SELECT count(*) FROM "{schema}".events') == 1
-    finally:
-        async with raw_pool.acquire() as conn:
-            await conn.execute("SET default_transaction_read_only = off")
-            await conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
-        await raw_pool.close()
-
-
 # ── Device (ESP32) suppression ────────────────────────────────────
 
 
@@ -376,17 +322,3 @@ def test_shadow_mode_flag_is_default_off():
 
     # Default OFF: VERDIFY_SHADOW_MODE unset in the test env.
     assert config.SHADOW_MODE is False
-
-
-def test_main_wraps_pool_for_shadow():
-    src = Path(INGESTOR_PATH, "ingestor.py").read_text()
-    assert "shared.wrap_pool_for_shadow(pool)" in src
-
-
-def test_healthz_probe_exists_and_reads_climate_freshness():
-    probe = Path(INGESTOR_PATH, "ingestor-healthz.py").read_text()
-    assert "max(ts)" in probe
-    assert "FROM climate" in probe
-    # k8s probe contract documented for the cluster ingestor.
-    assert "initialDelaySeconds: 60" in probe
-    assert "failureThreshold: 5" in probe

@@ -39,7 +39,6 @@ SLOWEST = {
     "tests/test_lab_publish_k3s_guard.py": 85,
     "tests/test_prod_sync_paused.py": 75,
     "tests/test_climate_law_report.py": 35,
-    "tests/test_apply_migrations_runner.py": 30,
     "tests/test_gha_ci_light_paths.py": 30,
     "tests/test_k3s_smoke_device_monitor.py": 30,
     "tests/test_climate_law_year.py": 25,
