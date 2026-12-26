@@ -302,8 +302,6 @@ export type Readback<R extends ReadOperationId = ReadOperationId> = {
   readonly reason?: (data: Parsed<R>) => string | null;
   /** True when the read already decides the outcome, so waiting longer cannot change it. */
   readonly decided?: (data: Parsed<R>) => boolean;
-  /** The words when no read answered at all; `NOT_STARTED` unless it says. */
-  readonly unread?: string;
   /** How long to read before the command reads late: 30 s unless it says (a restart takes up to 3 min). */
   readonly windowMs?: number;
 };
@@ -323,10 +321,7 @@ type Watched = { done: boolean; data: unknown };
 async function watch(client: QueryClient, check: Readback, signal?: AbortSignal): Promise<Watched> {
   let data: unknown;
   const loose = check as unknown as { operationId: ReadOperationId; params?: object; done: (data: unknown) => boolean; decided?: (data: unknown) => boolean; windowMs?: number };
-  const windowMs = loose.windowMs ?? COMMAND_WINDOW_MS;
-  const until = Date.now() + windowMs;
-  // Reads that hang count too, so a dead connection never stretches the window.
-  for (let waited = READBACK_POLL_MS; waited <= windowMs && Date.now() < until; waited += READBACK_POLL_MS) {
+  for (let waited = READBACK_POLL_MS; waited <= (loose.windowMs ?? COMMAND_WINDOW_MS); waited += READBACK_POLL_MS) {
     await sleep(READBACK_POLL_MS, signal);
     let read: unknown;
     try {
@@ -464,7 +459,7 @@ export function useCommand<K extends CommandOperationId>({ operation, readback: 
       if (controller.signal.aborted) return;
       if (seen.done) { shown(); return; }
       const reason = seen.data === undefined ? null : (check.reason as ((data: unknown) => string | null) | undefined)?.(seen.data) ?? null;
-      setProgress({ phase: "late", message: reason || (seen.data === undefined && check.unread) || NOT_STARTED, failed });
+      setProgress({ phase: "late", message: reason || NOT_STARTED, failed });
       settleLate(client, check, controller.signal, shown);
     }, () => {
       // Unmounted or replaced by a newer command: nothing to show.
@@ -580,6 +575,12 @@ export function useSoilTargetWrite() {
 const DISABLEABLE = /^L(0[124-9]|10)$/;
 const heartbeatStale = (ingestor: Freshness) => ingestor.stale || ingestor.age_s === null || ingestor.age_s > HEARTBEAT_FRESH_S;
 const controllerReporting = (climate: Freshness) => climate.age_s !== null && climate.age_s <= CLIMATE_REPORTING_S;
+/**
+ * True when an answer that lists nothing running is proof of it: the ingestor runs and the controller's data is not stale
+ * (120 s). API-02 lists nothing for a silent controller and keeps its last relay states for up to 300 s, so "reporting" is
+ * not enough.
+ */
+const currentReport = ({ ingestor, climate }: Pick<Now["freshness"], "ingestor" | "climate">) => !heartbeatStale(ingestor) && controllerReporting(climate) && !climate.stale;
 /** The wet lines in API-02 `running` (the entries with a `line_id`), within the Stop's scope. */
 export function runningLines(now: Pick<Now, "running"> | null | undefined, scope: string | null = null): string[] {
   const ids = (now?.running ?? []).map((entry) => entry.line_id).filter((id): id is string => typeof id === "string" && id.length > 0);
@@ -610,7 +611,7 @@ export type StopReport = {
   readonly running: readonly string[];
   /** API-IRR-01's engine flag before the Stop: null while that read fails or has not answered. */
   readonly engine: boolean | null;
-  /** A read made after the Stop lists no open wet relay in its scope. */
+  /** A read made after the Stop, with a current controller report, lists no open wet relay in its scope. */
   readonly confirmed: boolean;
   /** For a Stop of one line: that line, and the other lines the same read lists as running. */
   readonly line?: string | null;
@@ -625,7 +626,7 @@ export const STOP_NOT_KNOWN: StopResult = { kind: "failure", message: "It is not
  * True when a failed Stop certainly changed nothing: the session had ended, or the BFF or the API refused it. A timeout, a
  * cut connection, a 5xx or an unreadable answer may come after the Stop was stored, so it is not known.
  */
-const stopRefused = (caught: unknown) => caught instanceof SessionEnded || (caught instanceof ApiError && caught.status >= 400 && caught.status < 500);
+export const stopRefused = (caught: unknown) => caught instanceof SessionEnded || (caught instanceof ApiError && caught.status >= 400 && caught.status < 500);
 
 /**
  * The one Stop result (screens §1.4), the first that holds: no answer after the Stop, so not known; the ingestor not
@@ -639,10 +640,12 @@ export function stopResult({ running, engine, confirmed, line = null, others = [
     const since = at && Number.isFinite(Date.parse(at)) ? ` since ${shortTime(at)}` : "";
     return { kind: "failure", message: `Stop saved but not sent: ingestor not running${since}.`, detail: "Running drips end on their own timer; close the spigot if water must stop now.", disable: [] };
   }
-  if (!confirmed || !controllerReporting(freshness.climate)) {
+  if (!confirmed || !currentReport(freshness)) {
     return { kind: "failure", message: "The controller hasn't confirmed the stop.", detail: "Close the spigot to stop water now.", disable: [] };
   }
-  const message = line && others.length ? `Stopped ${lineDisplayName(line)}. Still running: ${others.map(lineDisplayName).join(", ")}.` : "Stopped every running valve.";
+  const message = line && others.length ? `Stopped ${lineDisplayName(line)}. Still running: ${others.map(lineDisplayName).join(", ")}.`
+    // Nothing was seen running, so the Stop stopped nothing the page knows of: water that still flows is another matter.
+    : running.length === 0 ? "No valve reads open. If water still flows, close the spigot." : "Stopped every running valve.";
   if (engine === false) return { kind: "success", message, detail: "VPD misting and fog can still start on their own.", disable: [] };
   if (engine === null) return { kind: "success", message, detail: "VPD misting, fog and the next scheduled run can still start on their own.", disable: [] };
   return {
@@ -715,12 +718,11 @@ export function useStop() {
       inFlight.current = false;
     }
     setPhase("confirming");
-    void readAfterStop(client, lineId, due).then(({ first, last }) => {
+    void readAfterStop(client, (now) => runningLines(now, lineId).length === 0, due).then(({ first, last, confirmed }) => {
       if (generation.current !== run) return;
       setPhase("idle");
       toast.show(stopToast(stopResult({
-        running: [...new Set([...before, ...runningLines(first, lineId)])], engine, line: lineId,
-        confirmed: last !== null && runningLines(last, lineId).length === 0,
+        running: [...new Set([...before, ...runningLines(first, lineId)])], engine, line: lineId, confirmed,
         others: lineId ? runningLines(last).filter((id) => id !== lineId) : [],
         freshness: last?.freshness ?? null,
       })));
@@ -730,11 +732,13 @@ export function useStop() {
   return { stop, sending: phase === "sending", confirming: phase === "confirming" };
 }
 
+export type AfterStop = { readonly first: Now | null; readonly last: Now | null; readonly confirmed: boolean };
 /**
- * API-02 read anew every 5 s after a Stop, until an answer decides (no open wet relay in scope, or no current controller
- * report) or the result is `due`: the first and the newest answer, null when none came. Each answer also goes to the page.
+ * API-02 read anew every 5 s after a Stop (of water, or of the runs by hand) until an answer with a current controller
+ * report is `clear`, an answer says that nobody reports, or the result is `due`. It gives the first and the newest answer,
+ * null when none came, and whether the newest is that proof. Each answer also goes to the page.
  */
-async function readAfterStop(client: QueryClient, scope: string | null, due: number): Promise<{ first: Now | null; last: Now | null }> {
+export async function readAfterStop(client: QueryClient, clear: (now: Now) => boolean, due: number): Promise<AfterStop> {
   let first: Now | null = null;
   let last: Now | null = null;
   for (let left = due - Date.now(); left > STOP_LAST_READ_MS; left = due - Date.now()) {
@@ -746,8 +750,11 @@ async function readAfterStop(client: QueryClient, scope: string | null, due: num
       continue;
     }
     first ??= last;
+    // A poll still out may have left before the Stop: its answer must not replace this one.
+    await client.cancelQueries({ queryKey: NOW_QUERY_KEY, exact: true });
     client.setQueryData(NOW_QUERY_KEY, last);
-    if (runningLines(last, scope).length === 0 || heartbeatStale(last.freshness.ingestor) || !controllerReporting(last.freshness.climate)) break;
+    if (currentReport(last.freshness) && clear(last)) return { first, last, confirmed: true };
+    if (heartbeatStale(last.freshness.ingestor) || !controllerReporting(last.freshness.climate)) break;
   }
-  return { first, last };
+  return { first, last, confirmed: false };
 }

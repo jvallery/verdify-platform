@@ -803,8 +803,8 @@ test.each(VIEWS)("an operator's Stop all water on %s sends one API-IRR-07 with n
 });
 
 test.each([
-  ["writes-off", STOPPED],
-  ["before-engine", "Stopped every running valve. VPD misting and fog can still start on their own."],
+  ["writes-off", STOPPED.replace("Stopped every running valve.", "No valve reads open. If water still flows, close the spigot.")],
+  ["before-engine", "No valve reads open. If water still flows, close the spigot. VPD misting and fog can still start on their own."],
 ])("Stop all water stays enabled and sends one API-IRR-07 under %s", async (name, result) => {
   const api = open("/water", { fixture: name });
   await load();

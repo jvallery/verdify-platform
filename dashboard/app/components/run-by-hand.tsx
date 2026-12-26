@@ -17,15 +17,15 @@
  * Exports for the system lane (Equipment and Controller): `RunByHand` (the panel, with an optional `children` slot under
  * the runs, where Now puts the two lights) and `RestartController`.
  */
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatValue, leftWords, shortTime } from "../lib/format";
-import { SessionEnded, type BodyOf, type Now, type ParamsOf } from "../lib/operator-api";
+import { SessionEnded, apiWrite, newIdempotencyKey, type BodyOf, type Now, type ParamsOf } from "../lib/operator-api";
 import { READ_INTERVAL_MS, panelRead, readKey, useApiRead, useLawRead } from "../lib/queries";
 import { OperatorOnly } from "../lib/session";
 import { climateFresh, heartbeatFresh, useShellNow } from "../lib/shell";
 import { hasWords, words } from "../lib/words";
-import { newestNow, readback, useCommand, type CommandPhase, type Readback } from "../lib/writes";
+import { STOP_RESULT_MS, STOP_SEND_MS, newestNow, readAfterStop, readback, stopRefused, useCommand, writeError, type CommandPhase, type Readback } from "../lib/writes";
 import { Button } from "./button";
 import { useNow } from "./freshness";
 import { Panel, PanelError, type PanelState } from "./panel";
@@ -44,9 +44,8 @@ export const NOTHING_BY_HAND = "Nothing is running by hand.";
 export const RUNS_UNKNOWN = "What runs by hand is not known: no current controller report.";
 export const ENGINE_UNKNOWN = "Can't tell whether the controller has the irrigation firmware yet.";
 export const FAN_CAP_TEXT = "No temperature reading: a fan run stops after 15 minutes.";
-/** A Stop's readback after it: past this long it says that a run still shows, or that it is not known. */
-export const RUN_STOP_WINDOW_MS = 15_000;
-export const RUN_STOP_UNKNOWN = "Not known whether the run stopped: no current controller report";
+export const RUN_STOP_UNKNOWN = "It is not known whether the run stopped. Press Stop again.";
+export const RUN_STILL_ON = "The controller still reports a run by hand. Press Stop again.";
 /** The law's protection limits when API-30 has not said them (`LawTiming`). */
 const HOT_LIMIT_F = 100;
 const COLD_LIMIT_F = 40;
@@ -87,17 +86,11 @@ export function runWords(run: Now["overrides"][number], clock: number): string {
 
 /** Both the ingestor and the controller report: without them API-02 lists no run, which proves nothing. */
 const reporting = (now: Now) => heartbeatFresh(now.freshness.ingestor) && climateFresh(now.freshness.climate);
-/** A run's readback is its flag on in API-02 `overrides`; Stop's is none left on while the controller reports. */
+/** A run's readback is its flag on in API-02 `overrides`. */
 export function overrideReadback(_params: ParamsOf<"API-IRR-12">, body: BodyOf<"API-IRR-12">): Readback | null {
-  if (body.kind === "clear") {
-    return readback({
-      operationId: "API-02", windowMs: RUN_STOP_WINDOW_MS, unread: RUN_STOP_UNKNOWN, done: (now) => reporting(now) && now.overrides.length === 0,
-      reason: (now) => (reporting(now) ? "The controller still reports a run by hand" : RUN_STOP_UNKNOWN),
-    });
-  }
   return readback({ operationId: "API-02", done: (now) => now.overrides.some((run) => run.kind === body.kind) });
 }
-/** One run's command (or Stop's): API-IRR-12 with its readback, one request per press. */
+/** One run's command: API-IRR-12 with its readback, one request per press. */
 export function useRunCommand() {
   return useCommand({ operation: "API-IRR-12", readback: overrideReadback });
 }
@@ -142,15 +135,48 @@ export function RestartController() {
   </div>;
 }
 
+/**
+ * Stop for the runs by hand, held to what the water Stop is (`useStop`): the request has `STOP_SEND_MS`, the whole result
+ * `STOP_RESULT_MS` from the press, only a read made after it proves that no run is left, and an answer that may have come
+ * after the Stop was stored reads "not known". It can be pressed again as soon as the request has settled.
+ */
+function useStopRuns() {
+  const client = useQueryClient();
+  const [state, setState] = useState<{ phase: "idle" | "sending" | "confirming"; note: string | null; error: string | null }>({ phase: "idle", note: null, error: null });
+  const inFlight = useRef(false);
+  const generation = useRef(0);
+  const stop = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const press = ++generation.current;
+    const due = Date.now() + STOP_RESULT_MS;
+    setState({ phase: "sending", note: null, error: null });
+    try {
+      await apiWrite("API-IRR-12", {}, { kind: "clear" }, newIdempotencyKey(), { signal: AbortSignal.timeout(STOP_SEND_MS) });
+    } catch (caught) {
+      setState(stopRefused(caught) ? { phase: "idle", note: null, error: writeError(caught).message } : { phase: "idle", note: RUN_STOP_UNKNOWN, error: null });
+      return;
+    } finally {
+      inFlight.current = false;
+    }
+    setState({ phase: "confirming", note: null, error: null });
+    const { last, confirmed } = await readAfterStop(client, (now) => now.overrides.length === 0, due);
+    if (press !== generation.current) return;
+    setState({ phase: "idle", note: confirmed ? null : last?.overrides.length ? RUN_STILL_ON : RUN_STOP_UNKNOWN, error: null });
+  };
+  return { stop, sending: state.phase === "sending", confirming: state.phase === "confirming", note: state.note, error: state.error };
+}
+
 /** Stop: API-IRR-12 `{kind: "clear"}`, which ends every run by hand. */
 // The run buttons carry their whole name as aria-label as well as in a hidden span: a browser works a name out of the
 // content with a space around the hidden span ("Run the fans , 15 min"), and the label is the name as it is written.
 function StopRuns({ name, label = "Stop" }: { name?: string; label?: string }) {
-  // With no answer the Stop may have arrived all the same, so the readback runs then too.
-  const command = useCommand({ operation: "API-IRR-12", readback: overrideReadback, readbackAfter: (error) => error.status === 0 });
+  const { stop, sending, confirming, note, error } = useStopRuns();
   return <span className="run-stop">
-    <Button write variant="stop" busy={command.sending} aria-label={name && !command.sending ? `${label}: ${name}` : undefined} onClick={() => void command.send({}, { kind: "clear" })}>{label}{name && <span className="screen-reader">{`: ${name}`}</span>}</Button>
-    <CommandNote phase={command.phase} message={command.message} error={command.error} />
+    <Button write variant="stop" busy={sending} aria-label={name && !sending ? `${label}: ${name}` : undefined} onClick={() => void stop()}>{label}{name && <span className="screen-reader">{`: ${name}`}</span>}</Button>
+    {confirming && <span className="state-note">Waiting for the controller</span>}
+    {note && <span className="field-error" role="alert">{note}</span>}
+    {error && <span className="field-error" role="alert">{error}</span>}
   </span>;
 }
 function StartRun({ run }: { run: (typeof RUNS)[number] }) {

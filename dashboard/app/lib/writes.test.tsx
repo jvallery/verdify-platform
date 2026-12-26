@@ -669,6 +669,9 @@ test("the Stop result is the first rule that holds; L03 and fog are never offere
   expect(stopResult(base)).toMatchObject({ kind: "success", disable: ["L01", "L02"] });
   expect(stopResult({ ...base, confirmed: false })).toMatchObject({ kind: "failure", message: "The controller hasn't confirmed the stop." });
   expect(stopResult({ ...base, freshness: null })).toEqual(STOP_NOT_KNOWN);
+  // Data over 120 s old may be a controller that has just gone silent: its last relay states are no proof.
+  expect(stopResult({ ...base, freshness: { ...fresh, climate: { ...fresh.climate, age_s: 130, stale: true } } })).toMatchObject({ kind: "failure" });
+  expect(stopResult({ ...base, running: [] })).toMatchObject({ kind: "success", message: "No valve reads open. If water still flows, close the spigot.", disable: [] });
   expect(stopResult({ ...base, line: "L01", others: ["L04"] })).toMatchObject({ kind: "success", message: "Stopped Wall drip. Still running: Center mister." });
   expect(stopResult({ ...base, freshness: { ...fresh, climate: { ...fresh.climate, age_s: 301 } } })).toMatchObject({ message: "The controller hasn't confirmed the stop." });
   expect(stopResult({ ...base, confirmed: false, freshness: { ...fresh, ingestor: { ...fresh.ingestor, age_s: 181 } } })).toMatchObject({ message: "Stop saved but not sent: ingestor not running since 10:41." });
