@@ -320,7 +320,7 @@ test("with the engine, the same options read REQUESTED, then CONFIRMED by the ha
   expect(text(document.querySelector('[data-limit="L04"]'))).toMatch(/^14 \/ 130 min.*60 min kept for VPD/);
 });
 
-test("Site today's limits: Change opens each one's Settings drawer, the hard limit says nothing is exempt, and a viewer gets no Change (#1349, W-27)", async () => {
+test("Site today's limits: Change opens each one's Settings drawer, the hard limit names the emergency fog exemption, and a viewer gets no Change (#1349, W-27)", async () => {
   open("/water");
   await load();
   const saf4 = within(document.querySelector<HTMLElement>('[data-limit="saf4"]')!).getByRole("link");
@@ -330,7 +330,7 @@ test("Site today's limits: Change opens each one's Settings drawer, the hard lim
   expect(budget.getAttribute("href")).toBe("/settings?edit=mister_water_budget_gal");
   expect(text(document.querySelector('[data-limit="saf4"]'))).toContain("Nothing is exempt from this limit.");
   await press(screen.getByRole("button", { name: "About Daily mist and fog limit" }));
-  expect(text(screen.getByRole("dialog"))).toContain("nothing is exempt from this limit");
+  expect(text(screen.getByRole("dialog"))).toContain("Emergency fog is exempt from this limit");
   // No bare firmware term, no exemption and no upper-case budget label anywhere on the page.
   expect(text(document.querySelector(".wat-site-list"))).not.toMatch(/SAF-4|SOFT BUDGET|survival|exempt\b(?! from this limit)/);
   cleanup(); stopFixtureApi();

@@ -42,6 +42,16 @@ test("an occurrence's span: done, planned, running, will not run, missed, and an
   expect(occurrenceKey({ slot_id: 11, planned_start: "2026-11-04T14:35:00Z" })).toBe("11-1793802900");
 });
 
+test("a week cell names unknown outcomes and shows a gap for both past days and today", () => {
+  const { agenda, status } = set("in-band");
+  const data = { ...agenda, occurrences: [occurrence({ planned_start: "2026-11-02T14:35:00Z", status: "done", outcome: "unknown" })] };
+  for (const today of [TODAY, "2026-11-03"]) {
+    const cell = weekCells(TODAY, { agenda: data, lines: status.lines, today, first: TODAY, last: "2026-11-08" })[0];
+    expect([cell.summary, cell.level, cell.missed]).toEqual(["1 unknown", null, 0]);
+    expect(weekCellName(cell)).toContain("1 unknown");
+  }
+});
+
 test("a degraded_only fallback window is conditional, never a planned run: ahead it runs only if VPD sensing fails, past and unrun it was not needed (#1308 visual QA 6)", () => {
   const fallback = { degraded_only: true };
   const note = "only while VPD sensing is degraded";

@@ -34,7 +34,7 @@ export type DeliverySummary = {
   readonly state: "confirmed" | "requested" | "not_confirmed";
 };
 export function deliverySummary(rows: readonly DeliveryRow[]): DeliverySummary {
-  const waiting = rows.filter((row) => row.setting.state === "requested");
+  const waiting = rows.filter((row) => row.setting.state !== "confirmed" && row.setting.state !== "not_confirmed");
   const failing = rows.filter((row) => row.setting.state === "not_confirmed");
   const confirmedAt = rows.map((row) => row.setting.desired?.confirmed_at ?? null).filter((at): at is string => at !== null).sort().at(-1) ?? null;
   return { total: rows.length, waiting, failing, confirmedAt, state: failing.length ? "not_confirmed" : waiting.length ? "requested" : "confirmed" };

@@ -144,6 +144,8 @@ test("an earlier review opens its summary in place", async () => {
 test("earlier reviews page by the cursor, and a poll reads every page shown again", async () => {
   const { api } = await open({ fixture: "in-band" }, OPERATOR, 4);
   expect(panel("Earlier reviews").querySelectorAll(".rv-earlier-row")).toHaveLength(3);
+  // Health includes later pages before the person asks to display them.
+  expect(text(document.querySelector("[data-tile=failures] .metric-meta"))).toBe("Of 9 reviews since 3 Oct.");
   fireEvent.click(screen.getByRole("button", { name: "Load older reviews" }));
   await settle();
   expect(panel("Earlier reviews").querySelectorAll(".rv-earlier-row")).toHaveLength(7);
@@ -152,8 +154,31 @@ test("earlier reviews page by the cursor, and a poll reads every page shown agai
   expect(panel("Earlier reviews").querySelectorAll(".rv-earlier-row")).toHaveLength(8);
   expect(screen.queryByRole("button", { name: "Load older reviews" })).toBeNull();
   expect(requests(api, "API-34").map((row) => row.path)).toEqual([
-    "/api/v1/reviews?limit=4", "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=8",
+    "/api/v1/reviews?limit=4", "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=8",
+    "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=8",
   ]);
+});
+
+test("health counts failures after the first 30 reviews, even past an out-of-order review date", async () => {
+  const api = startFixtureApi();
+  const respond = api.respond;
+  api.respond = (request) => {
+    const answer = respond(request.url?.includes("/v1/reviews") ? { ...request, url: "/api/v1/reviews" } : request);
+    if (!request.url?.includes("/v1/reviews") || !answer.body?.items?.length) return answer;
+    const item = answer.body.items[0];
+    const cursor = new URL(request.url, "http://fixture.invalid").searchParams.get("cursor");
+    answer.body.items = Array.from({ length: cursor ? 5 : 30 }, (_, index) => ({ ...item, id: 100 - (cursor ? 30 : 0) - index,
+      review_date: !cursor && index === 29 ? "2026-09-01" : "2026-10-31", status: cursor ? "failed" : "written" }));
+    answer.body.next_cursor = cursor ? null : "older";
+    return answer;
+  };
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  vi.stubGlobal("matchMedia", media({ fine: true }));
+  setTokens();
+  renderWithApi(<Review />, OPERATOR, "/review");
+  await settle();
+  expect(text(document.querySelector("[data-tile=failures] .metric-value"))).toBe("5 failures");
+  expect(text(document.querySelector("[data-tile=failures] .metric-meta"))).toBe("Of 34 reviews since 3 Oct.");
 });
 
 test("loading, then a failed read with Retry in each block, and STALE over the last page after a failed poll", async () => {

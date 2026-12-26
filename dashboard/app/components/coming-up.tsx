@@ -47,11 +47,13 @@ export function ComingUp({ irrigation }: ComingUpProps) {
   return <section className="now-next" id="coming-up" aria-labelledby="coming-up-title">
     <h3 className="now-sub" id="coming-up-title">Coming up · next {NEXT_H} h</h3>
     {agenda.failed && <Failed what="the schedules" onRetry={agenda.retry} />}
+    {settingsRead.error && <Failed what="the lights' settings" onRetry={() => void settingsRead.refetch()} />}
+    {equipmentRead.error && <Failed what="the lights' state" onRetry={() => void equipmentRead.refetch()} />}
     {agenda.pending && !items.length
       ? <><div className="skeleton now-skeleton-list" aria-hidden="true" /><p className="screen-reader">Loading what comes next</p></>
       : items.length
         ? <ol className="now-next-list">{items.map((item) => <NextRow key={item.key} item={item} clock={clock} />)}</ol>
-        : !agenda.failed && <p className="meta" data-coming="none">{NOTHING_NEXT}</p>}
+        : !agenda.failed && !settingsRead.error && !equipmentRead.error && <p className="meta" data-coming="none">{NOTHING_NEXT}</p>}
     {beforeEngine && <p className="meta" data-coming="engine">{RUNS_BEFORE_ENGINE}</p>}
     {later && <p className="meta now-later" data-coming="later"><span className="now-later-label">Later</span> {later}</p>}
   </section>;

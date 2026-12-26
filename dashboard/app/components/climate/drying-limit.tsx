@@ -118,7 +118,7 @@ export function DryingLimit({ variant = "drying", headingLevel = 2 }: DryingLimi
     onRetry={() => { law.retry(); settings.retry(); }} link={variant === "band" ? { to: "/climate/drying", label: "Drying" } : undefined}>
     <p className="drying-limit-value"><span className="drying-limit-number">{drying ? formatValue(drying.limit_kwh_per_kg, LIMIT_UNIT) : "—"}</span>
       <span className="meta"> in force on the controller{drying?.limit_kwh_per_kg !== null && drying ? `, ${words("limit_source", drying.limit_source)}` : ""}</span></p>
-    {variant === "band" && drying && <p className="meta">{drying.cost_kwh_per_kg === null ? "No price now: there is no outdoor reading."
+    {variant === "band" && drying && <p className="meta">{drying.cost_kwh_per_kg === null ? "No price now."
       : `The controller would pay ${formatValue(drying.cost_kwh_per_kg, LIMIT_UNIT)} to dry the air now.`}</p>}
     <p className="meta">The most the owner will pay in heat for each kilogram of water drying removes.</p>
     {setting ? <>

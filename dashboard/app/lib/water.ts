@@ -172,11 +172,11 @@ export function flowWords(leak: Leak): { readonly text: string; readonly tone?: 
 /**
  * The site limits in words (#1349), never the firmware's bare "SAF-4" or "SOFT BUDGET": what Now's water card, Water's Site
  * today and the limits strip call them, and what each one's info tip says (words.md: "daily mist and fog limit"). The hard
- * limit caps every mister relay's water plus fog, and nothing is exempt from it (screens section 3.1); the soft budget is
+ * limit caps routine mister and fog water; emergency fog is exempt. The soft budget is
  * `mister_water_budget_gal`, which the owner sets and which holds routine misting once reached.
  */
 export const SAF4_TERM = "Daily mist and fog limit";
-export const SAF4_HELP = "The hard limit on water through the misters and the fogger in one day. Once today's total reaches it, no mister and no fog runs again that day, whatever asks for it: nothing is exempt from this limit.";
+export const SAF4_HELP = "The hard daily limit on routine mist and fog water. Once today's total reaches it, routine misting and fog stop for the day. Emergency fog is exempt from this limit.";
 /** The tag beside its name on Now and Water (Jason, 2026-11-06, #1339): mist and fog is the primary daily water limit. */
 export const SAF4_PRIMARY = "hard daily limit";
 export const BUDGET_TERM = "Soft daily budget for mist and fog";

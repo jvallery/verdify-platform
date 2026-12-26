@@ -57,6 +57,17 @@ const openList = () => [...needsAction().querySelectorAll("ol.alert-list > li")]
 const group = (name: RegExp) => [...document.querySelectorAll<HTMLDetailsElement>("details.alert-group")].find((node) => name.test(text(node.querySelector("summary"))));
 const navCount = () => text(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("link", { name: /^Activity/ }));
 const logRows = () => [...logPanel().querySelectorAll("li.event")];
+
+test("a failed log refresh keeps the entries and shows a notice with Retry", async () => {
+  await open("/activity/log");
+  const before = logRows().length;
+  expect(before).toBeGreaterThan(0);
+  vi.mocked(fetch).mockRejectedValue(new Error("refresh failed"));
+  await advance(60_000);
+  expect(logRows()).toHaveLength(before);
+  expect(text(document.body)).toContain("Couldn't refresh activity. Showing the last successful read.");
+  expect(screen.getAllByRole("button", { name: "Retry" }).length).toBeGreaterThan(0);
+});
 const what = (node: Element) => plain(text(node.querySelector(".act-entry-what > .act-entry-text, .act-entry-what > details > summary")));
 const logLines = () => logRows().map(what);
 const logRow = (start: string) => {

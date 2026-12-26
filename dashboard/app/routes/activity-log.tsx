@@ -49,6 +49,7 @@ export default function ActivityLog() {
     <PageHeader view="activity-log" status={LOG_STATUS} />
     <LogFilters view={view} params={params} me={me} />
     <PanelErrorBoundary thing="the activity log" onRetry={() => void query.refetch()}>
+      {query.data && (query.isError || query.consecutiveFailures > 0) && <p className="fault" role="status">Couldn't refresh activity. Showing the last successful read. <Button onClick={() => void query.refetch()}>Retry</Button></p>}
       <LogList view={view} params={params} entries={entries} catalog={catalog} me={me} failed={query.isError && !query.data} pending={query.isPending}
         retry={() => void query.refetch()} more={query.data?.next_cursor ? { loading: loadingOlder, load: loadOlder } : null} />
     </PanelErrorBoundary>

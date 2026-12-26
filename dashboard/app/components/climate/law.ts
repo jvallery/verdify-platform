@@ -118,6 +118,13 @@ export const verdictTone = (state: string): "ok" | "warn" | "neutral" => (state 
 
 const mark = (ok: boolean | null | undefined): CheckMark => (ok === true ? "met" : ok === false ? "unmet" : "unknown");
 
+/** Explain a missing price only from the decision's evidence, never from the missing number alone. */
+export function missingPrice(view?: Pick<LawView, "inputs" | "drying">): string {
+  if (view?.inputs.outdoor.source === "none" || view?.drying.refused_reason === "no_outdoor") return "No price now: no outdoor reading.";
+  if (view?.drying.refused_reason === "not_drier" || view?.drying.checks.some((check) => check.id === "outdoor_drier" && check.ok === false)) return "No price now: outdoor air is not drier.";
+  return "No price now.";
+}
+
 /** The evidence beside each check, from the readings and thresholds API-30 serves; null where there is nothing to add. */
 function checkDetail(id: string, view: Pick<LawView, "inputs" | "drying">): string | null {
   const { inputs, drying } = view;
@@ -128,7 +135,7 @@ function checkDetail(id: string, view: Pick<LawView, "inputs" | "drying">): stri
       if (inputs.outdoor.source === "none") return "No outdoor reading.";
       return `Dew point outdoors ${formatValue(inputs.outdoor.dew_point_f, "°F")}, indoors ${formatValue(inputs.dew_point_f, "°F")}.`;
     case "worth_it":
-      if (drying.cost_kwh_per_kg === null) return `No price without an outdoor reading; the limit is ${formatValue(drying.limit_kwh_per_kg, "kWh/kg")}.`;
+      if (drying.cost_kwh_per_kg === null) return `${missingPrice(view)} The limit is ${formatValue(drying.limit_kwh_per_kg, "kWh/kg")}.`;
       return `Price ${formatValue(drying.cost_kwh_per_kg, "kWh/kg")}, limit ${formatValue(drying.limit_kwh_per_kg, "kWh/kg")}.`;
     case "warm_enough":
       return drying.min_temp_f === null ? null : `${formatValue(inputs.temp_f, "°F")}; venting needs at least ${formatValue(drying.min_temp_f, "°F")}.`;

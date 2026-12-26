@@ -115,7 +115,7 @@ export function PlantDrawer({ positions, cellCount, template, onClose, onSaved }
   const [crop, setCrop] = useState(template?.crop ?? "");
   const [variety, setVariety] = useState(template?.variety ?? "");
   const [perCell, setPerCell] = useState(template?.perCell ?? "1");
-  const [total, setTotal] = useState("");
+  const [total, setTotal] = useState<string | null>(null);
   const [day, setDay] = useState(template?.day ?? today(now));
   const [notes, setNotes] = useState("");
   const [replace, setReplace] = useState(false);
@@ -125,12 +125,13 @@ export function PlantDrawer({ positions, cellCount, template, onClose, onSaved }
   const names = useMemo(() => cropNames(catalog.data ?? null, recent.data ?? null), [catalog.data, recent.data]);
   const varieties = useMemo(() => varietiesOf(recent.data ?? null, crop), [recent.data, crop]);
   const each = wholeNumber(perCell);
-  const shownTotal = total !== "" ? total : cellCount > 0 && each !== null && Number.isFinite(each) ? String(cellCount * each) : "";
+  const shownTotal = total ?? (cellCount > 0 && each !== null && Number.isFinite(each) ? String(cellCount * each) : "");
   const save = async () => {
     const plants = wholeNumber(shownTotal);
     const problem = !crop.trim() ? { field: "crop", message: "Name the crop" }
       : cellCount > 0 && (each === null || Number.isNaN(each)) ? { field: "count_per_cell", message: "A whole number" }
       : plants !== null && Number.isNaN(plants) ? { field: "count", message: "A whole number, or leave blank if not counted" }
+      : !day ? { field: "planted_at", message: "Choose the planted date" }
       : day > today(now) ? { field: "planted_at", message: "Pick today or a day before" } : null;
     setTyped(problem);
     if (problem) return;
