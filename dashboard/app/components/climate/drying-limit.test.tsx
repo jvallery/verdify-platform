@@ -35,7 +35,7 @@ test("an operator sees the limit in force and its source, the stepper on the reg
   const field = screen.getByRole("textbox", { name: "New limit" }) as HTMLInputElement;
   expect(field.value).toBe("0.70");
   expect(text(panel())).toContain("Only the owner sets the limit");
-  fireEvent.click(screen.getByRole("button", { name: "Increase by 0.05" }));
+  fireEvent.click(screen.getByRole("button", { name: "Increase by 0.05 New limit" }));
   expect(field.value).toBe("0.75");
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await advance(0);

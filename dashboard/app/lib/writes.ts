@@ -13,8 +13,9 @@
  * - `useCropWrite`: API-CROP-07 to -13, the planting records (#1330).
  * - `useSoilTargetWrite`: API-SOIL-02, one zone's soil-moisture thresholds (#1345).
  *
- * One action, one key: an unchanged request after an unknown outcome reuses its key. A changed request or a known
- * outcome starts a new action, so two intended equal records remain possible.
+ * Crop records and schedule creation reuse a key for an unchanged request after an unknown outcome. A changed
+ * request or a successful answer starts a new action, so two intended equal records remain possible. Commands and
+ * state edits use a fresh key per press: a later press must act again, even after a stored failure or another edit.
  * While it is out the action is busy (the control reads "Sending…" and is disabled), and a second press sends nothing.
  * A non-GET is never automatically retried, and there is no Send again: the dispatcher re-sends on its own. Last write wins, and
  * `manual` is the only control flag: edit forms always send it (ticked unless unticked), inline switches send true,
@@ -135,7 +136,7 @@ type Send<T> = (key: string) => Promise<WriteResult<T>>;
  * The busy state and the one-request rule every hook shares. `run` makes the action's key, checks the client-side
  * bounds, sends once and maps a failure to words; while one is out, another `run` sends nothing.
  */
-function useAction() {
+function useAction(reuseUnknown = false) {
   const [state, setState] = useState<{ sending: boolean; error: WriteError | null }>({ sending: false, error: null });
   const inFlight = useRef(false);
   const uncertain = useRef<{ identity: string; key: string } | null>(null);
@@ -149,8 +150,9 @@ function useAction() {
     inFlight.current = true;
     // Include operation and target as well as the body; object key order is not a new intent.
     const identity = hashKey(request);
-    const key = uncertain.current?.identity === identity ? uncertain.current.key : newIdempotencyKey();
-    uncertain.current = { identity, key };
+    const previous = reuseUnknown && uncertain.current?.identity === identity ? uncertain.current : null;
+    const key = previous?.key ?? newIdempotencyKey();
+    uncertain.current = reuseUnknown ? { identity, key } : null;
     setState({ sending: true, error: null });
     try {
       const result = await send(key);
@@ -158,15 +160,15 @@ function useAction() {
       setState({ sending: false, error: null });
       return { ok: true, data: result.data, replayed: result.replayed };
     } catch (caught) {
-      // A refusal is a known outcome. A missing/unreadable answer or 5xx may follow a committed write.
-      if (caught instanceof SessionEnded || (caught instanceof ApiError && caught.status >= 400 && caught.status < 500)) uncertain.current = null;
+      // A refusal decides only this attempt, not an earlier attempt whose answer was lost.
+      if (!previous && (caught instanceof SessionEnded || (caught instanceof ApiError && caught.status >= 400 && caught.status < 500))) uncertain.current = null;
       const error = writeError(caught, options.unitsOf);
       setState({ sending: false, error });
       return { ok: false, error };
     } finally {
       inFlight.current = false;
     }
-  }, []);
+  }, [reuseUnknown]);
   const clearError = useCallback(() => setState((current) => (current.error ? { ...current, error: null } : current)), []);
   return { sending: state.sending, error: state.error, run, clearError };
 }
@@ -261,12 +263,12 @@ export function programBody<K extends ProgramOperationId>(operation: K, body: Bo
  * success it refetches API-IRR-01 and API-IRR-02, whose item then reads REQUESTED ("rev 43 sending",
  * `programSyncText`) and is read every 5 s until its `sync` is `confirmed` from `irr_program_id`, or "Not confirmed:
  * <reject>" after 5 min. Before the irrigation firmware (`engine: false`) it stays REQUESTED with "Applies with the
- * irrigation firmware". Each hook keeps its own request's key until the outcome is known.
+ * irrigation firmware". Creation keeps its key through an unknown outcome; edits get a fresh key per press.
  * `unitsOf` gives a field's refusal its unit ("Must be 0–130 min").
  */
 export function useProgramWrite<K extends ProgramOperationId>(operation: K, { onSaved, unitsOf }: { onSaved?: (data: Parsed<K>) => void; unitsOf?: (field: string | null) => FieldUnits } = {}) {
   const client = useQueryClient();
-  const action = useAction();
+  const action = useAction(operation === "API-IRR-03");
   const latest = useLatest({ onSaved, unitsOf });
   const { run } = action;
   const send = useCallback(async (params: ParamsOf<K>, body: BodyOf<K>): Promise<WriteOutcome<Parsed<K>>> => {
@@ -552,7 +554,7 @@ export type CropOperationId =
  */
 export function useCropWrite<K extends CropOperationId>(operation: K) {
   const client = useQueryClient();
-  const action = useAction();
+  const action = useAction(true);
   const { run } = action;
   const send = useCallback(async (params: ParamsOf<K>, body: BodyOf<K>) => {
     const outcome = await run((key) => apiWrite(operation, params, body, key), [operation, params, body]);
