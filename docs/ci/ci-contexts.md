@@ -111,7 +111,7 @@ whether the build works (`buildcheck()` in `ci/gha/verdify_path_impact.py`):
 
 - its Dockerfile or an ignore file;
 - a copied file that a `RUN` line depends on: the package and lock files, and for the lab publisher
-  all of `site/`, whose tests the build runs. `RUN_READS` lists the commands that do not depend on
+  all of `site/`, whose type check (`tsc --noEmit`) and tests the build runs. `RUN_READS` lists the commands that do not depend on
   every copied file; a command that is not in the list does;
 - a copied file that is deleted, renamed or no longer a plain file.
 

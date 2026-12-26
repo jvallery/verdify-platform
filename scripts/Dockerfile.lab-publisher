@@ -60,6 +60,9 @@ RUN install -m 0755 /app/scripts/lab-publish-k3s.sh /usr/local/bin/lab-publish-k
     && mkdir -p /work \
     && chown -R 1000:1000 /opt/verdify-site /app /work
 
+# The type check of all of site/ (site/tsconfig.json). It writes no file: the image keeps no build info.
+RUN npx tsc --noEmit --incremental false
+
 RUN npm test -- quartz/plugins/transformers/grafana-defer.test.ts \
       quartz/plugins/emitters/contentIndex.test.ts quartz/components/scripts/search.test.ts \
       quartz/util/fileTrie.test.ts quartz/util/path.test.ts
