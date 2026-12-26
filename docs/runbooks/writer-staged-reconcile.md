@@ -5,8 +5,7 @@ the controller to the desired values in ordinary paced passes. Nothing waits
 for an approval file, a preview, halted-run custody or a forward handoff, and
 no ordinary pass logs `blocked_stage` or `blocked_broad_restore`. The old
 approval, rollback, recovered-confirmation and confirmed-halt procedures and
-`scripts/prepare-writer-stage.py` are retired. Staging survives only in the C1
-qualification overlay (below).
+their script are retired, and so is the C1 qualification overlay.
 
 ## How a pass converges
 
@@ -15,10 +14,8 @@ qualification overlay (below).
    the VPD-high moisture guardrails, heap deferral, the writer Lease and
    `VERDIFY_DEVICE_WRITE_ENABLED`. A value is a change when it differs from the
    last push or from its current-generation cfg readback.
-2. The drift probe and the C1 overlay see the full change set first. When
-   neither owns the pass, the ordinary pass sends at most
-   `MAX_RECONNECT_COMMANDS = 12` commands. When more than 12 changes remain,
-   they go oldest difference first (`shared.delivery_differing_since`), then by
+2. A pass sends at most `MAX_RECONNECT_COMMANDS = 12` commands. When more than
+   12 changes remain, they go oldest difference first (`shared.delivery_differing_since`), then by
    parameter name. A value already sent on this connection that the controller
    has not taken goes after every value not yet sent (least recently sent
    first), so resends never crowd out new values.
@@ -54,10 +51,8 @@ whenever its stage changes (and once after each ingestor start):
 |---|---|
 | `ordinary` | Nothing left over after this pass |
 | `paced <sent>/<pending>` | This pass sent `<sent>` of `<pending>` changes, for example `paced 12/20`; the rest go in the next passes |
-| `held:c1` | The C1 qualification overlay owns the pass |
 | `held:heap` | Heap deferral held every command (rows `deferred_heap_pressure`) |
 | `held:lease` | The writer Lease was not held, so no command could be sent |
-| `held:drift_probe` | A drift-probe phase in flight held this pass (at most its 4-minute confirmation deadline) |
 | `held:readbacks` | The connection's readback replay is incomplete, so nothing was computed or sent. Normal for a few minutes after a connect; an inventory that stays empty never completes |
 
 ```bash
@@ -79,8 +74,7 @@ operator switches count like any other. It is a warning after 15 minutes and
 critical (it pages) after 45: "N settings not reaching the controller since HH:MM
 UTC", with `differing`, up to 20 `params` and `oldest_since`. Escalation re-opens
 an acknowledged row, so the page is not lost to an earlier acknowledgement. It
-resolves when nothing differs. No dispatcher stage exempts it (the `held:c1`
-exemption is gone), and an ingestor restart cannot hide it; if the read fails, an
+resolves when nothing differs. No dispatcher stage exempts it, and an ingestor restart cannot hide it; if the read fails, an
 open row stays open. A parameter with no readback in the last day is not judged,
 and neither are the legacy band scalars (`temp_low`, `temp_high`, `vpd_low`,
 `vpd_high`) while `diagnostics.band_source` is `onchip_curve` or `corridor`: the
@@ -89,27 +83,17 @@ controller restart opens nothing for a value the dispatcher re-pushes within 15
 minutes.
 The dashboard's stuck-delivery banner reads this alert.
 
-`plan_not_delivered` is retired with plan writing (packages 4.2 and 5.1): the
-daily review task resolves any open row once after the release and nothing raises
-it again.
-
 An open stuck row whose settings aged out of the 60-day request window stays open
 while the controller still differs. `activity_start_hour` and
 `gl_main_sunset_hour` read one hour early from 2026-11-02 to 11-03 local midnight,
 probably the daylight-saving change; expect the same at the next change until the
 controller's handling of these hours is confirmed.
 
-Since `sensor_offline` is raised per device for the hydro probe and the
-controller diagnostics, its first pass after the release opens one
-`device.hydro_probe` row (the long-silent probe columns) and closes the per-column
-rows as replaced. A silence whose `sensor_pattern` names a column no longer
-matches that device row.
-
 When it fires, read `dispatcher_stage`, then the writer logs and the device:
 
 ```bash
 kubectl -n verdify-prod logs deploy/verdify-ingestor -c ingestor --since=30m \
-  | grep -E 'writer_reconcile|writer_dispatch|writer_delivery|dispatcher_stage|writer_drift_probe|c1_qualification'
+  | grep -E 'writer_reconcile|writer_dispatch|writer_delivery|dispatcher_stage'
 scripts/k3s-smoke.sh device-monitor
 ```
 
@@ -117,42 +101,14 @@ Paced passes log `writer_reconcile reason=paced ... action=paced`, then
 `action=wake` or `action=wait`; `writer_reconcile ... action=incomplete` and an open
 `esp32_push_failed` alert name failed commands.
 
-## Halted-run files
+## Old files on the state volume
 
-At start-up, before the task loop, the ingestor renames (never deletes) every
-`writer-stage-*.json` file (state, approval, preview, recovery and their
-receipts), `writer-policy-hold.json`, and a `writer-drift-state.json` that is
-not `complete` together with `writer-drift-approval.json`, into
-`/srv/verdify/state/archived/<UTC yyyymmddThhmmssZ>/` on the retained
-`verdify-ingestor-state` PVC. It logs one `halted_run_archive` line per file.
-Nothing reads these files after VD-62; keep them as history.
-
-`overlays/prod` still sets `VERDIFY_AUTONOMOUS_POLICY_STAGING=1` for ingestor
-images released before VD-62; VD-62 images ignore it. Remove it in a separate
-change once the release pin carries VD-62.
-
-```bash
-kubectl -n verdify-prod exec deploy/verdify-ingestor -c ingestor -- ls -R /srv/verdify/state/archived
-```
-
-## Staging that remains: the C1 qualification overlay
-
-The C1 qualification overlay ([`docs/runbooks/c1-qualification-overlay.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/runbooks/c1-qualification-overlay.md)) and
-its restore to the ordinary base still stage, through `c1_overlay.choose()`,
-`physical_fence()` and `finish()` with their own worksheet and state files
-(`c1-qualification-*.json`). Each of its stages stays at or below 12 commands
-and waits for durable confirmation. While it owns a pass the stage reads
-`held:c1`.
+Files under `/srv/verdify/state/archived/` on the claim `verdify-ingestor-state` come from the staged writer that VD-62
+replaced. Nothing reads or writes them. Keep them as history.
 
 ## Verify after a release
 
-After the ingestor restarts on a VD-62 image, with no operator action:
+After the ingestor restarts, with no operator action:
 
 - the newest `setpoint_changes` row is less than 600 s old;
-- `dispatcher_stage` reads `ordinary` once convergence finishes;
-- the ingestor logs no `blocked_stage` or `blocked_broad_restore` line:
-
-```bash
-kubectl -n verdify-prod logs deploy/verdify-ingestor -c ingestor --since=2h \
-  | grep -cE 'action=(blocked_stage|blocked_broad_restore)'   # expect 0
-```
+- `dispatcher_stage` reads `ordinary` once convergence finishes.

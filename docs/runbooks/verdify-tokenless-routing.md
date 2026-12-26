@@ -1,8 +1,13 @@
-# Tokenless tier-2 Verdify routing (#1006)
+# The inner proxy verdify-traefik and its route file
 
-Jason chose the file-provider migration on October 20, 2026. Traefik v3.7.1's [CRD client](https://github.com/traefik/traefik/blob/v3.7.1/pkg/provider/kubernetes/crd/client.go#L207-L250) always starts Secret and ConfigMap informers and waits for their caches. Removing Secret permissions from that provider cannot meet both no-Secret-access and working-route acceptance. The file provider needs no Kubernetes identity or RBAC.
+`verdify-traefik` reads its routes from a file and has no access to the Kubernetes API: no token, no Role, no Binding.
+Traefik's Kubernetes provider always wants to read Secrets, so the file provider replaced it in October 2026 (#1006).
 
-The existing tier-2 `IngressRoute` and `Middleware` documents carrying `traefik-tier=verdify` remain the source contracts. `scripts/generate-verdify-traefik-file.py` renders prod and projects those HTTP rules into `deploy/k8s/overlays/prod/traefik/generated-routes.yaml`. It preserves match rules, priority, middleware order, identity-header stripping and backend Service names/ports; it refuses unsupported TLS, cross-namespace, multi-backend and unknown-service/middleware semantics. Keep adding route/Middleware changes to their existing owner source, regenerate, and run the routing tests. The shared tier-1 route stays unchanged.
+## Change a route
+
+The source is the `IngressRoute` and `Middleware` documents with the label `traefik-tier=verdify`.
+`scripts/generate-verdify-traefik-file.py` turns the render of `overlays/prod` into
+`deploy/k8s/overlays/prod/traefik/generated-routes.yaml`. Never edit that file by hand. Change the document, then:
 
 ```sh
 python scripts/generate-verdify-traefik-file.py
@@ -10,10 +15,23 @@ python scripts/generate-verdify-traefik-file.py --check
 python -m pytest -q tests/test_verdify_traefik_file.py tests/test_verdify_traefik_placement.py
 ```
 
-The content-hashed ConfigMap is mounted as a read-only directory. Updating it changes the Deployment's referenced name and rolls the two stateless edge replicas with maxUnavailable=0. The proxy uses only the file provider, has token automount disabled on both Pod and ServiceAccount, and has no Role or Binding. The generated file owns the internal `/ping` router (`ping.manualRouting=true`), so a file that does not load cannot pass readiness/liveness. The internal ping entrypoint is not a public Service port.
+It keeps match rules, priorities, the order of middlewares, removed identity headers, and Service names and ports. It
+refuses TLS, a Service in another namespace, more than one backend, and a Service or middleware that does not exist.
 
-Backends are stable in-namespace Service DNS names, resolved and load-balanced by Kubernetes. This removes endpoint discovery from the proxy. The Grafana render route still targets the existing cache Service and retains its cookie settings, but the proxy no longer selects individual cache Pod IPs: the cookie now selects the Service upstream, not an individual cache replica. Do not claim identical per-browser cache-Pod affinity. Verify real anonymous iframe/PNG rendering and repeated cache behavior after rollout; no durable cache data or storage is changed.
+The file is in a ConfigMap whose name holds its hash. A changed route therefore rolls the two replicas, one after the
+other, with the next full sync. The first hop in front of this proxy is kept outside this repository.
 
-Deployment: inspect the full prod diff, merge the intended revision, and perform the documented exact-revision full nonpruning sync with fresh hooks. Verify new Pod UIDs, the generated ConfigMap mount, no Kubernetes arguments or projected API-token volume, loaded routes and all public paths before deleting the old ClusterRoleBinding and ClusterRole `verdify-traefik` by their exact UID. Update central ownership in the same delivery window. Verify all effective Kubernetes verbs for the ServiceAccount, including local/cluster Secret reads, are denied. Collect at least one hour of current-Pod logs and route checks before closing #1006.
+## How it behaves
 
-Rollback is a scoped inverse of the file-provider source/config. Keep the old RBAC metadata receipt as recovery information; restoring cluster-wide Secret access is not the default rollback. If routing fails before the rolling deployment becomes Ready, retain the healthy old replicas and diagnose the exact parser/backend error. Never alter shared tier-1 routing or relax token/RBAC restrictions to hide a bad generated file.
+- The file also holds the route of `/ping`, which the probes ask. A file that does not load never becomes Ready, and the
+  old pods go on serving.
+- Backends are Service names. Kubernetes chooses the pod, so the cookie of the Grafana route sticks to the Service and not
+  to one cache pod.
+
+## Check and way back
+
+The new pods run with the new ConfigMap, `/ping` answers, and every public name of the
+[smoke checks](prod-promotion.md#operator-checks) does.
+
+If the rollout stops, leave the old pods alone and read the parser's error in the new pod's log. The way back is to revert
+the change of the route and sync again. Do not give the proxy access to the Kubernetes API to get around a bad file.

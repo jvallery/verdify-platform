@@ -73,8 +73,9 @@ snapshot afterwards by exact name. Measured on 2026-12-06 on a copy of productio
 
 1. **Preconditions.** No sync operation is running on `verdify-prod-dark`; no node maintenance window is open on the
    node that holds `verdify-db-0` (the planned-maintenance Lease and `kubectl get nodes`); no CronJob in the namespace
-   is running (`k get jobs` shows none active), and none is due during the window (the nightly backup at 02:17 and the
-   base backup at 03:07 local time, the restore drill on Mondays at 02:47).
+   is running (`k get jobs` shows none active), and none is due during the window: the base backup at 03:07 UTC every
+   day, the restore drill at 02:47 UTC and the point-in-time drill at 04:37 UTC on Mondays, and the nightly backup
+   at 02:17 Denver time (08:17 UTC in summer, 09:17 UTC in winter).
 2. **The restorable copy, and the gate.** The restorable copy is the logical backup pair below, verified and restored
    by the drill. All three must hold before you go on:
    - a fresh logical backup: `k create job verdify-db-backup-pre-checksums --from=cronjob/verdify-db-backup` is

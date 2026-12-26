@@ -154,7 +154,7 @@ async def status() -> None:
     print(f"active: {'yes' if active else 'no'}")
     print(f"until: {until}")
     print(f"reason: {reason}")
-    print(f"restore setpoints captured: {restore_count}")
+    print(f"legacy restore setpoints (ignored): {restore_count}")
 
 
 def main() -> None:
@@ -170,7 +170,7 @@ def main() -> None:
         help="also request both greenhouse grow-light circuits off",
     )
 
-    subparsers.add_parser("disable", help="disable quiet mode and restore captured setpoints")
+    subparsers.add_parser("disable", help="end quiet mode; it changed no setpoint, so none is restored")
     subparsers.add_parser("status", help="show quiet mode state")
 
     args = parser.parse_args()

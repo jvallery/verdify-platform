@@ -1,15 +1,33 @@
-# MCP and writer outbound boundary (#1011 / #1022)
+# What may leave the cluster: the relay and the egress of MCP and the ingestor
 
-The product owns `verdify-outbound`, a two-replica fixed-host relay using the existing digest-pinned nginx image. Application pods have no direct Internet route. The one private service port exposes only Open-Meteo `/v1/forecast` (GET/HEAD); the former OpenAI `/v1/embeddings` port left with #1351 and the Slack `/api/chat.postMessage` port with #1352 (Slack decommissioned 2026-11-17). All other paths and CONNECT are refused. The relay selects its upstream hostname from immutable configuration, ignores caller Host/forwarding headers, refreshes DNS every 30 seconds, verifies the upstream TLS certificate and SNI with depth 3 for the cross-signed Open-Meteo chain, and logs neither request URLs nor authorization headers. Its own public-443 NetworkPolicy excludes private, metadata and cluster addresses, so a private DNS answer cannot open a private route.
+`verdify-outbound` (two replicas of nginx) is the only way of the product's programs to the internet. It has one service
+port and passes on one thing: `GET` or `HEAD` of `/v1/forecast` to Open-Meteo. It refuses every other path and `CONNECT`.
 
-MCP has its dedicated non-automounting ServiceAccount and database/DNS paths, and no relay port. The ingestor retains exactly one replica, Recreate and the fail-closed Lease. Its policy grants the exact ESP32 address on `6053`, the approved read-only Shelly meter on `502`, HA and its MQTT broker on `8123` and `1883`, namespace/pod-selected database, MQTT fan-out, Hermes, MCP and Frigate, exact Kubernetes Lease endpoints and the existing individually named read-only infrastructure metrics endpoints. There is no Internet or whole-VLAN CIDR in either application policy. Future dependencies require an explicit source change.
+- The upstream's name is fixed in its configuration. The caller's `Host` and forwarded headers are ignored.
+- It checks the upstream's certificate and name, with `proxy_ssl_verify_depth 3`. Open-Meteo's chain is longer than
+  nginx's default of 1 allows. If the relay reports `certificate chain too long`, raise the depth; never switch the check
+  off.
+- Its own NetworkPolicy `verdify-outbound-boundary` allows port 443 to public addresses only, so a DNS answer with a
+  private address opens no way in.
+- Its log holds neither the URL nor an authorization header.
 
-Ingestor placement keeps the existing general-worker selector and soft avoidance of the worker with flaky storage, preserving failover instead of hard-pinning; its device egress source set is the SNAT addresses of the two workers in `ingestor-resilience.patch.yaml`, so widen it only after the gateway source set grows. The setpoint server, whose only off-cluster peer is Home Assistant on the services VLAN, selects any worker outside the control plane. Read the actual eligible nodes and node addresses immediately before deployment and compare them with the gateway's rule; when they differ, the rule is changed outside this repository first. Firewall sources must use the observed SNAT behavior; a pod IP alone does not establish the UDM source.
+**MCP** reaches the database and DNS, and not the relay ([mcp-network-boundary.md](mcp-network-boundary.md)).
 
-Delivery uses one reviewed implementation and attended full non-pruning sync: relay/Service/identity/policy at wave 0, MCP at its existing wave 10, Hermes at 20 and the sole ingestor at 30, then the narrowed caller policies at wave 40. This keeps callers working through their old network policy until their new configuration is Ready. Existing migration/readiness hooks remain active. Preserve the previous release-pin and manifest revision as the rollback source; do not open a diagnostic ESP32 connection or perform an OTA.
+**The ingestor** reaches what its policies name: the controller, the power meters, Home Assistant and its MQTT broker, the
+database, the MQTT fan-out, Hermes, MCP, the cameras, the relay and the Kubernetes API for its writer Lease. There is no
+rule for the internet and none for a whole network. A new destination is a change of the policy in this repository.
 
-Before delivery, require exact-head native CI and immutable image build/pin receipts, inspect the full Argo diff for unrelated drift and promote the normal five-pin release set. After delivery require Synced/Healthy at the intended revision/digests, both relay replicas Ready, API/MCP tool smoke, denied direct public/private routes from both callers, exact relay path/method refusal, successful forecast through its configured client path, fresh passive HA/MQTT/DB/metrics evidence, a fresh held Lease and exactly one existing writer connection. Watch the ingestor five minutes for schema-validation drops.
+**Where they run.** The gateway in front of the controller's network also has a rule, by the address of the node. The
+ingestor therefore runs only on the workers named in `deploy/k8s/overlays/prod/ingestor-resilience.patch.yaml`. The rule is kept
+outside this repository and is widened first; only then may the list here grow. The pod's own address is not what the
+gateway sees.
 
-A bounded native nginx configuration-check Job succeeded and was UID-guardedly removed with its temporary ConfigMap; its sanitized receipt is in the sprint evidence directory. Render/unit/configuration checks alone are not live network acceptance. The delivery is done when the complete live check above has passed.
+## Check
 
-Live verification on October 21 found nginx default depth 1 rejecting the public Open-Meteo chain at Root YR (certificate chain too long). The same public chain verified at depth 3 against the exact relay trust bundle. Keep verification enabled; use depth 3 rather than weakening TLS or widening caller egress.
+- Both relay pods are Ready, and the newest forecast rows are fresh.
+- `scripts/k3s-smoke.sh smoke` and `device-monitor` pass: one connection to the controller, a held writer Lease.
+- From the MCP pod and the ingestor pod a direct connection to a public address fails.
+- After a change of the ingestor's policy: five minutes of its log without `ValidationError` or `row failed schema
+  validation`.
+
+Never open a second connection to the controller to test a path.

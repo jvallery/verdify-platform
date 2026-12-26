@@ -103,7 +103,8 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
 - **VERIFY the running firmware from telemetry, `diagnostics.firmware_version`, never from
   `firmware/artifacts/last-good.version`** (the rollback floor, which lags until a release is promoted):
   `scripts/verdify-db.sh prod -c "SELECT firmware_version, max(ts) FROM diagnostics WHERE firmware_version IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 1;"`
-- **The preflight is mandatory** (`scripts/firmware-deploy-preflight.sh`; both paths run it). No flash while
+- **The preflight is mandatory** (`scripts/firmware-deploy-preflight.sh`; `make firmware-deploy` runs it by itself; before a signed
+  flash you run it yourself). No flash while
   `alert_log` has an unresolved critical or legacy-high row other than `reservoir_out_of_range`; climate telemetry
   under 300 s old; controller-decision proof, which is the law's `climate_law_state` record under 120 s old and not
   reporting `no_temperature` or `humidity_invalid` (a build without the law falls back to the action-log proof); the

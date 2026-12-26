@@ -16,7 +16,7 @@ firmware freeze rules, replay/invariant checks, service restart checks, and
 post-deploy health validation.
 
 Next implementation sprint:
-[`docs/climate-authority-sprint-plan-2026-05-24.md`](climate-authority-sprint-plan-2026-05-24.md).
+[`docs/climate-authority-sprint-plan-2026-05-24.md`](https://github.com/jvallery/verdify-platform/blob/ecad3dd1c234ddbb827845e6083e64e4d67d893b/docs/climate-authority-sprint-plan-2026-05-24.md).
 It closes the live 2026-05-24 gap where `VENT_COOL_MIST_ASSIST` was selected
 while wet relays stayed off because climate evaporative assist was still
 coupled to crop direct-wet and fog clock windows.
@@ -352,4 +352,4 @@ Recommended implementation tasks:
 7. `F-CI-7`: Implement the Climate Authority sprint: split crop direct-wet
    windows from climate wet-assist authority, update planner intent guidance,
    and add structured action/effectiveness data. Canonical plan:
-   [`docs/climate-authority-sprint-plan-2026-05-24.md`](climate-authority-sprint-plan-2026-05-24.md).
+   [`docs/climate-authority-sprint-plan-2026-05-24.md`](https://github.com/jvallery/verdify-platform/blob/ecad3dd1c234ddbb827845e6083e64e4d67d893b/docs/climate-authority-sprint-plan-2026-05-24.md).

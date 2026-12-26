@@ -217,8 +217,8 @@ The procedure for a full sync whose hook takes such locks:
 A migration whose first line declares `-- verdify-migrate: first-command <statement>` (an extension update such as
 343, TimescaleDB 2.29.2 to 2.29.3) runs only when the hook is armed for exactly that statement. The hook is unarmed
 by default and is disarmed again once the migration is stamped. The armed state of #1830 is in #1955
-(`deploy/k8s/overlays/prod/migration-ledger.patch.yaml` and `deploy/k8s/overlays/prod/migrate-pause-check.yaml` at
-its merge commit), and the disarm is in #1963.
+(the patch `migration-ledger.patch.yaml` and the file `migrate-pause-check.yaml` of the production overlay, at its merge
+commit), and the disarm is in #1963.
 
 **An image with the new version goes out first, in a sync of its own.** The hook runs before a sync changes the
 StatefulSet. With both in one sync it would ask the old server for a version that the old image does not have: the hook
@@ -349,7 +349,7 @@ often as needed. Overrides need the documented reason-bearing environment values
 | Surface | Current value |
 |---|---|
 | Namespace | `verdify-prod` (plus `verdify-dashboard` for the dashboard web) |
-| Argo CD apps | `verdify-prod-dark` (manual sync, gated); `verdify-dashboard` (automated) |
+| Argo CD apps | `verdify-prod-dark` and `verdify-descheduler` (manual sync); `verdify-dashboard` and the one for the lab page texts (automated) |
 | Public URLs | lab, labs, graphs, api, mcp and dashboard (.verdify.ai) |
 | Database | `verdify-db` (TimescaleDB; single writer of device data: the ingestor) |
 | Device | the ingestor is the only controller connection (replicas 1, Recreate); the setpoint server is the second device-affecting writer (Home Assistant grow lights) |
@@ -361,8 +361,8 @@ Edge path: the Cloudflare tunnel (jvallery/network-infra) to the shared apps Tra
 
 ## 5. Where things are
 
-- Argo CD Application declarations: kept outside this repository. Three Applications sync its paths:
-  `verdify-prod-dark` (`deploy/k8s/overlays/prod`), `verdify-dashboard` (`deploy/k8s/dashboard`) and
-  `verdify-descheduler` (`deploy/k8s/descheduler`); `AGENTS.md` says how each is delivered.
+- Argo CD Application declarations: kept outside this repository. Four Applications sync its paths:
+  `verdify-prod-dark` (`deploy/k8s/overlays/prod`), `verdify-dashboard` (`deploy/k8s/dashboard`),
+  `verdify-descheduler` (`deploy/k8s/descheduler`) and the one for `deploy/k8s/lab-content`; `AGENTS.md` says how each is delivered.
 - Database dumps: the static PV `verdify-db-dumps-prod` (RWX), which the maintainer declares and copies off site; this repository declares only the PVC
   `verdify-prod/verdify-db-dumps`.

@@ -698,11 +698,13 @@ then recomputes in the same transaction each receipt they change: `fn_runtime_or
 every grantee on every relation the api and ingestor logins read, so any grant on a shared relation re-seals both,
 while `fn_mcp_runtime_boundary_digest` moves only with MCP's own grants. Applied migrations are never edited.
 The native qualification is `scripts/qualify-migration-successor.py <file> --fixture <fixture>` (VD-30), run
-against production before the merge: three sessions that each end in ROLLBACK (the file up to its `$successor$`
+before the merge. By default (`--target copy`, #1739) it runs on a disposable copy of production that it makes from the
+backup archive, and production sees one read-only session, which compares the ledger and the seals. `--target production`
+is for the case that no copy can be made; it takes exclusive locks there. Three sessions that each end in ROLLBACK (the file up to its `$successor$`
 block, whose live digests are the literals; the exact file with its receipts read back inside; a read-only pass
 after). It writes the fixture only when all of them hold, and `tests/test_NNN_*.py` fails until it does.
-It measures against the predecessor that is applied in production, because the `$predecessor$` block reads the
-live ledger row and receipts. A file whose merged predecessors are not applied yet names each one with
+It measures against the predecessor that is applied in production, because the `$predecessor$` block reads its
+ledger row and receipts. A file whose merged predecessors are not applied yet names each one with
 `--apply-first <file>` (VD-39), in filename order: both write sessions apply and stamp it first, as
 `db/apply-migrations.sh` would, under the same bounds, and the fixture records the files (`applied_first`) and the
 seals they leave (`applied_first_seals`). `--native-fixture <file>` runs a migration's own checks at the end of the

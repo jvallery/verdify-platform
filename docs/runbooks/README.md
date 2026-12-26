@@ -25,7 +25,7 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [phase4-drop-316-restore.md](phase4-drop-316-restore.md) | Restoring the objects migration 316 dropped |
 | [drop-archives.md](drop-archives.md) | Writing the archive a drop migration needs; the record of every drop archive |
 | [portable-stateful-recovery.md](portable-stateful-recovery.md) | Moving or recovering a stateful pod |
-| [ingestor-source-spool.md](ingestor-source-spool.md) | The ingestor's source spool |
+| [ingestor-source-spool.md](ingestor-source-spool.md) | Readings wait in the ingestor's queues, or you go back to an older ingestor |
 | [writer-staged-reconcile.md](writer-staged-reconcile.md) | How the ingestor converges the controller to the desired values |
 | [ha-grow-light-writer-ownership.md](ha-grow-light-writer-ownership.md) | The grow-light writer through Home Assistant |
 | [outbound-boundary.md](outbound-boundary.md) | The `verdify-outbound` relay and egress |
@@ -33,7 +33,7 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [mcp-client-attribution.md](mcp-client-attribution.md) | How MCP events are attributed to a client |
 | [public-api-load-bounds.md](public-api-load-bounds.md) | The public API's request bounds |
 | [grafana-saved-public.md](grafana-saved-public.md) | Public sharing of the product Grafana dashboards |
-| [database-credential-rotation.md](database-credential-rotation.md) | Rotating the application database password |
+| [database-credential-rotation.md](database-credential-rotation.md) | Rotating the password of any database login |
 | [mcp-call-audit.md](mcp-call-audit.md) | What the MCP audit log records of a call |
 | [mcp-network-boundary.md](mcp-network-boundary.md) | The MCP server's ServiceAccount and egress |
 | [mcp-observer-probe.md](mcp-observer-probe.md) | The `observer` identity that checks MCP from outside |
@@ -42,9 +42,9 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 
 What rings the phone, and what nobody is told: [../observability/alerts.md](../observability/alerts.md).
 
-`band-lineage-qualification.md` records a finished qualification. The other records of finished work
+The records of finished work
 (qualifications, cutovers, rehearsals, retired experiments) are at
 [0c957370](https://github.com/jvallery/verdify-platform/tree/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/runbooks). `ARGOCD.md`,
-`docs/RELEASE-CHECKLIST.md` and `docs/agents/validation-boundaries.md` were removed as second copies
+`RELEASE-CHECKLIST.md` and `validation-boundaries.md` were removed as second copies
 of the delivery description; their last version is at
 [b6c0247a](https://github.com/jvallery/verdify-platform/tree/b6c0247a5796cd74fdcac0b18207d72558f582c7).

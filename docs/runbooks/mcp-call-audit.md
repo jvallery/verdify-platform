@@ -1,9 +1,24 @@
-# MCP dispatch audit (#1010)
+# What the MCP audit log records of a call
 
-Each authorized dispatch produces one `mcp_tool_call` JSON event after completion, exception or cancellation, with the authenticated audience, the request actor (`actor`: `iris`, `agent:<name>`, `agent:admin` or null; VD-59), registered tool, conservative read/write-capable classification, result class, duration and transport peer. Mixed-action tools remain write-capable even for their read actions. A completed dispatch is not a claim that a requested business action succeeded. Existing authorization denials remain separate (`mcp_tool_authz_denial`; a named agent's denial also carries `agent`, its name) and do not produce an allowed-call event. A call without a known token is refused before it reaches a tool and leaves `mcp_transport_authn_denial`; without any token that line comes at most once an hour from each pod, because probes call that way every few seconds.
+Each authorized call leaves one `mcp_tool_call` JSON event when it ends, also when it fails or is cancelled. It holds:
 
-Tokens, arguments, results, exception messages, session identifiers and forwarded-header values are excluded. The production entry point installs one dedicated JSON handler; the root/Uvicorn logging level cannot silence or duplicate these events. Existing authorization, tool bodies, inputs and outputs are unchanged.
+- the authenticated audience and the actor: `iris`, `agent:<name>`, `agent:admin` or null;
+- the tool and whether it can write. A tool with read and write actions counts as one that can write, also for a read;
+- the class of the result, the duration and the transport peer.
 
-`peer_ip` is explicitly the transport peer. Forwarded-header claims are ignored, including when a caller forges CF-Connecting-IP or X-Forwarded-For. No pod-wide CIDR trust or Uvicorn forwarded-header bypass is enabled. Public external-client attribution remains open until the network-owned trusted-origin path in network-infra#743 is accepted; #1007 still requires confirmation of the named external client before issuing its Access/audience credentials. This source packet does not close those acceptance criteria.
+A completed call does not say that the action it asked for succeeded.
 
-Delivery selects only the reviewed MCP image, preserving the other release pins and the ingestor. Verify the exact image on both ready MCP replicas, normal Hermes calls in both Pod logs and Loki, and unchanged authenticated 23-tool inventory. Read-only operator probes may confirm the audit event; no synthetic setpoint, plan, Slack, or other write is required.
+| Event | When |
+|---|---|
+| `mcp_tool_call` | An allowed call has ended |
+| `mcp_tool_authz_denial` | A known token asked for a tool it may not use. For a named agent it carries `agent`, its name |
+| `mcp_transport_authn_denial` | A call without a known token, refused before it reaches a tool. Without any token at most one line an hour from each pod, because probes call that way every few seconds |
+
+Tokens, arguments, results, exception texts, session ids and forwarded headers are never in it. The server writes these
+events with a handler of its own, so no log level hides or doubles them.
+
+`peer_ip` is the transport peer. A forged `CF-Connecting-IP` or `X-Forwarded-For` changes nothing.
+[mcp-client-attribution.md](mcp-client-attribution.md) says how to find the client of a public call.
+
+To read them: `kubectl -n verdify-prod logs -l app.kubernetes.io/component=mcp --since=1h --prefix | grep '"event": *"mcp_'`. There
+are two replicas, and each holds only its own calls. A read-only call is enough to see that the log works.

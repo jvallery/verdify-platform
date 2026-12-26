@@ -7,15 +7,13 @@
       "kind": "service",
       "notes": "First-party image built by build.yml; runs verdify-api, verdify-operator-api and the greenhouse-brief CronJob. Runtime support follows python-3.13.",
       "installed": {
-        "digest": "sha256:96dfab6bac8b6fa53849b8136bd0f30960254fb6867737765715aa6431e584fa",
+        "version": "main",
         "image": "verdifyconsultancy/verdify-api",
-        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from api/Dockerfile)",
-        "read_at": "2026-12-21"
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images, which holds the running digest (built from api/Dockerfile)"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
-        "latest": "main",
-        "checked": "2026-11-18"
+        "latest": "main"
       },
       "support": {
         "policy": "rolling",
@@ -27,15 +25,13 @@
       "kind": "service",
       "notes": "First-party image built by build.yml. Runtime support follows python-3.13.",
       "installed": {
-        "digest": "sha256:3558b27112e3be71943489c374b6966577087fdd1fa5551bf6509b6a45de1241",
+        "version": "main",
         "image": "verdifyconsultancy/verdify-mcp",
-        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from mcp/Dockerfile)",
-        "read_at": "2026-12-21"
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images, which holds the running digest (built from mcp/Dockerfile)"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
-        "latest": "main",
-        "checked": "2026-11-18"
+        "latest": "main"
       },
       "support": {
         "policy": "rolling",
@@ -47,15 +43,13 @@
       "kind": "service",
       "notes": "First-party image; runs verdify-ingestor and the vision CronJob.",
       "installed": {
-        "digest": "sha256:c88f3deee5602078ff8146c555d34b8236e44e9df061120a752e28222b0f1d2c",
+        "version": "main",
         "image": "verdifyconsultancy/verdify-ingestor",
-        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from ingestor/Dockerfile)",
-        "read_at": "2026-12-21"
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images, which holds the running digest (built from ingestor/Dockerfile)"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
-        "latest": "main",
-        "checked": "2026-11-18"
+        "latest": "main"
       },
       "support": {
         "policy": "rolling",
@@ -65,17 +59,15 @@
     {
       "component": "verdify-migrate",
       "kind": "service",
-      "notes": "First-party PreSync migration image on postgres:16-alpine (sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93).",
+      "notes": "First-party PreSync migration image on postgres:16-alpine (the digest is in db/Dockerfile.migrate).",
       "installed": {
-        "digest": "sha256:eb7a859337dc04f66a49131d8a2df49a0edd17f7411b5bd1ba477b072f4ea8a5",
+        "version": "main",
         "image": "verdifyconsultancy/verdify-migrate",
-        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from db/Dockerfile.migrate)",
-        "read_at": "2026-12-21"
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images, which holds the running digest (built from db/Dockerfile.migrate)"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
-        "latest": "main",
-        "checked": "2026-11-18"
+        "latest": "main"
       },
       "support": {
         "policy": "rolling",
@@ -87,15 +79,13 @@
       "kind": "service",
       "notes": "First-party image. Runtime support follows python-3.13.",
       "installed": {
-        "digest": "sha256:e969c1eaed8baeedb38c24e8f3f97e64433c3b86c509659278b82780e121c306",
+        "version": "main",
         "image": "verdifyconsultancy/verdify-setpoint-server",
-        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from scripts/Dockerfile.setpoint-server)",
-        "read_at": "2026-12-21"
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images, which holds the running digest (built from scripts/Dockerfile.setpoint-server)"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
-        "latest": "main",
-        "checked": "2026-11-18"
+        "latest": "main"
       },
       "support": {
         "policy": "rolling",
@@ -107,15 +97,13 @@
       "kind": "service",
       "notes": "First-party image for the lab content CronJob. Runtime support follows nodejs-24-lab.",
       "installed": {
-        "digest": "sha256:7cd41a4b84f1f541b787d62d9ce7703f0ae503cd68e5babd488a6f527f22f6f9",
+        "version": "main",
         "image": "verdifyconsultancy/verdify-lab-publisher-k3s",
-        "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from scripts/Dockerfile.lab-publisher)",
-        "read_at": "2026-12-22"
+        "source": "deploy/k8s/overlays/prod/kustomization.yaml images, which holds the running digest (built from scripts/Dockerfile.lab-publisher)"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
-        "latest": "main",
-        "checked": "2026-11-18"
+        "latest": "main"
       },
       "support": {
         "policy": "rolling",
@@ -127,15 +115,13 @@
       "kind": "service",
       "notes": "First-party dashboard web tier (Application verdify-dashboard). Runtime support follows nodejs-24.",
       "installed": {
-        "digest": "sha256:863a5b8d58b6fb1099b7b4099ce3e1ce8a6af7623c196bb84edd6bbc9b557d8b",
+        "version": "main",
         "image": "verdifyconsultancy/verdify-dashboard-web",
-        "source": "deploy/k8s/dashboard/kustomization.yaml images (built from dashboard/Dockerfile)",
-        "read_at": "2026-12-21"
+        "source": "deploy/k8s/dashboard/kustomization.yaml images, which holds the running digest (built from dashboard/Dockerfile)"
       },
       "upstream": {
         "project": "https://github.com/jvallery/verdify-platform",
-        "latest": "main",
-        "checked": "2026-11-18"
+        "latest": "main"
       },
       "support": {
         "policy": "rolling",
@@ -155,8 +141,8 @@
       },
       "upstream": {
         "project": "https://github.com/timescale/timescaledb/releases",
-        "latest": "2.32.0",
-        "checked": "2026-11-18"
+        "latest": "2.32.3",
+        "checked": "2026-12-26"
       },
       "support": {
         "until": "2028-11-09",
@@ -343,7 +329,7 @@
       "upstream": {
         "project": "https://github.com/kubernetes-sigs/descheduler/releases",
         "latest": "v0.37.0",
-        "checked": "2026-11-18"
+        "checked": "2026-12-26"
       },
       "support": {
         "policy": "rolling",
@@ -362,8 +348,8 @@
       },
       "upstream": {
         "project": "https://www.python.org/downloads/",
-        "latest": "3.13.18 on 3.13; 3.15.2 newest",
-        "checked": "2026-11-18"
+        "latest": "3.13.18 on 3.13; 3.15.3 newest",
+        "checked": "2026-12-26"
       },
       "support": {
         "until": "2029-10-31",
@@ -442,8 +428,8 @@
       },
       "upstream": {
         "project": "https://nodejs.org/en/about/previous-releases",
-        "latest": "24.22.3 on 24; 26.13.1 newest",
-        "checked": "2026-11-18"
+        "latest": "24.24.0 on 24; 27.0.0 newest",
+        "checked": "2026-12-26"
       },
       "support": {
         "until": "2028-04-30",

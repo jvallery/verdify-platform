@@ -289,6 +289,7 @@ if in_part pure-logic; then
     tests/test_database_port.py
     tests/test_nightly_parity.py
     tests/test_no_site_addresses.py
+    tests/test_check_doc_links.py
     tests/test_egress_local_only.py
     tests/test_descheduler_enforce_source.py
     tests/test_local_only_guards.py
