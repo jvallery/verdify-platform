@@ -276,23 +276,23 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:abababababababababababababababababababababababababababababababab
+    digest: sha256:8c98e4836569080c7e6d25d9c388015b240d436c8a78ca42279763d88514983f
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:bc2305d5dbe0cc99f33e794ae6c1e2a348c7f57b32bd69b67878784c4ca9743d
+    digest: sha256:b459522045a325dd3acfead74728186c92418ce18e995bdd1e31447732a4936c
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:e52af078ad1e3d85f8ffd66e150c004836f1f350dd281e1e59e04212e715ba79
+    digest: sha256:8dedd3997593e226833cf1c8042d30a8ea93567cc23467af6093a675d59eef21
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:3baf60599f64b25da741e48ea7b1970b2d0aaabc27a6e5e3e6e0dd235af978f9
+    digest: sha256:5a56f82cdeb8ddd068427e01ad93b72b42667447bba8bde988299ea322a1f5fb
   # The grow-light writer. The #399 HA call allowlist confines this prod-only writer to the declared
   # main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream
   # @sha256 (zot custody copy, #1363) is pinned inline in the component.
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
-    digest: sha256:a98d84f486e4baa4be2dd0109cd079532fb92823fdffb83d8e11d1bfee2b45d7
+    digest: sha256:27449a6363a112b269dc222238f088df08d750dd3ba239f3a34488a60fcdc8b1
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:fd8cd976133a0fda7fe8aacbb7e1394892ebf8b7fca34b8e753dc675c5c2ece3
+    digest: sha256:7f7f88684487bbcc0a19f5df4c61f3d1eaa8514d170b40cf1a61aaaf589b90c0
