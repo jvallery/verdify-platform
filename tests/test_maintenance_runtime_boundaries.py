@@ -283,14 +283,8 @@ def test_the_dashboard_contract_binds_the_body_of_282_as_346_leaves_it():
     assert DASHBOARD_LOGIN not in module.contract_sql()  # the two maintenance duties' contract is unchanged
 
 
-def test_exact_new_profile_retains_275_body_and_bounds_function_drift():
-    ordinary = module._ordinary
-    profile = ordinary.sealed_sql_276()
-    assert profile.replace(
-        ordinary.seal_profile_sql(276, ordinary.SUCCESSOR_275), ordinary.seal_profile_sql(275, ordinary.SUCCESSOR_275)
-    ).startswith("(" + ordinary.sealed_sql_275())
-    assert ordinary.MAINTENANCE_MIGRATION[2] == hashlib.sha256(MIGRATION.read_bytes()).hexdigest()
-    assert "max(seq)" in profile and ")=276" in profile and ")=277" not in profile
+def test_the_contract_binds_the_function_bodies_of_276_as_346_leaves_them():
+    assert (276, MIGRATION.name, hashlib.sha256(MIGRATION.read_bytes()).hexdigest()) in module._ordinary.LEDGER
     sql = MIGRATION.read_text()
     found = {}
     for m in re.finditer(r"CREATE FUNCTION ([\w.]+)\(([^)]*)\)(.*?)AS (\$\w+\$)(.*?)\4;", sql, re.S):
@@ -503,20 +497,10 @@ def test_the_hook_names_no_dropped_duty_so_it_passes_before_and_after_its_roles_
     assert "writer_watchdog" not in str(calls) and "ha_backfill" not in str(calls)
 
 
-def test_the_contract_keeps_every_other_predicate_of_the_qualified_helper():
-    spec = importlib.util.spec_from_file_location(
-        "maintenance_bootstrap_qualified_329",
-        ROOT / "tests/fixtures/runtime-bootstrap-329/bootstrap-maintenance-runtime-roles.py",
-    )
-    qualified = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(qualified)
-    before, after = qualified.contract_sql(), module.contract_sql()
+def test_the_contract_holds_the_sealed_state_and_every_check_of_the_refresh_duty():
+    contract = module.contract_sql()
+    assert contract.startswith("(" + module._ordinary.sealed_sql() + " AND ")
     for check in module.duty_checks("matview_refresh"):
-        assert check in before and check in after
+        assert check in contract
     for signature, (sha, definer) in module.FUNCTIONS.items():
-        check = module.function_check(signature, sha, definer)
-        assert check in after, signature
-        # 346 took the tables that it drops out of the attestation's body.
-        old = qualified.FUNCTIONS[signature][0]
-        assert (old != sha) == signature.endswith(".fn_attest_login()")
-        assert module.function_check(signature, old, definer) in before, signature
+        assert module.function_check(signature, sha, definer) in contract, signature

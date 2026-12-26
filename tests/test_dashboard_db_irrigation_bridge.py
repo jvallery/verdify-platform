@@ -1,19 +1,9 @@
-"""VD-64 (#1177) on a private PostgreSQL: run and stop as the dashboard and MCP logins, and the ingestor's updates.
+"""Run and stop as the dashboard and the MCP login, and the ingestor's updates, on production's schema.
 
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a fresh loopback
-PostgreSQL with TimescaleDB and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``; without one this module skips.
-``irrigation_db_support.prepare_irrigation_tables`` builds M4, the dashboard login (282) and M3 (283) as
-#1153's test does. This file adds migration 280's statements (``activity_log``, verbatim), the two tables of
-db/schema.sql the bridge reads that the support leaves out (``setpoint_snapshot``, and ``crop_band_anchors``
-for 280's MCP grant), and stand-ins for grants production holds outside these migrations: MCP's 259 reads
-of ``system_state``, ``setpoint_snapshot`` and ``equipment_state``, and the dashboard login's M2b grants
-(VD-66's follow-up): SELECT on ``system_state`` and ``setpoint_snapshot``, and SELECT and INSERT on
-``activity_log`` with its sequence.
-
-The ingestor's ``CommandStore`` runs from ``ingestor/tasks/irrigation.py``'s own source, executed without
-importing or starting the ingestor. The writes commit (``recorded_write`` opens its own transaction), so each
-test starts from the seed: L01 enabled, ``irrig_wall_duration_min`` 12, both switches on, ``drip_wall`` off
-and ``irr_engine`` false.
+A run or a stop stores its command and its activity row in one transaction and wakes the ingestor; a refusal stores
+and wakes nothing. The ingestor's ``CommandStore`` runs from ``ingestor/tasks/irrigation.py``'s own source, without
+importing or starting the ingestor. The writes commit, so each test starts from the same rows: L01 enabled,
+``irrig_wall_duration_min`` 12, both switches on, ``drip_wall`` off and ``irr_engine`` false.
 """
 
 from __future__ import annotations
@@ -25,6 +15,7 @@ import uuid
 
 import irrigation_db_support as support
 import pytest
+from campaign_schema import OWNER
 from conftest import isolated_mutation_test_dsn
 
 from verdify_services.actor import Actor
@@ -42,23 +33,9 @@ pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST
 
 INGESTOR, MCP = "verdify_ingestor_runtime_login", "verdify_mcp_runtime_login"
 DASHBOARD = "verdify_dashboard_runtime_login"
-ACTIVITY_MIGRATION = support.REPO_ROOT / "db" / "migrations" / "280-desired-state-activity-log.sql"
-TASK = support.REPO_ROOT / "ingestor" / "tasks" / "irrigation.py"
 ACTORS = {DASHBOARD: Actor.person("jason", "operator"), MCP: Actor.agent("steward")}
 
-STAND_IN_GRANTS = """
-GRANT SELECT ON public.system_state, public.setpoint_snapshot, public.equipment_state TO verdify_mcp_runtime;
-GRANT SELECT ON public.system_state, public.setpoint_snapshot TO verdify_dashboard_runtime;
-GRANT SELECT, INSERT ON public.activity_log TO verdify_dashboard_runtime;
-GRANT USAGE ON SEQUENCE public.activity_log_id_seq TO verdify_dashboard_runtime;
-"""
 SEED = """
-DELETE FROM public.irrigation_ledger;
-DELETE FROM public.irrigation_command;
-DELETE FROM public.activity_log;
-DELETE FROM public.setpoint_snapshot;
-DELETE FROM public.equipment_state;
-DELETE FROM public.system_state;
 INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id) VALUES
     (now() - interval '30 seconds', 'irrig_wall_duration_min', 12, 'vallery'),
     (now() - interval '30 seconds', 'sw_irrig_enabled', 1, 'vallery'),
@@ -74,8 +51,8 @@ def run(coro):
     return asyncio.run(coro)
 
 
-async def connect(user: str | None = None):
-    return await asyncpg.connect(DSN, user=user) if user else await asyncpg.connect(DSN)
+async def connect(user: str = OWNER):
+    return await asyncpg.connect(DSN, user=user)
 
 
 async def admin(sql: str, *args):
@@ -96,38 +73,17 @@ async def counts() -> tuple[int, int]:
     return row["commands"], row["activity"]
 
 
-@pytest.fixture(scope="module")
-def database():
-    async def setup():
+@pytest.fixture(autouse=True)
+def seeded(campaign_dsn):
+    async def seed():
         conn = await connect()
         try:
-            await support.prepare_irrigation_tables(conn)
-            sections = support.schema_sections()
-            await conn.execute("SET ROLE verdify")
-            try:
-                await conn.execute(
-                    "\n".join(
-                        sections[(name, "TABLE", "public")] for name in ("setpoint_snapshot", "crop_band_anchors")
-                    )
-                )
-                await conn.execute(
-                    "SET search_path = pg_catalog, public, pg_temp;\n" + support.migration_body(ACTIVITY_MIGRATION)
-                )
-            finally:
-                await conn.execute("RESET search_path")
-                await conn.execute("RESET ROLE")
-            await conn.execute(STAND_IN_GRANTS)
+            await support.seed_program(conn)
+            await conn.execute(SEED)
         finally:
             await conn.close()
 
-    run(setup())
-
-
-@pytest.fixture(autouse=True)
-def seeded(database):
-    run(admin(SEED))
-    yield
-    run(admin(SEED))
+    run(seed())
 
 
 class Listener:
@@ -285,13 +241,10 @@ def test_each_refusal_stores_nothing_and_wakes_nothing(setup, kwargs, code):
     async def check():
         if setup:
             await admin(setup)
-        try:
-            async with Listener() as listener:
-                with pytest.raises(ServiceError) as excinfo:
-                    await as_login(MCP, lambda conn: writes.run(conn, ACTORS[MCP], line_id, **kwargs))
-                return excinfo.value.problem, await listener.settle(), await counts()
-        finally:
-            await admin("UPDATE public.irrigation_line SET enabled = true, paused_until = NULL WHERE line_id = 'L01'")
+        async with Listener() as listener:
+            with pytest.raises(ServiceError) as excinfo:
+                await as_login(MCP, lambda conn: writes.run(conn, ACTORS[MCP], line_id, **kwargs))
+            return excinfo.value.problem, await listener.settle(), await counts()
 
     problem, payloads, stored = run(check())
     assert problem.code == code and payloads == [] and stored == (0, 0)

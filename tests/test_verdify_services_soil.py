@@ -1,5 +1,5 @@
 """#1345 (migration 303): the soil-target service's pure parts, with no database. The grants, the order CHECK and the
-runtime logins' edits are qualified natively (db/qualification/303-soil-targets-fixture.sql)."""
+runtime logins' edits are tested in tests/test_dashboard_db_solar_and_soil.py."""
 
 import asyncio
 from datetime import UTC, datetime

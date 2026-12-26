@@ -1,74 +1,86 @@
-"""Migration 330 on a private TimescaleDB: only the climate and energy retention policies go.
+"""The climate and energy readings are kept for ever: no retention policy of theirs is left on a private TimescaleDB.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The test makes the five hypertables of migration 158, runs 158
-for their policies, then runs the statements between 330's $predecessor$ and $successor$ blocks: once with the climate
-and energy retention jobs, paused as production's are, and once more without them.
+The schema file holds tables, not the jobs of TimescaleDB. So the test makes hypertables of the campaign schema's
+tables and repeats, in their order, the calls with which the migrations add and remove compression and retention
+policies. A later migration that gives climate or energy a retention policy fails here. Then every retention job runs.
 """
 
 import asyncio
+import re
 from pathlib import Path
 
-from test_dashboard_db_band_compliance import OWNER, PRODUCTION_ROLES, as_admin, connect, private_dsn
+import asyncpg
+from campaign_schema import OWNER
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "db/migrations"
+POLICY = r"(?:add|remove)_(?:compression|retention)_policy"
+CALL = re.compile(rf"^SELECT (?:public\.)?({POLICY}\('(?:public\.)?(\w+)'[^;]*\));", re.M)
 KEPT = ("climate", "energy")
-TABLES = (*KEPT, "diagnostics", "esp32_logs", "setpoint_snapshot")
+COMPRESSED = (*KEPT, "diagnostics", "setpoint_snapshot")
+TRIMMED = ("diagnostics", "esp32_logs", "fixed_panel_native_events", "setpoint_snapshot", "weather_forecast")
+# The columns that a table wants besides its time, with their values.
+MORE = {
+    **dict.fromkeys(("climate", "energy", "diagnostics"), ("greenhouse_id", "'vallery'")),
+    "esp32_logs": ("level, message", "'info', 'text'"),
+    "setpoint_snapshot": ("parameter, value", "'temp_low', 60"),
+    "weather_forecast": ("fetched_at", "now()"),
+}
 
 
-def migration_body() -> str:
-    sql = (MIGRATIONS / "330-keep-climate-and-energy-readings.sql").read_text()
-    assert sql.count("END $predecessor$;") == 1 and sql.count("DO $successor$") == 1
-    return sql.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
+def calls() -> list[tuple[str, str]]:
+    """Each call of a policy function in the migrations, with its table."""
+    found = []
+    for path in sorted(MIGRATIONS.glob("*.sql")):
+        sql = re.sub(r"--[^\n]*", "", path.read_text())
+        here = CALL.findall(sql)
+        # 158 writes its calls in a loop. It repeats the policies of 050 and 060.
+        assert len(here) == len(re.findall(POLICY, sql)) or path.name.startswith("158-"), path.name
+        found += here
+    return found
 
 
-async def policies(conn) -> dict[tuple[str, str], tuple[int, bool, str]]:
-    rows = await conn.fetch(
-        "SELECT proc_name, hypertable_name, job_id, scheduled, config::text FROM timescaledb_information.jobs "
-        "WHERE proc_name IN ('policy_retention', 'policy_compression')"
-    )
-    return {tuple(row)[:2]: tuple(row)[2:] for row in rows}
-
-
-async def exercise(dsn: str) -> tuple[dict, dict, dict, dict]:
-    await as_admin(dsn, PRODUCTION_ROLES)
-    conn = await connect(dsn, OWNER)
+async def exercise(dsn: str) -> tuple[set, dict]:
+    conn = await asyncpg.connect(dsn, user=OWNER)
     try:
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
-        for table in TABLES:
-            await conn.execute(f"CREATE TABLE public.{table} (ts timestamptz NOT NULL, parameter text)")
-            await conn.execute(f"SELECT public.create_hypertable('public.{table}', 'ts')")
+        await conn.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery')")
+        exists = "SELECT to_regclass('public.' || $1) IS NOT NULL"
+        live = [(call, table) for call, table in calls() if await conn.fetchval(exists, table)]
+        tables = sorted({table for _, table in live})
         # Paused in the transaction that makes them: TimescaleDB's scheduler starts a new job at once, and could drop
         # the old rows below.
         async with conn.transaction():
-            await conn.execute((MIGRATIONS / "158-compression-retention-policies.sql").read_text())
+            for table in tables:
+                clock = "received_at" if table == "fixed_panel_native_events" else "ts"
+                await conn.execute(f"SELECT public.create_hypertable('public.{table}', '{clock}')")
+                await conn.execute(f"ALTER TABLE public.{table} SET (timescaledb.compress)")
+            for call, _ in live:
+                await conn.execute(f"SELECT public.{call}")
             await conn.execute(
                 "SELECT public.alter_job(job_id, scheduled => false) FROM timescaledb_information.jobs "
                 "WHERE proc_name IN ('policy_retention', 'policy_compression')"
             )
-        for table in TABLES:
+        for table, (columns, values) in MORE.items():
             await conn.execute(
-                f"INSERT INTO public.{table} VALUES (now() - interval '400 days', 'old'), (now(), 'new')"
+                f"INSERT INTO public.{table} (ts, {columns}) "
+                f"VALUES (now() - interval '400 days', {values}), (now(), {values})"
             )
-        before = await policies(conn)
-        await conn.execute(migration_body())
-        after = await policies(conn)
-        await conn.execute(migration_body())
-        again = await policies(conn)
-        for (proc, _), (job_id, _, _) in again.items():
+        jobs = await conn.fetch(
+            "SELECT proc_name::text, hypertable_name::text, job_id FROM timescaledb_information.jobs "
+            "WHERE proc_name IN ('policy_retention', 'policy_compression')"
+        )
+        for proc, _, job_id in jobs:
             if proc == "policy_retention":
                 await conn.execute(f"CALL public.run_job({job_id})")
-        rows = {table: await conn.fetchval(f"SELECT count(*) FROM public.{table}") for table in TABLES}
-        return before, after, again, rows
+        rows = {table: await conn.fetchval(f"SELECT count(*) FROM public.{table}") for table in MORE}
+        return {(proc, table) for proc, table, _ in jobs}, rows
     finally:
         await conn.close()
 
 
-def test_330_removes_the_climate_and_energy_retention_and_nothing_else():
-    before, after, again, rows = asyncio.run(exercise(private_dsn()))
-    gone = {("policy_retention", table) for table in KEPT}
-    assert len(before) == 9 and not any(scheduled for _, scheduled, _ in before.values())
-    assert after == {key: job for key, job in before.items() if key not in gone}
-    assert again == after
-    # Every retention job that is left has run: only climate and energy still hold their 400-day-old row.
-    assert rows == {table: 2 if table in KEPT else 1 for table in TABLES}
+def test_330_removes_the_climate_and_energy_retention_and_nothing_else(campaign_dsn):
+    policies, rows = asyncio.run(exercise(campaign_dsn))
+    assert policies == {("policy_compression", table) for table in COMPRESSED} | {
+        ("policy_retention", table) for table in TRIMMED
+    }
+    # Every retention job has run: only climate and energy still hold their 400-day-old row.
+    assert rows == {table: 2 if table in KEPT else 1 for table in MORE}

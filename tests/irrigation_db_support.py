@@ -1,13 +1,7 @@
-"""Database helpers for the irrigation minutes and tables tests (VD-39, #1154; VD-38, #1153).
+"""What the irrigation tests share: the rows that they start from, the expected minutes and two years of rows.
 
-``tests/test_dashboard_db_irrigation_minutes.py`` (M4) and
-``tests/test_dashboard_db_irrigation_tables.py`` (M3) use them on the private
-PostgreSQL that the CI campaign step starts; the irrigation
-reads (#1155) reuse the schema subset, the role setup, M3's setup and the
-production-sized generators for their own timing cases.
-
-Nothing here reaches production: every connection comes from
-``isolated_mutation_test_dsn()`` (a loopback ``verdify_test_*`` database).
+``expected_minutes`` computes the minutes by line, cause and day in plain Python, without the SQL that it checks. The
+production-sized generators serve the timing cases. The schema is production's (tests/campaign_schema.py).
 """
 
 from __future__ import annotations
@@ -16,7 +10,6 @@ import ast
 import bisect
 import datetime as dt
 import random
-import re
 import sys
 import types
 import uuid
@@ -26,13 +19,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_SQL = REPO_ROOT / "db" / "schema.sql"
-MINUTES_MIGRATION = REPO_ROOT / "db" / "migrations" / "281-irrigation-minutes-by-zone.sql"
 DAYS_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "irrigation_minutes_days.sql"
 DENVER = ZoneInfo("America/Denver")
 UTC = dt.UTC
 
-# Relay slug -> (line, zone, chemistry, cause): irrigation §3 and the M4 map.
+# Relay slug -> (line, zone, chemistry, cause), as fn_irrigation_minutes_daily has them.
 LINE_MAP = {
     "drip_wall": ("L01", "wall", "clean", "unknown"),
     "drip_wall_fert": ("L02", "wall", "fert", "feed"),
@@ -48,239 +39,72 @@ LINE_MAP = {
 }
 RELAYS = tuple(LINE_MAP)
 
-# The production objects M4 reads, taken verbatim from db/schema.sql (pg_dump
-# section headers), in dependency order. Foreign keys and triggers are left out.
-BASE_OBJECTS = (
-    ("greenhouses", "TABLE"),
-    ("greenhouses greenhouses_pkey", "CONSTRAINT"),
-    ("equipment_state", "TABLE"),
-    ("equipment_state_ts_idx", "INDEX"),
-    ("idx_equipment_state_equip", "INDEX"),
-    ("idx_equipment_state_greenhouse_equipment_ts", "INDEX"),
-    ("idx_equipment_state_ts", "INDEX"),
-    ("climate", "TABLE"),
-    ("climate_ts_idx", "INDEX"),
-    ("idx_climate_ts", "INDEX"),
-    ("data_gaps", "TABLE"),
-    ("data_gaps_id_seq", "SEQUENCE"),
-    ("data_gaps_id_seq", "SEQUENCE OWNED BY"),
-    ("data_gaps id", "DEFAULT"),
-    ("data_gaps data_gaps_pkey", "CONSTRAINT"),
-    ("water_meter_events", "TABLE"),
-    ("water_meter_events_id_seq", "SEQUENCE"),
-    ("water_meter_events_id_seq", "SEQUENCE OWNED BY"),
-    ("water_meter_events id", "DEFAULT"),
-    ("water_meter_events water_meter_events_pkey", "CONSTRAINT"),
-    ("water_meter_events water_meter_events_ts_source_meter_id_event_type_key", "CONSTRAINT"),
-    ("idx_water_meter_events_day", "INDEX"),
-    ("idx_water_meter_events_greenhouse_ts", "INDEX"),
-    ("idx_water_meter_events_ts", "INDEX"),
-    ("v_water_relay_runs", "VIEW"),
-    ("v_water_event_attribution", "VIEW"),
-    ("v_water_run_accounting", "VIEW"),
+# ── The rows that the irrigation tests start from, on production's schema (campaign_schema.py) ──
+
+# The first program: name, zone, kind, relay, equipment, water_system, device_idx, clean_partner, reserved, enabled,
+# vpd_member, schedule_member, daily_cap_min, vpd_reserve_min. With the three fallback windows of ``seed_program`` it is
+# the program of the vector "seed" in irrigation_program_vectors.json.
+LINE_COLUMNS = (
+    "name, zone, kind, relay, equipment, water_system, device_idx, clean_partner, reserved, enabled, "
+    "vpd_member, schedule_member, daily_cap_min, vpd_reserve_min"
 )
-DUTIES = ("verdify_api_runtime", "verdify_ingestor_runtime", "verdify_mcp_runtime")
-_HEADER = re.compile(
-    r"^--\n-- Name: (?P<name>.+?); Type: (?P<type>.+?); Schema: (?P<schema>.+?); Owner: .*\n--\n", re.M
-)
+LINES = {
+    "L01": ("Drip • Wall", "wall", "drip", "wall_drips", "drip_wall", "wall_drip_clean", 0, None, False, True,
+            None, None, 60, None),
+    "L02": ("Drip • Wall (Fert.)", "wall", "fert_drip", "wall_drips_fertilized", "drip_wall_fert", "wall_drip_fert",
+            1, "L01", False, False, None, None, 0, None),
+    "L03": ("Valve • Fert. Master", "supply", "master", "fertilizer_master_valve", "fert_master_valve", None, 2,
+            None, False, False, None, None, 0, None),
+    "L04": ("Mister • Center", "center", "mister", "center_mister", "mister_center", "center_mister_clean", 3, None,
+            False, True, True, False, 120, 60),
+    "L05": ("Drip • Center", "center", "drip", "center_drips", "drip_center", "center_drip_clean", 4, None, True,
+            False, None, None, 30, None),
+    "L06": ("Drip • Center (Fert.)", "center", "fert_drip", "center_drips_fertilized", "drip_center_fert",
+            "center_drip_fert", 5, "L05", True, False, None, None, 0, None),
+    "L07": ("Mister • South Wall", "south", "mister", "south_wall_mister", "mister_south", "south_mister_clean", 6,
+            None, False, False, False, False, 45, 15),
+    "L08": ("Mister • South Wall (Fert.)", "south", "fert_mister", "south_wall_mister_fertilized",
+            "mister_south_fert", "south_mister_fert", 7, "L07", False, False, None, None, 0, None),
+    "L09": ("Mister • West Wall", "west", "mister", "west_wall_mister", "mister_west", "west_mister_clean", 8,
+            None, False, False, False, False, 45, 15),
+    "L10": ("Mister • West Wall (Fert.)", "west", "fert_mister", "west_wall_mister_fertilized", "mister_west_fert",
+            "west_mister_fert", 9, "L09", False, False, None, None, 0, None),
+    "L11": ("Fog (AquaFog XE 2000)", "house", "fog", "fog_rly", "fog", "center_fog", 10, None, False, False, None,
+            None, 0, None),
+}  # fmt: skip
+# Every table that an irrigation test writes. The lines take their schedules, commands and ledger rows with them.
+WRITTEN = (
+    "irrigation_line", "irrigation_push", "equipment_state", "climate", "system_state", "data_gaps", "activity_log",
+    "water_meter_events", "alert_log", "setpoint_snapshot", "desired_state", "diagnostics",
+)  # fmt: skip
 
 
-def schema_sections(text: str | None = None) -> dict[tuple[str, str, str], str]:
-    """Split a pg_dump schema into its sections, keyed by (name, type, schema)."""
-    text = SCHEMA_SQL.read_text() if text is None else text
-    heads = list(_HEADER.finditer(text))
-    sections = {}
-    for index, head in enumerate(heads):
-        end = heads[index + 1].start() if index + 1 < len(heads) else len(text)
-        key = (head["name"], head["type"], head["schema"])
-        assert key not in sections, key
-        sections[key] = text[head.end() : end].replace("\\unrestrict", "-- unrestrict")
-    return sections
+async def seed_program(conn) -> None:
+    """Empty every table that the irrigation tests write, then the greenhouse, its eleven lines and the three
+    fallback windows on L04, all last written 30 days ago. The first new schedule gets the id 4."""
+    await conn.execute(f"TRUNCATE {', '.join(f'public.{name}' for name in WRITTEN)} RESTART IDENTITY CASCADE")
+    await conn.execute(
+        "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery greenhouse') ON CONFLICT DO NOTHING"
+    )
+    marks = ", ".join(f"${index}" for index in range(1, 16))
+    await conn.executemany(
+        f"INSERT INTO public.irrigation_line (line_id, {LINE_COLUMNS}, source, updated_by, updated_at) "
+        f"VALUES ({marks}, 'system', 'test', now() - interval '30 days')",
+        [(line_id, *line) for line_id, line in LINES.items()],
+    )
+    await conn.execute(
+        "INSERT INTO public.irrigation_slot (slot_id, line_id, days, start_kind, start_min, on_s, count, gap_s, "
+        "degraded_only, label, source, updated_by, created_at, updated_at) OVERRIDING SYSTEM VALUE "
+        "SELECT n, 'L04', 127, 'solar_noon', (n - 2) * 120, 45, 4, 60, true, 'sensor-fault backup', 'system', 'test', "
+        "now() - interval '30 days', now() - interval '30 days' FROM generate_series(1, 3) AS n"
+    )
 
 
-def base_schema_sql() -> str:
-    sections = schema_sections()
-    return "\n".join(sections[(name, kind, "public")] for name, kind in BASE_OBJECTS)
-
-
-GAP_LEDGER_MIGRATION = REPO_ROOT / "db" / "migrations" / "314-controller-health-and-gap-ledger.sql"
-
-
-def gap_ledger_sql(*, grants: bool = True) -> str:
-    """314's gap-replay ledger and v_data_gaps_unreplayed, taken from the delivered file (verdify_services.series.
-    GAPS_SQL reads the view). Needs public.data_gaps; with ``grants`` also the ingestor and dashboard duties."""
-    body = migration_body(GAP_LEDGER_MIGRATION)
-    start = body.index("CREATE TABLE public.gap_replay_quarters (")
-    last = "GRANT SELECT ON public.v_data_gaps_unreplayed TO verdify_dashboard_runtime;"
-    sql = body[start : body.index(last) + len(last)]
-    return sql if grants else re.sub(r"^GRANT [^;]*;\n?", "", sql, flags=re.M)
-
-
-HEALTH_COLUMN_MIGRATIONS = (
-    GAP_LEDGER_MIGRATION,
-    REPO_ROOT / "db" / "migrations" / "315-replayed-gaps-counter-check-and-health.sql",
-)
-
-
-def diagnostics_health_columns_sql(schema: str = "public") -> str:
-    """The twelve controller-health columns 314 and 315 add to diagnostics, taken from the delivered files, for a
-    diagnostics table built from the db/schema.sql dump (which predates them). Now (API-02), API-35 and the
-    diagnostics.* series keys read them. ``schema`` names the table's schema when a test builds it elsewhere."""
-    statements = [
-        statement
-        for path in HEALTH_COLUMN_MIGRATIONS
-        for statement in re.findall(r"^ALTER TABLE public\.diagnostics ADD COLUMN [^;]*;", path.read_text(), re.M)
-    ]
-    assert len(statements) == 12, statements
-    return "\n".join(statement.replace("public.diagnostics", f"{schema}.diagnostics") for statement in statements)
-
-
-ENERGY_COLUMNS_MIGRATION = REPO_ROOT / "db" / "migrations" / "248-shelly-source-interval-accounting.sql"
-OPERATOR_METRICS_MIGRATION = REPO_ROOT / "db" / "migrations" / "312-operator-metrics-reads.sql"
-
-
-def energy_view_sql(*, grants: bool = True) -> str:
-    """248's meter columns on an energy table built from the db/schema.sql dump, then 312's body: v_dashboard_energy
-    (the energy.* series keys read it) and, with ``grants``, its SELECT grants to the dashboard duty, which also cover
-    daily_band_compliance and daily_record, so both tables must exist first."""
-    (columns,) = re.findall(r"^ALTER TABLE public\.energy\b.*?;", ENERGY_COLUMNS_MIGRATION.read_text(), re.M | re.S)
-    body = migration_body(OPERATOR_METRICS_MIGRATION)
-    if not grants:
-        (body,) = re.findall(r"^CREATE VIEW public\.v_dashboard_energy AS.*?;", body, re.M | re.S)
-    return columns + "\n" + body
-
-
-def migration_body(path: Path = MINUTES_MIGRATION) -> str:
-    """The statements between a delivered file's predecessor and successor blocks."""
-    text = path.read_text()
-    start = text.index("END $predecessor$;") + len("END $predecessor$;")
-    end = text.index("DO $successor$")
-    return text[start:end]
-
-
-ROLES_SQL = """
-DO $roles$
-DECLARE duty text;
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verdify') THEN
-        CREATE ROLE verdify NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
-    END IF;
-    -- 217's and 259's shape: a NOLOGIN NOINHERIT duty and an INHERIT login
-    -- that is its only member.
-    FOREACH duty IN ARRAY ARRAY['verdify_api_runtime', 'verdify_ingestor_runtime', 'verdify_mcp_runtime'] LOOP
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = duty) THEN
-            EXECUTE format('CREATE ROLE %I NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE '
-                           'NOREPLICATION NOBYPASSRLS', duty);
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = duty || '_login') THEN
-            EXECUTE format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE '
-                           'NOREPLICATION NOBYPASSRLS', duty || '_login');
-            EXECUTE format('GRANT %I TO %I WITH ADMIN FALSE, INHERIT TRUE, SET TRUE', duty, duty || '_login');
-        END IF;
-    END LOOP;
-END
-$roles$;
-DROP SCHEMA IF EXISTS public CASCADE;
-CREATE SCHEMA public AUTHORIZATION verdify;
-GRANT USAGE ON SCHEMA public TO verdify_api_runtime, verdify_ingestor_runtime, verdify_mcp_runtime;
-"""
-
-
-async def prepare_database(conn, *, hypertable: bool = True, migration: Path = MINUTES_MIGRATION) -> bool:
-    """Owner, duties, the schema subset and the migration body, as the owner.
-
-    Returns whether equipment_state became a TimescaleDB hypertable (seven-day
-    chunks, like production) - only where the extension is installable.
-    """
-    # ROLES_SQL drops the schema public, and with it the extension, which the campaign made in production's version. This
-    # session has loaded that version, and TimescaleDB ends a session that would load a second one. The test image can
-    # hold a newer version too, which a CREATE EXTENSION without a version would take.
-    version = await conn.fetchval("SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
-    await conn.execute(ROLES_SQL)
-    timescale = False
-    if hypertable:
-        try:
-            same = f" VERSION '{version}'" if version else ""
-            await conn.execute(f"CREATE EXTENSION IF NOT EXISTS timescaledb{same}")
-            timescale = True
-        except Exception:  # noqa: BLE001 - a plain PostgreSQL keeps plain tables
-            if version:
-                raise
-            timescale = False
-    await conn.execute("SET ROLE verdify")
-    try:
-        await conn.execute(base_schema_sql())
-        if timescale:
-            await conn.execute(
-                "SELECT public.create_hypertable('public.equipment_state', public.by_range('ts', interval '7 days'))"
-            )
-        await conn.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery greenhouse')")
-        await conn.execute(migration_body(migration))
-    finally:
-        await conn.execute("RESET ROLE")
-    return timescale
-
-
-# ── M3 (VD-38, #1153): the irrigation tables on top of M4 ──────────────────────
-
-DASHBOARD_MIGRATION = REPO_ROOT / "db" / "migrations" / "282-dashboard-runtime-login.sql"
-TABLES_MIGRATION = REPO_ROOT / "db" / "migrations" / "283-irrigation-tables.sql"
-MCP_BOUNDARY_MIGRATION = REPO_ROOT / "db" / "migrations" / "259-mcp-ordinary-runtime-boundary.sql"
-# What M3's line-state view reads and what the logins must stay off, from db/schema.sql.
-M3_OBJECTS = (
-    ("system_state", "TABLE"),
-    ("system_state_ts_idx", "INDEX"),
-    ("setpoint_changes", "TABLE"),
-    ("setpoint_plan", "TABLE"),
-)
-# The dump predates these; production owns each with no grant to the logins tested here.
-# 259's armed-assignment function reads the two experiment tables (production has more
-# columns), and 282's attestor checks the dashboard login holds nothing on all five.
-M3_STAND_INS = """
-CREATE TABLE public.control_experiments (
-    experiment_id uuid PRIMARY KEY, greenhouse_id text NOT NULL, status text NOT NULL, armed_at timestamptz);
-CREATE TABLE public.control_assignments (
-    assignment_id uuid PRIMARY KEY, experiment_id uuid NOT NULL, status text NOT NULL,
-    valid_range tstzrange NOT NULL);
-CREATE TABLE public.effective_policy_vectors (id bigint PRIMARY KEY);
-CREATE TABLE public.policy_delivery_outbox (id bigint PRIMARY KEY);
-CREATE TABLE public.policy_exposures (id bigint PRIMARY KEY);
-"""
-
-
-def armed_context_sql() -> str:
-    """259's fn_mcp_armed_assignment_context(), its REVOKE and its MCP grant, verbatim."""
-    text = MCP_BOUNDARY_MIGRATION.read_text()
-    start = text.index("CREATE FUNCTION public.fn_mcp_armed_assignment_context()")
-    end = text.index("TO verdify_mcp_runtime;", start) + len("TO verdify_mcp_runtime;")
-    return text[start:end]
-
-
-async def prepare_irrigation_tables(conn, *, hypertable: bool = True) -> bool:
-    """M4's database (``prepare_database``), what M3 reads, then 282's and 283's bodies.
-
-    PUBLIC gets USAGE on public, as production's schema gives it (282's login relies on it).
-    282 creates roles, so its body runs as the connecting superuser; 283's runs as the owner
-    under the runner's search_path. Returns whether equipment_state is a hypertable.
-    """
-    timescale = await prepare_database(conn, hypertable=hypertable)
-    sections = schema_sections()
-    await conn.execute("GRANT USAGE ON SCHEMA public TO PUBLIC")
-    await conn.execute("SET ROLE verdify")
-    try:
-        await conn.execute("\n".join(sections[(name, kind, "public")] for name, kind in M3_OBJECTS))
-        await conn.execute(M3_STAND_INS)
-        await conn.execute(armed_context_sql())
-    finally:
-        await conn.execute("RESET ROLE")
-    await conn.execute(migration_body(DASHBOARD_MIGRATION))
-    await conn.execute("SET ROLE verdify")
-    try:
-        await conn.execute("SET search_path = pg_catalog, public, pg_temp;\n" + migration_body(TABLES_MIGRATION))
-    finally:
-        await conn.execute("RESET search_path")
-        await conn.execute("RESET ROLE")
-    return timescale
+async def make_hypertable(conn) -> None:
+    """equipment_state in chunks of seven days, as production has it."""
+    await conn.execute(
+        "SELECT public.create_hypertable('public.equipment_state', public.by_range('ts', interval '7 days'))"
+    )
 
 
 def load_irrigation_task() -> dict:
@@ -366,7 +190,7 @@ def coverage_days(first_row: dt.datetime, newest_climate: dt.datetime | None, ga
 
 
 def expected_minutes(edges, events, gaps, newest_climate, now) -> set[tuple]:
-    """The v_irrigation_minutes_daily rows the spec gives for these rows.
+    """The rows that fn_irrigation_minutes_daily has to give for these rows.
 
     ``events`` holds accepted deltas only: (greenhouse, ts, prior_ts, delta_gal,
     attribution_class). Gallons use the unbounded overlap rule of
@@ -417,7 +241,7 @@ def expected_minutes(edges, events, gaps, newest_climate, now) -> set[tuple]:
 
 
 async def read_inputs(conn):
-    """The rows the view reads, for the edge walk: same transaction, same now()."""
+    """The rows the function reads, for the edge walk: same transaction, same now()."""
     now = await conn.fetchval("SELECT now()")
     edges = [
         tuple(r)
@@ -562,8 +386,8 @@ async def load_production_sized(conn, edges, events, gaps) -> None:
     await conn.execute("ANALYZE public.equipment_state; ANALYZE public.water_meter_events; ANALYZE public.data_gaps")
 
 
-# Production-sized program rows (M3, #1153): the ledger and bridge commands the
-# redefined minutes view and reader probe for every run. Slot ids per line for the
+# Production-sized program rows: the ledger and bridge commands that the minutes
+# function probes for every run. Slot ids per line for the
 # generated occurrences; each (slot, local day, cause) occurs at most once.
 LEDGER_SLOTS = {
     "drip_wall": 10,

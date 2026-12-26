@@ -111,70 +111,11 @@ if in_part pure-logic; then
   PURE_LOGIC_TESTS=(
     tests/test_setpoint_listener_reconnect.py
     tests/test_portable_stateful_placement.py
-    tests/test_275_c0_delivery.py
-    tests/test_277_getter_delivery.py
-    tests/test_279_source_clock_delivery.py
-    tests/test_280_desired_state_delivery.py
-    tests/test_281_irrigation_minutes_delivery.py
-    tests/test_282_dashboard_login_delivery.py
-    tests/test_283_irrigation_tables_delivery.py
-    tests/test_284_dashboard_grants_delivery.py
-    tests/test_285_daily_scorecard_delivery.py
-    tests/test_286_lighting_policy_delivery.py
-    tests/test_287_retire_high_wind_delivery.py
-    tests/test_288_retire_irrigation_registry_delivery.py
-    tests/test_289_alert_silences_delivery.py
-    tests/test_290_band_compliance_delivery.py
-    tests/test_291_energy_daily_delivery.py
-    tests/test_293_crop_plantings_delivery.py
+    tests/test_schema_contract.py
     tests/test_crops_position_resolver.py
     tests/test_crops_control_boundary.py
-    tests/test_294_cortex_planner_delivery.py
-    tests/test_296_knowledge_embeddings_delivery.py
-    tests/test_301_greenhouse_brief_delivery.py
-    tests/test_302_planner_section_delivery.py
-    tests/test_303_soil_targets_delivery.py
-    tests/test_304_water_day_delivery.py
-    tests/test_305_band_dryout_delivery.py
-    tests/test_306_vpd_envelope_delivery.py
-    tests/test_307_climate_ppfd_delivery.py
-    tests/test_308_dli_par_delivery.py
-    tests/test_309_one_band_delivery.py
-    tests/test_310_daily_record_delivery.py
-    tests/test_311_one_compliance_definition_delivery.py
-    tests/test_312_operator_metrics_reads_delivery.py
-    tests/test_313_planner_review_delivery.py
     tests/test_daily_review_task.py
-    tests/test_314_controller_health_and_gap_ledger_delivery.py
     tests/test_observation_spool_projection.py
-    tests/test_315_replayed_gaps_counter_check_and_health_delivery.py
-    tests/test_316_experiment_v2_and_shadow_drops_delivery.py
-    tests/test_317_served_band_readers_and_relay_record_delivery.py
-    tests/test_318_retire_plan_cycle_lessons_delivery.py
-    tests/test_319_band_divergence_mode_delivery.py
-    tests/test_320_dashboard_projections_delivery.py
-    tests/test_321_ingestor_gap_reads_water_reset_delivery.py
-    tests/test_323_timescaledb_update_delivery.py
-    tests/test_324_frozen_climate_rows_delivery.py
-    tests/test_325_bloom_sparse_index_readers_delivery.py
-    tests/test_326_per_probe_band_compliance_delivery.py
-    tests/test_327_compressed_chunk_readers_delivery.py
-    tests/test_328_retired_runtime_logins_delivery.py
-    tests/test_329_grafana_water_attribution_facade_delivery.py
-    tests/test_330_keep_climate_and_energy_readings_delivery.py
-    tests/test_331_lab_site_views_delivery.py
-    tests/test_334_review_reads_weekly_checks_delivery.py
-    tests/test_335_water_and_power_counted_right_delivery.py
-    tests/test_336_retired_parts_delivery.py
-    tests/test_337_database_logins_delivery.py
-    tests/test_338_api_login_loses_unused_rights_delivery.py
-    tests/test_339_fast_reads_delivery.py
-    tests/test_340_true_charts_delivery.py
-    tests/test_341_objects_without_a_reader_delivery.py
-    tests/test_342_short_ledgers_delivery.py
-    tests/test_343_timescaledb_2_29_3_delivery.py
-    tests/test_344_stored_run_times_delivery.py
-    tests/test_345_to_349_delivery.py
     tests/test_daily_summary_stored_run_times.py
     tests/test_lab_export_csv.py
     tests/test_lab_numbers.py
@@ -245,7 +186,7 @@ if in_part pure-logic; then
     tests/test_alert_probe_offline_lifecycle.py
     tests/test_alert_leak_lifecycle.py
     tests/test_alert_silences.py
-    tests/test_264_facility_safe_closure_delivery.py
+    tests/test_campaign_schema.py
     tests/test_native_transport_liveness.py
     tests/test_k3s_smoke_device_monitor.py
     tests/test_k3s_smoke_g10.py
@@ -253,15 +194,6 @@ if in_part pure-logic; then
     tests/test_esp32_policy_transaction.py
     tests/test_experiment_schema_migration.py
     tests/test_experiment_v2_counter_source.py
-    tests/test_experiment_v2_data_contract.py
-    tests/test_experiment_v2_day1_authorization.py
-    tests/test_experiment_v2_direct_launch_runtime.py
-    tests/test_experiment_v2_direct_proof_attempt_status.py
-    tests/test_experiment_v2_direct_proof_recovery_range_rollover.py
-    tests/test_experiment_v2_direct_proof_retry.py
-    tests/test_experiment_v2_emergency_recovery_retry.py
-    tests/test_experiment_v2_recovery_generation_guard.py
-    tests/test_experiment_v2_recovery_failure_boundary.py
     tests/test_api_deferred_batch_patch.py
     tests/test_api_heap_owner_counters.py
     tests/test_api_iterator_backpressure.py
@@ -279,7 +211,6 @@ if in_part pure-logic; then
     tests/test_grafana_cm_check.py
     tests/test_grafana_manifest_security.py
     tests/test_grafana_saved_public.py
-    tests/test_278_grafana_delivery.py
     tests/test_ha_light_writer_boundary.py
     tests/test_lamp_commands_native.py
     tests/test_ha_trim.py
@@ -294,7 +225,6 @@ if in_part pure-logic; then
     tests/test_1748_ingestor_liveness.py
     tests/test_1547_db_probes.py
     tests/test_observation_spool.py
-    tests/test_observational_source_migration.py
     tests/test_lab_generator_standardization.py
     tests/test_lab_serving_cache.py
     tests/test_lab_public_bundle.py
@@ -318,7 +248,6 @@ if in_part pure-logic; then
     tests/test_no_hosted_runner_workflows.py
     tests/test_six_runtime_role_bootstrap.py
     tests/test_maintenance_runtime_boundaries.py
-    tests/test_policy_arbiter_migration.py
     tests/test_prometheus_rule_source_guard.py
     tests/test_prod_release_pins.py
     tests/test_prod_sync_order_and_claims.py
@@ -406,9 +335,7 @@ if in_part rest; then
   # files in the second list put ingestor/ itself on sys.path; one process would
   # resolve `ingestor` to whichever was imported first.
   $PY -m pytest -q -rs \
-    tests/test_c0_boundary_transition.py \
     tests/test_c0_migration_delivery.py \
-    tests/test_c0_resource_transition.py \
     tests/test_inline_climate_capture.py \
     tests/test_ordinary_boundary_diff.py \
     tests/test_shelly_modbus_source.py \
@@ -421,34 +348,23 @@ if in_part rest; then
     tests/test_12_fidelity.py \
     tests/test_15_lab_site_followup.py \
     tests/test_18_hermes_run_reconcile.py \
-    tests/test_260_scorecard_repair.py \
-    tests/test_261_outcome_kpi_acl.py \
-    tests/test_263_mcp_timescale_chunk_digest.py \
     tests/test_alert_leak_attended.py \
     tests/test_api_db_timeouts.py \
     tests/test_migrate_hook_arming.py \
     tests/test_backup_pair_restore_ownership.py \
     tests/test_build_provenance.py \
-    tests/test_c0_successor_249.py \
+    tests/test_migration_inventory.py \
     tests/test_contact_turnstile.py \
     tests/test_cortex_vision_client.py \
     tests/test_db_solar_sql_contract.py \
     tests/test_dli_availability.py \
     tests/test_experiment_v2_credential_bootstrap.py \
-    tests/test_experiment_v2_direct_launch.py \
-    tests/test_experiment_v2_direct_physical_proof.py \
-    tests/test_experiment_v2_direct_proof_preclaim_raw_reset_rollover.py \
-    tests/test_experiment_v2_direct_proof_work_binding.py \
-    tests/test_experiment_v2_emergency_recovery_exposure_boundary.py \
-    tests/test_experiment_v2_observation_window_bundle_join.py \
-    tests/test_experiment_v2_readiness_reader_grants.py \
     tests/test_firmware_sntp_servers.py \
     tests/test_fixed_panel_native_ledger.py \
     tests/test_fixed_panel_native_route.py \
     tests/test_fixed_panel_native_source.py \
     tests/test_event_alert_auto_resolve.py \
     tests/test_1762_push_failure_settled.py \
-    tests/test_forecast_verification_contract.py \
     tests/test_grafana_admin_sso.py \
     tests/test_grafana_dashboard_sync_contract.py \
     tests/test_grafana_render_cache.py \
@@ -464,10 +380,8 @@ if in_part rest; then
     tests/test_outcome_kpi_cycle_reconciliation.py \
     tests/test_physical_crop_band_evidence.py \
     tests/test_physical_crop_band_sql_reader.py \
-    tests/test_post253_ordinary_attestation.py \
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_runtime_write_facades.py \
-    tests/test_selector_context_bounded_migration.py \
     tests/test_setpoint_snapshot_coherence.py \
     tests/test_setpoint_snapshot_on_change.py \
     tests/test_daily_summary_daily_record.py \

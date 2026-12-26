@@ -1,14 +1,8 @@
-"""The Next screens' reads and the grow-light row as the dashboard login (VD-57, #1170), on a private database.
+"""The dashboard's band, water, forecast and light reads on production's schema, as the dashboard login.
 
-The CI campaign step runs each tests/test_dashboard_db_*.py file against a fresh loopback PostgreSQL with
-TimescaleDB and hands it over in VERDIFY_ISOLATED_TEST_DSN; without one this file skips. test_dashboard_db_284's
-``install`` builds the database and runs migration 284's body, so every read below runs as
-``verdify_dashboard_runtime_login`` under M2's grants and 339's one, and a grant these reads need and both lack fails
-here.
-
-Covers what needs PostgreSQL: API-06's crop band against ``fn_band_setpoints`` and API-19's ``current`` against
-``fn_crop_band_value`` at every step, API-21's no-valve gallons and its gaps, the forecast's newest issue and
-``issued_at``, API-13's reasons, and API-20's activity row. The fixture replaces 284's sample rows with its own, placed
+Covers what needs PostgreSQL: the crop band against ``fn_band_setpoints`` and a preview's ``current`` against
+``fn_crop_band_value`` at every step, the no-valve gallons of a day and its gaps, the forecast's newest issue and
+``issued_at``, the reasons why mist and fog wait, and the activity row of a grow-light switch. The rows are placed
 relative to the server's now().
 """
 
@@ -17,22 +11,16 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
-import irrigation_db_support as support
 import pytest
-from test_dashboard_db_284 import DSN, LOGIN, connect, install, run
+from campaign_schema import OWNER
+from test_dashboard_db_284 import LOGIN, connect, run
 
 from verdify_schemas.band_rows import ZONE_CROP
 from verdify_services import activity, lights, reads
 from verdify_services import series as s
 from verdify_services.actor import Actor
 from verdify_services.problems import ServiceError
-
-pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST_DSN (campaign private PostgreSQL)")
-
-LEDGER_STATE_GRANT = "GRANT SELECT ON public.water_meter_materializer_state TO verdify_dashboard_runtime;"
-assert LEDGER_STATE_GRANT in (Path(__file__).parents[1] / "db/migrations/339-fast-reads.sql").read_text()
 
 SEASONS = ("spring", "summer", "fall", "winter")
 HOUSE = {
@@ -59,16 +47,6 @@ INSERT INTO public.water_meter_events (ts, prior_ts, event_type, delta_gal, qual
                                        attributed_scope, attribution_quality)
 VALUES ($1, $2, 'delta', $3, 'ok', $4, $5, 'ok')
 """
-CLEARED = (
-    "public.crop_band_anchors",
-    "public.climate",
-    "public.equipment_state",
-    "public.system_state",
-    "public.setpoint_snapshot",
-    "public.water_meter_events",
-    "public.water_meter_materializer_state",
-    "public.weather_forecast",
-)
 
 
 @dataclass(frozen=True)
@@ -183,20 +161,9 @@ async def _fill_water(conn, world: World) -> None:
 
 
 async def _prepare() -> World:
-    await install()
-    conn = await connect()
+    conn = await connect(OWNER)
     try:
-        # 314's ledger and view, which the series reads use for outages (after 284, which test_dashboard_db_284
-        # checks grant by grant; this adds only the view's SELECT for the dashboard). 339 lets it read how far the
-        # meter's ledger has got.
-        await conn.execute("SET ROLE verdify")
-        try:
-            await conn.execute(support.gap_ledger_sql())
-            await conn.execute(LEDGER_STATE_GRANT)
-        finally:
-            await conn.execute("RESET ROLE")
-        for table in CLEARED:
-            await conn.execute(f"DELETE FROM {table}")
+        await conn.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery')")
         now = await conn.fetchval("SELECT now()")
         today = now.astimezone(s.DENVER).date()
         complete = today - timedelta(days=1)
@@ -224,12 +191,12 @@ async def _prepare() -> World:
 
 
 @pytest.fixture(scope="module")
-def world() -> World:
+def world(campaign_dsn) -> World:
     return run(_prepare())
 
 
 def as_login(work):
-    """``work(conn)`` on a connection of the dashboard login, which holds only what M2 grants."""
+    """``work(conn)`` on a connection of the dashboard login, with production's grants."""
 
     async def session():
         conn = await connect(LOGIN)

@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/216-equipment-counter-source-ledger.sql"
 INGESTOR_MANIFEST = ROOT / "deploy/k8s/base/ingestor-deployment.yaml"
 SECRETS_DOC = ROOT / "deploy/k8s/SECRETS.md"
 INGESTOR_PATH = str(ROOT / "ingestor")
@@ -182,45 +181,6 @@ def _prime_source(observed_at: datetime | None = None) -> None:
             "state_subscription_generation": generation,
         }
     )
-
-
-def test_migration_is_append_only_function_bounded_and_never_backfills():
-    sql = MIGRATION.read_text()
-    assert "CREATE TABLE IF NOT EXISTS public.equipment_counter_samples" in sql
-    assert "BEFORE UPDATE OR DELETE" in sql
-    assert "SECURITY DEFINER" in sql
-    assert "SET search_path = public, pg_temp" in sql
-    assert "GRANT EXECUTE ON FUNCTION public.fn_record_equipment_counter_sample" in sql
-    assert "FROM public.v_experiment_v2_selector_climate_source climate" in sql
-    assert "GRANT SELECT ON TABLE public.equipment_state_source_receipts" in sql
-    assert "GRANT INSERT ON TABLE public.equipment_state" in sql
-    assert "FROM public.climate climate" not in sql
-    assert "GRANT SELECT ON TABLE public.climate" not in sql
-    assert "GRANT SELECT ON TABLE public.equipment_counter_samples" not in sql
-    assert "INSERT INTO public.equipment_counter_samples" in sql
-    assert "INSERT INTO public.equipment_counter_samples\n        SELECT" not in sql
-    assert "CREATE TABLE IF NOT EXISTS public.experiment_v2_outcome_source_bindings" in sql
-    assert "INSERT INTO public.experiment_v2_outcome_source_bindings\n        SELECT" not in sql
-    assert "fn_experiment_v2_outcome_source_cycle" in sql
-    assert "clock_timestamp()" in sql
-    assert "outcome source requires the locked Vallery facility/timezone" in sql
-    assert "source_bundle_sha256 = encode(" in sql
-    assert "fn_experiment_v2_require_outcome_source_binding" in sql
-    assert "NEW.outcome_payload->>'source_bundle_sha256'" in sql
-    assert "GRANT EXECUTE ON FUNCTION public.fn_experiment_v2_outcome_source_cycle(uuid)" in sql
-    assert "TO verdify_experiment_outcome_freezer" in sql
-    assert "analyzer_environment_sha256 IS NOT NULL" in sql
-    assert "source_kind = 'shadow'" in sql
-    assert "source_observed_at timestamptz NOT NULL" in sql
-    assert "recorded_at timestamptz NOT NULL" in sql
-    assert "p_source_observed_at > v_now + interval '5 seconds'" in sql
-    assert "CREATE TABLE IF NOT EXISTS public.equipment_direct_state_snapshots" in sql
-    assert "fn_record_equipment_direct_state_snapshot" in sql
-    assert "direct state snapshot requires exactly eleven physical streams" in sql
-    assert "CREATE TABLE IF NOT EXISTS public.equipment_state_source_receipts" in sql
-    assert "fn_record_equipment_state_source_receipt" in sql
-    assert "equipment_ingestion_receipt_chain" in sql
-    assert "verdify-equipment-state-receipt-chain-v1" in sql
 
 
 def test_ingestor_manifest_uses_existing_optional_secret_for_the_collector_login():

@@ -6,7 +6,7 @@ or starting the ingestor (the tests/test_component_alert_scope.py pattern).
 Validation, the details models and flow_stopped_at are the real
 verdify_schemas code. ``AlertLog`` is an in-memory alert_log for the exact SQL
 shapes the monitor issues; every write it accepts must stay inside the ingestor
-login's column grants from migration 217, and every UPDATE bumps updated_at
+login's column grants in tests/fixtures/campaign-schema.sql, and every UPDATE bumps updated_at
 like trg_alert_log_updated_at.
 """
 
@@ -130,16 +130,13 @@ def load_alert_lifecycle(*, resolve_days: int = 7) -> dict:
     return ns
 
 
+@cache
 def ingestor_alert_log_grants() -> dict[str, frozenset[str]]:
-    """The ingestor login's INSERT and UPDATE column grants on alert_log (migration 217)."""
-    text = (ROOT / "db/migrations/217-runtime-role-boundary.sql").read_text()
-    grants = {
-        kind: frozenset(column.strip() for column in columns.split(","))
-        for kind, columns in re.findall(
-            r"GRANT (INSERT|UPDATE) \(([^)]*)\)\s+ON public\.alert_log TO verdify_ingestor_runtime;", text
-        )
-    }
-    assert set(grants) == {"INSERT", "UPDATE"}, grants
+    """The columns of alert_log that production lets the ingestor INSERT and UPDATE."""
+    text = (ROOT / "tests/fixtures/campaign-schema.sql").read_text()
+    lines = re.findall(r"^GRANT (.+) ON TABLE public\.alert_log TO verdify_ingestor_runtime;$", text, re.M)
+    grants = {kind: frozenset(re.findall(rf"\b{kind}\((\w+)\)", " ".join(lines))) for kind in ("INSERT", "UPDATE")}
+    assert "SELECT" in lines and all(grants.values()), grants
     return grants
 
 

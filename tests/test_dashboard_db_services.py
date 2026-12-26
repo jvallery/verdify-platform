@@ -1,10 +1,8 @@
-"""verdify_services on a private TimescaleDB (VD-31, #1147): replay and request_id_reused.
+"""The activity log service on production's schema, as the MCP login: replay and request_id_reused.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and
-sets VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The database is prepared exactly as
-tests/test_dashboard_db_280.py prepares it (its install(): db/schema.sql, the ingestor and MCP logins, then
-migration 280's statements). Every write runs as the MCP login, the first runtime login with 280's grants,
-through verdify_services.activity.recorded_write.
+Every write goes through verdify_services.activity.recorded_write with production's grants. A repeated request returns
+the stored object, another payload under the same id is refused, the domain row and its activity row commit together,
+and the list reads newest first with its filters and pages.
 """
 
 import asyncio
@@ -13,7 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
-from test_dashboard_db_280 import MCP, OWNER, connect, install, private_dsn
+from test_dashboard_db_280 import MCP, OWNER, add_greenhouse, connect
 
 from verdify_services import activity
 from verdify_services.actor import Actor
@@ -39,15 +37,14 @@ async def owner_fetch(dsn: str, sql: str, *args):
         await owner.close()
 
 
-@pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    asyncio.run(install(value))
-    return value
-
-
 def run(coroutine):
     return asyncio.run(coroutine)
+
+
+@pytest.fixture(scope="module")
+def dsn(campaign_dsn):
+    run(add_greenhouse(campaign_dsn))
+    return campaign_dsn
 
 
 def setting_perform(actor: Actor, param: str, value: float, manual: bool, performed: list | None = None):

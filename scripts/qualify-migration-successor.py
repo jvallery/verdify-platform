@@ -142,21 +142,16 @@ projection but drops ``applied_first`` and native-fixture evidence that this
 run did not produce.
 
     python3 scripts/qualify-migration-successor.py \\
-        db/migrations/280-desired-state-activity-log.sql \\
-        --fixture tests/fixtures/280-desired-state-native-qualification.json
+        db/migrations/350-x.sql \\
+        --fixture tests/fixtures/350-x-native-qualification.json
 
     python3 scripts/qualify-migration-successor.py \\
-        db/migrations/293-x.sql \\
-        --apply-first db/migrations/290-band-compliance.sql \\
-        --apply-first db/migrations/291-energy-daily-load-magnitude.sql \\
+        db/migrations/352-y.sql \\
+        --apply-first db/migrations/350-x.sql \\
+        --apply-first db/migrations/351-z.sql \\
         --prelock public.some_relation_the_sql_hides \\
-        --fixture tests/fixtures/293-x-native-qualification.json
-
-    python3 scripts/qualify-migration-successor.py \\
-        db/migrations/281-irrigation-minutes-by-zone.sql \\
-        --apply-first db/migrations/280-desired-state-activity-log.sql \\
-        --native-fixture db/qualification/281-irrigation-minutes-fixture.sql \\
-        --fixture tests/fixtures/281-irrigation-minutes-native-qualification.json
+        --native-fixture db/qualification/352-y.sql \\
+        --fixture tests/fixtures/352-y-native-qualification.json
 """
 
 from __future__ import annotations

@@ -1080,7 +1080,7 @@ Nothing in lighting is changed. Lighting decisions run inside the same one-secon
 - #1638: the clock rule of section 4.9 is for the band only.
 - Any migration that replaces a function inside the API's sealed helper set re-seals it, as migrations 286 and 309 did.
 
-**Checks:** `make test-greenhouse-logic`, `make firmware-invariants` (the minimum-dark invariant), `make firmware-check`, `tests/test_286_lighting_policy_delivery.py`, `tests/test_solar_band_anchors.py`, `tests/test_dispatcher_plain_convergence.py`, `tests/test_dispatcher_desired_state.py`, `tests/test_verdify_services_lighting.py`, `tests/test_operator_lights.py`, `tests/test_ha_light_writer_boundary.py`, the dashboard equipment end-to-end specs, and a dashboard light switch after each migration that drops an object.
+**Checks:** `make test-greenhouse-logic`, `make firmware-invariants` (the minimum-dark invariant), `make firmware-check`, `tests/test_solar_band_anchors.py`, `tests/test_dispatcher_plain_convergence.py`, `tests/test_dispatcher_desired_state.py`, `tests/test_verdify_services_lighting.py`, `tests/test_operator_lights.py`, `tests/test_ha_light_writer_boundary.py`, the dashboard equipment end-to-end specs, and a dashboard light switch after each migration that drops an object.
 
 Known and unchanged: the lights are switched through Home Assistant, so lighting does not work with the network down, and the lights add about 1.45 kW of unmetered heat while on. Neither is addressed here.
 

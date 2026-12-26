@@ -1,15 +1,13 @@
-"""Scorecard contract 3 (#1623): one served-band basis, plus the historical #371 PostgreSQL proof.
+"""Scorecard contract 3 (#1623): one served-band basis on the wire. test_dashboard_db_scorecard.py asks the database.
 
-Set SCORECARD_TEST_PG_BIN to a local PostgreSQL bin directory for integration
-coverage. This starts its OWN private-socket cluster; never uses DB_DSN/PGHOST
-or production credentials. CI without server binaries still runs wire tests.
+`isolated_pg` is for other test files: a PostgreSQL server of its own on a private socket, from the binaries that
+SCORECARD_TEST_PG_BIN names. It never uses DB_DSN, PGHOST or production credentials.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,7 +17,6 @@ import pytest
 from verdify_schemas.mcp_responses import ScorecardResponse
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/241-scorecard-binary-semantics.sql"
 
 
 @pytest.mark.parametrize("version", [None, 1, 2])
@@ -141,142 +138,3 @@ def isolated_pg(tmp_path, *, preload=None):
             run([str(pg_bin / "pg_ctl"), "-D", str(cluster / "data"), "-m", "fast", "-w", "stop"])
         # Only this fixture's generated cluster, never an existing DB/workspace.
         shutil.rmtree(cluster)
-
-
-def _baseline_sql():
-    old_view = (ROOT / "db/migrations/206-water-est-completed-day-guard.sql").read_text()
-    old_function = (ROOT / "db/migrations/203-materialized-daily-kpi-scorecard.sql").read_text()
-    old_function = old_function[old_function.index("\nCREATE OR REPLACE FUNCTION") :]
-    old_performance = (ROOT / "db/migrations/194-scope-aware-resource-accounting.sql").read_text()
-    old_performance = old_performance[
-        old_performance.index("CREATE OR REPLACE VIEW public.v_planner_performance AS") : old_performance.index(
-            "CREATE OR REPLACE VIEW public.v_daily_kpi AS"
-        )
-    ]
-    columns = sorted(set(re.findall(r"\bd\.([a-z0-9_]+)", old_view)))
-    types = {"date": "date PRIMARY KEY", "greenhouse_id": "text", "notes": "text", "captured_at": "timestamptz"}
-    declarations = ", ".join(f"{c} {types.get(c, 'double precision')}" for c in columns)
-    return f"""
-CREATE ROLE verdify_api_runtime;
-CREATE ROLE verdify_ingestor_runtime;
-CREATE TABLE public.daily_summary ({declarations});
-CREATE TABLE public.v_water_attribution_daily (
-    date date, greenhouse_id text, quality_filtered_meter_gal float8,
-    climate_wetting_gal float8, available_for_scoring boolean);
-CREATE TABLE public.v_runtime_energy_daily (
-    date date, greenhouse_id text, modeled_kwh float8, available_for_scoring boolean);
-CREATE TABLE public.v_dli_daily (
-    date date, greenhouse_id text, crop_dli_mol_m2_day float8, availability text,
-    unavailable_reason text, provenance text, validity_revision text,
-    valid_from timestamptz, valid_to timestamptz);
-INSERT INTO daily_summary (date, greenhouse_id, compliance_pct, temp_compliance_pct,
-    vpd_compliance_pct, compliance_v2_attributable_pct, compliance_v2_raw_pct,
-    graded_temp_compliance_pct, graded_vpd_compliance_pct, stress_hours_heat,
-    stress_hours_cold, stress_hours_vpd_high, stress_hours_vpd_low, graded_stress_hours_heat,
-    graded_stress_hours_cold, graded_stress_hours_vpd_high, graded_stress_hours_vpd_low, cost_total)
-VALUES ('2026-09-04', 'vallery', 6.1, 34.3, 30.8, 85.8, 60, 64.1, 58.4, 4, 0, 5, 0, 1, 0, 2, 0, 10),
-       ('2026-09-03', 'vallery', 10, 20, 30, 80, 60, 60, 60, 2, 0, 3, 0, 1, 0, 1, 0, 10),
-       ('2026-09-02', 'vallery', 0, 0, 0, 70, 60, 50, 50, 1, 0, 1, 0, 0.5, 0, 0.5, 0, 10),
-       ('2026-09-01', 'vallery', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-        NULL, NULL, NULL, NULL, NULL);
-INSERT INTO v_water_attribution_daily VALUES ('2026-09-03', 'vallery', 120, 20, true);
-INSERT INTO v_runtime_energy_daily VALUES ('2026-09-03', 'vallery', 2, true);
-CREATE MATERIALIZED VIEW public.mv_daily_kpi AS SELECT 1 AS placeholder;
-{old_view}
-{old_performance}
-{old_function}
-REVOKE EXECUTE ON FUNCTION fn_planner_scorecard(date) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION fn_planner_scorecard(date) TO verdify_api_runtime, verdify_ingestor_runtime;
-GRANT SELECT ON mv_daily_kpi, v_planner_performance TO verdify_api_runtime, verdify_ingestor_runtime;
--- A dependent rowtype facade must survive: dropping/recreating the MV fails.
-CREATE FUNCTION fixture_kpi_row() RETURNS SETOF mv_daily_kpi
-LANGUAGE sql AS 'SELECT * FROM mv_daily_kpi';
-"""
-
-
-def test_migration_real_postgres_values_roles_oids_and_rollback(isolated_pg):
-    query = isolated_pg
-    query(_baseline_sql())
-    card_query = "SELECT jsonb_object_agg(metric, value) FROM fn_planner_scorecard('2026-09-04');"
-    before = json.loads(query(card_query))
-    assert before["compliance_pct"] == 85.8  # reproduce the actual defect
-    identity_sql = """
-SELECT jsonb_build_object('view', 'v_daily_kpi'::regclass::oid,
-    'mv', 'mv_daily_kpi'::regclass::oid, 'function', p.oid,
-    'owner', p.proowner, 'acl', p.proacl::text, 'definer', p.prosecdef,
-    'mv_acl', c.relacl::text, 'mv_owner', c.relowner)
-FROM pg_proc p CROSS JOIN pg_class c
-WHERE p.oid = 'fn_planner_scorecard(date)'::regprocedure
-AND c.oid = 'mv_daily_kpi'::regclass;
-"""
-    identities = query(identity_sql)
-    migration = MIGRATION.read_text()
-    query("BEGIN;\n" + migration + "\nROLLBACK;")
-    assert json.loads(query(card_query)) == before
-    assert query(identity_sql) == identities
-    assert query("SELECT to_regclass('v_scorecard_climate_diagnostics') IS NULL;") == "t"
-    query("BEGIN;\n" + migration + "\nCOMMIT;")
-    assert query(identity_sql) == identities
-    after = json.loads(query("SET ROLE verdify_api_runtime; " + card_query))
-    assert after["scorecard_contract_version"] == 2
-    assert after["compliance_pct"] == 6.1
-    assert after["temp_compliance_pct"] == 34.3
-    assert after["vpd_compliance_pct"] == 30.8
-    assert after["compliance_v2_attributable_pct"] == 85.8
-    assert after["graded_temp_compliance_pct"] == 64.1
-    assert after["graded_vpd_compliance_pct"] == 58.4
-    assert after["total_stress_h"] == 9
-    assert after["graded_heat_stress_h"] == 1
-    assert after["7d_avg_compliance"] == 5  # excludes null, retains zero
-    for metric in (
-        "planner_score",
-        "cost_total",
-        "water_gal",
-        "kwh",
-        "7d_avg_score",
-        "planner_score_resource_weight_pct",
-        "resource_terms_available",
-    ):
-        assert after[metric] == before[metric]
-    assert query("SELECT compliance_pct FROM v_planner_performance WHERE date='2026-09-04';") == "6.1"
-    assert (
-        query("SELECT compliance_pct IS NULL AND total_stress_h IS NULL FROM mv_daily_kpi WHERE date='2026-09-01';")
-        == "t"
-    )
-    assert query("SELECT compliance_pct FROM mv_daily_kpi WHERE date='2026-09-02';") == "0.0"
-    assert query("SELECT has_table_privilege('verdify_api_runtime', 'daily_summary', 'SELECT');") == "f"
-    assert (
-        query("SELECT has_table_privilege('verdify_api_runtime', 'v_scorecard_climate_diagnostics', 'INSERT');") == "f"
-    )
-
-
-def test_current_binary_and_credit_share_sql_snapshot_without_materialized_refresh(isolated_pg):
-    query = isolated_pg
-    query(_baseline_sql())
-    query(MIGRATION.read_text())
-    repair = (ROOT / "db/migrations/272-current-climate-scorecard-snapshot.sql").read_text()
-    ddl = repair[repair.index("CREATE OR REPLACE VIEW") : repair.index("DO $postflight$")]
-    before_identity = query(
-        "SELECT oid::text || ':' || proacl::text FROM pg_proc WHERE oid='fn_planner_scorecard(date)'::regprocedure"
-    )
-    query(ddl)
-    assert (
-        query(
-            "SELECT oid::text || ':' || proacl::text FROM pg_proc WHERE oid='fn_planner_scorecard(date)'::regprocedure"
-        )
-        == before_identity
-    )
-    # Deliberately retain a stale materialized cache; climate must use one row.
-    query(
-        "UPDATE daily_summary SET compliance_pct=0, temp_compliance_pct=0, vpd_compliance_pct=NULL, compliance_v2_attributable_pct=90 WHERE date='2026-09-04'"
-    )
-    rows = json.loads(
-        query(
-            "SET ROLE verdify_api_runtime; SELECT jsonb_object_agg(metric,value) FROM fn_planner_scorecard('2026-09-04')"
-        )
-    )
-    # Migration 272's SQL snapshot; the contract-2 consumers it once fed are retired (#1623).
-    assert rows["compliance_pct"] == 0
-    assert rows["vpd_compliance_pct"] is None
-    assert rows["compliance_v2_attributable_pct"] == 90
-    assert query("SELECT compliance_pct FROM mv_daily_kpi WHERE date='2026-09-04'") == "6.1"

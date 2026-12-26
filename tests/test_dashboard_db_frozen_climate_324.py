@@ -1,10 +1,6 @@
-"""Migration 324 (#1666) on a private TimescaleDB: frozen climate rows are flagged and not graded.
+"""Climate rows that repeat unchanged are flagged as frozen and not graded, and the operator API counts the same rows.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The test builds 290 as test_dashboard_db_band_compliance does
-(db/schema.sql, the matview-refresh duty, 290's body), writes two hours of one-minute climate rows whose probes move,
-with three runs inside them, stores the day and a second day with 290's store, then runs the statements between
-324's $predecessor$ and $successor$ blocks:
+Two hours of one-minute climate rows have probes that move, with three runs inside them. A second day has none.
 
   run A  minutes 30-49   20 identical rows (averages and every zone probe), far above the band: rows 2 to 20 are
                          frozen, so rows 16 to 20 are; the buckets 35, 40 and 45 hold frozen rows only and are not
@@ -20,21 +16,9 @@ from pathlib import Path
 
 import asyncpg
 import pytest
-from test_dashboard_db_band_compliance import (
-    LOGIN,
-    OWNER,
-    PRODUCTION_ROLES,
-    REFRESH_DUTY,
-    as_admin,
-    connect,
-    fetch,
-    private_dsn,
-    schema_script,
-)
-from test_dashboard_db_band_compliance import migration_body as body_290
+from test_dashboard_db_band_compliance import LOGIN, OWNER, connect, fetch, seed
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/324-frozen-climate-rows-not-graded.sql"
 ROLES = ("temp_low", "temp_high", "vpd_low", "vpd_high")
 BAND = {"temp_low": 60.0, "temp_high": 75.0, "vpd_low": 0.4, "vpd_high": 1.4}
 DAY = date(2026, 11, 4)
@@ -47,12 +31,6 @@ RUN_A = range(30, 50)
 RUN_B = range(70, 85)
 RUN_C = range(90, 110)
 FROZEN_A = (90.0, 2.1, 89.0, 90.5, 90.2, 90.3, 30.0, 31.0, 32.0, 33.0)
-
-
-def migration_body() -> str:
-    sql = MIGRATION.read_text()
-    assert sql.count("END $predecessor$;") == 1 and sql.count("DO $successor$") == 1
-    return sql.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
 
 
 def moving(ts: datetime) -> tuple:
@@ -107,47 +85,19 @@ def band_rows() -> list[tuple]:
 
 
 async def install(dsn: str) -> None:
-    admin = await connect(dsn)
-    try:
-        if await admin.fetchval("SELECT to_regclass('public.daily_band_compliance') IS NOT NULL"):
-            pytest.fail("test_dashboard_db_frozen_climate_324 needs a fresh database")
-    finally:
-        await admin.close()
-    await as_admin(dsn, PRODUCTION_ROLES)
-    await as_admin(dsn, schema_script())
-    await as_admin(dsn, REFRESH_DUTY)
+    await seed(dsn, COLUMNS, readings(), band_rows())
     owner = await connect(dsn, OWNER)
     try:
-        await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + body_290())
-        await owner.execute(
-            "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
-        )
-        await owner.executemany(
-            f"INSERT INTO public.climate (greenhouse_id, {', '.join(COLUMNS)}) "
-            f"VALUES ('vallery', {', '.join(f'${i + 1}' for i in range(len(COLUMNS)))})",
-            readings(),
-        )
-        await owner.executemany(
-            "INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id, zone, band_role) "
-            "VALUES ($1, 'band_house_' || $2, $3, 'vallery', 'house', $2)",
-            band_rows(),
-        )
-        # Both days are stored by 290 before 324, as production's are; 324 regrades the day with a frozen row only.
         for day in (DAY, OTHER_DAY):
             await owner.execute("SELECT public.fn_band_compliance_store($1)", day)
-        await owner.execute(
-            "CREATE TABLE public.test_324_before AS SELECT date, graded_min, computed_at FROM public.daily_band_compliance"
-        )
-        await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + migration_body())
     finally:
         await owner.close()
 
 
 @pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    asyncio.run(install(value))
-    return value
+def dsn(campaign_dsn):
+    asyncio.run(install(campaign_dsn))
+    return campaign_dsn
 
 
 def run(coroutine):
@@ -199,17 +149,11 @@ def test_frozen_rows_are_not_graded(dsn):
     for m in (70, 75, 80, 90, 95, 100, 105):
         assert minute(m) in grades, m
     assert len(grades) == 24 - 3
-
-
-def test_the_migration_regraded_only_the_day_with_a_frozen_row(dsn):
-    before = {r["date"]: r for r in run(fetch(dsn, "SELECT * FROM public.test_324_before"))}
-    after = {
-        r["date"]: r for r in run(fetch(dsn, "SELECT date, graded_min, computed_at FROM public.daily_band_compliance"))
-    }
-    assert before[DAY]["graded_min"] == 120 and after[DAY]["graded_min"] == 105
-    assert after[DAY]["computed_at"] > before[DAY]["computed_at"]
-    assert after[OTHER_DAY]["graded_min"] == before[OTHER_DAY]["graded_min"] == 120
-    assert after[OTHER_DAY]["computed_at"] == before[OTHER_DAY]["computed_at"]
+    # The stored day leaves the three buckets out, and the day without a frozen row keeps all of its own.
+    days = run(
+        fetch(dsn, "SELECT date, graded_min FROM public.daily_band_compliance WHERE date IN ($1, $2)", DAY, OTHER_DAY)
+    )
+    assert dict(map(tuple, days)) == {DAY: 105, OTHER_DAY: 120}
 
 
 def test_the_refresh_duty_still_grades_and_cannot_read_the_frozen_rows(dsn):

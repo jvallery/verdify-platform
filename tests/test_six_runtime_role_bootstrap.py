@@ -1,24 +1,18 @@
 """Initial-only password lifecycle; execution never grants rotation authority."""
 
+import hashlib
 import importlib.util
 import json
+import re
+import sys
 from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "six_bootstrap", Path(__file__).resolve().parents[1] / "scripts/bootstrap-six-runtime-roles.py"
-)
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("six_bootstrap", ROOT / "scripts/bootstrap-six-runtime-roles.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-# The helper as the receipts below qualified it, before #2073 guarded the retired duties' predicates. Its SQL is bound to
-# the current helper by test_dropped_and_retired_duties_are_the_only_change_to_the_qualified_seals.
-_qualified_spec = importlib.util.spec_from_file_location(
-    "six_bootstrap_qualified_329",
-    Path(__file__).resolve().parents[1] / "tests/fixtures/runtime-bootstrap-329/bootstrap-six-runtime-roles.py",
-)
-qualified = importlib.util.module_from_spec(_qualified_spec)
-_qualified_spec.loader.exec_module(qualified)
 
 
 @pytest.fixture
@@ -164,9 +158,8 @@ def test_mixed_existing_and_missing_never_reinstalls_existing(configured):
 def test_native_hook_order_and_exact_secret_custody_contract():
     import yaml
 
-    root = Path(__file__).resolve().parents[1]
     job = yaml.safe_load(
-        (root / "deploy/k8s/components/runtime-role-boundary/six-workload-bootstrap-job.yaml").read_text()
+        (ROOT / "deploy/k8s/components/runtime-role-boundary/six-workload-bootstrap-job.yaml").read_text()
     )
     assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
     assert job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "3"
@@ -205,278 +198,110 @@ def test_missing_or_unknown_prerequisite_cannot_reach_any_password_command(confi
 
 
 def test_the_check_reads_the_state_after_the_newest_migration_and_no_other():
-    root = Path(__file__).resolve().parents[1]
-    newest = max(int(p.name[:3]) for p in (root / "db/migrations").glob("[0-9][0-9][0-9]-*.sql"))
+    files = {p.name: p for p in (ROOT / "db/migrations").glob("[0-9][0-9][0-9]-*.sql")}
+    newest = max(files)
+    assert module.LEDGER[-1][1] == newest, "register the newest migration in LEDGER"
+    assert [row[0] for row in module.LEDGER] == sorted({row[0] for row in module.LEDGER})
     sql = module.sealed_sql()
-    assert sql == getattr(module, f"sealed_sql_{newest}")()
-    assert sql.count("(SELECT max(seq) FROM public.schema_migrations") == 1
-    seals = getattr(module, f"SUCCESSOR_{newest}")
-    assert module.seal_profile_sql(newest, seals) in sql
+    for seq, name, sha in module.LEDGER:
+        assert name.startswith(f"{seq}-") and hashlib.sha256(files[name].read_bytes()).hexdigest() == sha, name
+        assert sql.count(module.ledger_row_sql(seq, name, sha)) == 1, name
+    assert {name for name in files if name >= "270"} <= {row[1] for row in module.LEDGER}
+    assert re.findall(
+        r"\(SELECT max\(seq\) FROM public.schema_migrations WHERE source='db/migrations'\)=(\d+)", sql
+    ) == [newest[:3]]
+    assert " OR " not in sql and sql.count("(") == sql.count(")")
+
+
+def test_the_check_binds_each_seal_as_computed_now_and_as_its_receipt():
+    sql = module.sealed_sql()
+    assert set(re.findall(r"'([0-9a-f]{64})'", sql)) == {
+        *module.SEALS.values(),
+        *(sha for _, _, sha in module.LEDGER),
+    }
     for duty in ("api", "ingestor"):
-        assert "r.login_name='verdify_" + duty + "_runtime_login'" in sql
-        assert "decode('" + seals[duty] + "','hex')" in sql
+        login, seal = f"verdify_{duty}_runtime_login", module.SEALS[duty]
+        assert f"fn_runtime_ordinary_boundary_digest('{login}'),'hex')='{seal}'" in sql
+        assert f"r.login_name='{login}' AND r.boundary_sha256=decode('{seal}','hex')" in sql
+    assert f"fn_mcp_runtime_boundary_digest(),'hex')='{module.SEALS['mcp']}'" in sql
+    assert f"WHERE singleton AND r.boundary_sha256=decode('{module.SEALS['mcp']}','hex')" in sql
 
 
-def test_a_role_row_without_a_value_fails_closed():
-    assert "bool_and(COALESCE((" in module.admin_role_contract_sql()
-    root = Path(__file__).resolve().parents[1]
-    migration = (root / "db/migrations/268-six-runtime-workload-role-boundaries.sql").read_bytes()
-    import hashlib
-
-    assert hashlib.sha256(migration).hexdigest() == module.MIGRATION_SHA
-
-
-def test_bootstrap_requires_exact_facility_status_successor_after_atomic_migration():
-    import hashlib
-
-    root = Path(__file__).resolve().parents[1]
-    migration = (root / "db/migrations/270-facility-safe-ops-projection.sql").read_bytes()
-    assert hashlib.sha256(migration).hexdigest() == module.OPS_MIGRATION_SHA
-    assert "seq=270" in module.sealed_sql()
-    assert module.OPS_MIGRATION_SHA in module.sealed_sql()
-
-
-def test_successor_bootstrap_matches_actual_rollback_qualification():
-    """Changing source, seals or migration bytes requires real DB requalification."""
-    import hashlib
-
-    root = Path(__file__).resolve().parents[1]
-    receipt = json.loads((root / "tests/fixtures/six-runtime-bootstrap-successor-receipt.json").read_text())
-
-    def digest(value):
-        return hashlib.sha256(value).hexdigest()
-
-    successor = json.loads((root / "tests/fixtures/six-runtime-bootstrap-274-receipt.json").read_text())
-    # Preserve the original independently qualified 270/273 predicate/receipt.
-    assert receipt["helper_sha256"] == successor["predecessor_helper_sha256"]
-    assert receipt["sealed_sql_sha256"] == digest(qualified.sealed_sql_270_273().encode())
-    assert successor["helper_sha256"] == "b10f191509b7a5cbbfaf7354965ad8725e85ca4de5b0d254b01cce242ed79bfe"
-    assert receipt["role_contract_sql_sha256"] == digest(qualified.admin_role_contract_sql().encode())
-    assert receipt["mutations_committed"] is False
-    assert receipt["password_commands_executed"] is False
-    for seq, filename, expected in module.SUCCESSOR_MIGRATIONS:
-        assert receipt["migration_sha256"][str(seq)] == expected
-        assert digest((root / "db/migrations" / filename).read_bytes()) == expected
-    stages = {row["stage"]: row for row in receipt["stages"]}
-    for name, seq in (
-        ("current270", 270),
-        ("successor273", 273),
-        ("successor273_restored", 273),
-        ("current270_restored", 270),
+def test_the_check_asks_for_every_receipt_and_compares_each_with_the_digest_of_now():
+    sql = module.sealed_sql()
+    for condition in (
+        "(SELECT count(*)=2 FROM public.runtime_ordinary_login_attestation_receipts)",
+        "(SELECT count(*)=1 FROM public.mcp_runtime_boundary_receipt)",
+        "NOT EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r"
+        " WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))",
+        "WHERE singleton AND r.boundary_sha256=public.fn_mcp_runtime_boundary_digest())",
     ):
-        assert stages[name]["sealed"] is True
-        assert stages[name]["role_contract"] is True
-        assert stages[name]["ledger"] == seq
-    # The prior source really fails after final migration, while the successor
-    # remains unavailable at either intermediate stage despite valid roles.
-    assert stages["successor273"]["original_sealed"] is False
-    for name in ("successor271", "successor272"):
-        assert stages[name]["sealed"] is False
-        assert stages[name]["role_contract"] is True
-    negatives = {
-        "wrong_273_hash",
-        "wrong_271_hash",
-        "wrong_273_filename",
-        "wrong_273_stamp",
-        "later_274_ledger",
-        "wrong_api_receipt",
-        "wrong_mcp_receipt",
-        "extra_planner_reader_capability",
-        "missing_grafana_reader_capability",
-        "public_reader_capability",
-        "raw_grafana_ledger_capability",
-        "unsafe_planner_membership",
+        assert condition in sql, condition
+
+
+@pytest.mark.parametrize("absent", [True, False])
+def test_a_seal_that_changes_during_the_run_fails_it(configured, absent):
+    calls = executor(configured, absent=absent)
+    answer = module.psql
+
+    def changed(user, password, commands, **kwargs):
+        asked = sum("schema_migrations" in c[1][0] and not c[2].get("transactional") for c in calls)
+        seen = answer(user, password, commands, **kwargs)
+        return "f" if asked and "schema_migrations" in commands[0] and not kwargs.get("transactional") else seen
+
+    configured.setattr(module, "psql", changed)
+    with pytest.raises(module.BootstrapError, match="seals changed"):
+        module.bootstrap()
+
+
+def test_the_seals_are_those_that_the_migration_runner_expects(monkeypatch):
+    spec = importlib.util.spec_from_file_location("six_bootstrap_delivery", ROOT / "scripts/c0-migration-delivery.py")
+    delivery = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, delivery)  # dataclasses resolve their module while the file executes
+    spec.loader.exec_module(delivery)
+    newest, name, sha = module.LEDGER[-1]
+    assert (name, sha) == (
+        getattr(delivery, f"SUCCESSOR_{newest}"),
+        getattr(delivery, f"SUCCESSOR_{newest}_SHA256"),
+    )
+    digests = getattr(delivery, f"SUCCESSOR_{newest}_DIGESTS")
+    assert module.SEALS == {
+        "api": digests["verdify_api_runtime_login"],
+        "ingestor": digests["verdify_ingestor_runtime_login"],
+        "mcp": getattr(delivery, f"SUCCESSOR_{newest}_MCP_DIGEST"),
     }
-    assert len(receipt["stages"]) == len(negatives) + 6
-    assert all(stages[name]["sealed"] is False for name in negatives)
-    assert stages["unsafe_planner_membership"]["role_contract"] is False
-    assert stages["current270_restored"]["original_sealed"] is True
 
 
-def test_physical_successor_bootstrap_matches_actual_rollback_qualification():
-    import hashlib
-
-    root = Path(__file__).resolve().parents[1]
-    receipt = json.loads((root / "tests/fixtures/six-runtime-bootstrap-274-receipt.json").read_text())
-
-    def digest(value):
-        return hashlib.sha256(value).hexdigest()
-
-    assert receipt["helper_sha256"] == "b10f191509b7a5cbbfaf7354965ad8725e85ca4de5b0d254b01cce242ed79bfe"
-    assert receipt["sealed_sql_sha256"] == digest(qualified.sealed_sql_270_274().encode())
-    assert receipt["role_contract_sql_sha256"] == digest(qualified.admin_role_contract_sql().encode())
-    seq, filename, expected = module.PHYSICAL_MIGRATION
-    assert seq == 274 and receipt["migration_sha256"] == expected
-    assert digest((root / "db/migrations" / filename).read_bytes()) == expected
-    assert receipt["mutations_committed"] is False
-    assert receipt["password_commands_executed"] is False
-    stages = {r["stage"]: r for r in receipt["stages"]}
-    for stage in ("current273", "successor274", "successor274_restored", "current273_restored"):
-        assert stages[stage]["sealed"] is True
-        assert stages[stage]["combined_qualified"] is True
-        # Execute the actual caller concatenation, not a string-only assertion.
-        assert stages[stage]["precedence_appended_false"] is False
-    assert stages["unstamped274"]["sealed"] is False
-    assert stages["successor274"]["legacy_sealed"] is False
-    for stage in receipt["negative_stages"]:
-        assert stages[stage]["sealed"] is False
-        assert stages[stage]["combined_qualified"] is False
-    fingerprints = {
-        stages[s]["ingestor_capability_sha256"]
-        for s in ("current273", "unstamped274", "successor274", "successor274_restored", "current273_restored")
+def test_only_the_named_logins_may_call_the_two_evidence_readers():
+    rule = r"has_function_privilege\('verdify_(\w+)_runtime_login',to_regprocedure\('public\.(\w+)\([^']*'\),'EXECUTE'\) IS NOT DISTINCT FROM (\w+)"
+    rules = re.findall(rule, module.sealed_sql())
+    logins = {"api", "mcp", "ingestor", *module.DUTIES}
+    allowed = {
+        "fn_fixed_panel_native_route_measurement": {"mcp", "grafana"},
+        "fn_physical_crop_band_evidence": {"mcp"},
+        "fn_publish_physical_crop_band_evidence": set(),
+        "fn_validate_physical_crop_band_diagnostic": set(),
+        "fn_physical_crop_band_revision_immutable": set(),
     }
-    assert len(fingerprints) == 1
-    for trial in range(1, 4):
-        r = stages[f"ingestor_identity_emulation_{trial}"]
-        assert r["identity"] is True and r["attested"] is True
-        assert r["session_user"] == r["current_user"] == "verdify_ingestor_runtime_login"
-    assert receipt["actual_tcp_qualification"] is False
-    assert receipt["original_false_cause"] == "unresolved; exact-prefix and independent reruns passed"
-
-
-def test_lighting_successor_bootstrap_matches_actual_rollback_qualification():
-    """New source authority requires an authentic successor and refusal receipt."""
-    import hashlib
-
-    root = Path(__file__).resolve().parents[1]
-    receipt = json.loads((root / "tests/fixtures/six-runtime-bootstrap-275-receipt.json").read_text())
-    current = json.loads((root / "tests/fixtures/six-runtime-bootstrap-276-projected-receipt.json").read_text())
-
-    def digest(value):
-        return hashlib.sha256(value).hexdigest()
-
-    predecessor = json.loads((root / "tests/fixtures/six-runtime-bootstrap-274-receipt.json").read_text())
-    assert receipt["predecessor_helper_sha256"] == predecessor["helper_sha256"]
-    # This retained receipt qualifies the original whole275 helper. The genuine
-    # successor test below binds every byte of the current whole helper instead.
-    assert receipt["helper_sha256"] == current["retained_275_helper_sha256"]
-    retained_whole = "(" + qualified.sealed_sql_270_274() + " OR " + qualified.sealed_sql_275() + ")"
-    assert receipt["sealed_sql_sha256"] == current["retained_275_whole_sealed_sql_sha256"]
-    assert receipt["sealed_sql_sha256"] == digest(retained_whole.encode())
-    assert receipt["legacy_sealed_sql_sha256"] == predecessor["sealed_sql_sha256"]
-    assert receipt["legacy_sealed_sql_sha256"] == digest(qualified.sealed_sql_270_274().encode())
-    assert receipt["role_contract_sql_sha256"] == predecessor["role_contract_sql_sha256"]
-    assert receipt["role_contract_sql_sha256"] == digest(qualified.admin_role_contract_sql().encode())
-    seq, filename, expected = module.LIGHTING_MIGRATION
-    assert seq == 275 and receipt["migration_sha256"] == expected
-    assert digest((root / "db/migrations" / filename).read_bytes()) == expected
-    assert receipt["successor_catalog_digests"] == module.SUCCESSOR_275
-    assert receipt["mutations_committed"] is False
-    assert receipt["password_commands_executed"] is False
-    assert receipt["actual_tcp_qualification"] is False
-    assert receipt["independent_post_rollback_exact"] is True
-    assert receipt["native_authority_unchanged"] is True
-    assert receipt["full_relation_vectors_exact"] is True
-    assert receipt["full_relation_count"] == 6522
-    assert len(receipt["private_proof_sha256"]) == 64
-    assert receipt["historical_failed_attempts"][0]["qualified"] is False
-    assert receipt["historical_failed_attempts"][1]["mutable_qualification_sql_executed"] is False
-    stages = {r["stage"]: r for r in receipt["stages"]}
-    for name in ("current274", "successor275", "successor275_restored", "current274_restored"):
-        assert stages[name]["sealed"] is True
-        assert stages[name]["combined_qualified"] is True
-        assert stages[name]["role_contract"] is True
-        assert stages[name]["precedence_appended_false"] is False
-    assert stages["current274"]["legacy_sealed"] is True
-    assert stages["current274_restored"]["legacy_sealed"] is True
-    assert stages["successor275"]["legacy_sealed"] is False
-    assert stages["unstamped275"]["sealed"] is False
-    negatives = {
-        "wrong_275_hash",
-        "wrong_275_filename",
-        "wrong_275_stamp",
-        "later_276_ledger",
-        "wrong_api_receipt",
-        "wrong_ingestor_receipt",
-        "wrong_mcp_receipt",
-        "missing_jit_config",
-        "unsafe_planner_membership",
-        "extra_planner_physical_read",
+    assert len(rules) == len(allowed) * len(logins)
+    assert set(rules) == {
+        (login, function, str(login in readers).upper()) for function, readers in allowed.items() for login in logins
     }
-    assert set(receipt["negative_stages"]) == negatives
-    for name in negatives:
-        assert stages[name]["combined_qualified"] is False
-    assert stages["unsafe_planner_membership"]["role_contract"] is False
-    assert len(stages) == len(negatives) + 5
+    for login in logins:
+        assert (
+            f"NOT has_table_privilege('verdify_{login}_runtime_login','public.fixed_panel_native_events','SELECT')"
+            in module.sealed_sql()
+        )
 
 
-def test_maintenance_successor_whole_helper_matches_genuine_projected_native_receipt():
-    """Historical276 proof binds its original helpers, never later277 authority."""
-    import hashlib
-    from collections import Counter
-
-    root = Path(__file__).resolve().parents[1]
-    receipt = json.loads((root / "tests/fixtures/six-runtime-bootstrap-276-projected-receipt.json").read_text())
-
-    def digest(raw):
-        return hashlib.sha256(raw).hexdigest()
-
-    historical = root / "tests/fixtures/runtime-bootstrap-276"
-
-    def load(name, filename):
-        spec = importlib.util.spec_from_file_location(name, historical / filename)
-        result = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(result)
-        return result
-
-    module = load("native_receipt_six", "bootstrap-six-runtime-roles.py")
-    maintenance = load("native_receipt_maintenance", "bootstrap-maintenance-runtime-roles.py")
-    assert receipt["helper_sha256"] == digest((historical / "bootstrap-six-runtime-roles.py").read_bytes())
-    assert receipt["maintenance_helper_sha256"] == digest(
-        (historical / "bootstrap-maintenance-runtime-roles.py").read_bytes()
-    )
-    assert receipt["retained_275_fixture_sha256"] == digest(
-        (root / "tests/fixtures/six-runtime-bootstrap-275-receipt.json").read_bytes()
-    )
-    assert receipt["retained_275_profile_sha256"] == digest(module.sealed_sql_275().encode())
-    assert receipt["sealed_sql_sha256"] == digest(module.sealed_sql().encode())
-    assert receipt["sealed_sql_276_sha256"] == digest(module.sealed_sql_276().encode())
-    assert receipt["role_contract_sql_sha256"] == digest(module.admin_role_contract_sql().encode())
-    assert receipt["maintenance_contract_sql_sha256"] == digest(maintenance.contract_sql().encode())
-    assert receipt["raw_migration_sha256"] == module.MAINTENANCE_MIGRATION[2]
-    assert receipt["raw_migration_sha256"] == digest(
-        (root / "db/migrations" / module.MAINTENANCE_MIGRATION[1]).read_bytes()
-    )
-    assert receipt["native_exit_code"] == receipt["native_stderr_bytes"] == 0
-    assert receipt["ordered_assertions_and_final_rollback"] and receipt["projected_native"]
-    for excluded in (
-        "raw_production276_executed",
-        "authenticated_login",
-        "actual_tcp_qualification",
-        "pool_qualification",
-        "password_commands_executed",
-        "qualification_transaction_committed",
-    ):
-        assert receipt[excluded] is False
-    assert receipt["new_secrets_jobs_pods_PVCs"] == 0
-    assert len(set(receipt["negative_families"])) == receipt["savepoint_count"] == 9
-    assert receipt["negative_families_passed"] and receipt["raw_column_both_logins_independently_refused"]
-    assert receipt["raw_column_inverse_contract_true"] and receipt["protected_column_select_42501_count"] == 2
-    assert all(c["passed"] for c in receipt["permission_denials"])
-    assert Counter(c["expected_sqlstate"] for c in receipt["permission_denials"]) == {"42501": 22, "22023": 5}
-    assert (
-        all(receipt["fixed_matview_refreshes"].values())
-        and receipt["watchdog_owned_lifecycle_and_foreign_preservation"]
-    )
-    assert receipt["alert_allocator"]["actual_delta"] == 3
-    assert (
-        receipt["alert_allocator"]["conditioned_inverse_calls"] == receipt["alert_allocator"]["setter_result_rows"] == 1
-    )
-    assert receipt["alert_allocator"]["all_other76_exact"] and receipt["NULL_and_memberships_exact"]
-    assert receipt["independent_schema275_new_roles_absent_zero_clients"]
-    catalog = receipt["catalog"]
-    assert catalog["byte_identical_physical_reseal"] is False
-    assert catalog["all_other_canonical_bytes_exact"] and catalog["source_acl_role_ledger_seals_identity_exact"]
-    assert catalog["observed_autovacuum_after_rollback"] and catalog["old_catalog_or_seal_rewritten"] is False
-    assert catalog["materialized_view_rows_hashed_before_after"] is False
-    assert {(c["identity"], c["field"]) for c in catalog["exact_reviewed_physical_delta"]} == {
-        ("public.mv_band_curve", "relpages"),
-        ("public.mv_band_curve", "relallvisible"),
-        ("public.mv_band_curve", "relfrozenxid"),
-        ("public.mv_band_curve_ts_uidx", "relpages"),
-    }
-    assert all(c["qualified"] is False for c in receipt["historical_failed_attempts"])
-    assert len(receipt["private_proof_sha256"]) == 64
+def test_the_role_contract_names_every_duty_and_fails_closed_without_a_value():
+    sql = module.admin_role_contract_sql()
+    names = ",".join(f"'verdify_{duty}_runtime_login'" for duty in module.DUTIES)
+    assert sql.startswith(f"(SELECT count(*)={len(module.DUTIES)} AND bool_and(COALESCE((")
+    assert sql.endswith(f"),FALSE)) FROM pg_roles r WHERE r.rolname IN ({names}))")
+    assert re.findall(r"\(r\.rolname='verdify_(\w+)_runtime_login'", sql) == list(module.DUTIES)
+    for duty in module.DUTIES:
+        assert f"'search_path=verdify_{duty}_runtime, pg_catalog, public, pg_temp'=ANY(r.rolconfig)" in sql
 
 
 def test_the_hook_names_no_dropped_duty_so_it_passes_before_and_after_its_roles_go(configured):
@@ -486,42 +311,3 @@ def test_the_hook_names_no_dropped_duty_so_it_passes_before_and_after_its_roles_
     module.bootstrap()
     assert "admin_option" in str(calls)
     assert "ha_backfill" not in str(calls) and "verdify_planner_runtime" not in str(calls)
-
-
-# ── A dropped duty is the only change to the qualified helpers ───────────────────────────────────────────────────────
-
-QUALIFIED_HELPERS = {
-    "bootstrap-six-runtime-roles.py": "00f526626252729daa7eca4e0438aabbede6a8aa4f95eafa92f0908791fd6815",
-    "bootstrap-maintenance-runtime-roles.py": "3fc68dfb93fddbcb838d7f071015834d05cc28a1d819a5674ad6df8ca02f814a",
-}
-DROPPED_LOGINS = ("verdify_ha_backfill_runtime_login", "verdify_planner_runtime_login")  # by 336 and 349
-
-
-def test_the_qualified_helpers_are_kept_byte_for_byte():
-    import hashlib
-
-    historical = Path(__file__).resolve().parents[1] / "tests/fixtures/runtime-bootstrap-329"
-    for name, sha in QUALIFIED_HELPERS.items():
-        assert hashlib.sha256((historical / name).read_bytes()).hexdigest() == sha, name
-
-
-def test_dropped_duties_are_the_only_change_to_the_qualified_seals():
-    expected = qualified.sealed_sql_329()
-    for helper in ("native_reader_scope_sql", "physical_reader_scope_sql"):
-        before, after = getattr(qualified, helper)(), getattr(module, helper)()
-        kept = [p for p in before.split(" AND ") if not any("'" + login + "'" in p for login in DROPPED_LOGINS)]
-        assert after != before and after == " AND ".join(kept), helper
-        assert expected.count(before) > 0, helper
-        expected = expected.replace(before, after)
-    assert module.sealed_sql_329() == expected
-
-
-def test_the_role_contract_keeps_every_other_duty():
-    expected = qualified.admin_role_contract_sql()
-    for login in DROPPED_LOGINS:
-        start = expected.index("(r.rolname='" + login + "'")
-        end = expected.index(" OR (r.rolname='", start) + len(" OR ")
-        expected = expected[:start] + expected[end:]
-        expected = expected.replace("'" + login + "',", "", 1)
-    expected = expected.replace("count(*)=6", "count(*)=" + str(len(module.DUTIES)), 1)
-    assert module.admin_role_contract_sql() == expected

@@ -1,18 +1,11 @@
-"""API-10, API-11, API-15 and API-16 as the dashboard login on a private TimescaleDB (#1150).
+"""The operator API's setting and alert writes on production's schema, as the dashboard login.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The database is prepared as tests/test_dashboard_db_282.py
-prepares it (db/schema.sql, the runtime logins, migrations 280 and 282). M2b (VD-74, #1233) has not merged, so
-``M2B_GRANTS`` stands in for what these four writes use of its grants, with fn_current_season() closed to PUBLIC as
-production has it.
+Every request runs the real operator API (FastAPI's test client, with fixture sessions) on a real asyncpg pool of
+``verdify_dashboard_runtime_login`` whose connections attest, so a statement production would refuse fails here too.
 
-Every request runs the real operator API (FastAPI's test client, with INT-01 making the fixture sessions) on a real
-asyncpg pool of ``verdify_dashboard_runtime_login`` whose connections attest, so a statement production would refuse
-under those grants fails here too.
-
-Covers the acceptance criteria that need PostgreSQL: replay and request_id_reused, the manual default, a crop-band
-write's anchor rows in its transaction, a viewer's 403, ack and resolve on every merged repeat, the refusals with
-their bounds, and the insert trigger as the only wake.
+Covers what needs PostgreSQL: replay and request_id_reused, the manual default, a crop-band write's anchor rows in its
+transaction, a viewer's 403, ack and resolve on every merged repeat, the refusals with their bounds, and the insert
+trigger as the only wake.
 """
 
 from __future__ import annotations
@@ -27,7 +20,8 @@ from pathlib import Path
 import asyncpg
 import pytest
 from fastapi.testclient import TestClient
-from test_dashboard_db_282 import DUTY, LOGIN, OWNER, connect, install, private_dsn
+from test_dashboard_db_280 import OWNER, add_greenhouse, connect
+from test_dashboard_db_282 import LOGIN
 from test_dashboard_db_services import owner_execute, owner_fetch
 from test_dashboard_db_settings_alerts import add_alert
 from test_operator_api_auth import SETTINGS, assert_problem, with_bearer
@@ -45,22 +39,6 @@ KPA = "outdoor_staleness_max_s"  # release 4 (#1633): a setting that remains (na
 SETTING = f"/v1/settings/{KPA}"
 BAND = "band_vpd_target_sm"
 SWITCH = "sw_gl_main_solar_phasing"  # a live switch
-
-# alert_log's foreign key needs the greenhouse row.
-PREPARE = "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
-# What the four writes use of M2b's grants, and no more: settings.write and .release, alerts.ack and .resolve.
-M2B_GRANTS = f"""
-REVOKE EXECUTE ON FUNCTION public.fn_current_season() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_current_season() TO {DUTY};
-GRANT SELECT ON public.climate, public.system_state, public.setpoint_snapshot, public.equipment_state,
-    public.setpoint_changes, public.setpoint_clamps, public.v_desired_state_current, public.crop_band_anchors,
-    public.alert_log TO {DUTY};
-GRANT SELECT, INSERT ON public.desired_state, public.activity_log TO {DUTY};
-GRANT USAGE ON SEQUENCE public.desired_state_id_seq, public.activity_log_id_seq TO {DUTY};
-GRANT UPDATE (disposition, acknowledged_at, acknowledged_by, notes, resolved_at, resolved_by, resolution)
-    ON public.alert_log TO {DUTY};
-GRANT UPDATE (value, width_below, width_above) ON public.crop_band_anchors TO {DUTY};
-"""
 
 
 def run(coroutine):
@@ -87,12 +65,9 @@ def counts(dsn: str) -> tuple[int, int]:
 
 
 @pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    run(install(value))
-    run(owner_execute(value, PREPARE))
-    run(owner_execute(value, M2B_GRANTS))
-    return value
+def dsn(campaign_dsn):
+    run(add_greenhouse(campaign_dsn))
+    return campaign_dsn
 
 
 @pytest.fixture(scope="module")

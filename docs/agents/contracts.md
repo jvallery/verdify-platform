@@ -28,6 +28,26 @@ Edit the source, then regenerate.
 - **Name the restart** ("rule 7", `scripts/check-service-restart-drift.sh`). A change to `verdify_schemas/**`, `ingestor/entity_map.py` or `mcp/server.py` names its restart in the commit message or pull request body, as `Post-merge restart: verdify-mcp, verdify-ingestor` or `Restart: none — <reason>`, because MCP once served a stale schema for more than 40 hours.
 - **Flags and entities.** New override flags go in `firmware/lib/greenhouse_types.h` and every consumer. Renaming or removing an entity in `firmware/greenhouse/controls.yaml` updates `ingestor/entity_map.py`.
 
+## A new migration
+
+A migration of the production database is registered in the pull request that adds it. `tests/test_migration_inventory.py` checks all of them alike, so a migration needs no test file about its own text. Test what it does in a `tests/test_dashboard_db_*.py` file, on the renewed schema (below).
+
+1. Register the file in `scripts/c0-migration-delivery.py` (`SUCCESSOR_<n>`, its SHA-256 and the seals that it leaves) and in `scripts/bootstrap-six-runtime-roles.py` (a row in `LEDGER`, the seals in `SEALS`).
+2. Measure the seals with `scripts/qualify-migration-successor.py` on a disposable copy ([laptop-operator.md](../runbooks/laptop-operator.md)). It writes the record `tests/fixtures/<file>-native-qualification.json`; without a record that matches the file the pull request fails. The records up to migration 349 were deleted; Git keeps them. Once production has applied a migration, its record can go too: raise `LAST_WITHOUT_RECORD` in the inventory test.
+3. Renew the schema of the database tests.
+
+## The schema of the database tests
+
+Every database test (`tests/test_dashboard_db_*.py` and the others of the campaign step) starts from the schema that production has: `tests/fixtures/campaign-schema.sql` (a schema-only dump, no row) and `tests/fixtures/campaign-roles.sql` (the roles, without passwords). `tests/campaign_schema.py` loads them; a test takes the fixture `campaign_dsn` and adds only made-up rows. It never runs an old migration, so it always tests the definition that is live. The file differs from production in one point: it has coarser site constants, which `prepare` writes and `validate` checks.
+
+The first line of the schema file names the newest migration and its digest. A pull request with a new migration fails `tests/test_campaign_schema.py` and every database test until it renews the files. That needs no production access, only an empty private server with PostgreSQL 16 and TimescaleDB in production's version, for example the database image of this repository:
+
+```sh
+SCORECARD_TEST_PG_BIN=/usr/lib/postgresql/16/bin python tests/campaign_schema.py renew postgresql://postgres@127.0.0.1:5432/verdify_test_renew
+```
+
+`renew` loads the files, runs what the new migrations do (the text between their `$predecessor$` and `$successor$` blocks, which compare digests of production) and dumps the result. Read the difference before you commit it: it shows exactly what the migration changes, and this repository is public. A migration whose effect depends on rows needs a dump of a qualified copy instead: `prepare` in the same file makes it from `pg_dump` with the options in `DUMP`.
+
 ## Database objects being retired
 
 Database objects of retired parts are dropped one migration per release, each after an archive is written to the NAS dump volume (PVC `verdify-db-dumps`, subdirectory `archive/`) and checked ([drop-archives.md](../runbooks/drop-archives.md)). Next are the tables of issue #2370. No program reads or writes them. A daily job and a trigger inside the database still fill two of them, and the start-up checks of the logins name six, so all of that goes in one migration.

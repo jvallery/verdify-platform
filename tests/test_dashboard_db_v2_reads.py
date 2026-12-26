@@ -1,45 +1,29 @@
-"""Release A's dashboard reads as the dashboard login, on a private database.
-
-The CI campaign step runs each tests/test_dashboard_db_*.py file against a fresh loopback PostgreSQL with
-TimescaleDB and hands it over in VERDIFY_ISOLATED_TEST_DSN; without one this file skips. test_dashboard_db_284's
-``install`` builds the database, adds the diagnostics columns of 314 and 315 and runs migration 284's body. As the
-owner, this file then adds what the new reads name, each from its own migration: daily_band_compliance (290, 305 and
-311), daily_record and daily_relay_record (310 and 317), planner_review (313), the energy meter columns and
-v_dashboard_energy with 312's grants (248 and 312), v_daily_scorecard with 285's grant (311), the gap ledger (314),
-migration 320's three projections, migration 322's soil channels, and v_relay_counter_reconciliation_daily with
-315's grant (317). A grant one of
-these reads needs and production lacks fails here.
+"""The dashboard's law, record, review and health reads on production's schema, as the dashboard login.
 
 Each test seeds its rows inside one transaction, placed relative to that transaction's now() and shaped like the live
 rows (the law's state record, the drying meter, the relay counters, the ingestor counters, a reviewer's token use),
 reads as ``verdify_dashboard_runtime_login`` and rolls back. Covered: the law now and its history (API-30, API-31), the
 daily record and the relay counter check (API-32, API-33), the reviews (API-34), the controller's health, data
-continuity and delivery (API-35 to API-37), Now's law, review, outdoor source and controller fields (API-02), the new
+continuity and delivery (API-35 to API-37), Now's law, review, outdoor source and controller fields (API-02), the
 diagnostics and energy series keys (API-04) and each setting's effect (API-09).
 """
 
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-import irrigation_db_support as support
 import pytest
-from test_dashboard_db_284 import DSN, LOGIN, connect, install, run
-from test_dashboard_db_projections_320 import body_320, table
+from campaign_schema import OWNER
+from test_dashboard_db_284 import LOGIN, connect, run
 
 from verdify_schemas import climate_law_constants as C
 from verdify_schemas.setting_help import setting_label
 from verdify_schemas.vpd_envelope import outdoor_dewpoint_f
 from verdify_services import law, reads, record, reviews, series, settings, system_health
 
-pytestmark = pytest.mark.skipif(DSN is None, reason="needs VERDIFY_ISOLATED_TEST_DSN (campaign private PostgreSQL)")
-
-MIGRATIONS = support.REPO_ROOT / "db" / "migrations"
-RECORD_MIGRATION = "317-served-band-readers-and-relay-record.sql"
 DENVER = reads.DENVER
 # The live record's band (temp low, temp high in F, VPD low, VPD high in kPa).
 BAND = (67.4, 79.4, 0.81, 1.34)
@@ -56,17 +40,6 @@ COUNTERS = json.dumps({"v": 1, "rc": 3, "pr": 1, "rj": {"climate": 2}, "fw": FIR
 METER = json.dumps({"v": 1, "s": 120, "g": 247, "wh": 177, "rw": 22440})
 EARLY_COUNTERS = json.dumps({"v": 1, "h1": 20, "h2": 20, "f1": 3, "f2": 3, "fg": 5, "vt": 8, "f1s": 1000, "f2s": 900})
 LATE_COUNTERS = json.dumps({"v": 1, "h1": 25, "h2": 23, "f1": 5, "f2": 5, "fg": 6, "vt": 10, "f1s": 1500, "f2s": 1500})
-CLEARED = (
-    "climate",
-    "diagnostics",
-    "system_state",
-    "equipment_state",
-    "alert_log",
-    "setpoint_changes",
-    "activity_log",
-    "energy",
-    "data_gaps",
-)
 
 
 def law_record(latches: int, requests: int, refused: str, cost: float | None, repaired: int) -> str:
@@ -81,76 +54,23 @@ NOW_RECORD = law_record(1 | 1 << 7, 1, "none", 0.633, 0)
 EARLIER_RECORD = law_record(1 << 6, 0, "too_cold", None, 1)
 
 
-# ── The owner's objects ─────────────────────────────────────────────────────
-
-
-def _text(name: str) -> str:
-    return (MIGRATIONS / name).read_text()
-
-
-def _alters(name: str, relation: str) -> list[str]:
-    found = re.findall(rf"^ALTER TABLE public\.{relation}\b.*?;", _text(name), re.M | re.S)
-    assert found, (name, relation)
-    return found
-
-
-def _quoted(name: str, tag: str) -> str:
-    """One statement 317 carries as a dollar-quoted text and runs after its checks."""
-    match = re.search(rf"\${tag}\$\n(.*?)\n\${tag}\$", _text(name), re.S)
-    assert match, (name, tag)
-    return match.group(1) + ";"
-
-
-def _scorecard_view() -> str:
-    text = _text("311-one-compliance-definition.sql")
-    start = text.index("CREATE OR REPLACE VIEW public.v_daily_scorecard AS")
-    end = "LEFT JOIN public.daily_band_compliance b ON b.date = d.date;"
-    return text[start : text.index(end, start) + len(end)]
-
-
-def _grant(name: str, relation: str) -> str:
-    (line,) = re.findall(rf"^GRANT SELECT ON public\.{relation} TO [^;]*;", _text(name), re.M)
-    return line
-
-
-def owner_sql() -> str:
-    return "\n".join(
-        (
-            table("290-band-compliance.sql", "daily_band_compliance"),
-            *_alters("305-band-nightly-dryout.sql", "daily_band_compliance"),
-            *_alters("311-one-compliance-definition.sql", "daily_band_compliance"),
-            table("310-daily-record.sql", "daily_record"),
-            _quoted(RECORD_MIGRATION, "record"),
-            table("310-daily-record.sql", "daily_relay_record"),
-            table("313-planner-review.sql", "planner_review"),
-            support.energy_view_sql(),
-            _scorecard_view(),
-            _grant("285-daily-scorecard-view.sql", "v_daily_scorecard"),
-            support.gap_ledger_sql(),
-            body_320(),
-            *_alters("322-sen0604-wall-soil-telemetry.sql", "climate"),
-            _quoted(RECORD_MIGRATION, "recon"),
-            _grant("315-replayed-gaps-counter-check-and-health.sql", "v_relay_counter_reconciliation_daily"),
-        )
-    )
-
-
 async def _build() -> None:
-    await install()
-    conn = await connect()
+    owner = await connect(OWNER)
     try:
-        await conn.execute("SET ROLE verdify")
-        try:
-            await conn.execute("SET search_path = pg_catalog, public, pg_temp;\n" + owner_sql())
-            await conn.execute("RESET search_path")
-        finally:
-            await conn.execute("RESET ROLE")
+        await owner.execute("INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery')")
+        await owner.execute(
+            """INSERT INTO public.crop_band_anchors (crop_type, series, anchor, value)
+               SELECT 'house', series, anchor, value::float8
+                 FROM jsonb_each_text($1::jsonb) AS band(series, value)
+                CROSS JOIN unnest(ARRAY['sr', 'sm', 'ss', 'mid']) AS anchor""",
+            json.dumps(ANCHORS),
+        )
     finally:
-        await conn.close()
+        await owner.close()
 
 
 @pytest.fixture(scope="module")
-def built() -> None:
+def built(campaign_dsn) -> None:
     run(_build())
 
 
@@ -188,14 +108,6 @@ async def _state(conn, rows) -> None:
 
 
 async def _seed(conn, w: World) -> dict[str, int]:
-    for name in CLEARED:
-        await conn.execute(f"DELETE FROM public.{name}")
-    await conn.execute(
-        """UPDATE public.crop_band_anchors SET value = ($1::jsonb ->> series)::float8
-            WHERE crop_type = 'house' AND greenhouse_id = 'vallery'""",
-        json.dumps(ANCHORS),
-    )
-
     # The law's records: the earlier key each minute from 60 to 31 minutes back, then the newer one to 30 s back.
     rows = [(w.ago(minutes=minute), "climate_law_state", EARLIER_RECORD) for minute in range(60, 30, -1)]
     rows += [(w.ago(minutes=minute), "climate_law_state", NOW_RECORD) for minute in range(30, 0, -1)]
@@ -450,7 +362,7 @@ def scene(work):
     """
 
     async def go():
-        conn = await connect()
+        conn = await connect(OWNER)
         transaction = conn.transaction(isolation="repeatable_read")
         await transaction.start()
         try:
@@ -1044,7 +956,7 @@ def test_a_snapshot_read_opens_its_own_repeatable_read_transaction_on_an_idle_co
     """The handler's connection is in no transaction, so the read's own BEGIN is the top level, as in production."""
 
     async def go():
-        conn = await connect()
+        conn = await connect(OWNER)
         try:
             await conn.execute(f"SET ROLE {LOGIN}")
             try:

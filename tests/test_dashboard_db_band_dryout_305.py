@@ -1,49 +1,28 @@
-"""Migration 305 (#1365) on a private TimescaleDB: the nightly dry-out flag in the 290 rollup.
+"""The nightly dry-out flag: whether the night's VPD stayed at the floor for long enough.
 
-The CI campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The test builds 290 as test_dashboard_db_band_compliance does
-(db/schema.sql, the matview-refresh duty, 290's body), writes two nights of 20 s house readings with band_house_*
-audit rows every 300 s, stores both days with 290's store, then runs the statements between 305's $predecessor$ and
-$successor$ blocks and checks the refill, the store, the flag and the refresh. The floor is max(vpd_low, 0.74 kPa):
+The window is the local day's first six hours. The floor is max(the served vpd_low, 0.74 kPa), and 240 minutes at the
+floor make a dried-out night. Two nights of 20 s house readings, with band_house_* audit rows every 300 s:
 
   2026-11-04 (6 h window, 07:00Z-13:00Z)  VPD 0.80 throughout except 0.70 from 05:30 local; vpd_low 0.60 except
                                           0.85 from 02:00 to 03:00 local -> 270 min at the floor, dried out.
   2026-11-01 (fall back, 7 h window,      VPD 0.80 for the first 3 h, then 0.70 -> 180 of 420 min, not dried out.
               06:00Z-13:00Z)
+
+The temperature moves by 0.1 F from row to row: the grading leaves out rows that repeat unchanged.
 """
 
 import asyncio
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import asyncpg
 import pytest
-from test_dashboard_db_band_compliance import (
-    LOGIN,
-    OWNER,
-    PRODUCTION_ROLES,
-    REFRESH_DUTY,
-    as_admin,
-    connect,
-    fetch,
-    private_dsn,
-    schema_script,
-)
-from test_dashboard_db_band_compliance import migration_body as body_290
+from test_dashboard_db_band_compliance import LOGIN, OWNER, connect, fetch, seed
 
-ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/305-band-nightly-dryout.sql"
 ROLES = ("temp_low", "temp_high", "vpd_low", "vpd_high")
 DRY = date(2026, 11, 4)
 DRY_OPEN = datetime(2026, 11, 4, 7, tzinfo=UTC)  # 00:00 MST
 FALLBACK = date(2026, 11, 1)
 FALLBACK_OPEN = datetime(2026, 11, 1, 6, tzinfo=UTC)  # 00:00 MDT; 06:00 MST is 13:00Z
-
-
-def migration_body() -> str:
-    sql = MIGRATION.read_text()
-    assert sql.count("END $predecessor$;") == 1 and sql.count("DO $successor$") == 1
-    return sql.split("END $predecessor$;", 1)[1].split("DO $successor$", 1)[0]
 
 
 def vpd_at(ts: datetime) -> float:
@@ -73,7 +52,7 @@ def readings() -> list[tuple[datetime, float, float]]:
     for start, stop in windows():
         ts = start
         while ts < stop:
-            rows.append((ts, 65.0, vpd_at(ts)))
+            rows.append((ts, 65.0 + len(rows) % 2 / 10, vpd_at(ts)))
             ts += timedelta(seconds=20)
     return rows
 
@@ -92,43 +71,19 @@ def band_rows() -> list[tuple[datetime, str, float]]:
 
 
 async def install(dsn: str) -> None:
-    admin = await connect(dsn)
-    try:
-        if await admin.fetchval("SELECT to_regclass('public.daily_band_compliance') IS NOT NULL"):
-            pytest.fail("test_dashboard_db_band_dryout_305 needs a fresh database")
-    finally:
-        await admin.close()
-    await as_admin(dsn, PRODUCTION_ROLES)
-    await as_admin(dsn, schema_script())
-    await as_admin(dsn, REFRESH_DUTY)
+    await seed(dsn, ("ts", "temp_avg", "vpd_avg"), readings(), band_rows())
     owner = await connect(dsn, OWNER)
     try:
-        await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + body_290())
-        await owner.execute(
-            "INSERT INTO public.greenhouses (id, name) VALUES ('vallery', 'Vallery') ON CONFLICT (id) DO NOTHING"
-        )
-        await owner.executemany(
-            "INSERT INTO public.climate (ts, greenhouse_id, temp_avg, vpd_avg) VALUES ($1, 'vallery', $2, $3)",
-            readings(),
-        )
-        await owner.executemany(
-            "INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id, zone, band_role) "
-            "VALUES ($1, 'band_house_' || $2, $3, 'vallery', 'house', $2)",
-            band_rows(),
-        )
-        # Both days are stored by 290 before 305, as production's are; 305 must fill them.
         for day in (DRY, FALLBACK):
             await owner.execute("SELECT public.fn_band_compliance_store($1)", day)
-        await owner.execute("SET search_path = pg_catalog, public, pg_temp;\n" + migration_body())
     finally:
         await owner.close()
 
 
 @pytest.fixture(scope="module")
-def dsn():
-    value = private_dsn()
-    asyncio.run(install(value))
-    return value
+def dsn(campaign_dsn):
+    asyncio.run(install(campaign_dsn))
+    return campaign_dsn
 
 
 def run(coroutine):
@@ -138,14 +93,6 @@ def run(coroutine):
 def stored(dsn: str, day: date) -> asyncpg.Record:
     [row] = run(fetch(dsn, "SELECT * FROM public.daily_band_compliance WHERE date = $1", day))
     return row
-
-
-def test_the_migration_fills_the_days_already_stored(dsn):
-    dry = stored(dsn, DRY)
-    assert (dry["night_dryout_graded_min"], dry["night_dryout_min"], dry["night_dried_out"]) == (360, 270, True)
-    fallback = stored(dsn, FALLBACK)
-    assert (fallback["night_dryout_graded_min"], fallback["night_dryout_min"]) == (420, 180)
-    assert fallback["night_dried_out"] is False
 
 
 def test_the_floor_is_the_served_vpd_low_but_never_below_0_74(dsn):
@@ -167,11 +114,18 @@ def test_the_floor_is_the_served_vpd_low_but_never_below_0_74(dsn):
 
 def test_the_store_writes_the_window_and_storing_again_changes_nothing(dsn):
     before = stored(dsn, DRY)
+    assert (before["night_dryout_graded_min"], before["night_dryout_min"], before["night_dried_out"]) == (
+        360,
+        270,
+        True,
+    )
+    fallback = stored(dsn, FALLBACK)
+    assert (fallback["night_dryout_graded_min"], fallback["night_dryout_min"]) == (420, 180)
+    assert fallback["night_dried_out"] is False
     [again] = run(fetch(dsn, "SELECT * FROM public.fn_band_compliance_store($1)", DRY))
     assert {k: v for k, v in again.items() if k != "computed_at"} == {
         k: v for k, v in before.items() if k != "computed_at"
     }
-    # 290's columns are untouched by 305.
     assert before["night_vpd_graded_min"] > 0 and before["definition"] == "served-band-5m-v1"
 
 

@@ -1,12 +1,8 @@
-"""The irrigation reads (VD-40, #1155) on a private PostgreSQL, read as the dashboard and the MCP logins.
+"""The irrigation reads as the dashboard and the MCP login, on production's schema.
 
-The CI campaign step runs each ``tests/test_dashboard_db_*.py`` file against a fresh loopback
-PostgreSQL with TimescaleDB and hands it over in ``VERDIFY_ISOLATED_TEST_DSN``. Without one the module skips, and a
-skip fails campaign qualification. ``irrigation_db_support.prepare_irrigation_tables`` loads what M4 and M3 read and
-their bodies; this file adds what the reads also touch from ``db/schema.sql`` and M1's body. The MCP login gets only
-the grants its migrations give it (each checked against 259's text), and the dashboard login the grants VD-74 (M2b,
-#1233) lists, so a read of anything else fails here. Every age is measured from the server's now(), so each fixture
-is placed relative to it.
+Status, agenda, minutes, runs and the watering need: each answers the same for both logins, fits the committed
+OpenAPI and says what it does not know. Every age is measured from the server's now(), so each row is placed relative
+to it. The last test holds the work of the two heaviest reads on two years of rows, in the chunks that production has.
 """
 
 from __future__ import annotations
@@ -14,13 +10,13 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
-import re
 import time
 
 import irrigation_db_support as support
 import jsonschema
 import pytest
 import yaml
+from campaign_schema import OWNER
 from conftest import isolated_mutation_test_dsn
 
 from verdify_schemas import irrigation as irr
@@ -45,136 +41,45 @@ DASHBOARD, MCP = "verdify_dashboard_runtime_login", "verdify_mcp_runtime_login"
 LOGINS = (DASHBOARD, MCP)
 PERSON = Actor.person("jason", "viewer")
 OPENAPI = yaml.safe_load((support.REPO_ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
-M1 = support.REPO_ROOT / "db/migrations/280-desired-state-activity-log.sql"
-M340 = support.REPO_ROOT / "db/migrations/340-true-charts.sql"
 S = dt.timedelta(seconds=1)
 MIN = dt.timedelta(minutes=1)
 H = dt.timedelta(hours=1)
 D = dt.timedelta(days=1)
-
-# What the reads touch beyond irrigation_db_support's subset, from db/schema.sql in dependency order.
-READS_OBJECTS = (
-    ("idx_system_state_entity", "INDEX"),
-    ("alert_log", "TABLE"),
-    ("alert_log_id_seq", "SEQUENCE"),
-    ("alert_log_id_seq", "SEQUENCE OWNED BY"),
-    ("alert_log id", "DEFAULT"),
-    ("alert_log alert_log_pkey", "CONSTRAINT"),
-    ("idx_alert_log_type", "INDEX"),
-    ("setpoint_snapshot", "TABLE"),
-    ("setpoint_snapshot_ts_idx", "INDEX"),
-    ("idx_snapshot_param", "INDEX"),
-    ("setpoint_clamps", "TABLE"),
-    ("plan_journal", "TABLE"),
-    ("plan_journal plan_journal_pkey", "CONSTRAINT"),
-    ("crop_band_anchors", "TABLE"),
-    ("sensor_registry", "TABLE"),
-    ("sensor_registry sensor_registry_pkey", "CONSTRAINT"),
-)
-# Read by the services as both logins; 259 grants each to the MCP duty (checked), VD-74 to the dashboard duty.
-SHARED_READS = (
-    "alert_log",
-    "climate",
-    "equipment_state",
-    "setpoint_changes",
-    "setpoint_clamps",
-    "setpoint_snapshot",
-    "system_state",
-)
-# VD-74's other reads: M1's and M4's relations, which 280 and 281 grant the MCP duty themselves.
-DASHBOARD_ONLY_READS = ("activity_log", "v_desired_state_current", "v_irrigation_day_coverage")
 
 
 def run(coro):
     return asyncio.run(coro)
 
 
-async def connect(user: str | None = None):
-    return await asyncpg.connect(DSN, user=user) if user else await asyncpg.connect(DSN)
-
-
-def mcp_grants_259() -> set[str]:
-    text = support.MCP_BOUNDARY_MIGRATION.read_text()
-    block = re.search(r"GRANT SELECT ON\s+(public\.alert_log.*?)\s+TO verdify_mcp_runtime;", text, re.S)
-    assert block, "259's read grant moved"
-    return {name.strip().removeprefix("public.") for name in block.group(1).split(",")}
+async def connect(user: str = OWNER):
+    return await asyncpg.connect(DSN, user=user)
 
 
 @pytest.fixture(scope="module")
-def database():
+def database(campaign_dsn):
     async def setup():
         conn = await connect()
         try:
-            await support.prepare_irrigation_tables(conn)
-            sections = support.schema_sections()
-            await conn.execute("SET ROLE verdify")
-            try:
-                await conn.execute("\n".join(sections[(name, kind, "public")] for name, kind in READS_OBJECTS))
-                await conn.execute("SET search_path = pg_catalog, public, pg_temp;\n" + support.migration_body(M1))
-            finally:
-                await conn.execute("RESET search_path")
-                await conn.execute("RESET ROLE")
-            assert set(SHARED_READS) <= mcp_grants_259()
-            relations = ", ".join(f"public.{name}" for name in SHARED_READS)
-            dashboard_only = ", ".join(f"public.{name}" for name in DASHBOARD_ONLY_READS)
-            await conn.execute(
-                f"""
-                GRANT SELECT ON {relations} TO verdify_mcp_runtime, verdify_dashboard_runtime;
-                GRANT SELECT ON {dashboard_only} TO verdify_dashboard_runtime;
-                GRANT EXECUTE ON FUNCTION public.fn_irrigation_minutes_daily(date, date)
-                    TO verdify_dashboard_runtime;
-                ALTER TABLE public.sensor_registry ADD COLUMN IF NOT EXISTS trusted boolean NOT NULL DEFAULT true;
-                """
-            )
-            grant = "GRANT SELECT (sensor_id, trusted) ON public.sensor_registry TO verdify_dashboard_runtime;"
-            assert grant in M340.read_text()
-            await conn.execute(grant)
-            await conn.execute("ANALYZE")
-            return {
-                "lines": [dict(row) for row in await conn.fetch("SELECT * FROM public.irrigation_line")],
-                "slots": [dict(row) for row in await conn.fetch("SELECT * FROM public.irrigation_slot")],
-            }
+            await support.make_hypertable(conn)
         finally:
             await conn.close()
 
-    return run(setup())
+    run(setup())
 
 
 # ── Fixture rows ────────────────────────────────────────────────────────────
 
 
 class Fixture:
-    """One owner connection on emptied tables, with the program's seeds back in place."""
+    """One owner connection on emptied tables, with the first program back in place."""
 
-    def __init__(self, conn, seeds):
+    def __init__(self, conn):
         self.conn = conn
-        self.seeds = seeds
         self.at: dt.datetime | None = None
         self.midnight: dt.datetime | None = None
 
     async def reset(self):
-        await self.conn.execute(
-            "TRUNCATE public.equipment_state, public.climate, public.system_state, public.water_meter_events, "
-            "public.data_gaps, public.alert_log, public.setpoint_snapshot, public.activity_log, public.desired_state, "
-            "public.irrigation_ledger, public.irrigation_command, public.irrigation_push"
-        )
-        await self.conn.execute("DELETE FROM public.irrigation_slot WHERE slot_id > 3")
-        for row in self.seeds["lines"]:
-            await self.conn.execute(
-                "UPDATE public.irrigation_line SET enabled = $2, vpd_member = $3, schedule_member = $4, "
-                "daily_cap_min = $5, vpd_reserve_min = $6, paused_until = NULL, manual = false, checked_by = NULL, "
-                "checked_at = NULL, check_note = NULL, updated_at = now() - interval '30 days' WHERE line_id = $1",
-                row["line_id"],
-                row["enabled"],
-                row["vpd_member"],
-                row["schedule_member"],
-                row["daily_cap_min"],
-                row["vpd_reserve_min"],
-            )
-        await self.conn.execute(
-            "UPDATE public.irrigation_slot SET enabled = true, updated_at = now() - interval '30 days', "
-            "created_at = now() - interval '30 days'"
-        )
+        await support.seed_program(self.conn)
         self.at = await self.conn.fetchval("SELECT now()")
         self.midnight = reads.local_midnight(self.at)
 
@@ -274,7 +179,7 @@ class Fixture:
             json.dumps({"paused_until": until.isoformat() if until else None}),
             reason,
         )
-        lines = [target] if target != "all" else [row["line_id"] for row in self.seeds["lines"]]
+        lines = [target] if target != "all" else list(support.LINES)
         await self.conn.execute(
             "UPDATE public.irrigation_line SET paused_until = $2 WHERE line_id = ANY($1::text[])", lines, until
         )
@@ -357,13 +262,13 @@ class Fixture:
         return compiled
 
 
-def scenario(database, body):
+def scenario(body):
     """Run ``body(fixture)`` on freshly reset tables, committed, so the logins read them in their own snapshots."""
 
     async def go():
         conn = await connect()
         try:
-            fixture = Fixture(conn, database)
+            fixture = Fixture(conn)
             await fixture.reset()
             await body(fixture)
         finally:
@@ -443,7 +348,7 @@ def test_the_four_reads_validate_against_the_committed_schemas_as_both_logins(da
             assert set(agenda.bounds) == {"drip", "fert_drip", "mister", "fert_mister"}
             assert len(agenda.solar) == 14
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_watering_need_as_the_dashboard_login(database):
@@ -474,7 +379,7 @@ def test_the_watering_need_as_the_dashboard_login(database):
         reading = answer.runs[0].readings[0]
         assert (reading.before_pct, reading.after_pct, reading.rise_pct, reading.fall_pct_per_day) == (42, 46, 4, 1)
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_reads_run_in_one_read_only_repeatable_read_snapshot(database):
@@ -493,7 +398,7 @@ def test_the_reads_run_in_one_read_only_repeatable_read_snapshot(database):
 
         assert await as_both(read) == [("repeatable read", "on")] * 2
 
-    scenario(database, body)
+    scenario(body)
 
 
 # ── Status: engine, program, lines ──────────────────────────────────────────
@@ -553,7 +458,7 @@ def test_before_the_engine(database):
             assert {item.reason for item in planned} == {"arrives with the irrigation firmware"}
             assert {schedule.sync for schedule in agenda.schedules} == {"requested"}
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_no_irr_engine_row_reads_the_same_as_false(database):
@@ -564,7 +469,7 @@ def test_no_irr_engine_row_reads_the_same_as_false(database):
             assert status.program.reason == "engine not on controller"
             assert {line.state.code for line in status.lines} == {"unknown"}  # no relay row at all
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_program_rev_42_confirmed_after_a_site_write_reads_confirmed_with_360(database):
@@ -595,7 +500,7 @@ def test_program_rev_42_confirmed_after_a_site_write_reads_confirmed_with_360(da
             assert status.limits.saf4_gal.max == 360.0
             assert {line.sync for line in status.lines} == {"confirmed"}
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_program_states_and_item_sync_as_the_desired_hash_moves(database):
@@ -630,7 +535,7 @@ def test_program_states_and_item_sync_as_the_desired_hash_moves(database):
         await f.set_line("L01", updated_at=f.at - 6 * MIN)
         assert line_of((await as_both(status_read))[0], "L01").sync == "not_confirmed"
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_controller_on_the_built_in_program(database):
@@ -647,7 +552,7 @@ def test_a_controller_on_the_built_in_program(database):
         assert line_of(status, "L02").state.code == "disabled"
         assert line_of(status, "L03").state.code == "unknown"  # no relay row
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_engine_tokens_active_runs_fallback_and_faults(database):
@@ -679,7 +584,7 @@ def test_engine_tokens_active_runs_fallback_and_faults(database):
         ]
         assert status.freshness.stale is False and status.freshness.age_s >= 300
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_unknown_comes_only_from_the_reporting_test(database):
@@ -694,7 +599,7 @@ def test_unknown_comes_only_from_the_reporting_test(database):
         assert status.active_runs == [] and status.freshness.stale is True
         assert status.limits.saf4_gal.used is None and status.occupancy.occupied is None
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_an_irr_state_published_hours_ago_still_holds_while_the_controller_reports(database):
@@ -707,7 +612,7 @@ def test_an_irr_state_published_hours_ago_still_holds_while_the_controller_repor
         assert line_of(status, "L04").vpd_source == "own"
         assert status.freshness.stale is False and status.freshness.age_s >= 7 * 3600
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_line_fields_paused_by_reserved_and_the_check(database):
@@ -742,7 +647,7 @@ def test_line_fields_paused_by_reserved_and_the_check(database):
         assert (line_of(status, "L02").paused_by.name, line_of(status, "L02").pause_reason) == ("iris", None)
         assert line_of(status, "L09").paused_by is None
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_line_reader_returns_only_the_lines_asked_for(database):
@@ -755,7 +660,7 @@ def test_the_line_reader_returns_only_the_lines_asked_for(database):
         for found in await as_both(read):
             assert [line.line_id for line in found] == ["L01", "L04"]
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_line_that_never_ran_and_the_newest_water_of_one_that_did(database):
@@ -783,7 +688,7 @@ def test_a_line_that_never_ran_and_the_newest_water_of_one_that_did(database):
         assert l04.open_s >= 2 * 60 + 120  # two closed pulses and the one in progress
         assert line_of(status, "L01").last_outcome is None
 
-    scenario(database, body)
+    scenario(body)
 
 
 async def ten_minutes(f, line_id, start, gal_a_minute, cause="schedule", **columns):
@@ -834,7 +739,7 @@ def test_the_wall_without_water_from_18_november_to_22_december(database):
             assert (last.at, last.pulses, last.cause) == (misted, 1, irr.IrrigationCause.SCHEDULE)
             assert openapi_errors("IrrigationStatus", as_json(status)) == []
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_drip_line_counts_the_water_that_the_meter_saw(database):
@@ -870,7 +775,7 @@ def test_a_drip_line_counts_the_water_that_the_meter_saw(database):
         last = line_of(status, "L01").last_water
         assert dry_days(status) == {} and (last.at, last.cause) == (midnight - 4 * H, irr.IrrigationCause.RUN_NOW)
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_last_outcome_is_the_newest_ended_ledger_row_and_unknown_with_no_outcome(database):
@@ -891,7 +796,7 @@ def test_last_outcome_is_the_newest_ended_ledger_row_and_unknown_with_no_outcome
         l04 = line_of(status, "L04").last_outcome
         assert (l04.outcome, l04.reason) == (irr.RunOutcome.SKIPPED, "VPD sensing is healthy")
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_next_run_needs_the_engine_and_skips_the_ones_that_will_not_run(database):
@@ -907,7 +812,7 @@ def test_the_next_run_needs_the_engine_and_skips_the_ones_that_will_not_run(data
         assert line_of(status, "L04").next_run is None  # disabled: its fallback slots read skipped
         assert line_of(status, "L02").next_run is None
 
-    scenario(database, body)
+    scenario(body)
 
 
 # ── Limits, leak and occupancy ──────────────────────────────────────────────
@@ -937,7 +842,7 @@ def test_the_leak_as_both_logins_equals_api_14(database):
             assert status.leak.since == f.at - 20 * MIN
             assert status.leak.stopped_at is None
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_flow_stopped_at_after_two_quiet_readings_while_the_alert_is_open(database):
@@ -953,7 +858,7 @@ def test_flow_stopped_at_after_two_quiet_readings_while_the_alert_is_open(databa
             assert status.leak.active is False and status.leak.alert_id is not None
             assert status.leak.stopped_at == f.at - 7 * MIN
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_no_leak_alert_reads_null(database):
@@ -965,7 +870,7 @@ def test_no_leak_alert_reads_null(database):
         for status in await as_both(status_read):
             assert status.leak.alert_id is None and status.leak.stopped_at is None
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_limits_and_occupancy(database):
@@ -986,7 +891,7 @@ def test_limits_and_occupancy(database):
         assert status.occupancy.seen_at == f.at - H
         assert status.occupancy.hold_enabled is True
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_limits_used_is_null_while_the_controller_is_not_reporting(database):
@@ -998,7 +903,7 @@ def test_limits_used_is_null_while_the_controller_is_not_reporting(database):
         assert status.occupancy.occupied is None
         assert status.leak.gal_last_10min is None
 
-    scenario(database, body)
+    scenario(body)
 
 
 # ── Today's minutes against API-IRR-10 ──────────────────────────────────────
@@ -1088,7 +993,7 @@ def test_todays_minutes_equal_api_irr_10s_rows(database):
             }
             assert ("L01", "run_now") in causes
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_days_of_groups_are_the_minutes_functions_rows(database):
@@ -1138,7 +1043,7 @@ def test_the_days_of_groups_are_the_minutes_functions_rows(database):
             assert gallons[("L01", -D)] == 2 and gallons[("L03", -D)] is None
             assert {row[0] for row in found if row[1] == "L05"} == {today - 2 * D, today - D, today}
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_watering_zone_with_no_enabled_line_is_null_never_0(database):
@@ -1157,7 +1062,7 @@ def test_a_watering_zone_with_no_enabled_line_is_null_never_0(database):
         await f.set_line("L02", enabled=True)
         assert (await as_both(status_read))[0].today.zones["wall"] == 0.0
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_day_with_no_climate_row_is_a_gap_in_the_status_too(database):
@@ -1168,7 +1073,7 @@ def test_a_day_with_no_climate_row_is_a_gap_in_the_status_too(database):
         assert set(status.today.zones.values()) == {None}
         assert line_of(status, "L01").today == water.LineToday(minutes=None, pulses=None, gal=None)
 
-    scenario(database, body)
+    scenario(body)
 
 
 # ── API-IRR-10 ──────────────────────────────────────────────────────────────
@@ -1218,7 +1123,7 @@ def test_minutes_periods_coverage_and_groups(database):
             assert {row.group for row in found["cause"].rows} == {"feed", "vpd"}
             assert as_json(by_zone)["from"] == ago_three.isoformat()
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_window_limits_refuse(database):
@@ -1242,7 +1147,7 @@ def test_the_window_limits_refuse(database):
             assert (backwards.code, backwards.status) == ("invalid_request", 400)
             assert (too_long.code, too_long.status, too_long.max) == ("window_too_large", 422, 31)
 
-    scenario(database, body)
+    scenario(body)
 
 
 # ── API-IRR-11 ──────────────────────────────────────────────────────────────
@@ -1284,7 +1189,7 @@ def test_gallons_a_dry_run_reads_0_a_shared_delta_null_and_no_meter_null(databas
             assert not {key for key in dumped if "rate" in key or "flow" in key or "gpm" in key}
             assert openapi_errors("Run", dumped) == []
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_ledger_row_with_no_outcome_reads_unknown_and_a_run_with_none_reads_ok(database):
@@ -1320,7 +1225,7 @@ def test_a_ledger_row_with_no_outcome_reads_unknown_and_a_run_with_none_reads_ok
             )
             assert (due.status, due.outcome, due.run_id) == ("done", irr.RunOutcome.UNKNOWN, f"ledger-{ledger_id}")
 
-    scenario(database, body)
+    scenario(body)
 
 
 def _local_minute(moment: dt.datetime) -> int:
@@ -1351,7 +1256,7 @@ def test_ledger_rows_that_opened_no_valve_list_with_open_s_0(database):
             assert found["L04"].reason == "VPD sensing is healthy"
             assert (found["L01"].open_s, found["L01"].reason) == (0, "another run or valve held the water")
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_runs_are_ended_runs_stages_and_episodes_with_filters_and_a_keyset(database):
@@ -1411,7 +1316,7 @@ def test_runs_are_ended_runs_stages_and_episodes_with_filters_and_a_keyset(datab
                 break
         assert seen == [run.run_id for run in page.items]
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_run_that_ends_past_the_window_is_read_to_its_closing_edge_and_counts_once(database):
@@ -1434,7 +1339,7 @@ def test_a_run_that_ends_past_the_window_is_read_to_its_closing_edge_and_counts_
             assert after.items == []  # it started in the window before
             assert [(cause.line_id, cause.start, cause.end) for cause in causes] == [("L01", start, start + 30 * MIN)]
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_run_causes_is_the_same_join(database):
@@ -1469,7 +1374,7 @@ def test_run_causes_is_the_same_join(database):
                 ]
             )
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_the_status_causes_follow_the_minutes_for_a_run_already_on_at_midnight(database):
@@ -1492,7 +1397,7 @@ def test_the_status_causes_follow_the_minutes_for_a_run_already_on_at_midnight(d
             assert [(row.group, row.cause) for row in minutes.rows] == [("L01", "run_now")]
             assert line.today.pulses == 0  # it counts on the day it started
 
-    scenario(database, body)
+    scenario(body)
 
 
 # ── API-IRR-02 ──────────────────────────────────────────────────────────────
@@ -1523,7 +1428,7 @@ def test_schedules_carry_their_sync_and_the_committed_shape(database):
         assert (by_id[stale].updated_by.source, by_id[stale].updated_by.name) == ("dashboard", "jason")
         assert openapi_errors("ScheduleAgenda", as_json(found)) == []
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_past_occurrences_read_done_and_a_new_schedule_shows_no_invented_history(database):
@@ -1570,7 +1475,7 @@ def test_past_occurrences_read_done_and_a_new_schedule_shows_no_invented_history
         assert [item for item in found.occurrences if item.slot_id == newer and item.planned_start <= f.at] == []
         assert {item.status for item in found.occurrences if item.slot_id == newer} <= {"planned"}
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_run_token_marks_the_occurrence_in_progress(database):
@@ -1585,7 +1490,7 @@ def test_a_run_token_marks_the_occurrence_in_progress(database):
         assert [item.status for item in mine if item.planned_start <= f.at][-1] == "running"
         assert [item.status for item in mine if item.planned_start <= f.at][:-1] == ["done"]
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_an_occurrence_skipped_for_a_pause_says_who_and_why(database):
@@ -1610,7 +1515,7 @@ def test_an_occurrence_skipped_for_a_pause_says_who_and_why(database):
         earlier = [item for item in found.occurrences if item.slot_id == slot and item.planned_start <= f.at]
         assert earlier and all(item.reason != "line paused by jason" for item in earlier)
 
-    scenario(database, body)
+    scenario(body)
 
 
 def test_a_past_occurrence_reads_blocked_only_while_no_engine_was_in_effect_at_its_start(database):
@@ -1633,16 +1538,17 @@ def test_a_past_occurrence_reads_blocked_only_while_no_engine_was_in_effect_at_i
         assert statuses[an_hour_ago] == "done"
         assert statuses[an_hour_ago - D] == "blocked"
 
-    scenario(database, body)
+    scenario(body)
 
 
-# ── settings.status and reads.now on M3's tables ────────────────────────────
+# ── settings.status and the labels ────────────────────────────
 
 
-def test_the_labels_map_equals_the_seeded_lines(database):
-    assert {row["equipment"]: row["line_id"] for row in database["lines"]} == dict(EQUIPMENT_LINE_IDS)
-    assert {row["line_id"]: row["kind"] for row in database["lines"]} == dict(irr.LINE_KIND)
-    assert run_rules.LINE_RELAY == {row["line_id"]: row["equipment"] for row in database["lines"]}
+def test_the_labels_map_equals_the_lines():
+    # A line is (name, zone, kind, relay, equipment, ...).
+    assert {line[4]: line_id for line_id, line in support.LINES.items()} == dict(EQUIPMENT_LINE_IDS)
+    assert {line_id: line[2] for line_id, line in support.LINES.items()} == dict(irr.LINE_KIND)
+    assert run_rules.LINE_RELAY == {line_id: line[4] for line_id, line in support.LINES.items()}
 
 
 def test_site_values_no_match_since_the_first_push_compiled_after_the_write(database):
@@ -1673,10 +1579,10 @@ def test_site_values_no_match_since_the_first_push_compiled_after_the_write(data
             assert site.state == "not_confirmed"
             assert (site.state_reason.code, site.state_reason.since) == ("no_match", f.at - 19 * MIN)
 
-    scenario(database, body)
+    scenario(body)
 
 
-# ── The work of a read, on M4's production-sized generator ──────────────────
+# ── The work of a read, on production-sized rows ──────────────────
 
 # What the open transaction has read so far, and the processor time of its server process: fields 14 and 15 of its stat
 # are hundredths of a second (0 where there is no /proc). Planning reads rows of TimescaleDB's catalog for each chunk
@@ -1706,17 +1612,17 @@ async def work_of(conn, read):
 
 def test_production_sized_status_and_31_day_runs_stay_cheap(database):
     """Two years of wet-relay edges and meter deltas at the April-July 2026 density, with the ledger and bridge
-    commands at program density. In one rolled-back transaction as the owner, since both reads run the same
-    statements as either login.
+    commands at program density. In one rolled-back transaction as a superuser, since both reads run the
+    same statements as either login.
 
     The limits are on the work and not on the clock, which says how busy the machine is. The status visits up to 145,000
     rows and the runs 46,500, by the day of the week. Reading the edges' whole history they visit 624,000 and 276,000.
     Without the index on the relay the runs visit 134,000, and as many on a PostgreSQL without TimescaleDB."""
 
     async def go():
-        conn = await connect()
+        conn = await asyncpg.connect(DSN)  # a superuser, for the processor time of the server
         try:
-            fixture = Fixture(conn, database)
+            fixture = Fixture(conn)
             await fixture.reset()
             tr = conn.transaction()
             await tr.start()

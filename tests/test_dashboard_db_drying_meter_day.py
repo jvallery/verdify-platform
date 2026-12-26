@@ -1,11 +1,7 @@
-"""The drying meter's day in migration 317's fn_daily_record_store, run on a private PostgreSQL (RLY-70).
+"""The drying meter's day in fn_daily_record_store, on production's schema.
 
-The campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips. The test takes the function's meter CTEs (meter_raw to
-meter_day) and its three meter columns verbatim from the migration, binds the day's bounds as parameters, and runs
-them on minimal system_state and diagnostics tables. It covers the review findings on the meter: the base is the last
-row before the day however old (a quiet day stores 0, not NULL and not the whole since-boot total), and a boot instant
-computed from a stale uptime does not mark an ordinary boot as a lower bound.
+The base of a day is the last meter row before it, however old: a quiet day stores 0, not NULL and not the whole
+since-boot total. A boot instant computed from a stale uptime does not mark an ordinary boot as a lower bound.
 """
 
 from __future__ import annotations
@@ -13,9 +9,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
+import campaign_schema as campaign
 import pytest
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -25,37 +22,19 @@ pytestmark = pytest.mark.skipif(
     reason="needs the campaign step's private PostgreSQL (VERDIFY_ISOLATED_TEST_DSN)",
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = "drying_meter_day"
+DENVER = ZoneInfo("America/Denver")
 S = timedelta(seconds=1)
 H = timedelta(hours=1)
-DAY_START = datetime(2026, 11, 16, 7, tzinfo=UTC)  # local 2026-11-16 00:00 MST
-DAY_END = DAY_START + 24 * H
+DAY = datetime.now(DENVER).date() - timedelta(days=5)  # a day older than 33 days is not stored again
+DAY_START = datetime.combine(DAY, time(), DENVER)
 
 
-def meter_sql() -> str:
-    source = (ROOT / "db/migrations/317-served-band-readers-and-relay-record.sql").read_text()
-    body = source.split("CREATE OR REPLACE FUNCTION public.fn_daily_record_store(p_day date)", 1)[1]
-    ctes = body[body.index("meter_raw AS (") : body.index("    INSERT INTO public.daily_record AS t (")].rstrip()
-    columns = body[body.index("(SELECT COALESCE(md.water_g, 0) FROM meter_day md)") :]
-    columns = columns[: columns.index("now()\n")].rstrip().rstrip(",")
-    sql = f"WITH {ctes}\nSELECT {columns}"
-    return (
-        sql.replace("public.", f"{SCHEMA}.").replace("v_start", "$1::timestamptz").replace("v_end", "$2::timestamptz")
-    )
-
-
-def run(body):
-    from conftest import isolated_mutation_test_dsn
-
+def run(dsn, body):
     async def go():
-        conn = await asyncpg.connect(isolated_mutation_test_dsn())
+        conn = await asyncpg.connect(dsn, user=campaign.OWNER)
         try:
-            await conn.execute(
-                f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; CREATE SCHEMA {SCHEMA};"
-                f"CREATE TABLE {SCHEMA}.system_state (ts timestamptz NOT NULL, entity text NOT NULL, value text NOT NULL);"
-                f"CREATE TABLE {SCHEMA}.diagnostics (ts timestamptz NOT NULL, uptime_s double precision);"
-            )
+            await campaign.empty(conn)
+            await conn.execute("INSERT INTO greenhouses (id, name) VALUES ('vallery', 'Vallery')")
             await body(conn)
         finally:
             await conn.close()
@@ -65,46 +44,51 @@ def run(body):
 
 async def meter(conn, ts, g, wh, s=0, rw=0):
     value = json.dumps({"v": 1, "g": g, "wh": wh, "s": s, "rw": rw}, separators=(",", ":"))
-    await conn.execute(f"INSERT INTO {SCHEMA}.system_state VALUES ($1, 'climate_drying_meter', $2)", ts, value)
+    await conn.execute(
+        "INSERT INTO system_state (ts, entity, value) VALUES ($1, 'climate_drying_meter', $2)", ts, value
+    )
 
 
 async def law(conn, ts, bits):
     await conn.execute(
-        f"INSERT INTO {SCHEMA}.system_state VALUES ($1, 'climate_law_state', $2)",
+        "INSERT INTO system_state (ts, entity, value) VALUES ($1, 'climate_law_state', $2)",
         ts,
         json.dumps({"v": 1, "l": bits}, separators=(",", ":")),
     )
 
 
 async def uptime(conn, ts, uptime_s):
-    await conn.execute(f"INSERT INTO {SCHEMA}.diagnostics VALUES ($1, $2)", ts, uptime_s)
+    await conn.execute("INSERT INTO diagnostics (ts, uptime_s) VALUES ($1, $2)", ts, uptime_s)
 
 
 async def day(conn):
-    row = await conn.fetchrow(meter_sql(), DAY_START, DAY_END)
-    return tuple(row) if row is not None else None
+    return tuple(
+        await conn.fetchrow(
+            "SELECT drying_water_g, drying_heat_wh, drying_meter_lower_bound FROM fn_daily_record_store($1)", DAY
+        )
+    )
 
 
-def test_no_meter_row_ever_is_null_and_a_quiet_day_after_one_is_zero():
+def test_no_meter_row_ever_is_null_and_a_quiet_day_after_one_is_zero(campaign_dsn):
     async def body(conn):
         assert await day(conn) == (None, None, None)
         # The last row is 9 days before the day (a quiet stretch): the day stores 0, not NULL.
         await meter(conn, DAY_START - 9 * 24 * H, 40000, 9000)
         assert await day(conn) == (0.0, 0.0, False)
 
-    run(body)
+    run(campaign_dsn, body)
 
 
-def test_the_day_after_a_quiet_day_counts_its_steps_not_the_since_boot_total():
+def test_the_day_after_a_quiet_day_counts_its_steps_not_the_since_boot_total(campaign_dsn):
     async def body(conn):
         await meter(conn, DAY_START - 9 * 24 * H, 40000, 9000)
         await meter(conn, DAY_START + 10 * H, 40150, 9050)
         assert await day(conn) == (150.0, 50.0, False)
 
-    run(body)
+    run(campaign_dsn, body)
 
 
-def test_an_ordinary_boot_with_a_late_uptime_is_counted_and_not_a_lower_bound():
+def test_an_ordinary_boot_with_a_late_uptime_is_counted_and_not_a_lower_bound(campaign_dsn):
     """2026-11-17: the first post-boot meter row came 155 ms before the diagnostics row whose uptime puts the boot."""
 
     async def body(conn):
@@ -125,10 +109,10 @@ def test_an_ordinary_boot_with_a_late_uptime_is_counted_and_not_a_lower_bound():
         assert (water, heat) == (2000.0, 626.0)
         assert lower is False
 
-    run(body)
+    run(campaign_dsn, body)
 
 
-def test_a_drying_run_lost_to_a_boot_marks_the_day_a_lower_bound():
+def test_a_drying_run_lost_to_a_boot_marks_the_day_a_lower_bound(campaign_dsn):
     async def body(conn):
         boot = DAY_START + 10 * H
         await meter(conn, DAY_START + 2 * H, 1000, 300)
@@ -141,10 +125,10 @@ def test_a_drying_run_lost_to_a_boot_marks_the_day_a_lower_bound():
         assert (water, heat) == (1100.0, 330.0)
         assert lower is True
 
-    run(body)
+    run(campaign_dsn, body)
 
 
-def test_a_boot_hidden_in_a_long_gap_with_higher_totals_is_found_from_diagnostics():
+def test_a_boot_hidden_in_a_long_gap_with_higher_totals_is_found_from_diagnostics(campaign_dsn):
     async def body(conn):
         await meter(conn, DAY_START + 1 * H, 500, 100)
         await uptime(conn, DAY_START + 1 * H, 50000.0)
@@ -153,4 +137,4 @@ def test_a_boot_hidden_in_a_long_gap_with_higher_totals_is_found_from_diagnostic
         water, heat, _ = await day(conn)
         assert (water, heat) == (500.0 + 700, 100.0 + 150)
 
-    run(body)
+    run(campaign_dsn, body)

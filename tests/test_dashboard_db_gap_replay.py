@@ -1,14 +1,7 @@
-"""The gap replay writer's SQL on a private PostgreSQL (contracts gap-log section 9; #1633 release 5).
+"""The gap replay writer's SQL on production's schema, as the ingestor's login.
 
-The unit tests in tests/test_gap_replay.py use a stand-in connection, so they could not see that PostgreSQL typed
-the bare timestamp parameter of write_quarter() as an interval (fixed in release 4: every quarter failed in
-production). This file runs write_quarter() and write_pass() unchanged against real tables: climate and
-equipment_state from db/schema.sql's DDL, the climate column and write facade of migration 307, the
-equipment_state write facade as migration 217 generates it, gap_replay_quarters from migration 314, and data_gaps
-with 314's v_data_gaps_unreplayed for the replayed-gap mark (migration 321).
-
-The campaign step starts a fresh server for each tests/test_dashboard_db_*.py file and sets
-VERDIFY_ISOLATED_TEST_DSN; without it this file skips.
+tests/test_gap_replay.py uses a stand-in connection, so it cannot see how PostgreSQL types a parameter. This file runs
+write_quarter() and write_pass() unchanged through the write views, with the ledger and the marks on data_gaps.
 """
 
 from __future__ import annotations
@@ -20,6 +13,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
+import campaign_schema as campaign
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,52 +39,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs the campaign step's private PostgreSQL (VERDIFY_ISOLATED_TEST_DSN)",
 )
 
-SCHEMA = "gap_replay_db"
-TABLES = ("climate", "equipment_state", "gap_replay_quarters", "data_gaps")
 VALID = 0b111  # indoor, humidity and outdoor valid
-
-
-def extract(text: str, start: str, end: str) -> str:
-    assert text.count(start) == 1, start
-    begin = text.index(start)
-    return text[begin : text.index(end, begin) + len(end)].replace("public.", f"{SCHEMA}.")
-
-
-def ddl() -> list[str]:
-    schema = (ROOT / "db/schema.sql").read_text()
-    m307 = (ROOT / "db/migrations/307-climate-ppfd-column.sql").read_text()
-    m314 = (ROOT / "db/migrations/314-controller-health-and-gap-ledger.sql").read_text()
-    return [
-        extract(schema, "CREATE TABLE public.climate (", ");\n"),
-        f"ALTER TABLE {SCHEMA}.climate ADD COLUMN IF NOT EXISTS ppfd_umol_m2_s double precision",
-        extract(m307, "CREATE OR REPLACE VIEW public.v_runtime_climate_write", "FROM public.climate;"),
-        extract(schema, "CREATE TABLE public.equipment_state (", ");\n"),
-        # Migration 217's generated facade for equipment_state (its pg_catalog.format of 'CREATE VIEW public.%I').
-        f"CREATE VIEW {SCHEMA}.v_runtime_equipment_state_write WITH (security_barrier=true, security_invoker=false) "
-        f"AS SELECT equipment, greenhouse_id, state, ts FROM {SCHEMA}.equipment_state",
-        extract(m314, "CREATE TABLE public.gap_replay_quarters (", "\n);"),
-        extract(schema, "CREATE TABLE public.data_gaps (", ");\n"),
-        extract(m314, "CREATE VIEW public.v_data_gaps_unreplayed", "WHERE NOT isempty(piece.span);"),
-    ]
-
-
-@pytest.fixture(scope="module")
-def dsn():
-    from conftest import isolated_mutation_test_dsn
-
-    value = isolated_mutation_test_dsn()
-
-    async def run(statements):
-        conn = await asyncpg.connect(value)
-        try:
-            for s in statements:
-                await conn.execute(s)
-        finally:
-            await conn.close()
-
-    asyncio.run(run([f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE", f"CREATE SCHEMA {SCHEMA}", *ddl()]))
-    yield value
-    asyncio.run(run([f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE"]))
 
 
 class _Pool:
@@ -105,14 +54,18 @@ class _Pool:
 
 
 def scenario(dsn, body):
+    """Run ``body(conn, ingestor, epoch)`` on emptied tables: the owner, the service's login and a minute an hour ago."""
+
     async def run():
-        conn = await asyncpg.connect(dsn)
+        conn = await asyncpg.connect(dsn, user=campaign.OWNER)
+        ingestor = await asyncpg.connect(dsn, user="verdify_ingestor_runtime_login")
         try:
-            await conn.execute(f"SET search_path = {SCHEMA}")
-            await conn.execute(f"TRUNCATE {', '.join(TABLES)}")
+            await campaign.empty(conn)
+            await conn.execute("INSERT INTO greenhouses (id, name) VALUES ('vallery', 'Vallery')")
             epoch = int(await conn.fetchval("SELECT extract(epoch FROM date_trunc('minute', now()))")) - 3600
-            await body(conn, epoch)
+            await body(conn, ingestor, epoch)
         finally:
+            await ingestor.close()
             await conn.close()
 
     asyncio.run(run())
@@ -146,8 +99,8 @@ def at(epoch: int, dt: int):
     )
 
 
-def test_a_format_2_quarter_is_written_through_the_views_once_and_never_doubles_a_row(dsn):
-    async def body(conn, t0):
+def test_a_format_2_quarter_is_written_through_the_views_once_and_never_doubles_a_row(campaign_dsn):
+    async def body(conn, ingestor, t0):
         # A live climate row 30 s before the third record (inside its 60 s slot) and a live heat1 ON row 3 s after
         # the replayed one: neither is written again.
         await conn.execute("INSERT INTO climate (ts, temp_avg) VALUES ($1, 71.0)", at(t0, 120) - timedelta(seconds=30))
@@ -162,7 +115,7 @@ def test_a_format_2_quarter_is_written_through_the_views_once_and_never_doubles_
             [record(0, 1), record(60, 2), record(120, 3)],
             [transition(10, "heat1", True, 1), transition(100, "heat1", False, 2), transition(110, "fan1", True, 3)],
         )
-        results = await gap_replay.write_pass(_Pool(conn), replay_pass(q))
+        results = await gap_replay.write_pass(_Pool(ingestor), replay_pass(q))
         assert [(r.skipped, r.ledgered, r.climate_rows, r.transition_rows, r.unplaced) for r in results] == [
             (False, True, 2, 2, 0)
         ]
@@ -181,30 +134,30 @@ def test_a_format_2_quarter_is_written_through_the_views_once_and_never_doubles_
         assert (ledger["first_ts"], ledger["last_ts"]) == (at(t0, 0), at(t0, 120))
 
         # The same quarter in a later pass is skipped whole.
-        again = await gap_replay.write_pass(_Pool(conn), replay_pass(q))
+        again = await gap_replay.write_pass(_Pool(ingestor), replay_pass(q))
         assert [r.skipped for r in again] == [True]
         assert await conn.fetchval("SELECT count(*) FROM climate") == 3
         assert await conn.fetchval("SELECT count(*) FROM equipment_state") == 3
         assert await conn.fetchval("SELECT count(*) FROM gap_replay_quarters") == 1
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)
 
 
-def test_a_format_1_quarter_uses_the_five_minute_slot(dsn):
-    async def body(conn, t0):
+def test_a_format_1_quarter_uses_the_five_minute_slot(campaign_dsn):
+    async def body(conn, ingestor, t0):
         # 200 s before the second record: outside a 60 s slot, inside format 1's 300 s one.
         await conn.execute("INSERT INTO climate (ts, temp_avg) VALUES ($1, 71.0)", at(t0, 300) - timedelta(seconds=200))
         q = quarter(1, 41, t0, [record(0, 1), record(300, 2)], [transition(30, "vent", True, 1)])
-        [result] = await gap_replay.write_pass(_Pool(conn), replay_pass(q))
+        [result] = await gap_replay.write_pass(_Pool(ingestor), replay_pass(q))
         assert (result.ledgered, result.climate_rows, result.transition_rows) == (True, 1, 1)
         assert await conn.fetchval("SELECT format_version FROM gap_replay_quarters WHERE qseq = 41") == 1
         assert await conn.fetchval("SELECT count(*) FROM climate") == 2
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)
 
 
-def test_a_pass_marks_the_recent_gaps_it_replayed_whole_or_in_part_and_leaves_the_rest(dsn):
-    async def body(conn, t0):
+def test_a_pass_marks_the_recent_gaps_it_replayed_whole_or_in_part_and_leaves_the_rest(campaign_dsn):
+    async def body(conn, ingestor, t0):
         # The quarters below span [t0, t0 + 180 s) and [t0 + 180 s, t0 + 420 s). Gap 1 lies inside the first; gap 2 runs
         # into the second; gap 3 starts just after both; gap 4 is fully replayed by an old quarter but ended before the
         # lookback; gap 5 is already marked.
@@ -232,16 +185,16 @@ def test_a_pass_marks_the_recent_gaps_it_replayed_whole_or_in_part_and_leaves_th
                 status,
             )
         q = quarter(2, 42, t0, [record(0, 1), record(60, 2), record(120, 3)], [])
-        [result] = await gap_replay.write_pass(_Pool(conn), replay_pass(q))
+        [result] = await gap_replay.write_pass(_Pool(ingestor), replay_pass(q))
         assert result.ledgered
         statuses = dict(await conn.fetch("SELECT id, backfill_status FROM data_gaps ORDER BY id"))
         assert statuses == {1: "replayed", 2: "partial", 3: "pending", 4: "pending", 5: "replayed"}
         assert await conn.fetchval("SELECT count(*) FROM v_data_gaps_unreplayed WHERE id = 1") == 0
-        assert await gap_replay.mark_replayed_gaps(conn) == 0  # idempotent
+        assert await gap_replay.mark_replayed_gaps(ingestor) == 0  # idempotent
 
         q = quarter(2, 43, t0 + 180, [record(60 * i, 4 + i) for i in range(4)], [])
-        await gap_replay.write_pass(_Pool(conn), replay_pass(q))
+        await gap_replay.write_pass(_Pool(ingestor), replay_pass(q))
         statuses = dict(await conn.fetch("SELECT id, backfill_status FROM data_gaps ORDER BY id"))
         assert statuses == {1: "replayed", 2: "replayed", 3: "pending", 4: "pending", 5: "replayed"}
 
-    scenario(dsn, body)
+    scenario(campaign_dsn, body)

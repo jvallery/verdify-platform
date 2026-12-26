@@ -691,11 +691,9 @@ are off and a trailing slash is not redirected, so any other path is 404 `not_fo
 strictly in order, each measured against its merged predecessor (an interleaved merge forces re-measurement and
 renumbering). Each registers at every site 279 does in `scripts/c0-migration-delivery.py`: the `SUCCESSOR_NNN`
 constants (file, SHA-256, measured api, ingestor and MCP digests), both `reviewed_post_254()` tuples, the post-249
-boundary row and the `expected_mcp` chain. It also adds `SUCCESSOR_NNN` and `sealed_sql_NNN()` to
-`scripts/bootstrap-six-runtime-roles.py`; both role hooks read the function with the highest number, and
-`tests/test_six_runtime_role_bootstrap.py` fails while the newest migration has none. It joins the unapplied set in
-`tests/test_experiment_schema_migration.py` and carries its rolled-back native qualification fixture and
-`tests/test_NNN_*.py`. Each asserts every runtime receipt equals its digest (276's preflight), applies its grants,
+boundary row and the `expected_mcp` chain. It also adds its row to `LEDGER` and its digests to `SEALS` in
+`scripts/bootstrap-six-runtime-roles.py`, which both role hooks read. It carries its rolled-back native qualification
+record, and `tests/test_migration_inventory.py` checks it with all the others. Each asserts every runtime receipt equals its digest (276's preflight), applies its grants,
 then recomputes in the same transaction each receipt they change: `fn_runtime_ordinary_boundary_digest` hashes
 every grantee on every relation the api and ingestor logins read, so any grant on a shared relation re-seals both,
 while `fn_mcp_runtime_boundary_digest` moves only with MCP's own grants. Applied migrations are never edited.

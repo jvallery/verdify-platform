@@ -1,16 +1,13 @@
-"""The contact form and its retry on a private PostgreSQL: the campaign step.
+"""The contact form and its retry on production's schema, as the API's login.
 
-The table comes from migrations 107 and 108, and the API's role has exactly the rights migration 338 gives it, so a
-statement outside them fails here. Two servers work through the same waiting messages at the same time: each message
-is mailed once. Runs only against VERDIFY_ISOLATED_TEST_DSN (a fresh server per file in the campaign step); skipped
-elsewhere.
+Two servers work through the same waiting messages at the same time: each message is mailed once.
 """
 
 import asyncio
 import os
-from pathlib import Path
 from types import SimpleNamespace
 
+import campaign_schema as campaign
 import pytest
 from fastapi import BackgroundTasks
 from test_contact_mail import main
@@ -22,40 +19,17 @@ pytestmark = pytest.mark.skipif(
     reason="needs the campaign step's private PostgreSQL (VERDIFY_ISOLATED_TEST_DSN)",
 )
 
-SCHEMA = "contact_mail"
-ROLE = "contact_mail_api"
 TABLE = "public_contact_submissions"
-MIGRATIONS = Path(__file__).parents[1] / "db" / "migrations"
 
 
-def rights() -> str:
-    """Migration 338's grants for the contact form, for the test's role and schema."""
-    text = (MIGRATIONS / "338-api-login-loses-unused-rights.sql").read_text()
-    grants = text.split("-- The contact form.\n")[1].split("DO $successor$")[0]
-    return grants.replace("public.", "").replace("verdify_api_runtime", ROLE)
-
-
-async def install(conn) -> None:
-    await conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; CREATE SCHEMA {SCHEMA}; SET search_path = {SCHEMA}")
-    for name in ("107-public-contact-submissions.sql", "108-public-contact-notification-status.sql"):
-        await conn.execute((MIGRATIONS / name).read_text())
-    await conn.execute("CREATE TABLE greenhouses (id text PRIMARY KEY, owner_email text)")
-    await conn.execute("INSERT INTO greenhouses VALUES ($1, 'owner@example.org')", main.DEFAULT_GREENHOUSE)
-    await conn.execute(f"DO $$ BEGIN CREATE ROLE {ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$")
-    await conn.execute(f"GRANT USAGE ON SCHEMA {SCHEMA} TO {ROLE}")
-    await conn.execute(rights())
-
-
-async def remove(conn) -> None:
-    await conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; DROP OWNED BY {ROLE}; DROP ROLE {ROLE}")
-
-
-async def scenario(monkeypatch) -> None:
-    dsn = os.environ["VERDIFY_ISOLATED_TEST_DSN"]
-    owner = await asyncpg.connect(dsn)
+async def scenario(monkeypatch, dsn) -> None:
+    owner = await asyncpg.connect(dsn, user=campaign.OWNER)
     pools = []
     try:
-        await install(owner)
+        await owner.execute(
+            "INSERT INTO greenhouses (id, name, owner_email) VALUES ($1, 'Greenhouse', 'owner@example.org')",
+            main.DEFAULT_GREENHOUSE,
+        )
         await owner.executemany(
             f"""
             INSERT INTO {TABLE} (name, email, message, created_at, status, notification_status, notification_attempted_at)
@@ -84,8 +58,7 @@ async def scenario(monkeypatch) -> None:
                 )
 
         monkeypatch.setattr(main, "_notify_contact_submission", notify)
-        settings = {"search_path": SCHEMA, "role": ROLE}
-        pools.append(await asyncpg.create_pool(dsn, min_size=4, max_size=4, server_settings=settings))
+        pools.append(await asyncpg.create_pool(dsn, user="verdify_api_runtime_login", min_size=4, max_size=4))
         monkeypatch.setattr(main, "pool", pools[0], raising=False)
         tried = await asyncio.gather(*(main._mail_undelivered_contacts() for _ in range(4)))
 
@@ -106,9 +79,8 @@ async def scenario(monkeypatch) -> None:
     finally:
         for pool in pools:
             await pool.close()
-        await remove(owner)
         await owner.close()
 
 
-def test_the_form_stores_a_message_and_two_servers_mail_each_waiting_one_once(monkeypatch):
-    asyncio.run(scenario(monkeypatch))
+def test_the_form_stores_a_message_and_two_servers_mail_each_waiting_one_once(monkeypatch, campaign_dsn):
+    asyncio.run(scenario(monkeypatch, campaign_dsn))
