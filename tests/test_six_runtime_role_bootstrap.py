@@ -227,6 +227,33 @@ def test_the_check_binds_each_seal_as_computed_now_and_as_its_receipt():
     assert f"WHERE singleton AND r.boundary_sha256=decode('{module.SEALS['mcp']}','hex')" in sql
 
 
+def test_the_check_asks_for_every_receipt_and_compares_each_with_the_digest_of_now():
+    sql = module.sealed_sql()
+    for condition in (
+        "(SELECT count(*)=2 FROM public.runtime_ordinary_login_attestation_receipts)",
+        "(SELECT count(*)=1 FROM public.mcp_runtime_boundary_receipt)",
+        "NOT EXISTS(SELECT 1 FROM public.runtime_ordinary_login_attestation_receipts r"
+        " WHERE r.boundary_sha256 IS DISTINCT FROM public.fn_runtime_ordinary_boundary_digest(r.login_name))",
+        "WHERE singleton AND r.boundary_sha256=public.fn_mcp_runtime_boundary_digest())",
+    ):
+        assert condition in sql, condition
+
+
+@pytest.mark.parametrize("absent", [True, False])
+def test_a_seal_that_changes_during_the_run_fails_it(configured, absent):
+    calls = executor(configured, absent=absent)
+    answer = module.psql
+
+    def changed(user, password, commands, **kwargs):
+        asked = sum("schema_migrations" in c[1][0] and not c[2].get("transactional") for c in calls)
+        seen = answer(user, password, commands, **kwargs)
+        return "f" if asked and "schema_migrations" in commands[0] and not kwargs.get("transactional") else seen
+
+    configured.setattr(module, "psql", changed)
+    with pytest.raises(module.BootstrapError, match="seals changed"):
+        module.bootstrap()
+
+
 def test_the_seals_are_those_that_the_migration_runner_expects(monkeypatch):
     spec = importlib.util.spec_from_file_location("six_bootstrap_delivery", ROOT / "scripts/c0-migration-delivery.py")
     delivery = importlib.util.module_from_spec(spec)
