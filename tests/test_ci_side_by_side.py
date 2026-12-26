@@ -85,7 +85,7 @@ def test_every_part_of_the_gate_runs_in_ci():
     # validate.sh runs steps of its own in some parts. Under a name that CI does not start they would run nowhere.
     validate = (ROOT / "ci/gha/validate.sh").read_text()
     cases = re.findall(r'case "\$\{VALIDATE_PART:-all\}" in(.*?)esac', validate, re.S)
-    labels = [label for case in cases for label in re.findall(r"^\s*([\w |-]+)\)", case, re.M)]
+    labels = [label for case in cases for label in re.findall(r"^[ \t]*([\w-]+(?: \| [\w-]+)*)\)", case, re.M)]
     labels += re.findall(r'"\$\{VALIDATE_PART:-all\}" = ([\w-]+)', validate)
     named = {name for label in labels for name in label.split(" | ")}
     assert "tests" in named and named <= {"all", *verdify_path_impact.FULL_VALIDATE_PARTS}

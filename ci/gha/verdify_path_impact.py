@@ -90,6 +90,7 @@ CHECKS = {
     # Python packages that render its settings fixture (group dashboard-fixture), and
     # the scripts the jobs run, so that a change of those is tried before it merges.
     "dashboard-check": (
+        "site/quartz/components/GrafanaEmbeds.tsx",
         "dashboard/**",
         "docs/design/dashboard/openapi/**",
         "firmware/lib/greenhouse_types.h",

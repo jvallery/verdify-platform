@@ -55,6 +55,19 @@ if [ -n "$sim_form" ]; then
 fi
 case "${VALIDATE_PART:-all}" in
   all | tests)
+    # Extract just the nginx binary from signed Debian indexes. No service or system installation.
+    mkdir -p "$impact/lists/partial"
+    echo "deb https://deb.debian.org/debian bookworm main" > "$impact/debian.list"
+    apt=(apt-get -o "Dir::Etc::sourcelist=$impact/debian.list" -o Dir::Etc::sourceparts=-
+         -o "Dir::State::lists=$impact/lists" -o Acquire::Languages=none)
+    (
+      cd "$impact"
+      "${apt[@]}" update --error-on=any
+      "${apt[@]}" download nginx
+      dpkg-deb -x nginx_*.deb nginx
+    )
+    export PATH="$impact/nginx/usr/sbin:$PATH"
+    nginx -v
     "$uv" pip install --python .venv/bin/python --link-mode=copy --no-deps --only-binary=:all: --require-hashes \
       -r ci/gha/grafana-sql-requirements.txt
     .venv/bin/python -m pytest -q ci/gha/tests/test_dropped_object_readers.py
