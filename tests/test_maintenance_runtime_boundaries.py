@@ -478,15 +478,17 @@ def test_maintenance_packaging_detects_missing_entrypoint_or_sibling(missing):
 
 
 def test_retired_product_watchdog_objects_cannot_reenter_the_production_render():
-    objects = {(d["kind"], d["metadata"]["name"]) for d in rendered_objects()}
+    rendered = {(d["kind"], d["metadata"]["name"]): d for d in rendered_objects()}
+    objects = set(rendered)
     retired = {
         (kind, name)
         for kind in ["CronJob", "ServiceAccount", "Role", "RoleBinding"]
         for name in ["verdify-db-watchdog", "verdify-writer-watchdog"]
     }
     assert not objects & retired
-    assert ("StatefulSet", "verdify-db") in objects
-    assert ("PersistentVolumeClaim", "db-data-verdify-db-0") in objects
+    # The claim in use, whose number a recovery changes.
+    number = (rendered["StatefulSet", "verdify-db"]["spec"].get("ordinals") or {}).get("start", 0)
+    assert ("PersistentVolumeClaim", f"db-data-verdify-db-{number}") in objects
 
 
 def test_the_hook_names_no_dropped_duty_so_it_passes_before_and_after_its_roles_go(configured):

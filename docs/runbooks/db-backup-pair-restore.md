@@ -364,11 +364,14 @@ kubectl --context vallery -n verdify-prod get pvc "$CLAIM" -o custom-columns=PHA
 The database is at 0 first, because the StatefulSet makes a missing claim again by itself, with an empty volume. The
 readings are in the Longhorn volume. The `pv` is only the object by which Kubernetes finds it, and it can be made again.
 
-- **Both are there.** Nothing is lost: bind the volume to its claim again. Delete the claim only if it is `Lost`, `Pending`
-  or names another volume than `$VOLUME`: such a claim holds no readings from before the loss.
+- **Both are there, and the claim is `Bound` to `$VOLUME`.** The volume was never away. Set the database to 1 again, and go
+  on with step 2 if its readings are wrong or missing.
+- **Both are there, and the claim is anything else.** Nothing is lost: bind the volume to its claim
+  again. If there is a claim, it is `Lost` or `Pending`, or it names another volume than `$VOLUME`, so it holds no readings
+  from before the loss: delete it.
 
   ```sh
-  kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"                             # only as said above
+  kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"                             # if there is one
   kubectl --context vallery patch pv "$VOLUME" --type=json \
     -p '[{"op":"remove","path":"/spec/claimRef/uid"},{"op":"remove","path":"/spec/claimRef/resourceVersion"}]'
   kubectl --context vallery create -f "$FILE"
@@ -378,8 +381,9 @@ readings are in the Longhorn volume. The `pv` is only the object by which Kubern
 
   If the database then answers with its readings, no recovery is needed. If not, go on with step 2: `recover check`
   passes now.
-- **Only the `pv` is `NotFound`.** Nothing is lost here either. Make the `pv` again for the Longhorn volume, with the size
-  that `$FILE` names. Then do the steps of the first case, without the `patch`:
+- **Only the `pv` is `NotFound`.** Nothing is lost here either. First delete the claim if there is one, as above: a `Pending`
+  one would take the new `pv`. Then make the `pv` again for the Longhorn volume, with the size that `$FILE` names, and go on
+  above with `create -f "$FILE"`, without the `patch`:
 
   ```sh
   kubectl --context vallery create -f - <<EOF

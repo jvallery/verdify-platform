@@ -324,7 +324,23 @@ class Recovery:
             found[body["metadata"]["name"]] = (file, body["spec"]["volumeName"])
         return found
 
-    def is_lost(self, checkout: Path = ROOT) -> None:
+    def there(self, volume: str) -> str:
+        """Where a volume still is: as an object of Kubernetes, or only in Longhorn, which holds the data."""
+        if self.c.get("pv", volume):
+            return "pv"
+        return "volumes.longhorn.io" if self.c.get("volumes.longhorn.io", volume, "longhorn-system") else ""
+
+    def not_replaced(self, checkout: Path) -> None:
+        """A claim that was made anew, on an empty volume, while the volume that Git names for it is still there."""
+        for claim, (_, volume) in self.in_git(checkout).items():
+            now = (self.before.get(claim) or (None, None))[1]
+            if now not in (None, volume) and (where := self.there(volume)):
+                raise Stop(
+                    f"nothing was changed: {claim} is on {now}, but its volume in Git, {volume}, is still there"
+                    f" ({where}). Bind that one again (step 1 of the runbook)"
+                )
+
+    def is_lost(self, checkout: Path | None = None) -> None:
         """--lost-claim is true only when the claim has no volume any more. A volume that is there is bound again.
 
         A claim that is gone names no volume, and one that the StatefulSet made anew names an empty one. Git still
@@ -333,25 +349,22 @@ class Recovery:
         if self.rehearsal or not re.fullmatch(rf"db-data-{PRODUCTION}-\d+", self.lost):
             raise Stop(f"nothing was changed: {self.lost} is not a claim of the database")
         _, now, phase = (self.before.get(self.lost) or (None,) * 3)[:3]
-        _, volume = self.in_git(checkout).get(self.lost, (None, None))
+        _, volume = self.in_git(checkout or ROOT).get(self.lost, (None, None))
         if volume is None:
             raise Stop(
                 f"nothing was changed: no file in {PROD_OVERLAY} names the volume of {self.lost}. After step"
                 " 6 of the runbook, go on without the option"
             )
-        for name in sorted({volume, now} - {None}):
-            for kind, namespace in (("pv", NAMESPACE), ("volumes.longhorn.io", "longhorn-system")):
-                if self.c.get(kind, name, namespace) is None:
-                    continue
-                if name != volume:
-                    raise Stop(
-                        f"nothing was changed: {self.lost} is on the new volume {name}, not on {volume}. If {volume} is"
-                        " lost, go on without the option (step 1 of the runbook)"
-                    )
-                raise Stop(
-                    f"nothing was changed: {self.lost} is not lost, its volume {name} is there ({kind})."
-                    " Bind it again (step 1 of the runbook)"
-                )
+        if where := self.there(volume):
+            raise Stop(
+                f"nothing was changed: {self.lost} is not lost, its volume {volume} is there ({where})."
+                " Bind it again (step 1 of the runbook)"
+            )
+        if now not in (None, volume) and self.there(now):
+            raise Stop(
+                f"nothing was changed: {self.lost} is on the new volume {now}, and {volume} is lost."
+                " Go on without the option (step 1 of the runbook)"
+            )
         for body in self.c.get("pv")["items"]:
             holder = body["spec"].get("claimRef") or {}
             if (holder.get("namespace"), holder.get("name")) == (NAMESPACE, self.lost):
@@ -470,6 +483,8 @@ class Recovery:
     # ---- the steps -----------------------------------------------------------------------------------------------
     def check(self) -> None:
         self.safe()
+        if not self.rehearsal:
+            self.not_replaced(ROOT)
         for name in WRITERS:
             self.c.need("deployment", name)
         for name in (*CRONJOBS, DRILL):
@@ -978,6 +993,7 @@ class Recovery:
             raise Stop(f"nothing was changed: the database runs on {claim}")
         if self.lost in held:
             self.is_lost(checkout)
+        self.not_replaced(checkout)
 
         def change(name: str, *pairs: tuple[str, str]) -> None:
             text = (k8s / name).read_text()
