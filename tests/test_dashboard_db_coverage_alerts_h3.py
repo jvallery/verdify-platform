@@ -462,3 +462,19 @@ def test_counter_reconcile_sql_reads_yesterdays_complete_rows(campaign_dsn):
         assert alert["sensor_id"].split(".")[1] == "heat1"
 
     scenario(campaign_dsn, body)
+
+
+def test_band_timeline_thresholds(campaign_dsn):
+    from band_timeline import assert_thresholds
+
+    async def check(conn, _ingestor, _t0):
+        rows = await conn.fetch(
+            "SELECT * FROM fn_band_timeline(now()-interval '1 hour', now()+interval '24 hours', interval '1 hour')"
+        )
+        assert len(rows) == 26
+        for row in rows:
+            assert_thresholds(row)
+        with pytest.raises(AssertionError, match="vpd_dehum_on_below_kpa"):
+            assert_thresholds(dict(rows[0], vpd_dehum_on_below_kpa=-1))
+
+    scenario(campaign_dsn, check)
