@@ -20,6 +20,8 @@ claim and its volume stay as they are, and no pod mounts them.
     db-recover.py after                                       after that sync: the base backup, on the new claim
 
 ``--ordinal N`` takes another number, for a second try: a claim that was used once is never used for another copy.
+``--lost-claim NAME`` goes on without a claim that is gone or Lost, in every step after it. It is refused as long as a
+volume of that claim is there: that volume is bound again instead, as step 1 of the runbook says.
 ``stop --return --ordinal 0`` and ``start --return --ordinal 0 --archive verdify-db`` go back to the old volume.
 
 ``--rehearsal`` does ``check``, ``copy`` and ``start`` with the same code on a StatefulSet, a claim and a volume of its
@@ -76,6 +78,7 @@ WRITERS |= {"verdify-operator-api": 1}
 CRONJOBS = ("verdify-band-curve-refresh", "verdify-db-backup", BASE_BACKUP, "verdify-greenhouse-brief")
 CRONJOBS += ("verdify-lab-publisher", "verdify-vision")
 KEEP = {"whenDeleted": "Retain", "whenScaled": "Retain"}
+LOST_HELP = "If it is gone or Lost, step 1 of docs/runbooks/db-backup-pair-restore.md says what to do"
 PROTECTED = {"argocd.argoproj.io/sync-options": "Prune=false,Delete=false"}
 IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 ARCHIVE_ARG = re.compile(r"^(archive_command=barman-cloud-wal-archive .* )(verdify-db(?:-\d+)?)( %p)$")
@@ -233,8 +236,8 @@ def holds(found, wanted) -> bool:
 
 
 class Recovery:
-    def __init__(self, cluster: Cluster, rehearsal: bool, ordinal: int | None = None):
-        self.c, self.rehearsal = cluster, rehearsal
+    def __init__(self, cluster: Cluster, rehearsal: bool, ordinal: int | None = None, lost: str | None = None):
+        self.c, self.rehearsal, self.lost = cluster, rehearsal, lost
         cluster.may = REHEARSED if rehearsal else LIVE
         self.name = REHEARSAL if rehearsal else PRODUCTION
         self.asked = ordinal
@@ -299,14 +302,33 @@ class Recovery:
     def safe(self, needed: set[str] | None = None) -> None:
         """What must hold before anything is changed. ``needed``: the claims that matter, if not all of them."""
         found = self.before
+        if self.lost:
+            self.is_lost()
         for name in {PRODUCTION, self.name}:
             statefulset = self.c.get("statefulset", name)
             if statefulset and (fault := self.loses(statefulset)):
                 raise Stop(f"nothing was changed: {fault}")
-        if needed is None and self.in_use() not in found:
-            raise Stop(f"nothing was changed: the claim {self.in_use()} is not there")
+        if needed is None and self.in_use() not in found and self.in_use() != self.lost:
+            raise Stop(f"nothing was changed: the claim {self.in_use()} is not there. {LOST_HELP}")
         self.fit(set(found) if needed is None else needed)
         self.no_sync()
+
+    def is_lost(self) -> None:
+        """--lost-claim is true only when the claim has no volume any more. A volume that is there is bound again."""
+        if self.rehearsal or not re.fullmatch(rf"db-data-{PRODUCTION}-\d+", self.lost):
+            raise Stop(f"nothing was changed: {self.lost} is not a claim of the database")
+        for volume in self.c.get("pv")["items"]:
+            holder = volume["spec"].get("claimRef") or {}
+            named = (self.before.get(self.lost) or (None, None))[1] == volume["metadata"]["name"]
+            if named or (holder.get("namespace"), holder.get("name")) == (NAMESPACE, self.lost):
+                raise Stop(
+                    f"nothing was changed: {self.lost} is not lost, its volume {volume['metadata']['name']} is there."
+                    " Bind it again (step 1 of the runbook)"
+                )
+        phase = (self.before.get(self.lost) or (None,) * 3)[2]
+        if phase not in (None, "Lost"):
+            raise Stop(f"nothing was changed: {self.lost} is not lost, it is {phase}")
+        say(f"going on without {self.lost}, which has no volume any more")
 
     @staticmethod
     def loses(statefulset: dict) -> str:
@@ -320,6 +342,8 @@ class Recovery:
         """Every claim bound to its own kept volume, without an owner. A fault stops only if the claim is needed."""
         for name, (uid, volume, phase, _, policy, holder, owned) in self.before.items():
             fault = ""
+            if name == self.lost:
+                continue
             if owned:
                 fault = f"{name} has an owner, or it is being deleted"
             elif volume is None and name != self.in_use():
@@ -331,7 +355,8 @@ class Recovery:
             elif phase != "Bound" or policy != "Retain" or holder != uid:
                 fault = f"{name} is {phase}, its volume says {policy}, and it must be Bound and Retain"
             if fault and name in needed:
-                raise Stop(f"nothing was changed: {fault}")
+                more = f". {LOST_HELP}" if phase == "Lost" else ""
+                raise Stop(f"nothing was changed: {fault}{more}")
             if fault:
                 say(f"REPAIR THIS AFTERWARDS: {fault}. This step does not need it")
 
@@ -492,7 +517,11 @@ class Recovery:
         self.c.patch(kind, name, [{"op": "replace", "path": "/spec/replicas", "value": count}])
 
     def source_claim(self) -> dict:
-        return self.c.need("pvc", f"db-data-{PRODUCTION}-{self.first(self.production)}")
+        """The claim in use says how large the new one is and of which class. If it is gone, the StatefulSet says it."""
+        if self.in_use() == self.lost and self.lost not in self.before:
+            (template,) = self.production["spec"]["volumeClaimTemplates"]
+            return template
+        return self.c.need("pvc", self.in_use())
 
     def storage_class(self, source: dict) -> str:
         return REHEARSAL_CLASS if self.rehearsal else source["spec"]["storageClassName"]
@@ -701,7 +730,11 @@ class Recovery:
                 if k.startswith("recurring-job") and v == "enabled"
             )
 
-        old, new = groups(f"db-data-{PRODUCTION}-{self.first(self.production)}"), groups(self.claim())
+        new = groups(self.claim())
+        if self.in_use() == self.lost:
+            say(f"backup schedules of the new volume: {new}. Compare them with the storage repository")
+            return
+        old = groups(self.in_use())
         word = "the same" if old == new else "NOT THE SAME, bring them into line in the storage repository"
         say(f"backup schedules of the volumes, {word}: old {old}, new {new}")
 
@@ -1044,6 +1077,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("step", choices=sorted({*STEPS["live"], *STEPS["rehearsal"]}))
     parser.add_argument("--rehearsal", action="store_true", help="on a StatefulSet and a claim of its own")
     parser.add_argument("--ordinal", type=int, help="the number of the new pod (default: the next one)")
+    parser.add_argument("--lost-claim", help="go on without this claim: it is gone or Lost, and so is its volume")
     parser.add_argument("--target", help="copy, stop, start: the moment of the copy, ISO 8601 with an offset")
     parser.add_argument("--from-archive", help="copy: the archive name to read (default: the drill's)")
     parser.add_argument(
@@ -1074,7 +1108,9 @@ def main(argv: list[str] | None = None) -> int:
     begin = time.monotonic()
     try:
         # After the switch the database's number is the new one; only `copy` and `check` look for the next.
-        recovery = Recovery(Cluster(shlex.split(args.kubectl), args.poll), args.rehearsal, args.ordinal)
+        recovery = Recovery(
+            Cluster(shlex.split(args.kubectl), args.poll), args.rehearsal, args.ordinal, args.lost_claim
+        )
         recovery.job, recovery.target = args.copy_job or recovery.job, args.target
         extra = {
             "copy": lambda: (args.target, args.from_archive, args.image, args.nightly),

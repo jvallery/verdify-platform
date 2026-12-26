@@ -38,8 +38,8 @@ done
 # a PG interval, which would flip now() - interval '5 min ago' into the future.
 SINCE="${SINCE% ago}"
 
-# #24: DB access via the shared psql-verdify abstraction (docker-exec default
-# preserves prior VM argv). Build an argv array; call sites use "${DB[@]}".
+# The production database, read only, unless VERDIFY_DB_BACKEND names another way (lib/psql-verdify.sh).
+# Build an argv array; call sites use "${DB[@]}".
 . "$(dirname "${BASH_SOURCE[0]}")/lib/psql-verdify.sh"
 DB=()
 while IFS= read -r arg; do DB+=("$arg"); done < <(verdify_psql_cmd)

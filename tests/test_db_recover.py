@@ -75,7 +75,7 @@ class Fake(tool.Cluster):
         )  # fmt: skip
         body, name = self.o["PersistentVolumeClaim", claim], f"pvc-of-{claim}"
         body["spec"]["volumeName"], body["status"] = name, {"phase": "Bound"}
-        holder = {"uid": body["metadata"]["uid"], "name": claim}
+        holder = {"uid": body["metadata"]["uid"], "name": claim, "namespace": tool.NAMESPACE}
         keeps = self.o["StorageClass", body["spec"]["storageClassName"]]["reclaimPolicy"]
         spec = {"persistentVolumeReclaimPolicy": keeps, "claimRef": holder, "csi": {"volumeHandle": name}}
         self.o["PersistentVolume", name] = {"metadata": {"name": name, "uid": f"uid-{name}"}, "spec": spec}
@@ -202,8 +202,8 @@ def cluster(production, monkeypatch):
     return Fake(production)
 
 
-def step(cluster, name, *args, rehearsal=False, ordinal=None):
-    recovery = tool.Recovery(cluster, rehearsal, ordinal)
+def step(cluster, name, *args, rehearsal=False, ordinal=None, lost=None):
+    recovery = tool.Recovery(cluster, rehearsal, ordinal, lost)
     recovery.target = TARGET
     return getattr(recovery, name)(*args)
 
@@ -388,6 +388,78 @@ def test_a_fault_of_the_unused_copy_does_not_hold_up_the_way_back(cluster, old_i
     step(cluster, "writers")
     assert "REPAIR THIS AFTERWARDS: db-data-verdify-db-1" in capsys.readouterr().out
     assert {n: cluster.o["Deployment", n]["spec"]["replicas"] for n in tool.WRITERS} == tool.WRITERS
+
+
+def lose(cluster, how):
+    """The claim in use without its volume: the claim is gone as well, or it stays and says Lost."""
+    del cluster.o["PersistentVolume", f"pvc-of-{OLD_CLAIM}"]
+    if how == "gone":
+        del cluster.o["PersistentVolumeClaim", OLD_CLAIM]
+    else:
+        cluster.o["PersistentVolumeClaim", OLD_CLAIM]["status"] = {"phase": "Lost"}
+
+
+@pytest.mark.parametrize("how", ["gone", "Lost"])
+def test_the_whole_way_without_the_lost_claim(cluster, how, capsys):
+    lose(cluster, how)
+    # Without the option the first step stops and names the page that has the next one.
+    with pytest.raises(tool.Stop, match=r"nothing was changed: .*step 1 of docs/runbooks/db-backup-pair-restore\.md"):
+        step(cluster, "check")
+    assert cluster.sent == []
+    ways = {"check": (), "copy": (TARGET, None, None), "stop": (), "start": (IMAGE, False, None), "writers": ()}
+    for name, args in ways.items():
+        after_the_switch = {"ordinal": 1} if name == "writers" else {}
+        step(cluster, name, *args, lost=OLD_CLAIM, **after_the_switch)
+    assert [name for kind, name in cluster.o if kind == "Pod"] == ["verdify-db-1"]
+    spec = cluster.o[NEW_CLAIM]["spec"]
+    assert spec["storageClassName"] == "longhorn-v1-workspace-rwo"
+    assert spec["resources"]["requests"]["storage"] == "50Gi"
+    assert f"going on without {OLD_CLAIM}" in capsys.readouterr().out
+    # The base backup is the last step. It goes on as well: only the claim's name in Git is missing here.
+    with pytest.raises(tool.Stop, match="would copy db-data-verdify-db-0"):
+        step(cluster, "after", lost=OLD_CLAIM)
+
+
+def another_claims(cluster):
+    cluster.o["PersistentVolume", f"pvc-of-{OLD_CLAIM}"]["spec"]["claimRef"] = {"name": "x", "namespace": "y"}
+
+
+NOT_LOST = {
+    "all is well": lambda cluster: None,
+    "only the claim is gone": lambda cluster: cluster.o.pop(("PersistentVolumeClaim", OLD_CLAIM)),
+    "the volume is another's": another_claims,
+    "the volumes are not known": lambda cluster: setattr(cluster, "silent", ("get pv",)),
+}
+
+
+@pytest.mark.parametrize("state", NOT_LOST)
+def test_a_claim_whose_volume_is_there_is_not_lost(cluster, state):
+    NOT_LOST[state](cluster)
+    with pytest.raises(tool.Stop):
+        step(cluster, "copy", TARGET, None, None, lost=OLD_CLAIM)
+    assert cluster.sent == []
+
+
+@pytest.mark.parametrize("name", ["verdify-grafana-data", "db-data-verdify-db-rehearsal-1"])
+def test_only_a_claim_of_the_database_can_be_named_lost(cluster, name):
+    with pytest.raises(tool.Stop, match="is not a claim of the database"):
+        step(cluster, "copy", TARGET, None, None, lost=name)
+    assert cluster.sent == []
+
+
+def test_a_new_claim_that_no_volume_has_yet_is_not_lost(cluster):
+    lose(cluster, "Lost")
+    cluster.o["PersistentVolumeClaim", OLD_CLAIM].update(status={"phase": "Pending"})
+    with pytest.raises(tool.Stop, match="is not lost, it is Pending"):
+        step(cluster, "copy", TARGET, None, None, lost=OLD_CLAIM)
+
+
+def test_the_runbook_names_the_step_for_a_lost_claim_and_its_files():
+    text = (ROOT / "docs/runbooks/db-backup-pair-restore.md").read_text()
+    step_1 = text.split("**1. Choose the moment**", 1)[1].split("**2. Make the copy", 1)[0]
+    assert "--lost-claim" in step_1 and "missing or `Lost`" in step_1
+    for path in re.findall(r"deploy/k8s/[\w./-]+\.yaml", step_1):
+        assert (ROOT / path).is_file(), path
 
 
 def test_a_job_has_ended_only_with_its_condition():

@@ -23,9 +23,8 @@
 # verdify-app-secrets/POSTGRES_PASSWORD. The dev DB/overlay is retired; prod is
 # the only supported target and shares the box with the live greenhouse write path.
 #
-# Related: scripts/lib/psql-verdify.sh (VERDIFY_DB_BACKEND=kube) is the same
-# transport the firmware-deploy preflight uses; this wrapper is the
-# human/analysis front-end.
+# Related: scripts/lib/psql-verdify.sh is the same transport for the scripts, read only
+# unless a caller sets VERDIFY_DB_BACKEND=kube; this wrapper is the human/analysis front-end.
 set -euo pipefail
 
 usage() {

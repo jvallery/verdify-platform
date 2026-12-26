@@ -35,19 +35,19 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
     Wide runs belong on the CI runners, not on a workstation.
   - `make test` runs `tests/`, including smoke tests against the live stack; use it only when live access is
     intended.
-  - Only the firmware preflight defaults to `VERDIFY_DB_BACKEND=kube` (Makefile `FIRMWARE_DB_BACKEND`). The other
-    shell database helpers (`scripts/lib/psql-verdify.sh`) default to the retired docker backend, so export
-    `VERDIFY_DB_BACKEND=kube` to reach the in-cluster database.
+  - The shell database helpers (`scripts/lib/psql-verdify.sh`) and `scripts/generate-erd.py` reach the in-cluster
+    database by default, in a read-only session. `VERDIFY_DB_BACKEND=kube` opens one that may write: the firmware
+    targets of the Makefile set it, because the preflight records an accepted override in `alert_log`.
 - **Database access** (reads are safe; mutations use the explicit live path):
   ```bash
   scripts/verdify-db.sh prod -c "SELECT count(*) FROM climate;"   # one-shot
   scripts/verdify-db.sh prod                                      # interactive psql
   scripts/verdify-db.sh prod --tunnel                             # local socket for psycopg/DBeaver
   ```
-  It runs `psql` in `verdify-db-0` through `kubectl exec` (authentication in the pod; it never prints
+  It runs `psql` in the pod of the StatefulSet `verdify-db` through `kubectl exec` (authentication in the pod; it never prints
   credentials). Production is the only environment and `verdify-db` the only database.
   - GOTCHA: `scripts/verdify-db.sh prod < file.sql` does **not** apply (stdin is swallowed). Apply SQL files with
-    `kubectl exec -i -n verdify-prod verdify-db-0 -c postgres -- psql -U verdify -d verdify -v ON_ERROR_STOP=1 < file.sql`.
+    `kubectl exec -i -n verdify-prod statefulset/verdify-db -c postgres -- psql -U verdify -d verdify -v ON_ERROR_STOP=1 < file.sql`.
 - **Deploy (one greenhouse environment):**
   ```text
   pull request with ci green -> merge to main

@@ -1,76 +1,131 @@
-# Verdify application database credential rotation runbook
+# Rotate a database password
 
-Status: **COMPLETE**. The `rotate-now` run completed on 2026-07-10.
+Use this when the password of a login of `verdify-db` leaked, or may have leaked, or when somebody who knew it leaves.
+It covers all fourteen logins of the database. Rotate only the one that is affected. If you do not know which one it is,
+rotate the owner first and then the others one by one.
 
-Scope: rotate only `verdify-app-secrets.POSTGRES_PASSWORD` and the existing PostgreSQL `verdify` role; preserve every unrelated key.
+The Secret names and keys are the contract in [`deploy/k8s/SECRETS.md`](../../deploy/k8s/SECRETS.md). The values come
+from the maintainer's production secret bundle, outside this repository.
 
-Execution evidence: [`docs/security/database-credential-rotation-closeout-2026-07-10.md`](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/security/database-credential-rotation-closeout-2026-07-10.md)
-at controller evidence commit `ecb987f`. The replacement passed new-valid and
-old-invalid proof, all healthy consumers accepted it, and rollback was not used.
-This status records the completed execution; the hard stops and sequence below
-remain the authoritative procedure for any future rotation.
+## The logins
 
-## Hard stops
+| Login | Secret and key | Who logs in with it | Way |
+|---|---|---|---|
+| `verdify` (owner, superuser) | `verdify-app-secrets` / `POSTGRES_PASSWORD` | the PreSync hooks `verdify-migrate`, `verdify-runtime-role-bootstrap`, `verdify-mcp-runtime-role-bootstrap`, `verdify-experiment-v2-credential-bootstrap`, `verdify-six-runtime-role-bootstrap` and `verdify-maintenance-runtime-role-bootstrap`. `verdify-db` has it in its environment and reads it only when it makes a new, empty database | A |
+| `verdify_api_runtime_login` | `verdify-app-secrets` / `VERDIFY_API_RUNTIME_DB_PASSWORD` | Deployment `verdify-api` | B |
+| `verdify_ingestor_runtime_login` | `verdify-app-secrets` / `VERDIFY_INGESTOR_RUNTIME_DB_PASSWORD` | Deployment `verdify-ingestor` | B |
+| `verdify_experiment_v2_equipment_source_collector_login` | `verdify-app-secrets` / `VERDIFY_EXPERIMENT_EQUIPMENT_SOURCE_COLLECTOR_DB_PASSWORD` | Deployment `verdify-ingestor` | B |
+| `verdify_mcp_runtime_login` | `verdify-mcp-runtime-db` / `password` | Deployment `verdify-mcp` | B |
+| `verdify_dashboard_runtime_login` | `verdify-dashboard-runtime-db` / `password` | Deployment `verdify-operator-api`, CronJob `verdify-greenhouse-brief` | C |
+| `verdify_grafana_runtime_login` | `verdify-grafana-runtime-db` / `password` | Deployment `verdify-grafana` | C |
+| `verdify_setpoint_server_runtime_login` | `verdify-setpoint-server-runtime-db` / `password` | Deployment `verdify-setpoint-server` | C |
+| `verdify_lab_publisher_runtime_login` | `verdify-lab-publisher-runtime-db` / `password` | CronJob `verdify-lab-publisher` | C |
+| `verdify_vision_runtime_login` | `verdify-vision-runtime-db` / `password` | CronJob `verdify-vision` | C |
+| `verdify_matview_refresh_runtime_login` | `verdify-matview-refresh-runtime-db` / `password` | CronJob `verdify-band-curve-refresh` | C |
+| `verdify_db_exporter_runtime_login` | `verdify-db-exporter-runtime-db` / `password` | Deployment `verdify-db-exporter` | C |
+| `verdify_db_dump_runtime_login` | `verdify-db-dump-runtime-db` / `password` | CronJob `verdify-db-backup` | C |
+| `verdify_db_base_backup_runtime_login` | `verdify-db-base-backup-runtime-db` / `password` | CronJob `verdify-db-base-backup` | C |
 
-Do not begin until all are true:
+Iris (`verdify-hermes-iris`) and the dashboard web have no database login: they go through MCP and the operator API.
+The restore drills open their own copy and use no login of production.
 
-1. The task names the exact target and says why it is rotated. No approval or date is needed beyond that.
-2. The caller matrix has been refreshed from live workload templates.
-3. The current database backup has succeeded and its rollback location is recorded without credential material.
-4. No CronJob using the password is running; the five listed CronJobs are suspended for the scoped execution.
-5. The operator has a secure local shell with tracing/history disabled, `umask 077`, the fleet SOPS age key, the current credential retained only for rollback/negative proof, and the replacement held only in the configured credential manager or protected process memory.
-6. The fleet secret authority is verified before use. At the 2026-07-09
-   preflight, the available registry/skeleton still named retired
-   `verdify-staging`; that historical blocker was corrected by the production
-   SOPS authority. For every future execution, a
-   validated production-targeted artifact for
-   `verdify-prod/verdify-app-secrets` must be the source of truth. Never apply a
-   staging or otherwise non-production artifact to production.
-7. The replacement satisfies the temporary URI-compatibility contract: exactly 64 lowercase hexadecimal characters generated from 32 cryptographically random bytes. Validate the shape in the secure process and record only `replacement_uri_safe: true`; never record the value. This preserves 256 bits of entropy while using only URI-unreserved characters. Until every consumer percent-encodes credentials, any other alphabet or length is a hard stop because characters such as `@`, `/`, `#`, and `?` can change PostgreSQL URI parsing. Do not use ordinary base64 output for this rotation.
+Compare the table with the database first. A login that is missing here belongs into it:
 
-Do not print, echo, paste into a PR, pass as a command-line argument, enable shell tracing, or write either credential to a normal file.
+```sh
+scripts/verdify-db.sh prod -c "SELECT rolname, rolsuper FROM pg_roles WHERE rolcanlogin ORDER BY 1;"
+```
 
-## Rotation sequence
+## Rules
 
-1. **Capture non-secret baseline.** Record current Git/Argo revision, Secret resource version, DB pod identity, Ready replicas, active Jobs, alert counts, endpoint health, and caller inventory. Confirm the ingestor uses one replica and `Recreate` strategy.
-2. **Prepare rollback.** Retain the prior encrypted SOPS revision and a secure operator-only copy of the old credential until all new-valid/old-invalid proofs pass. Record the prior deployment digests.
-3. **Suspend scheduled consumers.** Suspend band-curve refresh, DB backup, HA gap backfill, lab publisher, and vision. Wait for already-started Jobs to finish.
-4. **Seal the replacement.** Generate the replacement from 32 cryptographically random bytes as 64 lowercase hexadecimal characters, validate the format without emitting it, and store it only through the designated secure path. Edit the production SOPS artifact in place with `sops`, changing only `POSTGRES_PASSWORD`. Preserve `ESP32_API_KEY`, `MQTT_USER`, `MQTT_PASS`, and any later-added keys byte-for-byte. Commit the ciphertext and validate the metadata-only diff without decrypted output.
-5. **Deliver the Secret.** Use the fleet secret-delivery path to update `verdify-prod/verdify-app-secrets`. Verify only resource version and key-name parity. Existing pods retain their old environment until recreated.
-6. **Rotate the existing DB role in place.** In a secure interactive `psql` session on the DB pod, use the password meta-command for role `verdify` so the replacement is not placed in shell history or a logged SQL file. Do not create a substitute role: `verdify` owns thousands of relations and is currently superuser.
-7. **Restore the device writer first.** Recreate `verdify-ingestor` using its one-replica `Recreate` strategy. Stop if a second writer appears, the Lease is ambiguous, database tasks fail, ESPHome does not reconnect, or a new critical alert opens.
-8. **Roll stateless consumers one at a time.** Recreate API, MCP, planner, setpoint-server, then Grafana. After each rollout, require Ready state and its matrix validation before continuing.
-9. **Validate future migration auth.** Do not run a migration solely for credential proof. Confirm the next authorized migrate Job template references the new Secret resource; its normal preflight will provide the execution proof.
-10. **Resume scheduled consumers deliberately.** Resume and run controlled proofs for band refresh, DB backup, HA gap backfill, and lab publisher. Resume vision only with its independent image-pull disposition recorded.
-11. **Prove new-valid.** From an isolated secure operator path, test a new database connection and every consumer outcome. Store booleans/statuses only. Application health without an authenticated query is insufficient where a targeted read can be made safely.
-12. **Prove old-invalid.** Using the retained old credential only in the secure shell environment, attempt a bounded database login and discard all command output. Record only `old_credential_rejected: true`. Any successful old login is a hard failure.
-13. **Close out.** Confirm all intended workloads are Ready, no auth failures are rising, ingestor remains the only writer, scheduled proofs passed, the current Secret/SOPS metadata point at production, and rollback material is dispositioned. Record immutable refs and boolean evidence.
+- **Never show a value.** Do not print it, log it, paste it, put it on a command line or write it to a plain file.
+- **The new value** is 64 lowercase hexadecimal characters from 32 random bytes. The hooks refuse another shape for the
+  logins of way B, and some programs put the password into a URL without encoding it. It differs from the password of
+  every other login: the hooks check that as well.
+- **Ingestor:** one replica, strategy `Recreate`. It is the only writer to the controller, so restart it once and check
+  the connection.
+- **No other release at the same time.** A full sync rolls out everything that waits on `main`. For ways B and C diff the
+  render against production first ([`laptop-operator.md`](laptop-operator.md) section 2).
+- A program keeps its open connections when the password changes. Only a new connection needs the new one, so the order
+  below leaves no program without a password that works for longer than its restart.
 
-## Rollback
+## Before every way
 
-If any core consumer cannot authenticate or greenhouse control degrades:
+1. The newest nightly backup succeeded, and no sync of `verdify-prod-dark` runs.
+2. Seal the new value in the production bundle. Change only the affected key, and leave the other keys of
+   `verdify-app-secrets` as they are: among them is the controller's API key.
+3. Keep the old encrypted revision. It is the way back.
+4. After the merge, check that the Secret arrived, by its name, its keys and its `resourceVersion` only.
 
-1. Stop further rollouts and keep CronJobs suspended.
-2. Through the same secure interactive path, restore the old password on the existing `verdify` role.
-3. Reapply the prior encrypted production Secret revision through secret delivery.
-4. Recreate only workloads already moved to the replacement, starting with ingestor and preserving its single-writer invariant.
-5. Re-run old-valid health checks, record the rollback verdict, and mark the rotation incomplete.
+If the Secret is immutable, it cannot take a new value. The Secrets of the Grafana, setpoint server, lab publisher,
+vision and matview logins are. Give the new value a Secret with a new name, and point the program, its bootstrap hook
+in `deploy/k8s/components/runtime-role-boundary/` and `deploy/k8s/SECRETS.md` at it in one pull request.
 
-Do not roll back unrelated keys, firmware, device credentials, database schema, or application digests unless evidence ties them to the incident.
+## Way A: the owner
 
-## Redacted evidence record
+No service logs in as the owner, so nothing restarts. Until step 1 is done, the hooks of a sync fail: start none.
 
-The closeout must contain only:
+1. Give the role the new password. `\password` asks twice and sends only a verifier. Type it into an interactive session:
 
-- execution-request reference;
-- encrypted-source commit and Secret resource-version refs;
-- DB and workload identities/digests;
-- per-consumer Ready/authenticated-health booleans;
-- controlled CronJob results;
-- `replacement_uri_safe: true|false`;
-- `new_credential_valid: true|false`;
-- `old_credential_rejected: true|false`;
-- rollback used/not-used and disposition;
-- timestamps, alerts, and issue/PR/check refs.
+   ```sh
+   scripts/verdify-db.sh prod          # then: \password verdify
+   ```
 
-Any raw or reversible credential material invalidates the evidence and requires immediate incident handling.
+   Do not make another owner role: `verdify` owns every relation.
+2. Prove it with the next full sync: all six hooks log in as the owner. If no release waits, run one at the commit that
+   production has.
+
+`verdify-db` itself keeps the old value in its environment until its next restart. That does no harm, and it is no reason
+to restart the database.
+
+## Way B: API, ingestor, collector, MCP
+
+The hooks of these four set the database's password from the Secret at **every** full sync. So the sync does the change:
+
+1. Run the full sync of [`laptop-operator.md`](laptop-operator.md) section 2 at the commit that production has. The
+   hooks install the new value and log in with it.
+2. Restart the program at once, because its pods still have the old value:
+
+   ```sh
+   kubectl -n verdify-prod rollout restart deployment/verdify-api         # or verdify-mcp, or verdify-ingestor
+   kubectl -n verdify-prod rollout status deployment/verdify-api --timeout=5m
+   ```
+
+The other way round matters too: after a new value has arrived in one of these keys, the next full sync of anybody
+changes the password, and the pods that run lose their next connection. So do not leave step 1 for later.
+
+## Way C: the other nine
+
+The hooks set these passwords only while the role has none. They refuse a Secret that does not match an existing
+password, and the sync fails. So take the old password away and let the hook install the new one:
+
+1. Choose a time when no Job of the program runs. For a CronJob, wait until its run has ended.
+2. Take the password away. From here on the login cannot open a new connection:
+
+   ```sh
+   scripts/verdify-db.sh prod -c "ALTER ROLE verdify_<name>_runtime_login PASSWORD NULL;"
+   ```
+
+3. Run the full sync at once, at the commit that production has, or at the commit with the new Secret name. The hook
+   installs the value and logs in with it.
+4. Restart the program if it is a Deployment. For a CronJob nothing is needed: the next run reads the Secret.
+
+This is the way on which a restored nightly set gets its passwords
+([restore runbook](db-backup-pair-restore.md#from-a-nightly-set-instead)). As a rotation in production it has not been
+used yet.
+
+## Check
+
+- The hooks of the sync succeeded, and their Pods are new.
+- The program is Ready and has no `password authentication failed` in its log. For a CronJob, read its next run.
+- The database's log shows no refused login: `kubectl -n verdify-prod logs statefulset/verdify-db -c postgres --since=15m`.
+- The old value is refused. Try it once from a session that holds it only in memory, and note only "refused".
+- After the ingestor, API or MCP: `scripts/k3s-smoke.sh smoke` and `device-monitor`
+  ([operator checks](prod-promotion.md#operator-checks)). `device-monitor` shows exactly one connection to the controller.
+
+## The way back
+
+Bring back the old encrypted revision of the Secret, and then repeat the same way with it. If the old value leaked, do not
+go back: repair the new one. Roll back no image, no migration and no other key for this.
+
+The owner's password was rotated on 10 July 2026, before the services had logins of their own. The record is at
+[0c957370](https://github.com/jvallery/verdify-platform/blob/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs/security/database-credential-rotation-closeout-2026-07-10.md).

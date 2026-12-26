@@ -23,11 +23,15 @@ timeout; it is clearing the stale selector and running one full sync.
 
 ## The operation
 
-For a prior full operation, submit a plain full sync (NO `--prune`, `resources`
-**absent or empty**). If the prior completed operation was selective, use the
-atomic status-clear full-sync patch in `docs/runbooks/laptop-operator.md` section 2;
-Argo CD's merge-patch bug otherwise retains its stale resource selector
-([upstream #28701](https://github.com/argoproj/argo-cd/issues/28701)).
+Submit **every** full sync with the atomic patch in
+[`laptop-operator.md`](laptop-operator.md) section 2, whatever the operation before it was. The patch clears the old
+operation state and submits the exact revision, without prune and without `resources`. Never submit a plain second sync:
+
+- after a selective sync, Argo CD keeps its resource list
+  ([upstream #28701](https://github.com/argoproj/argo-cd/issues/28701));
+- after a full sync, it can use the old result again. On 2 October 2026 such a sync reported Succeeded at the new
+  revision while the hooks and the workloads still ran the old images.
+
 Immediately verify the recorded operation:
 
 - `kubectl -n argocd get app verdify-prod-dark -o jsonpath='{.status.operationState.operation.sync.resources}'`
@@ -44,15 +48,17 @@ list per `docs/runbooks/laptop-operator.md` section 2. Never include `--prune`.
 
 - Application at the **exact** recorded revision, **Synced + Healthy**.
 - No in-flight operation remains.
+- The hook Pods are new, and the hooks and the running workloads have the digests of the render (section 2 of
+  `laptop-operator.md`). Succeeded, Synced and Healthy alone do not prove it.
 - Broad result coverage: the operation result lists ~the full OutOfSync set,
   not a narrow subset.
 - Single-writer invariant: exactly one ingestor pod (Recreate), writer lease
   held, ESP32 connection re-established.
-- All workloads Ready; restart counts stable (allowing the expected one-time
-  config-revision rollouts of api/mcp/ingestor/planner/setpoint-server onto
-  the SAME image digests).
+- All workloads Ready; restart counts stable. A workload whose Pod template
+  changed, for example by a new config revision, rolls once.
 - PVC/Longhorn health: all PVCs Bound, no degraded Longhorn volumes.
 - Public behavior: lab site + API endpoints respond normally.
-- The next scheduled run of each periodic job (backup, watchdogs, backfill) succeeds.
+- The next scheduled run of each periodic job (`verdify-db-backup`, `verdify-db-base-backup`,
+  `verdify-band-curve-refresh`, `verdify-lab-publisher`, `verdify-greenhouse-brief`, `verdify-vision`) succeeds.
 
 Note the revision, the operation result and the smoke output on the release's pull request.

@@ -58,8 +58,7 @@ fi
 #   eq_<relay>            — forward-filled equipment_state at row ts (0/1)
 #   mode_reason           — sprint-15.1 diagnostic enum; drives invariant #10
 #   greenhouse_state      — for invariant #6 transition counting
-# #24: DB access via the shared psql-verdify abstraction; choose kube explicitly
-# on an operator host (the default retains the standalone docker backend).
+# The production database, read only, unless VERDIFY_DB_BACKEND names another way (lib/psql-verdify.sh).
 . "$(dirname "${BASH_SOURCE[0]}")/lib/psql-verdify.sh"
 # Export each ordered source once, then perform the as-of merge locally.  The
 # former query ran one correlated lookup per source field and climate row; on

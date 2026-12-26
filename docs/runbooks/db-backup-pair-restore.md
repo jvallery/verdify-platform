@@ -297,6 +297,10 @@ checks took). Delete the Job by exact name after recording the receipt below.
 For when the database is lost, or when so much of it is wrong that all of it has to go back to an earlier moment. If
 only some rows are wrong or missing, [read them from a copy](#read-rows-from-a-copy) instead.
 
+**What is proven.** The copy, its checks and the three logins were rehearsed (the drill tables above). The full return
+to service, steps 3 to 7 with production's services on a recovered copy, was **never rehearsed**, neither from the
+archive nor from a nightly set. Read the output of every step before the next one.
+
 The copy goes on a new volume and the old one is kept, so every step can be undone (step 8). Meanwhile the controller
 runs the greenhouse by itself ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). It switches the lights too, by
 its own clock and through Home Assistant, and needs no database for it. Alerts will fire.
@@ -333,6 +337,44 @@ What becomes of the readings:
 | while the ingestor is stopped, up to 24 hours | the controller sends them when it is back: once a minute the indoor temperature and dew point, the outdoor temperature and the water meter, and every relay change |
 | the same time, everything else | a gap. Nobody keeps it: the single wall probes, soil, light and CO2 readings, the weather station's other values, the power meters, the hydroponic meter, the controller's log and diagnostics |
 | from the start of the services on | in the new database |
+
+**If `recover check` stops because the claim in use is missing or `Lost`,** or if the database runs and is empty, look for
+the volume first. The name of the volume is in Git, for the claim of number 0 in
+`deploy/k8s/overlays/prod/db-data-protected-pvc.yaml`. `CLAIM` is the name that the check printed.
+
+```sh
+CLAIM=db-data-verdify-db-0
+FILE=deploy/k8s/overlays/prod/db-data-protected-pvc.yaml
+VOLUME=$(awk '$1 == "volumeName:" {print $2}' "$FILE")
+kubectl --context vallery get pv "$VOLUME" -o custom-columns=PHASE:.status.phase,KEEPS:.spec.persistentVolumeReclaimPolicy,CLAIM:.spec.claimRef.name
+kubectl --context vallery -n verdify-prod get pvc "$CLAIM" -o custom-columns=PHASE:.status.phase,VOLUME:.spec.volumeName
+```
+
+- **The volume is there.** Nothing is lost: bind it to its claim again. The StatefulSet makes a new claim with an empty
+  volume by itself when the claim is gone, so stop it first. Delete the claim only if it is `Lost` or names another volume
+  than `$VOLUME`: such a claim holds no readings. If the class keeps volumes (`KEEPS` says `Retain`), its volume stays too.
+
+  ```sh
+  kubectl --context vallery -n verdify-prod scale statefulset/verdify-db --replicas=0
+  kubectl --context vallery -n verdify-prod get pods -l app.kubernetes.io/component=db      # until there is none
+  kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"                             # only as said above
+  kubectl --context vallery patch pv "$VOLUME" --type=json \
+    -p '[{"op":"remove","path":"/spec/claimRef/uid"},{"op":"remove","path":"/spec/claimRef/resourceVersion"}]'
+  kubectl --context vallery create -f "$FILE"
+  kubectl --context vallery -n verdify-prod get pvc "$CLAIM"                                # Bound, on $VOLUME
+  kubectl --context vallery -n verdify-prod scale statefulset/verdify-db --replicas=1
+  ```
+
+  If the database then answers with its readings, no recovery is needed. If not, go on with step 2: `recover check`
+  passes now.
+- **The server says that the volume is `NotFound`.** Give every step from here on, `check` and `after` included, the
+  option `--lost-claim "$CLAIM"`. The script goes on without that claim, and refuses the option while a volume of the
+  claim is there. The new claim gets its size and class from the StatefulSet. There is no way back to the old volume then
+  (step 8), and all readings after `$T` are lost. When the database is proven, the lost claim and its file leave the
+  cluster and Git together.
+- **There is no answer, or another error.** That is not a lost volume. Repair the access first.
+
+Binding a volume again was not rehearsed. The way without the claim is only covered by `tests/test_db_recover.py`.
 
 **2. Make the copy on the new claim**, with the archive drill's Job. The old database may still run meanwhile, or be lost.
 
@@ -379,7 +421,10 @@ with archiving off, so the file that marks this timeline never reaches the archi
 backup would take the same number. Under one name the two would write files of the same name. Under a new name the old
 archive stays whole, also for going back to the old volume.
 
-**5. Start the services.** If `db/migrations` holds a newer migration than the copy, the services need it: run step 6
+**5. Start the services.** Compare the newest migration of the copy, which step 4 printed as `newest_migration`, with the
+newest file in `db/migrations`. If they are the same, start the services here. If the copy is older than 346, go to
+[A copy from before migration 346](#a-copy-from-before-migration-346) instead. If `db/migrations` holds another newer
+migration than the copy, the services need it: run step 6
 first, and its sync applies the migration and starts them. The exception is a recovery that is meant to undo that migration:
 then start the services here, put the reverts of the migration and of its images into the pull request of step 6, and sync
 nothing before all of them are merged. A sync before that applies the migration again.
@@ -432,6 +477,67 @@ volume that an update has changed does not work with the image from before the u
 until the database is proven. Its removal, and that of its backups, is a decision and a step of its own, outside this
 repository.
 
+### A copy from before migration 346
+
+Migration 346 was applied on 24 December 2026 at 23:51:56 UTC. It drops tables, and it refuses to run in two cases:
+
+- more than four days after the moment of its archive, so always **after 28 December 2026, 22:49 UTC**;
+- when its tables do not hold exactly the rows of the archive. So it can refuse a copy from before 24 December 2026,
+  22:49 UTC on any day.
+
+Then the hook `verdify-migrate` fails, and with it the sync of step 6. The services of today need 346 and the migrations
+after it, so `recover writers` is no way out either. This matters for a `$T` before that migration: until about
+31 December 2026 the archive still reaches back so far. In this order:
+
+1. **Take a later moment** if you can: a `$T` from 2026-12-24T23:53:00+00:00 on has all the migrations up to 349, and
+   nothing of this section applies.
+2. **If only some rows are needed,** leave production as it is and [read them from a copy](#read-rows-from-a-copy).
+3. **If all of it has to go back,** the copy goes into service with the release that ran at `$T`. The migrations are not
+   forced onto it, and no applied migration is edited. Do steps 1 to 4, and leave out `recover writers`: the services stay
+   stopped until the sync. Before step 4 set `$IMAGE` as that release had it. For step 6, find the release:
+
+   ```sh
+   kubectl --context vallery -n argocd get application verdify-prod-dark \
+     -o jsonpath='{range .status.history[*]}{.deployedAt} {.revision}{"\n"}{end}'
+   R=<the revision of the last line before $T>
+   git ls-tree --name-only "$R" db/migrations/ | grep -E '/[0-9]{3}-' | tail -1            # its newest migration
+   git show "$R:deploy/k8s/base/db-statefulset.yaml" | grep 'image:'                       # its database image
+   ```
+
+   The newest migration there must be the `newest_migration` of step 4. The one exception is a release that brought only
+   the new database image, before its migration (343). On the new branch, take everything but the documents, the checks
+   and this tool from that release, and then write the new claim into it:
+
+   ```sh
+   git restore --source="$R" --staged --worktree -- . ':!docs' ':!.github' ':!ci' \
+     ':!scripts/db-recover.py' ':!scripts/longhorn_room.py' ':!tests/test_db_recover.py'
+   recover git --checkout .
+   git diff "$R" -- deploy/k8s                       # only the number, the claims and the archive name
+   recover render --checkout .
+   ```
+
+   The title of the pull request begins with `Rollback`, otherwise `pin-origin` refuses the older digests. It takes back
+   the dashboard as well, which goes live with the merge. It flashes nothing. Then the full sync, which starts the
+   services, and step 7. Until the step "Forward again" below is done, merge no image pull request: its `verdify-migrate` holds 346.
+
+**Forward again,** when the database is proven: the dropped objects need a new archive, written from the database that
+runs now ([how](drop-archives.md#writing-an-archive)). 346 is not applied there, so it may change: it gets the moment and
+the row counts of that archive, and the files after it get the digests that follow from that. This is a release of its
+own, with its own qualification.
+
+This order is worked out from the migrations and the render, and was never rehearsed.
+
+**Which other migrations have such a limit?** Each one that deletes rows on the word of an archive. Read it before you
+choose `$T`:
+
+```sh
+grep -n -A1 "v_complete_to < now()" db/migrations/*.sql
+```
+
+On 26 December 2026 there are two: 342, with 35 days (until 27 January 2027, 22:07 UTC), and 346, with four. Both also
+compare row counts. After each new drop of this kind a copy from before it has the same limit, for the seven days that
+the archive reaches back.
+
 **Rehearsal.** `recover check --rehearsal`, `recover copy --rehearsal --target "$T"`, `recover start --rehearsal
 --target "$T" --image "$IMAGE"` and `recover end --rehearsal` go the same way beside production, on the StatefulSet `verdify-db-rehearsal` and a
 claim of its own. That server has no archive, no Secret and no network. Its StatefulSet, claim and volume stay afterwards;
@@ -445,7 +551,8 @@ The drill took 263 s on 22 December 2026, on a throwaway volume. The last planne
 Only when the archive cannot give the copy. A nightly set is up to a day old, and a restore from a dump makes a new
 cluster, so four things differ. The restore of step 2 was rehearsed on 23 December 2026 (705 seconds), the four together
 were not. The set must hold the newest migration: a migration names the digests of the database it was written for, and
-refuses another one.
+refuses another one. So a set from before 25 December 2026, the monthly one of December included, is only for
+[reading rows](#read-rows-from-a-copy).
 
 **Step 2** restores the set onto the new claim. The roles have new ids then, so the Job renews the login receipts. It also
 gives the database its name back and logs in as the three services. Its log ends with three `new receipt` lines (keep them

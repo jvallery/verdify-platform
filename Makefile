@@ -12,12 +12,9 @@ BOOTSTRAP_PYTHON ?=
 ESP32_DEVICE ?= $(ESP32_HOST)
 QUIET_MINUTES ?= 30
 FIRMWARE_ESPHOME := scripts/firmware-esphome-worktree.sh
-# #254: the firmware-deploy preflight DB handle is re-homed off the dead .150 VM
-# (which ran `docker exec verdify-timescaledb`) to the k3s prod DB. The default
-# backend is `kube` — lib/psql-verdify.sh runs `kubectl exec -n verdify-prod
-# statefulset/verdify-db -c postgres -- psql ...` from any tooling host with a kubeconfig.
-# Override to `docker` only if a local verdify-timescaledb container is reachable
-# (legacy VM), or `dsn` when running in-cluster with PG*/POSTGRES_PASSWORD set.
+# How the firmware targets reach the production database (scripts/lib/psql-verdify.sh). `kube` is named here because
+# the preflight records an accepted override in alert_log; without it the library opens a read-only session.
+# `dsn` is for a run in the cluster with PG* or POSTGRES_PASSWORD set.
 FIRMWARE_DB_BACKEND ?= kube
 FIRMWARE_ROLLBACK_BIN ?= firmware/artifacts/last-good.ota.bin
 FIRMWARE_ROLLBACK_SHA256 ?=

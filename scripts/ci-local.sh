@@ -310,6 +310,7 @@ if in_part pure-logic; then
     tests/test_db_pitr.py
     tests/test_db_restore_drill.py
     tests/test_db_recover.py
+    tests/test_service_map.py
     tests/test_longhorn_room.py
     tests/test_firmware_template_entities_published.py
     tests/test_gha_build_base_and_buildcheck.py

@@ -27,8 +27,7 @@ if [[ -z "$EXPECTED_FW" ]]; then
     exit 2
 fi
 
-# #24: DB access via the shared psql-verdify abstraction (docker-exec default
-# preserves prior VM argv).
+# The production database, read only, unless VERDIFY_DB_BACKEND names another way (lib/psql-verdify.sh).
 . "$(dirname "${BASH_SOURCE[0]}")/lib/psql-verdify.sh"
 DB=()
 while IFS= read -r arg; do DB+=("$arg"); done < <(verdify_psql_cmd)
