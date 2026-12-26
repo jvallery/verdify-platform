@@ -328,11 +328,12 @@ test("Site today's limits: Change opens each one's Settings drawer, the hard lim
   expect(saf4.textContent).toBe("Change the daily mist and fog limit in Settings");
   const budget = within(document.querySelector<HTMLElement>('[data-limit="budget"]')!).getByRole("link");
   expect(budget.getAttribute("href")).toBe("/settings?edit=mister_water_budget_gal");
-  expect(text(document.querySelector('[data-limit="saf4"]'))).toContain("Nothing is exempt from this limit.");
+  expect(text(document.querySelector('[data-limit="saf4"]'))).toContain("Only fog at the 100 °F protection limit is exempt; that water still counts.");
   await press(screen.getByRole("button", { name: "About Daily mist and fog limit" }));
-  expect(text(screen.getByRole("dialog"))).toContain("Emergency fog is exempt from this limit");
-  // No bare firmware term, no exemption and no upper-case budget label anywhere on the page.
-  expect(text(document.querySelector(".wat-site-list"))).not.toMatch(/SAF-4|SOFT BUDGET|survival|exempt\b(?! from this limit)/);
+  expect(text(screen.getByRole("dialog"))).toContain("all misters and the fogger stop for the day");
+  expect(text(screen.getByRole("dialog"))).toContain("Only exception: the fogger still runs to protect the plants when the house reaches 100 °F, and that water counts too.");
+  // No bare firmware term or upper-case budget label in the strip.
+  expect(text(document.querySelector(".wat-site-list"))).not.toMatch(/SAF-4|SOFT BUDGET|survival/);
   cleanup(); stopFixtureApi();
   open("/water", { fixture: "viewer-session" });
   await load();

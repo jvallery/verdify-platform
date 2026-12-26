@@ -28,16 +28,18 @@ export type DeliverySummary = {
   readonly total: number;
   readonly waiting: readonly DeliveryRow[];
   readonly failing: readonly DeliveryRow[];
+  readonly released: readonly DeliveryRow[];
   /** The newest confirmation among the edges, if any. */
   readonly confirmedAt: string | null;
   /** The badge state that sums the edges up. */
-  readonly state: "confirmed" | "requested" | "not_confirmed";
+  readonly state: "confirmed" | "requested" | "not_confirmed" | "released";
 };
 export function deliverySummary(rows: readonly DeliveryRow[]): DeliverySummary {
-  const waiting = rows.filter((row) => row.setting.state !== "confirmed" && row.setting.state !== "not_confirmed");
+  const waiting = rows.filter((row) => !["confirmed", "not_confirmed", "released"].includes(row.setting.state));
   const failing = rows.filter((row) => row.setting.state === "not_confirmed");
+  const released = rows.filter((row) => row.setting.state === "released");
   const confirmedAt = rows.map((row) => row.setting.desired?.confirmed_at ?? null).filter((at): at is string => at !== null).sort().at(-1) ?? null;
-  return { total: rows.length, waiting, failing, confirmedAt, state: failing.length ? "not_confirmed" : waiting.length ? "requested" : "confirmed" };
+  return { total: rows.length, waiting, failing, released, confirmedAt, state: failing.length ? "not_confirmed" : waiting.length ? "requested" : released.length ? "released" : "confirmed" };
 }
 
 /** The header's status line: what the controller has of the band. */
@@ -46,6 +48,7 @@ export function deliveryStatus(summary: DeliverySummary, short = false): string 
   const parts: string[] = [];
   if (summary.failing.length) parts.push(`${summary.failing.length} ${summary.failing.length === 1 ? "edge" : "edges"} not confirmed`);
   if (summary.waiting.length) parts.push(`${summary.waiting.length} waiting for the controller`);
+  if (summary.released.length) parts.push(`${summary.released.length} with no value requested`);
   if (parts.length) return parts.join(" · ");
   return short ? "Every edge confirmed" : `The controller has confirmed every edge${summary.confirmedAt ? `, last at ${shortTime(summary.confirmedAt)}` : ""}`;
 }
@@ -64,6 +67,7 @@ function RowLine({ row }: { row: DeliveryRow }) {
   return <li>
     <span className="band-change-name">{row.words}</span>{" "}
     <ReadbackBadge state={row.setting.state} readbackVia={row.setting.readback_via} />{" "}
+    {row.setting.state === "released" && <span className="meta">no value requested</span>}
     {desired && <span className="meta">sent {formatValue(desired.value, row.unit)} at {shortTime(desired.created_at)}</span>}
     <StateReasonLine state={row.setting.state} reason={desired?.state_reason} requestedAt={desired?.created_at} unit={row.unit} />
   </li>;
@@ -89,12 +93,12 @@ export function BandDeliveryPanel({ lastSave }: { lastSave: { readonly at: strin
   const law = panelRead(useLawRead());
   const rows = settings.data ? edgeRows(settings.data.items) : [];
   const summary = deliverySummary(rows);
-  const open = [...summary.failing, ...summary.waiting];
+  const open = [...summary.failing, ...summary.waiting, ...summary.released];
   return <Panel title="On the controller" thing="the band's delivery" state={deliveryState(settings)} onRetry={settings.retry}
     pill={rows.length ? <ReadbackBadge state={summary.state} /> : undefined} link={{ to: "/climate", label: "Climate law" }}>
     {lastSave && <SaveLine save={lastSave} rows={rows} />}
     <p>{summary.total === 0 ? "The settings catalog lists none of the band's edges." : open.length
-      ? `${open.length} of ${summary.total} edges are not confirmed by the controller's readback yet:`
+      ? `${open.length} of ${summary.total} edges have no confirmed request:`
       : `The controller has read back all ${summary.total} edges${summary.confirmedAt ? `; the last was confirmed at ${shortTime(summary.confirmedAt)}` : ""}.`}</p>
     {open.length > 0 && <ul className="band-delivery">{open.map((row) => <RowLine key={row.param} row={row} />)}</ul>}
     <p className="meta">{law.data ? inForceText(law.data.band) : law.pending ? "Reading the band in force…" : "The band in force could not be read."}</p>

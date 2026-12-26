@@ -100,7 +100,7 @@ export function PriceAgainstLimitPanel() {
   return <Panel title="Price against limit" thing="the price of drying" state={state} reserve="lg" onRetry={read.retry}
     actions={<Segmented label="Window" size="sm" value={chosen} onChange={(value) => setChosen(value as LawWindowId)} segments={LAW_WINDOWS.map((item) => ({ value: item.id, label: item.label }))} />}
     link={{ to: `/graphs?range=${window.graphs}&preset=drying`, label: "Graphs" }}
-    empty={<EmptyState message={`No price or decision recorded in the last ${window.label}.`} detail="The controller states a price only while it has an outdoor reading." />}
+    empty={<EmptyState message={`No price or decision recorded in the last ${window.label}.`} detail="A price needs an outdoor reading and outdoor air that is drier." />}
     foot="The price is the heat drying would cost for each kilogram of water it removes. A gap in the line is time with no price reported.">
     {model && range && history && <>
       <PriceChart model={model} range={range} />

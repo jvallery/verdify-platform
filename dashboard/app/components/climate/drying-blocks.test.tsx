@@ -43,6 +43,7 @@ test("the answer: running, refused with its one reason, or not wanted, each with
   expect(answer({})).toBe("Drying is wanted but refused: it would cost 0.82 kWh/kg and the limit is 0.70 kWh/kg.");
   expect(answer({ refused_reason: "furnace", cost_kwh_per_kg: 0.46 })).toBe("Drying is wanted but refused: the gas furnace is running. Its price now, 0.46 kWh/kg, is under the limit of 0.70 kWh/kg.");
   expect(answer({ refused_reason: "no_outdoor", cost_kwh_per_kg: null })).toBe("Drying is wanted but refused: no outdoor reading.");
+  expect(answer({ refused_reason: "not_drier", cost_kwh_per_kg: null })).toBe("Drying is wanted but refused: outdoor air is not drier.");
   expect(answer({ refused_reason: "too_cold", cost_kwh_per_kg: null })).toMatch(/: the house is too cold to vent\. No price now\.$/);
   expect(answer({ state: "running", refused_reason: null, cost_kwh_per_kg: 0.7 })).toBe("Drying is running at 0.70 kWh/kg, at the limit of 0.70 kWh/kg.");
   expect(answer({ state: "running", refused_reason: null, cost_kwh_per_kg: 0.42 })).toBe("Drying is running at 0.42 kWh/kg, under the limit of 0.70 kWh/kg.");

@@ -154,7 +154,7 @@ test("earlier reviews page by the cursor, and a poll reads every page shown agai
   expect(panel("Earlier reviews").querySelectorAll(".rv-earlier-row")).toHaveLength(8);
   expect(screen.queryByRole("button", { name: "Load older reviews" })).toBeNull();
   expect(requests(api, "API-34").map((row) => row.path)).toEqual([
-    "/api/v1/reviews?limit=4", "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=8",
+    "/api/v1/reviews?limit=4", "/api/v1/reviews?limit=60&cursor=4",
     "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=8",
   ]);
 });
@@ -179,6 +179,20 @@ test("health counts failures after the first 30 reviews, even past an out-of-ord
   await settle();
   expect(text(document.querySelector("[data-tile=failures] .metric-value"))).toBe("5 failures");
   expect(text(document.querySelector("[data-tile=failures] .metric-meta"))).toBe("Of 34 reviews since 3 Oct.");
+});
+
+test("a failed later health page retains stale complete totals, never fresh partial totals", async () => {
+  const { api } = await open({ fixture: "in-band" }, OPERATOR, 4);
+  const respond = api.respond;
+  api.respond = (request) => {
+    const answer = respond(request);
+    return request.url?.includes("/v1/reviews?") && request.url.includes("cursor=") ? { ...answer, status: 503, body: null } : answer;
+  };
+  await advance(61_000);
+  await settle();
+  const tile = document.querySelector("[data-tile=failures]")!;
+  expect(text(tile)).toContain("Of 9 reviews since 3 Oct.");
+  expect(text(tile)).toContain("STALE");
 });
 
 test("loading, then a failed read with Retry in each block, and STALE over the last page after a failed poll", async () => {

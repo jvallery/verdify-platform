@@ -140,6 +140,15 @@ test("a missing readback is an open band edge, never a confirmation", () => {
   expect(deliveryStatus(summary)).toBe("16 waiting for the controller");
 });
 
+test("released band edges have no requested value rather than waiting forever", () => {
+  const rows = edgeRows(settingRows()).map((row) => ({ ...row, setting: { ...row.setting, state: "released", desired: null } }));
+  const summary = deliverySummary(rows);
+  expect(summary.state).toBe("released");
+  expect(summary.waiting).toEqual([]);
+  expect(summary.released).toHaveLength(16);
+  expect(deliveryStatus(summary)).toBe("16 with no value requested");
+});
+
 test("the delivery panel: every edge read back, the band in force, the last save of this visit, and its error state", async () => {
   const lastSave = { at: "2026-11-02T17:40:00Z", rows: [{ param: "band_temp_low_sr" }, { param: "band_temp_target_sr" }] } as never;
   await mount(<BandDeliveryPanel lastSave={lastSave} />);

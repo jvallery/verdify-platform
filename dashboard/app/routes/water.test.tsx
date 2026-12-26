@@ -125,7 +125,7 @@ test("Today: zone cards in their fixed order, each line a row in its zone (L01â€
   expect(text(zone("fog").querySelector(".wat-zone-today"))).toMatch(/^6 min today/);
   // Site today, in words with its hooks.
   expect([...document.querySelectorAll(".wat-site-list [data-limit]")].map((node) => [node.getAttribute("data-limit"), text(node)])).toEqual([
-    ["saf4", "Daily mist and fog limit hard daily limitChange the daily mist and fog limit in Settings21 / 360 galNothing is exempt from this limit."],
+    ["saf4", "Daily mist and fog limit hard daily limitChange the daily mist and fog limit in Settings21 / 360 galOnly fog at the 100 Â°F protection limit is exempt; that water still counts."],
     ["budget", "Soft daily budget for mist and fogChange the soft daily budget for mist and fog in Settings21 / 300 galThe owner sets this budget."], ["flow", "Water with no Verdify valve open: none"],
     ["occupancy", "Occupancy: nobody detected, misting allowed (last person 05:10)"], ["fallback", "Backup misting (sensor fault): off"],
   ]);

@@ -116,7 +116,7 @@ As today (site summary, a card per zone with its lines, running now, caps and th
   its card, in the page's answer and on Now: "Wall drip has had no water for 35 days." A line with no schedule raises no
   warning and says when it last had water. Reads API-IRR-01 (`circuits[].no_water_days`).
 - The soft daily budget for mist and fog shows its value with Change, which opens that setting; the hard daily
-  limit says plainly that emergency fog is exempt from it.
+  limit says plainly that only fog at the 100 °F protection limit is exempt, and that water still counts.
 - Zone order and the choice of zone are described as the controller does it: a fixed order (centre, south, west,
   east) against the one house band, with a turn for a zone that has waited 10 minutes.
 - Every string written for the bridge period before the irrigation engine is deleted.

@@ -69,7 +69,7 @@ export function dryingAnswer(drying: Pick<LawDrying, "state" | "refused_reason" 
     case "refused": {
       if (reason === "cost" && finite(cost)) return `Drying is wanted but refused: it would cost ${formatValue(cost, UNIT)} and the limit is ${formatValue(limit, UNIT)}.`;
       const why = reason && reason !== "none" ? words("drying_refusal", reason) : "the controller gave no reason";
-      const price = finite(cost) ? ` Its price now, ${formatValue(cost, UNIT)}, is ${againstLimit(cost, limit)}.` : reason === "no_outdoor" ? "" : ` ${noPrice}`;
+      const price = finite(cost) ? ` Its price now, ${formatValue(cost, UNIT)}, is ${againstLimit(cost, limit)}.` : reason === "no_outdoor" || reason === "not_drier" ? "" : ` ${noPrice}`;
       return `Drying is wanted but refused: ${why}.${price}`;
     }
     case "not_wanted":

@@ -36,7 +36,7 @@ export async function fetchReviewHealth(params: ParamsOf<"API-34">, signal: Abor
   while (cursor !== null) {
     if (seen.has(cursor)) throw new Error("The reviews cursor did not advance");
     seen.add(cursor);
-    const next = await apiGet("API-34", { ...params, cursor }, { signal });
+    const next = await apiGet("API-34", { ...params, limit: 60, cursor }, { signal });
     reviews = mergeReviews(reviews, next.items);
     cursor = next.next_cursor;
   }
