@@ -541,7 +541,7 @@ retired the bridge's rows and routes and emptied the set.
 
 **Tests and docs pinned to ADR-0007 or the leak interlock** change in the same release (F6 to F10,
 F14): `firmware/test/test_greenhouse_logic.cpp:5263-5298`; invariants #2, #15 and #26 in
-`firmware/test/invariants.h`; `tests/test_12_fidelity.py:2603-2627, 2929-2968, 3037, 3134`;
+`firmware/test/invariants.h`;
 `verdify_schemas/tests/test_tunable_registry.py:431-447, 459-478`; and `docs/firmware-fsm-spec.md`,
 `docs/CONTROL-ARCHITECTURE.md` and `docs/firmware-control-contract.md`.
 

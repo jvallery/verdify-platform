@@ -44,7 +44,8 @@ for its version (``readback.server_version``).
 The final session also runs db/qualification/compressed-chunk-readers.sql after
 the migration (#1994): every runtime login that may SELECT a hypertable with
 compressed chunks reads its newest compressed window with bound parameters, and
-every login that reaches a bloom-indexed hypertable, directly or through views,
+a login with only view access reads a dependent view. A run without reads fails.
+Every login that reaches a bloom-indexed hypertable, directly or through views,
 holds EXECUTE on the bloom sparse-index functions. A failure refuses the run and
 names the login and the function. Before it, db/qualification/runtime-logins.sql
 runs the start-up check of the five logins that have one, and reads every view
@@ -436,6 +437,9 @@ def reader_refusal(readers: dict | None) -> str | None:
     if not readers:
         return "the final session did not report the compressed-chunk reader check"
     if readers.get("all_passed") is True and not readers.get("failures"):
+        reads = readers.get("reads")
+        if type(reads) is not int or reads <= 0:
+            return "the compressed-chunk reader check reported no successful reads"
         return None
     named = "; ".join(
         f"{f.get('login')} cannot execute {f.get('function')} reading {f.get('relation')} (via {f.get('via')})"

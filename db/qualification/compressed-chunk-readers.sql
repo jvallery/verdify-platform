@@ -8,7 +8,9 @@
 --   reads     for each hypertable with compressed chunks that the login may SELECT directly, a read of the newest
 --             compressed chunk's window with bound parameters (as asyncpg sends them), and one more for each
 --             single-column bloom sparse index of that hypertable's chunks, by = $n and by = ANY($n), with a value
---             taken from that window. A read refused with insufficient_privilege is a failure;
+--             taken from that window. For a login with only view access, read one accessible view, preferring
+--             a projection with the time column so the read can target the same window. A view without
+--             that column gets a one-row probe. A read refused with insufficient_privilege is a failure;
 --   bloom     for each hypertable whose chunks carry a bloom sparse index that the login reaches directly or through
 --             views it may SELECT (pg_depend through pg_rewrite), EXECUTE on every _timescaledb_functions.bloom1_*
 --             function. A function it cannot execute is a failure.
@@ -45,25 +47,53 @@ BEGIN
          ORDER BY 1
     LOOP
         FOR v_login IN
-            SELECT r.rolname::text AS name
-              FROM pg_catalog.pg_roles r
+            WITH RECURSIVE reachable(rel) AS (
+                SELECT v_ht.rel::oid
+                UNION
+                SELECT w.ev_class
+                  FROM reachable p
+                  JOIN pg_catalog.pg_depend d ON d.refobjid = p.rel
+                       AND d.classid = 'pg_catalog.pg_rewrite'::regclass
+                       AND d.refclassid = 'pg_catalog.pg_class'::regclass
+                  JOIN pg_catalog.pg_rewrite w ON w.oid = d.objid AND w.rulename = '_RETURN'
+                  JOIN pg_catalog.pg_class v ON v.oid = w.ev_class AND v.relkind = 'v'
+            )
+            SELECT DISTINCT ON (r.oid) r.rolname::text AS name,
+                   pg_catalog.format('%I.%I', n.nspname, c.relname) AS target,
+                   c.oid = v_ht.rel AS direct, a.attnum IS NOT NULL AS timed
+              FROM reachable p
+              JOIN pg_catalog.pg_class c ON c.oid = p.rel
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+              LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = v_ht.time_column
+                   AND a.atttypid = 'timestamptz'::regtype AND NOT a.attisdropped
+             CROSS JOIN pg_catalog.pg_roles r
              WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname ~ '^verdify_.*_login$'
-               AND pg_catalog.has_table_privilege(r.oid, v_ht.rel, 'SELECT')
-             ORDER BY 1
+               AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE')
+               AND pg_catalog.has_table_privilege(r.oid, c.oid, 'SELECT')
+             ORDER BY r.oid, direct DESC, timed DESC, c.oid
         LOOP
             EXECUTE pg_catalog.format('SET LOCAL ROLE %I', v_login.name);
             BEGIN
-                EXECUTE pg_catalog.format('SELECT count(*) FROM %s WHERE %I >= $1 AND %I < $2',
-                                          v_ht.rel, v_ht.time_column, v_ht.time_column)
-                   INTO v_n USING v_ht.window_start, v_ht.window_end;
+                IF v_login.direct THEN
+                    EXECUTE pg_catalog.format('SELECT count(*) FROM %s WHERE %I >= $1 AND %I < $2',
+                                              v_login.target, v_ht.time_column, v_ht.time_column)
+                       INTO v_n USING v_ht.window_start, v_ht.window_end;
+                ELSIF v_login.timed THEN
+                    EXECUTE pg_catalog.format('SELECT * FROM %s WHERE %I >= $1 AND %I < $2 LIMIT 1',
+                                              v_login.target, v_ht.time_column, v_ht.time_column)
+                       USING v_ht.window_start, v_ht.window_end;
+                ELSE
+                    EXECUTE pg_catalog.format('SELECT * FROM %s LIMIT 1', v_login.target);
+                END IF;
                 reads := reads + 1;
             EXCEPTION WHEN insufficient_privilege THEN
                 v_failed_function := substring(SQLERRM FROM 'permission denied for function (\S+)');
                 failures := failures || pg_catalog.jsonb_build_object(
                     'login', v_login.name, 'relation', v_ht.rel::text,
-                    'function', coalesce(v_failed_function, SQLERRM), 'via', 'read');
+                    'function', coalesce(v_failed_function, SQLERRM), 'via', v_login.target);
             END;
             RESET ROLE;
+            CONTINUE WHEN NOT v_login.direct;
             FOR v_col IN
                 SELECT DISTINCT a.attname::text AS name, pg_catalog.format_type(a.atttypid, a.atttypmod) AS type
                   FROM _timescaledb_catalog.compression_settings s
@@ -138,7 +168,7 @@ BEGIN
     END LOOP;
 
     PERFORM pg_catalog.set_config('verdify_qualify.compressed_readers', pg_catalog.jsonb_build_object(
-        'all_passed', pg_catalog.jsonb_array_length(failures) = 0, 'reads', reads, 'checked', checked,
+        'all_passed', reads > 0 AND pg_catalog.jsonb_array_length(failures) = 0, 'reads', reads, 'checked', checked,
         'failures', failures)::text, true);
 END
 $compressed_readers$;

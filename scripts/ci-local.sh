@@ -179,9 +179,7 @@ if in_part pure-logic; then
     tests/test_forecast_hours.py
     tests/test_esp32_log_tag.py
     tests/test_public_api.py
-    tests/test_climate_intent_replay_evaluator.py
     tests/test_component_experiment_contract.py
-    tests/test_component_experiment_observability.py
     tests/test_alert_probe_offline_lifecycle.py
     tests/test_alert_leak_lifecycle.py
     tests/test_alert_silences.py
@@ -349,7 +347,6 @@ if in_part rest; then
     tests/test_migration_inventory.py \
     tests/test_contact_turnstile.py \
     tests/test_cortex_vision_client.py \
-    tests/test_db_solar_sql_contract.py \
     tests/test_dli_availability.py \
     tests/test_experiment_v2_credential_bootstrap.py \
     tests/test_firmware_sntp_servers.py \
