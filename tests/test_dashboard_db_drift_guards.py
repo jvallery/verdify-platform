@@ -144,7 +144,7 @@ DB_BACKED = [
     (ClimateActionLogRow, "climate_action_log"),
     # Migration 187 (#327): typed VIEW over climate_action_log's estimator
     # JSONB. information_schema.columns covers views, so the same subset guard
-    # applies; until 187 lands the guard skips (view not found), then enforces.
+    # applies to this view.
     (MoistureEstimatorTelemetryRow, "v_moisture_estimator_telemetry"),
     (Diagnostics, "diagnostics"),
     (EquipmentStateEvent, "equipment_state"),
@@ -171,7 +171,7 @@ DB_BACKED = [
     (SensorRegistry, "sensor_registry"),
     (ESP32LogRow, "esp32_logs"),
     (DataGap, "data_gaps"),
-    # Migration 280 (VD-30): the dashboard's write record. Skips until 280 is in the DB it reads.
+    # Migration 280 (VD-30): the dashboard's write record.
     (ActivityLogRow, "activity_log"),
     (DesiredStateRow, "desired_state"),
     # Migration 283 (VD-38): M3 leaves row models to the first issue that writes a table; VD-64 writes
@@ -246,8 +246,6 @@ def test_tenancy_critical_columns_declared_by_schema(model_class, table_name, co
     """
     db_cols = columns[table_name]
     schema_fields = set(model_class.model_fields.keys())
-    if model_class is ClimateRow:
-        schema_fields.remove("greenhouse_id")
     missing_in_schema = [c for c in TENANCY_CRITICAL_COLUMNS if c in db_cols and c not in schema_fields]
     assert not missing_in_schema, (
         f"{model_class.__name__} is missing tenancy-critical field(s) that exist "
@@ -282,7 +280,7 @@ def test_outcome_composite_db_names_bound_to_pinned_contract(columns):
     Schema lands FIRST (#388), so the DB legitimately has none of these yet —
     absence passes. But the moment #371's migration adds ANY outcome_* column
     to daily_summary (or fn_planner_scorecard emits an outcome_* metric, which
-    test_mcp_responses.py::test_scorecard_metric_names_match_live_function
+    test_dashboard_db_scorecard.py
     already fails on when unmodeled), a name outside the pinned set fails HERE
     instead of silently NULLing the planner reward — the L2-OBS rename hazard
     (#371) this guard exists for.

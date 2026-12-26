@@ -6,7 +6,7 @@ constraint in `information_schema.referential_constraints`. Prevents the
 ERD doc from rotting.
 
 Pairs with:
-- test_drift_guards.py (schema ↔ DB table columns)
+- test_dashboard_db_drift_guards.py (schema ↔ DB table columns)
 - test_firmware_drift.py (entity_map keys ↔ firmware YAML)
 - test_tunables.py (schema enum ↔ entity_map.SETPOINT_MAP)
 
@@ -86,7 +86,3 @@ def test_documented_fk_exists_in_db(parent_tbl, parent_col, child_tbl, child_col
 def test_sanity_at_least_some_fks_exist(actual_fks):
     """If information_schema returned nothing, the test is meaningless."""
     assert len(actual_fks) > 0, "information_schema.referential_constraints is empty"
-
-
-def test_unexpected_skip():
-    pytest.skip("deliberate skip to verify campaign rejection")
