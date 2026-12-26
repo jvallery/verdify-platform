@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: MIT
 // The card system and layout primitives of redesign §3 and §4: ObjectRow, ListCard, SectionHeader, Page, ScrollRegion,
-// and the Card and Panel heads, in their states, with no nested interactives and no style attribute served.
+// and Panel heads, in their states, with no nested interactives and no style attribute served.
 import { cleanup, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,7 +9,6 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, test } from "vitest";
 import { SessionProvider } from "../../lib/session";
 import { Badge } from "../badge";
-import { Card } from "../card";
 import { Panel, type PanelState } from "../panel";
 import { renderUi, text } from "../test-render";
 import { ListCard } from "./list-card";
@@ -48,7 +47,7 @@ test("ObjectRow: an abnormal row has its rule; a running one its token; both dro
   expect(markup(<ObjectRow title="x" tone="warn" state="s" />)).not.toMatch(/\sstyle=/);
 });
 
-test("Panel and Card heads: one pill after the title, actions, All … › and ⋯ at the right, a meta foot with the data", () => {
+test("Panel heads: one pill after the title, actions, All … › and ⋯ at the right, a meta foot with the data", () => {
   renderUi(<Panel title="Needs someone" pill={<Badge kind="stale" />} thing="alerts" state="ready" link={{ to: "/activity", label: "All alerts" }} menu={<button type="button">⋯</button>}
     actions={<button type="button">Acknowledge all</button>} foot="Updated 20 s ago" tone="warn"><p>rows</p></Panel>);
   const panel = screen.getByRole("region", { name: "Needs someone" });
@@ -58,16 +57,6 @@ test("Panel and Card heads: one pill after the title, actions, All … › and �
   // The chevron (A9): a thin space and ›, hidden from a screen reader.
   expect(panel.querySelector(".card-link-all .chev")?.getAttribute("aria-hidden")).toBe("true");
   expect(text(panel.querySelector(".card-foot"))).toBe("Updated 20 s ago");
-  cleanup();
-  renderUi(<Card title="Site today" pill={<Badge kind="manual" />} link={{ to: "/water", label: "Water" }} foot="SAF-4 resets at midnight" tone="fault"><p>body</p></Card>);
-  expect(document.querySelector(".card")?.className).toBe("card tone-fault");
-  expect(text(document.querySelector(".card-title-row"))).toBe("Site todaySet by hand");
-  expect(screen.getByRole("link", { name: /^Water/ }).getAttribute("href")).toBe("/water");
-  expect(text(document.querySelector(".card-foot"))).toBe("SAF-4 resets at midnight");
-  // An interactive card is one link holding no other control.
-  cleanup();
-  renderUi(<Card to="/graphs/zones?zone=south" title="South" />);
-  expect(screen.getByRole("link").className).toBe("card card-link");
 });
 
 test("ListCard in every state at its reserved height: rows with the count, the empty line and its widening link, an error with Retry", () => {

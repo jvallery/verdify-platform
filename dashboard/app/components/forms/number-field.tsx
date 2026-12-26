@@ -72,15 +72,15 @@ export function NumberField({ label, value, onChange, min, max, step, unit, erro
   return <div className={cls("field", "number-field", error && "field-invalid")}>
     <label htmlFor={ids.id}>{label}</label>
     <div className="field-row">
-      {stepper !== null && <button type="button" className="btn field-step" aria-label={`Decrease by ${stepText}`} disabled={disabled}
-        onClick={() => onChange(stepValue(value, -1, { min, max, step: stepper }))}><span aria-hidden="true">−</span></button>}
+      {stepper !== null && <button type="button" className="btn field-step" disabled={disabled}
+        onClick={() => onChange(stepValue(value, -1, { min, max, step: stepper }))}><span aria-hidden="true">−</span><span className="screen-reader">Decrease by {stepText} {label}</span></button>}
       <input id={ids.id} name={name} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={value} disabled={disabled}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(unitText ? unitId : null, bounds || hint ? ids.hintId : null, error ? ids.errorId : null, saved ? savedId : null)}
         onChange={(event) => onChange(event.target.value)} />
       {unitText && <span id={unitId} className="field-unit">{unitText}</span>}
-      {stepper !== null && <button type="button" className="btn field-step" aria-label={`Increase by ${stepText}`} disabled={disabled}
-        onClick={() => onChange(stepValue(value, 1, { min, max, step: stepper }))}><span aria-hidden="true">+</span></button>}
+      {stepper !== null && <button type="button" className="btn field-step" disabled={disabled}
+        onClick={() => onChange(stepValue(value, 1, { min, max, step: stepper }))}><span aria-hidden="true">+</span><span className="screen-reader">Increase by {stepText} {label}</span></button>}
     </div>
     {(bounds || hint) && <FieldHint id={ids.hintId}>{bounds}{bounds && hint ? " · " : null}{hint}</FieldHint>}
     {error && <FieldError id={ids.errorId}>{error}</FieldError>}

@@ -13,15 +13,17 @@
  * - `useCropWrite`: API-CROP-07 to -13, the planting records (#1330).
  * - `useSoilTargetWrite`: API-SOIL-02, one zone's soil-moisture thresholds (#1345).
  *
- * One action, one key: `crypto.randomUUID()` when Save, Run, Stop or Acknowledge is pressed, used for that request only.
+ * Crop records and schedule creation reuse a key for an unchanged request after an unknown outcome. A changed
+ * request or a successful answer starts a new action, so two intended equal records remain possible. Commands and
+ * state edits use a fresh key per press: a later press must act again, even after a stored failure or another edit.
  * While it is out the action is busy (the control reads "Sending…" and is disabled), and a second press sends nothing.
- * A non-GET is never retried, and there is no Send again: the dispatcher re-sends on its own. Last write wins, and
+ * A non-GET is never automatically retried, and there is no Send again: the dispatcher re-sends on its own. Last write wins, and
  * `manual` is the only control flag: edit forms always send it (ticked unless unticked), inline switches send true,
  * and Run, Stop, Pause, Resume and Clear fault send none. The client checks only min and max; validation, snapping and
  * the readback state (`requested`, `confirmed`, `not_confirmed` after 5 min) are the server's.
  */
 import { createElement, Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { CLIMATE_REPORTING_S, HEARTBEAT_FRESH_S } from "../components/alert-row";
 import { Button } from "../components/button";
 import { useToast, type ToastOptions } from "../components/toast";
@@ -134,10 +136,11 @@ type Send<T> = (key: string) => Promise<WriteResult<T>>;
  * The busy state and the one-request rule every hook shares. `run` makes the action's key, checks the client-side
  * bounds, sends once and maps a failure to words; while one is out, another `run` sends nothing.
  */
-function useAction() {
+function useAction(reuseUnknown = false) {
   const [state, setState] = useState<{ sending: boolean; error: WriteError | null }>({ sending: false, error: null });
   const inFlight = useRef(false);
-  const run = useCallback(async <T>(send: Send<T>, options: { check?: () => WriteError | null; unitsOf?: (field: string | null) => FieldUnits } = {}): Promise<WriteOutcome<T>> => {
+  const uncertain = useRef<{ identity: string; key: string } | null>(null);
+  const run = useCallback(async <T>(send: Send<T>, request: readonly unknown[], options: { check?: () => WriteError | null; unitsOf?: (field: string | null) => FieldUnits } = {}): Promise<WriteOutcome<T>> => {
     if (inFlight.current) return { ok: false, error: null };
     const invalid = options.check?.() ?? null;
     if (invalid) {
@@ -145,19 +148,27 @@ function useAction() {
       return { ok: false, error: invalid };
     }
     inFlight.current = true;
+    // Include operation and target as well as the body; object key order is not a new intent.
+    const identity = hashKey(request);
+    const previous = reuseUnknown && uncertain.current?.identity === identity ? uncertain.current : null;
+    const key = previous?.key ?? newIdempotencyKey();
+    uncertain.current = reuseUnknown ? { identity, key } : null;
     setState({ sending: true, error: null });
     try {
-      const result = await send(newIdempotencyKey());
+      const result = await send(key);
+      uncertain.current = null;
       setState({ sending: false, error: null });
       return { ok: true, data: result.data, replayed: result.replayed };
     } catch (caught) {
+      // A refusal decides only this attempt, not an earlier attempt whose answer was lost.
+      if (!previous && (caught instanceof SessionEnded || (caught instanceof ApiError && caught.status >= 400 && caught.status < 500))) uncertain.current = null;
       const error = writeError(caught, options.unitsOf);
       setState({ sending: false, error });
       return { ok: false, error };
     } finally {
       inFlight.current = false;
     }
-  }, []);
+  }, [reuseUnknown]);
   const clearError = useCallback(() => setState((current) => (current.error ? { ...current, error: null } : current)), []);
   return { sending: state.sending, error: state.error, run, clearError };
 }
@@ -216,12 +227,12 @@ export function useSettingWrite(setting: SettingInfo, { onSaved }: { onSaved?: (
       return range ? { ...refused("value", range, "out_of_range"), min: target.min ?? null, max: target.max ?? null } : tooLong("reason", reason);
     };
     const body = { value, manual, ...(reason ? { reason } : {}) };
-    return done(await run((key) => apiWrite("API-10", { param: target.param }, body, key), { check, unitsOf }));
+    return done(await run((key) => apiWrite("API-10", { param: target.param }, body, key), ["API-10", target.param, body], { check, unitsOf }));
   }, [run, done, unitsOf, latest]);
   const release = useCallback(async ({ reason }: { reason?: string | null } = {}) => {
     const target = latest.current.setting;
     const params = reason ? { param: target.param, reason } : { param: target.param };
-    return done(await run((key) => apiWrite("API-11", params, undefined, key), { check: () => tooLong("reason", reason) }));
+    return done(await run((key) => apiWrite("API-11", params, undefined, key), ["API-11", params], { check: () => tooLong("reason", reason) }));
   }, [run, done, latest]);
   return { save, release, sending: action.sending, error: action.error, clearError: action.clearError };
 }
@@ -252,18 +263,19 @@ export function programBody<K extends ProgramOperationId>(operation: K, body: Bo
  * success it refetches API-IRR-01 and API-IRR-02, whose item then reads REQUESTED ("rev 43 sending",
  * `programSyncText`) and is read every 5 s until its `sync` is `confirmed` from `irr_program_id`, or "Not confirmed:
  * <reject>" after 5 min. Before the irrigation firmware (`engine: false`) it stays REQUESTED with "Applies with the
- * irrigation firmware". `send` makes the request's key, unless a Save that sends two requests made both when pressed.
+ * irrigation firmware". Creation keeps its key through an unknown outcome; edits get a fresh key per press.
  * `unitsOf` gives a field's refusal its unit ("Must be 0–130 min").
  */
 export function useProgramWrite<K extends ProgramOperationId>(operation: K, { onSaved, unitsOf }: { onSaved?: (data: Parsed<K>) => void; unitsOf?: (field: string | null) => FieldUnits } = {}) {
   const client = useQueryClient();
-  const action = useAction();
+  const action = useAction(operation === "API-IRR-03");
   const latest = useLatest({ onSaved, unitsOf });
   const { run } = action;
-  const send = useCallback(async (params: ParamsOf<K>, body: BodyOf<K>, idempotencyKey?: string): Promise<WriteOutcome<Parsed<K>>> => {
+  const send = useCallback(async (params: ParamsOf<K>, body: BodyOf<K>): Promise<WriteOutcome<Parsed<K>>> => {
     const input = (body ?? {}) as Record<string, unknown>;
     const check = () => tooLong("reason", typeof input.reason === "string" ? input.reason : null) ?? tooLong("check_note", typeof input.check_note === "string" ? input.check_note : null);
-    const outcome = await run((key) => apiWrite(operation, params, programBody(operation, body), idempotencyKey ?? key), { check, unitsOf: latest.current.unitsOf });
+    const prepared = programBody(operation, body);
+    const outcome = await run((key) => apiWrite(operation, params, prepared, key), [operation, params, prepared], { check, unitsOf: latest.current.unitsOf });
     if (outcome.ok) {
       latest.current.onSaved?.(outcome.data);
       refresh(client, ["API-IRR-01", "API-IRR-02", "API-17"]);
@@ -425,7 +437,8 @@ export function useCommand<K extends CommandOperationId>({ operation, readback: 
   }, []);
   const { run, clearError } = action;
   const send = useCallback(async (params: ParamsOf<K>, body: BodyOf<K>): Promise<WriteOutcome<Parsed<K>>> => {
-    const outcome = await run((key) => apiWrite(operation, params, commandBody<K>(body), key));
+    const prepared = commandBody<K>(body);
+    const outcome = await run((key) => apiWrite(operation, params, prepared, key), [operation, params, prepared]);
     // Answered after the screen left: there is no one to read back for, and an abort that already ran cannot stop a new watch.
     if (!mounted.current) return outcome;
     const failed = !outcome.ok;
@@ -499,10 +512,10 @@ export function useRecordWrite() {
     return outcome;
   }, [client]);
   const acknowledge = useCallback(async (id: number, note?: string | null) => {
-    return done(await run((key) => apiWrite("API-15", { id }, note ? { note } : undefined, key), { check: () => tooLong("note", note) }));
+    return done(await run((key) => apiWrite("API-15", { id }, note ? { note } : undefined, key), ["API-15", id, note || null], { check: () => tooLong("note", note) }));
   }, [run, done]);
   const resolve = useCallback(async (id: number, resolution?: string | null) => {
-    return done(await run((key) => apiWrite("API-16", { id }, resolution ? { resolution } : undefined, key), { check: () => tooLong("resolution", resolution) }));
+    return done(await run((key) => apiWrite("API-16", { id }, resolution ? { resolution } : undefined, key), ["API-16", id, resolution || null], { check: () => tooLong("resolution", resolution) }));
   }, [run, done]);
   return { acknowledge, resolve, sending: action.sending, error: action.error, clearError: action.clearError };
 }
@@ -520,7 +533,7 @@ export function useBandWrite() {
   const action = useAction();
   const { run } = action;
   const save = useCallback(async (body: BandSaveBody) => {
-    const outcome = await run((key) => apiWrite("API-24", {}, body, key), { check: () => tooLong("reason", body.reason) });
+    const outcome = await run((key) => apiWrite("API-24", {}, body, key), ["API-24", body], { check: () => tooLong("reason", body.reason) });
     if (outcome.ok) {
       const count = outcome.data.changed.length;
       toast.show({ message: `Requested ${count} band ${count === 1 ? "anchor" : "anchors"}` });
@@ -541,10 +554,10 @@ export type CropOperationId =
  */
 export function useCropWrite<K extends CropOperationId>(operation: K) {
   const client = useQueryClient();
-  const action = useAction();
+  const action = useAction(true);
   const { run } = action;
   const send = useCallback(async (params: ParamsOf<K>, body: BodyOf<K>) => {
-    const outcome = await run((key) => apiWrite(operation, params, body, key));
+    const outcome = await run((key) => apiWrite(operation, params, body, key), [operation, params, body]);
     if (outcome.ok) refresh(client, ["API-CROP-01", "API-CROP-02", "API-CROP-03", "API-CROP-04", "API-17"]);
     return outcome;
   }, [run, client, operation]);
@@ -560,7 +573,7 @@ export function useSoilTargetWrite() {
   const action = useAction();
   const { run } = action;
   const send = useCallback(async (zone: string, body: BodyOf<"API-SOIL-02">) => {
-    const outcome = await run((key) => apiWrite("API-SOIL-02", { zone }, body, key), {
+    const outcome = await run((key) => apiWrite("API-SOIL-02", { zone }, body, key), ["API-SOIL-02", zone, body], {
       check: () => tooLong("reason", body.reason) ?? tooLong("notes", body.notes),
       unitsOf: () => ({ unit: "%" }),
     });

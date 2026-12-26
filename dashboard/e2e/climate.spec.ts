@@ -37,7 +37,7 @@ test("Drying answers with the verdict and the price against the limit; an operat
   const limit = panel(page, "Drying cost limit");
   const field = limit.getByRole("textbox", { name: "New limit" });
   await expect(field).toHaveValue("0.70");
-  await limit.getByRole("button", { name: "Increase by 0.05" }).click();
+  await limit.getByRole("button", { name: "Increase by 0.05 New limit" }).click();
   await expect(field).toHaveValue("0.75");
   await limit.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await fixtureWrites(request)).map((row) => [row.operationId, row.path, row.body]))

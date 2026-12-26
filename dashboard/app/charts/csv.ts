@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { isoLocal } from "./time-axis";
 import type { MetricDef, Series, XRange } from "./types";
+import { csvCell } from "../lib/csv";
+export { csvCell } from "../lib/csv";
 
 /**
  * "CSV of this window" (design system §5.3): exactly the plotted columns, the local time with its offset and then each
@@ -12,12 +14,7 @@ export type CsvBlock = { t: readonly number[]; columns: readonly CsvColumn[] };
 
 export const TIME_HEADER = "time (America/Denver)";
 
-/** RFC 4180: a cell with a comma, quote or line break is quoted, quotes doubled. */
-export function csvCell(text: string): string {
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-const valueCell = (value: number | string | null | undefined) => (typeof value === "string" ? value : value === null || value === undefined || !Number.isFinite(value) ? "" : String(value));
-const line = (cells: readonly string[]) => cells.map(csvCell).join(",");
+const line = (cells: readonly (number | string | null | undefined)[]) => cells.map(csvCell).join(",");
 
 /** The CSV text: a byte-order mark (spreadsheets then read the units' UTF-8), a header row and one row per bucket. */
 export function csvText(block: CsvBlock): string {
@@ -33,10 +30,10 @@ export function windowCsv(blocks: readonly CsvBlock[]): string {
   const lookups = blocks.map((block) => new Map(block.t.map((at, index) => [at, index])));
   const rows = [line([TIME_HEADER, ...blocks.flatMap((block) => block.columns.map((column) => column.header))])];
   for (const at of times) {
-    const cells = [isoLocal(at)];
+    const cells: (number | string | null | undefined)[] = [isoLocal(at)];
     blocks.forEach((block, position) => {
       const index = lookups[position].get(at);
-      for (const column of block.columns) cells.push(index === undefined ? "" : valueCell(column.values[index]));
+      for (const column of block.columns) cells.push(index === undefined ? "" : column.values[index]);
     });
     rows.push(line(cells));
   }
@@ -48,7 +45,7 @@ export function windowCsv(blocks: readonly CsvBlock[]): string {
  * gap (never 0), with the byte-order mark.
  */
 export function tableCsv(headers: readonly string[], rows: readonly (readonly (number | string | null | undefined)[])[]): string {
-  return `\uFEFF${[line(headers), ...rows.map((row) => line(row.map(valueCell)))].join("\r\n")}\r\n`;
+  return `\uFEFF${[line(headers), ...rows.map(line)].join("\r\n")}\r\n`;
 }
 /** "verdify-water-use-2026-10-04-2026-11-02.csv": a file name from local days. */
 export function dayCsvFilename(name: string, first: string, last: string): string {

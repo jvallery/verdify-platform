@@ -6,6 +6,7 @@
  * `routes/activity-log.tsx` render them.
  */
 import { bandAnchorUnit, bandAnchorWords } from "./band-words";
+import { csvCell } from "./csv";
 import { dateShift, dayHeader, formatNumber, formatValue, localDate, localDayStart, localWallClock, sentenceStart, shortDateTime, shortTime } from "./format";
 import { graphWindowUrl } from "./graph-link";
 import { lineById, lineDisplayName } from "./lines";
@@ -497,10 +498,7 @@ export function entryLine(entry: ActivityEntry, catalog: Catalog): EntryLine {
 }
 
 // ---------------------------------------------------------------------------------------------------- CSV
-/** RFC 4180: a cell with a comma, quote or line break is quoted, its quotes doubled. */
-export function csvCell(text: string): string {
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
+export { csvCell } from "./csv";
 export const LOG_CSV_HEADERS = ["time (America/Denver)", "who", "source", "action", "target", "what", "reason", "outcome", "confirmed (America/Denver)", "request id"] as const;
 /**
  * "CSV of these entries": exactly the entries loaded, newest first, one row each, with the byte-order mark spreadsheets
