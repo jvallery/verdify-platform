@@ -176,7 +176,7 @@ BFF: MCP writes (a named agent's operator switches and irrigation writes, Iris's
    kubectl -n verdify-dashboard exec deploy/verdify-dashboard-web -- printenv DASHBOARD_WRITES_ENABLED
    ```
 
-4. Reads and irrigation Stop keep working. Every other non-GET `/api/*` request gets 503 `writes_disabled`.
+4. Reads, irrigation Stop and the Stop of a run by hand keep working. Every other non-GET `/api/*` request gets 503 `writes_disabled`.
 5. The previous ConfigMap stays in the namespace, unreferenced. Its `argocd.argoproj.io/compare-options:
    IgnoreExtraneous` annotation keeps it from holding `verdify-dashboard` OutOfSync, so leave it.
 

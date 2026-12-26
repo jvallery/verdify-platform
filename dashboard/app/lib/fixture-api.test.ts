@@ -74,7 +74,7 @@ test("GET /__requests lists every request since the last /__control with its key
   expect(setting(api, "outdoor_staleness_max_s")).toMatchObject({ desired: null, applied_from: "default" });
 });
 
-test("a viewer's every write is 403; with writes off every write but Stop is 503", () => {
+test("a viewer's every write is 403; with writes off every write but the two Stops is 503", () => {
   const viewer = handler("viewer-session");
   for (const [method, url, body] of [["PUT", "/v1/settings/outdoor_staleness_max_s", { value: 660 }], ["POST", "/v1/irrigation/stop", {}], ["POST", "/v1/equipment/override", { kind: "clear" }]] as const) {
     expect(at(viewer, method, url, body).body, url).toMatchObject({ status: 403, code: "forbidden" });
@@ -84,6 +84,8 @@ test("a viewer's every write is 403; with writes off every write but Stop is 503
   expect(at(off, "PUT", "/v1/settings/outdoor_staleness_max_s", { value: 660 }).body).toMatchObject({ status: 503, code: "writes_disabled" });
   expect(at(off, "POST", "/v1/irrigation/lines/L01/run", { minutes: 12 }).body).toMatchObject({ status: 503, code: "writes_disabled" });
   expect(at(off, "POST", "/v1/irrigation/stop", { line_id: "L01" }).status).toBe(202);
+  expect(at(off, "POST", "/v1/equipment/override", { kind: "fans", minutes: 15 }).body).toMatchObject({ status: 503, code: "writes_disabled" });
+  expect(at(off, "POST", "/v1/equipment/override", { kind: "clear" }).status).toBe(202);
   expect(get(off, "/v1/me")).toMatchObject({ writes_enabled: false });
 });
 

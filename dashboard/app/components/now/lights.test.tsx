@@ -3,7 +3,7 @@
 // The lights on Now (#1342), under Run by hand: Main light and Grow light with their state in words and Lights' own
 // buttons (API-20); they do not wait for the irrigation firmware; with changes off they are disabled; a viewer has none.
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { advance, renderWithApi, startFixtureApi, stopFixtureApi, writes } from "../../lib/test-fixture-api";
 import { manualUntil } from "../equipment/light-controls";
 import { text } from "../test-render";
@@ -53,4 +53,24 @@ test("a Turn on still running reads its end instead of Automatic; once Lutron an
   expect(lightStateWords(on, automatic).replaceAll(" ", " ")).toBe("on · by hand until 10:55 · the controller wants it off");
   expect(lightStateWords({ ...on, intent: "on" }, automatic)).toBe("on · Automatic");
   expect(lightStateWords({ state: "off", intent: "off", manual_until: null }, automatic)).toBe("off · Automatic");
+});
+
+test("a poll that fails after a good one keeps the lights and their buttons, marked as old, with Retry", async () => {
+  startFixtureApi({ fixture: "in-band" });
+  renderWithApi(<NowLights />);
+  await advance(0);
+  const fetcher = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+  let failing = true;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit = {}) => {
+    if (failing && input === "/api/v1/equipment") throw new TypeError("Failed to fetch");
+    return fetcher(input, init);
+  }));
+  await advance(15_000);
+  await advance(1);
+  expect(text(document.querySelector("[data-lights=old]"))).toContain("Couldn't read the lights. This is from 10:42 and may be old.");
+  expect(screen.getByRole("button", { name: "Turn on 15 min Main light" })).toBeTruthy();
+  failing = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await advance(0);
+  expect(document.querySelector("[data-lights=old]")).toBeNull();
 });

@@ -2,8 +2,8 @@
 /**
  * The two lights inside Run by hand on Now (dashboard v2 screens §1 block 5, #1342): each light's state in words and
  * Equipment's own buttons (API-20, Turn on or off for 15 min). Mounted for operators only. The controls are held here,
- * above each row, so a failed API-13 read loses no command in progress; while it fails the group says so with Retry and
- * offers no button. The lights do not wait for the irrigation firmware.
+ * above each row, so a failed API-13 read loses no command in progress. After a failed read the last answer stays with
+ * its buttons, marked as old with Retry; with no answer at all the group says so and offers no button. The lights do not wait for the irrigation firmware.
  */
 import { Link } from "react-router";
 import type { GlossaryId } from "../../lib/glossary";
@@ -13,6 +13,7 @@ import { OperatorOnly } from "../../lib/session";
 import { Button } from "../button";
 import { LIGHTS, LightButtons, automationWords, lightsDiffer, manualUntil, manualUntilWords, useLightControl, type LightControl } from "../equipment/light-controls";
 import { Chevron } from "../layout/chevron";
+import { keptText } from "../run-by-hand";
 import { Term } from "../term";
 
 /** Each light on Now, its glossary entry and its name. */
@@ -43,12 +44,19 @@ function NowLight({ control, item, light }: { control: LightControl; item: Pick<
 function Lights() {
   const equipment = useEquipmentRead();
   const settings = useSettingsRead();
-  const rows = settings.error ? undefined : settings.data?.items;
+  const rows = settings.data?.items;
   const [main, grow] = LIGHTS;
   const controls = [useLightControl(main, settingOf(rows, main.autoParam)), useLightControl(grow, settingOf(rows, grow.autoParam))];
-  const items = equipment.error ? null : equipment.data?.items ?? null;
+  const items = equipment.data?.items ?? null;
+  const old = equipment.error && equipment.data ? keptText("the lights", equipment.dataUpdatedAt)
+    : settings.error && settings.data ? keptText("the lights' automation", settings.dataUpdatedAt) : null;
+  const retry = () => {
+    if (equipment.error) void equipment.refetch();
+    if (settings.error) void settings.refetch();
+  };
   return <div className="now-lights" role="group" aria-label="Lights">
     <h3 className="now-sub">Lights</h3>
+    {old && <p className="meta" data-lights="old">{old} <Button onClick={retry}>Retry</Button></p>}
     {equipment.error && !equipment.data
       ? <p className="meta">Can't read the lights. <Button onClick={() => void equipment.refetch()}>Retry</Button></p>
       : items === null

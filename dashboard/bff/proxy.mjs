@@ -18,6 +18,13 @@ export const UPSTREAM_TIMEOUT_MS = 15_000;
 export const PROBE_TIMEOUT_MS = 5000;
 export const MAX_BODY_BYTES = 64 * 1024;
 const STOP_PATH = "/api/v1/irrigation/stop";
+/**
+ * Stop for a run by hand shares its path with the runs' start and the controller's restart, so only its body tells them
+ * apart. These are the bytes the dashboard sends; with changes switched off nothing else passes, not even another
+ * spelling of the same JSON.
+ */
+const OVERRIDE_PATH = "/api/v1/equipment/override";
+const CLEAR_BODY = Buffer.from('{"kind":"clear"}');
 const ME_PATH = "/api/v1/me";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The response headers the browser gets back; nothing else the operator API sends leaves the BFF.
@@ -153,6 +160,21 @@ function readRequestBody(req, limit) {
 }
 
 /**
+ * True for the one override that passes while changes are switched off: a POST whose whole body is `CLEAR_BODY`, with no
+ * query. Anything longer is refused unread.
+ * @param {import("express").Request} req
+ * @param {{ path: string, query: string }} target
+ */
+async function isRunClear(req, target) {
+  if (req.method !== "POST" || target.path !== OVERRIDE_PATH || target.query !== "") return false;
+  try {
+    return (await readRequestBody(req, CLEAR_BODY.length)).equals(CLEAR_BODY);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * True when GET `url` answers 200 within the probe timeout. /readyz reports it and never gates on it.
  * @param {URL} url
  * @param {number} [timeoutMs]
@@ -248,9 +270,9 @@ async function sendMe(incoming, res, writesEnabled) {
 
 /**
  * The /api pipeline, in order: the raw path (400, or 404 outside /api/v1/), the session cookie (401), the exact
- * Origin on a write (403), the writes flag (503, except POST /api/v1/irrigation/stop on the checked path), then the
- * forward. Only the bearer, X-Dashboard-Session, X-Request-Id, Content-Type, Accept and a write's Idempotency-Key
- * reach the operator API; errors are application/problem+json with the OpenAPI codes.
+ * Origin on a write (403), the writes flag (503, except the two Stops: POST /api/v1/irrigation/stop on the checked path,
+ * and the clear of a run by hand, `isRunClear`), then the forward. Only the bearer, X-Dashboard-Session, X-Request-Id,
+ * Content-Type, Accept and a write's Idempotency-Key reach the operator API; errors are application/problem+json with the OpenAPI codes.
  * @param {{ publicOrigin: string, writesEnabled: boolean, operator: ReturnType<typeof createOperatorClient> }} options
  * @returns {import("express").RequestHandler}
  */
@@ -267,11 +289,12 @@ export function apiPipeline({ publicOrigin, writesEnabled, operator }) {
     res.locals.logFields.session = shortHash(session);
     const write = !isRead(req.method);
     if (write && !sameOrigin(req, publicOrigin)) return problem(res, 403, "origin_mismatch", "Changes must come from the dashboard itself.");
+    let body;
     if (write && !writesEnabled && !(req.method === "POST" && target.path === STOP_PATH)) {
-      return problem(res, 503, "writes_disabled", "Changes are switched off; reading still works.");
+      if (!await isRunClear(req, target)) return problem(res, 503, "writes_disabled", "Changes are switched off; reading still works.");
+      body = CLEAR_BODY;
     }
     const headers = { "x-dashboard-session": session };
-    let body;
     if (write) {
       // A write's request id is its Idempotency-Key: the browser's when it is a UUID, else this request's generated
       // id, so the operator API's activity_log row and Problem carry the id this line logs.
@@ -282,7 +305,7 @@ export function apiPipeline({ publicOrigin, writesEnabled, operator }) {
       }
       headers["idempotency-key"] = res.locals.requestId;
       try {
-        body = await readRequestBody(req, MAX_BODY_BYTES);
+        body ??= await readRequestBody(req, MAX_BODY_BYTES);
       } catch (error) {
         if (error.tooLarge) return problem(res, 413, "invalid_request", "The request body is larger than 64 KiB.");
         res.destroy();

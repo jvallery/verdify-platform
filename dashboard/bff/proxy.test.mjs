@@ -117,7 +117,7 @@ test("the browser gets back the status, Content-Type, Idempotency-Replayed and t
   expect((await browser(app, "get", "/api/v1/now", newToken())).status).toBe(401);
 });
 
-test("with DASHBOARD_WRITES_ENABLED false every write gets 503 writes_disabled except POST /api/v1/irrigation/stop", async () => {
+test("with DASHBOARD_WRITES_ENABLED false every write gets 503 writes_disabled except the two Stops", async () => {
   const { app } = bffWith({ writes: "false" });
   const token = api.session("operator");
   for (const [method, path] of [
@@ -138,6 +138,44 @@ test("with DASHBOARD_WRITES_ENABLED false every write gets 503 writes_disabled e
   const me = await browser(app, "get", "/api/v1/me", token);
   expect(me.status).toBe(200);
   expect(me.body).toEqual({ username: "jason", display_name: null, role: "operator", writes_enabled: false, source_revision: REVISION });
+});
+
+test("with changes off the clear of a run by hand passes, byte for byte, and nothing else on its path does", async () => {
+  const { app } = bffWith({ writes: "false" });
+  const token = api.session("operator");
+  const override = "/api/v1/equipment/override";
+  const post = (path, body, type = "application/json") => browser(app, "post", path, token).set("Content-Type", type).send(body);
+  for (const body of [
+    '{"kind":"fans","minutes":15}', '{"kind":"humidify","minutes":5}', '{"kind":"vent_bypass","minutes":10}', '{"kind":"restart"}',
+    '{"kind":"clear","minutes":15}', '{"kind":"fans","kind":"clear"}', '{"kind":"clear","kind":"fans"}', '{"kind":"clear"}{"kind":"fans"}', '{"kind":"clear"} ',
+    '{"kind": "clear"}', '{"kind":"Clear"}', '["clear"]', '"clear"', "{}", "", "kind=clear", `{"kind":"clear"}${" ".repeat(70_000)}`,
+  ]) {
+    const refused = await post(override, body);
+    expect(refused.status, body.slice(0, 60)).toBe(503);
+    expect(refused.body).toMatchObject({ code: "writes_disabled" });
+  }
+  for (const path of [`${override}?kind=fans`, `${override}/`, "/api/v1/equipment/%6Fverride", "/api/v1/equipment/lights/main/on", "/api/v1/irrigation/clear-fault"]) {
+    expect((await post(path, '{"kind":"clear"}')).status, path).toBe(503);
+  }
+  for (const method of ["put", "patch", "delete"]) expect((await browser(app, method, override, token).send({ kind: "clear" })).status, method).toBe(503);
+  expect(forwarded()).toEqual([]);
+  expect((await post(override, '{"kind":"clear"}')).status).toBe(202);
+  expect(forwarded().map((call) => [call.method, call.url, call.body])).toEqual([["POST", "/v1/equipment/override", '{"kind":"clear"}']]);
+});
+
+test("with changes off the clear of a run by hand still needs a session, this origin and the operator role", async () => {
+  const { app } = bffWith({ writes: "false" });
+  const token = api.session("operator");
+  const clear = () => request(app).post("/api/v1/equipment/override").set("Host", HOST);
+  expect((await clear().set("Origin", ORIGIN).send({ kind: "clear" })).status).toBe(401);
+  for (const origin of ["https://evil.example", "null"]) {
+    expect((await clear().set("Origin", origin).set("Cookie", `${SESSION_COOKIE}=${token}`).send({ kind: "clear" })).body).toMatchObject({ status: 403, code: "origin_mismatch" });
+  }
+  expect((await clear().set("Cookie", `${SESSION_COOKIE}=${token}`).send({ kind: "clear" })).status).toBe(403);
+  expect(forwarded()).toEqual([]);
+  // The operator API checks the role, as for every write.
+  const viewer = await browser(app, "post", "/api/v1/equipment/override", api.session("viewer")).send({ kind: "clear" });
+  expect([viewer.status, viewer.body.code]).toEqual([403, "forbidden"]);
 });
 
 test("/api/v1/me reports the BFF's flag however the path is encoded", async () => {

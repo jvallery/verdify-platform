@@ -155,7 +155,7 @@ the proxy and the writes flag), `security-headers.mjs` (weather's CSP; `form-act
    `no-referrer`: under `no-referrer` a browser sends `Origin: null` on a form POST (Fetch, "append a request
    Origin header"), so the sign-out form would be refused. `same-origin` sends no referrer to any other origin.
 5. Answers every non-GET `/api/*` request except `POST /api/v1/irrigation/stop` (matched on the validated path)
-   with 503 `writes_disabled` while `DASHBOARD_WRITES_ENABLED` is not `true` (§5.7). `GET /api/v1/me` reads the
+   and the clear of a run by hand (`POST /api/v1/equipment/override` with exactly `{"kind":"clear"}`) with 503 `writes_disabled` while `DASHBOARD_WRITES_ENABLED` is not `true` (§5.7). `GET /api/v1/me` reads the
    flag as `writes_enabled` on any encoding of its path that the operator API routes to API-01.
 6. Serves `/healthz` and `/readyz` (§11).
 
@@ -482,7 +482,7 @@ controller reported itself (source `esp32`) is never the push a reason's `since`
 `DASHBOARD_WRITES_ENABLED` is an environment variable on the BFF, from the `verdify-dashboard-web` ConfigMap that
 `deploy/k8s/dashboard/kustomization.yaml` generates (`configMapGenerator`), so any change renames the ConfigMap
 and rolls the pod. It is `"false"` until R2 (VD-28), or R3 if that ships first, sets `"true"`. While it is not
-`"true"`, the BFF answers every non-GET `/api/*` request except irrigation Stop with 503 `writes_disabled`, and
+`"true"`, the BFF answers every non-GET `/api/*` request except irrigation Stop and the Stop of a run by hand with 503 `writes_disabled`, and
 `/api/v1/me` returns `writes_enabled: false`, so the UI disables its controls and shows a banner; reads and Stop
 continue. It gates only the BFF: MCP writes, Iris's included, are live from the sync that ships them. To roll
 back, merge a one-line flag change; within 5 minutes the new pod serves `writes_enabled: false`. The superseded

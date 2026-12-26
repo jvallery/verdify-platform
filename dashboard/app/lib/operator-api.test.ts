@@ -6,7 +6,7 @@ import { expect, expectTypeOf, test, vi } from "vitest";
 import { createFixtureHandler } from "../../e2e/fixture-api.mjs";
 import { fixture } from "../../e2e/fixtures/index.mjs";
 import {
-  ApiError, type BodyOf, type Fetcher, SessionEnded, apiGet, apiWrite, newIdempotencyKey, operationPath, parseIrrigationStatus, parseMe, parseNow, parseProblem,
+  ApiError, WRITE_TIMEOUT_MS, type BodyOf, type Fetcher, SessionEnded, apiGet, apiWrite, newIdempotencyKey, operationPath, parseIrrigationStatus, parseMe, parseNow, parseProblem,
   groupPurpose, parseBandProfilePreview, parseDailyRecord, parseDataContinuity, parseMinutesReport, parseReviewPage, parseRunPage, parseSettings, purposeOf,
 } from "./operator-api";
 
@@ -287,4 +287,18 @@ test("the record's periods, the reviewer's token counts and a silent probe's las
     ["climate.soil_moisture_south_1", "2026-10-30T17:42:00.000Z"], ["climate.soil_moisture_south_2", "2026-10-30T17:42:00.000Z"],
     ["climate.soil_moisture_west", "2026-10-30T17:42:00.000Z"], ["climate.soil_ec_south_1", null], ["climate.rh_west", "2026-11-02T14:42:00.000Z"],
   ]);
+});
+
+test("a write has a time limit of its own, and one that ran out of it says its outcome is not known", async () => {
+  const seen: (AbortSignal | null | undefined)[] = [];
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")));
+  const waiting: Fetcher = async (_input, init) => { seen.push(init.signal); init.signal?.throwIfAborted(); return new Response("{}"); };
+  await expect(apiWrite("API-IRR-07", {}, {}, KEY, { fetch: waiting })).rejects.toMatchObject({
+    status: 0, problem: { code: "unavailable", title: "No answer in time: it is not known whether this arrived" },
+  });
+  expect(timeout).toHaveBeenCalledWith(WRITE_TIMEOUT_MS);
+  expect(seen[0]).toBeInstanceOf(AbortSignal);
+  await apiGet("API-01", {}, { fetch: waiting }).catch(() => {});
+  expect(seen[1]).toBeUndefined();
+  timeout.mockRestore();
 });
