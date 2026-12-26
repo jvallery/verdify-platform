@@ -9,9 +9,8 @@
 set -euo pipefail
 
 DB_STATEMENT_TIMEOUT_MS="${VERDIFY_DB_STATEMENT_TIMEOUT_MS:-5000}"
-# #24: DB access via the shared psql-verdify abstraction (docker-exec default
-# preserves the exact prior argv on the VM). The PGOPTIONS statement-timeout is
-# injected as a docker-exec extra flag in docker-exec mode.
+# The production database, read only, unless VERDIFY_DB_BACKEND names another way (lib/psql-verdify.sh). Recording an
+# accepted override in alert_log needs VERDIFY_DB_BACKEND=kube, which `make firmware-deploy` sets.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/psql-verdify.sh"
 DB=()
 while IFS= read -r arg; do DB+=("$arg"); done \

@@ -3,6 +3,7 @@ isolated in its drill, and on one image with verdify-db."""
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -206,6 +207,7 @@ def test_database_archives_wal_with_the_writer_key(rendered):
     assert settings["archive_mode"] == "on"
     assert settings["archive_timeout"] == "300"
     assert settings["archive_command"].startswith("barman-cloud-wal-archive ")
-    assert "s3://verdify-db-archive/barman verdify-db %p" in settings["archive_command"]
+    # A recovery gives the server the next free name (scripts/db-recover.py).
+    assert re.search(r"s3://verdify-db-archive/barman verdify-db(-\d+)? %p$", settings["archive_command"])
     assert "verdify-db-archive-s3-writer" in _secret_refs(container)
     assert _get(rendered, "CronJob", "verdify-db-base-backup")["spec"]["suspend"] is False

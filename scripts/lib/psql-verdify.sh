@@ -1,67 +1,36 @@
 #!/usr/bin/env bash
-# psql-verdify.sh — single entrypoint for Verdify DB access from shell (#24).
+# psql-verdify.sh: the one way the shell scripts reach the Verdify database (#24).
 #
-# A1 FREEZE-CRITICAL. The VM today reaches the database via
-#   docker exec verdify-timescaledb psql -U verdify -d verdify ...
-# scattered across a dozen scripts, the Makefile, the firmware-deploy preflight,
-# the replay exporters, and sensor-health. The k3s migration needs those same
-# scripts to reach an in-cluster Postgres (no `docker exec`, no local socket).
-# This library abstracts the CONNECTION PREFIX behind one function so the call
-# sites pass only psql flags/SQL and stay mode-agnostic.
+# The library chooses HOW psql is started. The callers pass only psql flags and SQL.
 #
-# DESIGN GUARANTEE: the DEFAULT mode is `docker-exec` with the exact same
-# container/user/db the call sites used, so behavior on the live VM is byte
-# identical. Nothing here changes what SQL runs or how output is shaped — it
-# only chooses HOW psql is invoked.
+#   . "$(dirname "$0")/lib/psql-verdify.sh"            # adjust the relative path
+#   verdify_psql -t -A -F '|' -c "SELECT 1"             # one query
+#   echo "SELECT 1" | verdify_psql_stdin -t -A -f -     # stdin
+#   DB=(); while IFS= read -r arg; do DB+=("$arg"); done < <(verdify_psql_cmd)
+#   "${DB[@]}" -t -A -c "SELECT 1"                      # a caller that keeps the command as an array
 #
-# Usage (source it, then call verdify_psql with the SAME flags you'd pass psql):
+# VERDIFY_DB_BACKEND:
+#   (unset)  the production database through kubectl exec, READ ONLY: every session starts with
+#            default_transaction_read_only=on, so a script that nobody pointed at production cannot write there.
+#   kube     the same database, and the session may write. The firmware targets of the Makefile set it, because
+#            the preflight records an accepted override in alert_log.
+#   dsn      a bare psql with PG* or DB_HOST, DB_PORT, DB_NAME, DB_USER, POSTGRES_PASSWORD: in the cluster, or a
+#            database that the host reaches itself.
+#   docker   docker exec into a local container, for a throwaway database on a developer's machine.
+# Any other value is an error: nothing is guessed.
 #
-#   . "$(dirname "$0")/lib/psql-verdify.sh"           # adjust relative path
-#   verdify_psql -t -A -F '|' -c "SELECT 1"            # one-shot query
-#   echo "SELECT 1" | verdify_psql -t -A -f -          # stdin
-#   verdify_psql -c "COPY (...) TO STDOUT ..." > out   # COPY to stdout
+# VERDIFY_PSQL_MODE (docker-exec | direct | kube-exec) is the older name of the same choice and wins if it is set.
 #
-# To capture the command as an array (for call sites that keep a DB=(...) array):
-#   mapfile -t DB < <(verdify_psql_cmd)                # NOT needed; see helpers
-#   "${DB[@]}" -t -A -c "SELECT 1"
-#
-# Backend switch (VERDIFY_DB_BACKEND) — the issue-#24/#254 contract:
-#   docker  (DEFAULT) — docker exec [-i] <container> psql ...  (byte-identical VM)
-#   dsn               — bare psql against PG* / k3s ConfigMap+Secret env (no
-#                       docker socket; in-cluster or any host with a reachable
-#                       Postgres endpoint).
-#   kube              — <kubectl> exec [-i] -n <ns> <pod> -c <ctr> -- psql ...
-#                       (#254: re-homes the VM `docker exec verdify-timescaledb`
-#                       firmware preflight DB handle to the k3s prod DB from a
-#                       tooling host that has kubectl but no Postgres socket —
-#                       the headless verdify-db Service is in-cluster only).
-#                       VERDIFY_KUBECTL may be a multi-token remote driver, e.g.
-#                       "ssh <control-plane node> sudo k3s kubectl".
-# VERDIFY_DB_BACKEND is the documented top-level knob. It is implemented on top
-# of the lower-level VERDIFY_PSQL_MODE (below): docker -> docker-exec,
-# dsn -> direct. If a caller sets VERDIFY_PSQL_MODE explicitly it still wins
-# (back-compat with the call sites migrated before this knob existed).
-#
-# Modes (VERDIFY_PSQL_MODE) — lower-level, kept for back-compat:
-#   docker-exec  (default) — docker exec [-i] <container> psql -U <user> -d <db>
-#   direct                 — psql against PG* / VERDIFY_DB_* env (in-cluster /
-#                            host with a reachable socket or TCP endpoint)
-#   in-cluster             — alias of direct; reads DB_HOST/DB_PORT/DB_NAME/
-#                            DB_USER/POSTGRES_PASSWORD (the k3s ConfigMap+Secret
-#                            contract) and exports PG* for psql.
-#
-# Env knobs (all optional; defaults preserve VM behavior):
-#   VERDIFY_DB_BACKEND      docker | dsn | kube                   (default docker)
-#   VERDIFY_PSQL_MODE       docker-exec | direct | kube-exec      (overrides backend)
-#   VERDIFY_DB_CONTAINER    docker container name   (default verdify-timescaledb)
-#   VERDIFY_DB_USER         db user                 (default verdify)
-#   VERDIFY_DB_NAME         db name                 (default verdify)
-#   VERDIFY_DOCKER_STDIN    1 to add `docker exec -i` (for piped/heredoc SQL)
-#   --- kube-exec backend (#254) ---
-#   VERDIFY_KUBECTL         kubectl binary or remote driver       (default kubectl)
-#   VERDIFY_DB_NAMESPACE    k3s namespace           (default verdify-prod)
-#   VERDIFY_DB_POD          what to exec into       (default statefulset/verdify-db: its pod, whatever its number)
-#   VERDIFY_DB_PGCONTAINER  pod container w/ psql   (default postgres)
+# Other variables:
+#   VERDIFY_DB_CONTAINER    docker container name  (default verdify-timescaledb)
+#   VERDIFY_DB_USER         db user                (default verdify)
+#   VERDIFY_DB_NAME         db name                (default verdify)
+#   VERDIFY_DOCKER_STDIN    1 passes stdin on (exec -i), for piped SQL
+#   VERDIFY_KUBECTL         kubectl, or a remote driver of several words such as
+#                           "ssh <control-plane node> sudo k3s kubectl"             (default kubectl)
+#   VERDIFY_DB_NAMESPACE    namespace              (default verdify-prod)
+#   VERDIFY_DB_POD          what to exec into      (default statefulset/verdify-db: its pod, whatever its number)
+#   VERDIFY_DB_PGCONTAINER  pod container w/ psql  (default postgres)
 #
 # The function intentionally does NOT bake -t/-A/-F/-c etc.: callers pass those
 # so each site keeps its exact formatting flags.
@@ -72,37 +41,38 @@ if [[ -n "${_VERDIFY_PSQL_LIB_LOADED:-}" ]]; then
 fi
 _VERDIFY_PSQL_LIB_LOADED=1
 
-# Resolve the active mode. VERDIFY_PSQL_MODE (explicit, lower-level) wins for
-# back-compat; otherwise map the issue-#24 VERDIFY_DB_BACKEND knob (docker|dsn)
-# onto it. Unset/empty backend keeps the docker-exec default -> byte-identical VM.
-_VERDIFY_PSQL_MODE_DEFAULT="docker-exec"
+# Production is only read unless the caller names a backend.
+_VERDIFY_READ_ONLY=0
 if [[ -z "${VERDIFY_PSQL_MODE:-}" ]]; then
-    case "${VERDIFY_DB_BACKEND:-docker}" in
+    case "${VERDIFY_DB_BACKEND:-}" in
+        "") VERDIFY_PSQL_MODE="kube-exec"; _VERDIFY_READ_ONLY=1 ;;
         docker|docker-exec) VERDIFY_PSQL_MODE="docker-exec" ;;
         dsn|direct|in-cluster) VERDIFY_PSQL_MODE="direct" ;;
         kube|kubectl|kube-exec) VERDIFY_PSQL_MODE="kube-exec" ;;
         *)
             echo "psql-verdify.sh: unknown VERDIFY_DB_BACKEND='${VERDIFY_DB_BACKEND}' (use docker|dsn|kube)" >&2
-            VERDIFY_PSQL_MODE="$_VERDIFY_PSQL_MODE_DEFAULT"
+            VERDIFY_PSQL_MODE="unknown"
             ;;
     esac
 fi
-VERDIFY_PSQL_MODE="${VERDIFY_PSQL_MODE:-$_VERDIFY_PSQL_MODE_DEFAULT}"
 VERDIFY_DB_CONTAINER="${VERDIFY_DB_CONTAINER:-verdify-timescaledb}"
 VERDIFY_DB_USER="${VERDIFY_DB_USER:-${DB_USER:-verdify}}"
 VERDIFY_DB_NAME="${VERDIFY_DB_NAME:-${DB_NAME:-verdify}}"
 
-# kube-exec backend knobs (#254 — re-home the VM-era `docker exec verdify-
-# timescaledb` firmware preflight DB handle to the k3s prod DB from a tooling
-# host that has kubectl, NOT a Postgres socket). Defaults target verdify-prod/
-# statefulset/verdify-db (container `postgres`). VERDIFY_KUBECTL lets the call run the
-# binary verbatim OR through a remote driver, e.g.
-#   VERDIFY_KUBECTL="ssh <control-plane node> sudo k3s kubectl"
-# (it is word-split intentionally so a multi-token driver works).
 VERDIFY_KUBECTL="${VERDIFY_KUBECTL:-kubectl}"
 VERDIFY_DB_NAMESPACE="${VERDIFY_DB_NAMESPACE:-verdify-prod}"
 VERDIFY_DB_POD="${VERDIFY_DB_POD:-statefulset/verdify-db}"
 VERDIFY_DB_PGCONTAINER="${VERDIFY_DB_PGCONTAINER:-postgres}"
+
+# _verdify_kube_pgoptions — the PGOPTIONS of a kubectl exec session: the caller's own, and read only by default.
+_verdify_kube_pgoptions() {
+    local options
+    options="$(_verdify_pgoptions_from_extra "$@")"
+    if [[ "$_VERDIFY_READ_ONLY" == "1" ]]; then
+        options="${options:+$options }-c default_transaction_read_only=on"
+    fi
+    printf '%s' "$options"
+}
 
 # _verdify_pgoptions_from_extra — pull a `-e PGOPTIONS=...` pair out of the
 # docker-extra args a call site passes to verdify_psql_cmd (e.g. the firmware
@@ -136,7 +106,7 @@ verdify_psql_cmd() {
                 printf '%s\n' -i
             fi
             local f
-            for f in "${docker_extra[@]}"; do
+            for f in ${docker_extra[@]+"${docker_extra[@]}"}; do
                 printf '%s\n' "$f"
             done
             printf '%s\n' "$VERDIFY_DB_CONTAINER" psql -U "$VERDIFY_DB_USER" -d "$VERDIFY_DB_NAME"
@@ -162,7 +132,7 @@ verdify_psql_cmd() {
             # process-substitution subshell and cannot reach the eventual psql
             # process. Emit `env PGOPTIONS=... psql` as command argv instead.
             local _pgopt
-            _pgopt="$(_verdify_pgoptions_from_extra "${docker_extra[@]}")"
+            _pgopt="$(_verdify_pgoptions_from_extra ${docker_extra[@]+"${docker_extra[@]}"})" || return 2
             if [[ -n "$_pgopt" && -z "${PGOPTIONS:-}" ]]; then
                 printf '%s\n' env "PGOPTIONS=${_pgopt}"
             fi
@@ -177,7 +147,9 @@ verdify_psql_cmd() {
             # split so a multi-token remote driver (ssh ... sudo k3s kubectl)
             # works. A `-e PGOPTIONS=...` from docker_extra is translated into an
             # in-pod `env PGOPTIONS=...` so statement_timeout survives.
-            local _kbin
+            # Before the first line is printed: a prefix without its options must never reach a caller.
+            local _kpgopt
+            _kpgopt="$(_verdify_kube_pgoptions ${docker_extra[@]+"${docker_extra[@]}"})" || return 2
             # shellcheck disable=SC2206  # intentional word-split of the driver
             local -a _kctl=($VERDIFY_KUBECTL)
             printf '%s\n' "${_kctl[@]}"
@@ -187,8 +159,6 @@ verdify_psql_cmd() {
             fi
             printf '%s\n' -n "$VERDIFY_DB_NAMESPACE" "$VERDIFY_DB_POD" \
                 -c "$VERDIFY_DB_PGCONTAINER" --
-            local _kpgopt
-            _kpgopt="$(_verdify_pgoptions_from_extra "${docker_extra[@]}")"
             if [[ -n "$_kpgopt" ]]; then
                 printf '%s\n' env "PGOPTIONS=${_kpgopt}"
             fi
@@ -206,8 +176,11 @@ verdify_psql_cmd() {
 # heredoc/piped SQL works in docker-exec mode IF VERDIFY_DOCKER_STDIN=1 (or call
 # verdify_psql_stdin which sets it for you).
 verdify_psql() {
-    local -a cmd
-    mapfile -t cmd < <(verdify_psql_cmd) || return $?
+    # No mapfile: the bash of macOS (3.2) does not have it. No prefix means an unknown backend, already reported.
+    local -a cmd=()
+    local arg
+    while IFS= read -r arg; do cmd+=("$arg"); done < <(verdify_psql_cmd)
+    [[ ${#cmd[@]} -gt 0 ]] || return 2
     "${cmd[@]}" "$@"
 }
 
@@ -248,7 +221,7 @@ verdify_pg_program_cmd() {
                 printf '%s\n' -t
             fi
             local f
-            for f in "${docker_extra[@]}"; do
+            for f in ${docker_extra[@]+"${docker_extra[@]}"}; do
                 printf '%s\n' "$f"
             done
             printf '%s\n' "$VERDIFY_DB_CONTAINER" "$program" -U "$VERDIFY_DB_USER" -d "$VERDIFY_DB_NAME"
@@ -263,6 +236,9 @@ verdify_pg_program_cmd() {
             # #254: `<kubectl> exec [-i][-t] -n <ns> <pod> -c <container> --
             # <program> -U <user> -d <db>`. -U/-d baked to match the docker-exec
             # contract (the pod's libpq has no PG* from the caller's host).
+            # Before the first line is printed: a prefix without its options must never reach a caller.
+            local _kpgopt
+            _kpgopt="$(_verdify_kube_pgoptions ${docker_extra[@]+"${docker_extra[@]}"})" || return 2
             local -a _kctl=($VERDIFY_KUBECTL)
             printf '%s\n' "${_kctl[@]}"
             printf '%s\n' exec
@@ -273,8 +249,11 @@ verdify_pg_program_cmd() {
                 printf '%s\n' -t
             fi
             printf '%s\n' -n "$VERDIFY_DB_NAMESPACE" "$VERDIFY_DB_POD" \
-                -c "$VERDIFY_DB_PGCONTAINER" -- \
-                "$program" -U "$VERDIFY_DB_USER" -d "$VERDIFY_DB_NAME"
+                -c "$VERDIFY_DB_PGCONTAINER" --
+            if [[ -n "$_kpgopt" ]]; then
+                printf '%s\n' env "PGOPTIONS=${_kpgopt}"
+            fi
+            printf '%s\n' "$program" -U "$VERDIFY_DB_USER" -d "$VERDIFY_DB_NAME"
             ;;
         *)
             echo "psql-verdify.sh: unknown VERDIFY_PSQL_MODE='$VERDIFY_PSQL_MODE'" >&2

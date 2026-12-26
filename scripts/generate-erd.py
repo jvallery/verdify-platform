@@ -11,9 +11,8 @@ Run:
   python3 scripts/generate-erd.py            # writes RELATIONSHIPS.md
   python3 scripts/generate-erd.py --check    # fails if file would change
 
-Intended to run:
-  - manually after any FK-changing migration
-  - via a GH Actions step once the schemas job has the DB up
+Run it by hand after a migration that changes a foreign key. It reads the production database through kubectl exec, in a
+read-only session. With POSTGRES_HOST set it reads that server instead (POSTGRES_PORT, _USER, _PASSWORD, _DB).
 """
 
 from __future__ import annotations
@@ -44,9 +43,16 @@ def _psql(sql: str) -> list[list[str]]:
     else:
         r = subprocess.run(
             [
-                "docker",
+                "kubectl",
                 "exec",
-                "verdify-timescaledb",
+                "-n",
+                "verdify-prod",
+                "statefulset/verdify-db",
+                "-c",
+                "postgres",
+                "--",
+                "env",
+                "PGOPTIONS=-c default_transaction_read_only=on",
                 "psql",
                 "-U",
                 "verdify",

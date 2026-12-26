@@ -14,6 +14,7 @@ tests are the regression fence around that guarantee.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -89,15 +90,48 @@ def test_lib_has_no_bash_syntax_errors():
 # ── VERDIFY_DB_BACKEND switch (issue #24 contract) ───────────────────────────
 
 
-def test_default_backend_is_docker_exec_byte_identical():
-    """Unset backend == docker == the exact prior VM argv."""
-    res = _source_and_run("verdify_psql_cmd", env={})
+KUBE = ["kubectl", "exec", "-n", "verdify-prod", "statefulset/verdify-db", "-c", "postgres", "--"]
+READ_ONLY = "default_transaction_read_only=on"
+
+
+@pytest.mark.parametrize("command", ["verdify_psql_cmd", "verdify_pg_program_cmd pg_dump"])
+def test_the_default_is_the_cluster_and_cannot_write(command):
+    """A script that nobody pointed at production reads it and cannot write there (EA-20261225 F98)."""
+    res = _source_and_run(command)
     assert res.returncode == 0, res.stderr
-    tokens = res.stdout.split()
-    assert tokens == ["docker", "exec", "verdify-timescaledb", "psql", "-U", "verdify", "-d", "verdify"]
+    program = command.split()[-1].replace("verdify_psql_cmd", "psql")
+    user = ["-U", "verdify", "-d", "verdify"]
+    assert res.stdout.splitlines() == [*KUBE, "env", f"PGOPTIONS=-c {READ_ONLY}", program, *user]
 
 
-def test_backend_docker_explicit_matches_default():
+def test_the_default_keeps_the_callers_options():
+    res = _source_and_run('verdify_psql_cmd -e "PGOPTIONS=-c statement_timeout=5000"')
+    assert f"\nPGOPTIONS=-c statement_timeout=5000 -c {READ_ONLY}\npsql\n" in res.stdout
+
+
+@pytest.mark.parametrize("env", [{"VERDIFY_DB_BACKEND": "kube"}, {"VERDIFY_PSQL_MODE": "kube-exec"}])
+def test_only_a_named_backend_may_write(env):
+    res = _source_and_run("verdify_psql_cmd", env=env)
+    assert res.stdout.splitlines()[:8] == KUBE and READ_ONLY not in res.stdout
+
+
+def test_the_erd_generator_reads_the_cluster_and_cannot_write(monkeypatch):
+    spec = importlib.util.spec_from_file_location("generate_erd", REPO_ROOT / "scripts/generate-erd.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    seen = []
+
+    def run(command, **_):
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="a|b|c|d\n", stderr="")
+
+    monkeypatch.delenv("POSTGRES_HOST", raising=False)
+    monkeypatch.setattr(tool.subprocess, "run", run)
+    assert tool._fetch_fks() == [("a", "b", "c", "d")]
+    assert seen[0][:11] == [*KUBE, "env", f"PGOPTIONS=-c {READ_ONLY}", "psql"]
+
+
+def test_backend_docker_explicit():
     res = _source_and_run("verdify_psql_cmd", env={"VERDIFY_DB_BACKEND": "docker"})
     assert res.stdout.split() == ["docker", "exec", "verdify-timescaledb", "psql", "-U", "verdify", "-d", "verdify"]
 
@@ -133,8 +167,8 @@ def test_backend_dsn_translates_pgoptions_to_process_env():
     ]
 
 
-def test_pg_dump_docker_default_is_byte_identical():
-    res = _source_and_run("verdify_pg_program_cmd pg_dump")
+def test_pg_dump_docker():
+    res = _source_and_run("verdify_pg_program_cmd pg_dump", env={"VERDIFY_DB_BACKEND": "docker"})
     assert res.stdout.split() == ["docker", "exec", "verdify-timescaledb", "pg_dump", "-U", "verdify", "-d", "verdify"]
 
 
@@ -147,9 +181,9 @@ def test_explicit_psql_mode_overrides_backend():
     assert res.stdout.split()[0] == "docker"
 
 
-def test_unknown_backend_warns_and_falls_back_to_docker():
+def test_unknown_backend_is_refused():
     res = _source_and_run("verdify_psql_cmd", env={"VERDIFY_DB_BACKEND": "bogus"})
-    assert res.stdout.split()[0] == "docker"
+    assert res.returncode != 0 and res.stdout == ""
     assert "unknown VERDIFY_DB_BACKEND" in res.stderr
 
 
@@ -319,6 +353,24 @@ def test_preflight_resolves_psql_not_docker_on_socketless_runner(tmp_path):
     assert "docker: not found" not in combined, combined
     # It does fail (no real DB), but on the DB query path, not on docker.
     assert res.returncode != 0
+
+
+def test_no_prefix_or_a_broken_one_never_runs_a_command():
+    """An unknown backend runs nothing, and options that cannot be read leave no prefix without them."""
+    res = _source_and_run("VERDIFY_PSQL_MODE=nonsense; verdify_psql -c 'SELECT 1'")
+    assert res.returncode == 2 and "unknown VERDIFY_PSQL_MODE" in res.stderr + res.stdout
+    for command in ("verdify_psql_cmd", "verdify_pg_program_cmd pg_dump"):
+        res = _source_and_run(f"_verdify_kube_pgoptions() {{ return 1; }}; {command}")
+        assert (res.returncode, res.stdout) == (2, ""), res
+
+
+def test_the_library_runs_under_the_bash_of_macos():
+    """bash 3.2 has no mapfile, and before 4.4 an empty array is an unset variable for `set -u`."""
+    code = [line for line in LIB.read_text().splitlines() if not line.lstrip().startswith("#")]
+    assert not [line for line in code if "mapfile" in line]
+    assert not [
+        line for line in code if '"${docker_extra[@]}"' in line.replace('${docker_extra[@]+"${docker_extra[@]}"}', "")
+    ]
 
 
 if __name__ == "__main__":
