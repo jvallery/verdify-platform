@@ -557,8 +557,9 @@ def test_a_pins_change_runs_the_pin_check_on_the_small_set_in_place_of_the_valid
     assert pins["with"]["run"] == "ci/gha/pins-check.sh"
     assert pins["with"]["runner"] == "verdify-platform-ci-gate"
     # The class selects no validate part, so only this result keeps a failed pin check from merging.
-    assert jobs["validate"]["with"]["run"].endswith(
-        " validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}"
+    assert (
+        " validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }} "
+        in jobs["validate"]["with"]["run"]
     )
 
 

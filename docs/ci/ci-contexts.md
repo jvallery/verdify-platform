@@ -10,7 +10,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 |---|---|
 | `ci / trusted-precheck` | refuses fork pull requests and untrusted events |
 | `ci / path-impact` | classifies the change (light paths below) |
-| `ci / validate` | aggregate of the validate parts: `containment-firmware`, and `tests`, which runs the pure-logic test list and the other steps of `scripts/ci-local.sh` side by side; for a pin-only change, of `validate-pins` instead |
+| `ci / validate` | aggregate of the validate parts: `containment-firmware`, and `tests`, which runs the pure-logic test list and the other steps of `scripts/ci-local.sh` side by side; for a pin-only change, of `validate-pins` instead; with either, of `pin-origin` ([below](#where-a-pinned-digest-comes-from)) |
 | `ci / dashboard` | aggregate of the five `dashboard-<part>` jobs (`checks`, `browser-1of4` to `browser-4of4`), each running its share of the dashboard checks when its path impact selects them |
 | `ci / campaign` | aggregate of the two `campaign-qualification-<i>of2` jobs |
 | `ci / lint` | lint |
@@ -48,7 +48,7 @@ still reports; a check that the class does not need passes as "not impacted":
 
 | Class | When | What runs |
 |---|---|---|
-| `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | `validate-pins` in place of the validate parts (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape tests), secret-scan, lint, buildcheck |
+| `pins` | every changed path is `deploy/k8s/overlays/prod/kustomization.yaml` or `deploy/k8s/dashboard/kustomization.yaml`, and only `sha256:` digest values or comment lines differ | `validate-pins` in place of the validate parts (`ci/gha/pins-check.sh`: both renders, zero `kind: Secret` in the prod render, the pin-shape tests), `pin-origin`, secret-scan, lint, buildcheck |
 | `docs` | every changed path is Markdown whose file name no file under `tests/`, `verdify_schemas/tests/`, `scripts/`, `ci/`, `.github/` or the `Makefile` mentions | secret-scan, lint, buildcheck, dashboard when its own flag selects it |
 | full | anything else, every classifier fallback, the nightly `schedule` run (09:17 UTC) and a run started by hand (`gh workflow run ci.yml`), both without a base | everything, as before |
 
@@ -74,11 +74,34 @@ never required contexts: their aggregates fail unless `path-impact` succeeded an
 every one of them succeeded or the class skipped them (`ci/gha/require-success.sh`,
 `tests/test_gha_ci_light_paths.py`).
 
+Independently, `pin-origin` (anything below `deploy/` or the check itself changed) selects the job
+`pin-origin`, on the light and on the full path.
+
 Placement (#1716, estate-ci#229 C3): `ci / trusted-precheck`, `ci / path-impact`,
-`ci / secret-scan`, `ci / lint`, `validate-pins`, `buildcheck-impact` and every aggregate
+`ci / secret-scan`, `ci / lint`, `validate-pins`, `pin-origin`, `buildcheck-impact` and every aggregate
 run on `verdify-platform-ci-gate` (runner container only, warm, slot-free), so a docs-only
 or pin-only run no longer queues behind validate or campaign shards on
 `verdify-platform-ci` or `-ci-tools`.
+
+## Where a pinned digest comes from
+
+The job `pin-origin` (`ci/gha/pin_origin.py`) reads every image digest below `deploy/` that a pull request
+changes, also when the pin is only a part of a larger change. For an image that this repository builds:
+
+- **Origin.** A successful image job of `build.yml` or `weekly-rebuild.yml`, on branch `main` and at a commit on
+  `main`, has exactly this digest for exactly this image as its result in its log. A line `Estate-CI-Pin: <file>
+  <image> <digest> <commit> <run id>` in the pull request, as the pin bot writes it, only says which run to read
+  first. Without one, the check searches the newest 200 runs of each workflow.
+- **Age.** Its commit is not older than that of the digest that it replaces.
+
+**A rollback has the word rollback in the title of the pull request.** Then the age is not compared, and a digest whose
+log is gone (GitHub keeps logs for 90 days) counts when a commit on `main` pinned it for the same image in the same
+file. The text of the pull request does not count, and a title `Revert "…"` alone does not either. After you change
+the title or the text, run the failed job again: it reads both as they are then.
+
+Copies of upstream images (`jvallery/mirror-*`) are not built here: the check lists them and does not judge them. It
+fails for any other image, for a digest that belongs to no image name, and when GitHub does not answer. It trusts the
+build log and does not verify the signature of the image. It is the only job of `ci.yml` with `actions: read`.
 
 ## Image builds of a pull request
 
