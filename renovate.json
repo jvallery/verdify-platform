@@ -9,7 +9,11 @@
   "includePaths": [
     "site/package.json",
     "site/package-lock.json",
-    "pyproject.toml"
+    "pyproject.toml",
+    "dashboard/package.json",
+    "dashboard/pnpm-lock.yaml",
+    "dashboard/contract-tools/package.json",
+    "dashboard/contract-tools/pnpm-lock.yaml"
   ],
   "packageRules": [
     {
@@ -19,6 +23,32 @@
       ],
       "matchPackageNames": [
         "*"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Dashboard: Node, pnpm and Playwright are part of the CI job image, and ci/gha/dashboard-checks.sh refuses any other version. They move by hand, together with that image.",
+      "matchFileNames": [
+        "dashboard/**"
+      ],
+      "matchPackageNames": [
+        "node",
+        "pnpm",
+        "@playwright/test"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Dashboard: typescript-eslint and openapi-typescript do not accept the next TypeScript major yet, and the types of Node follow the Node major that runs.",
+      "matchFileNames": [
+        "dashboard/**"
+      ],
+      "matchPackageNames": [
+        "typescript",
+        "@types/node"
+      ],
+      "matchUpdateTypes": [
+        "major"
       ],
       "enabled": false
     }
