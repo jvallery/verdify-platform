@@ -2,7 +2,7 @@
 
 Who can sign in to the dashboard, and with which role, is decided by two Authentik groups and nothing else
 (`docs/design/dashboard/architecture.md` §4). Adding or moving a person needs no change on the dashboard's side.
-Authentik steps run in its admin interface, `https://auth.vallery.net/if/admin/`. Operations:
+Authentik steps run in its admin interface. Operations:
 [dashboard runbook](dashboard.md).
 
 | Authentik group | Role | Can |
@@ -14,17 +14,16 @@ Authentik steps run in its admin interface, `https://auth.vallery.net/if/admin/`
 
 ## Add a caretaker
 
-This takes Authentik steps only. Until jvallery/agents#5754 and jvallery/agents#5755 land, Authentik identifies
-people only through Google, so a caretaker needs a `vallery.net` or `verdify.ai` Google identity.
+This takes Authentik steps only. Until passkey login and enrolment land, Authentik identifies people only
+through Google, so a caretaker needs a Google identity of the maintainer's domains.
 
 1. **A user.** Directory → Users: find the person by that Google address. If they have never signed in to a Vallery
    app, create a user with their username, name and that address as its email.
 2. **One dashboard group.** Directory → Groups: add the user to `verdify-dashboard-viewers` or
    `verdify-dashboard-operators`, whichever role Jason gives them.
 3. **An invitation link.** While sign-in is Google-only, the link is `https://dashboard.verdify.ai/` itself: the
-   normal flows offer no enrolment path that an Authentik invitation could use. Once jvallery/agents#5754 and
-   jvallery/agents#5755 land, it is the one-use link from `issue_enrol_link.py --user <username>`
-   (jvallery/estate-platform `identity/authentik/login-standard/`).
+   normal flows offer no enrolment path that an Authentik invitation could use. Once passkey
+   login and enrolment land, it is the one-use link from the maintainer's `issue_enrol_link.py --user <username>`.
 4. **First sign-in.** Google, then the member-tier flow has them enrol a second factor (a passkey on their own phone,
    or TOTP), then Now with their role pill in the header. There is no dashboard-side setup.
 

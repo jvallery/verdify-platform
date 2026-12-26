@@ -364,6 +364,5 @@ Edge path: the Cloudflare tunnel (jvallery/network-infra) to the shared apps Tra
 - Argo CD Application declarations: kept outside this repository. Three Applications sync its paths:
   `verdify-prod-dark` (`deploy/k8s/overlays/prod`), `verdify-dashboard` (`deploy/k8s/dashboard`) and
   `verdify-descheduler` (`deploy/k8s/descheduler`); `AGENTS.md` says how each is delivered.
-- Database dumps: NAS share `verdify`, subdirectory `db-dumps/prod`, through the static PV `verdify-db-dumps-prod`
-  (RWX). jvallery/storage-infra declares the PV (storage-infra#574); this repository declares only the PVC
+- Database dumps: the static PV `verdify-db-dumps-prod` (RWX), which the maintainer declares and copies off site; this repository declares only the PVC
   `verdify-prod/verdify-db-dumps`.

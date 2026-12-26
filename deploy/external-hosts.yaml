@@ -42,3 +42,24 @@ hosts:
   quartz.jzhao.xyz: {scope: reference, decision: "Quartz documentation link"}
   base.com: {scope: reference, decision: "Quartz URL-resolution placeholder"}
   cloudflare-dns.com: {scope: reference, decision: "test-only DoH check in scripts/dashboard-smoke.sh (#1351 row 16)"}
+
+# Hosts and label domains of the maintainer's own domains, for scripts/check-private-names.py: no file names another.
+# published = a page people open, which a document may name too. system = the running system, its build or its tests
+# need the name, and a document says the role instead.
+own_hosts:
+  agent-fleet.vallery.net: {scope: system}
+  agentfleet.vallery.net: {scope: system}
+  auth.vallery.net: {scope: published}
+  cameras.vallery.net: {scope: system}
+  cortex.vallery.net: {scope: system}
+  descheduler.vallery.net: {scope: system}
+  estate.vallery.net: {scope: system}
+  homeassistant.vallery.net: {scope: system}
+  maintenance.vallery.net: {scope: system}
+  network.vallery.net: {scope: system}
+  operations.vallery.net: {scope: system}
+  registry.vallery.net: {scope: system}
+  storage.vallery.net: {scope: system}
+  tasks.vallery.net: {scope: published}
+  topology.vallery.net: {scope: system}
+  weather.vallery.net: {scope: published}

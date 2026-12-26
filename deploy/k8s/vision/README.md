@@ -26,7 +26,7 @@ The CronJob is part of the production overlay and inherits that overlay's
 immutable `verdify-ingestor` digest: the manifest carries the canonical
 `ghcr.io/...` image-name KEY only, and the `overlays/prod` images transformer
 rewrites it to the pinned
-`registry.vallery.net/verdifyconsultancy/verdify-ingestor@sha256:...` zot
+`verdifyconsultancy/verdify-ingestor@sha256:...` registry
 digest. The pod pulls with the scoped `zot-origin-cluster-pull` secret only —
 GHCR is retired (ADR-0021), and the transitional `ghcr-jvallery-readonly`
 pull-secret entry was removed with #436 (its private-GHCR 401 was the original
@@ -98,7 +98,7 @@ Then check that both cameras have a new `image_observations` row with a caption.
 ## Connection refusals and recovery acceptance
 
 The HTTPS service port 8971 deliberately targets the authenticated proxy's 8973
-listener. Keep `cameras.vallery.net` TLS verification and the two allowlisted
+listener. Keep the camera host's TLS verification and the two allowlisted
 `/api/vision/` routes; do not bypass authentication through port 5000.
 
 When both cameras report `ConnectionRefusedError` before analysis, compare the
