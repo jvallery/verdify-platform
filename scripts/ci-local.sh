@@ -175,10 +175,12 @@ if in_part pure-logic; then
     tests/test_gap_replay.py
     tests/test_relay_boot_edges.py
     tests/test_relay_counters_native.py
+    tests/test_relay_safety_native.py
     tests/test_forecast_fetch_retry.py
     tests/test_forecast_hours.py
     tests/test_esp32_log_tag.py
     tests/test_public_api.py
+    tests/test_climate_intent_replay_evaluator.py
     tests/test_component_experiment_contract.py
     tests/test_alert_probe_offline_lifecycle.py
     tests/test_alert_leak_lifecycle.py

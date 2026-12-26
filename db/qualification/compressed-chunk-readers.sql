@@ -68,7 +68,7 @@ BEGIN
                    AND a.atttypid = 'timestamptz'::regtype AND NOT a.attisdropped
              CROSS JOIN pg_catalog.pg_roles r
              WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname ~ '^verdify_.*_login$'
-               AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE')
+               AND (c.oid = v_ht.rel OR pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE'))
                AND pg_catalog.has_table_privilege(r.oid, c.oid, 'SELECT')
              ORDER BY r.oid, direct DESC, timed DESC, c.oid
         LOOP
