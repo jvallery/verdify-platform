@@ -169,3 +169,29 @@ def test_the_schema_accepts_every_query_of_the_dashboards(campaign_dsn):
     assert len(found) >= 700
     errors = refused(campaign_dsn, "verdify_grafana_runtime_login", found)
     assert not errors, "\n".join(errors)
+
+
+# EXPLAIN does not look at the sequence that numbers a new row, but the INSERT needs a right to it.
+UNNUMBERED = """
+SELECT l.rolname || ': ' || c.oid::regclass || ' needs ' || s.oid::regclass
+  FROM pg_attrdef d
+  JOIN pg_class c ON c.oid = d.adrelid
+  JOIN pg_depend u ON u.classid = 'pg_attrdef'::regclass AND u.objid = d.oid AND u.refclassid = 'pg_class'::regclass
+  JOIN pg_class s ON s.oid = u.refobjid AND s.relkind = 'S'
+  JOIN pg_roles l ON l.rolcanlogin AND NOT l.rolsuper
+ WHERE has_any_column_privilege(l.oid, c.oid, 'INSERT')
+   AND NOT has_sequence_privilege(l.oid, s.oid, 'USAGE')
+"""
+
+
+def test_a_login_that_may_add_rows_may_number_them(campaign_dsn):
+    async def missing():
+        conn = await asyncpg.connect(campaign_dsn)
+        try:
+            everyone = UNNUMBERED.replace("AND NOT has_sequence_privilege(l.oid, s.oid, 'USAGE')", "")
+            assert len(await conn.fetch(everyone)) > 5
+            return [row[0] for row in await conn.fetch(UNNUMBERED)]
+        finally:
+            await conn.close()
+
+    assert asyncio.run(missing()) == []
