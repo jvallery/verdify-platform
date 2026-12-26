@@ -127,3 +127,5 @@ copies a changed file. No image copies `docs/`, `tests/` or `verdify_schemas/tes
 ## STD-CI-03 exceptions
 
 None. Add a row here, with its reason and exit, if a job or shard goes over 15 minutes.
+
+Test line, never merged.
