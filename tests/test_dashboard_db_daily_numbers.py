@@ -246,3 +246,32 @@ def test_the_modeled_power_is_the_mean_of_each_half_hour(world):
 
 def test_the_water_of_a_day_is_the_sum_of_its_meters(world):
     assert [row["gallons"] for row in world.water] == [7]
+
+
+def test_a_day_that_fails_does_not_stop_the_refresh_of_the_other_days(campaign_dsn, world):
+    async def body():
+        owner = await asyncpg.connect(campaign_dsn, user=OWNER)
+        refresher = await asyncpg.connect(campaign_dsn, user="verdify_matview_refresh_runtime_login")
+        stored = "SELECT date, computed_at FROM daily_record WHERE date > $1 AND date <> $2"
+        yesterday, recent = TODAY - timedelta(days=1), TODAY - timedelta(days=3)
+        try:
+            # A day with two water meters cannot be stored.
+            await owner.executemany(
+                "INSERT INTO water_meter_events (ts, event_type, meter_id, delta_gal) VALUES ($1, 'delta', $2, 1)",
+                [(at(yesterday, 700), "main_pulse"), (at(yesterday, 710), "second")],
+            )
+            with pytest.raises(asyncpg.CardinalityViolationError):
+                await owner.execute("SELECT fn_daily_record_store($1)", yesterday)
+            runs = []
+            for _ in range(2):
+                await refresher.execute("SELECT verdify_matview_refresh_runtime.fn_refresh_daily_record()")
+                runs.append(dict(await owner.fetch(stored, recent, yesterday)))
+            assert set(runs[0]) == set(runs[1]) == {TODAY, TODAY - timedelta(days=2)}
+            # Both are stored again each time.
+            assert all(runs[1][day] > runs[0][day] for day in runs[0])
+            assert not await owner.fetchval("SELECT count(*) FROM daily_record WHERE date = $1", yesterday)
+        finally:
+            await owner.close()
+            await refresher.close()
+
+    asyncio.run(body())

@@ -206,6 +206,15 @@ def test_no_login_reads_what_left_its_own_schema(schema, files):
         assert not found, f"{path}: {found[0]}"
 
 
+def test_each_function_with_the_rights_of_its_owner_has_a_fixed_search_path():
+    """Without it a caller chooses which object an unqualified name in the function means."""
+    functions = re.split(r"^(?=CREATE (?:FUNCTION|PROCEDURE) )", SCHEMA, flags=re.M)[1:]
+    heads = [re.split(r"\n +AS ", text, maxsplit=1)[0] for text in functions]
+    trusted = [head for head in heads if "SECURITY DEFINER" in head]
+    assert len(trusted) > 40
+    assert not [head.split("(")[0] for head in trusted if "SET search_path TO " not in head]
+
+
 # ── Numbers and names that the database and the code share ──────────────────
 
 

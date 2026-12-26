@@ -271,7 +271,11 @@ def test_the_stored_rows_compile_to_the_seed_vector(database):
     for row in lines:
         assert row["greenhouse_id"] == "vallery" and row["manual"] is False and row["paused_until"] is None
         assert row["checked_by"] is None and row["checked_at"] is None and row["check_note"] is None
-        assert row["device_idx"] == int(row["line_id"][1:]) - 1
+        assert row["device_idx"] == irr.DEVICE_IDX[row["line_id"]] == int(row["line_id"][1:]) - 1
+        assert (row["kind"], row["clean_partner"]) == (
+            irr.LINE_KIND[row["line_id"]],
+            irr.CLEAN_PARTNER.get(row["line_id"]),
+        )
     assert all((r["prewet_s"], r["flush_s"], r["enabled"], r["manual"]) == (0, 0, True, False) for r in slots)
     # The rows equal the program of the seed vector, byte for byte, through the compiler.
     seed = next(v for v in json.loads(VECTORS.read_text())["vectors"] if v["name"] == "seed")

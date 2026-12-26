@@ -183,10 +183,10 @@ def validate(sql: str) -> None:
         raise ValueError("expected schema-only SQL without connection or role definitions")
     if SITE_CONSTANT.search(sql):
         raise ValueError("a site constant has more than two decimals")
-    # This repository is public. A person still reads the dump: these four patterns are only the obvious ones.
+    # This repository is public. A person still reads the dump: these patterns are only the obvious ones.
     if re.search(
         r"(?i)\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2}\b|https?://|[\w.+-]+@[\w-]+\.[a-z]{2,}"
-        r"|\.svc\b|\.cluster\.local\b",
+        r"|\.svc\b|\.(?:local|lan|home|internal)\b|\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b|\b(?:[0-9a-f]{1,4}:){3,7}:?[0-9a-f]{1,4}\b",
         sql,
     ):
         raise ValueError("a private address, URL, mail address or cluster hostname is in the dump")

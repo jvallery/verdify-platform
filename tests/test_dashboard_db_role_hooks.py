@@ -8,6 +8,7 @@ they also cover the chunks of production, so tests/test_six_runtime_role_bootstr
 
 import asyncio
 import importlib.util
+import re
 from pathlib import Path
 
 import asyncpg
@@ -143,3 +144,31 @@ def test_each_login_attests_itself_and_not_another_duty(campaign_dsn, duty):
             await login.close()
 
     asyncio.run(body())
+
+
+def test_the_ingestor_starts_with_the_rights_that_its_second_login_has(campaign_dsn, monkeypatch):
+    """The ingestor and the hook of this login refuse a function on neither of their lists, and the ingestor then stops."""
+    for name in ("DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME"):
+        monkeypatch.setenv(name, "1")  # wanted at the import; nothing connects with them
+    monkeypatch.syspath_prepend(str(ROOT / "ingestor"))
+    import ingestor
+
+    required = list(ingestor._EQUIPMENT_SOURCE_COLLECTOR_FUNCTIONS)
+    tolerated = list(ingestor._EQUIPMENT_SOURCE_COLLECTOR_TOLERATED_FUNCTIONS)
+    login, duty = ingestor._EQUIPMENT_SOURCE_COLLECTOR_LOGIN, ingestor._EQUIPMENT_SOURCE_COLLECTOR_DUTY
+
+    async def body():
+        conn = await asyncpg.connect(campaign_dsn, user=login)
+        try:
+            answers = []
+            for lists in ((required, tolerated), (required, []), (required[:1], tolerated)):
+                row = await conn.fetchrow(ingestor._EQUIPMENT_SOURCE_ROLE_ATTESTATION_SQL, duty, *lists)
+                answers.append(ingestor._equipment_source_role_attestation_passes(row, login))
+            assert answers == [True, False, False]
+        finally:
+            await conn.close()
+
+    asyncio.run(body())
+    hook = (ROOT / "deploy/k8s/components/experiment-v2-credential-bootstrap/bootstrap-job.yaml").read_text()
+    listed = re.findall(rf"\('{duty}', '(public\.[^']+)', '(\w+)'\)", hook)
+    assert sorted(listed) == sorted([(f, "required") for f in required] + [(f, "tolerated") for f in tolerated])
