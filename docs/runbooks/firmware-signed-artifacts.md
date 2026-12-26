@@ -374,7 +374,7 @@ and erases its fallback slot, so a speculative one gives up any automatic revert
 | Dark | No diagnostics row for 10 minutes in the first hour, or 30 minutes after it, with the ingestor heartbeat fresh and the ingestor retrying |
 
 An unattended session sends the Stop as a direct row, because the operator API admits
-only the dashboard's server: `scripts/verdify-db.sh prod -c "INSERT INTO
+only the dashboard's server: `scripts/verdify-db.sh prod --write -c "INSERT INTO
 public.irrigation_command (kind, source, actor, reason) VALUES ('stop', 'system',
 'flash-operator', 'post-flash water check') RETURNING command_id, status"`. `source` must
 match the actor pattern or the ingestor drops the row. Read it back within 30 s: status

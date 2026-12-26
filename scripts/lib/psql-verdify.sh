@@ -18,6 +18,7 @@
 #            database that the host reaches itself.
 #   docker   docker exec into a local container, for a throwaway database on a developer's machine.
 # Any other value is an error: nothing is guessed.
+# scripts/verdify-db.sh, the front-end for people, has the same default; its flag --write is what "kube" is here.
 #
 # VERDIFY_PSQL_MODE (docker-exec | direct | kube-exec) is the older name of the same choice and wins if it is set.
 #

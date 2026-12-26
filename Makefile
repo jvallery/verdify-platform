@@ -255,7 +255,7 @@ hermes-smoke: ## Check the local Hermes gateway health endpoint
 
 # ── Database ────────────────────────────────────────────────────────
 
-db-shell: ## Open psql shell (k3s prod verdify-db)
+db-shell: ## Open a read-only psql shell (k3s prod verdify-db); scripts/verdify-db.sh prod --write may write
 	scripts/verdify-db.sh prod
 
 db-dump: ## Dump schema to db/schema.sql (k3s prod verdify-db, read-only)

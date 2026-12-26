@@ -38,7 +38,7 @@ Move the user from one group to the other, so they are in exactly one (both mean
 sign-in, within 12 h. To apply it sooner, delete their sessions, which ends them within 30 s:
 
 ```bash
-scripts/verdify-db.sh prod -c "DELETE FROM dashboard_session WHERE username = '<username>';"
+scripts/verdify-db.sh prod --write -c "DELETE FROM dashboard_session WHERE username = '<username>';"
 ```
 
 `<username>` is their Authentik username, the `preferred_username` claim. Their next request gets 401, the page asks

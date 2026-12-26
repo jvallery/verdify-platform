@@ -41,13 +41,14 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
 - **Database access** (reads are safe; mutations use the explicit live path):
   ```bash
   scripts/verdify-db.sh prod -c "SELECT count(*) FROM climate;"   # one-shot
-  scripts/verdify-db.sh prod                                      # interactive psql
+  scripts/verdify-db.sh prod                                      # interactive psql, read only
+  scripts/verdify-db.sh prod --write -v ON_ERROR_STOP=1 < file.sql  # a session that may write
   scripts/verdify-db.sh prod --tunnel                             # local socket for psycopg/DBeaver
   ```
   It runs `psql` in the pod of the StatefulSet `verdify-db` through `kubectl exec` (authentication in the pod; it never prints
   credentials). Production is the only environment and `verdify-db` the only database.
-  - GOTCHA: `scripts/verdify-db.sh prod < file.sql` does **not** apply (stdin is swallowed). Apply SQL files with
-    `kubectl exec -i -n verdify-prod statefulset/verdify-db -c postgres -- psql -U verdify -d verdify -v ON_ERROR_STOP=1 < file.sql`.
+  - A file on stdin runs. Without `--write` its session is read only, like every other, so PostgreSQL refuses what
+    the file would change. `ON_ERROR_STOP` makes psql stop at the first error.
 - **Deploy (one greenhouse environment):**
   ```text
   pull request with ci green -> merge to main

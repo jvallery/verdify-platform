@@ -213,7 +213,7 @@ def test_build_context_admits_only_the_copy_inputs():
         "api/main.py",
         "ci/validate.Dockerfile",
         "db/schema.sql",
-        "db/qualification/268-planner-bootstrap-candidate.sql",
+        "db/qualification/compressed-chunk-readers.sql",
         "scripts/qualify-component-containment.py",
     ):
         assert _kaniko_excludes(path, rules), path

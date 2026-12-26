@@ -46,7 +46,9 @@ the migration (#1994): every runtime login that may SELECT a hypertable with
 compressed chunks reads its newest compressed window with bound parameters, and
 every login that reaches a bloom-indexed hypertable, directly or through views,
 holds EXECUTE on the bloom sparse-index functions. A failure refuses the run and
-names the login and the function.
+names the login and the function. Before it, db/qualification/runtime-logins.sql
+runs the start-up check of the five logins that have one, and reads every view
+that a login may read as that login; a failure there ends the session.
 
 The sessions, each one transaction that ends in ROLLBACK:
 
@@ -117,14 +119,15 @@ that pair, and its offsite copy must exist.
 
 On the copy the tool sets these timeouts in the copy's connection string itself
 (``--first-command-lock-timeout``, ``--first-command-statement-timeout``). On
-production, scripts/verdify-db.sh runs psql in the database pod and passes no
-environment, so the timeouts go in the connection string of ``--psql``. An armed
+production, scripts/verdify-db.sh runs psql in the database pod and passes none
+of the caller's environment, so the timeouts go in the connection string of
+``--psql``, and ``--write`` lets the sessions write before they roll back. An armed
 run on production, under the "Exclusive-lock windows" procedure in
 docs/runbooks/laptop-operator.md::
 
     python3 scripts/qualify-migration-successor.py db/migrations/NNN-....sql \\
         --target production \\
-        --psql "bash scripts/verdify-db.sh prod -d \\"dbname=verdify options='-c lock_timeout=8s -c statement_timeout=120s'\\"" \\
+        --psql "bash scripts/verdify-db.sh prod --write -d \\"dbname=verdify options='-c lock_timeout=8s -c statement_timeout=120s'\\"" \\
         --kubectl "kubectl --context <cluster>" \\
         --arm-extension-update X.Y.Z --expect-extension-version X.Y.Z \\
         --verified-backup verdify-YYYYMMDDTHHMMSSZ --verified-backup-sha256 SHA256 --probe-only
@@ -174,9 +177,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "db/migrations"
+# Read only: enough for the readback of a run on the copy. The sessions of --target production write and roll back.
 DEFAULT_PSQL = "bash scripts/verdify-db.sh prod"
+PRODUCTION_PSQL = DEFAULT_PSQL + " --write"
 # The compressed-chunk reader check (#1994), appended to the final session.
 READER_CHECK = ROOT / "db/qualification/compressed-chunk-readers.sql"
+# The start-up checks of the logins and a read of each view by each login, before it. It raises on a failure.
+LOGIN_CHECK = ROOT / "db/qualification/runtime-logins.sql"
 # A session ends within this many seconds of its inner psql exiting (#1739): the copy's psql runs under a wrapper that
 # reports its exit on stderr, and a kubectl exec stream that stays open after it is ended.
 INNER_EXIT = "verdify-qualify-inner-exit"
@@ -1311,7 +1318,10 @@ def qualify(
     first = [applied_first(path) for path in apply_first]
     checks = None if native_fixture is None else native_checks(native_fixture)
     if reader_check:
-        readers_sql = reader_checks()
+        refuse_self_committing(LOGIN_CHECK)
+        login_sql = LOGIN_CHECK.read_text()
+        refuse_transaction_control(login_sql)
+        readers_sql = login_sql + reader_checks()
         checks = readers_sql if checks is None else checks + ("" if checks.endswith("\n") else "\n") + readers_sql
     chained = bool(first or prelock)
     # A predecessor's DROP of what the successor recreates is still locked first: it exists now.
@@ -1506,9 +1516,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--namespace", default="verdify-prod")
     parser.add_argument(
         "--psql",
-        default=DEFAULT_PSQL,
-        help=f"command prefix that runs psql on production (default: {DEFAULT_PSQL}); with --target copy only the "
-        "readback uses it",
+        help=f"command prefix that runs psql on production; with --target copy only the readback uses it (default: "
+        f"{DEFAULT_PSQL}, read only), with --target production every session does (default: {PRODUCTION_PSQL})",
     )
     args = parser.parse_args(argv)
     try:
@@ -1520,7 +1529,7 @@ def main(argv: list[str] | None = None) -> int:
         report = run_on(
             args.migration,
             args.fixture,
-            shlex.split(args.psql),
+            shlex.split(args.psql or (DEFAULT_PSQL if args.target == "copy" else PRODUCTION_PSQL)),
             probe_only=args.probe_only,
             apply_first=args.apply_first,
             native_fixture=args.native_fixture,
