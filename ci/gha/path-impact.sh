@@ -16,7 +16,7 @@ ci_fetch_history
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 ci_classify "$out" "$@"
-for flag in dashboard-check firmware-check climate-law-year full; do
+for flag in dashboard-check firmware-check climate-law-year pin-origin full; do
   case "$(cat "$out/$flag")" in
     true|false) ;;
     *) echo "path impact wrote no boolean ${flag}" >&2; exit 1 ;;

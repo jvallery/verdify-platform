@@ -22,6 +22,7 @@
 #               CI plumbing changes
 #   dashboard-check  the five dashboard parts run only when the dashboard, its
 #               contract or a source of its words table changes
+#   pin-origin  where a changed image digest comes from; whenever deploy/ or the check changes
 #   climate-law-year  validate-containment-firmware simulates the full weather year,
 #               or two weeks of each season when every changed file lies outside the
 #               simulation (ci/gha/validate.sh asks for the form and checks it)
@@ -100,6 +101,7 @@ jobs:
       validate-parts: ${{ steps.impact.outputs.validate-parts }}
       firmware-check: ${{ steps.impact.outputs.firmware-check }}
       dashboard-check: ${{ steps.impact.outputs.dashboard-check }}
+      pin-origin: ${{ steps.impact.outputs.pin-origin }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -147,14 +149,36 @@ jobs:
       runner: verdify-platform-ci-gate
       timeout-minutes: 10
 
+  # Every image digest that a pull request moves was built from a commit on main and is not older than
+  # the one it replaces, unless the pull request says rollback. On both paths: a pin inside a larger
+  # change is checked too. A direct job, because only this one may read the logs of the build runs
+  # (actions: read) and the reusable checks workflow passes no token to its command.
+  pin-origin:
+    name: ci / pin-origin
+    needs: [trusted-precheck, path-impact]
+    if: ${{ needs.path-impact.outputs.pin-origin == 'true' }}
+    runs-on: verdify-platform-ci-gate
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ci/gha/pin-origin.sh
+
   validate:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins, pin-origin]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: validate
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }} pin-origin=${{ needs.path-impact.outputs.pin-origin == 'false' && 'not-impacted' || needs.pin-origin.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
@@ -162,23 +186,23 @@ jobs:
   # platform-static and platform-tests aggregate the validate parts (#1716 C2).
   platform-static:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins, pin-origin]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: platform-static
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }} pin-origin=${{ needs.path-impact.outputs.pin-origin == 'false' && 'not-impacted' || needs.pin-origin.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
   platform-tests:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins, pin-origin]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: platform-tests
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }} pin-origin=${{ needs.path-impact.outputs.pin-origin == 'false' && 'not-impacted' || needs.pin-origin.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 
@@ -221,12 +245,12 @@ jobs:
   # firmware-logic aggregates the validate parts too: containment-firmware runs its suites (#1716 C2).
   firmware-logic:
     name: ci
-    needs: [trusted-precheck, path-impact, validate-part, validate-pins]
+    needs: [trusted-precheck, path-impact, validate-part, validate-pins, pin-origin]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/estate-checks.yml
     with:
       name: firmware-logic
-      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }}
+      run: bash ci/gha/require-success.sh path-impact=${{ needs.path-impact.result }} validate-parts=${{ needs.path-impact.outputs.validate-parts == '[]' && 'not-impacted' || needs.validate-part.result }} validate-pins=${{ needs.path-impact.outputs.light != 'pins' && 'not-impacted' || needs.validate-pins.result }} pin-origin=${{ needs.path-impact.outputs.pin-origin == 'false' && 'not-impacted' || needs.pin-origin.result }}
       runner: verdify-platform-ci-gate
       timeout-minutes: 5
 

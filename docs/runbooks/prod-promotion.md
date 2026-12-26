@@ -88,7 +88,8 @@ scripts/verdify-db.sh prod -c "SELECT max(seq) FROM schema_migrations WHERE sour
 
 ## Rollback
 
-Revert the merge of the image pull request, but keep a `verdify-migrate` digest that contains every applied migration
+Revert the merge of the image pull request, with a new pull request whose title begins with rollback (without it
+the check `pin-origin` refuses the older digests), but keep a `verdify-migrate` digest that contains every applied migration
 (migrations run forward only), then run the full sync and `scripts/k3s-smoke.sh smoke` against the rolled-back API
 digest. The digests that you went back from are now in no pull request: see "How images are built" before the next
 release.

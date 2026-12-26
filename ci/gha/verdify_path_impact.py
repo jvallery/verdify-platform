@@ -111,6 +111,15 @@ CHECKS = {
     # The climate law simulation's full weather year in validate-containment-firmware
     # (#2216): any path, unless climate_law_year() finds that all of them lie outside it.
     "climate-law-year": ("**",),
+    # Where a changed image digest comes from (ci/gha/pin_origin.py). It reads every file below
+    # deploy/, so it also runs when a pin is only a part of a larger change.
+    "pin-origin": (
+        "deploy/**",
+        "ci/gha/pin-origin.sh",
+        "ci/gha/pin_origin.py",
+        "ci/gha/lib.sh",
+        ".github/workflows/ci.yml",
+    ),
 }
 # Paths outside the climate law simulation (firmware/test/climate_law_sim.py): it neither
 # reads nor compiles them, and nothing in them starts it. A pull request that changes
