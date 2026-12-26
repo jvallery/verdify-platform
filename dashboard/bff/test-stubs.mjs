@@ -83,6 +83,7 @@ export async function startIssuer() {
     issued: [],
     mode: "up",
     tokenMode: "ok",
+    badSignature: false,
     base: "",
     issuer: "",
     /** @type {() => Promise<void>} */
@@ -104,7 +105,9 @@ export async function startIssuer() {
   const jwt = (claims) => {
     const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "stub" })).toString("base64url");
     const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
-    return `${header}.${payload}.${sign("sha256", Buffer.from(`${header}.${payload}`), privateKey).toString("base64url")}`;
+    const signature = sign("sha256", Buffer.from(`${header}.${payload}`), privateKey);
+    if (stub.badSignature) signature[0] ^= 1;
+    return `${header}.${payload}.${signature.toString("base64url")}`;
   };
   const server = createServer(async (req, res) => {
     const body = (await readAll(req)).toString("utf8");
@@ -173,6 +176,7 @@ export async function startOperatorApi() {
     sessions: new Map(),
     hold: false,
     drop: 0,
+    deleteStatus: 204,
     url: "",
     /** @type {() => Promise<void>} */
     close: async () => {},
@@ -207,6 +211,7 @@ export async function startOperatorApi() {
       return json(res, 201, { token, expires_at: new Date(Date.now() + 43_200_000).toISOString() });
     }
     if (path === "/internal/sessions/current" && req.method === "DELETE") {
+      if (stub.deleteStatus !== 204) return problemJson(res, stub.deleteStatus, "unavailable");
       stub.sessions.delete(session ?? "");
       res.writeHead(204).end();
       return;

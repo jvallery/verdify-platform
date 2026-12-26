@@ -225,6 +225,14 @@ test("CSV of these entries: one row each with the header, quoted where it must b
   expect(logCsvName(rows)).toBe("verdify-activity-2026-11-02.csv");
 });
 
+test.each(["=1+1", "+1", "-1", "@SUM(1)", "\tvalue", "\rvalue", '=SUM(1,2)+"x"'])("activity CSV protects a text cell beginning with %j", (value) => {
+  const safe = `'${value}`;
+  const expected = /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  const csv = logCsv([entry({ reason: value, request_id: value })], CATALOG, { username: "reader", display_name: "Reader" });
+  expect(csv).toContain(`,${expected},`);
+  expect(csv).toContain(`,${expected}\r\n`);
+});
+
 test("the Alerts status line states the one count once: open, acknowledged and resolved; with none open, what the empty list may say", () => {
   expect(alertsStatus({ open: 2, acknowledged: 1, resolved: 3, coverage: "No open alerts" })).toBe("2 open · 1 acknowledged · 3 resolved in 24 h");
   expect(alertsStatus({ open: 0, acknowledged: 0, resolved: 3, coverage: "No open alerts" })).toBe("No open alerts · 3 resolved in 24 h");

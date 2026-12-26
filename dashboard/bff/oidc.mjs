@@ -127,7 +127,11 @@ export function createProvider({ issuer, clientId, clientSecret }, discoveryOpti
     if (configuration) return Promise.resolve(configuration);
     pending ??= client
       .discovery(new URL(issuer), clientId, clientSecret, undefined, { timeout: OIDC_TIMEOUT_S, ...discoveryOptions })
-      .then((discovered) => (configuration = discovered))
+      .then((discovered) => {
+        // Validate the ID token's signature as well as its claims, even on the direct token response.
+        client.enableNonRepudiationChecks(discovered);
+        return (configuration = discovered);
+      })
       .finally(() => { pending = null; });
     return pending;
   };
@@ -271,7 +275,12 @@ export function authRoutes({ publicOrigin, provider, seal, operator }) {
     const token = sessionToken(req);
     if (token) {
       res.locals.logFields.session = shortHash(token);
-      await operator.deleteSession(token, res.locals.requestId).catch(() => false);
+      if (!await operator.deleteSession(token, res.locals.requestId).catch(() => false)) {
+        // Deletion is idempotent. Retry once, and put only its outcome on the request's single log line.
+        delete res.locals.logFields.session;
+        const deleted = await operator.deleteSession(token, res.locals.requestId).catch(() => false);
+        res.locals.logFields.session_delete = deleted ? "retried" : "failed_after_retry";
+      }
     }
     clearSessionCookie(res);
     let location = "/";

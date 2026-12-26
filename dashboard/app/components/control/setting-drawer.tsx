@@ -105,9 +105,6 @@ export function SettingDrawer({ setting, onClose }: { setting: Setting; onClose:
   const [typed, setTyped] = useState<string | null>(null);
   // One write at a time from this drawer: Revert has its own hook, so Save and Release wait for it, as it waits for them.
   const [reverting, setReverting] = useState(false);
-  // A guardrail saves on a second press, after its rule is shown.
-  const guardrail = setting.help?.guardrail === true;
-  const [confirming, setConfirming] = useState(false);
   const readbackStale = useReadbackStale();
   const { editTo } = useSettingEdit();
   const catalog = useSettingsRead();
@@ -119,11 +116,6 @@ export function SettingDrawer({ setting, onClose }: { setting: Setting; onClose:
       return;
     }
     setTyped(null);
-    if (guardrail && !confirming) {
-      setConfirming(true);
-      return;
-    }
-    setConfirming(false);
     void write.save({ value, manual: MANUAL_DEFAULT, reason: reason.trim() || null });
   };
   const release = () => void write.release({ reason: reason.trim() || null });
@@ -154,7 +146,7 @@ export function SettingDrawer({ setting, onClose }: { setting: Setting; onClose:
       {notReporting && <p className="state-note">Save still works: the change applies when the controller reports again.</p>}
       <SettingHelpPanel setting={setting} editTo={editTo} labelOf={labelOf} />
     </div>}
-    onSave={save} saving={write.sending} saveDisabled={reverting} saveLabel={confirming ? "Confirm guardrail change" : "Save"}
+    onSave={save} saving={write.sending} saveDisabled={reverting}
     error={switchError ?? formError(write.error, setting.kind === "switch" ? ["reason"] : ["value", "reason"])}
     actions={releasable ? <Button write onClick={release} disabled={write.sending || reverting}>Release</Button> : undefined}
     below={host ? undefined : <>
@@ -164,8 +156,5 @@ export function SettingDrawer({ setting, onClose }: { setting: Setting; onClose:
     {field}
     {!readOnly && releasable && <p className="state-note ctl-release-note">Release drops the value an operator set; the host then sends the setting's own value again.</p>}
     {!readOnly && <Reason value={reason} onChange={setReason} error={errorFor(write.error, "reason")} />}
-    {confirming && <p className="notice notice-warn ctl-guardrail-confirm" role="alert">
-      <strong>This is a hard guardrail.</strong> {setting.help?.caution} Press Confirm guardrail change to save it.
-    </p>}
   </EditDrawer>;
 }

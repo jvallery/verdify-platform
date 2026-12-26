@@ -215,6 +215,23 @@ test("a missing, tampered, expired or foreign login cookie, a state mismatch or 
   expect(sessionCalls()).toEqual([]);
 });
 
+test.each([
+  ["nonce", { nonce: "another-login" }],
+  ["audience", { aud: "another-client" }],
+  ["issuer", { iss: "https://other.example/" }],
+  ["expiry", { exp: 1 }],
+  ["signature", {}],
+])("an ID token with a wrong %s is refused before a session is created", async (field, claims) => {
+  issuer.badSignature = field === "signature";
+  const { callback } = await signIn(bff.app, issuer, { claims: { groups: [OPERATORS], ...claims } });
+  expect(callback.status).toBe(400);
+  expect(callback.text).toContain("<h1>Sign-in didn't complete</h1>");
+  expect(tokenCalls()).toHaveLength(1);
+  expect(sessionCalls()).toEqual([]);
+  expect([...setCookies(callback).keys()]).toEqual([LOGIN_COOKIE]);
+  expect(setCookies(callback).get(LOGIN_COOKIE)?.attributes).toContain(EXPIRED);
+});
+
 test("Authentik refusing the code answers 400; Authentik or the operator API unreachable answers 503", async () => {
   issuer.tokenMode = "error";
   const refused = await signIn(bff.app, issuer, { claims: { groups: [OPERATORS] } });
@@ -292,6 +309,29 @@ test("POST /auth/logout needs the exact Origin, deletes the session through INT-
   expect(bff.lines.at(-1)).toEqual({
     service: "verdify-dashboard-web", route: "/auth/logout", status: 303, duration_ms: expect.any(Number), request_id: deleted.headers["x-request-id"], session: shortHash(token),
   });
+});
+
+test.each(["lost answer", "repeated connection failure", "server refusal", "timeout"])("sign-out retries once after %s, logs only the outcome and still clears the cookie", async (failure) => {
+  if (failure === "timeout") {
+    bff.app.locals.close();
+    bff = startBff(bffEnv({ issuer: issuer.issuer, api: api.url }), { upstreamTimeoutMs: 20 });
+    api.hold = true;
+  }
+  const token = api.session("operator");
+  api.drop = failure === "lost answer" ? 1 : failure === "repeated connection failure" ? 2 : 0;
+  api.deleteStatus = failure === "server refusal" ? 503 : 204;
+  const response = await request(bff.app).post("/auth/logout").set("Host", HOST).set("Origin", ORIGIN).set("Cookie", `${SESSION_COOKIE}=${token}`);
+  expect(response.status).toBe(303);
+  expect(setCookies(response).get(SESSION_COOKIE)?.value).toBe("");
+  expect(setCookies(response).get(SESSION_COOKIE)?.attributes).toContain(EXPIRED);
+  expect(sessionCalls()).toHaveLength(2);
+  expect(sessionCalls().every((call) => call.method === "DELETE" && call.headers["x-dashboard-session"] === token)).toBe(true);
+  expect(api.sessions.has(token)).toBe(failure !== "lost answer");
+  expect(bff.lines).toEqual([{
+    service: "verdify-dashboard-web", route: "/auth/logout", status: 303, duration_ms: expect.any(Number),
+    request_id: expect.any(String), session_delete: failure === "lost answer" ? "retried" : "failed_after_retry",
+  }]);
+  for (const value of [token, shortHash(token), CLIENT_SECRET, COOKIE_SECRET, OPERATOR_API_TOKEN]) expect(JSON.stringify(bff.lines)).not.toContain(value);
 });
 
 test("while discovery fails, sign-in answers 503 and sign-out still deletes and clears, then goes to /; the next sign-in retries", async () => {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { expect, test } from "vitest";
-import { TIME_HEADER, csvCell, csvFilename, csvText, seriesCsvBlock, windowCsv } from "./csv";
+import { TIME_HEADER, csvCell, csvFilename, csvText, seriesCsvBlock, tableCsv, windowCsv } from "./csv";
 import metricsFixture from "./fixtures/metrics.json";
 import holeFixture from "./fixtures/series-hole.json";
 import { load } from "./fixtures/uplot-mock";
@@ -10,6 +10,14 @@ const metrics = load<MetricDef[]>(metricsFixture);
 const metric = (key: string) => metrics.find((item) => item.key === key)!;
 const epoch = (instant: string) => Date.parse(instant) / 1000;
 const rows = (text: string) => text.replace(/^\uFEFF/, "").split("\r\n").filter(Boolean).map((line) => line.split(","));
+
+test.each(["=1+1", "+1", "-1", "@SUM(1)", "\tvalue", "\rvalue", '=SUM(1,2)+"x"'])("chart and table CSV keep %j as text, with real negatives still numeric", (value) => {
+  const safe = `'${value}`;
+  const expected = /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  expect(tableCsv([value], [[value, -1.5, 2, null, NaN]])).toBe(`\uFEFF${expected}\r\n${expected},-1.5,2,,\r\n`);
+  expect(csvText({ t: [0], columns: [{ header: value, values: [value] }, { header: "number", values: [-1.5] }] }))
+    .toBe(`\uFEFF${TIME_HEADER},${expected},number\r\n1969-12-31T17:00:00-07:00,${expected},-1.5\r\n`);
+});
 
 test("CSV of this window: exactly the plotted columns, local times with offsets, empty cells for gaps", () => {
   const series = load<Series>(holeFixture);

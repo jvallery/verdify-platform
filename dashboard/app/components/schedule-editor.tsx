@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { checkedLabel } from "../lib/line-checks";
 import { lineById, lineDisplayName } from "../lib/lines";
-import { newIdempotencyKey, type IrrigationLine, type IrrigationStatus, type Schedule, type ScheduleAgenda } from "../lib/operator-api";
+import type { IrrigationLine, IrrigationStatus, Schedule, ScheduleAgenda } from "../lib/operator-api";
 import { PAST_CAP_TEXT, previewSchedule, weekdayOf, type ScheduleDraft } from "../lib/schedule-preview";
 import { outOfRange, parseWhole, rangeText } from "../lib/setting-values";
 import { PHYSICAL_LINES, SCHEDULE_LINES, amountWords, daysWords, physicalOf, startWords } from "../lib/water";
@@ -255,11 +255,10 @@ export function ScheduleEditor({ slotId, schedule, agenda, status, today, now, o
     if (!numbers || !start || Object.keys(errors).length > 0) return;
     busy.current = true;
     setSaving(true);
-    const keys = { check: newIdempotencyKey(), write: newIdempotencyKey() };
     try {
       if (askCheck && form.checked) {
         const note = form.note.trim();
-        const checked = await checkWrite.send({ line_id: form.lineId }, { checked: true, ...(note ? { check_note: note } : {}) }, keys.check);
+        const checked = await checkWrite.send({ line_id: form.lineId }, { checked: true, ...(note ? { check_note: note } : {}) });
         if (!checked.ok) { said(checked.error); return; }
         setCheckedLine(form.lineId);
       }
@@ -270,7 +269,7 @@ export function ScheduleEditor({ slotId, schedule, agenda, status, today, now, o
         // An edit always carries the label, so clearing it clears it; a new one with none has none.
         ...(label || slotId !== null ? { label } : {}), ...(reason ? { reason } : {}),
       };
-      const outcome = slotId === null ? await createWrite.send({}, body, keys.write) : await updateWrite.send({ slot_id: slotId }, body, keys.write);
+      const outcome = slotId === null ? await createWrite.send({}, body) : await updateWrite.send({ slot_id: slotId }, body);
       if (!outcome.ok) { said(outcome.error); return; }
       toast.show({
         message: `Requested ${label || "the schedule"} on ${lineDisplayName(form.lineId)}`,

@@ -40,16 +40,25 @@ test("NumberField: a decimal input with its unit and the hint \"Allowed 0.50–2
   expect(boundsHint(null, null, null, null)).toBeNull();
 });
 
+test("NumberField steppers name their own fields, including rich labels", () => {
+  renderUi(<><NumberField label={<strong>Temperature</strong>} value="20" step={1} onChange={() => {}} />
+    <NumberField label="Humidity" value="60" step={1} onChange={() => {}} /></>);
+  for (const field of ["Temperature", "Humidity"]) {
+    expect(screen.getByRole("button", { name: `Increase by 1 ${field}` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: `Decrease by 1 ${field}` })).toBeTruthy();
+  }
+});
+
 test("NumberField: − and + move one step from the typed value without snapping, kept inside min and max", () => {
   renderUi(<Kpa />);
   const input = screen.getByLabelText("New value") as HTMLInputElement;
-  fireEvent.click(screen.getByRole("button", { name: "Increase by 0.05" }));
+  fireEvent.click(screen.getByRole("button", { name: "Increase by 0.05 New value" }));
   expect(input.value).toBe("1.58");
-  fireEvent.click(screen.getByRole("button", { name: "Decrease by 0.05" }));
-  fireEvent.click(screen.getByRole("button", { name: "Decrease by 0.05" }));
+  fireEvent.click(screen.getByRole("button", { name: "Decrease by 0.05 New value" }));
+  fireEvent.click(screen.getByRole("button", { name: "Decrease by 0.05 New value" }));
   expect(input.value).toBe("1.48");
   fireEvent.change(input, { target: { value: "2.48" } });
-  fireEvent.click(screen.getByRole("button", { name: "Increase by 0.05" }));
+  fireEvent.click(screen.getByRole("button", { name: "Increase by 0.05 New value" }));
   expect(input.value).toBe("2.50");
   expect(stepValue("", 1, { min: 0.5, max: 2.5, step: 0.05 })).toBe("0.50");
   expect(stepValue("abc", -1, { step: 30 })).toBe("0");
