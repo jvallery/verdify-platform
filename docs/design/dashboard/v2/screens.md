@@ -90,7 +90,7 @@ Retired from this page: target fields, widths, "Let Iris change this", the night
 
 | # | Block | Shows | Reads and writes |
 |---|---|---|---|
-| 1 | Now | The verdict (Running, Refused: reason, Not wanted) and the price against the limit on one bar: the price the controller computes now, the limit as a mark, "no outdoor reading" when there is no price | API-30 (`drying`) |
+| 1 | Now | The verdict (Running, Refused: reason, Not wanted) and the price against the limit on one bar: the price the controller computes now, the limit as a mark, "no price" when absent. The answer names a missing outdoor reading or outdoor air that is not drier only when the decision's evidence says so | API-30 (`inputs`, `drying`) |
 | 2 | The limit (owner) | The limit in force on the controller, where it comes from (set by the owner, or the controller's default), a stepper on its step with its range, Save, and the readback. Two sentences on what raising or lowering it does | API-30, API-09, API-10 (`dry_cost_limit_kwh_per_kg`) |
 | 3 | Price against limit | A chart over 24 h, 72 h, 7 d or 31 d: the price, the limit as a stepped line, refused spans shaded; under it a lane of the decision (running, refused by reason, not wanted) | API-31 (`cost`, `drying`) |
 | 4 | By day | Per day for 30 days: hours of drying, runs, water removed (kg), heat spent (kWh) and the price paid (kWh per kg) as daily bars; hours wanted but refused, stacked by reason; furnace starts after drying. A restart that lost meter counts marks its day as a lower bound | API-32 (`drying`) |
@@ -116,7 +116,7 @@ As today (site summary, a card per zone with its lines, running now, caps and th
   its card, in the page's answer and on Now: "Wall drip has had no water for 35 days." A line with no schedule raises no
   warning and says when it last had water. Reads API-IRR-01 (`circuits[].no_water_days`).
 - The soft daily budget for mist and fog shows its value with Change, which opens that setting; the hard daily
-  limit says plainly that nothing is exempt from it.
+  limit says plainly that emergency fog is exempt from it.
 - Zone order and the choice of zone are described as the controller does it: a fixed order (centre, south, west,
   east) against the one house band, with a turn for a zone that has waited 10 minutes.
 - Every string written for the bridge period before the irrigation engine is deleted.
