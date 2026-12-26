@@ -125,7 +125,6 @@ NOT_READ = {
     "scripts/qualify-v2-restored-interface.sql",
     # A drawing of the foreign keys that is made from a live database, and its test.
     "verdify_schemas/RELATIONSHIPS.md",
-    "verdify_schemas/tests/test_relationships.py",
 }
 
 

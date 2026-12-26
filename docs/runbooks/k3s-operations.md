@@ -220,7 +220,7 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
 - **Never wrap a self-committing migration in an outer `BEGIN..ROLLBACK`** (the 2026-05-30 live-commit incident).
   Use `make migration-rollback-safety` and `scripts/check_migration_rollback_safety.py`.
 - **Schema changes land first, consumers next; one migration at a time;** the drift guards
-  (`verdify_schemas/tests/test_drift_guards.py`) are the wire protocol.
+  (`tests/test_dashboard_db_drift_guards.py`) are the wire protocol.
 - **Grafana:** the provisioner reloads every 300 s; verify from the public `/render`, not the localhost
   port-forward API; server-side apply the large dashboards ConfigMap (client-side apply exceeds the annotation
   limit).
