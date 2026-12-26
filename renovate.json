@@ -17,6 +17,18 @@
   ],
   "packageRules": [
     {
+      "description": "Dashboard: update ESLint and its recommended JavaScript rules together.",
+      "matchFileNames": [
+        "dashboard/**"
+      ],
+      "matchPackageNames": [
+        "eslint",
+        "@eslint/js"
+      ],
+      "groupName": "dashboard ESLint",
+      "separateMajorMinor": false
+    },
+    {
       "description": "Python (#2217): the bot only refreshes uv.lock (pep621 below). The ranges and exact pins in pyproject.toml are changed by hand.",
       "matchManagers": [
         "pep621"
