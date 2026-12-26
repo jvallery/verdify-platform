@@ -254,6 +254,7 @@ if in_part pure-logic; then
     tests/test_prod_sync_order_and_claims.py
     tests/test_prod_sync_paused.py
     tests/test_psql_verdify_backend.py
+    tests/test_verdify_db_sh.py
     tests/test_public_output_guard.py
     tests/test_public_output_policy.py
     tests/test_release_dockerfile_base_pins.py

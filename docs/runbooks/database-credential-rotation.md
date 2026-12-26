@@ -71,7 +71,7 @@ No service logs in as the owner, so nothing restarts. Until step 1 is done, the 
 1. Give the role the new password. `\password` asks twice and sends only a verifier. Type it into an interactive session:
 
    ```sh
-   scripts/verdify-db.sh prod          # then: \password verdify
+   scripts/verdify-db.sh prod --write  # then: \password verdify
    ```
 
    Do not make another owner role: `verdify` owns every relation.
@@ -108,7 +108,7 @@ password, and the sync fails. So take the old password away and let the hook ins
 2. Take the password away. From here on the login cannot open a new connection:
 
    ```sh
-   scripts/verdify-db.sh prod -c "ALTER ROLE verdify_<name>_runtime_login PASSWORD NULL;"
+   scripts/verdify-db.sh prod --write -c "ALTER ROLE verdify_<name>_runtime_login PASSWORD NULL;"
    ```
 
 3. Run the full sync at once, at the commit that production has, or at the commit with the new Secret name. The hook

@@ -146,6 +146,33 @@ def test_each_login_attests_itself_and_not_another_duty(campaign_dsn, duty):
     asyncio.run(body())
 
 
+def test_each_login_reads_every_view_that_it_may_read(campaign_dsn):
+    """A view that calls a function its reader may not call fails only when that login reads it."""
+    start_up, views, check = (ROOT / "db/qualification/runtime-logins.sql").read_text().partition("DO $views$")
+    check = views + check
+
+    async def body():
+        owner = await asyncpg.connect(campaign_dsn, user=OWNER)
+        try:
+            # The seals of the first login cannot match here (see above), and the check says so.
+            with pytest.raises(asyncpg.RaiseError, match="verdify_api_runtime_login fails its start-up check"):
+                await owner.execute(start_up)
+            await owner.execute(check)
+            await owner.execute(
+                """BEGIN;
+                CREATE FUNCTION public.fn_closed() RETURNS int LANGUAGE sql VOLATILE AS 'SELECT 1';
+                REVOKE ALL ON FUNCTION public.fn_closed() FROM PUBLIC;
+                CREATE VIEW verdify_grafana_runtime.v_broken AS SELECT public.fn_closed();
+                GRANT SELECT ON verdify_grafana_runtime.v_broken TO verdify_grafana_runtime"""
+            )
+            with pytest.raises(asyncpg.RaiseError, match="verdify_grafana_runtime_login cannot read .*v_broken"):
+                await owner.execute(check)
+        finally:
+            await owner.close()
+
+    asyncio.run(body())
+
+
 def test_the_ingestor_starts_with_the_rights_that_its_second_login_has(campaign_dsn, monkeypatch):
     """The ingestor and the hook of this login refuse a function on neither of their lists, and the ingestor then stops."""
     for name in ("DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME"):

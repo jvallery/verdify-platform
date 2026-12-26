@@ -643,11 +643,22 @@ def test_preconditions_that_go_bad_after_the_first_read_stop_the_next_armed_sess
     assert statements(sent) == ([] if stage == "probe" else ["probe"])
 
 
+def test_only_the_sessions_of_a_run_on_production_may_write(monkeypatch, capsys):
+    seen = []
+    for name in ("qualify", "qualify_on_copy"):
+        monkeypatch.setattr(qualifier, name, lambda migration, fixture, psql, **options: seen.append(psql) or {})
+    read_only = ["bash", "scripts/verdify-db.sh", "prod"]
+    for arguments in ([], ["--target", "production"], ["--target", "production", "--psql", "psql -X"]):
+        assert qualifier.main(["db/migrations/281-x.sql", *arguments]) == 0
+    assert seen == [read_only, [*read_only, "--write"], ["psql", "-X"]]
+    capsys.readouterr()
+
+
 def test_the_documented_armed_transport_carries_the_bounds_as_startup_options():
     line = next(line for line in qualifier.__doc__.splitlines() if "--psql" in line and "verdify-db.sh" in line)
     psql = shlex.split(shlex.split(line.strip().removesuffix("\\"))[1])
-    assert psql[:4] == ["bash", "scripts/verdify-db.sh", "prod", "-d"]
-    assert psql[4] == (
+    assert psql[:5] == ["bash", "scripts/verdify-db.sh", "prod", "--write", "-d"]
+    assert psql[5] == (
         "dbname=verdify options='-c lock_timeout="
         + qualifier.FIRST_COMMAND_LOCK_TIMEOUT
         + " -c statement_timeout="

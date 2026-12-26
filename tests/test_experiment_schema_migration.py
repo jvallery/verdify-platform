@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,13 @@ def test_the_baseline_stamps_each_file_up_to_206_and_no_later_one():
         for path in sorted(MIGRATIONS.glob("*.sql"))
         if int(path.name[:3]) <= 206
     ]
+
+
+def test_the_baseline_file_is_what_its_generator_writes():
+    made = subprocess.run(
+        ["bash", REPO_ROOT / "scripts/gen-ledger-backfill.sh", "--stdout"], capture_output=True, text=True, check=True
+    )
+    assert made.stdout == BACKFILL_SQL.read_text()
 
 
 def test_migrate_image_carries_migrations_and_runner():

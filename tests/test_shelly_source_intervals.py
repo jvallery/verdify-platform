@@ -21,6 +21,180 @@ from ingestor import shelly_energy as energy
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "db/migrations/248-shelly-source-interval-accounting.sql"
 NOW = datetime(2026, 8, 14, 12, tzinfo=UTC)
+# What migration 194 needs. It stands here and not in an SQL file, so that nobody can send it to a real database.
+BEFORE_194 = """
+CREATE TABLE public.greenhouses (id text PRIMARY KEY);
+CREATE TABLE public.climate (
+    ts timestamptz NOT NULL,
+    greenhouse_id text,
+    water_total_gal double precision
+);
+CREATE TABLE public.water_meter_events (
+    id bigserial PRIMARY KEY,
+    ts timestamptz NOT NULL,
+    greenhouse_id text DEFAULT 'vallery' REFERENCES public.greenhouses(id),
+    source text NOT NULL DEFAULT 'climate.water_total_gal',
+    meter_id text NOT NULL DEFAULT 'main_pulse',
+    event_type text NOT NULL CHECK (event_type IN ('initial', 'delta', 'reset', 'phantom_zero')),
+    prior_total_gal double precision,
+    total_gal double precision,
+    delta_gal double precision NOT NULL DEFAULT 0,
+    quality_flag text NOT NULL DEFAULT 'ok',
+    raw jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (ts, source, meter_id, event_type)
+);
+CREATE TABLE public.equipment_state (
+    ts timestamptz NOT NULL,
+    equipment text NOT NULL,
+    state boolean NOT NULL,
+    greenhouse_id text DEFAULT 'vallery'
+);
+CREATE TABLE public.system_state (
+    ts timestamptz NOT NULL,
+    entity text NOT NULL,
+    value text NOT NULL,
+    greenhouse_id text DEFAULT 'vallery'
+);
+CREATE TABLE public.energy (
+    ts timestamptz NOT NULL,
+    watts_total double precision,
+    watts_heat double precision,
+    watts_fans double precision,
+    watts_other double precision,
+    kwh_today double precision,
+    greenhouse_id text DEFAULT 'vallery'
+);
+CREATE TABLE public.daily_summary (
+    date date NOT NULL,
+    greenhouse_id text NOT NULL DEFAULT 'vallery',
+    stress_hours_vpd_high double precision,
+    stress_hours_vpd_low double precision,
+    stress_hours_heat double precision,
+    stress_hours_cold double precision,
+    graded_stress_hours_heat double precision,
+    graded_stress_hours_cold double precision,
+    graded_stress_hours_vpd_high double precision,
+    graded_stress_hours_vpd_low double precision,
+    compliance_pct double precision,
+    temp_compliance_pct double precision,
+    vpd_compliance_pct double precision,
+    compliance_v2_attributable_pct double precision,
+    compliance_v2_raw_pct double precision,
+    compliance_v2_unachievable_frac double precision,
+    graded_temp_compliance_pct double precision,
+    graded_vpd_compliance_pct double precision,
+    runtime_irrigation_clean_h double precision,
+    runtime_irrigation_fert_h double precision,
+    runtime_fert_master_h double precision,
+    runtime_heat1_min double precision,
+    runtime_fan1_min double precision,
+    runtime_fan2_min double precision,
+    runtime_fog_min double precision,
+    runtime_vent_min double precision,
+    runtime_grow_light_min double precision,
+    kwh_total double precision,
+    kwh_estimated double precision,
+    therms_estimated double precision,
+    gas_used_therms double precision,
+    water_used_gal double precision,
+    mister_water_gal double precision,
+    cost_electric double precision,
+    cost_gas double precision,
+    cost_water double precision,
+    cost_total double precision,
+    temp_min double precision,
+    temp_max double precision,
+    temp_avg double precision,
+    vpd_min double precision,
+    vpd_max double precision,
+    vpd_avg double precision,
+    dli_final double precision,
+    min_dp_margin_f double precision,
+    dp_risk_hours double precision,
+    PRIMARY KEY (date, greenhouse_id)
+);
+CREATE TABLE public.v_equipment_runtime_daily (
+    day date,
+    equipment text,
+    on_minutes numeric,
+    greenhouse_id text,
+    is_complete_day boolean,
+    start_state_known boolean,
+    is_deploy_gate_eligible boolean,
+    quality text
+);
+CREATE TABLE public.equipment (
+    id serial PRIMARY KEY,
+    greenhouse_id text NOT NULL REFERENCES public.greenhouses(id),
+    slug text NOT NULL,
+    is_active boolean NOT NULL DEFAULT true,
+    UNIQUE (greenhouse_id, slug)
+);
+CREATE TABLE public.resource_coefficients (
+    id bigserial PRIMARY KEY,
+    equipment_id integer NOT NULL REFERENCES public.equipment(id),
+    resource_kind text NOT NULL,
+    unit text NOT NULL,
+    nominal_value double precision NOT NULL,
+    lower_bound double precision NOT NULL,
+    upper_bound double precision NOT NULL,
+    coefficient_source text NOT NULL,
+    revision text NOT NULL,
+    evidence_ref text NOT NULL,
+    valid_from timestamptz NOT NULL,
+    valid_to timestamptz,
+    is_model_default boolean NOT NULL DEFAULT false
+);
+
+INSERT INTO public.greenhouses(id) VALUES
+    ('vallery'), ('gap_house'), ('empty_house'), ('partial_house'),
+    ('coarse_house'), ('fert_house'), ('conflict_house'), ('boundary_house');
+
+INSERT INTO public.equipment (greenhouse_id, slug)
+SELECT 'vallery', slug
+FROM unnest(ARRAY[
+    'heat1', 'fan1', 'fan2', 'fog', 'vent',
+    'grow_light_main', 'grow_light_grow'
+]::text[]) AS slug;
+
+-- The old fan revision is valid for historical fixture days; a deliberately
+-- different current revision proves that historical days are not restated.
+INSERT INTO public.resource_coefficients (
+    equipment_id, resource_kind, unit, nominal_value, lower_bound, upper_bound,
+    coefficient_source, revision, evidence_ref, valid_from, valid_to,
+    is_model_default
+)
+SELECT e.id, 'electric_watts', 'W', x.nominal, x.low, x.high,
+       x.source, x.revision, 'fixture:#437',
+       '2020-01-01 00:00:00-07'::timestamptz,
+       (now() AT TIME ZONE 'America/Denver')::date::timestamp
+           AT TIME ZONE 'America/Denver',
+       false
+FROM (VALUES
+    ('heat1'::text, 0.0, 0.0, 0.0, 'measured'::text, 'historical'),
+    ('fan1', 113.0, 102.0, 124.0, 'meter_fit', 'historical_bounded'),
+    ('fan2', 0.0, 0.0, 0.0, 'measured', 'historical'),
+    ('fog', 0.0, 0.0, 0.0, 'measured', 'historical'),
+    ('vent', 0.0, 0.0, 0.0, 'measured', 'historical'),
+    ('grow_light_main', 0.0, 0.0, 0.0, 'measured', 'historical'),
+    ('grow_light_grow', 0.0, 0.0, 0.0, 'measured', 'historical')
+) AS x(slug, nominal, low, high, source, revision)
+JOIN public.equipment e
+  ON e.greenhouse_id = 'vallery' AND e.slug = x.slug;
+
+INSERT INTO public.resource_coefficients (
+    equipment_id, resource_kind, unit, nominal_value, lower_bound, upper_bound,
+    coefficient_source, revision, evidence_ref, valid_from, is_model_default
+)
+SELECT e.id, 'electric_watts', 'W', 999, 900, 1100,
+       'meter_fit', 'current_not_historical', 'fixture:#437',
+       (now() AT TIME ZONE 'America/Denver')::date::timestamp
+           AT TIME ZONE 'America/Denver',
+       true
+FROM public.equipment e
+WHERE e.greenhouse_id = 'vallery' AND e.slug = 'fan1';
+"""
 
 
 def raw(value, at, index=0):
@@ -83,13 +257,12 @@ def isolated_pg(tmp_path):
 def predecessor(isolated_pg):
     q = isolated_pg
     q("CREATE EXTENSION timescaledb")
-    setup = (
-        (ROOT / "db/migrations/tests/test-194-scope-aware-resource-accounting.sql")
-        .read_text()
-        .split("\\i db/migrations/194-scope-aware-resource-accounting.sql")[0]
+    q(
+        "BEGIN;"
+        + BEFORE_194
+        + (ROOT / "db/migrations/194-scope-aware-resource-accounting.sql").read_text()
+        + "\nCOMMIT;"
     )
-    setup = "\n".join(line for line in setup.splitlines() if not line.startswith("\\"))
-    q(setup + "\n" + (ROOT / "db/migrations/194-scope-aware-resource-accounting.sql").read_text() + "\nCOMMIT;")
     q("""SELECT create_hypertable('public.energy','ts',chunk_time_interval=>interval '1 day');
         ALTER TABLE public.energy SET (timescaledb.compress,timescaledb.compress_segmentby='greenhouse_id');
         CREATE ROLE verdify_ingestor_runtime NOLOGIN;

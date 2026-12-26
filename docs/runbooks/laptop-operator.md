@@ -22,7 +22,8 @@ firmware secrets stay in the cluster, and the signed firmware path needs no tool
 
 ```bash
 scripts/verdify-db.sh prod -c "SELECT count(*) FROM climate;"   # one-shot
-scripts/verdify-db.sh prod                                      # interactive psql
+scripts/verdify-db.sh prod                                      # interactive psql, read only
+scripts/verdify-db.sh prod --write                              # a session that may write
 scripts/verdify-db.sh prod --tunnel        # localhost:5433 for asyncpg/psycopg/DBeaver
 ```
 
@@ -31,7 +32,9 @@ it; `--tunnel` prints the kubectl one-liner to export `PGPASSWORD` yourself). ku
 API-server channel, so the in-cluster default-deny NetworkPolicies do not apply. There is no second database: heavy
 analysis uses a dump or an explicitly provisioned disposable copy, not the live writer database.
 
-Start every ad-hoc session with `SET statement_timeout = '5s'; SET default_transaction_read_only = on;`. Run
+A session is read only unless `--write` follows `prod`; that holds for `-c`, a file on stdin and typed SQL. The script
+cannot make a `--tunnel` read only: start its clients with the `PGOPTIONS` that it prints. Start every ad-hoc session
+with `SET statement_timeout = '5s';`. Run
 `EXPLAIN` on any query that is not a copy of one the API already runs, and filter the hypertables (`system_state`,
 `climate`, `setpoint_changes`) by an exact indexed key with `ORDER BY ts DESC LIMIT n`, never by `ILIKE '%…%'` or
 an unbounded `DISTINCT`. Killing the local `kubectl exec` does not stop the query on the server: find its pid in
@@ -135,7 +138,8 @@ Deployment scaled down; the copy takes about five minutes. The run ends its Job,
 claim, volume or snapshot. The copy runs production's image. A migration that needs the next database image names it
 with `--copy-image NAME@sha256:DIGEST`, and the evidence then names it too (`copy_image`). The final session also runs
 the compressed-chunk reader check (`db/qualification/compressed-chunk-readers.sql`) and refuses a migration that
-leaves a runtime login unable to read a compressed hypertable. `--target production` runs the sessions on production
+leaves a runtime login unable to read a compressed hypertable. Before that it runs the start-up checks of the logins and
+reads each view as every login that may (`db/qualification/runtime-logins.sql`). `--target production` runs the sessions on production
 itself, as before; it takes exclusive locks there, so use it only when no copy can be made, and only inside the
 window below.
 
@@ -309,7 +313,7 @@ server's log does not say in which database a job failed:
 
 ```bash
 for db in postgres template1; do
-  scripts/verdify-db.sh prod -X -d "$db" -c "ALTER EXTENSION timescaledb UPDATE TO 'X.Y.Z'"
+  scripts/verdify-db.sh prod --write -X -d "$db" -c "ALTER EXTENSION timescaledb UPDATE TO 'X.Y.Z'"
 done
 ```
 

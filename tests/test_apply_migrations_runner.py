@@ -292,6 +292,40 @@ def test_on_a_real_server_each_run_applies_the_ledger_sql_again_and_a_file_is_st
     assert "095a-suffixed.sql: ledger sha 0000" in edited.stderr
 
 
+def test_on_a_real_server_the_baseline_fills_an_empty_ledger_and_a_second_run_changes_nothing(runner_env, isolated_pg):
+    bin_dir, socket = os.environ["SCORECARD_TEST_PG_BIN"], isolated_pg("SHOW unix_socket_directories")
+    migrations = runner_env["tmp"] / "numbered"
+    migrations.mkdir()
+    newest = "206-water-est-completed-day-guard.sql"  # the last file of the baseline
+    (migrations / newest).write_bytes((REPO_ROOT / "db/migrations" / newest).read_bytes())
+    (migrations / "207-later.sql").write_text("CREATE TABLE fixture_later (id int);\n")
+    isolated_pg("CREATE TABLE public.climate (ts timestamptz)")  # a database in use, and it has no ledger yet
+    run = _run(
+        runner_env,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        DB_HOST=socket,
+        DB_PORT="55472",
+        DB_NAME="postgres",
+        DB_USER="scorecard_fixture",
+        VERDIFY_MIGRATIONS_DIR=migrations,
+        VERDIFY_MIGRATE_ALLOW_BASELINE="1",
+    )
+    assert run.returncode == 0, run.stderr
+    assert "plan: 1 pending, 1 already ledgered" in run.stdout
+    counts = "SELECT stamp_method, count(*) FROM schema_migrations GROUP BY 1 ORDER BY 1"
+    assert isolated_pg(counts).splitlines() == ["baseline|214", "runner|1"]
+
+    rows = "SELECT md5(string_agg(m::text, ',' ORDER BY filename)) FROM schema_migrations m"
+    before = isolated_pg(rows)
+    backfill = [f"{bin_dir}/psql", "-X", "-q", "-h", socket, "-p", "55472", "-U", "scorecard_fixture", "-d", "postgres"]
+    backfill += ["-f", str(REPO_ROOT / "db/ledger/backfill_ledger.sql")]
+    # Without ON_ERROR_STOP psql goes on after the error, up to the COMMIT at the end.
+    for options in ([], ["-v", "ON_ERROR_STOP=1"]):
+        again = subprocess.run([*backfill, *options], capture_output=True, text=True, timeout=60)
+        assert "already has rows" in again.stderr and bool(again.returncode) == bool(options)
+        assert isolated_pg(rows) == before
+
+
 # --- first-command files (#1830): the statement opens its session, and only when every guard passes ---
 
 FIRST_COMMAND_FILE = "323-timescale-update.sql"
