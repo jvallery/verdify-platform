@@ -29,9 +29,3 @@ def test_every_test_file_is_in_a_list():
     files = {path.name for path in (ROOT / "tests").glob("test_*.py")}
     assert not (LIVE & named)
     assert not (missing := sorted(files - campaign - LIVE - named)), f"add to scripts/ci-local.sh: {missing}"
-
-
-def test_unexplained_skip():
-    import pytest
-
-    pytest.skip("deliberate validation probe")

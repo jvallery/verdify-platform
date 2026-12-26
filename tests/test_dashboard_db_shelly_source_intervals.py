@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from c0_release_support import attestation_probe, install_actual_attestation_probe
+from c0_release_support import TIMESCALE_VERSION, attestation_probe, install_actual_attestation_probe
 from c0_release_support import owning as owning
 from test_scorecard_semantics import isolated_pg as plain_pg
 
@@ -299,7 +299,7 @@ def predecessor(isolated_pg):
         "verdify_api_runtime": {"v_energy_estimate_reconciliation", "v_resource_accounting_health"},
         "verdify_ingestor_runtime": {"energy", "v_energy_daily", "v_runtime_energy_daily"},
     }
-    assert q("SELECT extversion FROM pg_extension WHERE extname='timescaledb'") == "2.29.3"
+    assert q("SELECT extversion FROM pg_extension WHERE extname='timescaledb'") == TIMESCALE_VERSION
     return q
 
 

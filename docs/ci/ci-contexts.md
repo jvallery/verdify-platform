@@ -27,6 +27,12 @@ a first-command line moves it (343: 2.29.3), so a pull request that moves produc
 campaign on the new version. When the campaign's image does not have that version, the job fails and
 says so; the image comes first ([how](../runbooks/laptop-operator.md#arming-the-migrate-hook-for-a-first-command-migration)).
 
+The campaign runs every `tests/test_dashboard_db_*.py` file, including the tests that start their own
+PostgreSQL server on a private socket. Any skipped test fails campaign qualification. The validate job
+prints each skipped test and its reason and fails on unexpected skips. Its only exception is the Node
+portion of `tests/test_k3s_smoke_g10.py`, which runs on the campaign runner. The four live smoke files
+listed in `tests/test_ci_test_lists.py` stay outside CI. Comments do not count as test selections.
+
 Shard contexts are not required themselves; their aggregate is. Every job and shard should finish
 within 15 minutes (STD-CI-03). The campaign shards and the dashboard parts were split for that
 budget (#1984); refresh `ci/gha/campaign-shard-weights.json` from the shard logs when the two campaign
