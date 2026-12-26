@@ -5,6 +5,7 @@ A throwaway git repository stands for the clone, and answers in the form that Gi
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import io
 import json
@@ -193,12 +194,15 @@ def test_the_digest_of_another_image_a_failed_job_and_an_earlier_line_of_the_log
         ('Revert "deploy: pin the web"', "", 1),
         ("Rollback: the web of yesterday", "", 0),
         ("Roll back the web", "", 0),
+        ("deploy: rollback of the web", "", 0),
+        ("Fix the rollback runbook", "", 1),
+        ("No rollback: pin the web", "", 1),
     ],
 )
-def test_an_older_digest_needs_the_word_rollback_in_the_title(world, capsys, title, body, code):
+def test_an_older_digest_needs_a_title_that_begins_with_rollback(world, capsys, title, body, code):
     assert world.check({PINS: kustomization(OLD)}, title=title, body=body) == code
     out = capsys.readouterr().out
-    assert ("put the word rollback in the title" in out) is bool(code)
+    assert ("begin the title of the pull request with Rollback" in out) is bool(code)
 
 
 def test_a_rollback_to_a_digest_without_a_log_needs_a_pin_on_main(world, capsys):
@@ -231,10 +235,50 @@ def test_copies_are_listed_other_images_and_loose_digests_fail(world, capsys):
 
 
 @pytest.mark.parametrize(
+    "image",
+    [
+        f"{WEB}@sha256:{'3' * 63}",
+        f"{WEB}@sha256:{'3' * 65}",
+        f"{WEB}@sha256:{'A' * 64}",
+        f"{WEB}@sha512:{'3' * 128}",
+        f"{WEB}@",
+        f"{WEB}:gha-0123456789ab",
+        WEB,
+    ],
+)
+def test_an_image_built_here_without_a_valid_digest_fails(world, image):
+    assert world.check({"deploy/web.yaml": f"image: {image}\n"}) == 1
+    entry = kustomization(NEW).replace(f"digest: {NEW}", "newTag: v1")
+    assert world.check({PINS: entry}) == 1
+
+
+def test_an_old_digest_in_a_comment_and_another_order_change_nothing(world):
+    assert world.check({PINS: kustomization(f"{NEXT}  # was {OLD}")}) == 0
+    pins = world.module.pins_of
+    two = [f"a: {WEB}@{NEW}", f"b: {WEB}@{NEXT}"]
+    assert pins("deploy/x.yaml", "\n".join(two))[0] != pins("deploy/x.yaml", "\n".join(two[::-1]))[0]
+    git(world.path, "checkout", "-q", "main")
+    world.commit("two", {"deploy/x.yaml": "\n".join(two)})
+    world.main()
+    assert world.check({"deploy/x.yaml": "\n".join(two[::-1])}) == 0
+
+
+def test_a_file_of_main_that_git_cannot_read_is_not_an_empty_file(world):
+    # In CI the clone has no file contents, and git fetches them when they are read.
+    oid = git(world.path, "rev-parse", f"main:{PINS}")
+    git(world.path, "checkout", "-q", "-B", "change", "main")
+    world.commit("older", {PINS: kustomization(OLD)})
+    (world.path / ".git/objects" / oid[:2] / oid[2:]).unlink()
+    with pytest.raises(subprocess.CalledProcessError):
+        world.module.main()
+
+
+@pytest.mark.parametrize(
     "problem",
     [
         urllib.error.URLError("no route"),
         TimeoutError(),
+        http.client.IncompleteRead(b""),
         urllib.error.HTTPError("u", 403, "", {}, io.BytesIO()),
         urllib.error.HTTPError("u", 502, "", {}, io.BytesIO()),
     ],

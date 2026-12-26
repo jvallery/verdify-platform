@@ -9,13 +9,16 @@ For each digest below deploy/ that differs from the base on main, of an image th
           which run to read first. Without one, the newest runs are searched.
   age     its commit is not older than the commit of the digest that it replaces.
 
-A pull request with the word rollback in its title may go back to an older digest, also to one whose log GitHub has
+A pull request whose title begins with rollback (also after a prefix such as "deploy:") may go back to an older digest, also to one whose log GitHub has
 deleted (after 90 days), if a commit on main pinned that digest for the same image before. The text does not count:
 many a text says how to roll back.
 
 Copies of upstream images (registry.vallery.net/jvallery/mirror-*) are not built here: they are listed and not
-checked. Any other image fails, and so does a digest that belongs to no image name. When GitHub does not answer,
-the check fails. It trusts the build log and does not verify the signature of the image.
+checked. Any other image fails, and so does a digest that belongs to no image name, or an image built here that is
+named without a digest where main has none such. When GitHub or git does not answer, the check fails.
+
+It trusts the build log and does not verify the signature of the image. It reads the files as text and does not render
+them, so it finds mistakes, not a pin that somebody hides on purpose.
 
 Needs GITHUB_TOKEN with actions: read, the full history of main and PyYAML.
 """
@@ -23,6 +26,7 @@ Needs GITHUB_TOKEN with actions: read, the full history of main and PyYAML.
 from __future__ import annotations
 
 import functools
+import http.client
 import json
 import os
 import re
@@ -42,9 +46,10 @@ WORKFLOWS = (".github/workflows/weekly-rebuild.yml", ".github/workflows/build.ym
 EVENTS = ("push", "schedule", "workflow_dispatch")
 MAIN = "origin/main"
 DIGEST = r"sha256:[0-9a-f]{64}"
-REFERENCE = re.compile(rf"([A-Za-z0-9][\w./:-]*)@({DIGEST})")
+REFERENCE = re.compile(rf"([A-Za-z0-9][\w./:-]*)@({DIGEST})(?![0-9A-Za-z])")
+ANY_DIGEST = re.compile(r"sha(?:256|512):[0-9A-Za-z]+")  # a malformed one too
 RECORD = re.compile(rf"^[*\s]*Estate-CI-Pin: \S+ (\S+) ({DIGEST}) [0-9a-f]{{40}} (\d+)\s*$", re.M)
-ROLLBACK = re.compile(r"\broll[ -]?back\b", re.I)
+ROLLBACK = re.compile(r"\s*(?:[\w()/ -]+:\s*)?roll[ -]?back\b", re.I)
 SEARCHED_PAGES = 2  # of 100 runs for each workflow
 RETRY_AFTER = (2, 5, 15)
 
@@ -74,7 +79,7 @@ class GitHub:
                 if error.code in (404, 410):
                     return None
                 problem = f"HTTP {error.code}"
-            except OSError as error:
+            except (OSError, http.client.HTTPException) as error:
                 problem = type(error).__name__
             if wait is None:
                 raise NoAnswer(f"GitHub did not answer {path.split('?')[0]}: {problem}")
@@ -134,38 +139,49 @@ def without_tag(name):
 
 
 def pins_of(path, text):
-    """({(slot, image): [digest, ...]}, [digests that belong to no image]) of one file; comment lines do not count."""
+    """({(slot, image): [digest, ...]}, [what is wrong, ...]) of one file; comments do not count."""
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-    pins = {}
+    pins, bare = {}, []
     for name, digest in REFERENCE.findall(code):
         pins.setdefault(("", without_tag(name)), []).append(digest)
     if path.rsplit("/", 1)[-1] in ("kustomization.yaml", "kustomization.yml", "Kustomization"):
         for entry in (yaml.safe_load(text) or {}).get("images") or []:
+            image = without_tag(entry.get("newName") or entry["name"])
             if entry.get("digest"):
-                image = without_tag(entry.get("newName") or entry["name"])
                 pins.setdefault((entry["name"], image), []).append(entry["digest"])
-    loose = re.findall(DIGEST, code)
+            elif image.startswith(OURS):
+                bare.append(image)
+    # A name in an entry of the images list has its digest on a line of its own.
+    for name in re.finditer(rf"^(?!\s*(?:- )?(?:newName|name):).*?({re.escape(OURS)}[\w./:-]+)", code, re.M):
+        if not re.match(rf"@{DIGEST}(?![0-9A-Za-z])", code[name.end() :]):
+            bare.append(name[1])
+    loose = ANY_DIGEST.findall(re.sub(r"\s#.*", "", code))
     for digest in sum(pins.values(), []):
         if digest in loose:
             loose.remove(digest)
-    return pins, loose
+    return pins, [f"{d} belongs to no image name" for d in loose] + [f"{n} has no valid digest" for n in bare]
 
 
 def blob(revision, path):
-    result = subprocess.run(["git", "show", f"{revision}:{path}"], capture_output=True)
-    return result.stdout.decode("utf-8", "replace") if result.returncode == 0 else ""
+    """The text of a file, "" if the revision does not have it. A file that git cannot fetch is an error."""
+    if not git("ls-tree", revision, "--", path):
+        return ""
+    result = subprocess.run(["git", "show", f"{revision}:{path}"], capture_output=True, check=True)
+    return result.stdout.decode("utf-8", "replace")
 
 
 def changes(base, head):
-    """[(path, image, new digest, {(replaced digest, its path)})] and [(path, digest that belongs to no image)]."""
-    moved, unknown, everywhere = [], [], None
+    """[(path, image, new digest, {(replaced digest, its path)})] and [(path, what is wrong)]."""
+    moved, wrong, everywhere = [], [], None
     for path in git("diff", "--name-only", "--no-renames", "-z", base, head, "--", "deploy").split("\0"):
         if not path or path.endswith(".md"):
             continue
-        (old, old_loose), (new, new_loose) = pins_of(path, blob(base, path)), pins_of(path, blob(head, path))
-        unknown += [(path, digest) for digest in new_loose if digest not in old_loose]
+        (old, old_wrong), (new, new_wrong) = pins_of(path, blob(base, path)), pins_of(path, blob(head, path))
+        wrong += [(path, what) for what in dict.fromkeys(new_wrong) if new_wrong.count(what) > old_wrong.count(what)]
         for (slot, image), digests in new.items():
             before = old.get((slot, image), [])
+            if sorted(before) == sorted(digests):
+                continue
             if len(before) == len(digests):
                 pairs = [(n, {(o, path)}) for o, n in zip(before, digests, strict=True) if o != n]
             else:
@@ -176,14 +192,13 @@ def changes(base, head):
                 present = {o for o, _ in replaced}
                 pairs = [(n, replaced) for n in digests if n not in present]
             moved += [(path, image, n, replaced) for n, replaced in pairs]
-    return moved, unknown
+    return moved, wrong
 
 
 def all_pins(revision):
     found = {}
-    for path in git("grep", "-lE", DIGEST, revision, "--", "deploy", check=False).splitlines():
-        path = path.split(":", 1)[1]
-        if not path.endswith(".md"):
+    for path in git("ls-tree", "-r", "-z", "--name-only", revision, "--", "deploy").split("\0"):
+        if path.endswith((".yaml", ".yml")):
             for (_, image), digests in pins_of(path, blob(revision, path))[0].items():
                 found.setdefault(image, set()).update((digest, path) for digest in digests)
     return found
@@ -302,9 +317,9 @@ def old_commit(builds, image, digest, path):
 UTC = {**os.environ, "TZ": "UTC"}
 
 
-def check(builds, moved, unknown, text, rollback):
+def check(builds, moved, wrong, text, rollback):
     """The problems, one line each; prints what is right."""
-    problems = [f"{path}: {digest} belongs to no image name that this check can read" for path, digest in unknown]
+    problems = [f"{path}: {what}" for path, what in wrong]
     checked = {}
     for path, image, digest, replaced in moved:
         checked.setdefault((image, digest), (path, set()))[1].update(replaced)
@@ -326,11 +341,7 @@ def check(builds, moved, unknown, text, rollback):
                 f"{name}: not proven to be built from main: {why}. GitHub keeps logs for 90 days, and the search reads "
                 f"the newest {SEARCHED_PAGES * 100} runs; for an older build add the line 'Estate-CI-Pin: <file> <image> "
                 "<digest> <commit> <run id>' to the text of the pull request."
-                + (
-                    " main pinned it before: if this is a rollback, put the word rollback in the title."
-                    if pinned
-                    else ""
-                )
+                + (" main pinned it before: if this is a rollback, begin the title with Rollback." if pinned else "")
             )
             continue
         print(f"built from main: {name}, commit {commit[:12]}, run {run}")
@@ -344,7 +355,7 @@ def check(builds, moved, unknown, text, rollback):
             elif not is_ancestor(old_from, commit):
                 problems.append(
                     f"{name}: built from {commit[:12]}, older than {old_from[:12]} of {old[:19]}, which it replaces. "
-                    "If this is a rollback, put the word rollback in the title of the pull request and run the check again."
+                    "If this is a rollback, begin the title of the pull request with Rollback and run the check again."
                 )
             else:
                 print(f"  not older than {old[:19]} ({old_from[:12]})")
@@ -369,8 +380,8 @@ def main():
     if base == head:
         print("nothing to compare: this commit is on main")
         return 0
-    moved, unknown = changes(base, head)
-    if not moved and not unknown:
+    moved, wrong = changes(base, head)
+    if not moved and not wrong:
         print("no image digest changes")
         return 0
     token = os.environ.get("GITHUB_TOKEN")
@@ -384,10 +395,10 @@ def main():
         with open(path, encoding="utf-8") as file:
             event = json.load(file)
     title, body = pull_request(github, event)
-    rollback = bool(ROLLBACK.search(title))
+    rollback = bool(ROLLBACK.match(title))
     records = body + "\n" + git("log", "--format=%B", f"{base}..{head}")
     try:
-        problems = check(Builds(github), moved, unknown, records, rollback)
+        problems = check(Builds(github), moved, wrong, records, rollback)
     except NoAnswer as error:
         problems = [f"{error}. Without its answer no digest is accepted; run the check again."]
     for problem in problems:
@@ -398,4 +409,9 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError as failed:
+        print(f"::error title=pin-origin::git {failed.cmd[1]} failed, so no digest is accepted; run the check again.")
+        print(failed.stderr)
+        sys.exit(1)

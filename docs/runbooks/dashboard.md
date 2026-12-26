@@ -241,7 +241,7 @@ release is undone by reverting its pin commit. For a behaviour problem that does
 writes flag instead.
 
 1. Find the pin commit with `git log --oneline -- deploy/k8s/dashboard/kustomization.yaml`, then merge a PR that
-   is `git revert <pin commit>`: a digest-only change. Put the word rollback in the title of its pull request:
+   is `git revert <pin commit>`: a digest-only change. Begin the title of its pull request with rollback:
    without it the check `pin-origin` refuses the older digest.
 2. `verdify-dashboard` auto-syncs at its next refresh. After one refresh the Deployment runs the previous digest,
    and `/readyz` reports the previous `source_revision`:

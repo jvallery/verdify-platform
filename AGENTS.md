@@ -47,7 +47,7 @@ Each part of the system is delivered differently.
 
 Then check it: the Application is Synced and Healthy at the release commit, `scripts/k3s-smoke.sh smoke --expected-api-sha "$API_BUILD_SHA" --expected-api-digest "$API_DIGEST"` (both values are in the image pull request; it also reads every GET route of the public API once, with both camera pictures and one chart picture) and `scripts/dashboard-smoke.sh --sweep` (every read of the dashboard) pass, and `scripts/k3s-smoke.sh device-monitor` shows exactly one connection to the controller. After an ingestor rollout, watch the ingestor's logs for five minutes for `ValidationError` or `row failed schema validation`. The Application's health also reflects the last run of each CronJob, so a failed scheduled job shows it Degraded; find what failed before you blame a sync.
 
-To roll back, revert the merge of the image pull request in a pull request with the word rollback in its title (`pin-origin` refuses an older digest without it), but keep a `verdify-migrate` digest that contains every applied migration, then sync and run the smoke checks again.
+To roll back, revert the merge of the image pull request in a pull request whose title begins with rollback (`pin-origin` refuses an older digest without it), but keep a `verdify-migrate` digest that contains every applied migration, then sync and run the smoke checks again.
 
 **Descheduler.** The Application `verdify-descheduler` reads `main` and has no automatic sync: after the merge, the objects you changed are synced at the merge commit. Read [deploy/k8s/descheduler/descheduler-arm.md](deploy/k8s/descheduler/descheduler-arm.md) first; the policy decides which production pods are evicted.
 

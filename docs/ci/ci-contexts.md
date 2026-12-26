@@ -94,14 +94,15 @@ changes, also when the pin is only a part of a larger change. For an image that 
   first. Without one, the check searches the newest 200 runs of each workflow.
 - **Age.** Its commit is not older than that of the digest that it replaces.
 
-**A rollback has the word rollback in the title of the pull request.** Then the age is not compared, and a digest whose
+**The title of a rollback begins with rollback,** also after a prefix (`deploy: rollback of the web`). Then the age is not compared, and a digest whose
 log is gone (GitHub keeps logs for 90 days) counts when a commit on `main` pinned it for the same image in the same
 file. The text of the pull request does not count, and a title `Revert "…"` alone does not either. After you change
 the title or the text, run the failed job again: it reads both as they are then.
 
 Copies of upstream images (`jvallery/mirror-*`) are not built here: the check lists them and does not judge them. It
-fails for any other image, for a digest that belongs to no image name, and when GitHub does not answer. It trusts the
-build log and does not verify the signature of the image. It is the only job of `ci.yml` with `actions: read`.
+fails for any other image, for a digest that belongs to no image name, for an image built here that newly stands
+without a digest, and when GitHub does not answer. It trusts the build log and does not verify the signature of the
+image. It reads the files as text and does not render them: it finds mistakes, not a pin hidden on purpose. It is the only job of `ci.yml` with `actions: read`.
 
 ## Image builds of a pull request
 
