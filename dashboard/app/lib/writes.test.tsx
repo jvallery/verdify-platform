@@ -23,7 +23,7 @@ import { NOW, UUID, advance, renderWithApi, requests, sentAt, startFixtureApi, s
 import { usePolledQuery } from "./use-current";
 import { words } from "./words";
 import {
-  COMMAND_WINDOW_MS, MANUAL_DEFAULT, NOT_STARTED, defaultReadback, errorFor, formError, newestNow, problemMessage, programBody, programSyncText, readback, runningLines, settingToast, stopResult,
+  COMMAND_WINDOW_MS, MANUAL_DEFAULT, NOT_STARTED, STOP_NOT_KNOWN, defaultReadback, errorFor, formError, newestNow, problemMessage, programBody, programSyncText, readback, runningLines, settingToast, stopResult,
   useCommand, useProgramWrite, useRecordWrite, useSettingWrite, useStop,
 } from "./writes";
 
@@ -595,7 +595,7 @@ test("Stop with the controller not reporting: \"The controller hasn't confirmed 
   expect(toasts("alert")).toEqual(["The controller hasn't confirmed the stop. Close the spigot to stop water now."]);
 });
 
-test("Stop with API-IRR-01 failing (as at R1): one request, the engine unknown, no Disable; with stop-unconfirmed, L01 still running after 30 s", async () => {
+test("Stop with API-IRR-01 failing (as at R1): one request, the engine unknown, no Disable; with stop-unconfirmed, L01 still running when the result is due", async () => {
   const fail = { "API-IRR-01": 503 };
   const api = startFixtureApi({ fixture: "l01-running", fail });
   const view = renderWithApi(<Stop />);
@@ -611,9 +611,9 @@ test("Stop with API-IRR-01 failing (as at R1): one request, the engine unknown, 
   renderWithApi(<Stop />);
   await advance(0);
   await pressStop();
-  await advance(25_000);
+  await advance(17_000);
   expect([...toasts("alert"), ...toasts("status")]).toEqual([]);
-  await advance(5000);
+  await advance(3000);
   expect(toasts("alert")).toEqual(["The controller hasn't confirmed the stop. Close the spigot to stop water now."]);
 });
 
@@ -668,9 +668,128 @@ test("the Stop result is the first rule that holds; L03 and fog are never offere
   const base = { running: ["L01", "L03", "L02", "L11"], engine: true, confirmed: true, freshness: fresh };
   expect(stopResult(base)).toMatchObject({ kind: "success", disable: ["L01", "L02"] });
   expect(stopResult({ ...base, confirmed: false })).toMatchObject({ kind: "failure", message: "The controller hasn't confirmed the stop." });
-  expect(stopResult({ ...base, freshness: null })).toMatchObject({ kind: "failure", message: "The controller hasn't confirmed the stop." });
+  expect(stopResult({ ...base, freshness: null })).toEqual(STOP_NOT_KNOWN);
+  // Data over 120 s old may be a controller that has just gone silent: its last relay states are no proof.
+  expect(stopResult({ ...base, freshness: { ...fresh, climate: { ...fresh.climate, age_s: 130, stale: true } } })).toMatchObject({ kind: "failure" });
+  expect(stopResult({ ...base, running: [] })).toMatchObject({ kind: "success", message: "No valve reads open. If water still flows, close the spigot.", disable: [] });
+  expect(stopResult({ ...base, line: "L01", others: ["L04"] })).toMatchObject({ kind: "success", message: "Stopped Wall drip. Still running: Center mister." });
   expect(stopResult({ ...base, freshness: { ...fresh, climate: { ...fresh.climate, age_s: 301 } } })).toMatchObject({ message: "The controller hasn't confirmed the stop." });
   expect(stopResult({ ...base, confirmed: false, freshness: { ...fresh, ingestor: { ...fresh.ingestor, age_s: 181 } } })).toMatchObject({ message: "Stop saved but not sent: ingestor not running since 10:41." });
   expect(stopResult({ ...base, engine: false })).toMatchObject({ detail: "VPD misting and fog can still start on their own.", disable: [] });
   expect(stopResult({ ...base, engine: null })).toMatchObject({ detail: "VPD misting, fog and the next scheduled run can still start on their own.", disable: [] });
+});
+
+// ---------------------------------------------------------------------------------------------------- Stop when something fails
+const NOT_KNOWN = "It is not known whether the water stopped. Close the spigot to stop water now, or press Stop again.";
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+/** Puts `intercept` before the fixture API: it answers a request itself, or passes it on with null. */
+function interceptFetch(intercept: (input: string, init: RequestInit, next: Fetch) => Promise<Response> | null) {
+  const next = globalThis.fetch as Fetch;
+  vi.stubGlobal("fetch", vi.fn((input: string, init: RequestInit = {}) => intercept(input, init, next) ?? next(input, init)));
+}
+/** A request that never settles until its own signal ends it, as on a dead connection. */
+const hang = (init: RequestInit) => new Promise<Response>((_resolve, reject) => { init.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error)); });
+/** `AbortSignal.timeout` on the fake clock, which vitest leaves on the real one. */
+function fakeAbortTimeouts() {
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+    return controller.signal;
+  });
+}
+/** The fixture's API-02 with `running` replaced. */
+const withRunning = async (answer: Promise<Response>, lines: string[]) => {
+  const got = await answer;
+  const now = await got.json() as Record<string, unknown>;
+  return { ...got, status: 200, ok: true, headers: got.headers, json: async () => ({ ...now, running: lines.map((id) => ({ equipment: `valve_${id}`, line_id: id, cause: "run_now", since: null })) }) } as unknown as Response;
+};
+afterEach(() => { vi.restoreAllMocks(); });
+
+test("Stop: the page's empty list is no proof; a valve that the read after the Stop lists as open is never \"stopped\"", async () => {
+  startFixtureApi();
+  let pressed = false;
+  interceptFetch((input, init, next) => (input === "/api/v1/now" ? withRunning(next(input, init), pressed ? ["L04"] : []) : null));
+  renderWithApi(<Stop />);
+  await advance(0);
+  pressed = true;
+  await pressStop();
+  await advance(20_000);
+  expect(toasts("status")).toEqual([]);
+  expect(toasts("alert")).toEqual(["The controller hasn't confirmed the stop. Close the spigot to stop water now."]);
+});
+
+test("Stop: a poll that left before the Stop and answers after it is no proof either", async () => {
+  startFixtureApi();
+  let reads = 0;
+  interceptFetch((input, init, next) => {
+    if (input !== "/api/v1/now") return null;
+    reads += 1;
+    // The shell's second poll leaves before the press and says "nothing open" after it.
+    if (reads === 2) return new Promise<Response>((resolve) => { void withRunning(next(input, init), []).then((answer) => { setTimeout(() => resolve(answer), 5500); }); });
+    return withRunning(next(input, init), reads === 1 ? [] : ["L04"]);
+  });
+  renderWithApi(<Stop />);
+  await advance(15_000);
+  expect(reads).toBe(2);
+  await pressStop();
+  await advance(20_000);
+  expect(toasts("status")).toEqual([]);
+  expect(toasts("alert")).toHaveLength(1);
+});
+
+test("Stop: no answer to the reads after it reads not known within 20 s", async () => {
+  fakeAbortTimeouts();
+  startFixtureApi({ fixture: "l01-running" });
+  let pressed = false;
+  interceptFetch((input, init) => (pressed && input === "/api/v1/now" ? hang(init) : null));
+  renderWithApi(<Stop />);
+  await advance(0);
+  pressed = true;
+  await pressStop();
+  await advance(20_000);
+  expect(toasts("status")).toEqual([]);
+  expect(toasts("alert")).toEqual([NOT_KNOWN]);
+});
+
+test("Stop: a request that never settles reads not known, never \"not sent\", and a second press works", async () => {
+  fakeAbortTimeouts();
+  const api = startFixtureApi({ fixture: "l01-running" });
+  let dead = true;
+  interceptFetch((_input, init) => (dead && init.method === "POST" ? hang(init) : null));
+  renderWithApi(<Stop />);
+  await advance(0);
+  await pressStop();
+  expect(screen.getByRole("button", { name: "Sending…" }).hasAttribute("disabled")).toBe(true);
+  await advance(8000);
+  expect(toasts("alert")).toEqual([NOT_KNOWN]);
+  dead = false;
+  await pressStop();
+  expect(writes(api)).toEqual([expect.objectContaining({ operationId: "API-IRR-07" })]);
+  await advance(5000);
+  expect(toasts("status")[0]).toMatch(/^Stopped every running valve\./);
+});
+
+test("Stop: a cut connection or a 5xx may come after the Stop was stored, so it is not known; a refusal reads not sent", async () => {
+  const cases = [[0, NOT_KNOWN], [502, NOT_KNOWN], [503, NOT_KNOWN], [403, null]] as const;
+  for (const [status, expected] of cases) {
+    startFixtureApi(status ? { fail: { "API-IRR-07": status } } : {});
+    if (!status) interceptFetch((_input, init) => (init.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : null));
+    renderWithApi(<Stop />);
+    await advance(0);
+    await pressStop();
+    if (expected) expect(toasts("alert"), String(status)).toEqual([expected]);
+    else expect(toasts("alert")[0]).toMatch(/^Stop not sent: .*Close the spigot to stop water now\.$/);
+    cleanup();
+    stopFixtureApi();
+  }
+});
+
+test("Stop of one line while another runs names the one that still runs", async () => {
+  startFixtureApi();
+  interceptFetch((input, init, next) => (input === "/api/v1/now" ? withRunning(next(input, init), ["L04"]) : null));
+  renderWithApi(<Stop line="L01" />);
+  await advance(0);
+  await pressStop("Stop L01");
+  await advance(5000);
+  expect(toasts("status")[0]).toMatch(/^Wall drip reads closed\. Still running: Center mister\./);
 });

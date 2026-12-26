@@ -9,7 +9,7 @@ import { createRoutesStub } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { NOW, advance, requests, startFixtureApi, stopFixtureApi, writes, type FixtureOptions } from "../lib/test-fixture-api";
 import { AppShell } from "./app-shell";
-import { FAN_CAP_TEXT, RUNS_ARRIVE_TEXT, RUNS_UNKNOWN, RestartController, RunByHand, limitText, noTemperature, runWords } from "./run-by-hand";
+import { FAN_CAP_TEXT, RUNS_ARRIVE_TEXT, RUNS_UNKNOWN, RUN_STOP_UNKNOWN, RestartController, RunByHand, limitText, noTemperature, runWords } from "./run-by-hand";
 import { text } from "./test-render";
 
 afterEach(() => { cleanup(); stopFixtureApi(); vi.unstubAllGlobals(); });
@@ -124,6 +124,133 @@ test("a viewer reads what runs with no control; with changes off every control i
   const api = await open({ fixture: ["writes-off", "push-button-burst"] });
   expect(panelButtons().map((control) => [text(control), control.disabled])).toEqual([["Stop: Run the fans", false], ["Humidify, 5 min", true], ["Circulate, 10 min", true]]);
   expect(writes(api)).toEqual([]);
+  press("Stop: Run the fans");
+  await advance(0);
+  expect(writes(api)).toEqual([expect.objectContaining({ operationId: "API-IRR-12", body: { kind: "clear" } })]);
+  await readBack(5000);
+  expect(left()).toEqual([]);
+});
+
+/** From now on these paths answer 503, until the returned function is called. */
+function failReads(...paths: string[]) {
+  const fetcher = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+  let failing = true;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit = {}) => {
+    if (failing && paths.includes(input)) throw new TypeError("Failed to fetch");
+    return fetcher(input, init);
+  }));
+  return () => { failing = false; };
+}
+const old = () => text(document.querySelector("[data-runs=old] .fault"));
+
+test("a poll that fails after a good one keeps what runs, marked as old, with its Stop and Retry", async () => {
+  await open({ fixture: "push-button-burst" });
+  const recover = failReads("/api/v1/now");
+  await readBack(15_000);
+  expect(old()).toBe("Couldn't read what runs by hand now. This is from 10:42 and may be old.");
+  expect(left()).toEqual(["Run the fans"]);
+  expect(button("Stop: Run the fans")?.hasAttribute("disabled")).toBe(false);
+  // Down for longer: the last answer still stands, and so does Stop.
+  await readBack(60_000);
+  expect(button("Stop: Run the fans")).not.toBeNull();
+  recover();
+  press("Retry");
+  await advance(0);
+  expect(document.querySelector("[data-runs=old]")).toBeNull();
+});
+
+test("a failed poll after \"nothing runs\" no longer says so, and Stop is offered", async () => {
+  await open();
+  failReads("/api/v1/now");
+  await readBack(15_000);
+  expect(document.querySelector("[data-runs=none]")).toBeNull();
+  expect(old()).toContain("may be old");
+  expect(button("Stop every run by hand")).not.toBeNull();
+});
+
+test("a failed engine read after a good one hides neither the runs nor Stop", async () => {
+  await open({ fixture: "push-button-burst" });
+  const recover = failReads("/api/v1/irrigation");
+  await readBack(60_000);
+  expect(old()).toContain("Couldn't read the irrigation firmware's state.");
+  expect(button("Stop: Run the fans")).not.toBeNull();
+  recover();
+  press("Retry");
+  await advance(0);
+  expect(document.querySelector("[data-runs=old]")).toBeNull();
+});
+
+// ---- Stop when something fails: `AbortSignal.timeout` runs on the fake clock, and a hung request ends with its signal.
+function fakeAbortTimeouts() {
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+    return controller.signal;
+  });
+}
+type Answer = "hang" | number | "pass";
+/** Answers the clear (`post`) and, once it was pressed, the reads of API-02 (`read`) as told. */
+function intercept(rules: { post: Answer; read: Answer }) {
+  const next = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+  let pressed = false;
+  vi.stubGlobal("fetch", vi.fn((input: string, init: RequestInit = {}) => {
+    const post = init.method === "POST";
+    pressed ||= post;
+    const rule = post ? rules.post : pressed && input === "/api/v1/now" ? rules.read : "pass";
+    if (rule === "pass") return next(input, init);
+    if (rule === "hang") return new Promise<Response>((_resolve, reject) => { init.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error)); });
+    return Promise.resolve({ status: rule, ok: false, type: "basic", headers: new Headers(), json: async () => ({ type: "about:blank", title: "No", status: rule, code: rule === 403 ? "forbidden" : "unavailable", detail: "Refused in words", retryable: false }) } as unknown as Response);
+  }));
+  return rules;
+}
+const note = () => text(document.querySelector(".run-stop [role=alert]"));
+
+test("Stop that hangs or gets a 5xx reads not known, and a second press works; a refusal reads its own words", async () => {
+  fakeAbortTimeouts();
+  for (const [post, wait, expected] of [["hang", 8000, RUN_STOP_UNKNOWN], [503, 0, RUN_STOP_UNKNOWN], [403, 0, "Refused in words"]] as const) {
+    await open({ fixture: "push-button-burst" });
+    const rules = intercept({ post, read: "pass" });
+    press("Stop: Run the fans");
+    await advance(wait);
+    expect(note(), String(post)).toBe(expected);
+    rules.post = "pass";
+    press("Stop: Run the fans");
+    await advance(0);
+    await readBack(5000);
+    expect(left(), String(post)).toEqual([]);
+    cleanup(); stopFixtureApi();
+  }
+  vi.restoreAllMocks();
+});
+
+test("an empty list from stale controller data never reads as nothing running, after a Stop either", async () => {
+  await open({ fixture: "push-button-burst" });
+  const next = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const answer = await next(input, init);
+    if (input !== "/api/v1/now") return answer;
+    const now = await answer.json() as { freshness: { climate: object } };
+    const body = { ...now, overrides: [], freshness: { ...now.freshness, climate: { ...now.freshness.climate, age_s: 300, stale: true } } };
+    return { ...answer, headers: answer.headers, status: 200, ok: true, json: async () => body } as unknown as Response;
+  }));
+  press("Stop: Run the fans");
+  await advance(0);
+  await readBack(20_000);
+  expect(document.querySelector("[data-runs=none]")).toBeNull();
+  expect(text(document.querySelector("[data-runs=unknown]"))).toBe(RUNS_UNKNOWN);
+  expect(button("Stop every run by hand")).not.toBeNull();
+});
+
+test("Stop whose reads hang reads not known within 20 s of the press", async () => {
+  fakeAbortTimeouts();
+  await open({ fixture: "push-button-burst" });
+  intercept({ post: "pass", read: "hang" });
+  press("Stop: Run the fans");
+  await advance(0);
+  expect(text(document.querySelector(".run-stop .state-note"))).toBe("Waiting for the controller");
+  await advance(20_000);
+  expect(note()).toBe(RUN_STOP_UNKNOWN);
+  vi.restoreAllMocks();
 });
 
 test("a failed engine read says so with Retry, offers no run, and what runs still shows", async () => {

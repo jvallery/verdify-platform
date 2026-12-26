@@ -10,22 +10,22 @@
  * and cold limits) ends any run; while the controller has no temperature reading a fan run is capped at 15 minutes, and
  * the panel says so. It reads the law (API-02 `law`, API-30), never a mode label.
  *
- * Operators press; viewers read what runs and see no control. With changes switched off the buttons are disabled
- * (`Button write`). Before the irrigation firmware API-IRR-12 answers 503, so the panel says when runs arrive instead;
+ * Operators press; viewers read what runs and see no control. With changes switched off the start buttons are disabled
+ * (`Button write`) and Stop stays live. After a failed read the last answer stays, marked as old, with Stop and Retry. Before the irrigation firmware API-IRR-12 answers 503, so the panel says when runs arrive instead;
  * the engine flag is API-IRR-01's alone, and until it answers nothing is offered.
  *
  * Exports for the system lane (Equipment and Controller): `RunByHand` (the panel, with an optional `children` slot under
  * the runs, where Now puts the two lights) and `RestartController`.
  */
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatValue, leftWords } from "../lib/format";
-import type { BodyOf, Now, ParamsOf } from "../lib/operator-api";
-import { READ_INTERVAL_MS, panelRead, useApiRead, useLawRead } from "../lib/queries";
+import { formatValue, leftWords, shortTime } from "../lib/format";
+import { SessionEnded, apiWrite, newIdempotencyKey, type BodyOf, type Now, type ParamsOf } from "../lib/operator-api";
+import { READ_INTERVAL_MS, panelRead, readKey, useApiRead, useLawRead } from "../lib/queries";
 import { OperatorOnly } from "../lib/session";
-import { useShellNow, useShellStatus } from "../lib/shell";
+import { climateFresh, heartbeatFresh, useShellNow } from "../lib/shell";
 import { hasWords, words } from "../lib/words";
-import { newestNow, readback, useCommand, type CommandPhase, type Readback } from "../lib/writes";
+import { STOP_RESULT_MS, STOP_SEND_MS, newestNow, readAfterStop, readback, stopRefused, useCommand, writeError, type CommandPhase, type Readback } from "../lib/writes";
 import { Button } from "./button";
 import { useNow } from "./freshness";
 import { Panel, PanelError, type PanelState } from "./panel";
@@ -44,6 +44,8 @@ export const NOTHING_BY_HAND = "Nothing is running by hand.";
 export const RUNS_UNKNOWN = "What runs by hand is not known: no current controller report.";
 export const ENGINE_UNKNOWN = "Can't tell whether the controller has the irrigation firmware yet.";
 export const FAN_CAP_TEXT = "No temperature reading: a fan run stops after 15 minutes.";
+export const RUN_STOP_UNKNOWN = "It is not known whether the run stopped. Press Stop again.";
+export const RUN_STILL_ON = "The controller still reports a run by hand. Press Stop again.";
 /** The law's protection limits when API-30 has not said them (`LawTiming`). */
 const HOT_LIMIT_F = 100;
 const COLD_LIMIT_F = 40;
@@ -82,12 +84,13 @@ export function runWords(run: Now["overrides"][number], clock: number): string {
   return left ? `${name} · ${left}` : name;
 }
 
-/** A run's readback is its flag on in API-02 `overrides`; Stop's is none left on. */
+/** Both the ingestor and the controller report: without them API-02 lists no run, which proves nothing. */
+const reporting = (now: Now) => heartbeatFresh(now.freshness.ingestor) && climateFresh(now.freshness.climate);
+/** A run's readback is its flag on in API-02 `overrides`. */
 export function overrideReadback(_params: ParamsOf<"API-IRR-12">, body: BodyOf<"API-IRR-12">): Readback | null {
-  if (body.kind === "clear") return readback({ operationId: "API-02", done: (now) => now.overrides.length === 0, reason: () => "The controller still reports a run by hand" });
   return readback({ operationId: "API-02", done: (now) => now.overrides.some((run) => run.kind === body.kind) });
 }
-/** One run's command (or Stop's): API-IRR-12 with its readback, one request per press. */
+/** One run's command: API-IRR-12 with its readback, one request per press. */
 export function useRunCommand() {
   return useCommand({ operation: "API-IRR-12", readback: overrideReadback });
 }
@@ -132,14 +135,48 @@ export function RestartController() {
   </div>;
 }
 
+/**
+ * Stop for the runs by hand, held to what the water Stop is (`useStop`): the request has `STOP_SEND_MS`, the whole result
+ * `STOP_RESULT_MS` from the press, only a read made after it proves that no run is left, and an answer that may have come
+ * after the Stop was stored reads "not known". It can be pressed again as soon as the request has settled.
+ */
+function useStopRuns() {
+  const client = useQueryClient();
+  const [state, setState] = useState<{ phase: "idle" | "sending" | "confirming"; note: string | null; error: string | null }>({ phase: "idle", note: null, error: null });
+  const inFlight = useRef(false);
+  const generation = useRef(0);
+  const stop = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const press = ++generation.current;
+    const due = Date.now() + STOP_RESULT_MS;
+    setState({ phase: "sending", note: null, error: null });
+    try {
+      await apiWrite("API-IRR-12", {}, { kind: "clear" }, newIdempotencyKey(), { signal: AbortSignal.timeout(STOP_SEND_MS) });
+    } catch (caught) {
+      setState(stopRefused(caught) ? { phase: "idle", note: null, error: writeError(caught).message } : { phase: "idle", note: RUN_STOP_UNKNOWN, error: null });
+      return;
+    } finally {
+      inFlight.current = false;
+    }
+    setState({ phase: "confirming", note: null, error: null });
+    const { last, confirmed } = await readAfterStop(client, (now) => now.overrides.length === 0, due);
+    if (press !== generation.current) return;
+    setState({ phase: "idle", note: confirmed ? null : last?.overrides.length ? RUN_STILL_ON : RUN_STOP_UNKNOWN, error: null });
+  };
+  return { stop, sending: state.phase === "sending", confirming: state.phase === "confirming", note: state.note, error: state.error };
+}
+
 /** Stop: API-IRR-12 `{kind: "clear"}`, which ends every run by hand. */
 // The run buttons carry their whole name as aria-label as well as in a hidden span: a browser works a name out of the
 // content with a space around the hidden span ("Run the fans , 15 min"), and the label is the name as it is written.
 function StopRuns({ name, label = "Stop" }: { name?: string; label?: string }) {
-  const command = useRunCommand();
+  const { stop, sending, confirming, note, error } = useStopRuns();
   return <span className="run-stop">
-    <Button write variant="stop" busy={command.sending} aria-label={name && !command.sending ? `${label}: ${name}` : undefined} onClick={() => void command.send({}, { kind: "clear" })}>{label}{name && <span className="screen-reader">{`: ${name}`}</span>}</Button>
-    <CommandNote phase={command.phase} message={command.message} error={command.error} />
+    <Button write variant="stop" busy={sending} aria-label={name && !sending ? `${label}: ${name}` : undefined} onClick={() => void stop()}>{label}{name && <span className="screen-reader">{`: ${name}`}</span>}</Button>
+    {confirming && <span className="state-note">Waiting for the controller</span>}
+    {note && <span className="field-error" role="alert">{note}</span>}
+    {error && <span className="field-error" role="alert">{error}</span>}
   </span>;
 }
 function StartRun({ run }: { run: (typeof RUNS)[number] }) {
@@ -151,16 +188,21 @@ function StartRun({ run }: { run: (typeof RUNS)[number] }) {
 }
 
 /**
- * What runs by hand, from the controller's readback alone: null while the page cannot vouch for it (no answer yet, a
- * failed read, the ingestor or the controller not reporting), never "none".
+ * What runs by hand, from the controller's readback alone: null while the page cannot vouch for it (no answer yet, the
+ * session ended, the ingestor or the controller not reporting), never "none". After a failed read it is the last
+ * answer's, and the panel marks it as old.
  */
 function useRunning(): Now["overrides"] | null {
   const shell = useShellNow();
-  const status = useShellStatus();
   const now = shell.data;
-  if (!now || shell.error || status.ingestorRunning === false || status.controllerReporting === false) return null;
+  if (!now || shell.error instanceof SessionEnded || !reporting(now)) return null;
+  // A listed run stands, but an empty list from stale data is no proof, as after a Stop (`readAfterStop`).
+  if (now.overrides.length === 0 && now.freshness.climate.stale) return null;
   return now.overrides;
 }
+
+/** What a panel shows after a failed read: when the data it keeps is from. */
+export const keptText = (what: string, updatedAt: number): string => `Couldn't read ${what}. This is from ${shortTime(new Date(updatedAt).toISOString())} and may be old.`;
 
 function RunRow({ run, active, engine, clock }: { run: (typeof RUNS)[number]; active: Now["overrides"][number] | undefined; engine: boolean; clock: number }) {
   return <li className="run-row" data-run={run.kind} data-running={active ? "" : undefined}>
@@ -182,27 +224,38 @@ export type RunByHandProps = {
 
 export function RunByHand({ children, id = "run-by-hand", headingLevel = 2 }: RunByHandProps) {
   // The engine flag changes only with an OTA, so this reads the shared API-IRR-01 entry at the slow cadence.
-  const irrigation = panelRead(useApiRead("API-IRR-01", {}, { intervalMs: READ_INTERVAL_MS.settings }));
+  const client = useQueryClient();
+  const engineRead = useApiRead("API-IRR-01", {}, { intervalMs: READ_INTERVAL_MS.settings });
+  const irrigation = panelRead(engineRead);
   const law = panelRead(useLawRead());
   const shell = useShellNow();
   const running = useRunning();
   const clock = useNow();
-  const engine = irrigation.failed ? null : irrigation.data?.engine ?? null;
+  // The last answer stands through a failed read: the flag changes only with an OTA, and Stop must not go away.
+  const engine = irrigation.data?.engine ?? null;
   const failed = irrigation.failed && !irrigation.data;
   const state: PanelState = engine === null && !failed ? "loading" : "ready";
   const capped = noTemperature(shell.data, law.data?.drying.refused_reason ?? null);
   const known = running !== null;
+  /** What runs is the last answer's, because the newest read failed. */
+  const old = known && Boolean(shell.error);
+  const retry = () => {
+    if (old) void client.refetchQueries({ queryKey: readKey("API-02"), exact: true });
+    if (irrigation.failed) irrigation.retry();
+  };
   return <Panel id={id} title="Run by hand" headingLevel={headingLevel} thing="the runs by hand" state={state} reserve="sm">
     {/* A failed engine read offers no button, and what runs still shows. */}
     {failed && <PanelError thing="the runs by hand" text={ENGINE_UNKNOWN} onRetry={irrigation.retry} />}
+    {(old || (irrigation.failed && irrigation.data)) && <div data-runs="old"><PanelError thing="the runs by hand" onRetry={retry}
+      text={old ? keptText("what runs by hand now", shell.updatedAt) : keptText("the irrigation firmware's state", engineRead.dataUpdatedAt)} /></div>}
     {engine === false && <p className="state-note" data-arrives="runs">{RUNS_ARRIVE_TEXT}</p>}
     <ul className="run-list">
       {RUNS.map((run) => <RunRow key={run.kind} run={run} engine={engine === true} clock={clock} active={running?.find((item) => item.kind === run.kind)} />)}
     </ul>
     {!known && <p className="state-note" data-runs="unknown">{RUNS_UNKNOWN}</p>}
-    {/* While what runs is unknown, Stop stays: something may be running. */}
-    {!known && engine === true && <OperatorOnly><StopRuns label="Stop every run by hand" /></OperatorOnly>}
-    {known && running.length === 0 && <p className="meta" data-runs="none">{NOTHING_BY_HAND}</p>}
+    {/* While what runs is unknown, or old and lists no run to stop, Stop stays: something may be running. */}
+    {(!known || (old && running.length === 0)) && engine === true && <OperatorOnly><StopRuns label="Stop every run by hand" /></OperatorOnly>}
+    {known && !old && running.length === 0 && <p className="meta" data-runs="none">{NOTHING_BY_HAND}</p>}
     {known && running.length > 1 && <p className="meta" data-runs="stop-all">Stop ends every run by hand.</p>}
     <p className="meta" data-runs="limits">{limitText(law.data?.timing)} When a run ends the controller goes back to the law.</p>
     {capped && <p className="fault" data-runs="no-temperature">{FAN_CAP_TEXT}</p>}

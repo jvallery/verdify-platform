@@ -827,15 +827,19 @@ export type WriteResult<T> = { status: number; data: T; replayed: boolean };
 const synthetic = (status: number, code: string, title: string, retryable: boolean): Problem => ({ type: "about:blank", title, status, code, retryable, min: null, max: null, current: null, retry_after_s: null });
 const UNREACHABLE = synthetic(0, "unavailable", "Dashboard API unavailable", true);
 const TIMED_OUT = synthetic(0, "unavailable", "Dashboard API did not answer in time", true);
+/** A write gives up after this long, unless its caller passes its own signal. The BFF gives the operator API 15 s, so its answer comes first. */
+export const WRITE_TIMEOUT_MS = 17_000;
+/** A write that ran out of time may have arrived, so its outcome is not known: never "not sent" or "not saved". */
+const WRITE_TIMED_OUT = synthetic(0, "unavailable", "No answer in time: it is not known whether this arrived", true);
 
 /**
  * A fetch or body read that failed. The caller's own abort (a hidden tab) is rethrown as it is; a timeout signal
  * (`AbortSignal.timeout`, as `usePolledQuery` passes) or a network failure is an `ApiError` with status 0.
  */
-function unreachable(error: unknown, signal: AbortSignal | undefined): never {
+function unreachable(error: unknown, signal: AbortSignal | undefined, late: Problem = TIMED_OUT): never {
   const timedOut = (signal?.reason as { name?: unknown } | undefined)?.name === "TimeoutError";
   if (signal?.aborted && !timedOut) throw error;
-  throw new ApiError(0, timedOut ? TIMED_OUT : UNREACHABLE);
+  throw new ApiError(0, timedOut ? late : UNREACHABLE);
 }
 
 /** `/api/v1/...` for an operation: path parameters fill its template, the rest become the query (arrays repeat). */
@@ -859,11 +863,11 @@ export function operationPath(operationId: ApiOperationId, params: Readonly<Reco
 }
 
 /** The JSON body, or null when it is not JSON. An abort or timeout while it arrives fails like the fetch. */
-async function body(response: Response, signal: AbortSignal | undefined): Promise<unknown> {
+async function body(response: Response, signal: AbortSignal | undefined, late: Problem): Promise<unknown> {
   try {
     return await response.json();
   } catch (error) {
-    if (signal?.aborted) unreachable(error, signal);
+    if (signal?.aborted) unreachable(error, signal, late);
     return null;
   }
 }
@@ -874,24 +878,27 @@ async function call(operationId: ApiOperationId, params: Readonly<Record<string,
   if (idempotencyKey !== undefined) headers["Idempotency-Key"] = idempotencyKey;
   const fetcher: Fetcher = options.fetch ?? ((input, init) => fetch(input, init));
   const path = operationPath(operationId, params);
+  const write = method !== "GET";
+  const signal = options.signal ?? (write ? AbortSignal.timeout(WRITE_TIMEOUT_MS) : undefined);
+  const late = write ? WRITE_TIMED_OUT : TIMED_OUT;
   let response: Response;
   try {
     response = await fetcher(path, {
       method, headers, body: payload === undefined ? undefined : JSON.stringify(payload), credentials: "same-origin", cache: "no-store",
-      redirect: "manual", signal: options.signal,
+      redirect: "manual", signal,
     });
   } catch (error) {
-    unreachable(error, options.signal);
+    unreachable(error, signal, late);
   }
   // No session: the BFF answers 401 on /api. A redirect to sign in reads the same.
   if (response.status === 401 || response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) throw new SessionEnded();
   if (!response.ok) {
-    const problem = parseProblem(await body(response, options.signal));
+    const problem = parseProblem(await body(response, signal, late));
     throw new ApiError(response.status, problem ?? synthetic(response.status, `http_${response.status}`, "Dashboard API error", response.status >= 500));
   }
   const replayed = response.headers.get("Idempotency-Replayed") === "true";
   if (parse === null || response.status === 204) return { status: response.status, data: null, replayed };
-  const data = (parse as Parser<unknown>)(await body(response, options.signal));
+  const data = (parse as Parser<unknown>)(await body(response, signal, late));
   if (data === null) throw new ApiError(response.status, synthetic(response.status, "invalid_response", "Unexpected answer from the dashboard API", false));
   return { status: response.status, data, replayed };
 }
@@ -907,7 +914,7 @@ export async function apiGet<K extends ReadOperationId>(operationId: K, params: 
 
 /**
  * One write with its `Idempotency-Key` (one key per user action, so a double tap or a manual retry applies once). It is
- * sent exactly once and never retried here. Throws `SessionEnded` on a 401 and `ApiError` (with the field and bounds
+ * sent exactly once and never retried here, and gives up after `WRITE_TIMEOUT_MS`. Throws `SessionEnded` on a 401 and `ApiError` (with the field and bounds
  * of a 422) on any other refusal.
  */
 export async function apiWrite<K extends WriteOperationId>(operationId: K, params: ParamsOf<K>, payload: BodyOf<K>, idempotencyKey: string, options: CallOptions = {}): Promise<WriteResult<Parsed<K>>> {

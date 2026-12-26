@@ -532,9 +532,9 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 
 #### US-WAT-13 · Stop
 *P1, P2 · MVP · Water, Now.* As an operator, I want Stop on a line and Stop all water, so that I can end any water fast, including at 3 a.m. on a phone.
-- Stop on a line and Stop all water are one tap with no dialog (API-IRR-07), work on every line from the start (through the bridge before the engine, US-WAT-23), are never heap-deferred and never blocked by `DASHBOARD_WRITES_ENABLED`; every relay that was on reads OFF from `equipment_state` within 30 s.
+- Stop on a line and Stop all water are one tap with no dialog (API-IRR-07), work on every line from the start (through the bridge before the engine, US-WAT-23), are never heap-deferred and never blocked by `DASHBOARD_WRITES_ENABLED`; the result comes within 20 s of the press.
 - Stop ends what is running and disables nothing: the result reads "Stopped every running valve. VPD misting, survival fog and the next scheduled run can still start on their own; to keep a line off, disable it", with Disable for each line that was running (US-WAT-09). Before the irrigation firmware it reads "Stopped every running valve. VPD misting and fog can still start on their own." with no Disable, because until then a disable is only stored.
-- While the ingestor heartbeat is stale, Stop is still stored (202) and reads "Stop saved but not sent: ingestor not running since HH:MM. Running drips end on their own timer; close the spigot if water must stop now." If the relays have not read OFF within 30 s, or the controller is not reporting, the Stop area reads "The controller hasn't confirmed the stop. Close the spigot to stop water now."
+- While the ingestor heartbeat is stale, Stop is still stored (202) and reads "Stop saved but not sent: ingestor not running since HH:MM. Running drips end on their own timer; close the spigot if water must stop now." If a read made after the Stop still lists an open wet relay 20 s after the press, or the controller is not reporting, the Stop area reads "The controller hasn't confirmed the stop. Close the spigot to stop water now." If the Stop or every read after it got no answer, it reads "It is not known whether the water stopped. Close the spigot to stop water now, or press Stop again." An empty list proves it only with controller data at most 120 s old; with nothing seen running the result reads "No valve reads open. If water still flows, close the spigot."
 
 #### US-WAT-14 · Pause and resume
 *P1, P2 · MVP · Water.* As the owner-operator, I want to pause lines until a time and resume early, so that rain, work or a sick plant need no schedule edits.
@@ -829,7 +829,7 @@ Since then (2026-11-17): `set_setting` is for named agents and admin and takes o
 
 #### US-PLAT-07 · One switch for dashboard writes
 *P4 · MVP · platform.* As the platform maintainer, I want one deploy flag that turns dashboard writes off, so that I roll back behaviour without a release.
-- With `DASHBOARD_WRITES_ENABLED` set to `"false"` in the generated, hash-suffixed ConfigMap `verdify-dashboard-web`, the BFF refuses every non-GET `/api/*` request except irrigation Stop with 503 `writes_disabled`, `/api/v1/me` returns `writes_enabled: false` and a banner reads "Changes are switched off; reading still works".
+- With `DASHBOARD_WRITES_ENABLED` set to `"false"` in the generated, hash-suffixed ConfigMap `verdify-dashboard-web`, the BFF refuses every non-GET `/api/*` request except irrigation Stop and the Stop of a run by hand with 503 `writes_disabled`, `/api/v1/me` returns `writes_enabled: false` and a banner reads "Changes are switched off; reading still works".
 - Merging a one-line change to the flag rolls `verdify-dashboard-web`, and within 5 minutes of the merge `/api/v1/me` reports the new value; MCP and Iris are unaffected.
 
 #### US-PLAT-08 · Build, deploy and verify

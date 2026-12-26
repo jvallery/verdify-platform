@@ -1426,8 +1426,8 @@ export function answer(world, request, history = { readsAfter: () => 0 }) {
   const api = path.startsWith("/v1/");
   if (api && world.flags.apiDown) return done(problem(503, "unavailable", "Dashboard API unavailable", "The operator API is not answering"));
   if (api && method !== "GET") {
-    // The BFF's writes flag first (Stop is never blocked), then the operator API's role check.
-    if (!world.me.writes_enabled && operationId !== "API-IRR-07") return done(problem(503, "writes_disabled", "Changes are switched off", "Changes are switched off; reading still works"));
+    // The BFF's writes flag first (neither Stop, of water or of a run by hand, is blocked), then the operator API's role check.
+    if (!world.me.writes_enabled && operationId !== "API-IRR-07" && !(operationId === "API-IRR-12" && JSON.stringify(request.body) === '{"kind":"clear"}')) return done(problem(503, "writes_disabled", "Changes are switched off", "Changes are switched off; reading still works"));
     if (world.me.role !== "operator") return done(problem(403, "forbidden", "Not allowed", "Viewers can read but not change anything"));
   }
   let params;
