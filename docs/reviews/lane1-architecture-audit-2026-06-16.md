@@ -29,12 +29,12 @@ serving image matches its git pin.
 
 1. **Reliability — the single biggest risk: no DB replica, no PITR.** CNPG was removed;
    the live DB is a single-replica StatefulSet on Longhorn RWO. RPO ≤ 24 h (nightly
-   `pg_dump` only), RTO unpracticed. A node-7 volume-loss event = up to a day of data loss
+   `pg_dump` only), RTO unpracticed. A volume-loss event = up to a day of data loss
    and an untested restore. (§7, §8)
 2. **Reliability — the writer's own watchdog runs inside the writer.** There is no
    out-of-band "ingestor down / writer absent" alert emitted from this repo; the staleness
    monitor that would detect a dead writer runs *in* the ingestor. The single live writer
-   has **no liveness probe**, sits on the **flaky node6** (observed two FailedMount rolls in
+   has **no liveness probe**, sits on a **worker with flaky storage** (observed two FailedMount rolls in
    ~50 min), and the writer-lease fence is **inert**. (§7, §8)
 3. **CI/CD — the band-curve blind spot is not gated.** The documented failure class (a
    lumpy/wet-night curve shipping blind) is caught only by the `firmware-replay-band` check,
@@ -106,7 +106,7 @@ out-of-date · `DEAD` = unused, delete candidate · `DARK` = built but not deplo
 
 | Workload | Kind | Writes | Reads | Role / authority | Verdict |
 |---|---|---|---|---|---|
-| `verdify-ingestor` | Deploy `replicas:1`, Recreate | `climate`, `equipment_state`, `system_state`, `diagnostics`, `setpoint_changes`, `setpoint_snapshot`, `weather_forecast`, `alert_log`, delivery tables | DB band/zone/lighting policy fns; ESP32; HA; Open-Meteo; MQTT | **AUTHORITATIVE** — the sole ESP32 writer + the dispatcher + the alert engine | LIVE-OK (but see §8: on node6, no probe, lease inert) |
+| `verdify-ingestor` | Deploy `replicas:1`, Recreate | `climate`, `equipment_state`, `system_state`, `diagnostics`, `setpoint_changes`, `setpoint_snapshot`, `weather_forecast`, `alert_log`, delivery tables | DB band/zone/lighting policy fns; ESP32; HA; Open-Meteo; MQTT | **AUTHORITATIVE** — the sole ESP32 writer + the dispatcher + the alert engine | LIVE-OK (but see §8: on that worker, no probe, lease inert) |
 | `verdify-api` | Deploy 2× | `public_contact_submissions` | crop/topology tables + status views/fns | FastAPI crop catalog (`api.verdify.ai`); `/setpoints` export is **legacy, no live consumer** | LIVE-OK; `/setpoints` DEAD |
 | `verdify-mcp` | Deploy 2× | `setpoint_plan` (via `set_tunable`/`set_plan`) | planner/control state | typed planner tool surface (`mcp.verdify.ai`) | LIVE-OK |
 | `verdify-planner` | Deploy 2× | `planner_graph_runs`, `planner_memory_*` | run store, memory, forecast | planner run store; reached by Hermes + cron replan | LIVE-OK (hand-pinned, not auto-bumped) |
@@ -115,7 +115,7 @@ out-of-date · `DEAD` = unused, delete candidate · `DARK` = built but not deplo
 | `verdify-mqtt` | Deploy 1× | — | — | Mosquitto fan-out; **secondary telemetry, not control** | LIVE-OK |
 | `verdify-grafana` | Deploy 1× | — | TimescaleDB (read-only) | `graphs.verdify.ai` dashboards | LIVE-OK (but headline panels read DB-derived band — §4) |
 | `verdify-lab` | Deploy 2× | — | lab cache PVC | static Quartz site (`lab.verdify.ai`) | LIVE-OK |
-| `verdify-lab-publisher` | CronJob `*/10` | lab cache PVC, S3 prefixes | S3, TimescaleDB | regenerates lab content | LIVE-OK; **intermittent Error on node6** (§3) |
+| `verdify-lab-publisher` | CronJob `*/10` | lab cache PVC, S3 prefixes | S3, TimescaleDB | regenerates lab content | LIVE-OK; **intermittent Error on one worker** (§3) |
 | `verdify-db` | StatefulSet 1× | system of record | — | TimescaleDB `2.25.2-pg16` | LIVE-OK but **no replica/PITR** (§7) |
 | `verdify-traefik` | Deploy 2× | — | — | tier-2 in-ns edge | LIVE-OK |
 | `verdify-migrate` | PreSync Job | replays schema + migration bootstrap | `db/migrations/` | ephemeral; not the prod data path | LIVE-OK |
@@ -181,9 +181,9 @@ out-of-date · `DEAD` = unused, delete candidate · `DARK` = built but not deplo
   `verdify-ingestor-state` PVC volume wiring not yet reconciled); 3 PVCs (Bound + present;
   metadata/managed-field divergence from manual recreation). Health=Degraded is driven by the
   failed lab-publisher job, not a serving outage.
-- **D3 — `verdify-lab-publisher` Error pods (node6).** Both failed attempts landed on
-  `vm-k3s-node6` and exceeded the 20-min `activeDeadlineSeconds`; every success ran on node4 in
-  ~3.5 min. **Not a code/image defect — node6 storage-mount (iSCSI/NFS) flakiness.** Same node
+- **D3 — `verdify-lab-publisher` Error pods (one worker).** Both failed attempts landed on
+  the same worker and exceeded the 20-min `activeDeadlineSeconds`; every success ran on another in
+  ~3.5 min. **Not a code/image defect — that worker's storage-mount (iSCSI/NFS) flakiness.** Same node
   is churning the ingestor pod.
 
 ### Doc drift
@@ -208,10 +208,8 @@ out-of-date · `DEAD` = unused, delete candidate · `DARK` = built but not deplo
   `tunables.yaml`, `tunable_registry.py`, DB `crop_band_anchors` (+ stale `crops.target_vpd_*`).
   Only a partial CI guard reconciles registry↔`tunables.yaml` clamps; **no guard** for registry
   `default`↔firmware `initial_value` or registry band defaults↔DB anchors. (prior review §3/F20)
-- **D8 — greenhouse coordinates exist in 4 slightly-different copies:** `ingestor/solar.py`
-  (`40.167/-105.102`), `firmware/lib/greenhouse_solar.h` (matches solar.py), `ingestor/config.py`
-  (`40.1672/-105.1019`), `config/zones.yaml` (`40.1672/-105.1019`, elevation `5003` vs README
-  `5,090`). Immaterial physically; SoT violation.
+- **D8 — greenhouse coordinates exist in 4 slightly-different copies**, and the elevation in two
+  (`5003` in `config/zones.yaml` vs README `5,090`). Immaterial physically; SoT violation.
 - **D9 — hermes config duplicated** (root `hermes/iris/config.yaml` canonical vs inline k3s copy),
   no guard.
 - **D10 — `set_band_anchor` service string** duplicated as two constants
@@ -428,7 +426,7 @@ A draft **release checklist** for firmware + services + dashboards + docs is in
 | ESP32 reconnects | re-enumerates, force-push reconciles drift, immediate dispatch, logs `data_gaps` | yes | auto | gap telemetry not reconstructed here (HA job's job) |
 | DB unreadable | writes try/except + continue; telemetry **spooled to disk** (`/srv/verdify/state/spool/climate.jsonl` on the state PVC) and replayed on recovery; ESP32 keeps running on-chip | partial (the monitor needs the DB) | DB self-heal / watchdog | the climate spool IS the bounded buffer (corrects the earlier "no buffer" claim); `setpoint_listener` conn still has **no reconnect** |
 | Push partial/failed | `push_to_esp32` breaks on first exception, returns short count; dispatcher retries 3× then 1 warning alert | `esp32_push_failed` + `setpoint_unconfirmed` 5/15 min | auto next cycle | later params unpushed until next 300 s cycle |
-| Ingestor pod rescheduled (Recreate) | mandatory zero-writer window; **RWO Longhorn PVC detach/reattach race amplifies to minutes** (observed FailedMount on node6) | `sensor_offline` 2× interval | auto, slow | liveness probe + soft anti-affinity-off-node6 landed (L1 Phase 2, ready-to-sync). NOTE: STATE_DIR is NOT disposable — it holds the climate spool — so emptyDir is not an option; the real node6 fix is storage-infra |
+| Ingestor pod rescheduled (Recreate) | mandatory zero-writer window; **RWO Longhorn PVC detach/reattach race amplifies to minutes** (observed FailedMount on one worker) | `sensor_offline` 2× interval | auto, slow | liveness probe + soft anti-affinity off that worker landed (L1 Phase 2, ready-to-sync). NOTE: STATE_DIR is NOT disposable — it holds the climate spool — so emptyDir is not an option; the real storage fix is storage-infra |
 | MQTT down | reconnect loop | log only | auto | no dedicated alert |
 | Open-Meteo down | timeout → None → no-op | `sensor_offline`(forecast) ≤300 s | auto hourly | degrades planner only |
 
@@ -484,10 +482,10 @@ the monitor that detects a dead writer runs *in* the writer. The only out-of-ban
    of the ingestor.
 
 **P1**
-3. **Ingestor on node6 + RWO Longhorn PVC = recurring multi-minute write-gaps.** → **landed (L1 Phase 2):**
-   a soft nodeAffinity off node6 + a DB-outage-tolerant liveness probe (`ingestor-resilience.patch.yaml`,
+3. **Ingestor on the worker with flaky storage + RWO Longhorn PVC = recurring multi-minute write-gaps.** → **landed (L1 Phase 2):**
+   a soft nodeAffinity off that worker + a DB-outage-tolerant liveness probe (`ingestor-resilience.patch.yaml`,
    ready-to-sync). **Correction:** do NOT `emptyDir` the state PVC — `/srv/verdify/state/spool/climate.jsonl`
-   is the DB-outage replay buffer (operational data), so the PVC stays. The durable node6 storage fix is
+   is the DB-outage replay buffer (operational data), so the PVC stays. The durable storage fix is
    a `storage-infra` item (coordination request filed). (Applying the patch restarts the writer — execution safeguard.)
 4. **Writer-lease fence inert** (`VERDIFY_WRITER_LEASE_ENABLED=0`); firmware `max_connections:20`
    means two pods *could* both connect. → arm `#240` (also buys SIGTERM fast-release). (safety-checked)
@@ -520,9 +518,9 @@ add the corpus-freshness gate, remove the soft-skip, run the broad test suite in
 registry↔firmware↔anchors guards (D7), strengthen the two weak guards, seal the OTA password.
 
 **Phase 2 — reliability (mix; cluster syncs are safety-checked)** — DONE/landed ready-to-sync: soft
-anti-affinity off node6 + DB-outage-tolerant liveness probe (keep the state PVC — it holds the
+anti-affinity off the worker with flaky storage + DB-outage-tolerant liveness probe (keep the state PVC — it holds the
 climate spool, NOT emptyDir). Filed as coordination requests: out-of-band writer-absent +
-telemetry-stall alert (`monitoring-stack`), durable node6 storage fix (`storage-infra`). Gated
+telemetry-stall alert (`monitoring-stack`), durable storage fix (`storage-infra`). Gated
 (already STAGED / dependency): arm the writer lease (#240, `overlays/prod/STAGED-ha3-*`), DB PITR
 via CNPG re-arm or WAL archiving + restore drill (`storage-infra`/Jason).
 

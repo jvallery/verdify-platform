@@ -17,7 +17,7 @@ written by the Job described there, in this layout.
 - `MANIFEST.sha256` has SHA-256 `6f662f7ca704f3767db9f448b8b4c92650cf1950f433f876127ceb1db010b596`.
 - The directory `archive/phase4-drops-316-20261117` next to it is an incomplete first attempt without a manifest. It is
   not part of the archive; do not restore from it.
-- Two-year NAS and offsite custody is tracked in jvallery/storage-infra#1935. The nightly backup pair of the drop
+- The maintainer keeps the archive for two years, with an offsite copy. The nightly backup pair of the drop
   night is the second copy.
 
 What the directory holds:

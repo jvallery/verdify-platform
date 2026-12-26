@@ -2,8 +2,8 @@
 
 Owner: this repository owns the CONTRACT (Secret names, key names, which workload
 reads which key, the two invariants, the placeholder shape). The VALUES and their
-delivery belong to `jvallery/estate-platform`: SOPS-encrypted files in
-`secrets/verdify-prod` and `secrets/verdify-dashboard`, delivered by the Applications
+delivery belong to the maintainer, outside this repository: two encrypted bundles, one for
+production and one for the dashboard, delivered by the Applications
 `verdify-prod-secrets-local-prod` (namespace `verdify-prod`) and
 `verdify-dashboard-secrets` (namespace `verdify-dashboard`), which track `main`
 and sync themselves. There is no out-of-band apply. History: the secrets-out-of-.env umbrella #30 and the named
@@ -124,13 +124,12 @@ reads with `verdify-lab-public-reader`. Neither public serving pod receives eith
 `verdify-lab-publisher` CronJob. The job reads the photos of the site in
 `s3://verdify-platform/lab/photos` and nothing else there. For the
 current S3-compatible endpoint, set
-`LAB_S3_BUCKET=verdify-platform`, `AWS_DEFAULT_REGION=garage`, and
-`LAB_S3_ENDPOINT_URL=https://s3.vallery.net` (the canonical Garage name under
-ADR-012; `s3-hdd` is its retiring alias) with the Verdify-scoped key.
+`LAB_S3_BUCKET=verdify-platform`, `AWS_DEFAULT_REGION=garage`
+and `LAB_S3_ENDPOINT_URL` (the maintainer's S3 address) with the Verdify-scoped key.
 
 `verdify-grafana-secrets` is a prod-only prerequisite for the Grafana
 Deployment, delivered (immutable) by `verdify-prod-secrets-local-prod` from the
-central KSOPS lane (jvallery/estate-platform#70). The central lane seals and delivers the
+central KSOPS lane. The central lane seals and delivers the
 two named keys before an ArgoCD sync; there is deliberately no in-repo placeholder, default password, or
 default renderer token. Before any sync, verify only the Secret name and both
 required key names (never their values), then run the task-scoped
@@ -143,13 +142,13 @@ but its rollout cannot complete.
 Grafana's admin SSO requires `GRAFANA_OAUTH_CLIENT_SECRET` in a separate
 immutable `verdify-grafana-oauth` Secret, matching the dedicated Authentik confidential client
 `verdify-grafana`. The public client ID is source-owned; the secret value stays
-in `secrets/verdify-prod` in jvallery/estate-platform. Read back the exact
+in the maintainer's production secret bundle. Read back the exact
 provider/callback/group boundary before changing this configuration. Never
 print the provider secret or store it in this repository.
 
 ## Named MCP agents (VD-59)
 
-`verdify-mcp-agents` lives in `secrets/verdify-prod` in jvallery/estate-platform.
+`verdify-mcp-agents` lives in the maintainer's production secret bundle.
 Each key is one agent's
 name (`^[a-z0-9][a-z0-9_-]{0,62}$`, never `admin`) and its value is that agent's
 bearer token: an RFC 6750 token distinct from every other agent's and from every
@@ -162,8 +161,8 @@ nothing and never makes MCP not ready. Values never appear in logs, errors,
 `set_setting` reaches only the operator switches, and the band and the drying
 cost limit are written only from the dashboard under the owner's sign-in.
 
-- **Onboard:** add key `<name>` to the Secret's SOPS file in
-  `secrets/verdify-prod` and merge; once delivered, MCP admits
+- **Onboard:** add key `<name>` to the Secret in
+  the production bundle and merge; once delivered, MCP admits
   `agent:<name>` within 3 min with no restart, and the agent's pod carries the
   label `verdify.ai/mcp-agent: "true"` and reads its own key (a pod in
   `verdify-prod` mounts only that key, with `items`, never the whole Secret).
@@ -173,19 +172,18 @@ cost limit are written only from the dashboard under the owner's sign-in.
   value, with no restart; the agent picks it up from its mounted key file, or on
   restart if it reads the key from an environment variable.
 
-## Secret-source ownership (jvallery/estate-platform delivers; this repository specifies)
+## Secret-source ownership (the maintainer delivers; this repository specifies)
 
 The source and delivery are:
 
-```
-jvallery/estate-platform/
-├── secrets/verdify-prod/        Application verdify-prod-secrets-local-prod
-└── secrets/verdify-dashboard/   Application verdify-dashboard-secrets
-```
+| Bundle | Application |
+|---|---|
+| production | `verdify-prod-secrets-local-prod` |
+| dashboard | `verdify-dashboard-secrets` |
 
-This contract records only the owning directories, Secret names and required key
+This contract records only the bundles, Secret names and required key
 names. It does not assert ciphertext contents or reconciliation state. A changed
-Secret is one pull request in jvallery/estate-platform and deploys on merge.
+Secret is one change to its bundle and deploys on merge.
 
 The in-repo placeholder resources remain local-config-only and never render into
 an Argo application. Runtime delivery is only through those two Applications;
@@ -235,7 +233,7 @@ The gated `argocd app sync` is run by an operator session outside CI.
 ## Runtime database logins (#643)
 
 Each runtime has its own immutable, password-only Secret, delivered only from
-`secrets/verdify-prod` in jvallery/estate-platform. The PreSync bootstrap hooks install each login
+the maintainer's production secret bundle. The PreSync bootstrap hooks install each login
 from its Secret and never change an existing password. URL-composed DSNs
 require the owner's established URL-safe password generation.
 
@@ -257,7 +255,7 @@ existing password. Runtime callers receive only their matching key.
 
 ### Hydroponic probe (VD-70, #1183)
 
-`verdify-hydro-probe` is delivered from `secrets/verdify-prod` in jvallery/estate-platform. It carries the YINMIK
+`verdify-hydro-probe` is delivered from the maintainer's production secret bundle. It carries the YINMIK
 meter's Tuya `device-id` and `local-key`. The single ingestor mounts it
 read-only and optionally at `/etc/verdify/hydro-probe`; `hydro_probe_sync`
 reads both files on every poll and, while either is absent, logs one
@@ -296,7 +294,7 @@ private policy takes a device away from its client and never opens anything.
 
 ## Greenhouse snapshot (#1346)
 
-CronJob `verdify-greenhouse-brief` (`components/greenhouse-brief`) is the only reader of `verdify-planner-cortex` (the name is historical), key `api_key.txt`: an inference-only Cortex identity limited to the text routes `llm.primary.longctx` and `llm.qwen38u.longctx` (any image request belongs to `llm.primary.longctx` under its own identity). It is delivered from `secrets/verdify-prod` in jvallery/estate-platform. It is mounted `optional` at `/vcortex-brief/api_key.txt`: without it the job calls nothing, records one `error` row (`FAIL CLOSED`) per run and exits 2. Its database login is the dashboard login (`verdify-dashboard-runtime-db` / `password`). Placeholder: `overlays/prod/planner-cortex-secret.placeholder.yaml`. A separate `verdify-brief-cortex` identity, so the snapshot's Cortex use can be attributed and revoked on its own, is a follow-up in jvallery/cortex-ai-compute and the agents KSOPS lane.
+CronJob `verdify-greenhouse-brief` (`components/greenhouse-brief`) is the only reader of `verdify-planner-cortex` (the name is historical), key `api_key.txt`: an inference-only Cortex identity limited to the text routes `llm.primary.longctx` and `llm.qwen38u.longctx` (any image request belongs to `llm.primary.longctx` under its own identity). It is delivered from the maintainer's production secret bundle. It is mounted `optional` at `/vcortex-brief/api_key.txt`: without it the job calls nothing, records one `error` row (`FAIL CLOSED`) per run and exits 2. Its database login is the dashboard login (`verdify-dashboard-runtime-db` / `password`). Placeholder: `overlays/prod/planner-cortex-secret.placeholder.yaml`. A separate `verdify-brief-cortex` identity, so the snapshot's Cortex use can be attributed and revoked on its own, is a follow-up in jvallery/cortex-ai-compute and the agents KSOPS lane.
 
 ## Firmware artifact signing (#1009)
 
@@ -305,14 +303,14 @@ single SOPS source and Secret-only reconciliation. Only the build Pod's signer
 container mounts the private key; the compiler and flasher cannot read it.
 The public key is product-owned `cosign.pub`, SHA256
 `4a3b1fe0a863ff330a7ff938f827949ad28be846b1da549e090bf35935cc177e`.
-Jason explicitly approved this new key and encrypted custody on 2026-10-23.
+The owner approved this key on 2026-10-23.
 It grants no permission to flash, rotate OTA credentials or open a device
 connection. See [signed-artifact operations](../../docs/runbooks/firmware-signed-artifacts.md).
 
 ## Dashboard web (`verdify-dashboard`) (#1142)
 
 The dashboard BFF reads one Secret, delivered by the Application
-`verdify-dashboard-secrets` from `secrets/verdify-dashboard` in jvallery/estate-platform (`CreateNamespace=false`, so it syncs once Argo app
+`verdify-dashboard-secrets` from the maintainer's dashboard secret bundle (`CreateNamespace=false`, so it syncs once Argo app
 `verdify-dashboard` has created the namespace). The `verdify-dashboard` AppProject denies Secret, and
 `kustomize build deploy/k8s/dashboard` emits none; there is no placeholder. Its target namespace is
 `verdify-dashboard`, the same string as the kustomization's `namespace:`, the Namespace object and the
@@ -320,11 +318,11 @@ Application destination (invariant 2).
 
 | Secret | Keys | Consumed by | Rotate |
 |---|---|---|---|
-| `verdify-dashboard-web` | `oidc-client-secret`, `cookie-secret`, `operator-api-token`, `synthetic-monitor-token` | the BFF, Deployment `verdify-dashboard-web` (`secretKeyRef`, required: `OIDC_CLIENT_SECRET`, `COOKIE_SECRET`, `OPERATOR_API_TOKEN`; optional: `SYNTHETIC_MONITOR_TOKEN`) | Re-encrypt it in `secrets/verdify-dashboard` in jvallery/estate-platform; `operator-api-token` changes together with `verdify-operator-api` in `secrets/verdify-prod`, in one pull request. Once synced, delete the web pod, and the operator API pod for the token, so each restarts with the new value. A new `cookie-secret` voids only sign-ins in progress; sessions survive. |
+| `verdify-dashboard-web` | `oidc-client-secret`, `cookie-secret`, `operator-api-token`, `synthetic-monitor-token` | the BFF, Deployment `verdify-dashboard-web` (`secretKeyRef`, required: `OIDC_CLIENT_SECRET`, `COOKIE_SECRET`, `OPERATOR_API_TOKEN`; optional: `SYNTHETIC_MONITOR_TOKEN`) | Re-encrypt it in the maintainer's dashboard secret bundle; `operator-api-token` changes together with `verdify-operator-api` in `secrets/verdify-prod`, in one pull request. Once synced, delete the web pod, and the operator API pod for the token, so each restarts with the new value. A new `cookie-secret` voids only sign-ins in progress; sessions survive. |
 
 A missing Secret or key leaves a new web pod in `CreateContainerConfigError`. Read it back by key name only:
 `kubectl -n verdify-dashboard describe secret verdify-dashboard-web`. The image-pull Secret
-`zot-origin-cluster-pull` is reflected into the namespace by jvallery/estate-platform. Operations:
+`zot-origin-cluster-pull` is reflected into the namespace from outside this repository. Operations:
 [dashboard runbook](../../docs/runbooks/dashboard.md).
 
 ### Synthetic monitoring (#1924)
@@ -344,7 +342,7 @@ through the maintainer's private secret path and are never committed here.
 ## Operator API (`verdify-operator-api`) (#1148)
 
 The operator API, Deployment `verdify-operator-api` in `verdify-prod` (`deploy/k8s/components/operator-api`), reads
-two Secrets from `secrets/verdify-prod` in jvallery/estate-platform. Neither has a placeholder, and `kustomize build deploy/k8s/components/operator-api` emits no Secret. The pod
+two Secrets from the maintainer's production secret bundle. Neither has a placeholder, and `kustomize build deploy/k8s/components/operator-api` emits no Secret. The pod
 refuses to start unless `OPERATOR_API_TOKEN` has at least 32 printable characters (the BFF's rule) and `DB_USER`
 (ConfigMap `verdify-operator-api`) is `verdify_dashboard_runtime_login`. Its `/metrics` (the product metrics) needs
 no Secret: it is unauthenticated and reachable only through NetworkPolicy `allow-operator-api-metrics-scrape`.

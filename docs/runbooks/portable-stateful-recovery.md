@@ -9,8 +9,8 @@
 
 Production keeps one TimescaleDB writer and existing Longhorn claims. DB,
 Grafana and Hermes can schedule on any Linux non-control-plane worker
-(`agentfleet.vallery.net/control-plane=false`) advertising
-`storage.vallery.net/longhorn-attach=true`; node8 stays out through its
+that may attach Longhorn volumes (the two labels are in
+`portable-stateful-placement.patch.yaml`); the camera worker stays out through its
 untolerated `dedicated=frigate` taint. Source no longer pins hostnames.
 The ingestor's image, Pod template and existing ESP32 connection are unchanged.
 
@@ -26,7 +26,7 @@ and change no other DB spec field. Preserve storage-template ignores. Normal
 non-pruning, selector-free Argo sync runs all hooks. Do not release new
 images as part of this manifest-only change. Verify the complete pending diff.
 
-For the node7 exclusion drill, make node7 unschedulable with the planned-maintenance tool
+For the exclusion drill, make the database's worker unschedulable with the planned-maintenance tool
 (the Lease path above) for as long as the drill runs; never cordon it by hand.
 The first selector rollout can be the relocation proof: record the old DB UID
 and last successful read, confirm a new DB Pod on an eligible different worker,
@@ -105,10 +105,10 @@ monitoring-stack; link the deployed rule names in the #1076 acceptance receipt.
 ### October 25 qualification scope
 
 The first Recreate template rollout completed at product revision `bf86663e`.
-The later node5 window replaced the origin Pod by UID; after one unscheduled
-replacement was retained and retried, the origin became Ready on node7 in
-186.7 seconds. Node5 was uncordoned at 11:33:09 UTC. Both serving caches stayed
-available, and the next natural publisher completed on node7. This proves
+The later window on the origin's worker replaced the origin Pod by UID; after one unscheduled
+replacement was retained and retried, the origin became Ready on another worker in
+186.7 seconds. The first worker was uncordoned at 11:33:09 UTC. Both serving caches stayed
+available, and the next natural publisher completed on the new worker. This proves
 operator-assisted Pod replacement; it is not a Deployment template rollout
 while the old host is cordoned. The next planned drain
 of that host tests it; nothing waits for it.

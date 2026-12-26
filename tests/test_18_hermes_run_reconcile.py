@@ -170,7 +170,7 @@ def test_fetch_run_status_uses_auth_and_bounded_read_without_retaining_body(monk
         captured["timeout"] = timeout
         return response
 
-    monkeypatch.setattr(heartbeat, "HERMES_URL", "http://hermes.internal:8642")
+    monkeypatch.setattr(heartbeat, "HERMES_URL", "http://hermes.example:8642")
     monkeypatch.setattr(heartbeat, "HERMES_API_KEY", test_credential)
     monkeypatch.setattr(heartbeat.urllib.request, "urlopen", fake_urlopen)
 

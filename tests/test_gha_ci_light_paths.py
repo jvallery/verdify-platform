@@ -415,6 +415,7 @@ def scan(tmp_path):
     for name, text in {
         ".gitleaks.toml": "",
         "ci/gha/gitleaks.sh": "",
+        "scripts/check-private-names.py": "import os; raise SystemExit(int(os.environ.get('PRIVATE', '0')))",
         "kept.md": "kept",
         "moved.md": "moved",
         "gone.md": "gone",
@@ -475,6 +476,12 @@ def test_a_finding_in_a_changed_file_fails_the_scan(scan):
     assert scan(_change_files, LEAK="1")[0] == 1
 
 
+def test_a_private_name_fails_the_scan_and_gitleaks_still_runs(scan):
+    code, files = scan(_change_files, PRIVATE="1")
+    assert code == 1
+    assert "ci/gha/lib.sh" in files
+
+
 @pytest.mark.parametrize(
     ("changed", "event"),
     [
@@ -487,7 +494,8 @@ def test_a_finding_in_a_changed_file_fails_the_scan(scan):
 def test_other_runs_and_new_rules_scan_every_file(scan, changed, event):
     code, files = scan(lambda root: (root / changed).write_text("new"), event)
     assert code == 0
-    assert files == {".gitleaks.toml", "ci/gha/gitleaks.sh", "gone.md", "kept.md", "moved.md", "on main.md"}
+    rules = {".gitleaks.toml", "ci/gha/gitleaks.sh", "scripts/check-private-names.py"}
+    assert files == rules | {"gone.md", "kept.md", "moved.md", "on main.md"}
 
 
 def test_the_nightly_run_is_always_full():

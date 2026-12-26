@@ -1,5 +1,4 @@
 {
-  "$schema": "https://github.com/jvallery/estate-ci/blob/main/deploy/foundation/schemas/version-register.schema.json",
   "schema_version": 1,
   "owner": "jvallery/verdify-platform",
   "components": [
@@ -9,7 +8,7 @@
       "notes": "First-party image built by build.yml; runs verdify-api, verdify-operator-api and the greenhouse-brief CronJob. Runtime support follows python-3.13.",
       "installed": {
         "digest": "sha256:96dfab6bac8b6fa53849b8136bd0f30960254fb6867737765715aa6431e584fa",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-api",
+        "image": "verdifyconsultancy/verdify-api",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from api/Dockerfile)",
         "read_at": "2026-12-21"
       },
@@ -29,7 +28,7 @@
       "notes": "First-party image built by build.yml. Runtime support follows python-3.13.",
       "installed": {
         "digest": "sha256:3558b27112e3be71943489c374b6966577087fdd1fa5551bf6509b6a45de1241",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-mcp",
+        "image": "verdifyconsultancy/verdify-mcp",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from mcp/Dockerfile)",
         "read_at": "2026-12-21"
       },
@@ -49,7 +48,7 @@
       "notes": "First-party image; runs verdify-ingestor and the vision CronJob.",
       "installed": {
         "digest": "sha256:c88f3deee5602078ff8146c555d34b8236e44e9df061120a752e28222b0f1d2c",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-ingestor",
+        "image": "verdifyconsultancy/verdify-ingestor",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from ingestor/Dockerfile)",
         "read_at": "2026-12-21"
       },
@@ -69,7 +68,7 @@
       "notes": "First-party PreSync migration image on postgres:16-alpine (sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93).",
       "installed": {
         "digest": "sha256:eb7a859337dc04f66a49131d8a2df49a0edd17f7411b5bd1ba477b072f4ea8a5",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-migrate",
+        "image": "verdifyconsultancy/verdify-migrate",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from db/Dockerfile.migrate)",
         "read_at": "2026-12-21"
       },
@@ -89,7 +88,7 @@
       "notes": "First-party image. Runtime support follows python-3.13.",
       "installed": {
         "digest": "sha256:e969c1eaed8baeedb38c24e8f3f97e64433c3b86c509659278b82780e121c306",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-setpoint-server",
+        "image": "verdifyconsultancy/verdify-setpoint-server",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from scripts/Dockerfile.setpoint-server)",
         "read_at": "2026-12-21"
       },
@@ -109,7 +108,7 @@
       "notes": "First-party image for the lab content CronJob. Runtime support follows nodejs-24-lab.",
       "installed": {
         "digest": "sha256:7cd41a4b84f1f541b787d62d9ce7703f0ae503cd68e5babd488a6f527f22f6f9",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s",
+        "image": "verdifyconsultancy/verdify-lab-publisher-k3s",
         "source": "deploy/k8s/overlays/prod/kustomization.yaml images (built from scripts/Dockerfile.lab-publisher)",
         "read_at": "2026-12-22"
       },
@@ -129,7 +128,7 @@
       "notes": "First-party dashboard web tier (Application verdify-dashboard). Runtime support follows nodejs-24.",
       "installed": {
         "digest": "sha256:863a5b8d58b6fb1099b7b4099ce3e1ce8a6af7623c196bb84edd6bbc9b557d8b",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-dashboard-web",
+        "image": "verdifyconsultancy/verdify-dashboard-web",
         "source": "deploy/k8s/dashboard/kustomization.yaml images (built from dashboard/Dockerfile)",
         "read_at": "2026-12-21"
       },
@@ -150,7 +149,7 @@
       "installed": {
         "version": "timescaledb 2.29.3-pg16",
         "digest": "sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb",
+        "image": "verdifyconsultancy/verdify-timescaledb",
         "source": "deploy/k8s/base/db-statefulset.yaml (verdify-db; also the backup, archive, restore-drill, base-backup, PITR-drill, band-curve-refresh, setpoint, API, MCP, ingestor and migration hook containers); built from db/Dockerfile.timescaledb",
         "read_at": "2026-12-24"
       },
@@ -171,7 +170,7 @@
       "installed": {
         "version": "v5.12.15",
         "digest": "sha256:ad82ef4654c48dd3c2c785ad97a25ce5fe71f08edc6491024e3c84c11d3f5d91",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana-image-renderer",
+        "image": "jvallery/mirror-docker-io-grafana-grafana-image-renderer",
         "source": "deploy/k8s/components/grafana/grafana.yaml (verdify-grafana pod, container renderer; hand-pinned)",
         "read_at": "2026-12-21"
       },
@@ -192,7 +191,7 @@
       "installed": {
         "version": "v0.23.6",
         "digest": "sha256:1baa7699ef3578af3292b740558f413459adb486b546192367da782877e7d547",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-nousresearch-hermes-agent",
+        "image": "jvallery/mirror-docker-io-nousresearch-hermes-agent",
         "source": "deploy/k8s/components/hermes-iris/hermes-iris.yaml (hand-pinned; container hermes-iris and initContainer seed-config)",
         "read_at": "2026-12-06"
       },
@@ -213,7 +212,7 @@
       "installed": {
         "version": "ESPHome 2026.11.1 with its native ESP-IDF toolchain, without PlatformIO",
         "digest": "sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
+        "image": "verdifyconsultancy/verdify-esphome-ci",
         "source": "ci/esphome-ci.Dockerfile at 8cf5dd2d16f1785c4109b4245aa569dfa6439f04 (build.yml run 51683753530)",
         "read_at": "2026-12-24"
       },
@@ -234,7 +233,7 @@
       "installed": {
         "version": "12.4.18",
         "digest": "sha256:588746b31f2d8dad0cc6675474f3be2b856101cd6077fda239ceee601088b811",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-grafana-grafana",
+        "image": "jvallery/mirror-docker-io-grafana-grafana",
         "source": "deploy/k8s/components/grafana/grafana.yaml (Deployment verdify-grafana)",
         "read_at": "2026-12-22"
       },
@@ -255,7 +254,7 @@
       "installed": {
         "version": "1.30.9-alpine-slim",
         "digest": "sha256:f8c02640176dd66d41b71105439a3cfd2de635700ffc8d82838f01b303325a64",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-library-nginx",
+        "image": "jvallery/mirror-docker-io-library-nginx",
         "source": "deploy/k8s/components/grafana/grafana-render-cache.yaml, components/lab-site/lab-site.yaml, components/lab-site/lab-cache-origin.yaml, overlays/prod/verdify-outbound.yaml",
         "read_at": "2026-12-21"
       },
@@ -276,7 +275,7 @@
       "installed": {
         "version": "v3.8.3",
         "digest": "sha256:dcd30d229a11fabc2294845349b5a5b12b9d7a7a7fba5fde72c799394e1de56d",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-library-traefik",
+        "image": "jvallery/mirror-docker-io-library-traefik",
         "source": "deploy/k8s/overlays/prod/traefik/verdify-traefik-deployment.yaml",
         "read_at": "2026-12-24"
       },
@@ -297,7 +296,7 @@
       "installed": {
         "version": "2.1.4",
         "digest": "sha256:339bc867f81aff6a22c106563858b2b52612b38e4aa783d8a8e018202168d984",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-library-eclipse-mosquitto",
+        "image": "jvallery/mirror-docker-io-library-eclipse-mosquitto",
         "source": "deploy/k8s/components/mqtt-broker/mqtt-broker.yaml (Deployment verdify-mqtt)",
         "read_at": "2026-12-21"
       },
@@ -317,7 +316,7 @@
       "installed": {
         "version": "v0.21.1",
         "digest": "sha256:a88794758ad461c75f3825b51cde4bde730bdff04b3b24d00efe14217e41f615",
-        "image": "registry.vallery.net/jvallery/mirror-quay-io-prometheuscommunity-postgres-exporter",
+        "image": "jvallery/mirror-quay-io-prometheuscommunity-postgres-exporter",
         "source": "deploy/k8s/base/db-exporter.yaml (Deployment verdify-db-exporter)",
         "read_at": "2026-12-23"
       },
@@ -337,7 +336,7 @@
       "installed": {
         "version": "v0.37.0",
         "digest": "sha256:bacb4a3bddf0ca9f5b2cc3469f05292da38d4819bb3d7f1b66e485abae84efec",
-        "image": "registry.vallery.net/jvallery/mirror-registry-k8s-io-descheduler-descheduler",
+        "image": "jvallery/mirror-registry-k8s-io-descheduler-descheduler",
         "source": "deploy/k8s/descheduler/cronjob.yaml (CronJob descheduler, Application verdify-descheduler)",
         "read_at": "2026-12-12"
       },
@@ -357,7 +356,7 @@
       "installed": {
         "version": "3.13.13-alpine3.22",
         "digest": "sha256:7f7ee17311e0273954ffe76a7b84a2d8c8ecf16f9992e780e4d46c86175df431",
-        "image": "registry.vallery.net/jvallery/mirror-docker-io-library-python",
+        "image": "jvallery/mirror-docker-io-library-python",
         "source": "deploy/k8s/descheduler/cronjob.yaml (helper container)",
         "read_at": "2026-12-12"
       },
@@ -377,7 +376,7 @@
       "installed": {
         "version": "2026.11.1",
         "digest": "sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0",
-        "image": "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci",
+        "image": "verdifyconsultancy/verdify-esphome-ci",
         "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
         "read_at": "2026-12-24"
       },
@@ -397,7 +396,7 @@
       "installed": {
         "version": "v3.1.7",
         "digest": "sha256:31127244718217cd2d148c59cdc48a4710c9f597134663975243809cb9d873f4",
-        "image": "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign",
+        "image": "jvallery/mirror-ghcr-io-sigstore-cosign-cosign",
         "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (signer and signature verifier)",
         "read_at": "2026-12-21"
       },

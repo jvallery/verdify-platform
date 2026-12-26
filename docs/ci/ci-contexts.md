@@ -20,7 +20,7 @@ through `POST .../contexts`; rolling back is writing the previous list back.
 | `ci / firmware-secretless-compile` | reports the result of `firmware-secretless-compile-greenhouse`, which compiles the firmware |
 | `ci / campaign-qualification` | aggregate of the two `campaign-qualification-<i>of2` jobs; each runs three of the six shards at the same time, balanced by measured file time (`ci/gha/campaign-shard-weights.json`) |
 | `ci / buildcheck` | builds, without pushing, the images whose recipe the pull request changes ([below](#image-builds-of-a-pull-request)); outside a pull request it reports the skipped impact as a pass |
-| `ci / secret-scan` | gitleaks (`ci/gha/gitleaks.sh`, `.gitleaks.toml`): on a pull request over every file that it adds or changes, in the nightly run, in a run by hand and when the rules or the script change over the whole tree; runs on every event, no path filter |
+| `ci / secret-scan` | the check for private names (`scripts/check-private-names.py`) over the whole tree, then gitleaks (`ci/gha/gitleaks.sh`, `.gitleaks.toml`): on a pull request over every file that it adds or changes, in the nightly run, in a run by hand and when the rules or the script change over the whole tree; runs on every event, no path filter |
 
 The campaign runs on the TimescaleDB version of production: the one to which the last migration with
 a first-command line moves it (343: 2.29.3), so a pull request that moves production runs its own

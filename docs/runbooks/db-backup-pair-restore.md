@@ -202,7 +202,7 @@ The nightly pair bounds data loss at a day. Point-in-time recovery bounds it at
 minutes: `verdify-db` archives every WAL segment, and a daily base backup gives a
 restore its starting point. Both use barman-cloud (barman 3.20.1, in the
 `verdify-timescaledb` image) and write to the archive bucket on the NAS object
-tier; the storage owner copies that bucket to B2. Nothing is stored on a Longhorn
+tier; the storage owner copies that bucket off site. Nothing is stored on a Longhorn
 volume.
 
 | Piece | Where | What it does |

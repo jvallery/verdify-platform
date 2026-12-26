@@ -22,7 +22,7 @@ Do not begin until all are true:
 6. The fleet secret authority is verified before use. At the 2026-07-09
    preflight, the available registry/skeleton still named retired
    `verdify-staging`; that historical blocker was corrected by the production
-   SOPS authority in `jvallery/agents#2904`. For every future execution, a
+   SOPS authority. For every future execution, a
    validated production-targeted artifact for
    `verdify-prod/verdify-app-secrets` must be the source of truth. Never apply a
    staging or otherwise non-production artifact to production.

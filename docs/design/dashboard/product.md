@@ -147,7 +147,7 @@ enables them (Round 2b E).
 - **Goals:** ship dashboard releases fast without the device-gated `verdify-prod-dark` sync; verify the live end
   state; keep the single device writer and the security posture; ship irrigation firmware when it is ready.
 - **Context:** Jason or agent sessions; verdify-platform has
-  no repo pod (jvallery/agents#4855). Desktop and CLI; Argo CD GitOps; in-cluster CI (Kaniko to `registry.vallery.net`,
+  no repo pod. Desktop and CLI; Argo CD GitOps; in-cluster CI (Kaniko to the maintainer's registry,
   digest pins); cross-repo steps in jvallery/agents, jvallery/network-infra, jvallery/monitoring-stack and
   jvallery/homeassistant.
 - **Needs:**
@@ -727,7 +727,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 *P1, P2 · MVP · every page.* As the owner-operator, I want to make each person operator or viewer in Authentik, so that I manage access in one place.
 - `verdify-dashboard-operators` gives operator; `verdify-dashboard-viewers` alone gives viewer; both give operator; the header shows the role pill (OPERATOR or VIEWER) and the name.
 - A group change applies at the next sign-in (12 h at most); deleting a person's `dashboard_session` rows ends their sessions within 30 s.
-- Adding a caretaker needs only Authentik steps (a user, an invitation link and one dashboard group); the member-tier flow has them enrol a second factor, such as a passkey on their own phone, at first sign-in, which lands on Now with the right role pill and no dashboard-side setup. Until jvallery/agents#5754 (passkey-first login) and #5755 (enrolment) land, Authentik identifies people only through Google, so a caretaker signs in with a vallery.net or verdify.ai Google identity.
+- Adding a caretaker needs only Authentik steps (a user, an invitation link and one dashboard group); the member-tier flow has them enrol a second factor, such as a passkey on their own phone, at first sign-in, which lands on Now with the right role pill and no dashboard-side setup. Until passkey-first login and enrolment land, Authentik identifies people only through Google, so a caretaker signs in with a Google identity of the maintainer's domains.
 
 #### US-AUTH-03 · Viewers cannot change anything
 *P2 · MVP · every page.* As a caretaker with the viewer role, I want to see everything without being able to break anything, so that I can look around safely.
@@ -834,7 +834,7 @@ Since then (2026-11-17): `set_setting` is for named agents and admin and takes o
 
 #### US-PLAT-08 · Build, deploy and verify
 *P4 · MVP · platform.* As the platform maintainer, I want a merge to become a verified live release, so that "deployed" means working, not merged.
-- `verdify-dashboard-web` is built in-cluster by the verdify-platform CI (Kaniko to `registry.vallery.net`), its Node checks and Playwright with axe run on every PR that touches `dashboard/**` or the OpenAPI file, and its digest is pinned in `deploy/k8s/dashboard/` by a pin PR; the web ships when that PR merges (the Deployment sits at 0 replicas until R1's pin PR sets the image and scales it to 1).
+- `verdify-dashboard-web` is built in-cluster by the verdify-platform CI (Kaniko to the maintainer's registry), its Node checks and Playwright with axe run on every PR that touches `dashboard/**` or the OpenAPI file, and its digest is pinned in `deploy/k8s/dashboard/` by a pin PR; the web ships when that PR merges (the Deployment sits at 0 replicas until R1's pin PR sets the image and scales it to 1).
 - Done means the `verdify-dashboard` app is Synced and Healthy at a main revision that contains the pin commit, pods run the pinned digest, `/readyz` and the footer report the commit that image was built from, and `dashboard-smoke` passes (a viewer session created inside the web pod, live Now data through the BFF, the Origin check enforced, `https://api.verdify.ai/v1/me` 404); Jason checks a passkey sign-in once, at R1.
 - The Authentik application, the KSOPS-sealed Secrets and the Argo Application and AppProject are declared in jvallery/estate-platform and count as done once delivered, Synced and Healthy.
 

@@ -26,9 +26,9 @@
   "check_pod": {
     "name": "verdify-ready-prefix-f48c889e-01-run-check-2241985753",
     "uid": "8fde1d9a-a963-4da7-96d8-c373edeab59f",
-    "node": "vm-k3s-node6",
+    "node": "general worker",
     "phase": "Succeeded",
-    "image_id": "registry.vallery.net/jvallery/agents-ci-tools@sha256:7d61fca39280efb3b26419a111609f4713f3a1cc54b736a7af624fdf03c8f0e6",
+    "image_id": "agents-ci-tools@sha256:7d61fca39280efb3b26419a111609f4713f3a1cc54b736a7af624fdf03c8f0e6",
     "all_container_exits_zero": true,
     "all_container_restarts_zero": true,
     "main_resources": {

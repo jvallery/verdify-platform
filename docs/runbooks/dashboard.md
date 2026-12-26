@@ -98,8 +98,8 @@ asks. Each moves a setting by one grid step at most, and they keep these rules:
   unless a person wrote `sw_gl_main_auto_mode` meanwhile or API-09 cannot show that nobody did; then it touches neither
   again. Its first call goes through `allow-setpoint-from-operator-api`, so when a sync adds that policy, run this
   leg after the sync has finished.
-- `--agent-write` without the key fails with that message and creates nothing. The key belongs in the
-  bundle `secrets/verdify-prod` in jvallery/estate-platform (`secret-verdify-mcp-agents.enc.yaml`), and MCP admits it
+- `--agent-write` without the key fails with that message and creates nothing. The key belongs in
+  the maintainer's production secret bundle, and MCP admits it
   within 3 minutes. The host reads the Secret's key names
   only, with `kubectl describe secret`. The Job prints the state `set_setting` answers (`requested`). After the release
   it reads the switch's device readback through MCP `settings` every 5 s until it equals the registry default (0), and

@@ -11,9 +11,8 @@
 # encrypted_regex: encrypt only the Secret values (data / stringData), leaving
 # apiVersion/kind/metadata/type in cleartext so manifests still parse and key
 # names stay visible without their values.
-# Recipients: age-fleet (age1t05l2fq…gs7s, operator Mac + offline escrow) and
-# age-cluster (age1txnuynl…4rlj, held in argocd/sops-age). Re-keyed 2026-11-30; the
-# earlier pair is retired.
+# Recipients: age-fleet (age1t05l2fq…gs7s) and age-cluster (age1txnuynl…4rlj). Re-keyed
+# 2026-11-30; the earlier pair is retired.
 creation_rules:
   - path_regex: deploy/k8s/.*\.sops\.ya?ml$
     encrypted_regex: "^(data|stringData)$"
