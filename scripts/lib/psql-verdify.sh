@@ -106,7 +106,7 @@ verdify_psql_cmd() {
                 printf '%s\n' -i
             fi
             local f
-            for f in "${docker_extra[@]}"; do
+            for f in ${docker_extra[@]+"${docker_extra[@]}"}; do
                 printf '%s\n' "$f"
             done
             printf '%s\n' "$VERDIFY_DB_CONTAINER" psql -U "$VERDIFY_DB_USER" -d "$VERDIFY_DB_NAME"
@@ -132,7 +132,7 @@ verdify_psql_cmd() {
             # process-substitution subshell and cannot reach the eventual psql
             # process. Emit `env PGOPTIONS=... psql` as command argv instead.
             local _pgopt
-            _pgopt="$(_verdify_pgoptions_from_extra "${docker_extra[@]}")"
+            _pgopt="$(_verdify_pgoptions_from_extra ${docker_extra[@]+"${docker_extra[@]}"})" || return 2
             if [[ -n "$_pgopt" && -z "${PGOPTIONS:-}" ]]; then
                 printf '%s\n' env "PGOPTIONS=${_pgopt}"
             fi
@@ -147,7 +147,9 @@ verdify_psql_cmd() {
             # split so a multi-token remote driver (ssh ... sudo k3s kubectl)
             # works. A `-e PGOPTIONS=...` from docker_extra is translated into an
             # in-pod `env PGOPTIONS=...` so statement_timeout survives.
-            local _kbin
+            # Before the first line is printed: a prefix without its options must never reach a caller.
+            local _kpgopt
+            _kpgopt="$(_verdify_kube_pgoptions ${docker_extra[@]+"${docker_extra[@]}"})" || return 2
             # shellcheck disable=SC2206  # intentional word-split of the driver
             local -a _kctl=($VERDIFY_KUBECTL)
             printf '%s\n' "${_kctl[@]}"
@@ -157,8 +159,6 @@ verdify_psql_cmd() {
             fi
             printf '%s\n' -n "$VERDIFY_DB_NAMESPACE" "$VERDIFY_DB_POD" \
                 -c "$VERDIFY_DB_PGCONTAINER" --
-            local _kpgopt
-            _kpgopt="$(_verdify_kube_pgoptions "${docker_extra[@]}")"
             if [[ -n "$_kpgopt" ]]; then
                 printf '%s\n' env "PGOPTIONS=${_kpgopt}"
             fi
@@ -176,8 +176,11 @@ verdify_psql_cmd() {
 # heredoc/piped SQL works in docker-exec mode IF VERDIFY_DOCKER_STDIN=1 (or call
 # verdify_psql_stdin which sets it for you).
 verdify_psql() {
-    local -a cmd
-    mapfile -t cmd < <(verdify_psql_cmd) || return $?
+    # No mapfile: the bash of macOS (3.2) does not have it. No prefix means an unknown backend, already reported.
+    local -a cmd=()
+    local arg
+    while IFS= read -r arg; do cmd+=("$arg"); done < <(verdify_psql_cmd)
+    [[ ${#cmd[@]} -gt 0 ]] || return 2
     "${cmd[@]}" "$@"
 }
 
@@ -218,7 +221,7 @@ verdify_pg_program_cmd() {
                 printf '%s\n' -t
             fi
             local f
-            for f in "${docker_extra[@]}"; do
+            for f in ${docker_extra[@]+"${docker_extra[@]}"}; do
                 printf '%s\n' "$f"
             done
             printf '%s\n' "$VERDIFY_DB_CONTAINER" "$program" -U "$VERDIFY_DB_USER" -d "$VERDIFY_DB_NAME"
@@ -233,6 +236,9 @@ verdify_pg_program_cmd() {
             # #254: `<kubectl> exec [-i][-t] -n <ns> <pod> -c <container> --
             # <program> -U <user> -d <db>`. -U/-d baked to match the docker-exec
             # contract (the pod's libpq has no PG* from the caller's host).
+            # Before the first line is printed: a prefix without its options must never reach a caller.
+            local _kpgopt
+            _kpgopt="$(_verdify_kube_pgoptions ${docker_extra[@]+"${docker_extra[@]}"})" || return 2
             local -a _kctl=($VERDIFY_KUBECTL)
             printf '%s\n' "${_kctl[@]}"
             printf '%s\n' exec
@@ -244,8 +250,6 @@ verdify_pg_program_cmd() {
             fi
             printf '%s\n' -n "$VERDIFY_DB_NAMESPACE" "$VERDIFY_DB_POD" \
                 -c "$VERDIFY_DB_PGCONTAINER" --
-            local _kpgopt
-            _kpgopt="$(_verdify_kube_pgoptions "${docker_extra[@]}")"
             if [[ -n "$_kpgopt" ]]; then
                 printf '%s\n' env "PGOPTIONS=${_kpgopt}"
             fi

@@ -355,5 +355,23 @@ def test_preflight_resolves_psql_not_docker_on_socketless_runner(tmp_path):
     assert res.returncode != 0
 
 
+def test_no_prefix_or_a_broken_one_never_runs_a_command():
+    """An unknown backend runs nothing, and options that cannot be read leave no prefix without them."""
+    res = _source_and_run("VERDIFY_PSQL_MODE=nonsense; verdify_psql -c 'SELECT 1'")
+    assert res.returncode == 2 and "unknown VERDIFY_PSQL_MODE" in res.stderr + res.stdout
+    for command in ("verdify_psql_cmd", "verdify_pg_program_cmd pg_dump"):
+        res = _source_and_run(f"_verdify_kube_pgoptions() {{ return 1; }}; {command}")
+        assert (res.returncode, res.stdout) == (2, ""), res
+
+
+def test_the_library_runs_under_the_bash_of_macos():
+    """bash 3.2 has no mapfile, and before 4.4 an empty array is an unset variable for `set -u`."""
+    code = [line for line in LIB.read_text().splitlines() if not line.lstrip().startswith("#")]
+    assert not [line for line in code if "mapfile" in line]
+    assert not [
+        line for line in code if '"${docker_extra[@]}"' in line.replace('${docker_extra[@]+"${docker_extra[@]}"}', "")
+    ]
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

@@ -354,17 +354,20 @@ the volume first. The name of the volume is in Git, for the claim of number 0 in
 CLAIM=db-data-verdify-db-0
 FILE=deploy/k8s/overlays/prod/db-data-protected-pvc.yaml
 VOLUME=$(awk '$1 == "volumeName:" {print $2}' "$FILE")
+kubectl --context vallery -n verdify-prod scale statefulset/verdify-db --replicas=0
+kubectl --context vallery -n verdify-prod get pods -l app.kubernetes.io/component=db      # until there is none
 kubectl --context vallery get pv "$VOLUME" -o custom-columns=PHASE:.status.phase,KEEPS:.spec.persistentVolumeReclaimPolicy,CLAIM:.spec.claimRef.name
+kubectl --context vallery -n longhorn-system get volumes.longhorn.io "$VOLUME"
 kubectl --context vallery -n verdify-prod get pvc "$CLAIM" -o custom-columns=PHASE:.status.phase,VOLUME:.spec.volumeName
 ```
 
-- **The volume is there.** Nothing is lost: bind it to its claim again. The StatefulSet makes a new claim with an empty
-  volume by itself when the claim is gone, so stop it first. Delete the claim only if it is `Lost` or names another volume
-  than `$VOLUME`: such a claim holds no readings. If the class keeps volumes (`KEEPS` says `Retain`), its volume stays too.
+The database is at 0 first, because the StatefulSet makes a missing claim again by itself, with an empty volume. The
+readings are in the Longhorn volume. The `pv` is only the object by which Kubernetes finds it, and it can be made again.
+
+- **Both are there.** Nothing is lost: bind the volume to its claim again. Delete the claim only if it is `Lost`, `Pending`
+  or names another volume than `$VOLUME`: such a claim holds no readings from before the loss.
 
   ```sh
-  kubectl --context vallery -n verdify-prod scale statefulset/verdify-db --replicas=0
-  kubectl --context vallery -n verdify-prod get pods -l app.kubernetes.io/component=db      # until there is none
   kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"                             # only as said above
   kubectl --context vallery patch pv "$VOLUME" --type=json \
     -p '[{"op":"remove","path":"/spec/claimRef/uid"},{"op":"remove","path":"/spec/claimRef/resourceVersion"}]'
@@ -375,11 +378,34 @@ kubectl --context vallery -n verdify-prod get pvc "$CLAIM" -o custom-columns=PHA
 
   If the database then answers with its readings, no recovery is needed. If not, go on with step 2: `recover check`
   passes now.
-- **The server says that the volume is `NotFound`.** Give every step from here on, `check` and `after` included, the
-  option `--lost-claim "$CLAIM"`. The script goes on without that claim, and refuses the option while a volume of the
-  claim is there. The new claim gets its size and class from the StatefulSet. There is no way back to the old volume then
-  (step 8), and all readings after `$T` are lost. When the database is proven, the lost claim and its file leave the
-  cluster and Git together.
+- **Only the `pv` is `NotFound`.** Nothing is lost here either. Make the `pv` again for the Longhorn volume, with the size
+  that `$FILE` names. Then do the steps of the first case, without the `patch`:
+
+  ```sh
+  kubectl --context vallery create -f - <<EOF
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata: {name: $VOLUME}
+  spec:
+    accessModes: [ReadWriteOnce]
+    capacity: {storage: 50Gi}
+    claimRef: {namespace: verdify-prod, name: $CLAIM}
+    csi: {driver: driver.longhorn.io, fsType: ext4, volumeHandle: $VOLUME}
+    persistentVolumeReclaimPolicy: Retain
+    storageClassName: longhorn-v1-workspace-rwo
+    volumeMode: Filesystem
+  EOF
+  ```
+
+- **The server says `NotFound` for both.** The volume is lost, and all readings after `$T` with it. There is no way back to
+  it (step 8). Look at the claim:
+  - `NotFound`: leave the database at 0. Give every step up to `render` in step 6 the option `--lost-claim "$CLAIM"`.
+  - `Lost`, or `Pending`: the same, but delete a `Pending` claim first. It has no volume.
+  - `Bound` to another volume: the StatefulSet has made the claim again, and that volume holds nothing from before the
+    loss. Go on **without** the option, and leave the database at 0.
+
+  The script refuses the option while a volume of the claim is there, in Kubernetes or in Longhorn. The new claim gets its
+  size and class from the StatefulSet.
 - **There is no answer, or another error.** That is not a lost volume. Repair the access first.
 
 Binding a volume again was not rehearsed. The way without the claim is only covered by `tests/test_db_recover.py`.
@@ -449,13 +475,15 @@ claim it would copy the old volume's files. Then run the [operator checks](prod-
 **6. Git, then one full sync.** On a new branch from `main`:
 
 ```sh
-recover git --checkout .
+recover git --checkout .        # with --lost-claim "$CLAIM" if step 1 said so, here and for `render`
 git add --all deploy/k8s        # a new claim is a new file, which `git diff` and `git commit -a` leave out
 git diff --cached
 ```
 
 It writes the number, every new claim with its volume and its protection (also that of a copy that failed), the new archive name and the base backup's claim.
-The old claim stays in Git. Merge it, then compare the render at the merge commit with what runs, and sync only when this
+The old claim stays in Git. A claim named with `--lost-claim` leaves it: no volume can ever bind it, and the sync would
+wait for it without end. If its object is still there as `Lost`, delete it now, before the sync:
+`kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"`. Merge the pull request, then compare the render at the merge commit with what runs, and sync only when this
 passes:
 
 ```sh
@@ -464,7 +492,7 @@ recover render --checkout .
 
 Then the full sync of [laptop-operator.md](laptop-operator.md) section 2.
 
-**7. Take a base backup.** Until it is complete, no recovery reaches a time after the switch. The step refuses while the
+**7. Take a base backup**, without `--lost-claim`: that claim is gone from Git and from the cluster. Until it is complete, no recovery reaches a time after the switch. The step refuses while the
 base backup names another claim or archive than the database has.
 
 ```sh

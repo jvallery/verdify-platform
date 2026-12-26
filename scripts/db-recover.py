@@ -20,8 +20,9 @@ claim and its volume stay as they are, and no pod mounts them.
     db-recover.py after                                       after that sync: the base backup, on the new claim
 
 ``--ordinal N`` takes another number, for a second try: a claim that was used once is never used for another copy.
-``--lost-claim NAME`` goes on without a claim that is gone or Lost, in every step after it. It is refused as long as a
-volume of that claim is there: that volume is bound again instead, as step 1 of the runbook says.
+``--lost-claim NAME`` goes on without a claim that is gone or Lost, in every step up to ``render``. It is refused as long
+as a volume of that claim is there, in Kubernetes or in Longhorn: that volume is bound again instead, as step 1 of the
+runbook says. With it, ``git`` takes the claim out of Git.
 ``stop --return --ordinal 0`` and ``start --return --ordinal 0 --archive verdify-db`` go back to the old volume.
 
 ``--rehearsal`` does ``check``, ``copy`` and ``start`` with the same code on a StatefulSet, a claim and a volume of its
@@ -79,6 +80,7 @@ CRONJOBS = ("verdify-band-curve-refresh", "verdify-db-backup", BASE_BACKUP, "ver
 CRONJOBS += ("verdify-lab-publisher", "verdify-vision")
 KEEP = {"whenDeleted": "Retain", "whenScaled": "Retain"}
 LOST_HELP = "If it is gone or Lost, step 1 of docs/runbooks/db-backup-pair-restore.md says what to do"
+PROD_OVERLAY = "deploy/k8s/overlays/prod"
 PROTECTED = {"argocd.argoproj.io/sync-options": "Prune=false,Delete=false"}
 IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 ARCHIVE_ARG = re.compile(r"^(archive_command=barman-cloud-wal-archive .* )(verdify-db(?:-\d+)?)( %p)$")
@@ -313,21 +315,55 @@ class Recovery:
         self.fit(set(found) if needed is None else needed)
         self.no_sync()
 
-    def is_lost(self) -> None:
-        """--lost-claim is true only when the claim has no volume any more. A volume that is there is bound again."""
+    @staticmethod
+    def in_git(checkout: Path) -> dict[str, tuple[Path, str]]:
+        """The database's claims that a checkout names: the file of each, and its volume."""
+        found = {}
+        for file in sorted((checkout / PROD_OVERLAY).glob("db-data*-protected-pvc.yaml")):
+            body = yaml.safe_load(file.read_text())
+            found[body["metadata"]["name"]] = (file, body["spec"]["volumeName"])
+        return found
+
+    def is_lost(self, checkout: Path = ROOT) -> None:
+        """--lost-claim is true only when the claim has no volume any more. A volume that is there is bound again.
+
+        A claim that is gone names no volume, and one that the StatefulSet made anew names an empty one. Git still
+        names the volume with the readings, and Longhorn can hold it when Kubernetes has lost its object.
+        """
         if self.rehearsal or not re.fullmatch(rf"db-data-{PRODUCTION}-\d+", self.lost):
             raise Stop(f"nothing was changed: {self.lost} is not a claim of the database")
-        for volume in self.c.get("pv")["items"]:
-            holder = volume["spec"].get("claimRef") or {}
-            named = (self.before.get(self.lost) or (None, None))[1] == volume["metadata"]["name"]
-            if named or (holder.get("namespace"), holder.get("name")) == (NAMESPACE, self.lost):
+        _, now, phase = (self.before.get(self.lost) or (None,) * 3)[:3]
+        _, volume = self.in_git(checkout).get(self.lost, (None, None))
+        if volume is None:
+            raise Stop(
+                f"nothing was changed: no file in {PROD_OVERLAY} names the volume of {self.lost}. After step"
+                " 6 of the runbook, go on without the option"
+            )
+        for name in sorted({volume, now} - {None}):
+            for kind, namespace in (("pv", NAMESPACE), ("volumes.longhorn.io", "longhorn-system")):
+                if self.c.get(kind, name, namespace) is None:
+                    continue
+                if name != volume:
+                    raise Stop(
+                        f"nothing was changed: {self.lost} is on the new volume {name}, not on {volume}. If {volume} is"
+                        " lost, go on without the option (step 1 of the runbook)"
+                    )
                 raise Stop(
-                    f"nothing was changed: {self.lost} is not lost, its volume {volume['metadata']['name']} is there."
+                    f"nothing was changed: {self.lost} is not lost, its volume {name} is there ({kind})."
                     " Bind it again (step 1 of the runbook)"
                 )
-        phase = (self.before.get(self.lost) or (None,) * 3)[2]
+        for body in self.c.get("pv")["items"]:
+            holder = body["spec"].get("claimRef") or {}
+            if (holder.get("namespace"), holder.get("name")) == (NAMESPACE, self.lost):
+                raise Stop(
+                    f"nothing was changed: the volume {body['metadata']['name']} says that it belongs to {self.lost}."
+                    " See what it holds (step 1 of the runbook)"
+                )
         if phase not in (None, "Lost"):
-            raise Stop(f"nothing was changed: {self.lost} is not lost, it is {phase}")
+            raise Stop(
+                f"nothing was changed: {self.lost} is not lost, it is {phase}. The StatefulSet made it anew: set that to"
+                " 0 and remove the claim (step 1 of the runbook)"
+            )
         say(f"going on without {self.lost}, which has no volume any more")
 
     @staticmethod
@@ -937,7 +973,11 @@ class Recovery:
         """Writes into the files of a checkout what runs now. It commits nothing."""
         first, archive = self.running()
         claim = f"db-data-{PRODUCTION}-{first}"
-        k8s = checkout / "deploy/k8s"
+        k8s, held = checkout / "deploy/k8s", self.in_git(checkout)
+        if self.lost == claim:
+            raise Stop(f"nothing was changed: the database runs on {claim}")
+        if self.lost in held:
+            self.is_lost(checkout)
 
         def change(name: str, *pairs: tuple[str, str]) -> None:
             text = (k8s / name).read_text()
@@ -961,21 +1001,30 @@ class Recovery:
         )
         change(backup, (rf"(claimName: )db-data-{PRODUCTION}-\d+$", rf"\g<1>{claim}"), server)
         change(drill, server)
-        overlay = k8s / "overlays/prod"
-        held = {yaml.safe_load(f.read_text())["metadata"]["name"] for f in overlay.glob("db-data*-protected-pvc.yaml")}
+        lines = r"^((?:  - db-data(?:-\d+)?-protected-pvc\.yaml\n)+)"
         # Every claim of the database that has a volume, so also that of a copy that was not used.
         for held_by, was in sorted(self.before.items()):
-            if held_by in held or REHEARSAL in held_by or was[1] is None:
+            if held_by == self.lost or REHEARSAL in held_by or was[1] is None:
+                continue
+            if held_by in held:
+                file, volume = held[held_by]
+                if volume != was[1]:  # the StatefulSet made this claim anew after its volume was lost
+                    change(f"overlays/prod/{file.name}", (rf"^(  volumeName: ){re.escape(volume)}$", rf"\g<1>{was[1]}"))
                 continue
             body = self.claim_body_for_git(held_by, was[1], self.c.need("pvc", held_by))
             name = f"db-data-{held_by.rsplit('-', 1)[1]}-protected-pvc.yaml"
             head = "# A claim of the database since a recovery (docs/runbooks/db-backup-pair-restore.md). Production data, never a\n"
-            (overlay / name).write_text(
+            (checkout / PROD_OVERLAY / name).write_text(
                 head
                 + "# target of a prune or a rollback, like the claims before it.\n"
                 + yaml.safe_dump(body, sort_keys=False)
             )
-            change("overlays/prod/kustomization.yaml", (r"^(  - db-data-protected-pvc\.yaml\n)", rf"\g<1>  - {name}\n"))
+            change("overlays/prod/kustomization.yaml", (lines, rf"\g<1>  - {name}\n"))
+        if self.lost in held:  # last: the new claim's line stands beside this one
+            file = held[self.lost][0]
+            change("overlays/prod/kustomization.yaml", (rf"^  - {re.escape(file.name)}\n", ""))
+            file.unlink()
+            say(f"{self.lost} is out of Git. If its object is still there, remove it before the sync")
         say(f"{checkout} says now: number {first}, {claim}, archive {archive}. Look at it with git diff")
 
     @staticmethod
@@ -1013,12 +1062,14 @@ class Recovery:
         if self.server(statefulset)["args"] != self.server(live)["args"]:
             wrong.append("the database would get other arguments")
         for name, was in self.before.items():
-            if REHEARSAL in name or was[1] is None:
+            if REHEARSAL in name or name == self.lost or was[1] is None:
                 continue
             held = objects.get(("PersistentVolumeClaim", name))
             options = ((held or {}).get("metadata") or {}).get("annotations") or {}
             if not held or held["spec"].get("volumeName") != was[1] or PROTECTED.items() - options.items():
                 wrong.append(f"the claim {name} is not in Git with its volume and its protection")
+        if ("PersistentVolumeClaim", self.lost) in objects:
+            wrong.append(f"the lost claim {self.lost} is still in Git, and the sync would wait for it")
         wrong += self.backup_reads(objects["CronJob", BASE_BACKUP], claim, archive)
         wrong += self.archive_of(objects["CronJob", DRILL], archive)
         if wrong:
