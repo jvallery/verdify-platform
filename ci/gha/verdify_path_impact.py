@@ -175,7 +175,8 @@ RUN_READS = (
     # The dashboard job builds the application on every change below dashboard/. The files directly
     # in that folder configure pnpm and the build.
     (r"pnpm (build|prune --prod --ignore-scripts)", "dashboard/*"),
-    # The lab publisher tests its copy of site/.
+    # The lab publisher checks the types of its copy of site/ and tests it.
+    (r"npx tsc --noEmit --incremental false", "site/**"),
     (r"(npm test --|node --test)( quartz/[\w./-]+)+", "site/**"),
     (r'node --input-type=module -e "[^"/]*"', "site/**"),
 )

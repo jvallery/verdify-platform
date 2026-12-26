@@ -16,7 +16,7 @@ The site `lab.verdify.ai` and the public endpoints of the API. [docs/design/lab-
 - A page: `.venv/bin/python scripts/check-lab-pages.py`. A new page also needs its line in the menu.
 - The numbers: `.venv/bin/python -m pytest -q tests/test_lab_numbers.py tests/test_lab_export_csv.py`.
 - The publisher, its workload or the redirects: `.venv/bin/python -m pytest -q tests/test_lab_publish_k3s_guard.py` and `kustomize build deploy/k8s/overlays/prod`.
-- The theme, the menu or a plugin: build the site and look at it, at 1280 and at 390 pixels. The image build runs the node tests named in `scripts/Dockerfile.lab-publisher`.
+- The theme, the menu or a plugin: build the site and look at it, at 1280 and at 390 pixels. The image build runs the type check (`npx tsc --noEmit` in `site/`) and the node tests named in `scripts/Dockerfile.lab-publisher`, also on a pull request that changes `site/`.
 - A chart: it is on the list of public shares (`site/quartz/plugins/transformers/grafana-public-shares.json`) and draws with data.
 - The API: every answer has its model in `verdify_schemas/api.py`: `.venv/bin/python -m pytest -q tests/test_public_api.py`. Its database login has the rights that migration 338 lists and no other, so a route that reads another table needs a migration first.
 - Leave the output guard where it is: before the build, before the tree is put in place, and again on the origin and the web servers.

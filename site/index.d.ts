@@ -3,6 +3,11 @@ declare module "*.scss" {
   export = content
 }
 
+// The package has types, but its "exports" do not name them.
+declare module "micromorph" {
+  export default function micromorph(from: Node, to: Node): Promise<void>
+}
+
 // dom custom event
 interface CustomEventMap {
   prenav: CustomEvent<{}>
