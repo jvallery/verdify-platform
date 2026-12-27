@@ -113,6 +113,11 @@ CALLS = {
     "public.fn_dli_validity(timestamptz,text)": "SELECT * FROM public.fn_dli_validity(now(), 'vallery')",
     "verdify_dashboard_runtime.fn_attest_login()": "SELECT verdify_dashboard_runtime.fn_attest_login()",
     "public.fn_zone_vpd_targets(timestamptz)": "SELECT * FROM public.fn_zone_vpd_targets(now())",
+    # Migration 351 makes these formerly PUBLIC helpers explicit for calculation callers.
+    "public.fn_solar_altitude(timestamptz)": "SELECT public.fn_solar_altitude(now())",
+    "public.fn_solar_phase(timestamptz)": "SELECT public.fn_solar_phase(now())",
+    "public.fn_solar_sunrise_hour(timestamptz)": "SELECT public.fn_solar_sunrise_hour(now())",
+    "public.fn_solar_sunset_hour(timestamptz)": "SELECT public.fn_solar_sunset_hour(now())",
 }
 
 
