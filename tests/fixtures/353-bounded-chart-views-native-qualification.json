@@ -1,0 +1,47 @@
+{
+  "migration": "353-bounded-chart-views.sql",
+  "measured_at": "2026-12-27T21:19:32Z",
+  "before": {
+    "api": "88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b",
+    "ingestor": "90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "qualified_successor": {
+    "api": "8550c7edb5f502b58d24e0426cea12f49a2acffd66b72d2b5d59223c39399c9e",
+    "ingestor": "8e8b5dccc3ce99da8a36f3dd5fd351c2b5b57d1d74ca5c940f25faeac805a254",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "after_rollback": {
+    "api": "88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b",
+    "ingestor": "90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "exact_final_migration_sha256": "3a58b4ef6e69545c4c354d0bc39b39aa6e43b5af0e494516131733b9c3f23699",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "5d1deb92e06062297bdd60c7508fd8d8c6b7136db9962aa442e09a85c1d6b982",
+  "qualification_source_sha256": "bab25bfb32dc60ccc20edea21518875bc821eae4dff82c249a25a7d8d9a936f3",
+  "compressed_readers": {
+    "reads": 30,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 352,
+    "ledger_max_seq": 352,
+    "ledger_sha256": "4f1a7207156ed49256594b89edeb0765037356c812c7dc0e4dc4fc88906a5805"
+  }
+}
