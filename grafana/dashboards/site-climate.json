@@ -1940,7 +1940,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Shows temperature conditions for the greenhouse.",
+      "description": "Shows temperature conditions for the greenhouse. STALE means the reading is over five minutes old.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1968,7 +1968,18 @@
               }
             ]
           },
-          "unit": "fahrenheit"
+          "unit": "fahrenheit",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "gridPos": {
@@ -1998,7 +2009,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, temp_avg AS \"Temp\" FROM v_greenhouse_now",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE temp_avg END AS \"Temp\" FROM v_greenhouse_now",
           "refId": "A"
         }
       ],
