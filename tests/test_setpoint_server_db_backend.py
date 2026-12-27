@@ -180,8 +180,24 @@ def _request(base, path, method="GET", timeout=2):
         return json.load(response)
 
 
+@pytest.fixture
+def database_loop(module_globals, monkeypatch):
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    monkeypatch.setitem(module_globals, "_main_loop", loop)
+    try:
+        yield loop
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=2)
+        loop.close()
+
+
 @pytest.mark.parametrize("database", ["written", "failed", "missing"])
-def test_light_response_reports_the_actual_database_result(local_server, module_globals, monkeypatch, database):
+def test_light_response_reports_the_actual_database_result(
+    local_server, database_loop, module_globals, monkeypatch, database
+):
     writes = []
 
     class Connection:
@@ -196,21 +212,83 @@ def test_light_response_reports_the_actual_database_result(local_server, module_
         async def acquire(self):
             yield Connection()
 
-    loop = asyncio.new_event_loop()
-    thread = threading.Thread(target=loop.run_forever, daemon=True)
-    thread.start()
-    monkeypatch.setitem(module_globals, "_main_loop", loop)
     monkeypatch.setitem(module_globals, "_db_pool", None if database == "missing" else Pool())
-    try:
-        result = _request(local_server[0], "/lights/main/on", "POST")
-        assert result["success"] is True
-        assert result["confirmed_state"] == "on"
-        assert result["db_recorded"] is (database == "written")
-        assert writes == ([("grow_light_main", True)] if database == "written" else [])
-    finally:
-        loop.call_soon_threadsafe(loop.stop)
-        thread.join(timeout=2)
-        loop.close()
+    result = _request(local_server[0], "/lights/main/on", "POST")
+    assert result["success"] is True
+    assert result["confirmed_state"] == "on"
+    assert result["db_recorded"] is (database == "written")
+    assert writes == ([("grow_light_main", True)] if database == "written" else [])
+
+
+def test_database_timeout_finishes_cleanup_before_next_switch(local_server, database_loop, module_globals, monkeypatch):
+    cancelling = threading.Event()
+    release = threading.Event()
+    second_waiting = threading.Event()
+    operations = []
+
+    class ObservedLock:
+        def __init__(self):
+            self.lock = threading.Lock()
+
+        def __enter__(self):
+            if not self.lock.acquire(blocking=False):
+                second_waiting.set()
+                self.lock.acquire()
+
+        def __exit__(self, *_args):
+            self.lock.release()
+
+    class Connection:
+        async def execute(self, _query, _timestamp, _equipment, state):
+            if state:
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelling.set()
+                    assert await asyncio.to_thread(release.wait, 3)
+                    operations.append("cleanup")
+            else:
+                operations.append("record_off")
+            return "INSERT 0 1"
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield Connection()
+
+    def call(service, _entity):
+        operations.append(service)
+        return True
+
+    monkeypatch.setitem(module_globals, "_db_pool", Pool())
+    monkeypatch.setitem(module_globals, "DB_WRITE_TIMEOUT_S", 0.05)
+    monkeypatch.setitem(module_globals, "ha_call", call)
+    monkeypatch.setitem(module_globals["_light_locks"], "main", ObservedLock())
+    base, _ = local_server
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(_request, base, "/lights/main/on", "POST")
+        try:
+            assert cancelling.wait(timeout=2)
+            second = executor.submit(_request, base, "/lights/main/off", "POST")
+            assert second_waiting.wait(timeout=2)
+            assert operations == ["turn_on"]
+            assert not first.done()
+            assert _request(base, "/health")["status"] == "ok"
+        finally:
+            release.set()
+        assert first.result(timeout=2)["db_recorded"] is False
+        assert second.result(timeout=2)["db_recorded"] is True
+    assert operations == ["turn_on", "cleanup", "turn_off", "record_off"]
+
+
+@pytest.mark.parametrize("observation", ["unavailable", "unknown", None])
+def test_unsuccessful_light_read_preserves_confirmed_cache(local_server, module_globals, monkeypatch, observation):
+    monkeypatch.setitem(module_globals, "record_state_change_sync", lambda *_args: True)
+    base, _ = local_server
+    assert _request(base, "/lights/main/on", "POST")["confirmed_state"] == "on"
+    monkeypatch.setitem(module_globals, "ha_get_state", lambda *_args: observation)
+    assert _request(base, "/lights")["main"]["state"] == observation
+    assert _request(base, "/health")["lights"]["main"] is True
 
 
 def test_idle_connection_does_not_block_health_and_is_closed(local_server, setpoint_module, monkeypatch):

@@ -80,6 +80,7 @@ _light_locks = {name: threading.Lock() for name in LIGHTS}
 LIGHT_READ_RETRY_S = 5.0
 LIGHT_READ_WINDOW_S = 60.0
 LIGHT_RECHECK_AFTER_S = 90.0
+DB_WRITE_TIMEOUT_S = 5.0
 
 
 def load_token() -> str:
@@ -175,13 +176,14 @@ async def record_state_change(equipment: str, is_on: bool) -> bool:
     if _db_pool is None:
         return False
     try:
-        async with _db_pool.acquire() as conn:
-            await conn.execute(
-                "INSERT INTO v_runtime_equipment_state_write (ts, equipment, state) VALUES ($1, $2, $3)",
-                datetime.now(UTC),
-                equipment,
-                is_on,
-            )
+        async with asyncio.timeout(DB_WRITE_TIMEOUT_S):
+            async with _db_pool.acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO v_runtime_equipment_state_write (ts, equipment, state) VALUES ($1, $2, $3)",
+                    datetime.now(UTC),
+                    equipment,
+                    is_on,
+                )
         log.info("State recorded: %s → %s", equipment, "ON" if is_on else "OFF")
         return True
     except Exception as e:
@@ -196,11 +198,9 @@ def record_state_change_sync(equipment: str, is_on: bool) -> bool:
         return False
     try:
         future = asyncio.run_coroutine_threadsafe(record_state_change(equipment, is_on), _main_loop)
-        return future.result(timeout=5)
-    except TimeoutError:
-        future.cancel()
-        log.error("DB write timed out")
-        return False
+        # The coroutine owns the timeout and finishes cancellation/connection
+        # cleanup before returning. Keep the light lock until that has happened.
+        return future.result()
     except Exception as e:
         log.error("DB write failed: %s", e)
         return False
@@ -259,7 +259,8 @@ class LutronHandler(BaseHTTPRequestHandler):
                 with _light_locks[name]:
                     state = ha_get_state(cfg["ha_entity"])
                     result[name] = {"state": state, "entity": cfg["ha_entity"]}
-                    _light_state[name] = state == "on" if state else None
+                    if state in ("on", "off"):
+                        _light_state[name] = state == "on"
             self._respond(200, result)
 
         elif self.path == "/health":
