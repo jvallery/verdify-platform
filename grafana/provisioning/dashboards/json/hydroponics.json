@@ -1015,7 +1015,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Water, Air & Outdoor Temperature",
-      "description": "Seven-day temperature chain from outdoor air to greenhouse air to hydroponic reservoir water.",
+      "description": "Outdoor air, greenhouse air and reservoir water temperatures over the selected range.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
@@ -1203,7 +1203,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Daily Water Temperature Range",
-      "description": "Seven-day daily min/avg/max water temperature range for spotting warm-root risk.",
+      "description": "Daily minimum, mean and maximum reservoir temperatures over the selected range.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
@@ -1361,7 +1361,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Daily EC Average",
-      "description": "Daily average nutrient concentration across the last seven days, useful for seeing reservoir drift without reacting to a single noisy sample.",
+      "description": "Daily mean electrical conductivity of the reservoir over the selected range.",
       "datasource": {
         "uid": "verdify-tsdb",
         "type": "grafana-postgresql-datasource"
