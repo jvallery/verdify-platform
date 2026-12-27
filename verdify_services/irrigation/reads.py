@@ -1309,6 +1309,8 @@ def occurrences_read(
     planned. A planned one with no engine in effect at its start reads ``blocked``; a past one with the engine and no
     row reads ``done`` with ``unknown``, a gap, never missed. Evidence of a slot/day claim before the current start
     instead reads ``blocked``: moving the start cannot cause another run, and the earlier outcome is not this run's.
+    Past days also project the current schedule, so this rule still applies after midnight; the original run remains
+    in run history, rather than lending its outcome to a different projected start.
     """
     running = set(running_slots)
     in_progress: dict[int, irr.AgendaOccurrence] = {}

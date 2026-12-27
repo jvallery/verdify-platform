@@ -596,7 +596,9 @@ def test_the_schedule_write_answer_warns_only_with_a_stored_claim(monkeypatch, o
         }
     )
     monkeypatch.setattr(writes, "_stored_slots", AsyncMock(return_value=[spec]))
-    monkeypatch.setattr(writes, "_stored_lines", AsyncMock(return_value=[irr.LineSpec(line_id="L01", kind="drip")]))
+    monkeypatch.setattr(
+        writes, "_stored_lines", AsyncMock(return_value=[irr.LineSpec(line_id="L01", kind="drip", enabled=True)])
+    )
     monkeypatch.setattr(water, "write_sync", AsyncMock(return_value="requested"))
     monkeypatch.setattr(writes, "schedule_warnings", lambda *args, **kwargs: ["Existing conflict warning"])
     rows = (
@@ -619,6 +621,27 @@ def test_a_late_received_run_still_proves_the_earlier_claim():
     rows = {(5, MONDAY): [ledger_row(started_at=den(2, 8), recorded_at=den(2, 17))]}
     [item] = read_occurrences(plan_item(start=den(2, 16)), ledger=rows, engine=ENGINE)
     assert item.status == "blocked"
+
+
+@pytest.mark.parametrize("outcome", ["ok", "skipped", "missed"])
+def test_yesterdays_projected_start_does_not_borrow_the_earlier_claims_outcome(outcome):
+    yesterday = date(2026, 11, 1)
+    rows = {
+        (5, yesterday): [
+            ledger_row(
+                local_day=yesterday,
+                started_at=den(1, 8) if outcome == "ok" else None,
+                recorded_at=den(1, 9),
+                outcome=outcome,
+            )
+        ]
+    }
+    historical, today = read_occurrences(
+        plan_item(start=den(1, 16), day=yesterday), plan_item(start=den(2, 16)), ledger=rows, engine=ENGINE
+    )
+    assert historical.status == "blocked"
+    assert historical.outcome is None and historical.run_id is None
+    assert today.status == "planned"
 
 
 def test_a_claim_follows_the_occurrence_day_across_midnight_and_across_lines():
