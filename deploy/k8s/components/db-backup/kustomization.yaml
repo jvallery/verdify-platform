@@ -26,6 +26,12 @@ resources:
   - restore-networkpolicy.yaml
   - base-backup-cronjob.yaml
   - archive-networkpolicy.yaml
-# Backup freshness comes from kube-state-metrics CronJob status
-# (monitoring-stack backup.freshness.ksm -> VerdifyDBBackupStale and
-# VerdifyDBBackupMetricsUnavailable); the NFS-mounting exporter was retired (#1541).
+  - artifact-observer.yaml
+# CronJob completion remains a separate freshness/failure signal. Artifact
+# observations supplement it; no always-on NFS-mounting exporter is needed.
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: verdify-backup-observer
+    files:
+      - src/observe-artifact.py

@@ -318,6 +318,7 @@ if in_part pure-logic; then
     tests/test_image_imports.py
     tests/test_irrigation_schedule_conflicts.py
     tests/test_product_metrics.py
+    tests/test_backup_artifact_metrics.py
     tests/test_verdify_services_soil.py
     tests/test_climate_law_year.py
   )
