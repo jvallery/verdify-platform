@@ -91,20 +91,20 @@ data:
       },
       "links": [
         {
-          "title": "Live Operations",
-          "url": "/d/greenhouse-live-ops",
+          "title": "Operations",
+          "url": "/public-dashboards/60e5f9c5fe1f4b06be4f6a9cf024eaf3",
           "type": "link",
           "icon": "dashboard"
         },
         {
-          "title": "Plant Health",
-          "url": "/d/greenhouse-plant-health",
+          "title": "Crops",
+          "url": "/public-dashboards/7888b18824aa4c1791659f869d0635d7",
           "type": "link",
           "icon": "dashboard"
         },
         {
           "title": "Lighting",
-          "url": "/d/greenhouse-lighting",
+          "url": "/public-dashboards/de06dccf051e4f539da863f8293a9a18",
           "type": "link",
           "icon": "dashboard"
         }
@@ -845,8 +845,8 @@ data:
         {
           "id": 21,
           "type": "timeseries",
-          "title": "Soil Temperature (Forecast)",
-          "description": "Open-Meteo soil surface temp (0cm depth). No local probe yet.",
+          "title": "Outdoor Soil Surface Temperature (Forecast)",
+          "description": "Open-Meteo forecast at 0 cm outdoors. Greenhouse probes measure soil inside the house.",
           "gridPos": {
             "h": 9,
             "w": 8,
@@ -3529,7 +3529,7 @@ data:
         {
           "id": 910,
           "type": "stat",
-          "title": "Forecast Bias (7d)",
+          "title": "Outdoor Temperature Forecast Bias (7d)",
           "gridPos": {
             "h": 4,
             "w": 6,
@@ -3545,24 +3545,8 @@ data:
               "unit": "fahrenheit",
               "decimals": 1,
               "color": {
-                "mode": "thresholds"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#FDD835",
-                    "value": -3
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": -5
-                  }
-                ]
+                "mode": "fixed",
+                "fixedColor": "blue"
               }
             }
           },
@@ -3585,12 +3569,12 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT now() AS time, avg_error AS \"Bias\" FROM fn_forecast_correction('temp_f', 24)",
+              "rawSql": "SELECT now() AS time, avg_error AS \"Forecast \u2212 observed\" FROM fn_forecast_correction('temp_f', 24)",
               "format": "table",
               "refId": "A"
             }
           ],
-          "description": "Shows forecast data and how it relates to greenhouse conditions.",
+          "description": "Mean forecast minus observed outdoor temperature over the past seven days. Each hour uses the latest forecast issued up to 24 hours ahead. Positive values mean the forecast was too warm.",
           "transparent": true
         }
       ],
@@ -7493,7 +7477,7 @@ data:
               "refId": "C"
             }
           ],
-          "description": "Mister runtime by zone; useful for confirming south-first/west-second prioritization and center underperformance.",
+          "description": "Total hours each mister ran, summed from daily summaries for the selected days.",
           "transparent": true
         }
       ],
@@ -7643,7 +7627,18 @@ data:
                     "value": 90
                   }
                 ]
-              }
+              },
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "-9999999": {
+                      "text": "STALE",
+                      "color": "orange"
+                    }
+                  }
+                }
+              ]
             }
           },
           "options": {
@@ -7665,12 +7660,12 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT now() AS time, temp_avg AS \"Temp\" FROM v_greenhouse_now",
+              "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE temp_avg END AS \"Temp\" FROM v_greenhouse_now",
               "format": "table",
               "refId": "A"
             }
           ],
-          "description": "Shows temperature conditions for the greenhouse."
+          "description": "Shows temperature conditions for the greenhouse. STALE means the reading is over five minutes old."
         },
         {
           "id": 902,
@@ -7713,184 +7708,14 @@ data:
                     "value": 2
                   }
                 ]
-              }
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "graphMode": "none",
-            "colorMode": "background_solid",
-            "textMode": "value_and_name",
-            "justifyMode": "auto"
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT now() AS time, vpd_avg AS \"VPD\" FROM v_greenhouse_now",
-              "format": "table",
-              "refId": "A"
-            }
-          ],
-          "description": "Shows vapor pressure deficit, one of the most important plant-stress metrics."
-        },
-        {
-          "id": 903,
-          "type": "stat",
-          "title": "State",
-          "gridPos": {
-            "h": 3,
-            "w": 5,
-            "x": 10,
-            "y": 0
-          },
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "mode": "thresholds"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#EF5350",
-                    "value": null
-                  },
-                  {
-                    "color": "#73BF69",
-                    "value": 1
-                  },
-                  {
-                    "color": "#2196F3",
-                    "value": 2
-                  },
-                  {
-                    "color": "#FF9800",
-                    "value": 12
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 24
-                  }
-                ]
-              },
-              "unit": "none",
-              "decimals": 0,
               "mappings": [
                 {
                   "type": "value",
                   "options": {
-                    "0": {
-                      "text": "UNKNOWN",
-                      "color": "dark-red"
-                    },
-                    "1": {
-                      "text": "IDLE",
-                      "color": "green"
-                    },
-                    "2": {
-                      "text": "VENTILATE",
-                      "color": "blue"
-                    },
-                    "3": {
-                      "text": "THERMAL_RELIEF",
-                      "color": "blue"
-                    },
-                    "4": {
-                      "text": "DEHUM_VENT",
-                      "color": "purple"
-                    },
-                    "5": {
-                      "text": "SEALED_MIST_S1",
-                      "color": "purple"
-                    },
-                    "6": {
-                      "text": "SEALED_MIST_S2",
-                      "color": "purple"
-                    },
-                    "7": {
-                      "text": "SEALED_MIST_FOG",
-                      "color": "purple"
-                    },
-                    "8": {
-                      "text": "SEALED_MIST_WATCH",
-                      "color": "purple"
-                    },
-                    "9": {
-                      "text": "TEMP_IDLE_HUM_IDLE",
-                      "color": "green"
-                    },
-                    "10": {
-                      "text": "TEMP_IDLE_HUMID_S1",
-                      "color": "green"
-                    },
-                    "11": {
-                      "text": "TEMP_IDLE_VPD_WATCH",
-                      "color": "green"
-                    },
-                    "12": {
-                      "text": "HEAT_S1_HUM_IDLE",
+                    "-9999999": {
+                      "text": "STALE",
                       "color": "orange"
-                    },
-                    "13": {
-                      "text": "HEAT_S1_HUMID_S1",
-                      "color": "orange"
-                    },
-                    "14": {
-                      "text": "HEAT_S1_VPD_WATCH",
-                      "color": "orange"
-                    },
-                    "15": {
-                      "text": "HEAT_S2_HUM_IDLE",
-                      "color": "orange"
-                    },
-                    "16": {
-                      "text": "HEAT_S2_HUMID_S1",
-                      "color": "orange"
-                    },
-                    "17": {
-                      "text": "HEAT_S2_VPD_WATCH",
-                      "color": "orange"
-                    },
-                    "18": {
-                      "text": "COOL_S1_HUM_IDLE",
-                      "color": "blue"
-                    },
-                    "19": {
-                      "text": "COOL_S1_HUMID_S1",
-                      "color": "blue"
-                    },
-                    "20": {
-                      "text": "COOL_S1_HUMID_S2",
-                      "color": "blue"
-                    },
-                    "21": {
-                      "text": "COOL_S1_VPD_WATCH",
-                      "color": "blue"
-                    },
-                    "22": {
-                      "text": "COOL_S2_HUMID_S1",
-                      "color": "blue"
-                    },
-                    "23": {
-                      "text": "COOL_S2_HUMID_S2",
-                      "color": "blue"
-                    },
-                    "24": {
-                      "text": "SAFETY_COOL",
-                      "color": "blue"
                     }
                   }
                 }
@@ -7916,12 +7741,125 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "WITH state_map(state, code) AS (\n  VALUES\n    ('IDLE', 1),\n    ('VENTILATE', 2),\n    ('THERMAL_RELIEF', 3),\n    ('DEHUM_VENT', 4),\n    ('SEALED_MIST_S1', 5),\n    ('SEALED_MIST_S2', 6),\n    ('SEALED_MIST_FOG', 7),\n    ('SEALED_MIST_WATCH', 8),\n    ('TEMP_IDLE_HUM_IDLE', 9),\n    ('TEMP_IDLE_HUMID_S1', 10),\n    ('TEMP_IDLE_VPD_WATCH', 11),\n    ('HEAT_S1_HUM_IDLE', 12),\n    ('HEAT_S1_HUMID_S1', 13),\n    ('HEAT_S1_VPD_WATCH', 14),\n    ('HEAT_S2_HUM_IDLE', 15),\n    ('HEAT_S2_HUMID_S1', 16),\n    ('HEAT_S2_VPD_WATCH', 17),\n    ('COOL_S1_HUM_IDLE', 18),\n    ('COOL_S1_HUMID_S1', 19),\n    ('COOL_S1_HUMID_S2', 20),\n    ('COOL_S1_VPD_WATCH', 21),\n    ('COOL_S2_HUMID_S1', 22),\n    ('COOL_S2_HUMID_S2', 23),\n    ('SAFETY_COOL', 24)\n)\nSELECT\n  now() AS time,\n  COALESCE((\n    SELECT sm.code\n    FROM v_greenhouse_now g\n    LEFT JOIN state_map sm ON sm.state = g.state\n    LIMIT 1\n  ), 0) AS \"State\";",
+              "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE vpd_avg END AS \"VPD\" FROM v_greenhouse_now",
               "format": "table",
               "refId": "A"
             }
           ],
-          "description": "Current ESP32 controller state rendered through numeric value mappings so Grafana static images do not drop string-only stats."
+          "description": "Shows vapor pressure deficit, one of the most important plant-stress metrics. STALE means the reading is over five minutes old."
+        },
+        {
+          "id": 903,
+          "type": "stat",
+          "title": "State",
+          "gridPos": {
+            "h": 3,
+            "w": 5,
+            "x": 10,
+            "y": 0
+          },
+          "datasource": {
+            "uid": "verdify-tsdb",
+            "type": "grafana-postgresql-datasource"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "text"
+              },
+              "unit": "none",
+              "decimals": 0,
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "-1": {
+                      "text": "STALE",
+                      "color": "orange"
+                    },
+                    "0": {
+                      "text": "UNKNOWN",
+                      "color": "dark-red"
+                    },
+                    "1": {
+                      "text": "IDLE",
+                      "color": "green"
+                    },
+                    "2": {
+                      "text": "VENTILATE",
+                      "color": "blue"
+                    },
+                    "3": {
+                      "text": "THERMAL_RELIEF",
+                      "color": "blue"
+                    },
+                    "4": {
+                      "text": "DEHUM_VENT",
+                      "color": "purple"
+                    },
+                    "5": {
+                      "text": "SEALED_MIST",
+                      "color": "purple"
+                    },
+                    "6": {
+                      "text": "SEALED_MIST_S1",
+                      "color": "purple"
+                    },
+                    "7": {
+                      "text": "SEALED_MIST_S2",
+                      "color": "purple"
+                    },
+                    "8": {
+                      "text": "SEALED_MIST_FOG",
+                      "color": "purple"
+                    },
+                    "9": {
+                      "text": "SEALED_MIST_WATCH",
+                      "color": "purple"
+                    },
+                    "10": {
+                      "text": "SAFETY_COOL",
+                      "color": "blue"
+                    },
+                    "11": {
+                      "text": "SAFETY_HEAT",
+                      "color": "orange"
+                    },
+                    "12": {
+                      "text": "SENSOR_FAULT",
+                      "color": "red"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "graphMode": "none",
+            "colorMode": "background_solid",
+            "textMode": "value_and_name",
+            "justifyMode": "auto"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "uid": "verdify-tsdb",
+                "type": "grafana-postgresql-datasource"
+              },
+              "rawSql": "WITH state_map(state, code) AS (\n  VALUES\n    ('IDLE', 1),\n    ('VENTILATE', 2),\n    ('THERMAL_RELIEF', 3),\n    ('DEHUM_VENT', 4),\n    ('SEALED_MIST', 5),\n    ('SEALED_MIST_S1', 6),\n    ('SEALED_MIST_S2', 7),\n    ('SEALED_MIST_FOG', 8),\n    ('SEALED_MIST_WATCH', 9),\n    ('SAFETY_COOL', 10),\n    ('SAFETY_HEAT', 11),\n    ('SENSOR_FAULT', 12)\n)\nSELECT g.ts AS time,\n  CASE WHEN g.ts < now() - interval '5 minutes' THEN -1 ELSE COALESCE(sm.code, 0) END AS \"State\"\nFROM v_greenhouse_now g\nLEFT JOIN state_map sm ON sm.state = g.state",
+              "format": "table",
+              "refId": "A"
+            }
+          ],
+          "description": "The controller reports mode changes only. STALE means the climate snapshot is over five minutes old."
         },
         {
           "id": 905,
@@ -8067,14 +8005,14 @@ data:
           "id": 1,
           "type": "stat",
           "title": "Water Temp",
-          "description": "Nutrient solution temperature. Target: 60-75\u00b0F. >75\u00b0F breeds pathogens, <60\u00b0F slows nutrient uptake.",
+          "description": "Nutrient solution temperature. Target: 60-75°F. >75°F breeds pathogens, <60°F slows nutrient uptake. STALE means the reading is over five minutes old.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
           "gridPos": {
             "h": 5,
-            "w": 5,
+            "w": 8,
             "x": 0,
             "y": 4
           },
@@ -8084,8 +8022,8 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), hydro_water_temp_f AS v FROM climate WHERE hydro_water_temp_f IS NOT NULL ORDER BY ts DESC LIMIT 1",
-              "format": "time_series",
+              "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE hydro_water_temp_f END AS \"Water Temp\" FROM climate WHERE hydro_water_temp_f IS NOT NULL ORDER BY ts DESC LIMIT 1",
+              "format": "table",
               "refId": "A"
             }
           ],
@@ -8120,7 +8058,18 @@ data:
               },
               "color": {
                 "mode": "thresholds"
-              }
+              },
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "-9999999": {
+                      "text": "STALE",
+                      "color": "orange"
+                    }
+                  }
+                }
+              ]
             }
           },
           "options": {
@@ -8130,7 +8079,7 @@ data:
               ]
             },
             "colorMode": "background",
-            "graphMode": "area",
+            "graphMode": "none",
             "textMode": "value_and_name"
           }
         },
@@ -8138,15 +8087,15 @@ data:
           "id": 2,
           "type": "stat",
           "title": "EC",
-          "description": "Electrical Conductivity \u2014 nutrient strength. Target varies by crop stage: seedling 400-600, veg 800-1200, flower 1200-1800 \u00b5S/cm.",
+          "description": "Electrical Conductivity — nutrient strength. Target varies by crop stage: seedling 400-600, veg 800-1200, flower 1200-1800 µS/cm. STALE means the reading is over five minutes old.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
           "gridPos": {
             "h": 5,
-            "w": 5,
-            "x": 5,
+            "w": 8,
+            "x": 8,
             "y": 4
           },
           "targets": [
@@ -8155,14 +8104,14 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), hydro_ec_us_cm AS v FROM climate WHERE hydro_ec_us_cm IS NOT NULL ORDER BY ts DESC LIMIT 1",
-              "format": "time_series",
+              "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE hydro_ec_us_cm END AS \"EC\" FROM climate WHERE hydro_ec_us_cm IS NOT NULL ORDER BY ts DESC LIMIT 1",
+              "format": "table",
               "refId": "A"
             }
           ],
           "fieldConfig": {
             "defaults": {
-              "unit": "\u00b5S/cm",
+              "unit": "µS/cm",
               "decimals": 0,
               "thresholds": {
                 "mode": "absolute",
@@ -8191,71 +8140,18 @@ data:
               },
               "color": {
                 "mode": "thresholds"
-              }
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ]
-            },
-            "colorMode": "background",
-            "graphMode": "area",
-            "textMode": "value_and_name"
-          }
-        },
-        {
-          "id": 3,
-          "type": "stat",
-          "title": "TDS",
-          "description": "Total Dissolved Solids \u2014 correlates with EC. ~500 ppm per 1000 \u00b5S/cm.",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "gridPos": {
-            "h": 5,
-            "w": 5,
-            "x": 10,
-            "y": 4
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), hydro_tds_ppm AS v FROM climate WHERE hydro_tds_ppm IS NOT NULL ORDER BY ts DESC LIMIT 1",
-              "format": "time_series",
-              "refId": "A"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "ppm",
-              "decimals": 0,
-              "color": {
-                "mode": "fixed",
-                "fixedColor": "#42A5F5"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  },
-                  {
-                    "color": "#FDD835",
-                    "value": 1
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": 2
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "-9999999": {
+                      "text": "STALE",
+                      "color": "orange"
+                    }
                   }
-                ]
-              }
+                }
+              ]
             }
           },
           "options": {
@@ -8265,7 +8161,7 @@ data:
               ]
             },
             "colorMode": "background",
-            "graphMode": "area",
+            "graphMode": "none",
             "textMode": "value_and_name"
           }
         },
@@ -8273,15 +8169,15 @@ data:
           "id": 4,
           "type": "stat",
           "title": "pH",
-          "description": "Acidity/alkalinity. Target: 5.5-6.5 for hydroponics. Raw sensor value \u2014 may need scaling calibration.",
+          "description": "Acidity/alkalinity. Target: 5.5-6.5 for hydroponics. Raw sensor value — may need scaling calibration. STALE means the reading is over five minutes old.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
           "gridPos": {
             "h": 5,
-            "w": 5,
-            "x": 15,
+            "w": 8,
+            "x": 16,
             "y": 4
           },
           "targets": [
@@ -8290,8 +8186,8 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), hydro_ph AS v FROM climate WHERE hydro_ph IS NOT NULL ORDER BY ts DESC LIMIT 1",
-              "format": "time_series",
+              "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE hydro_ph END AS \"pH\" FROM climate WHERE hydro_ph IS NOT NULL ORDER BY ts DESC LIMIT 1",
+              "format": "table",
               "refId": "A"
             }
           ],
@@ -8334,74 +8230,18 @@ data:
               "color": {
                 "mode": "thresholds"
               },
-              "unit": "currencyUSD"
-            }
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ]
-            },
-            "colorMode": "background",
-            "graphMode": "area",
-            "textMode": "value_and_name"
-          }
-        },
-        {
-          "id": 5,
-          "type": "stat",
-          "title": "ORP",
-          "description": "Oxidation-Reduction Potential. >200 mV = well-oxygenated. Negative = reducing conditions (root rot risk).",
-          "datasource": {
-            "uid": "verdify-tsdb",
-            "type": "grafana-postgresql-datasource"
-          },
-          "gridPos": {
-            "h": 5,
-            "w": 4,
-            "x": 20,
-            "y": 4
-          },
-          "targets": [
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), hydro_orp_mv AS v FROM climate WHERE hydro_orp_mv IS NOT NULL ORDER BY ts DESC LIMIT 1",
-              "format": "time_series",
-              "refId": "A"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "mV",
-              "decimals": 0,
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#EF5350",
-                    "value": null
-                  },
-                  {
-                    "color": "#EF5350",
-                    "value": -500
-                  },
-                  {
-                    "color": "#FDD835",
-                    "value": 0
-                  },
-                  {
-                    "color": "#73BF69",
-                    "value": 200
+              "unit": "none",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "-9999999": {
+                      "text": "STALE",
+                      "color": "orange"
+                    }
                   }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              }
+                }
+              ]
             }
           },
           "options": {
@@ -8411,7 +8251,7 @@ data:
               ]
             },
             "colorMode": "background",
-            "graphMode": "area",
+            "graphMode": "none",
             "textMode": "value_and_name"
           }
         },
@@ -8430,8 +8270,8 @@ data:
         {
           "id": 6,
           "type": "timeseries",
-          "title": "EC & TDS (7-Day Trend)",
-          "description": "Seven-day nutrient concentration trend. EC is the conductivity signal; TDS/ppm is the operator-facing nutrient-strength proxy. Falling trend = add nutrients; rising trend = top off or dilute.",
+          "title": "EC",
+          "description": "Reservoir electrical conductivity.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
@@ -8448,18 +8288,9 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), hydro_ec_us_cm AS \"EC (\u00b5S/cm)\"\nFROM climate WHERE $__timeFilter(ts) AND hydro_ec_us_cm IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), hydro_ec_us_cm AS \"EC (µS/cm)\"\nFROM climate WHERE $__timeFilter(ts) AND hydro_ec_us_cm IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "A"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT $__time(ts), hydro_tds_ppm AS \"TDS (ppm)\"\nFROM climate WHERE $__timeFilter(ts) AND hydro_tds_ppm IS NOT NULL ORDER BY ts",
-              "format": "time_series",
-              "refId": "B"
             }
           ],
           "fieldConfig": {
@@ -8483,7 +8314,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "EC (\u00b5S/cm)"
+                  "options": "EC (µS/cm)"
                 },
                 "properties": [
                   {
@@ -8495,7 +8326,7 @@ data:
                   },
                   {
                     "id": "unit",
-                    "value": "suffix: \u00b5S/cm"
+                    "value": "suffix: µS/cm"
                   },
                   {
                     "id": "custom.axisPlacement",
@@ -8536,39 +8367,6 @@ data:
                     }
                   }
                 ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "TDS (ppm)"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "#26A69A"
-                    }
-                  },
-                  {
-                    "id": "unit",
-                    "value": "suffix: ppm"
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "right"
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        6,
-                        4
-                      ]
-                    }
-                  }
-                ]
               }
             ]
           },
@@ -8589,8 +8387,8 @@ data:
         {
           "id": 7,
           "type": "timeseries",
-          "title": "pH & ORP (7-Day Trend)",
-          "description": "Seven-day pH and oxidation-reduction trend. pH controls nutrient availability; ORP helps flag reservoir chemistry changes after refill, cleaning, or warm-water periods.",
+          "title": "pH",
+          "description": "Reservoir acidity.",
           "datasource": {
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
@@ -8610,15 +8408,6 @@ data:
               "rawSql": "SELECT\n  $__time(ts),\n  hydro_ph AS \"pH\"\nFROM climate\nWHERE $__timeFilter(ts)\n  AND hydro_ph BETWEEN 0 AND 14\nORDER BY ts",
               "format": "time_series",
               "refId": "A"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT\n  $__time(ts),\n  hydro_orp_mv AS \"ORP (mV)\"\nFROM climate\nWHERE $__timeFilter(ts)\n  AND hydro_orp_mv BETWEEN -1000 AND 1000\nORDER BY ts",
-              "format": "time_series",
-              "refId": "B"
             }
           ],
           "fieldConfig": {
@@ -8695,29 +8484,6 @@ data:
                     "value": 8
                   }
                 ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "ORP (mV)"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "#AB47BC"
-                    }
-                  },
-                  {
-                    "id": "unit",
-                    "value": "mV"
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "right"
-                  }
-                ]
               }
             ]
           },
@@ -8750,7 +8516,7 @@ data:
         {
           "id": 8,
           "type": "timeseries",
-          "title": "Water, Air & Outdoor Temperature (7-Day Trend)",
+          "title": "Water, Air & Outdoor Temperature",
           "description": "Seven-day temperature chain from outdoor air to greenhouse air to hydroponic reservoir water.",
           "datasource": {
             "uid": "verdify-tsdb",
@@ -8768,7 +8534,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), hydro_water_temp_f AS \"Water (\u00b0F)\"\nFROM climate WHERE $__timeFilter(ts) AND hydro_water_temp_f IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), hydro_water_temp_f AS \"Water (°F)\"\nFROM climate WHERE $__timeFilter(ts) AND hydro_water_temp_f IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "A"
             },
@@ -8777,7 +8543,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), temp_avg AS \"Air Indoor (\u00b0F)\"\nFROM climate WHERE $__timeFilter(ts) AND temp_avg IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), temp_avg AS \"Air Indoor (°F)\"\nFROM climate WHERE $__timeFilter(ts) AND temp_avg IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "B"
             },
@@ -8786,7 +8552,7 @@ data:
                 "uid": "verdify-tsdb",
                 "type": "grafana-postgresql-datasource"
               },
-              "rawSql": "SELECT $__time(ts), outdoor_temp_f AS \"Outdoor (\u00b0F)\"\nFROM climate WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), outdoor_temp_f AS \"Outdoor (°F)\"\nFROM climate WHERE $__timeFilter(ts) AND outdoor_temp_f IS NOT NULL ORDER BY ts",
               "format": "time_series",
               "refId": "C"
             }
@@ -8801,7 +8567,7 @@ data:
                 "showPoints": "never",
                 "spanNulls": true,
                 "lineInterpolation": "smooth",
-                "axisLabel": "\u00b0F",
+                "axisLabel": "°F",
                 "axisColorMode": "text",
                 "axisPlacement": "auto",
                 "thresholdsStyle": {
@@ -8813,7 +8579,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Water (\u00b0F)"
+                  "options": "Water (°F)"
                 },
                 "properties": [
                   {
@@ -8862,7 +8628,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Air Indoor (\u00b0F)"
+                  "options": "Air Indoor (°F)"
                 },
                 "properties": [
                   {
@@ -8881,7 +8647,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Outdoor (\u00b0F)"
+                  "options": "Outdoor (°F)"
                 },
                 "properties": [
                   {
@@ -8938,7 +8704,7 @@ data:
         {
           "id": 9,
           "type": "timeseries",
-          "title": "Daily Water Temperature Range (7-Day)",
+          "title": "Daily Water Temperature Range",
           "description": "Seven-day daily min/avg/max water temperature range for spotting warm-root risk.",
           "datasource": {
             "uid": "verdify-tsdb",
@@ -8989,7 +8755,7 @@ data:
                 "showPoints": "never",
                 "spanNulls": true,
                 "lineInterpolation": "smooth",
-                "axisLabel": "\u00b0F"
+                "axisLabel": "°F"
               }
             },
             "overrides": [
@@ -9096,7 +8862,7 @@ data:
         {
           "id": 10,
           "type": "timeseries",
-          "title": "Daily EC & TDS Average (7-Day)",
+          "title": "Daily EC Average",
           "description": "Daily average nutrient concentration across the last seven days, useful for seeing reservoir drift without reacting to a single noisy sample.",
           "datasource": {
             "uid": "verdify-tsdb",
@@ -9117,15 +8883,6 @@ data:
               "rawSql": "SELECT date_trunc('day', ts AT TIME ZONE 'America/Denver')::timestamptz AS \"time\",\n  ROUND(AVG(hydro_ec_us_cm)::numeric, 0) AS \"EC Daily Avg\"\nFROM climate\nWHERE $__timeFilter(ts) AND hydro_ec_us_cm IS NOT NULL\nGROUP BY 1 ORDER BY 1",
               "format": "time_series",
               "refId": "A"
-            },
-            {
-              "datasource": {
-                "uid": "verdify-tsdb",
-                "type": "grafana-postgresql-datasource"
-              },
-              "rawSql": "SELECT date_trunc('day', ts AT TIME ZONE 'America/Denver')::timestamptz AS \"time\",\n  ROUND(AVG(hydro_tds_ppm)::numeric, 0) AS \"TDS Daily Avg\"\nFROM climate\nWHERE $__timeFilter(ts) AND hydro_tds_ppm IS NOT NULL\nGROUP BY 1 ORDER BY 1",
-              "format": "time_series",
-              "refId": "B"
             }
           ],
           "fieldConfig": {
@@ -9175,39 +8932,6 @@ data:
                   {
                     "id": "custom.gradientMode",
                     "value": "opacity"
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "TDS Daily Avg"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "#26A69A"
-                    }
-                  },
-                  {
-                    "id": "unit",
-                    "value": "suffix: ppm"
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "right"
-                  },
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        6,
-                        4
-                      ]
-                    }
                   }
                 ]
               }
@@ -11218,7 +10942,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_moisture_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
+              "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_south_1') AND ts > now() - interval '5 minutes' AND soil_moisture_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
             }
           ],
           "title": "South Wall Moisture",
@@ -11273,7 +10997,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT ts AS time, soil_temp_south_1 AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_temp_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
+              "rawSql": "SELECT ts AS time, soil_temp_south_1 AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_south_1') AND ts > now() - interval '5 minutes' AND soil_temp_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
             }
           ],
           "title": "South Wall Temperature",
@@ -11308,7 +11032,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT ts AS time, soil_ec_south_1 AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_ec_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
+              "rawSql": "SELECT ts AS time, soil_ec_south_1 AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_south_1') AND ts > now() - interval '5 minutes' AND soil_ec_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
             }
           ],
           "title": "South Wall EC",
@@ -11365,7 +11089,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT ts AS time, soil_moisture_west AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_moisture_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
+              "rawSql": "SELECT ts AS time, soil_moisture_west AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') AND ts > now() - interval '5 minutes' AND soil_moisture_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
             }
           ],
           "title": "West Wall Moisture",
@@ -11421,7 +11145,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT ts AS time, soil_temp_west AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_temp_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
+              "rawSql": "SELECT ts AS time, soil_temp_west AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_west') AND ts > now() - interval '5 minutes' AND soil_temp_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
             }
           ],
           "title": "West Wall Temperature",
@@ -11457,7 +11181,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT ts AS time, soil_ec_west AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_ec_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
+              "rawSql": "SELECT ts AS time, soil_ec_west AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_west') AND ts > now() - interval '5 minutes' AND soil_ec_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
             }
           ],
           "title": "West Wall EC",
@@ -11503,8 +11227,19 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_moisture_south_1 AS \"South Wall\", soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_moisture_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_south_1') AND $__timeFilter(ts) ORDER BY ts",
               "refId": "A",
+              "editorMode": "code",
+              "rawQuery": true
+            },
+            {
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              },
+              "format": "time_series",
+              "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') AND $__timeFilter(ts) ORDER BY ts",
+              "refId": "B",
               "editorMode": "code",
               "rawQuery": true
             }
@@ -11559,8 +11294,19 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_temp_south_1 AS \"South Wall\", soil_temp_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_temp_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_south_1') AND $__timeFilter(ts) ORDER BY ts",
               "refId": "A",
+              "editorMode": "code",
+              "rawQuery": true
+            },
+            {
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              },
+              "format": "time_series",
+              "rawSql": "SELECT $__time(ts), soil_temp_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_west') AND $__timeFilter(ts) ORDER BY ts",
+              "refId": "B",
               "editorMode": "code",
               "rawQuery": true
             }
@@ -11614,8 +11360,19 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_ec_south_1 AS \"South Wall\", soil_ec_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_ec_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_south_1') AND $__timeFilter(ts) ORDER BY ts",
               "refId": "A",
+              "editorMode": "code",
+              "rawQuery": true
+            },
+            {
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              },
+              "format": "time_series",
+              "rawSql": "SELECT $__time(ts), soil_ec_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_west') AND $__timeFilter(ts) ORDER BY ts",
+              "refId": "B",
               "editorMode": "code",
               "rawQuery": true
             }
@@ -11669,8 +11426,19 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_ph_south_1 AS \"South Wall\", soil_ph_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_ph_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ph_south_1') AND $__timeFilter(ts) ORDER BY ts",
               "refId": "A",
+              "editorMode": "code",
+              "rawQuery": true
+            },
+            {
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              },
+              "format": "time_series",
+              "rawSql": "SELECT $__time(ts), soil_ph_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ph_west') AND $__timeFilter(ts) ORDER BY ts",
+              "refId": "B",
               "editorMode": "code",
               "rawQuery": true
             }
@@ -11724,8 +11492,19 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_salinity_south_1 AS \"South Wall\", soil_salinity_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_salinity_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_salinity_south_1') AND $__timeFilter(ts) ORDER BY ts",
               "refId": "A",
+              "editorMode": "code",
+              "rawQuery": true
+            },
+            {
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              },
+              "format": "time_series",
+              "rawSql": "SELECT $__time(ts), soil_salinity_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_salinity_west') AND $__timeFilter(ts) ORDER BY ts",
+              "refId": "B",
               "editorMode": "code",
               "rawQuery": true
             }
@@ -11779,8 +11558,19 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT $__time(ts), soil_tds_south_1 AS \"South Wall\", soil_tds_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+              "rawSql": "SELECT $__time(ts), soil_tds_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_tds_south_1') AND $__timeFilter(ts) ORDER BY ts",
               "refId": "A",
+              "editorMode": "code",
+              "rawQuery": true
+            },
+            {
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "verdify-tsdb"
+              },
+              "format": "time_series",
+              "rawSql": "SELECT $__time(ts), soil_tds_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_tds_west') AND $__timeFilter(ts) ORDER BY ts",
+              "refId": "B",
               "editorMode": "code",
               "rawQuery": true
             }
@@ -11889,7 +11679,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "time_series",
-              "rawSql": "SELECT time_bucket('15 minutes', ts) AS time, avg(soil_moisture_south_1) AS \"South Wall Moisture (%)\", avg(vpd_south) AS \"South Air VPD (kPa)\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_south_1 IS NOT NULL GROUP BY 1 ORDER BY 1"
+              "rawSql": "SELECT time_bucket('15 minutes', ts) AS time, avg(soil_moisture_south_1) AS \"South Wall Moisture (%)\", avg(vpd_south) AS \"South Air VPD (kPa)\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_south_1') AND $__timeFilter(ts) AND soil_moisture_south_1 IS NOT NULL GROUP BY 1 ORDER BY 1"
             }
           ],
           "title": "Soil Moisture vs Air VPD",
