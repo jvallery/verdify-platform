@@ -1,0 +1,52 @@
+{
+  "migration": "352-chart-state-projections.sql",
+  "measured_at": "2026-12-27T05:47:08Z",
+  "before": {
+    "api": "88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b",
+    "ingestor": "90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "qualified_successor": {
+    "api": "88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b",
+    "ingestor": "90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "after_rollback": {
+    "api": "88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b",
+    "ingestor": "90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "exact_final_migration_sha256": "c9a15f9a841f9bfdd19b7c786c38e29360364453436ff5392f0610efdc93484c",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "652ec4ac8f0a9e507cb9215cadaef0f470c5ccd3191a87a23b1939d9e21e541e",
+  "qualification_source_sha256": "bab25bfb32dc60ccc20edea21518875bc821eae4dff82c249a25a7d8d9a936f3",
+  "compressed_readers": {
+    "reads": 30,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "native_fixture": {
+    "all_passed": true,
+    "repair_rolled_back": true
+  },
+  "native_fixture_sha256": "cccd819151a41957f41bf320e513d24259501dc2e659a3883e64408aec50bc67",
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 351,
+    "ledger_max_seq": 351,
+    "ledger_sha256": "90d3942be90d625396f8e067b10d7967d5015a7a1f413db1be70b2275410ee9d"
+  }
+}

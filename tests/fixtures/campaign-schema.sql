@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/351-chart-function-grants.sql 819314be5da218f5851affb9663358af9e417dce65c479fc5e434f02e0a9a000
+-- Campaign schema: db/migrations/352-chart-state-projections.sql c9a15f9a841f9bfdd19b7c786c38e29360364453436ff5392f0610efdc93484c
 --
 -- PostgreSQL database dump
 --
@@ -7481,7 +7481,75 @@ ALTER FUNCTION verdify_grafana_runtime.fn_read_v_irrigation_sensor_feedback_stat
 CREATE FUNCTION verdify_grafana_runtime.fn_read_v_lighting_traceability_now() RETURNS TABLE(greenhouse_id text, ts timestamp with time zone, light_key text, equipment text, target_light_minutes integer, start_hour integer, cutoff_hour integer, lux_on_threshold double precision, lux_hysteresis double precision, lux_off_threshold double precision, min_on_s integer, min_off_s integer, auto_enabled boolean, legacy_dli_target double precision, source_chain text, controller_contract text, qualified_light_minutes integer, natural_qualified_minutes integer, switch_on_minutes integer, overlap_minutes integer, remaining_light_minutes integer, climate_ts timestamp with time zone, dli_today double precision, indoor_lux double precision, outdoor_lux double precision, exterior_lux double precision, natural_lux double precision, natural_qualified_now boolean, local_hour integer, in_light_window boolean, minutes_below_target boolean, lux_below_on_threshold boolean, lux_below_off_threshold boolean, exterior_lux_fresh boolean, exterior_lux_below_on_threshold boolean, exterior_lux_below_off_threshold boolean, occupancy_active boolean, actual_on boolean, firmware_state text, firmware_reason text, firmware_telemetry_fresh boolean, equipment_ts timestamp with time zone, plant_supplement_demand boolean, occupancy_lux_demand boolean, expected_on boolean, cfg_target_light_minutes double precision, cfg_lux_on_threshold double precision, cfg_lux_hysteresis double precision, cfg_auto_enabled boolean, cfg_auto_ts timestamp with time zone, desired_target_light_minutes double precision, desired_lux_on_threshold double precision, desired_lux_hysteresis double precision, desired_auto_enabled boolean, desired_auto_delivery_status text, desired_auto_ts timestamp with time zone, firmware_decision_epoch bigint, firmware_decision_ts timestamp with time zone, firmware_decision_fresh boolean, policy_matches_cfg boolean, dli_availability text, dli_unavailable_reason text, dli_provenance text, dli_validity_revision text, dli_valid_from timestamp with time zone, dli_valid_to timestamp with time zone)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-    AS $$ SELECT "greenhouse_id", "ts", "light_key", "equipment", "target_light_minutes", "start_hour", "cutoff_hour", "lux_on_threshold", "lux_hysteresis", "lux_off_threshold", "min_on_s", "min_off_s", "auto_enabled", "legacy_dli_target", "source_chain", "controller_contract", "qualified_light_minutes", "natural_qualified_minutes", "switch_on_minutes", "overlap_minutes", "remaining_light_minutes", "climate_ts", "dli_today", "indoor_lux", "outdoor_lux", "exterior_lux", "natural_lux", "natural_qualified_now", "local_hour", "in_light_window", "minutes_below_target", "lux_below_on_threshold", "lux_below_off_threshold", "exterior_lux_fresh", "exterior_lux_below_on_threshold", "exterior_lux_below_off_threshold", "occupancy_active", "actual_on", "firmware_state", "firmware_reason", "firmware_telemetry_fresh", "equipment_ts", "plant_supplement_demand", "occupancy_lux_demand", "expected_on", "cfg_target_light_minutes", "cfg_lux_on_threshold", "cfg_lux_hysteresis", "cfg_auto_enabled", "cfg_auto_ts", "desired_target_light_minutes", "desired_lux_on_threshold", "desired_lux_hysteresis", "desired_auto_enabled", "desired_auto_delivery_status", "desired_auto_ts", "firmware_decision_epoch", "firmware_decision_ts", "firmware_decision_fresh", "policy_matches_cfg", "dli_availability", "dli_unavailable_reason", "dli_provenance", "dli_validity_revision", "dli_valid_from", "dli_valid_to" FROM public.v_lighting_traceability_now $$;
+    AS $$
+    SELECT greenhouse_id,
+           ts,
+           light_key,
+           equipment,
+           target_light_minutes,
+           start_hour,
+           cutoff_hour,
+           lux_on_threshold,
+           lux_hysteresis,
+           lux_off_threshold,
+           min_on_s,
+           min_off_s,
+           auto_enabled,
+           legacy_dli_target,
+           source_chain,
+           controller_contract,
+           qualified_light_minutes,
+           natural_qualified_minutes,
+           switch_on_minutes,
+           overlap_minutes,
+           remaining_light_minutes,
+           climate_ts,
+           dli_today,
+           indoor_lux,
+           outdoor_lux,
+           exterior_lux,
+           natural_lux,
+           natural_qualified_now,
+           local_hour,
+           in_light_window,
+           minutes_below_target,
+           lux_below_on_threshold,
+           lux_below_off_threshold,
+           exterior_lux_fresh,
+           exterior_lux_below_on_threshold,
+           exterior_lux_below_off_threshold,
+           NULL::boolean,
+           actual_on,
+           firmware_state,
+           NULL::text,
+           firmware_telemetry_fresh,
+           equipment_ts,
+           plant_supplement_demand,
+           NULL::boolean,
+           NULL::boolean,
+           cfg_target_light_minutes,
+           cfg_lux_on_threshold,
+           cfg_lux_hysteresis,
+           cfg_auto_enabled,
+           cfg_auto_ts,
+           desired_target_light_minutes,
+           desired_lux_on_threshold,
+           desired_lux_hysteresis,
+           desired_auto_enabled,
+           desired_auto_delivery_status,
+           desired_auto_ts,
+           firmware_decision_epoch,
+           firmware_decision_ts,
+           firmware_decision_fresh,
+           policy_matches_cfg,
+           dli_availability,
+           dli_unavailable_reason,
+           dli_provenance,
+           dli_validity_revision,
+           dli_valid_from,
+           dli_valid_to
+    FROM public.v_lighting_traceability_now
+$$;
 
 
 ALTER FUNCTION verdify_grafana_runtime.fn_read_v_lighting_traceability_now() OWNER TO verdify;
@@ -7529,7 +7597,11 @@ ALTER FUNCTION verdify_grafana_runtime.fn_read_v_runtime_energy_daily() OWNER TO
 CREATE FUNCTION verdify_grafana_runtime.fn_read_v_setpoint_velocity() RETURNS TABLE(hour timestamp with time zone, parameter text, source text, writes bigint, oscillations bigint)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-    AS $$ SELECT "hour", "parameter", "source", "writes", "oscillations" FROM public.v_setpoint_velocity $$;
+    AS $$
+    SELECT hour, parameter, source, writes, oscillations
+    FROM public.v_setpoint_velocity
+    WHERE parameter !~* 'occup|\mocc\M'
+$$;
 
 
 ALTER FUNCTION verdify_grafana_runtime.fn_read_v_setpoint_velocity() OWNER TO verdify;
@@ -15155,14 +15227,14 @@ CREATE VIEW verdify_grafana_runtime.alert_log WITH (security_barrier='true') AS
     sensor_id,
     zone,
     message,
-    details,
+    NULL::jsonb AS details,
     source,
     disposition,
     acknowledged_at,
     acknowledged_by,
     resolved_at,
     resolved_by,
-    resolution,
+    NULL::text AS resolution,
     slack_ts,
     created_at,
     updated_at,
@@ -15179,7 +15251,8 @@ CREATE VIEW verdify_grafana_runtime.alert_log WITH (security_barrier='true') AS
     slack_snoozed_until,
     slack_snoozed_by,
     slack_assigned_to
-   FROM public.alert_log;
+   FROM public.alert_log s
+  WHERE (concat_ws(' '::text, alert_type, sensor_id, message, notes) !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.alert_log OWNER TO verdify;
@@ -15321,21 +15394,27 @@ CREATE VIEW verdify_grafana_runtime.climate_action_log WITH (security_barrier='t
     vpd_target_delta_kpa,
     temp_band_error_f,
     vpd_band_error_kpa,
-    moisture_assist_state,
+        CASE
+            WHEN (moisture_assist_state = 'blocked'::text) THEN 'inactive'::text
+            ELSE moisture_assist_state
+        END AS moisture_assist_state,
     moisture_zone,
     wet_assist_allowed,
-    wet_assist_block_reason,
+    NULL::text AS wet_assist_block_reason,
     fog_allowed,
-    fog_block_reason,
-    relay_truth,
-    resource_cost_estimate,
+    NULL::text AS fog_block_reason,
+        CASE
+            WHEN (relay_truth IS NOT NULL) THEN jsonb_build_object('fan1', (relay_truth -> 'fan1'::text), 'fan2', (relay_truth -> 'fan2'::text), 'fog', (relay_truth -> 'fog'::text), 'heat1', (relay_truth -> 'heat1'::text), 'heat2', (relay_truth -> 'heat2'::text), 'vent', (relay_truth -> 'vent'::text), 'mister_south', (relay_truth -> 'mister_south'::text), 'mister_west', (relay_truth -> 'mister_west'::text), 'mister_center', (relay_truth -> 'mister_center'::text))
+            ELSE NULL::jsonb
+        END AS relay_truth,
+    NULL::jsonb AS resource_cost_estimate,
     climate_intent_version,
     plan_id,
     trigger_id,
     planner_instance,
-    sensor_status,
-    candidate_summary,
-    source_system_state
+    NULL::jsonb AS sensor_status,
+    NULL::text AS candidate_summary,
+    NULL::jsonb AS source_system_state
    FROM public.climate_action_log;
 
 
@@ -15500,7 +15579,8 @@ CREATE VIEW verdify_grafana_runtime.equipment_state WITH (security_barrier='true
     equipment,
     state,
     greenhouse_id
-   FROM public.equipment_state;
+   FROM public.equipment_state s
+  WHERE (equipment !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.equipment_state OWNER TO verdify;
@@ -15541,7 +15621,8 @@ CREATE VIEW verdify_grafana_runtime.maintenance_log WITH (security_barrier='true
     next_due,
     notes,
     greenhouse_id
-   FROM public.maintenance_log;
+   FROM public.maintenance_log s
+  WHERE ((s.*)::text !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.maintenance_log OWNER TO verdify;
@@ -15632,7 +15713,8 @@ CREATE VIEW verdify_grafana_runtime.mv_equipment_runtime_daily WITH (security_ba
     redundant_state_rows,
     conflicting_timestamp_count,
     starts_with_unknown_prior_state
-   FROM public.mv_equipment_runtime_daily;
+   FROM public.mv_equipment_runtime_daily s
+  WHERE (equipment !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.mv_equipment_runtime_daily OWNER TO verdify;
@@ -15664,7 +15746,8 @@ CREATE VIEW verdify_grafana_runtime.plan_journal WITH (security_barrier='true') 
     valid_from,
     expires_at,
     lifecycle_status
-   FROM public.plan_journal;
+   FROM public.plan_journal s
+  WHERE ((s.*)::text !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.plan_journal OWNER TO verdify;
@@ -15706,7 +15789,8 @@ CREATE VIEW verdify_grafana_runtime.sensor_registry WITH (security_barrier='true
     installed_date,
     updated_at,
     trusted
-   FROM public.sensor_registry;
+   FROM public.sensor_registry s
+  WHERE ((s.*)::text !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.sensor_registry OWNER TO verdify;
@@ -15728,7 +15812,8 @@ CREATE VIEW verdify_grafana_runtime.setpoint_changes WITH (security_barrier='tru
     expired_at,
     superseded_by_ts,
     zone
-   FROM public.setpoint_changes;
+   FROM public.setpoint_changes s
+  WHERE (parameter !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.setpoint_changes OWNER TO verdify;
@@ -15745,7 +15830,8 @@ CREATE VIEW verdify_grafana_runtime.setpoint_snapshot WITH (security_barrier='tr
     zone,
     band_role,
     target_value
-   FROM public.setpoint_snapshot;
+   FROM public.setpoint_snapshot s
+  WHERE (parameter !~* 'occup|\mocc\M'::text);
 
 
 ALTER VIEW verdify_grafana_runtime.setpoint_snapshot OWNER TO verdify;
@@ -15759,7 +15845,8 @@ CREATE VIEW verdify_grafana_runtime.system_state WITH (security_barrier='true') 
     entity,
     value,
     greenhouse_id
-   FROM public.system_state;
+   FROM public.system_state
+  WHERE ((entity = ANY (ARRAY['greenhouse_state'::text, 'lead_fan'::text, 'last_transition'::text, 'mister_zone'::text, 'mister_state'::text, 'mode_reason'::text, 'gl_light_source'::text])) AND (value !~* 'occup|\mocc\M'::text));
 
 
 ALTER VIEW verdify_grafana_runtime.system_state OWNER TO verdify;
