@@ -65,6 +65,9 @@ class Pool:
     def acquire(self):
         return self
 
+    def transaction(self, **_options):
+        return self
+
     async def __aenter__(self):
         return self
 
