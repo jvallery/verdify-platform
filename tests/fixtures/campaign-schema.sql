@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/352-chart-state-projections.sql c9a15f9a841f9bfdd19b7c786c38e29360364453436ff5392f0610efdc93484c
+-- Campaign schema: db/migrations/353-bounded-chart-views.sql 3a58b4ef6e69545c4c354d0bc39b39aa6e43b5af0e494516131733b9c3f23699
 --
 -- PostgreSQL database dump
 --
@@ -12581,7 +12581,7 @@ CREATE VIEW public.v_dew_point_risk AS
             ((climate.ts AT TIME ZONE 'America/Denver'::text))::date AS local_date,
             (climate.temp_avg - climate.dew_point) AS margin_f
            FROM public.climate
-          WHERE ((climate.temp_avg IS NOT NULL) AND (climate.dew_point IS NOT NULL))
+          WHERE ((climate.ts >= (((((now() AT TIME ZONE 'America/Denver'::text))::date - 30))::timestamp without time zone AT TIME ZONE 'America/Denver'::text)) AND (climate.ts <= now()) AND (climate.temp_avg IS NOT NULL) AND (climate.dew_point IS NOT NULL))
         ), samples AS (
          SELECT raw.ts,
             raw.local_date,
@@ -12632,7 +12632,7 @@ CREATE VIEW public.v_dif AS
             ELSE NULL::double precision
         END)))::numeric, 2) AS dif
    FROM public.climate
-  WHERE (temp_avg IS NOT NULL)
+  WHERE ((ts >= (((((now() AT TIME ZONE 'America/Denver'::text))::date - 30))::timestamp without time zone AT TIME ZONE 'America/Denver'::text)) AND (ts <= now()) AND (temp_avg IS NOT NULL))
   GROUP BY (date_trunc('day'::text, (ts AT TIME ZONE 'America/Denver'::text)))
   ORDER BY (date_trunc('day'::text, (ts AT TIME ZONE 'America/Denver'::text)));
 
@@ -13348,7 +13348,7 @@ CREATE VIEW public.v_irrigation_fertigation_runs AS
             e.state,
             lag(e.state) OVER (PARTITION BY e.equipment ORDER BY e.ts) AS prev_state
            FROM public.equipment_state e
-          WHERE (e.equipment = ANY (ARRAY['drip_wall_fert'::text, 'drip_wall'::text, 'mister_south_fert'::text, 'mister_south'::text, 'mister_west_fert'::text, 'mister_west'::text, 'drip_center_fert'::text, 'drip_center'::text, 'fert_master_valve'::text, 'water_flowing'::text]))
+          WHERE ((e.ts >= (now() - '31 days'::interval)) AND (e.ts <= now()) AND (e.equipment = ANY (ARRAY['drip_wall_fert'::text, 'drip_wall'::text, 'mister_south_fert'::text, 'mister_south'::text, 'mister_west_fert'::text, 'mister_west'::text, 'drip_center_fert'::text, 'drip_center'::text, 'fert_master_valve'::text, 'water_flowing'::text])))
         ), changes AS (
          SELECT raw.equipment,
             raw.ts,
@@ -13381,6 +13381,7 @@ CREATE VIEW public.v_irrigation_fertigation_runs AS
             oi.end_ts AS fert_end
            FROM (on_intervals oi
              JOIN fert_map f ON ((f.fert_relay = oi.equipment)))
+          WHERE (oi.start_ts >= (now() - '30 days'::interval))
         ), paired AS (
          SELECT fj.fert_relay,
             fj.flush_relay,
@@ -13616,6 +13617,7 @@ CREATE VIEW public.v_irrigation_sensor_feedback_status AS
             climate.ph_runoff_center,
             climate.ec_runoff_center
            FROM public.climate
+          WHERE ((climate.ts >= (now() - '30 days'::interval)) AND (climate.ts <= now()))
           ORDER BY climate.ts DESC
          LIMIT 1
         ), windowed AS (
@@ -13635,6 +13637,7 @@ CREATE VIEW public.v_irrigation_sensor_feedback_status AS
             max(climate.ts) FILTER (WHERE ((climate.ph_runoff_center >= (0)::double precision) AND (climate.ph_runoff_center <= (14)::double precision))) AS center_ph_last_valid_ts,
             max(climate.ts) FILTER (WHERE (climate.ec_runoff_center >= (0)::double precision)) AS center_ec_last_valid_ts
            FROM public.climate
+          WHERE ((climate.ts >= (now() - '30 days'::interval)) AND (climate.ts <= now()))
         )
  SELECT 'south_soil_probe_1'::text AS feedback_key,
     'south'::text AS zone,
@@ -13651,8 +13654,8 @@ CREATE VIEW public.v_irrigation_sensor_feedback_status AS
             WHEN ((windowed.south_1_positive_24h = 0) AND (windowed.south_2_positive_24h > 0) AND (latest.soil_temp_south_1 IS NOT NULL)) THEN 'Repair or replace south SEN0601/address-7 probe; south_1 temperature and nearby south_2 moisture are updating, so prioritize probe/media contact or channel failure over shared ingestion. Last positive timestamps are in details.'::text
             ELSE 'Repair or replace south SEN0601/address-7 probe; verify nonzero response after irrigation. Last positive timestamps are in details.'::text
         END AS required_action
-   FROM (latest
-     CROSS JOIN windowed)
+   FROM (windowed
+     LEFT JOIN latest ON (true))
 UNION ALL
  SELECT 'center_root_zone_moisture'::text AS feedback_key,
     'center'::text AS zone,
@@ -13667,8 +13670,8 @@ UNION ALL
         END AS status,
     jsonb_build_object('last_valid_sample_ts', windowed.center_moisture_last_valid_ts, 'latest_raw_value', latest.moisture_center) AS details,
     'Install/map center root-zone moisture sensor.'::text AS required_action
-   FROM (latest
-     CROSS JOIN windowed)
+   FROM (windowed
+     LEFT JOIN latest ON (true))
 UNION ALL
  SELECT 'center_runoff_ph'::text AS feedback_key,
     'center'::text AS zone,
@@ -13683,8 +13686,8 @@ UNION ALL
         END AS status,
     jsonb_build_object('last_valid_sample_ts', windowed.center_ph_last_valid_ts, 'latest_raw_value', latest.ph_runoff_center) AS details,
     'Install/map center runoff pH feedback.'::text AS required_action
-   FROM (latest
-     CROSS JOIN windowed)
+   FROM (windowed
+     LEFT JOIN latest ON (true))
 UNION ALL
  SELECT 'center_runoff_ec'::text AS feedback_key,
     'center'::text AS zone,
@@ -13699,8 +13702,8 @@ UNION ALL
         END AS status,
     jsonb_build_object('last_valid_sample_ts', windowed.center_ec_last_valid_ts, 'latest_raw_value', latest.ec_runoff_center) AS details,
     'Install/map center runoff EC feedback.'::text AS required_action
-   FROM (latest
-     CROSS JOIN windowed)
+   FROM (windowed
+     LEFT JOIN latest ON (true))
   ORDER BY 2, 3;
 
 
