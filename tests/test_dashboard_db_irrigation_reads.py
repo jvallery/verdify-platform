@@ -1440,8 +1440,11 @@ def test_past_occurrences_read_done_and_a_new_schedule_shows_no_invented_history
         await f.set_line("L01", enabled=True)
         today = support.local_day(f.at)
         ran_day = today - 2 * D  # by the calendar: 24-hour steps can name one local day twice across the 25-hour day
-        two_days_back = support.day_bounds(ran_day)[0] + H
-        slot = await f.slot("L01", created=f.at - 3 * D, minute=_local_minute(f.at - H))
+        minute = _local_minute(f.at - H)
+        # This is an unchanged schedule: its historical run starts at that day's scheduled wall time. An arbitrary
+        # earlier start would instead prove a prior claim and correctly block the projected occurrence.
+        two_days_back = dt.datetime.combine(ran_day, dt.time(minute // 60, minute % 60), tzinfo=support.DENVER)
+        slot = await f.slot("L01", created=f.at - 3 * D, minute=minute)
         ran = await f.ledger(
             "L01",
             "schedule",

@@ -91,6 +91,26 @@ async function fillWallMwf() {
 }
 
 // ---------------------------------------------------------------------------------------------------- the acceptance's flows
+test("an edit explains once-per-day claims and keeps the returned warning visible", async () => {
+  const warning = "slot already claimed for this local day; it will not run again on this day";
+  open("/water/schedules?schedule=11", { fixture: "schedules-paused" }, (api) => {
+    const respond = api.respond.bind(api);
+    vi.spyOn(api, "respond").mockImplementation((request) => {
+      const response = respond(request);
+      if (request.method === "PUT" && request.url.includes("/irrigation/schedules/11") && response.status < 300) {
+        return { ...response, body: { ...response.body, warnings: [warning] } };
+      }
+      return response;
+    });
+  });
+  await advance(0);
+  expect(preview()).toContain("moving its time later will not make it run again that day");
+  expect(preview()).toContain("may not have reached the agenda yet");
+  await save();
+  expect(drawer()).toBeNull();
+  expect(screen.getByText(`Warning: ${warning}`)).toBeTruthy();
+});
+
 test("an accepted save keeps annual conflict lines and dates visible until dismissed", async () => {
   const warning = "Shared water conflict: L01 slot 4 and L04 slot 6; 1 dates: 2026-12-23.";
   const api = open(NEW, {}, (api) => {

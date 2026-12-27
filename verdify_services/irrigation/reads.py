@@ -119,6 +119,7 @@ __all__ = [
 NOT_ON_CONTROLLER = "engine not on controller"
 ARRIVES_WITH_FIRMWARE = "arrives with the irrigation firmware"
 NO_OUTCOME = "no outcome received"
+CLAIMED_DAY = "slot already claimed for this local day; it will not run again on this day"
 # A write or a push reads requested this long before it reads not_confirmed (architecture §5.5).
 REQUESTED_FOR = timedelta(minutes=5)
 MINUTES_MAX_DAYS = 400
@@ -761,7 +762,7 @@ ORDER BY ts
 """
 
 _OCCURRENCE_LEDGER_SQL = """
-SELECT id, line_id, slot_id, local_day, cause, outcome, reason
+SELECT id, line_id, slot_id, local_day, cause, outcome, reason, started_at, recorded_at
   FROM irrigation_ledger
  WHERE greenhouse_id = $1 AND slot_id IS NOT NULL AND local_day BETWEEN $2 AND $3
  ORDER BY id
@@ -1279,6 +1280,15 @@ def _done_reason(row: Mapping[str, Any], pause: Mapping[str, Any] | None) -> str
     return reason_words(row["reason"])
 
 
+def claimed_before(rows: Sequence[Mapping[str, Any]], start: datetime) -> bool:
+    """Evidence of this slot/day's claim before the current planned start, regardless of line or outcome.
+
+    A run's start proves its claim even if the ledger arrived late. A skipped/missed row has no start, so only its
+    receipt time is known. The ledger can lag the controller: absence of this evidence is no promise of a run.
+    """
+    return any((row["started_at"] or row["recorded_at"]) < start for row in rows)
+
+
 def occurrences_read(
     plan: irr.Agenda,
     slot_created: Mapping[int, datetime],
@@ -1297,7 +1307,10 @@ def occurrences_read(
     from the pause row in force at its planned start. Today's flags say nothing about a past start, though: with no
     such pause row, or with the engine in effect at a start skipped for the line's enable or membership, it reads as
     planned. A planned one with no engine in effect at its start reads ``blocked``; a past one with the engine and no
-    row reads ``done`` with ``unknown``, a gap, never missed.
+    row reads ``done`` with ``unknown``, a gap, never missed. Evidence of a slot/day claim before the current start
+    instead reads ``blocked``: moving the start cannot cause another run, and the earlier outcome is not this run's.
+    Past days also project the current schedule, so this rule still applies after midnight; the original run remains
+    in run history, rather than lending its outcome to a different projected start.
     """
     running = set(running_slots)
     in_progress: dict[int, irr.AgendaOccurrence] = {}
@@ -1310,7 +1323,7 @@ def occurrences_read(
         if past and item.planned_start <= slot_created[item.slot_id]:
             continue
         pause = pause_in_force(pause_rows, item.line_id, item.planned_start) if pause_rows else None
-        rows = ledger.get((item.slot_id, item.local_day), ()) if past else ()
+        rows = ledger.get((item.slot_id, item.local_day), ())
         status_: str = "planned" if item.status == "planned" else "skipped"
         reason = item.reason
         outcome: RunOutcome | None = None
@@ -1322,9 +1335,11 @@ def occurrences_read(
                 status_, reason = "planned", None  # the pause came after this start
         elif past and item.reason_code is not None and engine_at(engine_rows, item.planned_start):
             status_, reason = "planned", None  # the ledger answers for it; today's flags do not
-        if past and in_progress.get(item.slot_id) is item:
+        if claimed_before(rows, item.planned_start):
+            status_, reason = "blocked", CLAIMED_DAY
+        elif past and in_progress.get(item.slot_id) is item:
             status_, reason = "running", None
-        elif rows:
+        elif past and rows:
             row = _ledger_of_occurrence(rows, item.line_id)
             status_, outcome = "done", RunOutcome(row["outcome"] or RunOutcome.UNKNOWN)
             reason, run_id = _done_reason(row, pause), _ledger_run_id(row)

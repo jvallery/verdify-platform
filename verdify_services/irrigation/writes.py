@@ -97,6 +97,7 @@ from verdify_schemas.irrigation import (
     Weekday,
     _Whole,
     _whole,
+    agenda,
     circuit_line,
     firmware_takes,
     irr_state_reading,
@@ -1215,11 +1216,24 @@ async def _schedule_answer(
     reason: str | None,
     manual_before: bool | None,
 ) -> Schedule:
+    today = at.astimezone(local_tz()).date()
+    slots, lines = await _stored_slots(conn), await _stored_lines(conn)
+    warnings = schedule_warnings(slots, lines, today=today)
+    # Use the answer's slot (also on an idempotent replay), rather than a newer stored edit. Claims belong to a
+    # slot and local day, not to its time, line or program revision. No ledger evidence means no extra promise.
+    plan = agenda(lines, [ScheduleSpec.model_validate(value)], today=today, days=1, past_days=1)
+    for item in plan.occurrences:
+        # A solar offset can put yesterday's occurrence after midnight today; it still claims yesterday's slot.
+        if item.planned_start.astimezone(local_tz()).date() < today:
+            continue
+        rows = await conn.fetch(reads._OCCURRENCE_LEDGER_SQL, GREENHOUSE_ID, item.local_day, item.local_day)
+        own = [row for row in rows if row["slot_id"] == item.slot_id]
+        if reads.claimed_before(own, item.planned_start):
+            warnings.append(reads.CLAIMED_DAY)
+            break
     return Schedule(
         **value,
-        warnings=schedule_warnings(
-            await _stored_slots(conn), await _stored_lines(conn), today=at.astimezone(local_tz()).date()
-        ),
+        warnings=warnings,
         manual_before=manual_before,
         sync=await reads.write_sync(conn, at),
         updated_by=ActorRef(source=source, name=name),
