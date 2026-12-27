@@ -3281,7 +3281,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/Page'
         - type: object
-          required: [items, today, tokens, days, proposal_waiting]
+          required: [items, today, health, tokens, days, proposal_waiting]
           properties:
             items: {type: array, items: {$ref: '#/components/schemas/Review'}, description: Newest first}
             today:
@@ -3297,6 +3297,7 @@ components:
                 missed: {type: boolean, description: 'The daily_review_missed alert is open'}
                 expected_after: {type: string, const: '07:00', description: Local time the review is due from}
                 late_after: {type: string, const: '10:00', description: Local time after which it is late}
+            health: {$ref: '#/components/schemas/ReviewHealth'}
             tokens:
               type: object
               description: The reviewer's token use
@@ -3333,6 +3334,19 @@ components:
                   properties:
                     review_id: {type: integer}
                     review_date: {type: string, format: date}
+    ReviewHealth:
+      type: object
+      description: >-
+        All daily and manual reviews whose review_date is in the inclusive 30-date window ending at
+        today.review_date (America/Denver yesterday), independent of the history limit and cursor.
+        Counts are zero when the window contains no reviews.
+      required: [since, through, reviews, failures, retries]
+      properties:
+        since: {type: string, format: date, description: through minus 29 days}
+        through: {type: string, format: date, description: today.review_date}
+        reviews: {type: integer, minimum: 0, description: All review requests in the window}
+        failures: {type: integer, minimum: 0, description: Reviews with status failed}
+        retries: {type: integer, minimum: 0, description: Sum of max(attempts - 1, 0) over the reviews}
     Review:
       type: object
       description: One planner_review row (v_dashboard_review)

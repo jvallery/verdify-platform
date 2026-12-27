@@ -3354,6 +3354,25 @@ export interface components {
             /** Format: date-time */
             readonly written_at: string | null;
         };
+        /** @description All daily and manual reviews whose review_date is in the inclusive 30-date window ending at today.review_date (America/Denver yesterday), independent of the history limit and cursor. Counts are zero when the window contains no reviews. */
+        readonly ReviewHealth: {
+            /** @description Reviews with status failed */
+            readonly failures: number;
+            /** @description Sum of max(attempts - 1 */
+            readonly retries: number;
+            /** @description All review requests in the window */
+            readonly reviews: number;
+            /**
+             * Format: date
+             * @description through minus 29 days
+             */
+            readonly since: string;
+            /**
+             * Format: date
+             * @description today.review_date
+             */
+            readonly through: string;
+        };
         readonly ReviewPage: components["schemas"]["Page"] & {
             /** @description The reviewer's tokens per local day (#1661): every finished review, daily and manual, summed on the America/Denver day its run finished, over the last 30 days, oldest first; a day with no finished review is absent. The cost is recorded in tokens; no price per token is stored */
             readonly days: readonly {
@@ -3368,6 +3387,7 @@ export interface components {
                 readonly reviews: number;
                 readonly total_tokens: number;
             }[];
+            readonly health: components["schemas"]["ReviewHealth"];
             /** @description Newest first */
             readonly items: readonly components["schemas"]["Review"][];
             /** @description The written review whose band proposal waits for the owner; null when none does */

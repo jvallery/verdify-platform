@@ -24,6 +24,15 @@ function page(items: Review[], overrides: Partial<ReviewPage> = {}): ReviewPage 
   return { items, next_cursor: null, today: TODAY, tokens: { last: 355_128, mean_7: 200_000, mean_30: 190_000, rise_pct: 101.5, count_7: 5, count_30: 12 }, days: null, proposal_waiting: null, ...overrides };
 }
 
+test("health uses complete server totals and never sums a partial legacy page", () => {
+  const items = [review(100, "2026-10-31")];
+  const partial = page(items, { next_cursor: "older" });
+  expect(health(partial, items)).toMatchObject({ attempts: 1, retries: null, failures: null, reviews: null });
+  expect(health({ ...partial, health: { since: "2026-10-03", through: "2026-11-01", reviews: 45, failures: 7, retries: 12 } }, items))
+    .toMatchObject({ attempts: 1, retries: 12, failures: 7, reviews: 45 });
+  expect(health(page(items), items)).toMatchObject({ retries: 0, failures: 0, reviews: 1 });
+});
+
 test("a review date reads as day and month", () => {
   expect(reviewDay("2026-11-01")).toBe("1 Nov");
   expect(reviewDay("2026-10-24")).toBe("24 Oct");

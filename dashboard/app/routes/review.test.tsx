@@ -144,7 +144,7 @@ test("an earlier review opens its summary in place", async () => {
 test("earlier reviews page by the cursor, and a poll reads every page shown again", async () => {
   const { api } = await open({ fixture: "in-band" }, OPERATOR, 4);
   expect(panel("Earlier reviews").querySelectorAll(".rv-earlier-row")).toHaveLength(3);
-  // Health includes later pages before the person asks to display them.
+  // Complete health is in the first response, independent of display paging.
   expect(text(document.querySelector("[data-tile=failures] .metric-meta"))).toBe("Of 9 reviews since 3 Oct.");
   fireEvent.click(screen.getByRole("button", { name: "Load older reviews" }));
   await settle();
@@ -154,22 +154,22 @@ test("earlier reviews page by the cursor, and a poll reads every page shown agai
   expect(panel("Earlier reviews").querySelectorAll(".rv-earlier-row")).toHaveLength(8);
   expect(screen.queryByRole("button", { name: "Load older reviews" })).toBeNull();
   expect(requests(api, "API-34").map((row) => row.path)).toEqual([
-    "/api/v1/reviews?limit=4", "/api/v1/reviews?limit=60&cursor=4",
+    "/api/v1/reviews?limit=4",
     "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=4", "/api/v1/reviews?limit=4&cursor=8",
   ]);
 });
 
-test("health counts failures after the first 30 reviews, even past an out-of-order review date", async () => {
+test("complete server health does not fetch history, even with more than 30 reviews and out-of-order dates", async () => {
   const api = startFixtureApi();
   const respond = api.respond;
   api.respond = (request) => {
     const answer = respond(request.url?.includes("/v1/reviews") ? { ...request, url: "/api/v1/reviews" } : request);
     if (!request.url?.includes("/v1/reviews") || !answer.body?.items?.length) return answer;
     const item = answer.body.items[0];
-    const cursor = new URL(request.url, "http://fixture.invalid").searchParams.get("cursor");
-    answer.body.items = Array.from({ length: cursor ? 5 : 30 }, (_, index) => ({ ...item, id: 100 - (cursor ? 30 : 0) - index,
-      review_date: !cursor && index === 29 ? "2026-09-01" : "2026-10-31", status: cursor ? "failed" : "written" }));
-    answer.body.next_cursor = cursor ? null : "older";
+    answer.body.items = Array.from({ length: 30 }, (_, index) => ({ ...item, id: 100 - index,
+      review_date: index === 29 ? "2026-09-01" : "2026-10-31", status: "written" }));
+    answer.body.next_cursor = "older";
+    answer.body.health = { since: "2026-10-03", through: "2026-11-01", reviews: 34, failures: 5, retries: 10 };
     return answer;
   };
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
@@ -179,20 +179,55 @@ test("health counts failures after the first 30 reviews, even past an out-of-ord
   await settle();
   expect(text(document.querySelector("[data-tile=failures] .metric-value"))).toBe("5 failures");
   expect(text(document.querySelector("[data-tile=failures] .metric-meta"))).toBe("Of 34 reviews since 3 Oct.");
+  expect(requests(api, "API-34")).toHaveLength(1);
 });
 
-test("a failed later health page retains stale complete totals, never fresh partial totals", async () => {
+test("a failed later history page cannot delay fresh latest review or health", async () => {
   const { api } = await open({ fixture: "in-band" }, OPERATOR, 4);
+  fireEvent.click(screen.getByRole("button", { name: "Load older reviews" }));
+  await settle();
   const respond = api.respond;
   api.respond = (request) => {
     const answer = respond(request);
+    if (request.url?.includes("/v1/reviews?") && !request.url.includes("cursor=") && answer.body?.items?.length) {
+      answer.body.items[0].summary = "The newest review refreshed independently.";
+      answer.body.health.failures = 2;
+    }
     return request.url?.includes("/v1/reviews?") && request.url.includes("cursor=") ? { ...answer, status: 503, body: null } : answer;
   };
   await advance(61_000);
   await settle();
   const tile = document.querySelector("[data-tile=failures]")!;
   expect(text(tile)).toContain("Of 9 reviews since 3 Oct.");
-  expect(text(tile)).toContain("Stale");
+  expect(text(tile)).toContain("2 failures");
+  expect(text(tile)).not.toContain("Stale");
+  expect(text(panel("Latest review · 1 Nov"))).toContain("The newest review refreshed independently.");
+  expect(panel("Today").getAttribute("data-state")).not.toBe("stale");
+  expect(text(panel("Earlier reviews"))).toContain("Couldn't load older reviews.");
+});
+
+test("an older server's partial page keeps latest readable and marks complete health unknown without walking history", async () => {
+  const api = startFixtureApi();
+  const respond = api.respond;
+  api.respond = (request) => {
+    const answer = respond(request);
+    if (request.url?.includes("/v1/reviews") && answer.body) {
+      delete answer.body.health;
+      delete answer.body.days;
+    }
+    return answer;
+  };
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  vi.stubGlobal("matchMedia", media({ fine: true }));
+  setTokens();
+  renderWithApi(<ReviewBody limit={4} />, OPERATOR, "/review");
+  await settle();
+  expect(panel("Latest review · 1 Nov")).toBeTruthy();
+  expect(text(document.querySelector("[data-tile=failures]"))).toContain("Complete health totals are unavailable");
+  expect(text(document.querySelector("[data-tile=failures]"))).not.toContain("Of 4 reviews");
+  expect(text(panel("Tokens per review day"))).toContain("Complete token history is unavailable");
+  expect(text(panel("Tokens per review day"))).not.toContain("No review has used tokens yet");
+  expect(requests(api, "API-34")).toHaveLength(1);
 });
 
 test("loading, then a failed read with Retry in each block, and STALE over the last page after a failed poll", async () => {

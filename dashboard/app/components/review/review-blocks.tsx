@@ -207,7 +207,8 @@ export function ReviewerHealth({ read, reviews }: { read: ReviewsRead; reviews: 
   const state = readState(read, reviews.length === 0);
   const tile = tileState(state);
   const runDays = page ? runTokenDays(page) : null;
-  const days = page ? (runDays ?? tokenDays(reviews, page.today.review_date)) : [];
+  const tokenHistoryUnknown = page !== null && runDays === null && page.next_cursor !== null;
+  const days = page ? (runDays ?? (page.next_cursor === null ? tokenDays(reviews, page.today.review_date) : [])) : [];
   const tokens = page ? tokenWords(page.tokens) : null;
   const empty = "No review yet";
   return <section className="rv-health" aria-labelledby={headingId}>
@@ -219,14 +220,15 @@ export function ReviewerHealth({ read, reviews }: { read: ReviewsRead; reviews: 
         meta={tokens?.meta ?? undefined} />
       <MetricTile label="Attempts, newest review" state={tile} empty={empty} onRetry={read.retry} tone={figures && figures.attempts !== null && figures.attempts > 1 ? "warn" : undefined} data={{ "data-tile": "attempts" }}
         value={figures && figures.attempts !== null ? plural(figures.attempts, "attempt") : null}
-        meta={figures && `${plural(figures.retries, "retry", "retries")} in the last ${HEALTH_DAYS} days.`} />
-      <MetricTile label={`Failures, last ${HEALTH_DAYS} days`} state={tile} empty={empty} onRetry={read.retry} tone={figures && figures.failures > 0 ? "fault" : undefined} data={{ "data-tile": "failures" }}
-        value={figures ? plural(figures.failures, "failure") : null}
-        meta={figures && `Of ${plural(figures.reviews, "review")} since ${reviewDay(figures.since)}.`} />
+        meta={figures?.retries != null && `${plural(figures.retries, "retry", "retries")} in the last ${HEALTH_DAYS} days.`} />
+      <MetricTile label={`Failures, last ${HEALTH_DAYS} days`} state={tile} empty={empty} onRetry={read.retry} tone={figures?.failures != null && figures.failures > 0 ? "fault" : undefined} data={{ "data-tile": "failures" }}
+        value={figures?.failures != null ? plural(figures.failures, "failure") : null}
+        reason={figures?.failures == null ? "Complete health totals are unavailable from this API." : undefined}
+        meta={figures?.reviews != null && `Of ${plural(figures.reviews, "review")} since ${reviewDay(figures.since)}.`} />
     </div>
     <PanelErrorBoundary thing="tokens per review day" onRetry={read.retry}>
       <Panel title="Tokens per review day" headingLevel={3} thing="tokens per review day" state={readState(read, days.length === 0)} reserve="sm" observedAt={read.readAt} onRetry={read.retry}
-        empty={<EmptyState message="No review has used tokens yet." />}
+        empty={<EmptyState message={tokenHistoryUnknown ? "Complete token history is unavailable from this API." : "No review has used tokens yet."} />}
         foot={runDays
           ? `Total tokens of the reviews, daily and manual, that finished each day over the last ${HEALTH_DAYS} days. A day with no finished review is a gap.`
           : `Total tokens of each day's reviews over the last ${HEALTH_DAYS} days. A day with no written review is a gap.`}>

@@ -17,6 +17,8 @@ review state: API-34's ``today`` and ``proposal_waiting`` and Now's ``review`` b
 - Token use: the newest finished review against the mean of the 7 and the 30 finished reviews before it, and the
   tokens per local day: every finished review, daily and manual, summed on the America/Denver day its run finished,
   over the last 30 days (#1661). The reviewer's cost is recorded in tokens; no price per token is stored.
+- Health: every daily and manual review in the 30 review dates ending at ``today.review_date``, independently of
+  the history page; failures count failed reviews, retries sum attempts beyond the first.
 
 Each read is ``async``, takes an asyncpg connection and runs in one read-only snapshot. Nothing here writes.
 """
@@ -55,6 +57,7 @@ LIMIT_DEFAULT = 30
 LIMIT_MAX = 60
 TOKEN_MEANS = (7, 30)
 TOKEN_DAYS = 30
+HEALTH_DAYS = 30
 _BIGINT_MAX = 2**63 - 1
 
 TodayStatus = ReviewDayStatus  # Now.review.status reads the same words
@@ -138,12 +141,23 @@ class ProposalWaiting(_Model):
     review_date: date
 
 
+class ReviewHealth(_Model):
+    """All reviews in the inclusive review-date window, independently of the history page."""
+
+    since: date
+    through: date
+    reviews: int
+    failures: int
+    retries: int
+
+
 class ReviewPage(_Model):
     """API-34 ``GET /v1/reviews``: newest first, keyset-paged by id."""
 
     items: list[Review]
     next_cursor: str | None
     today: ReviewToday
+    health: ReviewHealth
     tokens: ReviewTokens
     days: list[TokenDay]
     proposal_waiting: ProposalWaiting | None
@@ -217,6 +231,16 @@ SELECT total_tokens
  WHERE total_tokens IS NOT NULL
  ORDER BY id DESC
  LIMIT $1
+"""
+
+# Filter by review_date and aggregate in the database, returning one row rather than fetching history.
+# The existing date index is daily-only; this all-kind aggregate may scan history under the login's statement timeout.
+_HEALTH_SQL = """
+SELECT count(*) AS reviews,
+       count(*) FILTER (WHERE status = 'failed') AS failures,
+       coalesce(sum(greatest(attempts - 1, 0)), 0) AS retries
+  FROM v_dashboard_review
+ WHERE review_date >= $1::date AND review_date <= $2::date
 """
 
 # The tokens of every finished review per local day of its run, oldest first, over the last TOKEN_DAYS days ($1).
@@ -440,6 +464,12 @@ async def page(conn: asyncpg.Connection, limit: int = LIMIT_DEFAULT, cursor: str
         day = await today(conn)
         if day is None:
             raise ServiceError(problem("unavailable", "The daily review is not readable on this database yet"))
+        since = day.review_date - timedelta(days=HEALTH_DAYS - 1)
+        health = ReviewHealth(
+            since=since,
+            through=day.review_date,
+            **dict(await conn.fetchrow(_HEALTH_SQL, since, day.review_date)),
+        )
         rows = await conn.fetch(_PAGE_SQL, GREENHOUSE_ID, BAND_WRITE, before, limit + 1)
         totals = [row["total_tokens"] for row in await conn.fetch(_TOKENS_SQL, max(TOKEN_MEANS) + 1)]
         token_days = [TokenDay(**dict(row)) for row in await conn.fetch(_TOKEN_DAYS_SQL, TOKEN_DAYS)]
@@ -450,6 +480,7 @@ async def page(conn: asyncpg.Connection, limit: int = LIMIT_DEFAULT, cursor: str
         items=items,
         next_cursor=_encode_cursor(items[-1].id) if more else None,
         today=ReviewToday(review_date=day.review_date, status=day.status, missed=day.missed),
+        health=health,
         tokens=token_use(totals),
         days=token_days,
         proposal_waiting=day.proposal_waiting,
