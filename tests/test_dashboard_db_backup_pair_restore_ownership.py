@@ -64,7 +64,7 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     assert restore.index('-f "${RESTORED_OWNER_TEST_SQL}"') < restore.index('-f "${AUDIT_SQL}"')
     # A copy that can go into service: after every audit it gets its real name, then receipts for that name, then the
     # login check of each service. No background job deletes readings from it meanwhile.
-    ready = ('-f "${AUDIT_SQL}"', 'second_interface="$(psql', "RENAME TO ${source_database}")
+    ready = ('-f "${AUDIT_SQL}"', "RENAME TO ${source_database}")
     ready += ("fn_runtime_ordinary_boundary_digest(login_name)", "fn_mcp_runtime_boundary_digest()", 'accepted="$(psql')
     assert [restore.index(step) for step in ready] == sorted(restore.index(step) for step in ready)
     assert "timescaledb.max_background_workers=0" in restore and "--data-checksums" in restore
@@ -73,6 +73,8 @@ def test_rendered_restore_uses_source_bound_owner_checks():
     assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
     assert job["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert job["spec"]["ttlSecondsAfterFinished"] == 86400
+    memory = container["resources"]
+    assert memory["requests"]["memory"] == memory["limits"]["memory"], "a restore reserves the memory it uses"
 
 
 def test_restore_image_opens_every_monthly_set():
@@ -87,33 +89,6 @@ def test_restore_image_opens_every_monthly_set():
     assert {"name": "TIMESCALE_VERSION", "value": versions[-1]} in env, "add a row for the version written now"
     image = (ROOT / "db/Dockerfile.timescaledb").read_text()
     assert [v for v in versions if f"test -e /usr/local/lib/postgresql/timescaledb-{v}.so;" not in image] == []
-
-
-def test_optional_v2_interface_audit_uses_same_denied_restore_and_blocks_on_drift():
-    module_path = ROOT / "scripts/render-backup-pair-restore-job.py"
-    spec = importlib.util.spec_from_file_location("backup_pair_restore_v2", module_path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    _, _, ordinary = module.render("verdify-20260927T081703Z", "ordinary", "2.25.2")
-    configmap, policy, audited = module.render(
-        "verdify-20260927T081703Z", "v2-interface", "2.25.2", v2_interface_audit=True
-    )
-    ordinary_env = {row["name"] for row in ordinary["spec"]["template"]["spec"]["containers"][0]["env"]}
-    audit_env = {row["name"]: row["value"] for row in audited["spec"]["template"]["spec"]["containers"][0]["env"]}
-    assert "V2_INTERFACE_SQL" not in ordinary_env
-    assert audit_env["V2_INTERFACE_SQL"] == "/scripts/qualify-v2-restored-interface.sql"
-    assert "qualify-v2-restored-interface.sql" in configmap["data"]
-    assert "BEGIN TRANSACTION READ ONLY" in configmap["data"]["qualify-v2-restored-interface.sql"]
-    restore = configmap["data"]["restore-backup-pair.sh"]
-    assert restore.index('-f "${AUDIT_SQL}"') < restore.index('first_interface="$(psql')
-    assert "first_interface}" in restore and "second_interface}" in restore
-    assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
-    assert audited["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
-    assert ordinary["spec"]["ttlSecondsAfterFinished"] == audited["spec"]["ttlSecondsAfterFinished"] == 86400
-    memory = ordinary["spec"]["template"]["spec"]["containers"][0]["resources"]
-    assert memory["requests"]["memory"] == memory["limits"]["memory"], "a restore reserves the memory it uses"
 
 
 @pytest.mark.parametrize("database_owner", ["verdify", 'fixture owner"quoted'])

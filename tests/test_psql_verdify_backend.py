@@ -14,7 +14,6 @@ tests are the regression fence around that guarantee.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import shutil
 import subprocess
@@ -113,22 +112,6 @@ def test_the_default_keeps_the_callers_options():
 def test_only_a_named_backend_may_write(env):
     res = _source_and_run("verdify_psql_cmd", env=env)
     assert res.stdout.splitlines()[:8] == KUBE and READ_ONLY not in res.stdout
-
-
-def test_the_erd_generator_reads_the_cluster_and_cannot_write(monkeypatch):
-    spec = importlib.util.spec_from_file_location("generate_erd", REPO_ROOT / "scripts/generate-erd.py")
-    tool = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tool)
-    seen = []
-
-    def run(command, **_):
-        seen.append(command)
-        return subprocess.CompletedProcess(command, 0, stdout="a|b|c|d\n", stderr="")
-
-    monkeypatch.delenv("POSTGRES_HOST", raising=False)
-    monkeypatch.setattr(tool.subprocess, "run", run)
-    assert tool._fetch_fks() == [("a", "b", "c", "d")]
-    assert seen[0][:11] == [*KUBE, "env", f"PGOPTIONS=-c {READ_ONLY}", "psql"]
 
 
 def test_backend_docker_explicit():

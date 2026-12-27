@@ -35,7 +35,7 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
     Wide runs belong on the CI runners, not on a workstation.
   - `make test` runs `tests/`, including smoke tests against the live stack; use it only when live access is
     intended.
-  - The shell database helpers (`scripts/lib/psql-verdify.sh`) and `scripts/generate-erd.py` reach the in-cluster
+  - The shell database helpers (`scripts/lib/psql-verdify.sh`) reach the in-cluster
     database by default, in a read-only session. `VERDIFY_DB_BACKEND=kube` opens one that may write: the firmware
     targets of the Makefile set it, because the preflight records an accepted override in `alert_log`.
 - **Database access** (reads are safe; mutations use the explicit live path):

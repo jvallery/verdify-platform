@@ -121,10 +121,6 @@ NOT_READ = {
     "scripts/c0-boundary-transition.py",
     "scripts/c0-migration-delivery.py",
     "scripts/ordinary-boundary-diff.py",
-    # A check of a restored backup from before 316. It cannot pass on a backup of today.
-    "scripts/qualify-v2-restored-interface.sql",
-    # A drawing of the foreign keys that is made from a live database, and its test.
-    "verdify_schemas/RELATIONSHIPS.md",
 }
 
 
