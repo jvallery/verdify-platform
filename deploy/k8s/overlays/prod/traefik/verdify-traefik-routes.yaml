@@ -111,6 +111,7 @@ spec:
       priority: 100
       middlewares:
         - name: verdify-strip-identity-headers
+        - name: verdify-strip-client-headers
         - name: verdify-camera-rate-limit
         - name: verdify-api-inflight
       services:
@@ -120,6 +121,7 @@ spec:
       match: Host(`api.verdify.ai`)
       middlewares:
         - name: verdify-strip-identity-headers
+        - name: verdify-strip-client-headers
         - name: verdify-api-rate-limit
         - name: verdify-api-inflight
       services:
@@ -190,7 +192,7 @@ spec:
         - name: verdify-api
           port: 8080
 ---
-# Untrusted ordinary ingress must not supply public-edge correlation to MCP.
+# Untrusted ordinary ingress must not supply client addresses to the API or MCP.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -202,6 +204,7 @@ spec:
     customRequestHeaders:
       Cf-Connecting-Ip: ""
       Cf-Ray: ""
+      X-Forwarded-For: ""
 ---
 # mcp (Model Context Protocol endpoint only). /readyz remains internal through
 # the ClusterIP Service for Kubernetes/Hermes probes and is not WAN-routed.
@@ -244,24 +247,96 @@ spec:
       match: Host(`mcp.verdify.ai`) && PathPrefix(`/mcp`)
       middlewares:
         - name: verdify-strip-identity-headers
+        - name: verdify-mcp-rate-limit-tunnel
       services:
         - name: verdify-mcp
           port: 8000
-# ===========================================================================
-# BLOCKED-ON-BACKEND (staged shape, intentionally NOT active until a k8s Service
-# exists in verdify-prod, else the tier-2 Traefik would 404/502 the Host):
-#
-#   graphs.verdify.ai -> the INDEPENDENT Verdify Grafana + time-series graphs DB
-#   (D8: kept independent from the fleet obs stack). No verdify-prod `graphs`
-#   Service exists yet; add the rule below once that Grafana lands in-cluster:
-#
-#   - kind: Rule
-#     match: Host(`graphs.verdify.ai`)
-#     services: [{ name: verdify-graphs, port: 80 }]   # NEEDS k8s Service
-#
-# DELIBERATELY EXCLUDED from the WAN/k3s edge (unchanged from the prior model):
-#   mqtt.verdify.ai (greenhouse device lane, Jason-owned) and auth (own backend).
-#   analytics/logs/botauth/traefik.verdify.ai are retired
-#   (network-infra#602, 2026-11-11); tier-1 now forwards them here and, with no
-#   rule below, they get 404 (#1582).
-# ===========================================================================
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: verdify-mcp-rate-limit-tunnel
+  namespace: verdify-prod
+  labels: {app.kubernetes.io/part-of: verdify, traefik-tier: verdify}
+spec:
+  rateLimit:
+    average: 5
+    burst: 10
+    sourceCriterion: {requestHeaderName: Cf-Connecting-Ip}
+---
+# A cold visit to the two climate panels made 77 requests with 20 in flight.
+# Leave headroom for parallel asset downloads and a second panel warming up.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: verdify-graphs-rate-limit-tunnel
+  namespace: verdify-prod
+  labels: {app.kubernetes.io/part-of: verdify, traefik-tier: verdify}
+spec:
+  rateLimit:
+    average: 12
+    burst: 120
+    sourceCriterion: {requestHeaderName: Cf-Connecting-Ip}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: verdify-graphs-inflight-tunnel
+  namespace: verdify-prod
+  labels: {app.kubernetes.io/part-of: verdify, traefik-tier: verdify}
+spec:
+  inFlightReq:
+    amount: 32
+    sourceCriterion: {requestHeaderName: Cf-Connecting-Ip}
+---
+# Mirror the ordinary graphs routes, including the render cache and exclusions.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: verdify-t2-graphs-tunnel
+  namespace: verdify-prod
+  labels:
+    app.kubernetes.io/part-of: verdify
+    app.kubernetes.io/component: grafana
+    traefik-tier: verdify
+spec:
+  entryPoints: [verdify-tunnel]
+  routes:
+    - kind: Rule
+      match: Host(`graphs.verdify.ai`) && Method(`GET`) && PathRegexp(`^/api/public/dashboards/[a-f0-9]{32}$`)
+      priority: 200
+      middlewares:
+        - name: verdify-strip-identity-headers
+        - name: verdify-graphs-rate-limit-tunnel
+        - name: verdify-graphs-inflight-tunnel
+      services:
+        - name: verdify-api
+          port: 8080
+    - kind: Rule
+      match: Host(`graphs.verdify.ai`) && PathPrefix(`/render/`)
+      priority: 100
+      middlewares:
+        - name: verdify-strip-identity-headers
+        - name: verdify-graphs-rate-limit-tunnel
+        - name: verdify-graphs-inflight-tunnel
+      services:
+        - name: verdify-grafana-render-cache
+          port: 8080
+          sticky:
+            cookie:
+              name: verdify_render_cache
+              httpOnly: true
+              secure: true
+              sameSite: Lax
+              path: /render/
+              maxAge: 300
+    - kind: Rule
+      match: Host(`graphs.verdify.ai`) && !PathPrefix(`/metrics`) && !PathPrefix(`/swagger`)
+      priority: 50
+      middlewares:
+        - name: verdify-strip-identity-headers
+        - name: verdify-graphs-rate-limit-tunnel
+        - name: verdify-graphs-inflight-tunnel
+      services:
+        - name: verdify-grafana
+          port: 3000

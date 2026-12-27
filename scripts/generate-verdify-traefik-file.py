@@ -19,7 +19,7 @@ TRUSTED_MCP_SPEC = {
         {
             "kind": "Rule",
             "match": "Host(`mcp.verdify.ai`) && PathPrefix(`/mcp`)",
-            "middlewares": [{"name": "verdify-strip-identity-headers"}],
+            "middlewares": [{"name": "verdify-strip-identity-headers"}, {"name": "verdify-mcp-rate-limit-tunnel"}],
             "services": [{"name": "verdify-mcp", "port": 8000}],
         }
     ],
@@ -53,7 +53,65 @@ TRUSTED_API_SPEC = {
         },
     ],
 }
-TRUSTED_TUNNEL_SPECS = {TRUSTED_MCP_ROUTE: TRUSTED_MCP_SPEC, TRUSTED_API_ROUTE: TRUSTED_API_SPEC}
+TRUSTED_GRAPHS_ROUTE = "verdify-t2-graphs-tunnel"
+TRUSTED_GRAPHS_SPEC = {
+    "entryPoints": ["verdify-tunnel"],
+    "routes": [
+        {
+            "kind": "Rule",
+            "match": "Host(`graphs.verdify.ai`) && Method(`GET`) && PathRegexp(`^/api/public/dashboards/[a-f0-9]{32}$`)",
+            "priority": 200,
+            "middlewares": [
+                {"name": "verdify-strip-identity-headers"},
+                {"name": "verdify-graphs-rate-limit-tunnel"},
+                {"name": "verdify-graphs-inflight-tunnel"},
+            ],
+            "services": [{"name": "verdify-api", "port": 8080}],
+        },
+        {
+            "kind": "Rule",
+            "match": "Host(`graphs.verdify.ai`) && PathPrefix(`/render/`)",
+            "priority": 100,
+            "middlewares": [
+                {"name": "verdify-strip-identity-headers"},
+                {"name": "verdify-graphs-rate-limit-tunnel"},
+                {"name": "verdify-graphs-inflight-tunnel"},
+            ],
+            "services": [
+                {
+                    "name": "verdify-grafana-render-cache",
+                    "port": 8080,
+                    "sticky": {
+                        "cookie": {
+                            "name": "verdify_render_cache",
+                            "httpOnly": True,
+                            "secure": True,
+                            "sameSite": "Lax",
+                            "path": "/render/",
+                            "maxAge": 300,
+                        }
+                    },
+                }
+            ],
+        },
+        {
+            "kind": "Rule",
+            "match": "Host(`graphs.verdify.ai`) && !PathPrefix(`/metrics`) && !PathPrefix(`/swagger`)",
+            "priority": 50,
+            "middlewares": [
+                {"name": "verdify-strip-identity-headers"},
+                {"name": "verdify-graphs-rate-limit-tunnel"},
+                {"name": "verdify-graphs-inflight-tunnel"},
+            ],
+            "services": [{"name": "verdify-grafana", "port": 3000}],
+        },
+    ],
+}
+TRUSTED_TUNNEL_SPECS = {
+    TRUSTED_MCP_ROUTE: TRUSTED_MCP_SPEC,
+    TRUSTED_API_ROUTE: TRUSTED_API_SPEC,
+    TRUSTED_GRAPHS_ROUTE: TRUSTED_GRAPHS_SPEC,
+}
 
 
 def compile_routes(documents: list[dict]) -> dict:
@@ -85,7 +143,7 @@ def compile_routes(documents: list[dict]) -> dict:
         # expand it to another host, path, backend or middleware implicitly.
         if metadata["name"] in TRUSTED_TUNNEL_SPECS:
             if spec != TRUSTED_TUNNEL_SPECS[metadata["name"]]:
-                label = "MCP" if metadata["name"] == TRUSTED_MCP_ROUTE else "API"
+                label = metadata["name"].removeprefix("verdify-t2-").removesuffix("-tunnel").upper()
                 raise ValueError(f"trusted {label} route contract changed")
         elif spec.get("entryPoints") != ["verdify-web"]:
             raise ValueError("route outside the Verdify HTTP boundary")
@@ -112,6 +170,11 @@ def compile_routes(documents: list[dict]) -> dict:
                     raise ValueError("middleware must be local")
                 if middleware["name"] not in middlewares:
                     raise ValueError("unknown middleware reference")
+                if spec["entryPoints"] != ["verdify-tunnel"] and any(
+                    cfg.get("sourceCriterion", {}).get("requestHeaderName")
+                    for cfg in middlewares[middleware["name"]].values()
+                ):
+                    raise ValueError("header-based limits require the isolated listener")
                 references.append(middleware["name"])
             router = {
                 "entryPoints": list(spec["entryPoints"]),

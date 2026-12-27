@@ -38,5 +38,24 @@ def test_admin_oauth_is_confidential_and_group_scoped_with_password_clients_disa
 
 def test_public_graph_paths_do_not_require_admin_forward_auth():
     route = yaml.safe_load((ROOT / "deploy/k8s/components/grafana/graphs-ingressroute.yaml").read_text())
-    for row in route["spec"]["routes"]:
+    sources = ROOT / "deploy/k8s/overlays/prod/traefik/verdify-traefik-routes.yaml"
+    specs = {r["metadata"]["name"]: r["spec"] for r in yaml.safe_load_all(sources.read_text()) if r}
+    twin = specs["verdify-t2-graphs-tunnel"]
+    assert twin["entryPoints"] == ["verdify-tunnel"]
+    visitor = {"requestHeaderName": "Cf-Connecting-Ip"}
+    assert specs["verdify-graphs-rate-limit-tunnel"]["rateLimit"] == {
+        "average": 12,
+        "burst": 120,
+        "sourceCriterion": visitor,
+    }
+    assert specs["verdify-graphs-inflight-tunnel"]["inFlightReq"] == {"amount": 32, "sourceCriterion": visitor}
+    for row, guarded in zip(route["spec"]["routes"], twin["routes"], strict=True):
         assert row["middlewares"] == [{"name": "verdify-strip-identity-headers"}]
+        assert guarded == {
+            **row,
+            "middlewares": [
+                {"name": "verdify-strip-identity-headers"},
+                {"name": "verdify-graphs-rate-limit-tunnel"},
+                {"name": "verdify-graphs-inflight-tunnel"},
+            ],
+        }
