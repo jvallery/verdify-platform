@@ -3358,7 +3358,7 @@ export interface components {
         readonly ReviewHealth: {
             /** @description Reviews with status failed */
             readonly failures: number;
-            /** @description Sum of max(attempts - 1 */
+            /** @description Sum of max(attempts - 1, 0) over the reviews */
             readonly retries: number;
             /** @description All review requests in the window */
             readonly reviews: number;

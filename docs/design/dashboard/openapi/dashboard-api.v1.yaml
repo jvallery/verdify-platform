@@ -3346,7 +3346,7 @@ components:
         through: {type: string, format: date, description: today.review_date}
         reviews: {type: integer, minimum: 0, description: All review requests in the window}
         failures: {type: integer, minimum: 0, description: Reviews with status failed}
-        retries: {type: integer, minimum: 0, description: Sum of max(attempts - 1, 0) over the reviews}
+        retries: {type: integer, minimum: 0, description: 'Sum of max(attempts - 1, 0) over the reviews'}
     Review:
       type: object
       description: One planner_review row (v_dashboard_review)
