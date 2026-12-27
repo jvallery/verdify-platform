@@ -8,14 +8,22 @@ call.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from importlib import util
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 _SPEC = util.spec_from_file_location("verdify_api_main_health_1611", ROOT / "api" / "main.py")
 assert _SPEC and _SPEC.loader
 main = util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(main)
+
+
+@pytest.fixture(autouse=True)
+def cold_cache(monkeypatch):
+    monkeypatch.setattr(main, "_health_cache", None)
 
 
 class _Conn:
@@ -75,3 +83,55 @@ def test_a_stale_climate_feed_still_reports_its_true_age():
     body = asyncio.run(main.health())
     assert body["checks"]["climate_age_seconds"] == 90000
     assert body["status"] == "degraded"
+
+
+def test_concurrent_probes_share_a_refresh_for_ten_seconds(monkeypatch):
+    from types import SimpleNamespace
+
+    now = 100
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: now))
+    calls = 0
+
+    async def read():
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0)
+        return {"sample": calls}
+
+    monkeypatch.setattr(main, "_read_health", read)
+
+    async def probe():
+        nonlocal now
+        assert await asyncio.gather(*(main.health() for _ in range(12))) == [{"sample": 1}] * 12
+        now += 9.99
+        assert await main.health() == {"sample": 1}
+        now = 110
+        assert await main.health() == {"sample": 2}
+
+    asyncio.run(probe())
+    assert calls == 2
+
+
+def test_old_open_alerts_still_count_but_resolved_and_suppressed_do_not(monkeypatch):
+    main.pool = _Pool()
+    fetch = _Conn.fetchval
+
+    async def with_alerts(self, sql, *args):
+        if "FROM alert_log" not in sql:
+            return await fetch(self, sql, *args)
+        db = sqlite3.connect(":memory:")
+        try:
+            db.executescript("""
+                CREATE TABLE alert_log (ts, disposition, resolved_at);
+                INSERT INTO alert_log VALUES
+                    (datetime('now', '-2 days'), 'open', NULL),
+                    (datetime('now', '-3 hours'), 'acknowledged', NULL),
+                    (datetime('now'), 'resolved', datetime('now')),
+                    (datetime('now'), 'suppressed', NULL);
+            """)
+            return db.execute(sql).fetchone()[0]
+        finally:
+            db.close()
+
+    monkeypatch.setattr(_Conn, "fetchval", with_alerts)
+    assert asyncio.run(main.health())["checks"]["active_alerts_1h"] == 2
