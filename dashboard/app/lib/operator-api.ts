@@ -135,9 +135,11 @@ type ReviewTokens = Schemas["ReviewPage"]["tokens"];
  * API-34. An older API serves no token counts: `count_7` and `count_30` read as null (not known) there. It serves no
  * tokens per day either: `days` reads as null, and the page sums the loaded reviews by review date instead.
  */
-export type ReviewPage = Lenient<Omit<Schemas["ReviewPage"], "tokens" | "days"> & {
+export type ReviewPage = Lenient<Omit<Schemas["ReviewPage"], "tokens" | "days" | "health"> & {
   tokens: Omit<ReviewTokens, "count_7" | "count_30"> & { count_7: ReviewTokens["count_7"] | null; count_30: ReviewTokens["count_30"] | null };
   days: Schemas["ReviewPage"]["days"] | null;
+  /** Missing on older servers; a partial page cannot stand in for complete totals. */
+  health?: Schemas["ReviewPage"]["health"] | null;
 }>;
 export type Review = Lenient<Schemas["Review"]>;
 export type ReviewProposal = Lenient<Schemas["ReviewProposal"]>;
@@ -611,6 +613,7 @@ const reviewPage = z.object({
     count_7: maybe(int), count_30: maybe(int) }),
   // Tokens per local day of the runs (#1661); an older API serves none: null.
   days: maybe(z.array(z.object({ day: text, reviews: int, input_tokens: maybe(int), output_tokens: maybe(int), total_tokens: int }))),
+  health: maybe(z.object({ since: text, through: text, reviews: int, failures: int, retries: int })),
   proposal_waiting: maybe(z.object({ review_id: int, review_date: text })),
 });
 // System (API-35 to API-37).

@@ -241,10 +241,10 @@ export type Health = {
   /** The newest review's attempts, or null with no review. */
   readonly attempts: number | null;
   /** Attempts past the first, summed over the window. */
-  readonly retries: number;
-  readonly failures: number;
+  readonly retries: number | null;
+  readonly failures: number | null;
   /** Reviews in the window. */
-  readonly reviews: number;
+  readonly reviews: number | null;
   /** The first day of the window (local date). */
   readonly since: string;
 };
@@ -288,15 +288,18 @@ export function inWindow(items: readonly Review[], todayDate: string): Review[] 
 /** Reviewer health (R-12): tokens against the reviews before the newest, attempts, failures over the last 30 days. */
 export function health(page: ReviewPage, items: readonly Review[]): Health {
   const window = inWindow(items, page.today.review_date);
+  // Compatibility with older servers: only an unpaged list proves the complete window.
+  // Never label a partial page's totals as the last 30 days, or walk all history to obtain them.
+  const complete = page.next_cursor === null;
   const rise = page.tokens.rise_pct;
   return {
     last: page.tokens.last, mean7: page.tokens.mean_7, mean30: page.tokens.mean_30, risePct: rise,
     flagged: rise !== null && rise > TOKEN_RISE_FLAG_PCT,
     attempts: items[0]?.attempts ?? null,
-    retries: window.reduce((sum, item) => sum + Math.max(0, item.attempts - 1), 0),
-    failures: window.filter((item) => item.status === "failed").length,
-    reviews: window.length,
-    since: dateShift(page.today.review_date, -(HEALTH_DAYS - 1)),
+    retries: page.health?.retries ?? (complete ? window.reduce((sum, item) => sum + Math.max(0, item.attempts - 1), 0) : null),
+    failures: page.health?.failures ?? (complete ? window.filter((item) => item.status === "failed").length : null),
+    reviews: page.health?.reviews ?? (complete ? window.length : null),
+    since: page.health?.since ?? dateShift(page.today.review_date, -(HEALTH_DAYS - 1)),
   };
 }
 

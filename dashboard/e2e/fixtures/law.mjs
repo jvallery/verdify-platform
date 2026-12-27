@@ -718,12 +718,17 @@ function reviewsBody(world, { query }) {
   const start = cursor === null ? 0 : Number(cursor);
   if (!Number.isInteger(start) || start < 0) throw refuse(400, "invalid_request", "cursor is not one this API gave");
   const rows = world.reviews;
+  const through = reviewToday(world).review_date;
+  const since = addDays(through, -29);
+  const window = rows.filter((row) => row.review_date >= since && row.review_date <= through);
   return {
     next_cursor: start + limit < rows.length ? String(start + limit) : null,
     items: rows.slice(start, start + limit).map((row) => reviewBody(world, row)),
     today: reviewToday(world),
     tokens: tokenUse(rows.map((row) => row.total_tokens).filter((value) => value !== null)),
     days: tokenDays(world, rows),
+    health: { since, through, reviews: window.length, failures: window.filter((row) => row.status === "failed").length,
+      retries: window.reduce((sum, row) => sum + Math.max(0, row.attempts - 1), 0) },
     proposal_waiting: waitingProposal(world),
   };
 }

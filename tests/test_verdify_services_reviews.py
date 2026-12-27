@@ -308,6 +308,7 @@ def answers(*, at=AT, ready=True, day_rows=None, missed_open=False, newest=ROW_2
         reviews._READY_SQL: [{"at": at, "ready": ready}],
         reviews._DAY_ROWS_SQL: day_rows if day_rows is not None else [row("written", row_id=2)],
         reviews._DAY_FACTS_SQL: [newest_facts],
+        reviews._HEALTH_SQL: [{"reviews": 2, "failures": 0, "retries": 0}],
         reviews._PAGE_SQL: lambda _gh, _action, before, limit: [
             item for item in rows if before is None or item["id"] < before
         ][:limit],
@@ -337,12 +338,39 @@ def test_the_page_reads_the_live_reviews_newest_first_in_one_snapshot():
         "late_after": "10:00",
     }
     assert result.tokens.rise_pct == 91.1 and result.proposal_waiting is None
+    assert result.health.model_dump() == {
+        "since": date(2026, 10, 18),
+        "through": date(2026, 11, 16),
+        "reviews": 2,
+        "failures": 0,
+        "retries": 0,
+    }
     sent = {sql for sql, _ in conn.sent}
     assert series.ANCHOR_ROWS_SQL not in sent  # no proposal on the page: no anchor read
     (day_args,) = [args for sql, args in conn.sent if sql == reviews._DAY_ROWS_SQL]
     assert day_args == (date(2026, 11, 16),)
     (fact_args,) = [args for sql, args in conn.sent if sql == reviews._DAY_FACTS_SQL]
     assert fact_args == ("vallery", "band.write", "daily_review_missed")
+
+
+def test_health_reads_one_aggregate_in_the_snapshot_independently_of_page_and_cursor():
+    # Health includes reviews outside even the largest history page, without fetching those rows into Python.
+    expected = {"reviews": 81, "failures": 7, "retries": 12}
+    for limit, cursor in ((1, None), (30, None), (60, reviews._encode_cursor(1))):
+        data = answers(at=local(16, 23, 30))  # UTC is already the 17th; Denver's review day is the 15th.
+        data[reviews._HEALTH_SQL] = [expected]
+        conn = Conn(data)
+        result = asyncio.run(reviews.page(conn, limit=limit, cursor=cursor))
+        assert result.health.model_dump() == {"since": date(2026, 10, 17), "through": date(2026, 11, 15), **expected}
+        assert result.health.through == result.today.review_date
+        assert [args for sql, args in conn.sent if sql == reviews._HEALTH_SQL] == [
+            (date(2026, 10, 17), date(2026, 11, 15))
+        ]
+        # One bounded history fetch per page; the totals must not walk history until a date/ID boundary.
+        assert [args for sql, args in conn.sent if sql == reviews._PAGE_SQL] == [
+            ("vallery", "band.write", 1 if cursor else None, limit + 1)
+        ]
+        assert len(conn.sent) == 7
 
 
 def test_the_page_is_keyset_paged_by_id():

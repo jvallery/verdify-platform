@@ -759,6 +759,14 @@ def test_api34_pages_the_reviews_with_their_proposal_state_and_token_use(built):
     assert [item.id for item in first.items] == [ids["failed"], ids["newest"]]
     assert [item.id for item in second.items] == [ids["second"], ids["first"]]
     assert first.next_cursor is not None and second.next_cursor is None
+    assert first.health == second.health
+    assert first.health.model_dump() == {
+        "since": w.yesterday - timedelta(days=29),
+        "through": w.yesterday,
+        "reviews": 4,
+        "failures": 1,
+        "retries": 2,
+    }
     failed, newest = first.items
     assert (failed.kind, failed.status, failed.failure, failed.attempts) == (
         "manual",
@@ -821,6 +829,103 @@ def test_api34_pages_the_reviews_with_their_proposal_state_and_token_use(built):
     assert [(d.day, d.reviews, d.input_tokens, d.output_tokens, d.total_tokens) for d in first.days] == [
         (day, *values) for day, values in sorted(expected.items())
     ]
+
+
+def test_api34_health_counts_all_review_dates_including_low_ids_and_manual_runs(built):
+    async def work(conn, w, ids):
+        await conn.execute("RESET ROLE")
+        # Insert in date-disordered order: the oldest IDs include both inclusive boundaries. A history walk that
+        # stops at the old date, or only reads the first 30/60 reviews, misses them. All were requested now.
+        since = w.yesterday - timedelta(days=29)
+        rows = [
+            (since, "failed", 4),
+            (w.yesterday, "failed", 2),
+            (since - timedelta(days=1), "failed", 9),
+            (w.yesterday + timedelta(days=1), "failed", 9),
+            *[(since + timedelta(days=10), "requested", 0) for _ in range(65)],
+            (since + timedelta(days=5), "delivered", 3),
+        ]
+        await conn.executemany(
+            """INSERT INTO public.planner_review (run_id, kind, review_date, requested_by, status, attempts, failure)
+               VALUES ($1, 'manual', $2, 'test', $3, $4,
+                       CASE WHEN $3 = 'failed' THEN 'gateway_unreachable' END)""",
+            [(uuid.uuid4(), day, status, attempts) for day, status, attempts in rows],
+        )
+        await conn.execute(f"SET LOCAL ROLE {LOGIN}")
+        first = await reviews.page(conn, limit=1)
+        second = await reviews.page(conn, limit=60, cursor=first.next_cursor)
+        last = await reviews.page(conn, limit=1, cursor=reviews._encode_cursor(ids["first"]))
+        return first, second, last
+
+    w, _, pages = scene(work)
+    assert [len(page.items) for page in pages] == [1, 60, 0]
+    for page in pages:
+        assert page.health.model_dump() == {
+            "since": w.yesterday - timedelta(days=29),
+            "through": w.yesterday,
+            "reviews": 72,  # Four seeded reviews plus 68 manual rows within the window.
+            "failures": 3,
+            "retries": 8,  # Seed's two plus 3 + 1 + 2; zero attempts contribute no negative retry.
+        }
+
+
+def test_api34_health_is_zero_when_only_out_of_window_history_exists(built):
+    async def work(conn, w, ids):
+        await conn.execute("RESET ROLE")
+        await conn.execute("UPDATE public.planner_review SET review_date = review_date - 100")
+        await conn.execute(f"SET LOCAL ROLE {LOGIN}")
+        return await reviews.page(conn)
+
+    w, _, page = scene(work)
+    assert len(page.items) == 4
+    assert page.health.model_dump() == {
+        "since": w.yesterday - timedelta(days=29),
+        "through": w.yesterday,
+        "reviews": 0,
+        "failures": 0,
+        "retries": 0,
+    }
+
+
+def test_api34_health_aggregates_one_row_with_ten_thousand_old_reviews(built):
+    async def work(conn, w, ids):
+        await conn.execute("RESET ROLE")
+        # Old manual history does not enlarge the returned aggregate or change its date-window counts.
+        await conn.execute(
+            """INSERT INTO public.planner_review (run_id, kind, review_date, requested_by)
+               SELECT gen_random_uuid(), 'manual', $1::date - 100 - n, 'test'
+                 FROM generate_series(1, 10000) AS n""",
+            w.yesterday,
+        )
+        await conn.execute("ANALYZE public.planner_review")
+        await conn.execute(f"SET LOCAL ROLE {LOGIN}")
+        plan = await conn.fetchval(
+            "EXPLAIN (ANALYZE, FORMAT JSON) " + reviews._HEALTH_SQL,
+            w.yesterday - timedelta(days=29),
+            w.yesterday,
+        )
+        page = await reviews.page(conn, limit=1)
+        return page, json.loads(plan)[0]["Plan"]
+
+    w, _, (page, plan) = scene(work)
+    assert page.health.model_dump() == {
+        "since": w.yesterday - timedelta(days=29),
+        "through": w.yesterday,
+        "reviews": 4,
+        "failures": 1,
+        "retries": 2,
+    }
+    assert len(page.items) == 1
+    assert plan["Node Type"] == "Aggregate" and plan["Actual Rows"] == 1
+
+    def nodes(node):
+        yield node
+        for child in node.get("Plans", []):
+            yield from nodes(child)
+
+    # Check the rows entering the aggregate, without requiring a particular scan strategy or wall-clock time.
+    (scan,) = [node for node in nodes(plan) if node.get("Relation Name") == "planner_review"]
+    assert scan["Actual Rows"] == 4
 
 
 # ── API-35 to API-37: the controller, data continuity and delivery ──────────

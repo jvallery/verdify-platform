@@ -264,6 +264,11 @@ ReviewPage
   next_cursor            string | null
   today                  { review_date: date, status: "written" | "delivered" | "requested" | "failed" | "due" | "not_due",
                            missed: bool, expected_after: "07:00", late_after: "10:00" }
+  health                 { since: date, through: date, reviews: int, failures: int, retries: int }
+                         all daily and manual reviews with review_date in [since, through], inclusive;
+                         through = today.review_date (Denver yesterday), since = through - 29 days;
+                         failures counts status = failed, retries sums max(attempts - 1, 0);
+                         always present, zero counts for an empty window, independent of limit/cursor
   tokens                 { last: int | null, mean_7: number | null, mean_30: number | null, rise_pct: number | null,
                            count_7: int, count_30: int }
                          the means are over the 7 and the 30 written reviews before the newest one, or as many

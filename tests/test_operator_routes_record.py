@@ -142,6 +142,9 @@ def review_page() -> reviews.ReviewPage:
         items=[],
         next_cursor="WzJd",
         today=reviews.ReviewToday(review_date=date(2026, 11, 16), status="written", missed=False),
+        health=reviews.ReviewHealth(
+            since=date(2026, 10, 18), through=date(2026, 11, 16), reviews=2, failures=0, retries=0
+        ),
         tokens=reviews.token_use([355128, 185792]),
         days=[],
         proposal_waiting=None,
@@ -275,6 +278,7 @@ def test_reviews_pass_limit_and_cursor_through(monkeypatch):
     assert calls == [((), {"limit": 5, "cursor": "WzJd"})]
     body = response.json()
     assert body["next_cursor"] == "WzJd"
+    assert body["health"] == {"since": "2026-10-18", "through": "2026-11-16", "reviews": 2, "failures": 0, "retries": 0}
     assert body["today"] == {
         "review_date": "2026-11-16",
         "status": "written",
