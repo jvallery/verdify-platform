@@ -281,6 +281,7 @@ if in_part pure-logic; then
     tests/test_alert_delivery_local.py
     tests/test_verdify_traefik_placement.py
     tests/test_dashboard_manifests.py
+    tests/test_contact_limits.py
     tests/test_contact_mail.py
     tests/test_egress_api_hermes_allowlist.py
     tests/test_egress_boundary.py
