@@ -9,6 +9,7 @@ import type { NextFunction, Request, Response } from "express";
 import request from "supertest";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PAGES, createApp, createServer, pageLoadContext, readSourceRevision, start } from "../server.mjs";
+import { newToken, OPERATOR_API_TOKEN, SESSION_COOKIE, startOperatorApi } from "../bff/test-stubs.mjs";
 import { REDIRECTS, ROUTES } from "../e2e/routes";
 import * as entryServer from "./entry.server";
 import { pageContext } from "./lib/page-context";
@@ -17,7 +18,7 @@ import { loader } from "./root";
 const REVISION = "0123456789abcdef0123456789abcdef01234567";
 const OTHER = "fedcba9876543210fedcba9876543210fedcba98";
 const HOST = "dashboard.verdify.ai";
-// ConfigMap and Secret verdify-dashboard-web. Port 9 has no listener; with readinessIntervalMs 0 nothing connects.
+// ConfigMap and Secret verdify-dashboard-web.
 const BASE_ENV: Record<string, string> = {
   PUBLIC_ORIGIN: "https://dashboard.verdify.ai",
   OIDC_ISSUER: "https://127.0.0.1:9/application/o/verdify-dashboard/",
@@ -28,8 +29,8 @@ const BASE_ENV: Record<string, string> = {
   OPERATOR_API_TOKEN: "synthetic-operator-token-0123456789abcdef",
   DASHBOARD_WRITES_ENABLED: "false",
 };
-// A well-formed __Host-verdify_session: pages need one, and the BFF never resolves it.
-const SESSION = `__Host-verdify_session=${"s".repeat(43)}`;
+let api: Awaited<ReturnType<typeof startOperatorApi>>;
+let SESSION: string;
 type Render = (req: Request, res: Response, next: NextFunction) => void;
 type Line = Record<string, unknown>;
 // Stands in for the React Router handler: the real one needs a production build, which the image build makes.
@@ -38,11 +39,16 @@ const page: Render = (req, res) => {
   else res.status(404).type("text").send("Not found");
 };
 let dir: string;
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "dashboard-revision-")); });
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "dashboard-revision-"));
+  api = await startOperatorApi();
+  SESSION = `${SESSION_COOKIE}=${api.session("viewer")}`;
+});
+afterEach(() => api.close());
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); vi.restoreAllMocks(); });
 function setup(env: Record<string, string> = { SOURCE_REVISION: REVISION }, render: Render = page) {
   const lines: Line[] = [];
-  const app = createApp({ env: { ...BASE_ENV, ...env }, sourceRevisionPath: join(dir, "missing"), render, log: (line: Line) => lines.push(line), readinessIntervalMs: 0 });
+  const app = createApp({ env: { ...BASE_ENV, OPERATOR_API_URL: api.url, OPERATOR_API_TOKEN, ...env }, sourceRevisionPath: join(dir, "missing"), render, log: (line: Line) => lines.push(line), readinessIntervalMs: 0 });
   return { app, lines };
 }
 
@@ -156,6 +162,7 @@ test("long URLs get 414; /metrics and source maps get 404", async () => {
 test("one JSON line per request: route template, status, duration and request id, never query strings or cookies", async () => {
   const { app, lines } = setup();
   const cookie = `__Host-verdify_session=${"S".repeat(20)}synthetic${"S".repeat(14)}`;
+  api.sessions.set(cookie.split("=")[1], { username: "viewer", display_name: null, role: "viewer" });
   await request(app).get("/?returnTo=%2Fwater&token=synthetic-secret").set("Host", HOST).set("Cookie", cookie);
   await request(app).get("/water/schedules?line=L01").set("Host", HOST).set("Cookie", cookie);
   await request(app).get("/plants/synthetic-L02").set("Host", HOST).set("Cookie", cookie);
@@ -169,7 +176,7 @@ test("one JSON line per request: route template, status, duration and request id
   expect(lines[1]).toMatchObject({ service: "verdify-dashboard-web", route: "/water/schedules", status: 404 });
   expect(lines[2]).toMatchObject({ service: "verdify-dashboard-web", route: "/other", status: 404 });
   // A failing probe is still logged.
-  expect(lines[3]).toMatchObject({ route: "/healthz", status: 404 });
+  expect(lines[3]).toMatchObject({ route: "/healthz", status: 405 });
   // A page without a session goes to sign-in; the line has its template and no returnTo.
   expect(lines[4]).toMatchObject({ route: "/water", status: 302 });
   expect(new Set(lines.map((line) => line.request_id)).size).toBe(5);
@@ -190,6 +197,9 @@ test("four renders at once; the fifth gets 503 busy with Retry-After, and the ro
   try {
     const inflight = [1, 2, 3, 4].map(() => request(server).get("/").set("Host", HOST).set("Cookie", SESSION).then((response) => response.status));
     await vi.waitFor(() => expect(held).toHaveLength(4));
+    // With every slot occupied a lookup miss must still redirect, never answer busy.
+    const unknown = await request(server).get("/").set("Host", HOST).set("Cookie", `${SESSION_COOKIE}=${newToken()}`);
+    expect(unknown.status).toBe(302);
     const busy = await request(server).get("/").set("Host", HOST).set("Cookie", SESSION);
     expect(busy.status).toBe(503);
     expect(busy.headers["retry-after"]).toBe("5");

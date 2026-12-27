@@ -111,7 +111,7 @@ export function presentsMonitorToken(req, token) {
 }
 
 /**
- * Pages need a well-formed session cookie; /healthz, /readyz, /auth/* and /api/* are routed before this. A GET or
+ * Pages need a session confirmed by the operator API; /healthz, /readyz, /auth/* and /api/* are routed before this. A GET or
  * HEAD without one answers 302 to sign-in, so anonymous GET / goes to /auth/login?returnTo=%2F. React Router's
  * single-fetch data request (*.data) gets the same redirect in its own form (204 with X-Remix-Redirect and
  * X-Remix-Reload-Document), because a hydrated client's fetch would follow a 302 to Authentik and fail
@@ -121,18 +121,43 @@ export function presentsMonitorToken(req, token) {
  * would loop. The synthetic-monitoring bearer (#1924; SYNTHETIC_MONITOR_TOKEN, absent by default) passes for a GET or
  * HEAD of MONITOR_PAGE only: it is no session, so every other page still redirects it to sign-in and every /api call
  * (routed before this gate) still answers 401 to it.
- * @param {{ monitorToken?: string | null }} [options]
+ * @param {{ operator: ReturnType<typeof import("./proxy.mjs").createOperatorClient>, monitorToken?: string | null }} options
  * @returns {import("express").RequestHandler}
  */
-export function pageGate({ monitorToken = null } = {}) {
-  return (req, res, next) => {
-    if (req.method !== "GET" && req.method !== "HEAD") return next();
-    if (req.path.startsWith("/assets/") || req.path.startsWith("/fonts/") || req.path === "/__manifest") return next();
+export function pageGate({ operator, monitorToken = null }) {
+  // Bound outstanding checks separately from the four render slots.
+  let checking = 0;
+  return async (req, res, next) => {
     if (res.locals.authError) return next();
-    if (sessionToken(req)) return next();
+    if (req.method !== "GET" && req.method !== "HEAD") return void res.sendStatus(405);
+    // Static files have already been served. A miss must not fall through to a page render.
+    if (req.path.startsWith("/assets/") || req.path.startsWith("/fonts/")) return void res.sendStatus(404);
+    if (req.path === "/__manifest") return next();
     if (req.path === MONITOR_PAGE && presentsMonitorToken(req, monitorToken)) {
       res.locals.logFields.actor = "synthetic-monitor";
       return next();
+    }
+    const session = sessionToken(req);
+    if (session) {
+      if (checking >= 8) return void res.set("Retry-After", "5").sendStatus(503);
+      checking += 1;
+      let status;
+      try {
+        const response = await operator.forward("/v1/me", {
+          method: "GET",
+          headers: { "x-dashboard-session": session, "x-request-id": res.locals.requestId },
+        });
+        response.resume();
+        status = response.statusCode;
+      } catch {
+        return void res.sendStatus(503);
+      } finally {
+        checking -= 1;
+      }
+      // A close during the lookup would otherwise strand a render slot.
+      if (res.destroyed) return;
+      if (status === 200) return next();
+      if (status !== 401) return void res.sendStatus(503);
     }
     if (req.path.endsWith(".data")) {
       const mark = req.originalUrl.indexOf("?");

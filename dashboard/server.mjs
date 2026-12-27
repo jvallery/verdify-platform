@@ -236,7 +236,7 @@ export function createApp({ env = process.env, sourceRevisionPath = SOURCE_REVIS
   app.use(apiPipeline({ publicOrigin: config.publicOrigin, writesEnabled: config.writesEnabled, operator }));
   app.use(authRoutes({ publicOrigin: config.publicOrigin, provider, seal: createLoginSeal(config.cookieSecret), operator }));
   app.use(express.static(CLIENT_DIR, { immutable: true, maxAge: "1y", setHeaders(res) { res.setHeader("Cache-Control", "public, max-age=31536000, immutable"); } }));
-  app.use(pageGate({ monitorToken: config.syntheticMonitorToken }));
+  app.use(pageGate({ operator, monitorToken: config.syntheticMonitorToken }));
   let rendering = 0;
   app.use((req, res, next) => {
     // The lazy route manifest never waits behind page renders.

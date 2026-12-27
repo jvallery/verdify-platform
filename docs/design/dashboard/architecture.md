@@ -136,8 +136,10 @@ the proxy and the writes flag), `security-headers.mjs` (weather's CSP; `form-act
 
 1. Serves the SSR shell and hashed assets under a per-request nonce CSP (weather `security-headers.mjs`), pins
    `Host: dashboard.verdify.ai`, and caps URL length and header count as weather does.
-2. Runs sign-in, the callback and sign-out (§4) and sets the session cookie. A page GET or HEAD without a
-   well-formed session cookie (43 base64url characters) answers 302 to `/auth/login?returnTo=<path and query>`,
+2. Runs sign-in, the callback and sign-out (§4) and sets the session cookie. Before reserving a render slot, the BFF
+   checks a well-formed session cookie (43 base64url characters) with GET `/v1/me`. Only 200 admits the page.
+   Eight checks may run at once. A failed or overloaded check answers 503. A page GET or HEAD with a missing,
+   malformed or unknown session (401) answers 302 to `/auth/login?returnTo=<path and query>`,
    or `returnTo=%2F` when the page is longer than BFF-01 keeps or its encoded form would push `/auth/login` past
    the 4,096-character URL cap. React Router's single-fetch request (`*.data`) gets that redirect in its own
    form, 204 with `X-Remix-Redirect` and `X-Remix-Reload-Document: true`, because a hydrated client's fetch would

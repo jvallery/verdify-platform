@@ -13,6 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { FIXTURE_SESSION } from "./fixture-ingress.mjs";
 import { OPERATION_IDS, answer, buildWorld, routeOf, selection } from "./fixtures/index.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -87,6 +88,9 @@ export function createFixtureHandler({ clock = () => Date.now(), ...start } = {}
     let parsed;
     let malformed = false;
     try { parsed = raw ? JSON.parse(raw) : undefined; } catch { malformed = true; }
+    // The browser suite starts with a valid session. Its API-down fixture simulates failed
+    // browser polls after admission, independently of the BFF's page check.
+    if (verb === "GET" && target.pathname === "/v1/me" && lower["x-dashboard-session"] === FIXTURE_SESSION) return json(200, {});
     if (target.pathname === "/__control") return verb === "POST" ? control(malformed ? null : parsed ?? {}) : problem(405, "invalid_request", "Method not allowed", "POST /__control");
     if (target.pathname === "/__requests") return verb === "GET" ? json(200, { requests }) : problem(405, "invalid_request", "Method not allowed", "GET /__requests");
     serial += 1;
