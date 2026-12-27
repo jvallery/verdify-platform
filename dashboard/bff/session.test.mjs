@@ -3,16 +3,18 @@ import request from "supertest";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { randomBytes } from "node:crypto";
 import { readCookie, shortHash } from "./session.mjs";
-import { bffEnv, closedOrigin, HOST, newToken, SESSION_COOKIE, startBff } from "./test-stubs.mjs";
+import { bffEnv, closedOrigin, HOST, newToken, SESSION_COOKIE, startBff, startOperatorApi } from "./test-stubs.mjs";
 
 /** @type {ReturnType<typeof startBff>} */
 let bff;
+/** @type {Awaited<ReturnType<typeof startOperatorApi>>} */
+let api;
 beforeEach(async () => {
-  // Pages never call Authentik or the operator API: both point at a closed port.
+  api = await startOperatorApi();
   const closed = await closedOrigin();
-  bff = startBff(bffEnv({ issuer: `${closed}/application/o/verdify-dashboard/`, api: closed }));
+  bff = startBff(bffEnv({ issuer: `${closed}/application/o/verdify-dashboard/`, api: api.url }));
 });
-afterEach(() => bff.app.locals.close());
+afterEach(async () => { bff.app.locals.close(); await api.close(); });
 const get = (/** @type {string} */ path, cookie = "") => request(bff.app).get(path).set("Host", HOST).set("Cookie", cookie);
 
 test("anonymous GET / answers 302 to /auth/login?returnTo=%2F, and a page keeps its path and query", async () => {
@@ -42,14 +44,28 @@ test("a page whose encoded form would make /auth/login too long to serve returns
   expect((await get(crowded.headers.location)).status).toBe(503);
 });
 
-test("a well-formed session cookie (43 base64url characters) reaches the page; anything else goes to sign-in", async () => {
-  const token = newToken();
+test("a verified session cookie reaches the page; anything else goes to sign-in", async () => {
+  const token = api.session();
   const page = await get("/", `theme=dark; ${SESSION_COOKIE}=${token}`);
   expect(page.status).toBe(200);
   expect(page.text).toContain("<h1>Now</h1>");
   for (const cookie of [`${SESSION_COOKIE}=${token.slice(1)}`, `${SESSION_COOKIE}=${token}A`, `${SESSION_COOKIE}=${token.slice(1)}+`, `${SESSION_COOKIE}=`, `x${SESSION_COOKIE}=${token}`, `${SESSION_COOKIE}_old=${token}`, `__Host-verdify_login=${token}`]) {
     expect((await get("/", cookie)).status).toBe(302);
   }
+});
+
+test("unknown and revoked sessions redirect before rendering, and a failed check does not sign out", async () => {
+  const unknown = `${SESSION_COOKIE}=${newToken()}`;
+  expect((await get("/", unknown)).status).toBe(302);
+  expect((await get("/water.data", unknown)).headers["x-remix-redirect"]).toBe("/auth/login?returnTo=%2Fwater");
+  const active = `${SESSION_COOKIE}=${api.session("viewer")}`;
+  expect((await get("/", active)).status).toBe(200);
+  api.sessions.clear();
+  expect((await request(bff.app).head("/").set("Host", HOST).set("Cookie", active)).status).toBe(302);
+  api.drop = 2;
+  const unavailable = await get("/", active);
+  expect(unavailable.status).toBe(503);
+  expect(unavailable.headers["set-cookie"]).toBeUndefined();
 });
 
 test("/healthz, /readyz, /auth/*, hashed assets, fonts and the route manifest skip the check", async () => {
@@ -87,7 +103,7 @@ test("React Router's single-fetch data request gets the redirect as 204 X-Remix-
   expect((await get("/_.data")).headers["x-remix-redirect"]).toBe("/auth/login?returnTo=%2F");
   expect((await get("/water/_.data?_routes=root")).headers["x-remix-redirect"]).toBe("/auth/login?returnTo=%2Fwater%2F");
   // With a session the data request reaches React Router.
-  expect((await get("/water.data", `${SESSION_COOKIE}=${newToken()}`)).status).toBe(404);
+  expect((await get("/water.data", `${SESSION_COOKIE}=${api.session()}`)).status).toBe(404);
 });
 
 test("readCookie takes the named cookie only; shortHash is the first 12 hex characters of SHA-256", () => {
