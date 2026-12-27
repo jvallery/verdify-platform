@@ -844,7 +844,7 @@
       }
     },
     {
-      "description": "Shows planning behavior, compliance, or planning outcomes over time.",
+      "description": "Archived entries from the retired planner. Times are local to Denver.",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -862,11 +862,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'MM/DD HH:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
+          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD HH24:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
           "refId": "A"
         }
       ],
-      "title": "Last 10 Plans",
+      "title": "Planner History \u00b7 Plans and Scores",
       "type": "table",
       "transparent": true,
       "datasource": {
@@ -879,7 +879,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Marks watchdog and panic resets so reliability problems are visible instead of hidden in logs.",
+      "description": "One mark at the first report after a restart, detected from controller uptime. Includes watchdog, panic and brown-out resets.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -890,9 +890,9 @@
             "axisCenteredZero": false,
             "axisColorMode": "text",
             "axisLabel": "",
-            "axisPlacement": "auto",
-            "drawStyle": "line",
-            "fillOpacity": 10,
+            "axisPlacement": "hidden",
+            "drawStyle": "points",
+            "fillOpacity": 0,
             "gradientMode": "none",
             "hideFrom": {
               "legend": false,
@@ -900,10 +900,10 @@
               "viz": false
             },
             "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "pointSize": 3,
-            "showPoints": "never",
-            "spanNulls": true,
+            "lineWidth": 0,
+            "pointSize": 9,
+            "showPoints": "always",
+            "spanNulls": false,
             "stacking": {
               "group": "A",
               "mode": "none"
@@ -929,62 +929,7 @@
           },
           "unit": "short"
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Task WDT"
-            },
-            "properties": [
-              {
-                "id": "custom.drawStyle",
-                "value": "bars"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 35
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#EF5350",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.axisSoftMin",
-                "value": 0
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Guru/Panic"
-            },
-            "properties": [
-              {
-                "id": "custom.drawStyle",
-                "value": "bars"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 35
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#F4511E",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.axisSoftMin",
-                "value": 0
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1014,36 +959,8 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, CASE WHEN reset_reason='Task WDT' THEN 1 ELSE 0 END AS \"Task WDT\" FROM diagnostics WHERE ts > now() - interval '14 days' ORDER BY 1",
+          "rawSql": "WITH reports AS (\n  SELECT ts, greenhouse_id, uptime_s, ts - make_interval(secs => uptime_s) AS boot,\n         lag(uptime_s) OVER w AS prior_uptime,\n         lag(ts) OVER w AS prior_ts\n  FROM diagnostics\n  WHERE $__timeFilter(ts) AND uptime_s IS NOT NULL\n  WINDOW w AS (PARTITION BY greenhouse_id ORDER BY ts)\n), restarts AS (\n  SELECT *, lead(boot) OVER (PARTITION BY greenhouse_id ORDER BY ts) AS next_boot\n  FROM reports\n  WHERE uptime_s < prior_uptime OR boot > coalesce(prior_ts, $__timeFrom()::timestamptz)\n)\nSELECT r.ts AS time,\n       CASE WHEN reset_reason = 'Task WDT' THEN 1 END AS \"Task WDT\",\n       CASE WHEN reset_reason = 'Interrupt WDT' THEN 1 END AS \"Interrupt WDT\",\n       CASE WHEN reset_reason = 'Other WDT' THEN 1 END AS \"Other WDT\",\n       CASE WHEN reset_reason = 'Guru/Panic' THEN 1 END AS \"Guru/Panic\",\n       CASE WHEN reset_reason = 'Brown-out' THEN 1 END AS \"Brown-out\"\nFROM restarts r\nCROSS JOIN LATERAL (\n  SELECT d.reset_reason FROM diagnostics d\n  WHERE d.greenhouse_id = r.greenhouse_id AND d.reset_reason IS NOT NULL\n    AND d.ts >= r.boot AND d.ts <= r.ts + interval '30 minutes'\n    AND (r.next_boot IS NULL OR d.ts < r.next_boot)\n  ORDER BY d.ts LIMIT 1\n) reason\nORDER BY r.ts",
           "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT ts AS time, CASE WHEN reset_reason='Guru/Panic' THEN 1 ELSE 0 END AS \"Guru/Panic\" FROM diagnostics WHERE ts > now() - interval '14 days' ORDER BY 1",
-          "refId": "B",
           "sql": {
             "columns": [
               {
@@ -1063,7 +980,7 @@
           }
         }
       ],
-      "title": "Reset Reasons Over Time",
+      "title": "Controller Fault Resets",
       "type": "timeseries",
       "transparent": true
     },
@@ -1490,7 +1407,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MDT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
+          "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
           "refId": "A",
           "sql": {
             "columns": [

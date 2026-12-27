@@ -182,3 +182,42 @@ def test_chart_state_projection(campaign_dsn):
                 await reader.close()
 
     scenario(campaign_dsn, body)
+
+
+def test_sparse_diagnostics_preserve_stale_tiles_and_fault_marks(campaign_dsn):
+    def panel(dashboard, number):
+        path = LIGHTING.parents[3] / "dashboards" / f"site-{dashboard}.json"
+        return next(p for p in json.loads(path.read_text())["panels"] if p["id"] == number)
+
+    async def body(owner, now):
+        reasons = ["Task WDT", "Interrupt WDT", "Other WDT", "Guru/Panic", "Brown-out"]
+        for i, reason in enumerate(reasons):
+            # Each boot has two uptime samples. Its reason arrives separately.
+            ts = now - timedelta(minutes=50 - 8 * i)
+            await owner.execute(
+                """INSERT INTO diagnostics (ts, uptime_s, reset_reason) VALUES
+                ($1::timestamptz, 10, NULL), ($1 + interval '1 second', NULL, $2),
+                ($1 + interval '1 minute', 70, $2)""",
+                ts,
+                reason,
+            )
+        await owner.execute(
+            """INSERT INTO diagnostics (ts, wifi_rssi, heap_bytes) VALUES
+            (now() - interval '10 minutes', -55, 88), (now(), NULL, NULL)"""
+        )
+        chart = await asyncpg.connect(campaign_dsn, user=LOGIN)
+        try:
+            for number in (10, 11, 12):
+                tile = panel("climate-controller", number)
+                row = await chart.fetchrow(tile["targets"][0]["rawSql"])
+                mapping = tile["fieldConfig"]["defaults"]["mappings"][0]["options"]
+                assert mapping[str(int(row[1]))]["text"] == "STALE"
+            sql = panel("evidence-operations", 17)["targets"][0]["rawSql"]
+            start = "(now() - interval '1 hour')"
+            sql = sql.replace("$__timeFilter(ts)", f"ts BETWEEN {start} AND now()").replace("$__timeFrom()", start)
+            rows = await chart.fetch(sql)
+            assert [[r for r in reasons if row[r]] for row in rows] == [[r] for r in reasons]
+        finally:
+            await chart.close()
+
+    scenario(campaign_dsn, body)

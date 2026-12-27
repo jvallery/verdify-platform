@@ -768,7 +768,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "EC (7-Day Trend)",
+      "title": "EC",
       "description": "Reservoir electrical conductivity.",
       "datasource": {
         "uid": "verdify-tsdb",
@@ -885,7 +885,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "pH (7-Day Trend)",
+      "title": "pH",
       "description": "Reservoir acidity.",
       "datasource": {
         "uid": "verdify-tsdb",
@@ -1014,7 +1014,7 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Water, Air & Outdoor Temperature (7-Day Trend)",
+      "title": "Water, Air & Outdoor Temperature",
       "description": "Seven-day temperature chain from outdoor air to greenhouse air to hydroponic reservoir water.",
       "datasource": {
         "uid": "verdify-tsdb",
@@ -1202,7 +1202,7 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Daily Water Temperature Range (7-Day)",
+      "title": "Daily Water Temperature Range",
       "description": "Seven-day daily min/avg/max water temperature range for spotting warm-root risk.",
       "datasource": {
         "uid": "verdify-tsdb",
@@ -1360,7 +1360,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Daily EC Average (7-Day)",
+      "title": "Daily EC Average",
       "description": "Daily average nutrient concentration across the last seven days, useful for seeing reservoir drift without reacting to a single noisy sample.",
       "datasource": {
         "uid": "verdify-tsdb",

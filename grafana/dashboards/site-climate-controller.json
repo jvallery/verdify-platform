@@ -16,7 +16,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE wifi_rssi END AS \"dBm\" FROM diagnostics ORDER BY ts DESC LIMIT 1",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE wifi_rssi END AS \"dBm\" FROM diagnostics WHERE wifi_rssi IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -80,7 +80,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE ROUND(heap_bytes::numeric, 0) END AS \"KB\" FROM diagnostics ORDER BY ts DESC LIMIT 1",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE ROUND(heap_bytes::numeric, 0) END AS \"KB\" FROM diagnostics WHERE heap_bytes IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -144,7 +144,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE uptime_s END AS \"Uptime\" FROM diagnostics ORDER BY ts DESC LIMIT 1",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE uptime_s END AS \"Uptime\" FROM diagnostics WHERE uptime_s IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -2801,7 +2801,7 @@
       }
     },
     {
-      "description": "Shows planning behavior, compliance, or planning outcomes over time.",
+      "description": "Archived entries from the retired planner. Times are local to Denver.",
       "gridPos": {
         "h": 8,
         "w": 6,
@@ -2819,11 +2819,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'MM/DD HH:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
+          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD HH24:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
           "refId": "A"
         }
       ],
-      "title": "Last 10 Plans",
+      "title": "Planner History \u00b7 Plans and Scores",
       "type": "table",
       "transparent": true,
       "datasource": {

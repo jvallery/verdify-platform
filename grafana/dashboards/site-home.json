@@ -719,7 +719,7 @@
       "transparent": true
     },
     {
-      "description": "Measured greenhouse electrical load overlaid with available solar radiation, showing when electric work lands during solar-rich windows.",
+      "description": "Power on the metered circuits in watts, excluding lamps. Solar irradiance measures sunlight in watts per square meter.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -741,7 +741,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Greenhouse (W)"
+              "options": "Metered load (W)"
             },
             "properties": [
               {
@@ -806,7 +806,7 @@
               },
               {
                 "id": "unit",
-                "value": "watt/m²"
+                "value": "suffix: W/m²"
               },
               {
                 "id": "custom.axisLabel",
@@ -834,7 +834,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
+          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Metered load (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
           "refId": "A"
         },
         {
@@ -847,7 +847,7 @@
           "refId": "B"
         }
       ],
-      "title": "Electric Load vs Solar Irradiance",
+      "title": "Metered Load and Solar Irradiance (30-Minute Averages)",
       "type": "timeseries",
       "transparent": true,
       "options": {
@@ -5536,7 +5536,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Temperature at each wall and in the center. The green area is the band the controller holds; it acts only at the edges.",
+      "description": "Wall temperatures and the house average. The green area is the controller band.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -5810,7 +5810,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Center"
+              "options": "House"
             },
             "properties": [
               {
@@ -5927,7 +5927,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"Center\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"House\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
           "refId": "F"
         }
       ],
