@@ -13348,7 +13348,7 @@ CREATE VIEW public.v_irrigation_fertigation_runs AS
             e.state,
             lag(e.state) OVER (PARTITION BY e.equipment ORDER BY e.ts) AS prev_state
            FROM public.equipment_state e
-          WHERE (((e.ts >= (now() - '31 days'::interval)) AND (e.ts <= now())) AND (e.equipment = ANY (ARRAY['drip_wall_fert'::text, 'drip_wall'::text, 'mister_south_fert'::text, 'mister_south'::text, 'mister_west_fert'::text, 'mister_west'::text, 'drip_center_fert'::text, 'drip_center'::text, 'fert_master_valve'::text, 'water_flowing'::text])))
+          WHERE ((e.ts >= (now() - '31 days'::interval)) AND (e.ts <= now()) AND (e.equipment = ANY (ARRAY['drip_wall_fert'::text, 'drip_wall'::text, 'mister_south_fert'::text, 'mister_south'::text, 'mister_west_fert'::text, 'mister_west'::text, 'drip_center_fert'::text, 'drip_center'::text, 'fert_master_valve'::text, 'water_flowing'::text])))
         ), changes AS (
          SELECT raw.equipment,
             raw.ts,
