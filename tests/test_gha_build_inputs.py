@@ -105,7 +105,7 @@ def test_other_images_follow_their_own_inputs(repo):
     assert repo(["scripts/other-tool.py"])["profiles"] == []
     assert repo(["scripts/lab-numbers.py"])["profiles"] == ["lab-publisher"]
     assert repo(["api/main.py"])["profiles"] == ["api"]
-    assert repo(["uv.lock"])["profiles"] == ["api", "mcp", "ingestor"]
+    assert repo(["uv.lock"])["profiles"] == ["api", "mcp", "ingestor", "setpoint-server"]
 
 
 def test_publisher_follows_changes_to_visible_inputs(repo):
