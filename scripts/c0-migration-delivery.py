@@ -766,6 +766,10 @@ SUCCESSOR_351_DIGESTS = {
     "verdify_ingestor_runtime_login": "90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796",
 }
 SUCCESSOR_351_MCP_DIGEST = "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+SUCCESSOR_352 = "352-chart-state-projections.sql"
+SUCCESSOR_352_SHA256 = "81bc70fb81ee3e5c43d08b65ff639e2209eddcaa97b6f8201235efbd97e7e51a"
+SUCCESSOR_352_DIGESTS = SUCCESSOR_351_DIGESTS
+SUCCESSOR_352_MCP_DIGEST = SUCCESSOR_351_MCP_DIGEST
 # The TimescaleDB version before 323, then the migrations that move it, in order, and the version after each.
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_UPDATES = (
@@ -880,6 +884,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_349,
         SUCCESSOR_350,
         SUCCESSOR_351,
+        SUCCESSOR_352,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -977,6 +982,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_349_SHA256,
                 SUCCESSOR_350_SHA256,
                 SUCCESSOR_351_SHA256,
+                SUCCESSOR_352_SHA256,
             ),
             strict=True,
         ):
@@ -1324,6 +1330,7 @@ COMMIT;"""
         (SUCCESSOR_349, SUCCESSOR_349_DIGESTS),
         (SUCCESSOR_350, SUCCESSOR_350_DIGESTS),
         (SUCCESSOR_351, SUCCESSOR_351_DIGESTS),
+        (SUCCESSOR_352, SUCCESSOR_352_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1523,6 +1530,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_350_MCP_DIGEST
         if SUCCESSOR_351 in later:
             expected_mcp = SUCCESSOR_351_MCP_DIGEST
+        if SUCCESSOR_352 in later:
+            expected_mcp = SUCCESSOR_352_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")
