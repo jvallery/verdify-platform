@@ -89,6 +89,11 @@ def test_the_form_stores_a_message_and_two_servers_mail_each_waiting_one_once(mo
 @pytest.mark.parametrize("same_network, limit", [(True, 5), (False, 4)])
 def test_parallel_submissions_obey_network_and_email_limits(monkeypatch, campaign_dsn, same_network, limit):
     async def parallel():
+        owner = await asyncpg.connect(campaign_dsn, user=campaign.OWNER)
+        try:
+            await campaign.empty(owner)
+        finally:
+            await owner.close()
         # Independent database sessions exercise the same boundary as API replicas.
         pool = await asyncpg.create_pool(campaign_dsn, user="verdify_api_runtime_login", min_size=8, max_size=8)
         monkeypatch.setattr(main, "pool", pool)
