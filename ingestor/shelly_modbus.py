@@ -5,11 +5,16 @@ clock, error and signed power are decoded together from one 40-register response
 This is diagnostic source freshness, never circuit/scientific commissioning.
 """
 
+import errno
+import itertools
+import json
+import logging
 import socket
 import struct
 import time
 from datetime import UTC, datetime
 from math import isfinite
+from uuid import uuid4
 
 from verdify_schemas.telemetry import EnergySample
 
@@ -23,6 +28,11 @@ EXPECTED_MAC = "AC15186DAAFC"
 MAX_CHANNEL_SKEW_SECONDS = 5
 # The meter stamps whole seconds, so with some jitter a fresh reading looks up to a second early (#2200).
 MAX_LEAD_SECONDS = 2
+EVENT_SCHEMA_VERSION = 1
+_reader_started_at = datetime.now(UTC).isoformat()
+_reader_epoch = str(uuid4())
+_attempt_sequence = itertools.count(1)
+_log = logging.getLogger("ingestor.shelly")
 
 
 def _receive_exact(connection, count, deadline):
@@ -55,19 +65,32 @@ def _read_input(connection, transaction, offset, count):
     return struct.unpack(">" + "H" * count, body[2:])
 
 
-def read_registers(host):
+def read_registers(host, port=502):
     """Two exact read-only requests, 3s socket bound, no retries or HA cache."""
     if not host:
         raise ValueError("source endpoint unconfigured")
-    with socket.create_connection((host, 502), timeout=3) as connection:
+    with socket.create_connection((host, port), timeout=3) as connection:
         connection.settimeout(3)
         identity = _read_input(connection, 1, 0, 6)
         channels = _read_input(connection, 2, 2000, 40)
-    return identity, channels
+        try:
+            peer_address = connection.getpeername()[0]
+        except OSError:
+            # Peer metadata is diagnostic, not a condition for storing the read.
+            peer_address = None
+    return identity, channels, peer_address
 
 
 def _number(registers, offset, kind):
     return struct.unpack(kind, struct.pack(">HH", registers[offset + 1], registers[offset]))[0]
+
+
+def identity_matches(identity):
+    try:
+        mac = b"".join(struct.pack("<H", word) for word in identity).decode("ascii").upper()
+        return len(identity) == 6 and mac == EXPECTED_MAC
+    except (TypeError, ValueError, UnicodeError, struct.error):
+        return False
 
 
 def build_sample(identity, registers, observed_at, previous=None):
@@ -76,12 +99,7 @@ def build_sample(identity, registers, observed_at, previous=None):
     values = []
     times = []
     qualities = []
-    valid_identity = False
-    try:
-        mac = b"".join(struct.pack("<H", word) for word in identity).decode("ascii").upper()
-        valid_identity = len(identity) == 6 and mac == EXPECTED_MAC and len(registers) == 40
-    except (TypeError, ValueError, UnicodeError, struct.error):
-        pass
+    valid_identity = identity_matches(identity) and len(registers) == 40
     for index in range(2):
         value, source, quality = None, None, "invalid"
         if valid_identity:
@@ -133,3 +151,73 @@ def unavailable_sample(observed_at):
         ch0_quality="unavailable",
         ch1_quality="unavailable",
     )
+
+
+def _failure_class(exc, host):
+    if not host:
+        return "unconfigured"
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    if isinstance(exc, ConnectionRefusedError):
+        return "refused"
+    if isinstance(exc, socket.gaierror):
+        return "name_resolution"
+    if isinstance(exc, OSError):
+        return "unreachable" if exc.errno in {errno.EHOSTUNREACH, errno.ENETUNREACH} else "transport"
+    return "bad_response" if isinstance(exc, ValueError) else "internal"
+
+
+def observe_sample(host, reader, reader_instance, previous=None, port=502):
+    """Complete one existing read and publish its result before returning to persistence.
+
+    Runs in the read worker: cancellation of its asyncio waiter does not suppress
+    an already-running attempt's best-effort event. Arguments are snapshots, not rereads
+    of configuration. Unexpected exceptions retain their original propagation.
+    """
+    sequence = next(_attempt_sequence)
+    sample, observed_at, peer_address = None, None, None
+    identity_validated, failure = False, "internal"
+    try:
+        identity, registers, peer_address = read_registers(host, port)
+        observed_at = datetime.now(UTC)
+        identity_validated = identity_matches(identity)
+        sample = build_sample(identity, registers, observed_at, previous)
+        failure = (
+            "wrong_identity"
+            if not identity_validated
+            else "quality"
+            if (sample.ch0_quality, sample.ch1_quality) != ("ok", "ok")
+            else None
+        )
+    except (OSError, ValueError) as exc:
+        failure = _failure_class(exc, host)
+        observed_at = observed_at or datetime.now(UTC)
+        sample = unavailable_sample(observed_at)
+    finally:
+        # Telemetry is best effort; a logging/serialization error must never
+        # interrupt the read or the history row. No exception text is published.
+        try:
+            event = {
+                "event": "shelly_modbus_attempt",
+                "schema_version": EVENT_SCHEMA_VERSION,
+                "measurement_revision": REVISION,
+                "reader": reader,
+                "reader_instance": reader_instance,
+                "reader_epoch": _reader_epoch,
+                "reader_started_at": _reader_started_at,
+                "attempt_sequence": sequence,
+                "target": host,
+                "port": port,
+                "peer_address": peer_address,
+                "identity_validated": identity_validated,
+                "observed_at": (observed_at or datetime.now(UTC)).isoformat(),
+                "ch0_source_ts": sample.ch0_source_ts.isoformat() if sample and sample.ch0_source_ts else None,
+                "ch1_source_ts": sample.ch1_source_ts.isoformat() if sample and sample.ch1_source_ts else None,
+                "ch0_quality": sample.ch0_quality if sample else "unavailable",
+                "ch1_quality": sample.ch1_quality if sample else "unavailable",
+                "failure_class": failure,
+            }
+            _log.info("shelly_modbus_attempt %s", json.dumps(event, separators=(",", ":"), allow_nan=False))
+        except Exception:  # noqa: BLE001 - observability cannot break energy collection
+            pass
+    return sample

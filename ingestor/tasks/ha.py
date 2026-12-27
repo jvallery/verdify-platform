@@ -9,8 +9,7 @@ import os
 
 import history_spool
 from shelly_energy import store_sample
-from shelly_modbus import build_sample as build_modbus_sample
-from shelly_modbus import read_registers, unavailable_sample
+from shelly_modbus import observe_sample
 
 from ._common import (
     _HA_STATE_FILE,
@@ -137,15 +136,14 @@ _shelly_previous_sources = (None, None)
 async def shelly_sync(pool: asyncpg.Pool) -> None:
     global _shelly_previous_sources
     loop = asyncio.get_running_loop()
-    try:
-        identity, registers = await loop.run_in_executor(
-            None, read_registers, os.environ.get("VERDIFY_SHELLY_MODBUS_HOST")
-        )
-        sample = build_modbus_sample(identity, registers, datetime.now(UTC), _shelly_previous_sources)
-    except (OSError, ValueError):
-        # Preserve a gap row on transport/identity/protocol failure; never attach
-        # a new observation clock to cached HA watts or an old successful read.
-        sample = unavailable_sample(datetime.now(UTC))
+    sample = await loop.run_in_executor(
+        None,
+        observe_sample,
+        os.environ.get("VERDIFY_SHELLY_MODBUS_HOST"),
+        os.environ.get("VERDIFY_SHELLY_READER_ID") or f"{os.environ.get('POD_NAMESPACE', 'unknown')}/verdify-ingestor",
+        os.environ.get("POD_NAME") or os.environ.get("HOSTNAME"),
+        _shelly_previous_sources,
+    )
     await history_spool.write(pool, "energy", sample.ts, sample.model_dump(mode="json"), store_sample)
     _shelly_previous_sources = tuple(
         source if quality == "ok" else previous
