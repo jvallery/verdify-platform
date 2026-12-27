@@ -516,6 +516,28 @@ def test_writer_counts_differing_settings_and_leaves_clamped_ones_out(campaign_d
     scenario(campaign_dsn, clamped)
 
 
+def test_writer_one_clamp_does_not_hide_another_differing_setting(campaign_dsn):
+    clamped, differing = candidate_params(2)
+
+    async def mixed(conn, t0):
+        await reporting_now(conn, t0)
+        took = t0 - 2 * H
+        await desired_rows(conn, took, [clamped, differing])
+        for param in (clamped, differing):
+            await snapshot(conn, t0 - MIN, param, mismatch(param, 1.0))
+        await conn.execute(
+            "INSERT INTO setpoint_clamps (ts, parameter, requested, applied, reason) "
+            "VALUES ($1, $2, 1.0, $3, 'fixture guardrail')",
+            t0 - 100 * MIN,
+            clamped,
+            mismatch(clamped, 1.0),
+        )
+        writer = (await as_reader(reads.now)).writer
+        assert (writer.differing, writer.oldest_since) == (1, took)
+
+    scenario(campaign_dsn, mixed)
+
+
 def test_writer_differing_counts_from_the_first_row_after_the_last_match_with_keyframe_only_history(campaign_dsn):
     # Readbacks are stored on change with an hourly keyframe (#1662). The last matching row is a keyframe 50 min
     # old; a controller restart to a boot default was stored 1 min ago. Rule K1: a restart does not count yet.
@@ -546,6 +568,21 @@ def test_writer_differing_counts_from_the_first_row_after_the_last_match_with_ke
 
 
 # ── API-02: the leak and the one open-alert count ───────────────────────────
+
+
+def test_leak_without_meter_events_has_no_gallons(campaign_dsn):
+    async def body(conn, t0):
+        await reporting_now(conn, t0)
+        assert (await as_reader(reads.now)).leak.gal_last_10min is None
+        await conn.execute(
+            "INSERT INTO water_meter_events (id, ts, prior_ts, event_type, delta_gal, quality_flag) "
+            "VALUES (1, $1, $2, 'delta', 0.0, 'ok')",
+            t0 - MIN,
+            t0 - 2 * MIN,
+        )
+        assert (await as_reader(reads.now)).leak.gal_last_10min == 0
+
+    scenario(campaign_dsn, body)
 
 
 def test_leak_alert_stays_until_resolved_and_reads_flow_stopped(campaign_dsn):

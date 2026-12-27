@@ -90,6 +90,24 @@ test("the law's record in words: what it asks for, what it wants, the drying dec
   expect(plain(String(free.find((item) => item.key === "law_drying")?.value))).toContain("no price");
 });
 
+test.each([
+  ["no_outdoor", "no outdoor reading"],
+  ["not_drier", "outdoor air is not drier"],
+  ["no_temperature", "temperature cannot be read"],
+  ["humidity_invalid", "humidity cannot be read"],
+])("All readings explains an unavailable drying price (%s), even without a drying request or behind another refusal", (reason, explanation) => {
+  for (const refused of [null, "furnace"]) {
+    renderHero("in-band", { path: "/#readings", patch: (now) => ({ ...now, law: {
+      ...now.law!, drying: refused ? "refused" : "not_wanted", drying_refused_reason: refused,
+      drying_cost_kwh_per_kg: null, drying_cost_unavailable_reason: reason,
+    } }) });
+    const readings = plain(text(document.querySelector("details.now-readings")));
+    expect(readings).toContain(`no price: ${explanation}`);
+    if (refused) expect(readings).toContain("the gas furnace is running");
+    cleanup();
+  }
+});
+
 test("out of band: a headline that is no link, the reading and edge in a plain line with Graphs, and the gauge says how far above", () => {
   renderHero("too-hot");
   const h1 = screen.getByRole("heading", { level: 1 });

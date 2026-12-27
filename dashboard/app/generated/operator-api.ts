@@ -2464,10 +2464,15 @@ export interface components {
             readonly band_repaired: boolean;
             /** @enum {string} */
             readonly drying: "running" | "refused" | "not_wanted";
-            /** @description kWh of heat per kg of water; null without outdoor data or when the outdoor air is not drier */
+            /** @description kWh of heat per kg of water; null without required indoor/outdoor data or when the outdoor air is not drier */
             readonly drying_cost_kwh_per_kg: number | null;
             /** @description The drying cost limit in force on the controller */
             readonly drying_cost_limit_kwh_per_kg: number;
+            /**
+             * @description Why the drying price is null, independently of whether drying is wanted or which refusal comes first; null when priced or the record cannot explain it. Absent on older servers.
+             * @enum {string|null}
+             */
+            readonly drying_cost_unavailable_reason?: "no_outdoor" | "not_drier" | "no_temperature" | "humidity_invalid" | null;
             /**
              * @description The controller's reason while no run is on: why a wanted run is refused, or why drying is held
              * @example cost

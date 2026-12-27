@@ -1557,7 +1557,8 @@ components:
         requests: {type: array, items: {type: string, enum: [heat1, heat2, vent, fog, mist, fan1, fan2, cooling, drying, hot, cold]}}
         drying: {type: string, enum: [running, refused, not_wanted]}
         drying_refused_reason: {type: [string, 'null'], description: "The controller's reason while no run is on: why a wanted run is refused, or why drying is held", examples: [cost, not_drier, no_outdoor, humidity_invalid, no_temperature]}
-        drying_cost_kwh_per_kg: {type: [number, 'null'], description: 'kWh of heat per kg of water; null without outdoor data or when the outdoor air is not drier'}
+        drying_cost_kwh_per_kg: {type: [number, 'null'], description: 'kWh of heat per kg of water; null without required indoor/outdoor data or when the outdoor air is not drier'}
+        drying_cost_unavailable_reason: {type: [string, 'null'], enum: [no_outdoor, not_drier, no_temperature, humidity_invalid, null], description: 'Why the drying price is null, independently of whether drying is wanted or which refusal comes first; null when priced or the record cannot explain it. Absent on older servers.'}
         drying_cost_limit_kwh_per_kg: {type: number, description: The drying cost limit in force on the controller}
         band_repaired: {type: boolean, description: "True when the controller's band check changed the band it received"}
         band:

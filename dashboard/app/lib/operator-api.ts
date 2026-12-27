@@ -237,6 +237,7 @@ const snapshot = z.object({
 const lawState = z.object({
   observed_at: text, latches: z.array(text), requests: z.array(text), drying: choice(["running", "refused", "not_wanted"] as const, "not_wanted"),
   drying_refused_reason: maybe(text), drying_cost_kwh_per_kg: maybe(num), drying_cost_limit_kwh_per_kg: num, band_repaired: flag,
+  drying_cost_unavailable_reason: maybe(text),
   band: maybe(bandEdges),
 });
 /** Today's daily review on Now (dashboard v2); null before the reviewer has a row, absent from an older server. */
