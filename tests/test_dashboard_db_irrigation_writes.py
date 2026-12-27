@@ -24,7 +24,7 @@ from conftest import isolated_mutation_test_dsn
 
 from verdify_schemas.irrigation import IrrFault, IrrRun, IrrState, format_irr_state
 from verdify_services.actor import Actor
-from verdify_services.irrigation import writes
+from verdify_services.irrigation import reads, writes
 from verdify_services.problems import ServiceError
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -371,6 +371,31 @@ def test_cross_line_reservations_warn_on_save_without_blocking_a_repair(login):
         login, writes.schedule_update, actor, saved.slot_id, {"start": {"kind": "clock", "clock": "08:00"}}, manual=True
     ).value
     assert repaired.warnings == unrelated
+
+
+@pytest.mark.parametrize("login", LOGINS)
+@pytest.mark.parametrize("outcome", ["ok", "skipped", "missed"])
+def test_a_schedule_edit_warns_when_its_slot_already_has_a_morning_claim(login, outcome):
+    actor = ACTORS[login]
+    made = call(
+        login,
+        writes.schedule_create,
+        actor,
+        schedule_fields(clock="08:00", days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"]),
+        manual=True,
+    ).value
+    sql(
+        "INSERT INTO public.irrigation_ledger (line_id, slot_id, local_day, cause, outcome, started_at, recorded_at) "
+        "VALUES ('L01', $1, (now() AT TIME ZONE 'America/Denver')::date, 'schedule', $2, "
+        "CASE WHEN $2 = 'ok' THEN ((now() AT TIME ZONE 'America/Denver')::date + time '08:00') "
+        "AT TIME ZONE 'America/Denver' END, "
+        "((now() AT TIME ZONE 'America/Denver')::date + time '09:00') AT TIME ZONE 'America/Denver')",
+        made.slot_id,
+        outcome,
+    )
+    edited = call(login, writes.schedule_update, actor, made.slot_id, {"start": {"kind": "clock", "clock": "16:00"}})
+    assert reads.CLAIMED_DAY in edited.value.warnings
+    assert not openapi_errors("Schedule", edited.rest_json())
 
 
 @pytest.mark.parametrize("login", LOGINS)

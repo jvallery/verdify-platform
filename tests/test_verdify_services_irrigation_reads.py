@@ -14,6 +14,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -24,7 +25,7 @@ import yaml
 from verdify_schemas import irrigation as irr
 from verdify_schemas import watering_need
 from verdify_services import reads as core
-from verdify_services.irrigation import program, runs
+from verdify_services.irrigation import program, runs, writes
 from verdify_services.irrigation import reads as water
 from verdify_services.irrigation.runs import AttributedRun, Deltas, Edge, RelayRun
 from verdify_services.problems import ServiceError
@@ -548,6 +549,97 @@ def test_a_planned_occurrence_before_the_engine_reads_blocked_past_and_future():
 def test_a_future_occurrence_with_the_engine_stays_planned_with_its_note():
     [item] = read_occurrences(plan_item(reason=irr.DEGRADED_ONLY_NOTE), engine=ENGINE)
     assert (item.status, item.reason, item.outcome) == ("planned", irr.DEGRADED_ONLY_NOTE, None)
+
+
+@pytest.mark.parametrize("outcome", ["ok", "skipped", "missed"])
+@pytest.mark.parametrize("hour", [14, 17])
+def test_a_morning_claim_blocks_a_schedule_moved_to_16_even_after_16(outcome, hour):
+    row = ledger_row(
+        started_at=den(2, 8) if outcome == "ok" else None,
+        recorded_at=den(2, 9),
+        outcome=outcome,
+    )
+    plan = irr.Agenda(
+        first_day=MONDAY,
+        last_day=MONDAY + timedelta(days=1),
+        occurrences=(
+            plan_item(start=den(2, 16)),
+            plan_item(start=den(3, 16), day=MONDAY + timedelta(days=1)),
+        ),
+        solar=(),
+    )
+    today, tomorrow = water.occurrences_read(
+        plan,
+        {5: den(1, 0)},
+        ledger={(5, MONDAY): [row]},
+        pause_rows=[],
+        engine_rows=ENGINE,
+        running_slots=[],
+        at=den(2, hour),
+    )
+    assert today.status == "blocked"
+    assert "will not run again" in today.reason
+    assert today.outcome is None and today.run_id is None
+    assert tomorrow.status == "planned" and tomorrow.reason is None
+
+
+@pytest.mark.parametrize("outcome", ["ok", "skipped", "missed", None])
+def test_the_schedule_write_answer_warns_only_with_a_stored_claim(monkeypatch, outcome):
+    spec = irr.ScheduleSpec.model_validate(
+        {
+            "slot_id": 5,
+            "line_id": "L01",
+            "days": ["mon", "tue"],
+            "start": {"kind": "clock", "clock": "16:00"},
+            "on_s": 600,
+            "manual": True,
+        }
+    )
+    monkeypatch.setattr(writes, "_stored_slots", AsyncMock(return_value=[spec]))
+    monkeypatch.setattr(writes, "_stored_lines", AsyncMock(return_value=[irr.LineSpec(line_id="L01", kind="drip")]))
+    monkeypatch.setattr(water, "write_sync", AsyncMock(return_value="requested"))
+    monkeypatch.setattr(writes, "schedule_warnings", lambda *args, **kwargs: ["Existing conflict warning"])
+    rows = (
+        []
+        if outcome is None
+        else [ledger_row(started_at=den(2, 8) if outcome == "ok" else None, recorded_at=den(2, 9), outcome=outcome)]
+    )
+    conn = AsyncMock()
+    conn.fetch.return_value = rows
+    answer = asyncio.run(
+        writes._schedule_answer(
+            conn, spec.to_api(), source="dashboard", name="operator", at=AT, reason=None, manual_before=True
+        )
+    )
+    assert answer.warnings == ["Existing conflict warning", *([] if outcome is None else [water.CLAIMED_DAY])]
+    assert not openapi_errors("Schedule", answer.model_dump(mode="json"))
+
+
+def test_a_late_received_run_still_proves_the_earlier_claim():
+    rows = {(5, MONDAY): [ledger_row(started_at=den(2, 8), recorded_at=den(2, 17))]}
+    [item] = read_occurrences(plan_item(start=den(2, 16)), ledger=rows, engine=ENGINE)
+    assert item.status == "blocked"
+
+
+def test_a_claim_follows_the_occurrence_day_across_midnight_and_across_lines():
+    rows = {(5, MONDAY): [ledger_row("L01", "prewet", started_at=den(2, 23))]}
+    [item] = read_occurrences(plan_item(start=den(3, 1), line_id="L02", day=MONDAY), ledger=rows, engine=ENGINE)
+    assert item.status == "blocked"
+    assert item.outcome is None and item.run_id is None
+
+
+def test_an_earlier_running_claim_cannot_make_the_edited_occurrence_running():
+    rows = {(5, MONDAY): [ledger_row(started_at=den(2, 8), outcome=None)]}
+    [item] = read_occurrences(plan_item(start=den(2, 13)), ledger=rows, engine=ENGINE, running=[5])
+    assert item.status == "blocked"
+
+
+def test_an_unrecorded_claim_is_not_inferred_and_an_unchanged_start_keeps_its_outcome():
+    [unrecorded] = read_occurrences(plan_item(start=den(2, 16)), engine=ENGINE)
+    assert unrecorded.status == "planned"
+    rows = {(5, MONDAY): [ledger_row(started_at=den(2, 8), recorded_at=den(2, 9))]}
+    [unchanged] = read_occurrences(plan_item(start=den(2, 8)), ledger=rows, engine=ENGINE)
+    assert (unchanged.status, unchanged.outcome) == ("done", "ok")
 
 
 def test_a_past_occurrence_reads_done_from_its_ledger_row():
