@@ -179,6 +179,7 @@ LEDGER = (
         "ef1659a8cae3d658243eea86056f11370ed61b8bdd8856bf20c8a2bd2d72f10b",
     ),
     (349, "349-unused-logins-leave.sql", "3a1c3b948fa2b116b9aae39a03a92a5000fbe0e6361c8b0df60c161c08757d25"),
+    (350, "350-chart-data-projections.sql", "82e34fce326298c8e77c0035800f417b2adcb7673e2567ca6e49c389f96b115e"),
 )
 
 

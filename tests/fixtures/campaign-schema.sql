@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/349-unused-logins-leave.sql 3a1c3b948fa2b116b9aae39a03a92a5000fbe0e6361c8b0df60c161c08757d25
+-- Campaign schema: db/migrations/351-chart-function-grants.sql 840645c631967b8c6a19f1074ecb0cb1ff9d6322b9d692a7cea0c600a2443c1b
 --
 -- PostgreSQL database dump
 --
@@ -7352,7 +7352,12 @@ ALTER FUNCTION verdify_grafana_runtime.fn_forecast_correction(param text, lead_h
 CREATE FUNCTION verdify_grafana_runtime.fn_lighting_policy(p_ts timestamp with time zone DEFAULT now(), p_greenhouse_id text DEFAULT 'vallery'::text) RETURNS TABLE(greenhouse_id text, ts timestamp with time zone, local_date date, target_dli double precision, target_ppfd_umol_m2_s double precision, target_light_hours integer, sunrise_hour integer, natural_sunset_hour integer, cutoff_hour integer, max_crop_name text, max_crop_stage text, source_chain text, controller_contract text)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-    AS $_$ SELECT * FROM public.fn_lighting_policy($1,$2) $_$;
+    AS $$
+    SELECT greenhouse_id, ts, local_date, target_dli, target_ppfd_umol_m2_s, target_light_hours,
+           NULL::integer, NULL::integer, NULL::integer, max_crop_name, max_crop_stage,
+           source_chain, controller_contract
+      FROM public.fn_lighting_policy(p_ts, p_greenhouse_id)
+$$;
 
 
 ALTER FUNCTION verdify_grafana_runtime.fn_lighting_policy(p_ts timestamp with time zone, p_greenhouse_id text) OWNER TO verdify;
@@ -7388,7 +7393,11 @@ ALTER FUNCTION verdify_grafana_runtime.fn_planner_scorecard(p_date date) OWNER T
 CREATE FUNCTION verdify_grafana_runtime.fn_read_v_band_curve() RETURNS TABLE(ts timestamp with time zone, greenhouse_id text, temp_low double precision, temp_target double precision, temp_high double precision, vpd_low double precision, vpd_target double precision, vpd_high double precision, vpd_target_center double precision, vpd_target_south double precision, vpd_target_west double precision, vpd_target_east double precision, solar_phase double precision)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-    AS $$ SELECT "ts", "greenhouse_id", "temp_low", "temp_target", "temp_high", "vpd_low", "vpd_target", "vpd_high", "vpd_target_center", "vpd_target_south", "vpd_target_west", "vpd_target_east", "solar_phase" FROM public.v_band_curve $$;
+    AS $$
+    SELECT ts, greenhouse_id, temp_low, temp_target, temp_high, vpd_low, vpd_target, vpd_high,
+           vpd_target_center, vpd_target_south, vpd_target_west, vpd_target_east, NULL::double precision
+      FROM public.v_band_curve
+$$;
 
 
 ALTER FUNCTION verdify_grafana_runtime.fn_read_v_band_curve() OWNER TO verdify;
@@ -15247,8 +15256,8 @@ CREATE VIEW verdify_grafana_runtime.climate WITH (security_barrier='true') AS
     precip_intensity_in_h,
     lightning_count,
     lightning_avg_dist_mi,
-    solar_altitude_deg,
-    solar_azimuth_deg,
+    NULL::double precision AS solar_altitude_deg,
+    NULL::double precision AS solar_azimuth_deg,
     hydro_ec_us_cm,
     hydro_orp_mv,
     hydro_ph,
@@ -15264,10 +15273,10 @@ CREATE VIEW verdify_grafana_runtime.climate WITH (security_barrier='true') AS
     intake_vpd,
     outdoor_illuminance,
     greenhouse_id,
-    solar_phase,
-    solar_sunrise_min,
-    solar_noon_min,
-    solar_sunset_min,
+    NULL::double precision AS solar_phase,
+    NULL::integer AS solar_sunrise_min,
+    NULL::integer AS solar_noon_min,
+    NULL::integer AS solar_sunset_min,
     house_temp_target_f,
     house_temp_delta_f,
     house_vpd_target,
@@ -15794,8 +15803,8 @@ CREATE VIEW verdify_grafana_runtime.v_climate_merged WITH (security_barrier='tru
     outdoor_temp_f,
     outdoor_rh_pct,
     solar_w_m2,
-    solar_alt,
-    solar_az,
+    NULL::double precision AS solar_alt,
+    NULL::double precision AS solar_az,
     wind_mph,
     pressure_hpa,
     outdoor_lux,
@@ -21590,28 +21599,52 @@ REVOKE ALL ON FUNCTION public.fn_runtime_ordinary_boundary_digest(p_login_name t
 -- Name: FUNCTION fn_solar_altitude(target_ts timestamp with time zone); Type: ACL; Schema: public; Owner: verdify
 --
 
+REVOKE ALL ON FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) FROM verdify;
+GRANT ALL ON FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) TO verdify_api_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) TO verdify_ingestor_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) TO verdify_mcp_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) TO verdify_dashboard_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) TO verdify_experiment_v2_owner;
 
 
 --
 -- Name: FUNCTION fn_solar_phase(target_ts timestamp with time zone); Type: ACL; Schema: public; Owner: verdify
 --
 
+REVOKE ALL ON FUNCTION public.fn_solar_phase(target_ts timestamp with time zone) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.fn_solar_phase(target_ts timestamp with time zone) FROM verdify;
+GRANT ALL ON FUNCTION public.fn_solar_phase(target_ts timestamp with time zone) TO verdify_api_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_phase(target_ts timestamp with time zone) TO verdify_ingestor_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_phase(target_ts timestamp with time zone) TO verdify_mcp_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_phase(target_ts timestamp with time zone) TO verdify_dashboard_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_phase(target_ts timestamp with time zone) TO verdify_experiment_v2_owner;
 
 
 --
 -- Name: FUNCTION fn_solar_sunrise_hour(target_ts timestamp with time zone); Type: ACL; Schema: public; Owner: verdify
 --
 
+REVOKE ALL ON FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone) FROM verdify;
+GRANT ALL ON FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone) TO verdify_api_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone) TO verdify_ingestor_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone) TO verdify_mcp_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone) TO verdify_dashboard_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone) TO verdify_experiment_v2_owner;
 
 
 --
 -- Name: FUNCTION fn_solar_sunset_hour(target_ts timestamp with time zone); Type: ACL; Schema: public; Owner: verdify
 --
 
+REVOKE ALL ON FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) FROM verdify;
+GRANT ALL ON FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) TO verdify_api_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) TO verdify_ingestor_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) TO verdify_mcp_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) TO verdify_dashboard_runtime;
+GRANT ALL ON FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) TO verdify_experiment_v2_owner;
 
 
 --

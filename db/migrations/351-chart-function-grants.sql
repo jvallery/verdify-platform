@@ -1,5 +1,5 @@
 -- 351: give the solar calculation helpers explicit runtime grants.
--- Existing non-chart roles retain their effective EXECUTE; new roles receive none by default.
+-- Existing invoker services retain EXECUTE; other roles receive none by default.
 -- No function definition or stored row changes. Qualification exercises the existing callers.
 -- Rollback: a forward migration restores the four PUBLIC grants and reseals the runtime receipts.
 SET LOCAL search_path = pg_catalog, public, pg_temp;
@@ -26,12 +26,13 @@ BEGIN
     THEN RAISE EXCEPTION '351 refuses an unqualified predecessor'; END IF;
 END $predecessor$;
 
--- Capture effective rights before removing PUBLIC. This includes callers through invoker functions and views,
--- refresh and backup logins, as well as the direct service callers. PostgreSQL's predefined roles receive none.
+-- These duties read climate and call the invoker band/lighting functions. The experiment owner also has a
+-- direct fn_crop_band_value grant. Definer facade callers need no grant to an underlying helper.
+-- Exporter and backup logins receive none: their duties do not call these helpers and their hooks forbid
+-- unrelated direct ACL dependencies. The equipment collector likewise keeps its fixed function inventory.
 DO $grants$
 DECLARE
     helper regprocedure;
-    reader name;
 BEGIN
     FOREACH helper IN ARRAY ARRAY[
         'public.fn_solar_altitude(timestamptz)'::regprocedure,
@@ -39,13 +40,8 @@ BEGIN
         'public.fn_solar_sunrise_hour(timestamptz)'::regprocedure,
         'public.fn_solar_sunset_hour(timestamptz)'::regprocedure
     ] LOOP
-        FOR reader IN SELECT rolname FROM pg_roles
-            WHERE rolname !~ '^pg_' AND rolname NOT IN ('verdify_grafana_runtime', 'verdify_grafana_runtime_login')
-              AND has_function_privilege(oid, helper, 'EXECUTE')
-            ORDER BY rolname
-        LOOP
-            EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', helper, reader);
-        END LOOP;
+        EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO verdify_api_runtime, verdify_ingestor_runtime,
+            verdify_mcp_runtime, verdify_dashboard_runtime, verdify_experiment_v2_owner', helper);
         EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, verdify_grafana_runtime, verdify_grafana_runtime_login', helper);
         IF has_function_privilege('verdify_grafana_runtime_login', helper, 'EXECUTE') THEN
             RAISE EXCEPTION '351 found an additional chart grant on %', helper;

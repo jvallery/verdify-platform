@@ -1,0 +1,47 @@
+{
+  "migration": "350-chart-data-projections.sql",
+  "measured_at": "2026-12-27T02:05:48Z",
+  "before": {
+    "api": "12f3e666382beb976844849f07a504915479ac7c5ab5bfb9d3a08ab69ea522c2",
+    "ingestor": "a9fdf8ad79406705a8caec23d6f8e2a2eae49f2cb3aa4aaab58fb58938e0d20b",
+    "mcp": "bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080"
+  },
+  "qualified_successor": {
+    "api": "12f3e666382beb976844849f07a504915479ac7c5ab5bfb9d3a08ab69ea522c2",
+    "ingestor": "a9fdf8ad79406705a8caec23d6f8e2a2eae49f2cb3aa4aaab58fb58938e0d20b",
+    "mcp": "bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080"
+  },
+  "after_rollback": {
+    "api": "12f3e666382beb976844849f07a504915479ac7c5ab5bfb9d3a08ab69ea522c2",
+    "ingestor": "a9fdf8ad79406705a8caec23d6f8e2a2eae49f2cb3aa4aaab58fb58938e0d20b",
+    "mcp": "bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080"
+  },
+  "exact_final_migration_sha256": "82e34fce326298c8e77c0035800f417b2adcb7673e2567ca6e49c389f96b115e",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "36850856b54faa93eae60c2dfc781a38c554ec66480463acf0829e19b38e7e97",
+  "qualification_source_sha256": "bab25bfb32dc60ccc20edea21518875bc821eae4dff82c249a25a7d8d9a936f3",
+  "compressed_readers": {
+    "reads": 30,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 349,
+    "ledger_max_seq": 349,
+    "ledger_sha256": "f478326de5f161cbc2dd986bccabca6670f59b1e771b885c316988e587a02502"
+  }
+}

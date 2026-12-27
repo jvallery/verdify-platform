@@ -1,10 +1,14 @@
 """Chart facades keep their row contracts, with unavailable solar metadata represented by NULL."""
 
 import os
+import subprocess
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
+import yaml
+from test_dashboard_db_role_hooks import maintenance
 from test_dashboard_db_settings_reads import scenario
 
 from verdify_services.vpd_envelope import ENVELOPE_RANGE_SQL
@@ -78,6 +82,7 @@ def test_chart_rows_keep_types_and_values_except_unavailable_fields(campaign_dsn
                 "SELECT solar_phase FROM public.v_band_curve LIMIT 1",
                 "SELECT solar_phase FROM public.mv_band_curve LIMIT 1",
                 "SELECT * FROM public.fn_lighting_policy(now(), 'vallery')",
+                "SELECT * FROM public.fn_realized_solar_night_dryout(CURRENT_DATE, CURRENT_DATE, 'vallery')",
                 *(f"SELECT public.{helper}(now())" for helper in HELPERS),
             ):
                 with pytest.raises(asyncpg.InsufficientPrivilegeError):
@@ -100,6 +105,11 @@ def test_chart_rows_keep_types_and_values_except_unavailable_fields(campaign_dsn
 
 def test_existing_callers_keep_results_after_explicit_helper_grants(campaign_dsn):
     async def body(owner, _):
+        await owner.execute(
+            "INSERT INTO public.crop_band_anchors (crop_type, series, anchor, value, greenhouse_id, season, growth_stage) "
+            "SELECT 'house', 'temp_low', anchor, value, 'vallery', 'all', 'default' "
+            "FROM (VALUES ('sr', 65), ('sm', 70), ('ss', 63), ('mid', 60)) AS a(anchor,value)"
+        )
         fixture = Path(__file__).resolve().parents[1] / "db/qualification/351-chart-function-callers.sql"
         await owner.execute(fixture.read_text())
         # A new role cannot call a helper through PUBLIC; the grant rehearsal left no extra right.
@@ -131,5 +141,57 @@ def test_all_granted_chart_surfaces_with_solar_metadata_are_accounted_for(campai
                 GRAFANA,
             )
             assert row["owner"] == "verdify" and row["reads"] and "security_barrier=true" in row["reloptions"]
+
+    scenario(campaign_dsn, body)
+
+
+def test_maintenance_duties_work_without_unrelated_helper_grants(campaign_dsn):
+    async def body(owner, _):
+        root = Path(__file__).resolve().parents[1]
+        exporter = next(
+            doc
+            for doc in yaml.safe_load_all((root / "deploy/k8s/base/db-exporter.yaml").read_text())
+            if doc["kind"] == "ConfigMap"
+        )
+        queries = yaml.safe_load(exporter["data"]["queries.yaml"])
+        names = ", ".join(f"public.{helper}(timestamptz)" for helper in HELPERS)
+        dump_bin = Path(os.environ["SCORECARD_TEST_PG_BIN"]) / "pg_dump"
+        parts = urlsplit(campaign_dsn)
+        dump_dsn = parts._replace(netloc=f"verdify_db_dump_runtime_login@{parts.hostname}:{parts.port}").geturl()
+        try:
+            for public_access in (True, False):
+                await owner.execute(
+                    f"GRANT EXECUTE ON FUNCTION {names} TO PUBLIC"
+                    if public_access
+                    else f"REVOKE EXECUTE ON FUNCTION {names} FROM PUBLIC"
+                )
+                assert await owner.fetchval("SELECT " + maintenance.exporter_sql())
+                for duty in maintenance.BACKUP_DUTIES:
+                    assert await owner.fetchval("SELECT " + maintenance.backup_sql(duty))
+                login = await asyncpg.connect(campaign_dsn, user="verdify_db_exporter_runtime_login")
+                try:
+                    for config in queries.values():
+                        await login.fetch(config["query"])
+                    for query in ("SELECT * FROM pg_stat_database", "SELECT * FROM pg_stat_bgwriter"):
+                        await login.fetch(query)
+                finally:
+                    await login.close()
+                # pg_dump reads catalog definitions, not the solar calculation helpers.
+                result = subprocess.run(
+                    [str(dump_bin), "--schema-only", "--dbname", dump_dsn], capture_output=True, text=True, check=False
+                )
+                assert result.returncode == 0, result.stderr
+                assert "PostgreSQL database dump complete" in result.stdout
+        finally:
+            await owner.execute(f"REVOKE EXECUTE ON FUNCTION {names} FROM PUBLIC")
+        for login in (
+            "verdify_db_exporter_runtime_login",
+            "verdify_db_dump_runtime_login",
+            "verdify_db_base_backup_runtime_login",
+        ):
+            for helper in HELPERS:
+                assert not await owner.fetchval(
+                    "SELECT has_function_privilege($1,$2,'EXECUTE')", login, f"public.{helper}(timestamptz)"
+                )
 
     scenario(campaign_dsn, body)
