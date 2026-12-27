@@ -57,11 +57,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential gcc \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# Third-party needs: asyncpg (DB) + pydantic/PyYAML (verdify_schemas.tunable_registry
-# and the verdify_schemas package __init__ import-closure require them). Pinned
-# majors keep the image reproducible without dragging in the full ingestor
-# requirements closure.
-RUN pip install --no-cache-dir --prefix=/install asyncpg "pydantic>=2,<3" "PyYAML>=6,<7"
+# Only the setpoint-server group, at the versions and hashes in uv.lock.
+# Wheels avoid unchecked source-build dependencies; --ignore-installed ensures
+# every runtime dependency lands in /install even if the builder already has it.
+COPY ci/gha/uv-requirements.txt pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir --no-deps --require-hashes -r uv-requirements.txt \
+    && uv export -q --frozen --only-group setpoint-server -o requirements.txt \
+    && pip install --no-cache-dir --ignore-installed --require-hashes --only-binary=:all: \
+        --prefix=/install -r requirements.txt
 
 FROM base AS final
 WORKDIR /app
@@ -97,9 +100,8 @@ ARG GIT_REF=unknown
 ENV VERDIFY_GIT_SHA=$GIT_SHA \
     VERDIFY_BUILD_TIME=$BUILD_TIME \
     VERDIFY_GIT_REF=$GIT_REF
+# The managed build script supplies the reserved revision and created labels.
 LABEL org.opencontainers.image.source="https://github.com/jvallery/verdify-platform" \
-      org.opencontainers.image.revision=$GIT_SHA \
-      org.opencontainers.image.created=$BUILD_TIME \
       org.opencontainers.image.title="verdify-setpoint-server"
 
 EXPOSE 8200

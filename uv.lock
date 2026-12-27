@@ -1891,6 +1891,11 @@ pins-check = [
     { name = "pytest" },
     { name = "pyyaml" },
 ]
+setpoint-server = [
+    { name = "asyncpg" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
 
 [package.metadata]
 
@@ -1951,6 +1956,11 @@ mcp = [
 ]
 pins-check = [
     { name = "pytest", specifier = ">=9.0" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
+]
+setpoint-server = [
+    { name = "asyncpg", specifier = ">=0.29,<1" },
+    { name = "pydantic", specifier = ">=2.8,<3" },
     { name = "pyyaml", specifier = ">=6.0,<7" },
 ]
 

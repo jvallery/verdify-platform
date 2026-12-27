@@ -9,6 +9,7 @@ SELECTED_DOCKERFILES = (
     "api/Dockerfile",
     "mcp/Dockerfile",
     "ingestor/Dockerfile",
+    "scripts/Dockerfile.setpoint-server",
 )
 
 
@@ -49,7 +50,7 @@ def test_lab_publisher_leaves_the_reserved_labels_to_the_build_script():
     # The build script writes the revision and creation date labels from the
     # checkout it builds (kaniko --label); a LABEL line in the recipe would
     # override them with build args the workflow does not pass to this image.
-    # The api, mcp and ingestor recipes leave those two labels to the build
+    # The selected runtime recipes leave those two labels to the build
     # script too (SELECTED_DOCKERFILES above); this file keeps source and
     # title, and the git args and env for the runtime.
     dockerfile = (REPO_ROOT / "scripts/Dockerfile.lab-publisher").read_text()
@@ -76,7 +77,10 @@ def test_runtime_images_carry_their_revision_and_run_as_the_deployed_user():
     for relative in SELECTED_DOCKERFILES:
         dockerfile = (REPO_ROOT / relative).read_text()
         assert "ENV VERDIFY_GIT_SHA=$GIT_SHA" in dockerfile
-        manifest = REPO_ROOT / "deploy/k8s/base" / f"{relative.split('/')[0]}-deployment.yaml"
+        if relative == "scripts/Dockerfile.setpoint-server":
+            manifest = REPO_ROOT / "deploy/k8s/components/setpoint-server/setpoint-server.yaml"
+        else:
+            manifest = REPO_ROOT / "deploy/k8s/base" / f"{relative.split('/')[0]}-deployment.yaml"
         deployment = next(d for d in yaml.safe_load_all(manifest.read_text()) if d and d["kind"] == "Deployment")
         user = deployment["spec"]["template"]["spec"]["securityContext"]["runAsUser"]
         # A different numeric user cannot open appuser's private home, where asyncpg looks for its SSL files.

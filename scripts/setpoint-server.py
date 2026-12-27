@@ -30,7 +30,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import asyncpg
@@ -68,6 +68,10 @@ _db_pool = None
 _ha_token = None
 _main_loop: asyncio.AbstractEventLoop | None = None
 _light_state = {"main": None, "grow": None}  # True=on, False=off, None=unknown
+# Serialize each light's command, confirmation and recording, including cache
+# refreshes that could otherwise overwrite a just-confirmed state. Health only
+# snapshots the cache and never waits for these device-operation locks.
+_light_locks = {name: threading.Lock() for name in LIGHTS}
 
 # A new pod's first outbound requests can time out for several seconds. The start-up read of each light's state is
 # retried while it is unknown, every LIGHT_READ_RETRY_S for LIGHT_READ_WINDOW_S, then both lights are read again
@@ -76,6 +80,7 @@ _light_state = {"main": None, "grow": None}  # True=on, False=off, None=unknown
 LIGHT_READ_RETRY_S = 5.0
 LIGHT_READ_WINDOW_S = 60.0
 LIGHT_RECHECK_AFTER_S = 90.0
+DB_WRITE_TIMEOUT_S = 5.0
 
 
 def load_token() -> str:
@@ -145,13 +150,13 @@ def ha_get_state(entity_id: str) -> str | None:
 def read_light_states(only_unknown: bool) -> bool:
     """Read the lights from HA (GET only) and cache what answers; True when both are known."""
     for name, cfg in LIGHTS.items():
-        if only_unknown and _light_state[name] is not None:
-            continue
-        state = ha_get_state(cfg["ha_entity"])
-        if state in ("on", "off"):
-            if not only_unknown or _light_state[name] is None:
+        with _light_locks[name]:
+            if only_unknown and _light_state[name] is not None:
+                continue
+            state = ha_get_state(cfg["ha_entity"])
+            if state in ("on", "off"):
                 _light_state[name] = state == "on"
-            log.info("Light state: %s = %s", name, state)
+                log.info("Light state: %s = %s", name, state)
     return all(value is not None for value in _light_state.values())
 
 
@@ -165,22 +170,25 @@ async def settle_light_states(sleep=asyncio.sleep, clock=time.monotonic) -> None
     log.info("Light states after start: %s", dict(_light_state))
 
 
-async def record_state_change(equipment: str, is_on: bool) -> None:
-    """Write state change to equipment_state table."""
+async def record_state_change(equipment: str, is_on: bool) -> bool:
+    """Return True only after writing the state change to equipment_state."""
     global _db_pool
     if _db_pool is None:
-        return
+        return False
     try:
-        async with _db_pool.acquire() as conn:
-            await conn.execute(
-                "INSERT INTO v_runtime_equipment_state_write (ts, equipment, state) VALUES ($1, $2, $3)",
-                datetime.now(UTC),
-                equipment,
-                is_on,
-            )
+        async with asyncio.timeout(DB_WRITE_TIMEOUT_S):
+            async with _db_pool.acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO v_runtime_equipment_state_write (ts, equipment, state) VALUES ($1, $2, $3)",
+                    datetime.now(UTC),
+                    equipment,
+                    is_on,
+                )
         log.info("State recorded: %s → %s", equipment, "ON" if is_on else "OFF")
+        return True
     except Exception as e:
         log.error("DB write failed: %s", e)
+        return False
 
 
 def record_state_change_sync(equipment: str, is_on: bool) -> bool:
@@ -190,8 +198,9 @@ def record_state_change_sync(equipment: str, is_on: bool) -> bool:
         return False
     try:
         future = asyncio.run_coroutine_threadsafe(record_state_change(equipment, is_on), _main_loop)
-        future.result(timeout=5)
-        return True
+        # The coroutine owns the timeout and finishes cancellation/connection
+        # cleanup before returning. Keep the light lock until that has happened.
+        return future.result()
     except Exception as e:
         log.error("DB write failed: %s", e)
         return False
@@ -229,6 +238,10 @@ def get_db_url() -> str:
 class LutronHandler(BaseHTTPRequestHandler):
     """HTTP request handler for grow light control (#1656 retired the /setpoints route)."""
 
+    # StreamRequestHandler applies this to the accepted socket, including the
+    # initial request/header read, so idle clients cannot keep a thread forever.
+    timeout = 5.0
+
     def log_message(self, format, *args):
         log.info(format, *args)
 
@@ -243,9 +256,11 @@ class LutronHandler(BaseHTTPRequestHandler):
             # Fetch current state from HA
             result = {}
             for name, cfg in LIGHTS.items():
-                state = ha_get_state(cfg["ha_entity"])
-                result[name] = {"state": state, "entity": cfg["ha_entity"]}
-                _light_state[name] = state == "on" if state else None
+                with _light_locks[name]:
+                    state = ha_get_state(cfg["ha_entity"])
+                    result[name] = {"state": state, "entity": cfg["ha_entity"]}
+                    if state in ("on", "off"):
+                        _light_state[name] = state == "on"
             self._respond(200, result)
 
         elif self.path == "/health":
@@ -271,6 +286,11 @@ class LutronHandler(BaseHTTPRequestHandler):
             self._respond(400, {"error": f"unknown action: {action}. Use on or off"})
             return
 
+        with _light_locks[name]:
+            self._switch_light(name, action)
+
+    def _switch_light(self, name: str, action: str):
+        """Run the complete light operation while its lock is held."""
         cfg = LIGHTS[name]
         service = f"turn_{action}"
         success = ha_call(service, cfg["ha_entity"])
@@ -326,7 +346,7 @@ async def main():
     log.info("DB pool ready")
 
     # Run HTTP server in a thread
-    server = HTTPServer((LISTEN_HOST, LISTEN_PORT), LutronHandler)
+    server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), LutronHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     log.info("HTTP server listening on %s:%d", LISTEN_HOST, LISTEN_PORT)

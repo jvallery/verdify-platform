@@ -14,14 +14,17 @@ no docker socket, and they prove:
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import json
 import runpy
+import socket
 import sys
 import threading
 import urllib.error
 import urllib.request
-from http.server import HTTPServer
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import ModuleType
 
@@ -118,7 +121,7 @@ def test_script_has_no_subprocess_docker_or_psql_prefix_resolution(setpoint_modu
 
 
 def _serve(module_globals, setpoint_module):
-    server = HTTPServer(("127.0.0.1", 0), setpoint_module["LutronHandler"])
+    server = setpoint_module["ThreadingHTTPServer"](("127.0.0.1", 0), setpoint_module["LutronHandler"])
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread
@@ -135,6 +138,7 @@ def test_setpoints_route_is_retired(module_globals, setpoint_module):
     finally:
         if server is not None:
             server.shutdown()
+            server.server_close()
 
 
 def test_health_endpoint_unchanged(module_globals, setpoint_module):
@@ -150,6 +154,210 @@ def test_health_endpoint_unchanged(module_globals, setpoint_module):
     finally:
         if server is not None:
             server.shutdown()
+            server.server_close()
+
+
+@pytest.fixture
+def local_server(module_globals, setpoint_module, monkeypatch):
+    # Every network dependency is replaced before opening the loopback listener.
+    monkeypatch.setitem(module_globals, "ha_call", lambda *_args: True)
+    monkeypatch.setitem(module_globals, "ha_confirm_state", lambda *_args: True)
+    monkeypatch.setitem(module_globals, "ha_get_state", lambda *_args: "off")
+    monkeypatch.setitem(module_globals, "_light_state", {"main": None, "grow": None})
+    server, thread = _serve(module_globals, setpoint_module)
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def _request(base, path, method="GET", timeout=2):
+    request = urllib.request.Request(base + path, method=method)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        assert response.status == 200
+        return json.load(response)
+
+
+@pytest.fixture
+def database_loop(module_globals, monkeypatch):
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    monkeypatch.setitem(module_globals, "_main_loop", loop)
+    try:
+        yield loop
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=2)
+        loop.close()
+
+
+@pytest.mark.parametrize("database", ["written", "failed", "missing"])
+def test_light_response_reports_the_actual_database_result(
+    local_server, database_loop, module_globals, monkeypatch, database
+):
+    writes = []
+
+    class Connection:
+        async def execute(self, query, timestamp, equipment, state):
+            if database == "failed":
+                raise RuntimeError("write failed")
+            writes.append((equipment, state))
+            return "INSERT 0 1"
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield Connection()
+
+    monkeypatch.setitem(module_globals, "_db_pool", None if database == "missing" else Pool())
+    result = _request(local_server[0], "/lights/main/on", "POST")
+    assert result["success"] is True
+    assert result["confirmed_state"] == "on"
+    assert result["db_recorded"] is (database == "written")
+    assert writes == ([("grow_light_main", True)] if database == "written" else [])
+
+
+def test_database_timeout_finishes_cleanup_before_next_switch(local_server, database_loop, module_globals, monkeypatch):
+    cancelling = threading.Event()
+    release = threading.Event()
+    second_waiting = threading.Event()
+    operations = []
+
+    class ObservedLock:
+        def __init__(self):
+            self.lock = threading.Lock()
+
+        def __enter__(self):
+            if not self.lock.acquire(blocking=False):
+                second_waiting.set()
+                self.lock.acquire()
+
+        def __exit__(self, *_args):
+            self.lock.release()
+
+    class Connection:
+        async def execute(self, _query, _timestamp, _equipment, state):
+            if state:
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelling.set()
+                    assert await asyncio.to_thread(release.wait, 3)
+                    operations.append("cleanup")
+            else:
+                operations.append("record_off")
+            return "INSERT 0 1"
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield Connection()
+
+    def call(service, _entity):
+        operations.append(service)
+        return True
+
+    monkeypatch.setitem(module_globals, "_db_pool", Pool())
+    monkeypatch.setitem(module_globals, "DB_WRITE_TIMEOUT_S", 0.05)
+    monkeypatch.setitem(module_globals, "ha_call", call)
+    monkeypatch.setitem(module_globals["_light_locks"], "main", ObservedLock())
+    base, _ = local_server
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(_request, base, "/lights/main/on", "POST")
+        try:
+            assert cancelling.wait(timeout=2)
+            second = executor.submit(_request, base, "/lights/main/off", "POST")
+            assert second_waiting.wait(timeout=2)
+            assert operations == ["turn_on"]
+            assert not first.done()
+            assert _request(base, "/health")["status"] == "ok"
+        finally:
+            release.set()
+        assert first.result(timeout=2)["db_recorded"] is False
+        assert second.result(timeout=2)["db_recorded"] is True
+    assert operations == ["turn_on", "cleanup", "turn_off", "record_off"]
+
+
+@pytest.mark.parametrize("observation", ["unavailable", "unknown", None])
+def test_unsuccessful_light_read_preserves_confirmed_cache(local_server, module_globals, monkeypatch, observation):
+    monkeypatch.setitem(module_globals, "record_state_change_sync", lambda *_args: True)
+    base, _ = local_server
+    assert _request(base, "/lights/main/on", "POST")["confirmed_state"] == "on"
+    monkeypatch.setitem(module_globals, "ha_get_state", lambda *_args: observation)
+    assert _request(base, "/lights")["main"]["state"] == observation
+    assert _request(base, "/health")["lights"]["main"] is True
+
+
+def test_idle_connection_does_not_block_health_and_is_closed(local_server, setpoint_module, monkeypatch):
+    accepted = threading.Event()
+    handler = setpoint_module["LutronHandler"]
+    original_setup = handler.setup
+
+    def setup(self):
+        original_setup(self)
+        accepted.set()
+
+    monkeypatch.setattr(handler, "setup", setup)
+    monkeypatch.setattr(handler, "timeout", 0.5)
+    base, server = local_server
+    with socket.create_connection(server.server_address, timeout=2) as idle:
+        assert accepted.wait(timeout=2)
+        assert _request(base, "/health", timeout=0.2) == {"status": "ok", "lights": {"main": None, "grow": None}}
+        assert idle.recv(1) == b""
+
+
+@pytest.mark.parametrize("pause_at", ["call", "confirm", "record"])
+def test_parallel_switches_do_not_interleave_and_health_stays_available(
+    local_server, module_globals, monkeypatch, pause_at
+):
+    entered = threading.Event()
+    release = threading.Event()
+    second_waiting = threading.Event()
+    operations = []
+
+    class ObservedLock:
+        def __init__(self):
+            self.lock = threading.Lock()
+
+        def __enter__(self):
+            if not self.lock.acquire(blocking=False):
+                second_waiting.set()
+                self.lock.acquire()
+
+        def __exit__(self, *_args):
+            self.lock.release()
+
+    def step(stage, action):
+        operations.append((stage, action))
+        if stage == pause_at and action == "on":
+            entered.set()
+            assert release.wait(timeout=3)
+        return True
+
+    monkeypatch.setitem(module_globals["_light_locks"], "main", ObservedLock())
+    monkeypatch.setitem(module_globals, "ha_call", lambda service, _entity: step("call", service.removeprefix("turn_")))
+    monkeypatch.setitem(module_globals, "ha_confirm_state", lambda _entity, state: step("confirm", state))
+    monkeypatch.setitem(
+        module_globals, "record_state_change_sync", lambda _equipment, state: step("record", "on" if state else "off")
+    )
+    base, _ = local_server
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(_request, base, "/lights/main/on", "POST")
+        try:
+            assert entered.wait(timeout=2)
+            second = executor.submit(_request, base, "/lights/main/off", "POST")
+            assert second_waiting.wait(timeout=2)
+            assert all(action == "on" for _, action in operations)
+            assert _request(base, "/health")["status"] == "ok"
+        finally:
+            release.set()
+        assert first.result(timeout=2)["db_recorded"] is True
+        assert second.result(timeout=2)["db_recorded"] is True
+    assert operations == [(stage, action) for action in ("on", "off") for stage in ("call", "confirm", "record")]
+    assert module_globals["_light_state"]["main"] is False
 
 
 # ── 4. rendered prod workload contract ───────────────────────────────────────
