@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import campaign_schema as campaign
 import pytest
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, HTTPException
 from test_contact_mail import main
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -84,3 +84,48 @@ async def scenario(monkeypatch, dsn) -> None:
 
 def test_the_form_stores_a_message_and_two_servers_mail_each_waiting_one_once(monkeypatch, campaign_dsn):
     asyncio.run(scenario(monkeypatch, campaign_dsn))
+
+
+@pytest.mark.parametrize("same_network, limit", [(True, 5), (False, 4)])
+def test_parallel_submissions_obey_network_and_email_limits(monkeypatch, campaign_dsn, same_network, limit):
+    async def parallel():
+        owner = await asyncpg.connect(campaign_dsn, user=campaign.OWNER)
+        try:
+            await campaign.empty(owner)
+        finally:
+            await owner.close()
+        # Independent database sessions exercise the same boundary as API replicas.
+        pool = await asyncpg.create_pool(campaign_dsn, user="verdify_api_runtime_login", min_size=8, max_size=8)
+        monkeypatch.setattr(main, "pool", pool)
+        monkeypatch.delenv("VERDIFY_TURNSTILE_SECRET", raising=False)
+
+        async def parsed(request):
+            return main.PublicContactSubmission(
+                name="Visitor", email=request.email, message="A message long enough."
+            ), False
+
+        monkeypatch.setattr(main, "_parse_contact_submission", parsed)
+
+        async def visit(n):
+            address = f"2001:db8:1:2::{n + 1}" if same_network else f"2001:db8:{n + 1}:2::1"
+            email = (
+                f"visitor{n}@example.org"
+                if same_network
+                else ("Visitor@example.org" if n % 2 else "visitor@example.org")
+            )
+            request = SimpleNamespace(headers={}, client=SimpleNamespace(host=address), email=email)
+            try:
+                await main.public_contact_submission(request, BackgroundTasks())
+                return 202
+            except HTTPException as exc:
+                return exc.status_code
+
+        try:
+            results = await asyncio.gather(*(visit(n) for n in range(12)))
+            assert sorted(results) == [202] * limit + [429] * (12 - limit)
+            async with pool.acquire() as conn:
+                assert await conn.fetchval(f"SELECT count(*) FROM {TABLE}") == limit
+        finally:
+            await pool.close()
+
+    asyncio.run(parallel())

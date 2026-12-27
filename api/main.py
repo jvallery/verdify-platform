@@ -181,6 +181,7 @@ CONTACT_NOTIFY_SUBJECT_PREFIX = "Verdify contact"
 CONTACT_RETRY_INTERVAL_S = 600.0
 CONTACT_MAX_PER_IP_HOUR = 5
 CONTACT_MAX_PER_EMAIL_DAY = 4
+CONTACT_MAX_BODY_BYTES = 10 * 1024
 PUBLIC_CAMERA_IDS = {"greenhouse_1", "greenhouse_2"}
 FRIGATE_BASE_URL_ENV = "VERDIFY_FRIGATE_PUBLIC_BASE_URL"
 CAMERA_MAX_JPEG_BYTES = 8 * 1024 * 1024
@@ -325,6 +326,13 @@ def _contact_ip_hash(ip: str) -> str:
     """Keyed with the form's own secret, so that a stored hash does not give its address away. Every API pod holds it,
     because none starts without it. A new secret only starts the hourly count again."""
     key = os.environ.get("VERDIFY_TURNSTILE_SECRET", "").strip()
+    if ip != "unknown":
+        address = ipaddress.ip_address(ip)
+        if isinstance(address, ipaddress.IPv6Address):
+            if address.ipv4_mapped:
+                ip = str(address.ipv4_mapped)
+            else:
+                ip = str(ipaddress.ip_network(f"{address}/64", strict=False))
     return hmac.new(key.encode(), f"contact-ip:{ip}".encode(), hashlib.sha256).hexdigest()
 
 
@@ -672,14 +680,19 @@ class PublicContactSubmission(BaseModel):
 
 async def _parse_contact_submission(request: Request) -> tuple[PublicContactSubmission, bool]:
     content_type = (request.headers.get("Content-Type") or "").lower()
+    # Check the stream itself: Content-Length can be absent or inaccurate.
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > CONTACT_MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="Contact submission is too large")
+        body.extend(chunk)
     try:
         if "application/json" in content_type:
-            return PublicContactSubmission.model_validate(await request.json()), False
+            return PublicContactSubmission.model_validate(json.loads(body)), False
 
-        body = (await request.body()).decode("utf-8")
         form_data = {
             key: values[-1] if values else ""
-            for key, values in urllib.parse.parse_qs(body, keep_blank_values=True).items()
+            for key, values in urllib.parse.parse_qs(body.decode("utf-8"), keep_blank_values=True).items()
         }
         return PublicContactSubmission.model_validate(form_data), True
     except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as exc:
@@ -861,7 +874,11 @@ async def public_contact_submission(request: Request, background: BackgroundTask
         "turnstile_configured": bool(os.environ.get("VERDIFY_TURNSTILE_SECRET", "").strip()),
     }
 
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction(isolation="read_committed"):
+        # A short, shared transaction serializes this low-volume form across
+        # API replicas. Both counts and the insert see earlier accepted messages;
+        # verification and mail stay outside the lock. Rollback releases it too.
+        await conn.execute("SELECT pg_advisory_xact_lock(746021, 1)")
         recent_ip = await conn.fetchval(
             """
             SELECT count(*)::int
