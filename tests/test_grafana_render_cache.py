@@ -105,8 +105,7 @@ def test_render_cache_coalesces_cold_renders_without_unbounded_server_stale():
         "inactive=24h",
         "proxy_cache_lock on;",
         "proxy_cache_lock_age 65s;",
-        'if ($cache_key_uri ~ "^(.*)([?&])_qts=[^&]*&(.*)$")',
-        'if ($cache_key_uri ~ "^(.*)[?&]_qts=[^&]*$")',
+        'proxy_cache_key "$scheme$proxy_host$uri?$args";',
         "proxy_cache_valid 200 5m;",
         'Cache-Control "public, max-age=60, stale-while-revalidate=300"',
         "X-Cache-Status $upstream_cache_status",
@@ -301,13 +300,35 @@ def test_render_cache_serves_the_same_panel_once(tmp_path):
                     assert server.poll() is None and time.monotonic() < deadline
                     time.sleep(0.02)
                 assert "404 Not Found" in get("/admin")
-                miss = get("/render/one?panel=4")
+                path = "/render/d-solo/site-home/home"
+                assert "404 Not Found" in get("/render/unknown")
+                miss = get(path + "?panelId=4&extra=first&panelId=5")
                 assert "X-Cache-Status: MISS" in miss and miss.endswith("panel")
-                hit = get("/render/one?_qts=2&panel=4")
-                assert "X-Cache-Status: HIT" in hit and hit.endswith("panel")
-                assert "Cache-Control: public" in hit and "private" not in hit
-                assert "X-Cache-Status: MISS" in get("/render/one?panel=5")
-                assert requests == ["/render/one?panel=4", "/render/one?panel=5"]
+                canonical = (
+                    "/render/d-solo/site-home/chart?panelId=4&from=now-6h&to=now&theme=light&width=1000&height=400"
+                )
+                assert requests == [canonical]
+                for target in (
+                    path + "?panelId=4",
+                    path + "?_qts=2&panelId=4&unknown=anything",
+                    canonical + "&new=value",
+                ):
+                    hit = get(target)
+                    assert "X-Cache-Status: HIT" in hit and hit.endswith("panel")
+                    assert "Cache-Control: public" in hit and "private" not in hit
+                assert requests == [canonical]
+                for before, after in (
+                    ("site-home", "site-irrigation"),
+                    ("panelId=4", "panelId=5"),
+                    ("from=now-6h", "from=now-24h"),
+                    ("to=now", "to=now%2Fd"),
+                    ("theme=light", "theme=dark"),
+                    ("width=1000", "width=800"),
+                    ("height=400", "height=300"),
+                ):
+                    changed = canonical.replace(before, after)
+                    assert "X-Cache-Status: MISS" in get(changed)
+                    assert requests[-1] == changed
             finally:
                 server.terminate()
                 api.shutdown()
