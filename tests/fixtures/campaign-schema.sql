@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/351-chart-function-grants.sql 840645c631967b8c6a19f1074ecb0cb1ff9d6322b9d692a7cea0c600a2443c1b
+-- Campaign schema: db/migrations/351-chart-function-grants.sql 819314be5da218f5851affb9663358af9e417dce65c479fc5e434f02e0a9a000
 --
 -- PostgreSQL database dump
 --
