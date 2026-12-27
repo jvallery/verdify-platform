@@ -296,3 +296,31 @@ def test_a_mister_that_lowers_the_vpd_has_a_positive_effect(on_band):
         ]
 
     on_band(test)
+
+
+def test_chart_history_expires_without_hiding_missing_feedback(on_band):
+    async def test(db):
+        await db.add("""INSERT INTO climate (ts, temp_avg, dew_point, soil_moisture_south_1, moisture_center)
+            VALUES (now() - interval '40 days', 65, 64, 25, 35);
+            INSERT INTO equipment_state (ts, equipment, state)
+            SELECT now() - age + offset_min * interval '1 minute', 'drip_wall_fert', state
+            FROM (VALUES (interval '40 days'), (interval '2 days')) ages(age)
+            CROSS JOIN (VALUES (0, true), (6, false)) edges(offset_min, state)""")
+        feedback = "SELECT status, last_sample_ts FROM v_irrigation_sensor_feedback_status WHERE zone = 'south'"
+        assert await db.read(INGESTOR, feedback) == [("missing", None)]
+        await db.add(f"""INSERT INTO climate (ts, temp_avg, dew_point, soil_moisture_south_1)
+            VALUES ({NOON}, 73, 66, 25), ({NOON} + interval '10 hours', 63, 58, 20),
+                   (now(), NULL, NULL, 20)""")
+        assert await db.read(INGESTOR, "SELECT min_margin_f FROM v_dew_point_risk") == [(5,)]
+        assert await db.read(GRAFANA, "SELECT dif FROM verdify_grafana_runtime.v_dif") == [(10,)]
+        assert await db.read(
+            GRAFANA, "SELECT fert_duration_min FROM verdify_grafana_runtime.v_irrigation_fertigation_runs"
+        ) == [(6,)]
+        assert await db.read(
+            INGESTOR, "SELECT status FROM v_irrigation_sensor_feedback_status WHERE signal = 'moisture_center'"
+        ) == [("missing",)]
+        assert await db.read(
+            INGESTOR, "SELECT status FROM v_irrigation_sensor_feedback_status WHERE zone = 'south'"
+        ) == [("ok",)]
+
+    on_band(test)

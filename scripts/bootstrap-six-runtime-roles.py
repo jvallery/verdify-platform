@@ -182,6 +182,7 @@ LEDGER = (
     (350, "350-chart-data-projections.sql", "82e34fce326298c8e77c0035800f417b2adcb7673e2567ca6e49c389f96b115e"),
     (351, "351-chart-function-grants.sql", "819314be5da218f5851affb9663358af9e417dce65c479fc5e434f02e0a9a000"),
     (352, "352-chart-state-projections.sql", "c9a15f9a841f9bfdd19b7c786c38e29360364453436ff5392f0610efdc93484c"),
+    (353, "353-bounded-chart-views.sql", "205e6f2893e1f616ed3deed2935a07942b2e8a8e34d04dd9d121427834f1a4fa"),
 )
 
 
