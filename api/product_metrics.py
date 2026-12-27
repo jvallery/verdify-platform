@@ -81,6 +81,7 @@ QUERY_TIMEOUT_S = 5.0
 STATEMENT_TIMEOUT_SQL = "SET statement_timeout = '5s'"
 OTHER = "other"
 RELEASE_PINS_PATH = Path("/etc/verdify/release-pins/release-pins.yaml")
+BACKUP_OBSERVATIONS_PATH = Path("/etc/verdify/backup-observations")
 
 # ── fixed label vocabularies ────────────────────────────────────────────────
 
@@ -215,6 +216,10 @@ class Family:
 
 
 FAMILIES: dict[str, Family] = {
+    "verdify_backup_artifact_timestamp_seconds": Family("gauge", "Artifact modification time, Unix seconds."),
+    "verdify_backup_artifact_size_bytes": Family("gauge", "Stored artifact bytes; zero for an empty constituent."),
+    "verdify_backup_observation_timestamp_seconds": Family("gauge", "Artifact reader observation time, Unix seconds."),
+    "verdify_backup_observation_status": Family("gauge", "1 for the current receipt status; fixed status vocabulary."),
     # controller (diagnostics)
     "verdify_controller_sample_age_seconds": Family(
         "gauge", "Seconds since the newest diagnostics row (15 min window)."
@@ -1044,6 +1049,7 @@ class ProductMetrics:
     groups: tuple[Group, ...] = GROUPS
     clock: Callable[[], float] = time.time
     release_pins_path: Path = RELEASE_PINS_PATH
+    backup_observations_path: Path = BACKUP_OBSERVATIONS_PATH
     counters: Accumulator = field(default_factory=Accumulator)
     snapshots: dict[str, Snapshot] = field(default_factory=dict)
     started_at: float = 0.0
@@ -1123,6 +1129,7 @@ class ProductMetrics:
         """Everything except the alert lines, which operator_api.render_alert_metrics keeps in their #1352 form."""
         now = self.clock()
         out: list[Sample] = list(self.current_release_pins())
+        out += read_backup_observations(self.backup_observations_path, now)
         for group in self.groups:
             snapshot = self.snapshots[group.name]
             since = snapshot.succeeded_at if snapshot.succeeded_at is not None else self.started_at
@@ -1132,3 +1139,40 @@ class ProductMetrics:
             if group.name != ALERTS_GROUP and snapshot.ok and snapshot.value:
                 out += snapshot.value
         return render(out)
+
+
+def read_backup_observations(directory: Path, now: float) -> list[Sample]:
+    """Read only tiny local ConfigMap receipts; no NAS, object-store or database I/O on scrape."""
+    out = []
+    for artifact in ("dump", "base-backup"):
+        status = "unavailable"
+        try:
+            with (directory / artifact / "receipt.json").open() as stream:
+                raw = stream.read(4097)
+            if len(raw) > 4096:
+                raise ValueError("oversized receipt")
+            receipt = json.loads(raw)
+            observed = float(receipt["observed"])
+            if not math.isfinite(observed) or observed <= 0 or observed > now + 60:
+                raise ValueError("invalid observation time")
+            status = receipt["status"]
+            if status not in {"ok", "missing", "unreadable"}:
+                raise ValueError("invalid observation status")
+            if status == "ok":
+                timestamp, size = float(receipt["timestamp"]), float(receipt["size"])
+                if (
+                    not all(math.isfinite(v) for v in (timestamp, size))
+                    or not 0 < timestamp <= observed + 60
+                    or size < 0
+                ):
+                    raise ValueError("invalid artifact metadata")
+            out.append(sample("verdify_backup_observation_timestamp_seconds", observed, artifact=artifact))
+            if now - observed > 3600:
+                status = "stale"
+            if status == "ok":
+                out.append(sample("verdify_backup_artifact_timestamp_seconds", timestamp, artifact=artifact))
+                out.append(sample("verdify_backup_artifact_size_bytes", size, artifact=artifact))
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            status = "unavailable"
+        out.append(sample("verdify_backup_observation_status", 1, artifact=artifact, status=status))
+    return out

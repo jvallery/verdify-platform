@@ -1,0 +1,191 @@
+# Runtime data is deliberately absent from Git. Only the bounded readers own
+# data.receipt.json; client-side three-way apply owns identity, not observations.
+# Never add data (even empty), Replace=true or ServerSideApply=true here without
+# arranging explicit field ownership/ignore rules for the runtime receipt first.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verdify-backup-observation-dump
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verdify-backup-observation-base-backup
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: verdify-backup-observer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: verdify-backup-observer
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [verdify-backup-observation-dump, verdify-backup-observation-base-backup]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: verdify-backup-observer
+subjects:
+  - kind: ServiceAccount
+    name: verdify-backup-observer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: verdify-backup-observer
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: verdify-backup-observe-dump
+spec:
+  schedule: "*/15 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 180
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: verdify
+            app.kubernetes.io/component: backup-observer
+        spec:
+          priorityClassName: estate-batch
+          restartPolicy: Never
+          serviceAccountName: verdify-backup-observer
+          imagePullSecrets:
+            - name: zot-origin-cluster-pull
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: observe
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27
+              command: [python3, /observer/observe-artifact.py]
+              env:
+                - name: ARTIFACT
+                  value: dump
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 100m
+                  memory: 256Mi
+              volumeMounts:
+                - name: observer
+                  mountPath: /observer
+                  readOnly: true
+                - name: dumps
+                  mountPath: /backups
+                  readOnly: true
+          volumes:
+            - name: observer
+              configMap:
+                name: verdify-backup-observer
+            - name: dumps
+              persistentVolumeClaim:
+                claimName: verdify-db-dumps
+                readOnly: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: verdify-backup-observe-base
+spec:
+  schedule: "2-59/15 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 180
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: verdify
+            app.kubernetes.io/component: backup-observer
+        spec:
+          priorityClassName: estate-batch
+          restartPolicy: Never
+          serviceAccountName: verdify-backup-observer
+          imagePullSecrets:
+            - name: zot-origin-cluster-pull
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: observe
+              image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27
+              command: [python3, /observer/observe-artifact.py]
+              env:
+                - name: ARTIFACT
+                  value: base-backup
+                - name: ARCHIVE_ENDPOINT
+                  value: http://garage-hdd.garage-hdd.svc.cluster.local:3900
+                - name: ARCHIVE_DESTINATION
+                  value: s3://verdify-db-archive/barman
+                - name: ARCHIVE_SERVER_NAME
+                  value: verdify-db
+                - name: AWS_DEFAULT_REGION
+                  value: garage
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: verdify-db-archive-s3-reader
+                      key: AWS_ACCESS_KEY_ID
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: verdify-db-archive-s3-reader
+                      key: AWS_SECRET_ACCESS_KEY
+                - name: AWS_REQUEST_CHECKSUM_CALCULATION
+                  value: when_required
+                - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+                  value: when_required
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 100m
+                  memory: 256Mi
+              volumeMounts:
+                - name: observer
+                  mountPath: /observer
+                  readOnly: true
+          volumes:
+            - name: observer
+              configMap:
+                name: verdify-backup-observer

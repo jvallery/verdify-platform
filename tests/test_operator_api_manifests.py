@@ -126,9 +126,12 @@ def test_the_deployment_keeps_the_verdify_api_security_context_with_a_writable_t
     assert container["volumeMounts"] == [
         {"name": "tmp", "mountPath": "/tmp"},  # noqa: S108
         {"name": "release-pins", "mountPath": "/etc/verdify/release-pins", "readOnly": True},
+        {"name": "backup-dump", "mountPath": "/etc/verdify/backup-observations/dump", "readOnly": True},
+        {"name": "backup-base", "mountPath": "/etc/verdify/backup-observations/base-backup", "readOnly": True},
     ]
     assert pod["volumes"][0] == {"name": "tmp", "emptyDir": {}}
     assert pod["volumes"][1]["configMap"]["optional"] is True
+    assert all(volume["configMap"]["optional"] for volume in pod["volumes"][2:])
 
 
 def test_the_configmap_names_the_dashboard_login(rendered):

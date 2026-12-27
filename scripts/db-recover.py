@@ -490,7 +490,9 @@ class Recovery:
         for name in (*CRONJOBS, DRILL):
             self.c.need("cronjob", name)
         # A new CronJob that uses the database must come into the list here, or it runs during the switch.
-        known = {*CRONJOBS, "verdify-db-restore-drill"}
+        # Artifact observers read existing backups only: neither uses the database
+        # or its data claim, so they need not be paused during a recovery.
+        known = {*CRONJOBS, "verdify-db-restore-drill", "verdify-backup-observe-base", "verdify-backup-observe-dump"}
         others = {j["metadata"]["name"] for j in self.c.get("cronjob")["items"] if not j["spec"].get("suspend")} - known
         if others:
             raise Stop(f"CronJobs that this script does not know are active: {', '.join(sorted(others))}")
@@ -1017,6 +1019,7 @@ class Recovery:
         )
         change(backup, (rf"(claimName: )db-data-{PRODUCTION}-\d+$", rf"\g<1>{claim}"), server)
         change(drill, server)
+        change("components/db-backup/artifact-observer.yaml", server)
         lines = r"^((?:  - db-data(?:-\d+)?-protected-pvc\.yaml\n)+)"
         # Every claim of the database that has a volume, so also that of a copy that was not used.
         for held_by, was in sorted(self.before.items()):

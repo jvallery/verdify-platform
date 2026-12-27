@@ -47,6 +47,7 @@ spec:
           - db
           - db-base-backup
           - db-pitr-drill
+          - backup-observer
   policyTypes:
     - Egress
   egress:

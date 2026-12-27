@@ -97,6 +97,12 @@ spec:
             - name: release-pins
               mountPath: /etc/verdify/release-pins
               readOnly: true
+            - name: backup-dump
+              mountPath: /etc/verdify/backup-observations/dump
+              readOnly: true
+            - name: backup-base
+              mountPath: /etc/verdify/backup-observations/base-backup
+              readOnly: true
           # Endpoint drain before uvicorn stops accepting, as verdify-api does: the BFF retries a GET once but never
           # resends a write.
           lifecycle:
@@ -121,4 +127,12 @@ spec:
         - name: release-pins
           configMap:
             name: verdify-release-pins
+            optional: true
+        - name: backup-dump
+          configMap:
+            name: verdify-backup-observation-dump
+            optional: true
+        - name: backup-base
+          configMap:
+            name: verdify-backup-observation-base-backup
             optional: true
