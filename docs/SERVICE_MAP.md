@@ -70,6 +70,8 @@ copies in the same registry. The versions are in the manifests, not here.
 | `verdify-maintenance-runtime-role-bootstrap` | `deploy/k8s/components/runtime-role-boundary/maintenance-bootstrap-job.yaml` | `verdify-migrate` | PreSync hook: dashboard, view refresh, exporter and the two backups. |
 | `verdify-db-backup` | `deploy/k8s/components/db-backup/backup-cronjob.yaml` | `verdify-timescaledb` | Nightly dump, roles and checksum onto the claim `verdify-db-dumps`. |
 | `verdify-db-base-backup` | `deploy/k8s/components/db-backup/base-backup-cronjob.yaml` | `verdify-timescaledb` | Daily base backup into the archive bucket, for point-in-time recovery. |
+| `verdify-backup-observe-dump` | `deploy/k8s/components/db-backup/artifact-observer.yaml` | `verdify-timescaledb` | Every 15 minutes: read-only metadata observation of the newest published dump; patches its metric receipt. |
+| `verdify-backup-observe-base` | `deploy/k8s/components/db-backup/artifact-observer.yaml` | `verdify-timescaledb` | Every 15 minutes: read-only metadata observation of the newest completed base backup; patches its metric receipt. |
 | `verdify-db-restore-drill` | `deploy/k8s/components/db-restore-drill/restore-drill-cronjob.yaml` | `verdify-timescaledb` | Weekly: restores the newest dump in isolation. |
 | `verdify-db-pitr-drill` | `deploy/k8s/components/db-pitr-drill/pitr-drill-cronjob.yaml` | `verdify-timescaledb` | Suspended; started by hand. Recovers a copy from the archive. `scripts/db-recover.py` makes its Jobs from it. |
 | `verdify-band-curve-refresh` | `deploy/k8s/components/grafana/band-curve-refresh-cronjob.yaml` | `verdify-timescaledb` | At :02 and :32: refreshes `mv_band_curve`, `mv_equipment_runtime_daily` and `mv_daily_kpi`. |
@@ -80,7 +82,8 @@ copies in the same registry. The versions are in the manifests, not here.
 | `verdify-firmware-flasher` | `deploy/k8s/components/firmware-builder/firmware-flasher.yaml` | `verdify-esphome-ci`, upstream `cosign` | Suspended template: the same script flashes the controller with it. |
 | `descheduler` | `deploy/k8s/descheduler/cronjob.yaml` | upstream `descheduler` | Every hour at :15, in the namespace `verdify-descheduler`: moves pods to a better place ([policy](../deploy/k8s/descheduler/descheduler-arm.md)). |
 
-There is no database watchdog and no exporter for the age of the backups. The alerts read the state of the CronJobs and
+There is no database watchdog. Backup artifact age and size come from bounded readers through the operator API
+([metric contract](observability/backup-artifacts.md)). The alerts also read the state of the CronJobs and
 the metrics of the operator API ([what rings](observability/alerts.md)).
 
 App Secret contracts are documented by name and key in `deploy/k8s/SECRETS.md`.

@@ -59,7 +59,7 @@ def test_no_additive_escape_or_mounted_identity_token(rendered):
     )
 
 
-def test_only_the_ingestor_gets_a_kubernetes_token(rendered):
+def test_only_declared_cluster_clients_get_a_kubernetes_token(rendered):
     accounts = {
         x["metadata"]["name"]: x.get("automountServiceAccountToken", True)
         for x in rendered
@@ -80,7 +80,10 @@ def test_only_the_ingestor_gets_a_kubernetes_token(rendered):
         for container in x["spec"]["template"]["spec"]["containers"]
         for env in container.get("env", [])
     )
-    assert with_token == {"verdify-ingestor"} | ({"verdify-migrate"} if armed else set())
+    # Backup observers patch only their two receipt ConfigMaps (tested separately).
+    assert with_token == {"verdify-ingestor", "verdify-backup-observe-base", "verdify-backup-observe-dump"} | (
+        {"verdify-migrate"} if armed else set()
+    )
 
 
 def allowed(policy, address, port, protocol="TCP", pod_labels=None, namespace="verdify-prod"):

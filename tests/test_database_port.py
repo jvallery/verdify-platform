@@ -27,8 +27,9 @@ IDENTITY = (COMPONENT, "app.kubernetes.io/name")
 HOST = re.compile(r"(?<![\w-])verdify-db(?![\w-])")
 # No render holds the archive Job before a drop: this script prints it.
 ARCHIVE_JOB = ["bash", "scripts/archive-drop-group.sh", "render", "--label", "vp2389", "--tables", "public.example"]
-# Its archive has the database's name. It starts a server of its own and may open the object store only.
-NOT_A_CLIENT = {"verdify-db-pitr-drill"}
+# Their archive prefix has the database's name, not a database connection.
+# The drill starts an isolated server; the observer reads object metadata only.
+NOT_A_CLIENT = {"verdify-db-pitr-drill", "verdify-backup-observe-base"}
 # For a restore by hand (#993). No manifest carries the label.
 BY_HAND = {"db-restore"}
 # A client waits for its first connection in the init container wait-for-db, or in a loop of its own script:
@@ -215,6 +216,13 @@ def test_a_rule_that_admits_the_port_names_programs_only(rendered):
 def test_every_program_that_names_the_database_is_admitted(rendered):
     assert {"verdify-api", "verdify-greenhouse-brief", "verdify-migrate", "verdify-vision"} <= set(clients(rendered))
     assert refused(rendered) == [], "add the label to allow-db-from-app and let the first connection wait"
+
+
+def test_artifact_observers_are_not_admitted_to_the_database(rendered):
+    admitting = [peer["podSelector"] for _, peer in peers(rendered) if labels_named(peer)]
+    for name, template in programs(rendered):
+        if name in {"verdify-backup-observe-base", "verdify-backup-observe-dump"}:
+            assert not any(selected(selector, template["metadata"]["labels"]) for selector in admitting)
 
 
 def test_every_label_in_the_rules_belongs_to_a_program(rendered):

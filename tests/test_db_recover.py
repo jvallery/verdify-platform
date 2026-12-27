@@ -51,6 +51,7 @@ def before_any_recovery(root):
         ],
         "components/db-backup/base-backup-cronjob.yaml": [(r"db-data-verdify-db-\d+$", OLD_CLAIM), archive],
         "components/db-pitr-drill/pitr-drill-cronjob.yaml": [archive],
+        "components/db-backup/artifact-observer.yaml": [archive],
         "overlays/prod/kustomization.yaml": [
             (r"^(?:  - db-data(?:-\d+)?-protected-pvc\.yaml\n)+", "  - db-data-protected-pvc.yaml\n")
         ],
@@ -477,6 +478,10 @@ def test_the_whole_way_without_the_lost_claim(cluster, how, capsys, checkout):
     for body in objects(checkout):
         if (body["kind"], body["metadata"]["name"]) == ("CronJob", tool.BASE_BACKUP):
             cluster.o["CronJob", tool.BASE_BACKUP] = body
+        if (body["kind"], body["metadata"]["name"]) == ("CronJob", "verdify-backup-observe-base"):
+            container = body["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+            values = {env["name"]: env.get("value") for env in container["env"]}
+            assert values["ARCHIVE_SERVER_NAME"] == "verdify-db-2"
     step(cluster, "after")
     assert cluster.o["CronJob", tool.BASE_BACKUP]["spec"]["suspend"] is False
 
