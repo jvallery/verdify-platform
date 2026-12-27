@@ -117,7 +117,8 @@ async def _setup_db_connection(conn: asyncpg.Connection) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global pool
+    global pool, _health_cache
+    _health_cache = None
     pool = await asyncpg.create_pool(
         get_db_dsn(),
         min_size=1,
@@ -712,9 +713,24 @@ async def root():
     }
 
 
+_health_lock = asyncio.Lock()
+_health_cache: tuple[float, dict] | None = None
+
+
 @app.get("/health", response_model=Health)
 async def health():
     """Health check endpoint for external monitoring (Prometheus, uptime checks)."""
+    global _health_cache
+    # Recheck after acquiring the lock so simultaneous probes share one refresh per worker.
+    async with _health_lock:
+        if _health_cache is not None and time.monotonic() < _health_cache[0]:
+            return _health_cache[1]
+        result = await _read_health()
+        _health_cache = (time.monotonic() + 10, result)
+        return result
+
+
+async def _read_health():
     checks = {}
     overall = "ok"
 
@@ -740,8 +756,10 @@ async def health():
         if checks["control_proof"] == "missing":
             overall = "degraded"
 
-        # Active alerts
-        alert_count = await conn.fetchval("SELECT count(*) FROM alert_log WHERE ts > now() - interval '1 hour'")
+        # Keep the existing response key. An unresolved alert can outlive the last hour.
+        alert_count = await conn.fetchval(
+            "SELECT count(*) FROM alert_log WHERE resolved_at IS NULL AND disposition IN ('open', 'acknowledged')"
+        )
         checks["active_alerts_1h"] = alert_count
 
         # Setpoint dispatch freshness
