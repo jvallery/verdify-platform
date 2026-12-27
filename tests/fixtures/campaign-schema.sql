@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/352-chart-state-projections.sql 81bc70fb81ee3e5c43d08b65ff639e2209eddcaa97b6f8201235efbd97e7e51a
+-- Campaign schema: db/migrations/352-chart-state-projections.sql c9a15f9a841f9bfdd19b7c786c38e29360364453436ff5392f0610efdc93484c
 --
 -- PostgreSQL database dump
 --
@@ -15403,7 +15403,10 @@ CREATE VIEW verdify_grafana_runtime.climate_action_log WITH (security_barrier='t
     NULL::text AS wet_assist_block_reason,
     fog_allowed,
     NULL::text AS fog_block_reason,
-    NULL::jsonb AS relay_truth,
+        CASE
+            WHEN (relay_truth IS NOT NULL) THEN jsonb_build_object('fan1', (relay_truth -> 'fan1'::text), 'fan2', (relay_truth -> 'fan2'::text), 'fog', (relay_truth -> 'fog'::text), 'heat1', (relay_truth -> 'heat1'::text), 'heat2', (relay_truth -> 'heat2'::text), 'vent', (relay_truth -> 'vent'::text), 'mister_south', (relay_truth -> 'mister_south'::text), 'mister_west', (relay_truth -> 'mister_west'::text), 'mister_center', (relay_truth -> 'mister_center'::text))
+            ELSE NULL::jsonb
+        END AS relay_truth,
     NULL::jsonb AS resource_cost_estimate,
     climate_intent_version,
     plan_id,

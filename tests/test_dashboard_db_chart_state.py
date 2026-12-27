@@ -87,8 +87,19 @@ def test_chart_state_projection(campaign_dsn):
                 """INSERT INTO climate_action_log(ts,climate_action,priority_axis,moisture_assist_state,
                 wet_assist_block_reason,fog_block_reason,source_system_state,candidate_summary,relay_truth)
                 VALUES ($1,'IDLE','temp','blocked','occupancy','fixture_reason',
-                '{"fog_block_reason":"occupancy"}','occupancy','{"occupancy":true}')""",
+                '{"fog_block_reason":"occupancy"}','occupancy',$2)""",
                 ts,
+                json.dumps(
+                    {
+                        "occupancy": True,
+                        "fan1": True,
+                        "fan2": False,
+                        "fog": True,
+                        "mister_south": False,
+                        "mister_west": True,
+                        "mister_center": False,
+                    }
+                ),
             )
         await owner.execute("""INSERT INTO alert_log(alert_type,message,details)
             VALUES ('sensor_offline','occupancy',NULL), ('test','test','{"tag":"occupancy"}')""")
@@ -130,6 +141,24 @@ def test_chart_state_projection(campaign_dsn):
             ):
                 with pytest.raises(asyncpg.InsufficientPrivilegeError):
                     await chart.fetch(f"SELECT * FROM public.{name} LIMIT 1")
+            action = json.loads((LIGHTING.parents[3] / "dashboards/site-evidence-operations.json").read_text())
+            query = next(
+                t["rawSql"]
+                for panel in action["panels"]
+                for t in panel.get("targets", [])
+                if "relay_truth" in t["rawSql"]
+            ).replace("$__timeFilter(ts)", "true")
+            rows = await chart.fetch(query)
+            assert len(rows) == 2
+            assert rows == await owner.fetch(query)
+            assert [rows[0][name] for name in ("Fan1", "Fan2", "Fog", "Mist S", "Mist W", "Mist C")] == [
+                "true",
+                "false",
+                "true",
+                "false",
+                "true",
+                "false",
+            ]
             await check_lighting(chart)
         finally:
             await chart.close()
