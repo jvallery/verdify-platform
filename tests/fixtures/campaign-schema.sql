@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/353-bounded-chart-views.sql 205e6f2893e1f616ed3deed2935a07942b2e8a8e34d04dd9d121427834f1a4fa
+-- Campaign schema: db/migrations/353-bounded-chart-views.sql 3a58b4ef6e69545c4c354d0bc39b39aa6e43b5af0e494516131733b9c3f23699
 --
 -- PostgreSQL database dump
 --

@@ -418,8 +418,12 @@ ORDER BY zone, signal;
 
 DO $successor$
 BEGIN
-    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b'
-        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796'
+    IF encode(public.fn_runtime_ordinary_boundary_digest('verdify_api_runtime_login'),'hex') IS DISTINCT FROM '8550c7edb5f502b58d24e0426cea12f49a2acffd66b72d2b5d59223c39399c9e'
+        OR encode(public.fn_runtime_ordinary_boundary_digest('verdify_ingestor_runtime_login'),'hex') IS DISTINCT FROM '8e8b5dccc3ce99da8a36f3dd5fd351c2b5b57d1d74ca5c940f25faeac805a254'
         OR encode(public.fn_mcp_runtime_boundary_digest(),'hex') IS DISTINCT FROM '31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b'
     THEN RAISE EXCEPTION '353 refuses an unqualified successor'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('8550c7edb5f502b58d24e0426cea12f49a2acffd66b72d2b5d59223c39399c9e','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_api_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '353 missing api receipt'; END IF;
+    UPDATE public.runtime_ordinary_login_attestation_receipts SET boundary_sha256=decode('8e8b5dccc3ce99da8a36f3dd5fd351c2b5b57d1d74ca5c940f25faeac805a254','hex'), captured_at=clock_timestamp() WHERE login_name='verdify_ingestor_runtime_login';
+    IF NOT FOUND THEN RAISE EXCEPTION '353 missing ingestor receipt'; END IF;
 END $successor$;
