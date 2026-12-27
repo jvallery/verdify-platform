@@ -140,6 +140,40 @@ def test_one_relay_minimum_time_for_heaters_fans_and_vent():
 # ── API-30 ──────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize(
+    "latches,refusal,price,reason",
+    [
+        (0, "none", None, "no_outdoor"),
+        (0, "none", K.DRY_COST_NONE_KWH_PER_KG, "not_drier"),
+        (64, "no_outdoor", None, "no_outdoor"),
+        (64, "not_drier", K.DRY_COST_NONE_KWH_PER_KG, "not_drier"),
+        (192, "not_drier", K.DRY_COST_NONE_KWH_PER_KG, "not_drier"),
+        (68, "cooling", K.DRY_COST_NONE_KWH_PER_KG, "not_drier"),
+        (66, "furnace", K.DRY_COST_NONE_KWH_PER_KG, "not_drier"),
+        (0, "no_temperature", None, "no_temperature"),
+        (0, "humidity_invalid", None, "humidity_invalid"),
+        (0, "humidity_invalid", K.DRY_COST_NONE_KWH_PER_KG, "not_drier"),
+        (128, "none", 0.633, None),
+        (192, "cost", 0.82, None),
+        (448, "none", 0.0, None),
+        # Contradictory but wire-valid: a running run proves outdoor air is drier.
+        # Do not invent an outdoor failure when such a record omits its price.
+        (448, "none", None, None),
+        (448, "none", K.DRY_COST_NONE_KWH_PER_KG, None),
+    ],
+)
+def test_now_law_price_reason_is_independent_of_drying_refusal(latches, refusal, price, reason):
+    state = reads.law_state(record(latches, 0, dr=refusal, e=price), AT, AT)
+    assert state is not None
+    assert state.drying_cost_unavailable_reason == reason
+    expected_price = price if price is not None and price < K.DRY_COST_NONE_KWH_PER_KG else None
+    assert state.drying_cost_kwh_per_kg == expected_price
+    assert state.drying_refused_reason == (None if refusal == "none" else refusal)
+    assert state.model_dump(mode="json")["drying_cost_unavailable_reason"] == reason
+    if latches == 0:
+        assert state.drying == "not_wanted"
+
+
 def test_the_newest_production_record_explained():
     view = law.law_view(view_row(), tracks(heat1=track((7200, False), (120, True))), None, False)
     assert view.reporting is True and view.observed_at == AT - timedelta(seconds=30)

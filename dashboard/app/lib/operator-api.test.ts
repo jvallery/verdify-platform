@@ -42,6 +42,18 @@ test("parsers drop unknown fields, keep null as null and never turn it into 0", 
   expect(parseNow(now)!.band.observed_at).toBeNull();
 });
 
+test("Now keeps the missing-price reason separately from the drying refusal and accepts older servers", () => {
+  const now = clone(base["API-02"]);
+  now.law.drying_cost_kwh_per_kg = null;
+  now.law.drying_refused_reason = "furnace";
+  now.law.drying_cost_unavailable_reason = "not_drier";
+  expect(parseNow(now)!.law).toMatchObject({ drying_cost_kwh_per_kg: null, drying_refused_reason: "furnace", drying_cost_unavailable_reason: "not_drier" });
+  now.law.drying_cost_unavailable_reason = null;
+  expect(parseNow(now)!.law!.drying_cost_unavailable_reason).toBeNull();
+  delete now.law.drying_cost_unavailable_reason;
+  expect(parseNow(now)!.law!.drying_cost_unavailable_reason).toBeNull();
+});
+
 test("an enum value newer than the client reads unknown, or its safe value, and a worded code stays raw", () => {
   const me = parseMe({ ...base["API-01"], role: "superuser" })!;
   expect(me.role).toBe("viewer");

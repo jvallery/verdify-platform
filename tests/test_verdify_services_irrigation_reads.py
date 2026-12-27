@@ -140,6 +140,81 @@ def test_a_run_with_no_length_is_not_a_run():
     assert runs.runs_from_edges("L01", None, [Edge(AT, True)], at=AT) == []
 
 
+def test_silent_controller_freezes_minutes_without_inventing_a_closing_edge():
+    start, last_report = AT - 2 * H, AT - H
+    edges = [Edge(start, True)]
+    for at in (AT, AT + H):
+        found = runs.runs_from_edges("L01", None, edges, at=at, open_until=last_report)
+        assert found == [RelayRun("L01", start, last_report, open=True)]
+        [day] = runs.day_groups(runs.attribute(found, [], [], at), start, at, Deltas([]))
+        assert day.minutes == Decimal("60.0")
+
+
+def test_observed_close_is_not_truncated_by_the_open_run_bound():
+    start, end = AT - 2 * H, AT - H
+    assert runs.runs_from_edges("L01", None, [Edge(start, True)], at=AT, closing=end, open_until=start) == [
+        RelayRun("L01", start, end)
+    ]
+
+
+@pytest.mark.parametrize("climate_at", [None, AT - 2 * H])
+def test_last_report_is_on_edge_keeps_zero_duration_open_run_and_group(climate_at):
+    relay, start = runs.LINE_RELAY["L01"], AT - H
+    last_report = {"equipment": relay, "ts": start, "state": True, "conflicting_state": False}
+    conn = AsyncMock()
+    conn.fetch.side_effect = [[], [last_report], [last_report]]
+    conn.fetchrow.return_value = {"heartbeat_at": AT, "climate_at": climate_at}
+
+    found = asyncio.run(runs.relay_runs(conn, {"L01": (AT - 2 * H, AT)}, AT))
+    assert found == [RelayRun("L01", start, start, open=True)]
+    [group] = runs.group_runs(runs.attribute(found, [], [], AT))
+    assert (group.start, group.end, group.open, group.open_s) == (start, start, True, 0)
+
+
+def test_observation_bound_keeps_only_open_zero_duration_segments():
+    start = AT - H
+    assert runs.runs_from_edges("L01", None, [Edge(start, True)], at=AT, closing=start, open_until=start) == []
+    assert runs.runs_from_edges("L01", None, [Edge(start, True)], at=AT, open_until=start - S) == []
+    assert runs.runs_from_edges("L01", None, [Edge(AT, True)], at=AT) == []
+
+
+@pytest.mark.parametrize(
+    ("heartbeat_age", "climate_age", "end_age"),
+    [(180, 300, 0), (181, 60, 60), (30, 301, 301), (None, 60, 60), (30, None, 600)],
+)
+def test_database_path_uses_shared_reporting_thresholds(heartbeat_age, climate_age, end_age):
+    relay = runs.LINE_RELAY["L01"]
+    conn = AsyncMock()
+    conn.fetch.side_effect = [
+        [],  # No seed: the run starts within this window.
+        [{"equipment": relay, "ts": AT - H, "state": True, "conflicting_state": False}],
+    ] + ([[{"equipment": relay, "ts": AT - 600 * S, "state": True, "conflicting_state": False}]] if end_age else [])
+    conn.fetchrow.return_value = {
+        "heartbeat_at": None if heartbeat_age is None else AT - heartbeat_age * S,
+        "climate_at": None if climate_age is None else AT - climate_age * S,
+    }
+    found = asyncio.run(runs.relay_runs(conn, {"L01": (AT - 2 * H, AT)}, AT))
+    assert found == [RelayRun("L01", AT - H, AT - end_age * S, open=True)]
+
+
+def test_backdated_seed_preserves_start_and_latest_relay_observation_after_window():
+    relay = runs.LINE_RELAY["L01"]
+    start, seed_at, repeat_at = AT - 6 * H, AT - 4 * H, AT - H
+    conn = AsyncMock()
+    conn.fetch.side_effect = [
+        [{"equipment": relay, "ts": seed_at, "state": True, "conflicting_state": False}],
+        [{"equipment": relay, "run_start": start}],
+        [],  # No edges within the historical window.
+        [],  # No subsequent closing edge.
+        [{"equipment": relay, "ts": repeat_at, "state": True, "conflicting_state": False}],
+    ]
+    conn.fetchrow.return_value = {"heartbeat_at": AT, "climate_at": AT - 3 * H}
+    found = asyncio.run(runs.relay_runs(conn, {"L01": (AT - 3 * H, AT - 2 * H)}, AT))
+    assert found == [RelayRun("L01", start, repeat_at, open=True)]
+    latest = conn.fetch.call_args_list[-1]
+    assert latest.args == (runs._SEED_SQL, [relay], [AT + timedelta(microseconds=1)], runs.GREENHOUSE_ID)
+
+
 def test_the_static_line_map_is_every_wet_relay():
     assert list(runs.LINE_RELAY) == list(irr.LINE_IDS)
     assert set(runs.MINUTES_ZONE) == set(irr.LINE_IDS)

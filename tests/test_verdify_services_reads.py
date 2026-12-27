@@ -210,7 +210,9 @@ def test_the_leak_block_reads_nothing_as_clear_while_the_controller_is_not_repor
     leak = asyncio.run(reads.leak_block(None, quiet, no_alert, 0.0, None, reporting(climate_s=360)))
     assert (leak.active, leak.flow_gpm, leak.gal_last_10min, leak.since) == (None, None, None, None)
     leak = asyncio.run(reads.leak_block(None, quiet, no_alert, 0.0, None, reporting()))
-    assert (leak.active, leak.flow_gpm, leak.gal_last_10min, leak.since) == (False, 0.0, 0, None)
+    assert (leak.active, leak.flow_gpm, leak.gal_last_10min, leak.since) == (False, 0.0, None, None)
+    leak = asyncio.run(reads.leak_block(None, quiet, no_alert, 0.0, 0, reporting()))
+    assert leak.gal_last_10min == 0  # measured zero is distinct from no meter events
 
 
 # ── applied_from and waypoints' effective ───────────────────────────────────
@@ -309,6 +311,18 @@ def test_differing_counts_values_unconfirmed_for_more_than_ten_minutes():
     assert reads.count_differing(values, readbacks, at) == (3, took)
     clamped_only = {param: readbacks[param] for param in params[3:]}
     assert reads.count_differing([v for v in values if v.param in clamped_only], clamped_only, at) == (0, None)
+
+
+def test_differing_keeps_counting_after_a_clamped_value():
+    at = den(2, 12)
+    took = at - timedelta(hours=2)
+    clamped, differing = planner_params(2)
+    values = [reads.InForce(param=param, value=1.0, since=took) for param in (clamped, differing)]
+    readbacks = {
+        clamped: facts(mismatch(clamped, 1.0), clamped=True),
+        differing: facts(mismatch(differing, 1.0)),
+    }
+    assert reads.count_differing(values, readbacks, at) == (1, took)
 
 
 def test_differing_waits_ten_minutes_and_counts_from_the_last_match():

@@ -1092,6 +1092,7 @@ def test_now_carries_the_law_the_review_and_the_outdoor_source(built):
         "drying": "not_wanted",
         "drying_refused_reason": None,
         "drying_cost_kwh_per_kg": 0.633,
+        "drying_cost_unavailable_reason": None,
         "drying_cost_limit_kwh_per_kg": 0.7,
         "band_repaired": False,
         "band": {"temp_low_f": 67.4, "temp_high_f": 79.4, "vpd_low_kpa": 0.81, "vpd_high_kpa": 1.34},

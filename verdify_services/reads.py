@@ -316,7 +316,9 @@ class LawState(_Model):
     and none runs, and ``not_wanted`` otherwise. ``drying_refused_reason`` is the controller's reason whenever no run
     is on and it names one: why a wanted run is refused (``cost``, ``not_drier``, ``no_outdoor``, ...), or why drying
     is held without being wanted (``humidity_invalid``, ``no_temperature``). ``drying_cost_kwh_per_kg`` is null
-    without outdoor data or when the outdoor air is not drier."""
+    without the required indoor/outdoor data or when the outdoor air is not drier; ``drying_cost_unavailable_reason``
+    explains that independently of whether drying is wanted or which refusal comes first, or is null when the
+    record cannot explain the missing price."""
 
     observed_at: datetime
     latches: list[str]
@@ -324,6 +326,9 @@ class LawState(_Model):
     drying: Literal["running", "refused", "not_wanted"]
     drying_refused_reason: str | None
     drying_cost_kwh_per_kg: float | None
+    drying_cost_unavailable_reason: Literal["no_outdoor", "not_drier", "no_temperature", "humidity_invalid"] | None = (
+        None
+    )
     drying_cost_limit_kwh_per_kg: float
     band_repaired: bool
     # The band the controller is using (the record's b): temperature edges in F, VPD edges in kPa.
@@ -346,6 +351,20 @@ def law_state(value: str | None, observed_at: datetime | None, at: datetime) -> 
     else:
         drying = "not_wanted"
     cost = record.e if record.e is not None and record.e < DRY_COST_NONE_KWH_PER_KG else None
+    cost_reason = None
+    if cost is None:
+        # law imports reads for its models; defer the import until both modules are loaded.
+        # Its outdoor check distinguishes missing data from the controller's no-price sentinel,
+        # including when drying is not wanted or an earlier refusal hides that distinction.
+        from verdify_services.law import drying_checks
+
+        outdoor_drier = next(
+            check.ok for check in drying_checks(record, None, fresh=True) if check.id == "outdoor_drier"
+        )
+        if outdoor_drier is False:
+            cost_reason = "not_drier"
+        elif outdoor_drier is None:
+            cost_reason = record.dr if record.dr in ("no_temperature", "humidity_invalid") else "no_outdoor"
     return LawState(
         observed_at=observed_at,
         latches=[name for bit, name in enumerate(LAW_LATCHES) if record.l >> bit & 1],
@@ -353,6 +372,7 @@ def law_state(value: str | None, observed_at: datetime | None, at: datetime) -> 
         drying=drying,
         drying_refused_reason=record.dr if drying != "running" and record.dr != "none" else None,
         drying_cost_kwh_per_kg=cost,
+        drying_cost_unavailable_reason=cost_reason,
         drying_cost_limit_kwh_per_kg=record.lim,
         band_repaired=bool(record.br),
         band=BandEdges(
@@ -1384,7 +1404,7 @@ async def leak_block(
         on_runs = [index for index, span in enumerate(track.spans) if span.state]
         if on_runs and on_runs[-1] > 0:
             since = track.spans[on_runs[-1]].start
-    gal = (gal_10min or 0) if rep.controller_reporting else None
+    gal = gal_10min if rep.controller_reporting else None
     return Leak(
         active=active,
         since=since,

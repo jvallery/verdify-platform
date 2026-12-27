@@ -130,7 +130,8 @@ const codes = (items: readonly string[], family: "law_lane", prefix: string) => 
 export function lawItems(law: NonNullable<Now["law"]>): KvItem[] {
   const band = law.band;
   const cost = law.drying_cost_kwh_per_kg, limit = law.drying_cost_limit_kwh_per_kg;
-  const price = finite(cost) ? `${formatNumber(cost, 2)} kWh/kg` : "no price";
+  const unavailable = law.drying_cost_unavailable_reason;
+  const price = finite(cost) ? `${formatNumber(cost, 2)} kWh/kg` : `no price${unavailable ? `: ${words("drying_refusal", unavailable)}` : ""}`;
   const cap = finite(limit) ? `${formatNumber(limit, 2)} kWh/kg` : "not reported";
   return [
     { key: "law_at", term: "Law record", value: validTime(law.observed_at) ? <LocalTime at={law.observed_at} /> : null, reason: "no time" },

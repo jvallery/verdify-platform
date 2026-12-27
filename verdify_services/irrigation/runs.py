@@ -1,7 +1,8 @@
 """Relay-edge runs, what caused them and how they add up (VD-40, #1155; irrigation §6.2).
 
 A run is built as migration 194's ``v_water_relay_runs`` builds it, plus L03: rows sharing a timestamp collapse to
-"any on", a change of state or a same-timestamp conflict starts a segment, and an open run ends at now. It reads only
+"any on", a change of state or a same-timestamp conflict starts a segment, and an open run ends at now while the
+controller reports, otherwise at its last report. It reads only
 the ``equipment_state`` rows inside a window, never the view, which cannot take a ``ts`` bound below its window
 functions and would scan every edge since 2024 on each poll. A window is seeded as M3's
 ``fn_irrigation_minutes_daily`` seeds it: any row on at the newest timestamp before it, and a run already on starts
@@ -11,7 +12,7 @@ Each run takes its cause from M3's rule: the newest ``irrigation_ledger`` row on
 before it and whose span (to now while open) contains its start; else ``run_now`` for an L01 run at most 30 s after
 the ``sent_at`` of a sent run command; else M4's topology cause.
 
-``verdify_services.reads.now`` imports this module, so nothing here imports ``verdify_services.reads``.
+``verdify_services.reads.now`` imports this module, so the shared reporting rule is imported only when called.
 """
 
 from __future__ import annotations
@@ -84,7 +85,7 @@ class Edge:
 
 @dataclass(frozen=True)
 class RelayRun:
-    """One ON segment of a relay: ``end`` is its closing edge, or now while ``open``."""
+    """One ON segment: ``end`` is its closing edge, or the observation bound while ``open``."""
 
     line_id: str
     start: datetime
@@ -99,11 +100,13 @@ def runs_from_edges(
     *,
     at: datetime,
     closing: datetime | None = None,
+    open_until: datetime | None = None,
 ) -> list[RelayRun]:
     """The ON segments of ``seed`` then ``edges`` (oldest first), by migration 194's rules.
 
     ``closing`` ends a segment still on after the last edge (the first closing row past the window); with none it
-    is open and ends at ``at``.
+    is open and ends at ``open_until`` (the last report during silence), or ``at`` while reporting. This bound is
+    not a closing edge: the relay's eventual OFF report is still unknown.
     """
     changed: list[Edge] = []
     prior: bool | None = None
@@ -116,8 +119,11 @@ def runs_from_edges(
         if not edge.state:
             continue
         following = changed[index + 1].ts if index + 1 < len(changed) else closing
-        end = following if following is not None else at
-        if end > edge.ts:
+        end = following if following is not None else min(at, open_until) if open_until is not None else at
+        # An ON report is evidence of an open run even when silence leaves no observed elapsed time yet.
+        # Keep that explicitly bounded run for the active group; ordinary zero-length segments still vanish.
+        observed_open = following is None and open_until is not None and end == edge.ts
+        if end > edge.ts or observed_open:
             runs.append(RelayRun(line_id, edge.ts, end, open=following is None))
     return runs
 
@@ -436,6 +442,18 @@ SELECT w.equipment, c.ts
                       LIMIT 1) AS c
 """
 
+# Keep the last controller report even through a long outage. These latest-row reads walk the timestamp indexes;
+# the heartbeat only needs the existing reporting rule's one-day horizon, but the accounting bound must not expire.
+_OPEN_REPORT_SQL = """
+SELECT (SELECT ts FROM system_state
+         WHERE entity = $1 AND ts <= $2 AND ts > $2 - interval '1 day'
+           AND coalesce(greenhouse_id, 'vallery') = $3
+         ORDER BY ts DESC LIMIT 1) AS heartbeat_at,
+       (SELECT ts FROM climate
+         WHERE ts <= $2 AND coalesce(greenhouse_id, 'vallery') = $3
+         ORDER BY ts DESC LIMIT 1) AS climate_at
+"""
+
 LEDGER_COLUMNS = (
     "id, line_id, slot_id, local_day, cause, started_at, ended_at, open_s, pulses, outcome, reason, "
     "command_id, actor, recorded_at"
@@ -500,9 +518,35 @@ async def relay_runs(
             _CLOSING_SQL, [relay for relay, _ in still_on], [end for _, end in still_on], GREENHOUSE_ID
         )
         closing = {row["equipment"]: row["ts"] for row in rows}
+    open_relays = []
+    for relay in relays:
+        last = edges[relay][-1] if edges[relay] else seeds.get(relay)
+        if last is not None and last.state and relay not in closing:
+            open_relays.append(relay)
+    open_until: dict[str, datetime] = {}
+    if open_relays:
+        # A local import avoids the reads -> runs import cycle and keeps the heartbeat/freshness rule in one place.
+        from verdify_services.reads import HEARTBEAT_ENTITY, reporting_from
+
+        report = await conn.fetchrow(_OPEN_REPORT_SQL, HEARTBEAT_ENTITY, at, GREENHOUSE_ID)
+        if not reporting_from(report["heartbeat_at"], report["climate_at"], at).controller_reporting:
+            # A seed is backdated to the true start above. Read the actual last relay observation separately, also
+            # including repeats beyond a historical window, so that backdating never discards observed runtime.
+            rows = await conn.fetch(_SEED_SQL, open_relays, [at + _MICROS] * len(open_relays), GREENHOUSE_ID)
+            for row in rows:
+                open_until[row["equipment"]] = max(row["ts"], report["climate_at"] or row["ts"])
     runs: list[RelayRun] = []
     for line_id, relay in zip(line_ids, relays, strict=True):
-        runs.extend(runs_from_edges(line_id, seeds.get(relay), edges[relay], at=at, closing=closing.get(relay)))
+        runs.extend(
+            runs_from_edges(
+                line_id,
+                seeds.get(relay),
+                edges[relay],
+                at=at,
+                closing=closing.get(relay),
+                open_until=open_until.get(relay),
+            )
+        )
     return runs
 
 
@@ -549,7 +593,7 @@ async def days_of_groups(conn: asyncpg.Connection, bounds: Sequence[datetime], a
 async def run_causes(conn: asyncpg.Connection, from_: datetime, to: datetime) -> list[RunCause]:
     """(``line_id``, start, end, cause) of every wet-line run in [``from_``, ``to``): the join API-IRR-11 and the
     minutes make, for the ``cause`` of API-05's intervals (#1169) and API-02's ``running`` list. A run already on at
-    ``from_`` keeps its true start, and an open run ends at now."""
+    ``from_`` keeps its true start, and an open run ends at now only while the controller reports."""
     at = await conn.fetchval("SELECT now()")
     items = await attributed_runs(conn, {line_id: (from_, to) for line_id in LINE_IDS}, at)
     return [RunCause(item.run.line_id, item.run.start, item.run.end, item.cause) for item in items]
