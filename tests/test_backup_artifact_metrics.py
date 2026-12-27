@@ -4,7 +4,9 @@ import importlib.util
 import io
 import json
 import os
+import ssl
 import sys
+import urllib.error
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -264,3 +266,61 @@ def test_observers_are_bounded_readers_with_narrow_receipt_ownership():
             if "persistentVolumeClaim" in volume
         )
         assert not any(env["name"].startswith(("PG", "DB_")) for env in pod["containers"][0]["env"])
+
+
+@pytest.mark.parametrize(
+    "failure", ["transient", "persistent", "forbidden", "not_found", "unauthorized", "tls", "busy"]
+)
+def test_publication_retries_only_transport_with_identical_receipt(tmp_path, monkeypatch, failure):
+    for name, value in {"namespace": "example", "token": "test-only", "ca.crt": "test-ca"}.items():
+        (tmp_path / name).write_text(value)
+    monkeypatch.setattr(observer, "SERVICE_ACCOUNT", tmp_path)
+    context = object()
+
+    def ssl_context(*, cafile):
+        assert cafile == str(tmp_path / "ca.crt")
+        return context
+
+    monkeypatch.setattr(observer.ssl, "create_default_context", ssl_context)
+    requests, gaps = [], []
+    monkeypatch.setattr(observer.time, "sleep", gaps.append)
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def send(request, **kwargs):
+        assert kwargs == {"context": context, "timeout": 10}
+        assert request.get_method() == "PATCH"
+        assert request.full_url.endswith("/configmaps/verdify-backup-observation-dump")
+        requests.append(request.data)
+        if failure in {"forbidden", "not_found", "unauthorized"}:
+            code = {"forbidden": 403, "not_found": 404, "unauthorized": 401}[failure]
+            raise urllib.error.HTTPError(request.full_url, code, "rejected", {}, None)
+        if failure == "tls":
+            raise urllib.error.URLError(ssl.SSLCertVerificationError())
+        if failure == "busy" and len(requests) <= 2:
+            code = 429 if len(requests) == 1 else 503
+            raise urllib.error.HTTPError(request.full_url, code, "busy", {}, None)
+        if failure == "persistent" or len(requests) == 1:
+            raise urllib.error.URLError(TimeoutError())
+        return Response()
+
+    monkeypatch.setattr(observer.urllib.request, "urlopen", send)
+    receipt = {"observed": NOW, "status": "ok", "timestamp": NOW - 7200, "size": 1234}
+    if failure in {"transient", "busy"}:
+        observer.publish(receipt, "dump")
+        assert len(requests) == (2 if failure == "transient" else 3)
+        assert gaps == ([2] if failure == "transient" else [2, 2])
+    else:
+        with pytest.raises(RuntimeError, match="receipt publication"):
+            observer.publish(receipt, "dump")
+        assert len(requests) == (4 if failure == "persistent" else 1)
+        assert gaps == ([2, 2, 2] if failure == "persistent" else [])
+    assert len(set(requests)) == 1
+    assert json.loads(json.loads(requests[0])["data"]["receipt.json"]) == receipt

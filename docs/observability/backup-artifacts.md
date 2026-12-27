@@ -38,7 +38,7 @@ restorability; the restore drills remain responsible for those.
 ## Bounds and receipt ownership
 
 Each reader has a 90-second observation deadline and a 180-second Job deadline,
-no retries, and no concurrent run. It reads at most 4,096 directory entries, one
+no Job retries, and no concurrent run. It reads at most 4,096 directory entries, one
 non-paginated response (at most 1,000 keys) per object listing, 64 backup prefixes, and 64 KiB per
 `backup.info`. Object requests have five-second connect/read timeouts and at most
 two attempts. Backup payloads are never downloaded or hashed. An oversized
@@ -50,6 +50,14 @@ Role permits only patching the two receipt names. The operator API mounts these
 as optional, local files, reads at most 4 KiB each per scrape, and needs no new
 network client. Failure to publish leaves the old receipt, which becomes stale;
 the generic Job failure signal remains independent.
+
+Publication retries transport failures at most four times, with ten-second
+request timeouts and two-second gaps (46 seconds total). This covers a new pod's
+network-policy startup delay. Every attempt patches the identical receipt, so
+neither artifact time nor observation time is advanced by a retry. HTTP 429 and
+5xx responses also retry; other HTTP rejections (including authorization failures)
+and TLS errors fail immediately. Attempt timestamps and sanitized failure causes
+are logged without endpoints or authorization values.
 
 The environment must admit the observer pods to the exact Kubernetes API
 endpoints for receipt publication. Do not grant general HTTPS egress to these

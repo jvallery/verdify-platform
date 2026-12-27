@@ -9,6 +9,7 @@ import signal
 import ssl
 import stat
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -18,6 +19,7 @@ MAX_INFO_BYTES = 65536
 MAX_BACKUPS = 64
 DUMP_NAME = re.compile(r"verdify-\d{8}T\d{6}Z\.sha256")
 BACKUP_ID = re.compile(r"\d{8}T\d{6}")
+SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 
 
 def readable_file(path: Path) -> os.stat_result:
@@ -112,7 +114,7 @@ def observe(reader, clock=time.time) -> dict:
 
 
 def publish(receipt: dict, artifact: str) -> None:
-    service_account = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+    service_account = SERVICE_ACCOUNT
     namespace = (service_account / "namespace").read_text().strip()
     name = f"verdify-backup-observation-{artifact}"
     url = f"https://kubernetes.default.svc/api/v1/namespaces/{namespace}/configmaps/{name}"
@@ -126,9 +128,24 @@ def publish(receipt: dict, artifact: str) -> None:
         method="PATCH",
     )
     context = ssl.create_default_context(cafile=str(service_account / "ca.crt"))
-    with urllib.request.urlopen(request, context=context, timeout=10) as response:
-        if response.status != 200:
-            raise RuntimeError("receipt publication failed")
+    # A new pod can run before its network policy is programmed. Retry only the
+    # identical, idempotent receipt PATCH, never the artifact observation. Four
+    # ten-second attempts plus three two-second gaps fit inside the Job deadline.
+    for attempt in range(4):
+        print(json.dumps({"event": "receipt_publication", "attempt": attempt + 1, "started": time.time()}), flush=True)
+        try:
+            with urllib.request.urlopen(request, context=context, timeout=10) as response:
+                if response.status != 200:
+                    raise RuntimeError("receipt publication failed")
+            return
+        except urllib.error.HTTPError as error:
+            if (error.code != 429 and not 500 <= error.code < 600) or attempt == 3:
+                raise RuntimeError(f"receipt publication rejected: HTTP {error.code}") from None
+        except (urllib.error.URLError, TimeoutError) as error:
+            cause = error.reason if isinstance(error, urllib.error.URLError) else error
+            if isinstance(cause, ssl.SSLError) or attempt == 3:
+                raise RuntimeError(f"receipt publication failed: {type(cause).__name__}") from None
+        time.sleep(2)
 
 
 def main() -> None:
