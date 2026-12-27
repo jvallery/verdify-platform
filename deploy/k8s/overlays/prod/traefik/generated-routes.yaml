@@ -30,11 +30,29 @@ http:
         burst: 6
         sourceCriterion:
           requestHeaderName: Cf-Connecting-Ip
+    verdify-graphs-inflight-tunnel:
+      inFlightReq:
+        amount: 32
+        sourceCriterion:
+          requestHeaderName: Cf-Connecting-Ip
+    verdify-graphs-rate-limit-tunnel:
+      rateLimit:
+        average: 12
+        burst: 120
+        sourceCriterion:
+          requestHeaderName: Cf-Connecting-Ip
+    verdify-mcp-rate-limit-tunnel:
+      rateLimit:
+        average: 5
+        burst: 10
+        sourceCriterion:
+          requestHeaderName: Cf-Connecting-Ip
     verdify-strip-client-headers:
       headers:
         customRequestHeaders:
           Cf-Connecting-Ip: ''
           Cf-Ray: ''
+          X-Forwarded-For: ''
     verdify-strip-identity-headers:
       headers:
         customRequestHeaders:
@@ -56,6 +74,7 @@ http:
       - verdify-web
       middlewares:
       - verdify-strip-identity-headers
+      - verdify-strip-client-headers
       - verdify-camera-rate-limit
       - verdify-api-inflight
       priority: 100
@@ -66,6 +85,7 @@ http:
       - verdify-web
       middlewares:
       - verdify-strip-identity-headers
+      - verdify-strip-client-headers
       - verdify-api-rate-limit
       - verdify-api-inflight
       rule: Host(`api.verdify.ai`)
@@ -113,6 +133,36 @@ http:
       priority: 50
       rule: Host(`graphs.verdify.ai`) && !PathPrefix(`/metrics`) && !PathPrefix(`/swagger`)
       service: verdify-t2-graphs-2
+    verdify-t2-graphs-tunnel-0:
+      entryPoints:
+      - verdify-tunnel
+      middlewares:
+      - verdify-strip-identity-headers
+      - verdify-graphs-rate-limit-tunnel
+      - verdify-graphs-inflight-tunnel
+      priority: 200
+      rule: Host(`graphs.verdify.ai`) && Method(`GET`) && PathRegexp(`^/api/public/dashboards/[a-f0-9]{32}$`)
+      service: verdify-t2-graphs-tunnel-0
+    verdify-t2-graphs-tunnel-1:
+      entryPoints:
+      - verdify-tunnel
+      middlewares:
+      - verdify-strip-identity-headers
+      - verdify-graphs-rate-limit-tunnel
+      - verdify-graphs-inflight-tunnel
+      priority: 100
+      rule: Host(`graphs.verdify.ai`) && PathPrefix(`/render/`)
+      service: verdify-t2-graphs-tunnel-1
+    verdify-t2-graphs-tunnel-2:
+      entryPoints:
+      - verdify-tunnel
+      middlewares:
+      - verdify-strip-identity-headers
+      - verdify-graphs-rate-limit-tunnel
+      - verdify-graphs-inflight-tunnel
+      priority: 50
+      rule: Host(`graphs.verdify.ai`) && !PathPrefix(`/metrics`) && !PathPrefix(`/swagger`)
+      service: verdify-t2-graphs-tunnel-2
     verdify-t2-lab-0:
       entryPoints:
       - verdify-web
@@ -133,6 +183,7 @@ http:
       - verdify-tunnel
       middlewares:
       - verdify-strip-identity-headers
+      - verdify-mcp-rate-limit-tunnel
       rule: Host(`mcp.verdify.ai`) && PathPrefix(`/mcp`)
       service: verdify-t2-mcp-tunnel-0
   services:
@@ -175,6 +226,29 @@ http:
             sameSite: Lax
             secure: true
     verdify-t2-graphs-2:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+        - url: http://verdify-grafana.verdify-prod.svc.cluster.local:3000
+    verdify-t2-graphs-tunnel-0:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+        - url: http://verdify-api.verdify-prod.svc.cluster.local:8080
+    verdify-t2-graphs-tunnel-1:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+        - url: http://verdify-grafana-render-cache.verdify-prod.svc.cluster.local:8080
+        sticky:
+          cookie:
+            httpOnly: true
+            maxAge: 300
+            name: verdify_render_cache
+            path: /render/
+            sameSite: Lax
+            secure: true
+    verdify-t2-graphs-tunnel-2:
       loadBalancer:
         passHostHeader: true
         servers:

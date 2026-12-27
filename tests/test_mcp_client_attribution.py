@@ -13,7 +13,7 @@ def resource(documents, kind, name):
     return next(d for d in documents if d["kind"] == kind and d["metadata"]["name"] == name)
 
 
-def test_tunnel_chain_is_mcp_only_and_ordinary_path_is_preserved(documents):
+def test_mcp_tunnel_is_limited_and_ordinary_path_is_preserved(documents):
     # The shared ingress's own routes name this Service and these two ports (#2237).
     service = resource(documents, "Service", "verdify-traefik")["spec"]
     assert service["type"] == "ClusterIP"
@@ -24,14 +24,19 @@ def test_tunnel_chain_is_mcp_only_and_ordinary_path_is_preserved(documents):
     generated = MODULE.compile_routes(documents)["http"]
     trusted = generated["routers"]["verdify-t2-mcp-tunnel-0"]
     assert trusted["entryPoints"] == ["verdify-tunnel"]
-    assert trusted["middlewares"] == ["verdify-strip-identity-headers"]
+    assert trusted["middlewares"] == ["verdify-strip-identity-headers", "verdify-mcp-rate-limit-tunnel"]
+    assert generated["middlewares"]["verdify-mcp-rate-limit-tunnel"]["rateLimit"] == {
+        "average": 5,
+        "burst": 10,
+        "sourceCriterion": {"requestHeaderName": "Cf-Connecting-Ip"},
+    }
     assert generated["routers"]["verdify-t2-mcp-0"]["entryPoints"] == ["verdify-web"]
     assert generated["routers"]["verdify-t2-mcp-0"]["middlewares"] == [
         "verdify-strip-identity-headers",
         "verdify-strip-client-headers",
     ]
     assert generated["middlewares"]["verdify-strip-client-headers"] == {
-        "headers": {"customRequestHeaders": {"Cf-Connecting-Ip": "", "Cf-Ray": ""}}
+        "headers": {"customRequestHeaders": {"Cf-Connecting-Ip": "", "Cf-Ray": "", "X-Forwarded-For": ""}}
     }
 
 
@@ -44,7 +49,12 @@ def test_api_tunnel_twin_keys_limits_on_cloudflare_client_only_there(documents):
     assert [r["services"] for r in twin] == [r["services"] for r in ordinary]
     for index, limit in enumerate(["verdify-camera-rate-limit", "verdify-api-rate-limit"]):
         assert generated["routers"][f"verdify-t2-api-{index}"]["entryPoints"] == ["verdify-web"]
-        assert limit in generated["routers"][f"verdify-t2-api-{index}"]["middlewares"]
+        assert generated["routers"][f"verdify-t2-api-{index}"]["middlewares"] == [
+            "verdify-strip-identity-headers",
+            "verdify-strip-client-headers",
+            limit,
+            "verdify-api-inflight",
+        ]
         assert generated["routers"][f"verdify-t2-api-tunnel-{index}"]["entryPoints"] == ["verdify-tunnel"]
         assert generated["routers"][f"verdify-t2-api-tunnel-{index}"]["middlewares"] == [
             "verdify-strip-identity-headers",
@@ -102,7 +112,24 @@ def test_trusted_route_cannot_expand_silently(documents, mutation):
         MODULE.compile_routes(candidate)
 
 
-@pytest.mark.parametrize("name", ["verdify-t2-api", "verdify-t2-lab", "verdify-t2-mcp"])
+@pytest.mark.parametrize("limit", ["verdify-graphs-rate-limit-tunnel", "verdify-graphs-inflight-tunnel"])
+def test_ordinary_listener_rejects_header_keyed_limits(documents, limit):
+    candidate = copy.deepcopy(documents)
+    spec = resource(candidate, "IngressRoute", "verdify-t2-graphs")["spec"]
+    spec["routes"][0]["middlewares"].append({"name": limit})
+    with pytest.raises(ValueError, match="header-based limits"):
+        MODULE.compile_routes(candidate)
+
+
+def test_graphs_tunnel_rejects_a_missing_guard(documents):
+    candidate = copy.deepcopy(documents)
+    spec = resource(candidate, "IngressRoute", "verdify-t2-graphs-tunnel")["spec"]
+    spec["routes"][1]["middlewares"].pop()
+    with pytest.raises(ValueError, match="trusted GRAPHS route contract changed"):
+        MODULE.compile_routes(candidate)
+
+
+@pytest.mark.parametrize("name", ["verdify-t2-api", "verdify-t2-lab", "verdify-t2-mcp", "verdify-t2-graphs"])
 def test_other_routes_cannot_attach_to_trusted_listener(documents, name):
     candidate = copy.deepcopy(documents)
     resource(candidate, "IngressRoute", name)["spec"]["entryPoints"] = ["verdify-tunnel"]
