@@ -34,7 +34,7 @@ def test_exactly_approved_catalog_and_source_panels():
 
 # Fields that only the internal dashboards show. A public panel shows what the house does, not why it was held.
 INTERNAL_FIELDS = re.compile(
-    r"solar_altitude|solar_azimuth|fn_solar|occupan|occupied|firmware_reason|block_reason|block reason|overrides_active",
+    r"solar_alt|solar_az|solar_phase|solar_sunrise|solar_noon|solar_sunset|sunrise_hour|natural_sunset_hour|fn_solar|occupan|occupied|firmware_reason|block_reason|block reason|overrides_active",
     re.IGNORECASE,
 )
 FOLDED_STATE = "CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END"
