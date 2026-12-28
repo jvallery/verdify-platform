@@ -174,18 +174,12 @@ def test_private_sql_actual_transport_to_the_planner(isolated_pg):  # noqa: F811
 
             return RouteOnlyCropBandEvidence(day=d)
 
-        async def native(c, d):
-            from verdify_schemas.fixed_panel_native_route import NativeFixedPanelRouteEvidence
-
-            return NativeFixedPanelRouteEvidence(day=d)
-
         ns = dict(
             reader_namespace,
             datetime=datetime,
             ScorecardResponse=ScorecardResponse,
             _db=db,
             read_route_only_crop_band_evidence=route,
-            read_native_fixed_panel_route_evidence=native,
         )
         from mcp.server.fastmcp import FastMCP
 

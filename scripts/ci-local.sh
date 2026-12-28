@@ -363,9 +363,6 @@ if in_part rest; then
     tests/test_dli_availability.py \
     tests/test_experiment_v2_credential_bootstrap.py \
     tests/test_firmware_sntp_servers.py \
-    tests/test_fixed_panel_native_ledger.py \
-    tests/test_fixed_panel_native_route.py \
-    tests/test_fixed_panel_native_source.py \
     tests/test_event_alert_auto_resolve.py \
     tests/test_grafana_admin_sso.py \
     tests/test_grafana_dashboard_sync_contract.py \

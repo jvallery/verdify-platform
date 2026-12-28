@@ -9,13 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = ROOT / "grafana/dashboards/site-evidence-planning-quality.json"
 
 
-def test_the_measured_routes_never_show_a_missing_value_as_zero():
-    panels = {p["id"]: p for p in json.loads(DASHBOARD.read_text())["panels"]}
-    for panel in (panels[21], panels[22]):
-        assert panel["fieldConfig"]["defaults"]["noValue"] == "Unavailable"
-        assert "physical" in panel["description"] and "nulls are never zero" in panel["description"]
-
-
 def test_decision_panels_do_not_overlap_and_use_the_dedicated_product_datasource():
     panels = json.loads(DASHBOARD.read_text())["panels"]
     for i, a in enumerate(panels):

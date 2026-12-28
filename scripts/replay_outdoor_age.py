@@ -20,8 +20,6 @@ class OutdoorAge:
 
     def observe(self, event):
         self.active = None
-        if event["event_kind"] != "weather":
-            return
         key = (event["source_runtime_instance_id"], event["source_connection_generation"])
         first = key not in self.seen
         self.seen.add(key)

@@ -13,10 +13,9 @@ spec.loader.exec_module(module)
 OutdoorAge = module.OutdoorAge
 
 
-def event(second=0, generation=1, value=None, kind="weather", runtime="runtime-a"):
+def event(second=0, generation=1, value=None, runtime="runtime-a"):
     return {
         "ts": f"2026-10-02T05:00:{second:02d}+00:00",
-        "event_kind": kind,
         "event_id": f"event-{generation}-{second}",
         "event_sha256": "a" * 64,
         "source_runtime_instance_id": runtime,
@@ -106,16 +105,8 @@ def test_sentinel_or_explicit_not_fresh_retains_measured_event_but_is_stale(valu
     assert actual["outdoor_device_reported_age_s"] == json.loads(value)["outdoor_data_age_s"]
 
 
-@pytest.mark.parametrize("kind", ["connected", "gap"])
-def test_transport_boundary_invalidates_previous_weather(kind):
-    tracker = ready()
-    tracker.observe(event(20, kind=kind))
-    assert tracker.project(climate(20))["outdoor_data_age_s"] == ""
-
-
 def test_historical_proxy_stays_distinct_before_exact_age_emitter():
     tracker = OutdoorAge()
-    tracker.observe(event(kind="connected"))
     tracker.observe(event(10, value='{"action":"hold"}'))
     actual = tracker.project(climate(10))
     assert actual["outdoor_data_age_s"] == "12"
@@ -186,7 +177,6 @@ def test_a_refresh_continues_the_stored_export(tmp_path):
         "setpoint_snapshot": 'ts\tconfig_payload\n2026-12-23 05:00:00+00\t"{""temp_high"": 79}"\n',
         "system_state": "ts\tentity\tvalue\n",
         "equipment_state": "ts\tequipment\tstate\n",
-        "fixed_panel_native_events": "ts\tevent_kind\n",
     }
     for name, answer in answers.items():
         (tmp_path / f"{name}.answer").write_text(answer)

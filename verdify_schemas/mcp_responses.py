@@ -21,7 +21,6 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, computed_field
 
-from .fixed_panel_native_route import NativeFixedPanelRouteEvidence
 from .physical_crop_band import PhysicalCropBandEvidence, RouteOnlyCropBandEvidence
 from .realized_dryout import RealizedDryoutEvidence
 
@@ -113,9 +112,6 @@ class ScorecardResponse(BaseModel):
     # Separate typed snapshots, never a scalar scorecard metric or reward term.
     physical_crop_band_evidence: PhysicalCropBandEvidence = Field(default_factory=PhysicalCropBandEvidence)
     route_only_crop_band_evidence: RouteOnlyCropBandEvidence = Field(default_factory=RouteOnlyCropBandEvidence)
-    native_fixed_panel_route_evidence: NativeFixedPanelRouteEvidence = Field(
-        default_factory=NativeFixedPanelRouteEvidence
-    )
 
     realized_solar_night_dryout: RealizedDryoutEvidence = Field(default_factory=RealizedDryoutEvidence)
 
@@ -227,7 +223,6 @@ class ScorecardResponse(BaseModel):
             if field_name in {
                 "physical_crop_band_evidence",
                 "route_only_crop_band_evidence",
-                "native_fixed_panel_route_evidence",
                 "realized_solar_night_dryout",
             }:
                 continue

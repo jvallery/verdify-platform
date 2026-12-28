@@ -44,7 +44,6 @@ from verdify_schemas import (  # noqa: E402
     ScorecardResponse,
     SetpointSummary,
 )
-from verdify_schemas.fixed_panel_native_route import read_native_fixed_panel_route_evidence  # noqa: E402
 from verdify_schemas.irrigation import LineId, StartKind, Weekday  # noqa: E402
 from verdify_schemas.realized_dryout import (  # noqa: E402
     RealizedDryoutEvidence,
@@ -1233,15 +1232,6 @@ async def scorecard(target_date: str = "", include_realized_dryout: bool = False
     Composite outcome fields remain null until their physical evidence contract
     is implemented.
 
-    native_fixed_panel_route_evidence exposes actual source-route axis/joint
-    eligible 15-minute bins, high/low distance and severity, worst source route
-    and explicit future/undeclared/missing bins under a prospective target and
-    exact firmware/collector binding. Availability route_measurement is sampled
-    host-received callback evidence; physical serial, Modbus poll time and crop
-    placement remain unverified. Partial windows are explicit. It is not a
-    physical crop outcome, controller credit or experiment endpoint. Keep
-    physical_crop_band_evidence unavailable until its own qualification exists.
-
     For ordinary Iris outcome review, explicitly call scorecard with a single
     target_date (YYYY-MM-DD) and include_realized_dryout=true for the prior
     completed solar night. target_date is both the scalar scorecard calendar day
@@ -1285,7 +1275,6 @@ async def scorecard(target_date: str = "", include_realized_dryout: bool = False
             )
         sc.physical_crop_band_evidence = await read_physical_crop_band_evidence(conn, d)
         sc.route_only_crop_band_evidence = await read_route_only_crop_band_evidence(conn, d)
-        sc.native_fixed_panel_route_evidence = await read_native_fixed_panel_route_evidence(conn, d)
         if include_realized_dryout:
             sc.realized_solar_night_dryout = (
                 await read_realized_dryout_evidence(conn, d, MCP_DB_STATEMENT_TIMEOUT_MS)

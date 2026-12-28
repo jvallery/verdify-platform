@@ -104,20 +104,6 @@ def execute_sql(duty, function, allowed):
     )
 
 
-def native_reader_scope_sql():
-    # The seals also bind this definition. Explicit capability checks prevent a grant or a raw-table shortcut from
-    # becoming bootstrap authority.
-    reader = "to_regprocedure('public.fn_fixed_panel_native_route_measurement(date,text)')"
-    checks = [reader_scope_sql(reader, "p.prosecdef")]
-    for duty in ("api", "mcp", "grafana", "ingestor", "setpoint_server", "lab_publisher", "vision"):
-        checks.append(execute_sql(duty, reader, duty in ("mcp", "grafana")))
-    for duty in ("api", "mcp", "ingestor", *DUTIES):
-        checks.append(
-            f"NOT has_table_privilege('verdify_{duty}_runtime_login','public.fixed_panel_native_events','SELECT')"
-        )
-    return "(" + " AND ".join(checks) + ")"
-
-
 def physical_reader_scope_sql():
     reader = "to_regprocedure('public.fn_physical_crop_band_evidence(date,text)')"
     private = [
@@ -185,7 +171,6 @@ def sealed_sql():
             *rows[:2],
             seal_profile_sql(LEDGER[-1][0], SEALS),
             *rows[2:7],
-            native_reader_scope_sql(),
             physical_reader_scope_sql(),
         ]
     )
