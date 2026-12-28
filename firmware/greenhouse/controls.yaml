@@ -1002,13 +1002,11 @@ interval:
               snprintf(moisture_block_reason, sizeof(moisture_block_reason), "pulse_gap");
             }
 
-            // Water tracking (F6, #1161): the flow meter counts into SAF-4 and the soft
-            // budget whenever any mister relay is ON, whatever its origin (a VPD pulse, a
-            // scheduled or run-now window, a feed on L08 or L10, a mist prewet or flush),
-            // or fog is, survival fog included (D-IRP-04: exempt from both caps, still
-            // counted). It runs whether or not a VPD pulse runs, so blocked VPD misting
-            // never stops the count; drips never overlap mist or fog, so no drip water is
-            // counted. Runtime per zone is the engine's (its RTC block, every relay ON).
+            // Water tracking (F6, #1161): drain the fresh volume attributed at the meter's
+            // one-second acquisition, including short pulses that have already closed.
+            // Every mister origin and survival fog count; drip samples do not. The held
+            // minute-scale diagnostic GPM is not an accounting input. Runtime per zone
+            // remains the engine's (its RTC block, every relay ON).
             {
               const bool mister_flow_active = id(center_mister).state
                   || id(south_wall_mister).state || id(south_wall_mister_fertilized).state
@@ -1018,10 +1016,12 @@ interval:
               // engine's RTC block; the fraction below one carries to the next tick
               // (mister_water_today mirrors the block). With a dead meter the count goes
               // on at a nominal flow, so the ceiling still comes (irr_flow_to_count()).
-              static verdify_irr::IrrMeterWatch meter_watch{};
+              auto &meter_watch = verdify_irr::irr_meter_watch();
+              const auto &irr = verdify_irr::irr_esp();
+              const uint16_t water_day = irr.ready ? irr.eng.rtc->local_day : 0;
               const bool meter_was_dead = meter_watch.dead;
-              irr_add_water(verdify_irr::irr_flow_to_count(meter_watch, id(water_flow_rate).state,
-                                                           mister_flow_active, fog_flow_active, dt_ms), dt_ms);
+              irr_add_water(verdify_irr::irr_flow_to_count(meter_watch, mister_flow_active,
+                                                            fog_flow_active, dt_ms, water_day), dt_ms);
               if (meter_watch.dead && !meter_was_dead) {
                 ESP_LOGW("irrig", "Flow meter shows no flow with a mist or fog valve open: counting a nominal flow");
               } else if (!meter_watch.dead && meter_was_dead) {

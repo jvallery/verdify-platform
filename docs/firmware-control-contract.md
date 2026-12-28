@@ -149,11 +149,23 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
 - **Drying.** From the start of the drying air until ten minutes after it the law's fog and mister requests are
   dropped, unless the law asks for cooling (`climate_law::drying_wet_hold()`), and no drip yields to a dropped request.
   A fogger press, a fog run-once and the engine's scheduled mist run on.
-- **Water.** SAF-4 and the soft budget count the site meter whenever a mister relay or the fogger is on, whatever
-  opened it. When 25 gallons at the nominal flow (the measured 1.6 gal/min for a mister, 0.87 for the fogger) should
+- **Water.** SAF-4 and the soft budget consume fresh site-meter volume sampled every second, attributed to any
+  mister relay or the fogger, whatever opened it. The total and average-flow telemetry still publish at minute
+  scale; their held values are never integrated. A sample is retained until the control loop consumes it, even
+  if the short pulse has ended. One closing-boundary sample may count; a drip at either end excludes that sample.
+  Thus a drip starting in the minute after a pulse adds no drip samples to the pulse. Off-relay sink samples do
+  not count. This shared one-pulse-per-gallon meter cannot separate sub-gallon residuals, simultaneous sink use,
+  or use within a one-second relay boundary; excluded mixed boundaries can undercount by a pulse.
+  When 25 gallons at the nominal flow (the measured 1.6 gal/min for a mister, 0.87 for the fogger) should
   have passed and the meter showed none, it counts as dead: the nominal water counts instead, those 25 gallons too,
-  until the meter shows flow (`irr_flow_to_count()`). A closed supply looks the same and counts too. The nominal flow
-  never lowers a count. The soft budget holds the law's fog and the
+  until a fresh positive sample proves flow (`irr_flow_to_count()`). That recovery sample adds only volume beyond
+  the nominal water already counted in its no-pulse interval; the next interval counts normally. A closed supply
+  looks the same and counts too. Neither reconciliation nor nominal flow lowers a count. Midnight clears pending
+  prior-day water and the day's nominal backlog, not meter health or fallback overlap credit. Accounting follows
+  the engine's RTC day (its five-second tick), with up to a sample of boundary uncertainty. A restart rebases the
+  meter and loses at most the pending acquisition plus its sub-gallon residual; nominal watch state is RAM-only.
+  The existing RTC rules retain the daily count on a warm restart and clear it on a power-on reset.
+  The soft budget holds the law's fog and the
   misters except in a VPD emergency (2.5 kPa, compiled).
 - **Leak.** `leak_detected` raises the leak alert and nothing else.
 - **Mister watchdog (D-IRP-19).** A wet relay on without its engine grant, or a mister on past its commanded pulse

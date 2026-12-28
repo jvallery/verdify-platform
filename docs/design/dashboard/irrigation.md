@@ -432,8 +432,8 @@ points the design left open, as the wiring settles them:
   storage), and the ingestor's next pass pushes again. A commit with no begin does nothing.
 - **Water and mirrors.** The flow accrual adds integer centi-gallons to the RTC block and carries the
   fraction; `mister_water_today` mirrors the block at once, and `runtime_mister_*_ms` and
-  `runtime_*_drip_ms` at each tick. Since VD-46 (§4.10) the flow meter counts while any mister relay or
-  fog is ON, whatever opened it.
+  `runtime_*_drip_ms` at each tick. Fresh one-second meter samples count for any mister relay or
+  fog, whatever opened it, even if that pulse has closed before the control loop consumes the sample (§4.10).
 - **Climate inputs.** Each second the climate loop writes the engine's inputs: SENSOR_FAULT and
   SAFETY_COOL from the mode, degraded sensing (the average probes out for 300 s straight, so a reboot
   inside a due window never counts, #1271), the VPD emergency, the
@@ -468,9 +468,19 @@ points the design left open, as the implementation settles them:
   on the same zone. The climate path now asks it for any zone's grant at each pulse boundary
   (`irr_vpd_grant(zone_line, pulse_ms)`); the vent kill closes only the climate's own VPD pulses, never
   an engine-held relay (D-IRP-09).
-- **Water.** The flow meter counts into SAF-4 and the soft budget whenever any mister relay (L04,
-  L07-L10) or fog reads ON, outside the `mister_blocked` branch. With a dead meter a nominal flow counts. Runtime per zone is the engine's (every
-  relay ON).
+- **Water.** Fresh volume from one-second site-meter acquisition counts into SAF-4 and the soft budget
+  for any mister relay (L04, L07-L10) or fog, outside the `mister_blocked` branch. Accounting drains
+  samples even after a short pulse closes; it never integrates the held minute-average diagnostic flow.
+  A closing-boundary sample may count, but a drip at either end excludes it: opening drip later in the
+  minute does not give its gallons to the earlier mist pulse. Off-relay sink samples are excluded.
+  One gallon per pulse and one shared meter leave sub-gallon and one-second boundary uncertainty;
+  simultaneous sink use cannot be separated. With a dead meter nominal flow counts, and its recovery
+  sample adds only the excess over already-counted nominal volume in that no-pulse interval. A new
+  positive sample starts the next interval, so old fallback credit cannot suppress later real water.
+  Midnight resets daily pending water and nominal catch-up, not meter health. Restart rebases the
+  cumulative meter without replaying it; the acquisition/watch state is RAM-only, the existing RTC
+  daily-counter rules unchanged. See [the control contract](../../firmware-control-contract.md#8-the-mist-path-irrigation-and-climate)
+  for the boundary and restart limits. Runtime per zone is the engine's (every relay ON).
 - **Survival fog (F9).** `fog_force_off_reason()` in `greenhouse_logic.h` is the one force-off rule for
   the fog gate, the relay and the `fog_block_reason` ladder. Every mode: SENSOR_FAULT (`sensor_fault`),
   confirmed occupancy (`occupancy`), L03 open or about to open (`fert_master`), a drip relay reading ON

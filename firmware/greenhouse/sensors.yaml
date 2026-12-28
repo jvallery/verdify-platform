@@ -197,12 +197,14 @@ sensor:
       mode: INPUT_PULLUP
       inverted: true
     internal_filter: 10us
-    update_interval: 60s
+    # Acquire before short wet pulses end; keep public diagnostic telemetry at one minute.
+    update_interval: 1s
     unit_of_measurement: gal/min
     accuracy_decimals: 2
     entity_category: diagnostic
     filters:
       - multiply: 1.0   # adjust after calibration (see above)
+      - throttle_average: 60s
     total:
       id: water_total_used
       name: "Water Used (gal)"
@@ -210,8 +212,20 @@ sensor:
       device_class: water
       state_class: total_increasing
       accuracy_decimals: 1
+      on_raw_value:
+        then:
+          - lambda: |-
+              const bool wet = id(center_mister).state || id(south_wall_mister).state
+                  || id(south_wall_mister_fertilized).state || id(west_wall_mister).state
+                  || id(west_wall_mister_fertilized).state || id(fog_rly)->state;
+              const bool drip = id(wall_drips).state || id(wall_drips_fertilized).state
+                  || id(center_drips).state || id(center_drips_fertilized).state;
+              const auto &irr = verdify_irr::irr_esp();
+              verdify_irr::irr_meter_sample(verdify_irr::irr_meter_watch(), x, wet, drip,
+                                           irr.ready ? irr.eng.rtc->local_day : 0);
       filters:
         - multiply: 1.0
+        - throttle: 60s
 
   # --------------------------------------------------------------------------
   # 2. MODBUS PROBES
