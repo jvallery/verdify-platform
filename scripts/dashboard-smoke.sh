@@ -1440,7 +1440,7 @@ run_host_checks() {
   probe --doh-url "${PUBLIC_RESOLVER}" "${dashboard}/"
   expect "anonymous / goes to sign-in through Cloudflare" 302 "${sign_in}"
 
-  probe "${lan[@]}" "${dashboard}${sign_in}"
+  probe "${dashboard}${sign_in}"
   if authorize_redirect_ok; then
     pass "/auth/login goes to Authentik's authorize endpoint with the client and S256 (${PROBE_STATUS})"
   else

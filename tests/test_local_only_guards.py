@@ -164,6 +164,16 @@ def test_ai_source_guard_flags_unrouted_image_calls():
     assert ai_routes.source_errors({"c.py": gemini})
 
 
+def test_ai_source_guard_sees_the_dashboard_and_refuses_a_path_that_holds_nothing(monkeypatch, capsys):
+    files = ai_routes.runtime_sources()
+    assert ai_routes.path_errors(files, ai_routes.SOURCE_PATHS) == []
+    assert any(name.startswith("dashboard/app/") for name in files)
+    assert any(name.startswith("dashboard/bff/") for name in files)
+    monkeypatch.setattr(ai_routes, "SOURCE_PATHS", (*ai_routes.SOURCE_PATHS, "dashboard/src"))
+    assert ai_routes.main() == 1
+    assert "dashboard/src holds no source file" in capsys.readouterr().err
+
+
 def test_ai_host_guard():
     assert ai_routes.host_errors({"api.openai.com": {}}) == []  # pending removal
     assert ai_routes.host_errors({"generativelanguage.googleapis.com": {}})

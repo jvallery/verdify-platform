@@ -22,12 +22,9 @@
 #       decides for itself, and may write unless it sets PGOPTIONS as the printed line does. kubectl port-forward
 #       rides the kubelet/API-server channel,
 #       so the in-cluster default-deny NetworkPolicies do not apply to it.
-#       Fetch the password into your client env WITHOUT printing it:
-#         export PGPASSWORD="$(kubectl -n verdify-prod get secret \
-#           verdify-app-secrets -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)"
+#       A client needs no password: the forward ends on the pod's own localhost, where the server asks for none.
 #
-# The DB identity is db=verdify user=verdify, password in k8s Secret
-# verdify-app-secrets/POSTGRES_PASSWORD. The dev DB/overlay is retired; prod is
+# The DB identity is db=verdify user=verdify. The dev DB/overlay is retired; prod is
 # the only supported target and shares the box with the live greenhouse write path.
 #
 # Related: scripts/lib/psql-verdify.sh is the same transport for the shell scripts, with the same read-only default;
@@ -63,7 +60,7 @@ if [ "${1:-}" = "--tunnel" ]; then
   echo "Port-forwarding ${NS}/svc/verdify-db -> localhost:${PORT}  (Ctrl-C to stop)" >&2
   echo "Connect:  PGOPTIONS='${READ_ONLY}' psql -h localhost -p ${PORT} -U verdify -d verdify" >&2
   echo "          Without PGOPTIONS the session may write: the tunnel itself is not read only." >&2
-  echo "Password: export PGPASSWORD=\"\$(kubectl -n ${NS} get secret verdify-app-secrets -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)\"" >&2
+  echo "Password: none. The server asks for none on the pod's own localhost, where the tunnel ends." >&2
   exec kubectl -n "$NS" port-forward svc/verdify-db "${PORT}:5432"
 fi
 

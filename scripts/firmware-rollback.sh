@@ -16,13 +16,10 @@ REPO_ROOT="${REPO_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 ROLLBACK_BIN="${1:-$REPO_ROOT/firmware/artifacts/last-good.ota.bin}"
 ESP32_HOST="${ESP32_HOST:?export ESP32_HOST, the address of the controller}"
 ESP32_OTA_PORT="${ESP32_OTA_PORT:-3232}"
-# #254 re-home: prefer an env-provided OTA_PW (fed on the tooling host from a k3s
-# secret once `ota_password` is sealed — GATED on the runtime preflight, it is device-affecting
-# like ESP32_API_KEY). Fall back to the legacy /srv/greenhouse/esphome/
-# secrets.yaml that lived on the now-powered-off .150 VM, so a host that still
-# carries it keeps working. The OTA password is NOT yet in any k3s secret.
+# The OTA password: OTA_PW, or ota_password of the operator's secrets.yaml. That is the file (SECRETS_SRC) that
+# scripts/firmware-esphome-worktree.sh compiled and uploaded with, so it opens the build that this script replaces.
 OTA_PW="${OTA_PW:-}"
-SECRETS_YAML="${SECRETS_YAML:-/srv/greenhouse/esphome/secrets.yaml}"
+SECRETS_YAML="${SECRETS_YAML:-${SECRETS_SRC:-/srv/greenhouse/esphome/secrets.yaml}}"
 LOG="${FIRMWARE_ROLLBACK_LOG:-/var/local/verdify/state/firmware-rollback.log}"
 mkdir -p "$(dirname "$LOG")"
 
@@ -57,31 +54,7 @@ if [[ "$actual_sha" != "$expected_sha" ]]; then
 fi
 echo "  ✓ Rollback binary SHA-256 verified."
 
-# OTA password: env-provided OTA_PW wins (re-homed feed). Otherwise fall back to
-# parsing the legacy secrets.yaml. Runtime password — never committed/printed.
-if [[ -z "$OTA_PW" ]]; then
-    if [[ ! -f "$SECRETS_YAML" ]]; then
-        echo "  ✗ No OTA_PW env and secrets.yaml not found at $SECRETS_YAML"
-        echo "    (#254) The .150 esphome secrets are gone. Provide OTA_PW from a"
-        echo "    k3s-sealed ota_password (GATED on the runtime preflight) or a host that still"
-        echo "    holds secrets.yaml. Cannot auto-roll-back without it."
-        exit 1
-    fi
-    OTA_PW=$(grep -E "^ota_password:" "$SECRETS_YAML" | cut -d'"' -f2)
-    if [[ -z "$OTA_PW" ]]; then
-        # Try unquoted form
-        OTA_PW=$(awk '/^ota_password:/ {print $2; exit}' "$SECRETS_YAML" | tr -d '"'"'")
-    fi
-fi
-if [[ -z "$OTA_PW" ]]; then
-    echo "  ✗ Could not resolve ota_password (OTA_PW env or $SECRETS_YAML)"
-    exit 1
-fi
-
-echo "  Flashing previous binary via ESPHome OTA protocol..."
-# #254 re-home: the .150 venv path is gone. Use an esphome-capable interpreter:
-# FIRMWARE_PYTHON env (the OTA tooling host's esphome venv), else repo-local
-# .venv, else PATH `python3`.
+# An interpreter with ESPHome: FIRMWARE_PYTHON, else the repository's .venv, else python3 on PATH.
 FIRMWARE_PYTHON="${FIRMWARE_PYTHON:-}"
 if [[ -z "$FIRMWARE_PYTHON" ]]; then
     if [[ -x .venv/bin/python ]]; then
@@ -92,6 +65,25 @@ if [[ -z "$FIRMWARE_PYTHON" ]]; then
         FIRMWARE_PYTHON="$(command -v python3 || command -v python)"
     fi
 fi
+# The value is never printed. YAML reads it, because the file may quote it or not.
+if [[ -z "$OTA_PW" ]]; then
+    if [[ ! -f "$SECRETS_YAML" ]]; then
+        echo "  ✗ No OTA_PW env and secrets.yaml not found at $SECRETS_YAML"
+        echo "    Set SECRETS_SRC to the secrets.yaml that the upload used. Cannot roll back without it."
+        exit 1
+    fi
+    OTA_PW="$("$FIRMWARE_PYTHON" -c '
+import sys, yaml
+with open(sys.argv[1], encoding="utf-8") as settings:
+    print((yaml.safe_load(settings) or {}).get("ota_password") or "")
+' "$SECRETS_YAML" 2>/dev/null)"
+fi
+if [[ -z "$OTA_PW" ]]; then
+    echo "  ✗ Could not resolve ota_password (OTA_PW env or $SECRETS_YAML)"
+    exit 1
+fi
+
+echo "  Flashing previous binary via ESPHome OTA protocol..."
 export OTA_PW
 "$FIRMWARE_PYTHON" - "$ESP32_HOST" "$ESP32_OTA_PORT" "$ROLLBACK_BIN" <<'PYEOF'
 import os

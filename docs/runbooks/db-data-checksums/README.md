@@ -75,7 +75,7 @@ snapshot afterwards by exact name. Measured on 2026-12-06 on a copy of productio
    node that holds `verdify-db-0` (the planned-maintenance Lease and `kubectl get nodes`); no CronJob in the namespace
    is running (`k get jobs` shows none active), and none is due during the window: the base backup at 03:07 UTC every
    day, the restore drill at 02:47 UTC and the point-in-time drill at 04:37 UTC on Mondays, and the nightly backup
-   at 02:17 Denver time (08:17 UTC in summer, 09:17 UTC in winter).
+   at 02:17 UTC every day, which takes four to six minutes.
 2. **The restorable copy, and the gate.** The restorable copy is the logical backup pair below, verified and restored
    by the drill. All three must hold before you go on:
    - a fresh logical backup: `k create job verdify-db-backup-pre-checksums --from=cronjob/verdify-db-backup` is

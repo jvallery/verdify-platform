@@ -7,7 +7,8 @@
    remain with the issue that moves them.
 2. Runtime source: a file that builds image content for a model (image_url, input_image,
    inline_data, Part.from_bytes) must route through ai.get_client("vision") or name
-   llm.primary.longctx, and must not import the Gemini or Anthropic SDKs.
+   llm.primary.longctx, and must not import the Gemini or Anthropic SDKs. Every path in
+   SOURCE_PATHS must hold source files, so that a folder that moved cannot pass unseen.
 3. deploy/external-hosts.yaml: no AI provider host other than cortex.vallery.net, except the
    ones PENDING_HOSTS lists for removal.
 """
@@ -38,8 +39,8 @@ SOURCE_PATHS = (
     "scripts",
     "deploy",
     "verdify_services",
-    "dashboard/src",
-    "dashboard/server",
+    "dashboard/app",
+    "dashboard/bff",
 )
 IMAGE_MARKERS = re.compile(r"""["'](?:image_url|input_image|inline_data)["']|Part\.from_bytes""")
 ROUTED = re.compile(r"""get_client\(\s*["']vision["']\s*\)|llm\.primary\.longctx(?![\w.-])""")
@@ -106,6 +107,14 @@ def host_errors(allowed: dict) -> list[str]:
     ]
 
 
+def path_errors(files: dict[str, str], paths: tuple[str, ...]) -> list[str]:
+    return [
+        f"SOURCE_PATHS: {path} holds no source file, so nothing in it was checked"
+        for path in paths
+        if not any(name.startswith(f"{path}/") for name in files)
+    ]
+
+
 def runtime_sources() -> dict[str, str]:
     out = subprocess.check_output(["git", "ls-files", "-z", "--", *SOURCE_PATHS], cwd=ROOT).decode()
     files = {}
@@ -123,7 +132,8 @@ def main() -> int:
     errors = []
     for name in CONFIGS:
         errors += config_errors(yaml.safe_load((ROOT / name).read_text()), name)
-    errors += source_errors(runtime_sources())
+    files = runtime_sources()
+    errors += path_errors(files, SOURCE_PATHS) + source_errors(files)
     errors += host_errors((yaml.safe_load((ROOT / "deploy/external-hosts.yaml").read_text()) or {}).get("hosts") or {})
     if errors:
         sys.stderr.write("AI route guard (#1351):\n  " + "\n  ".join(errors) + "\n")

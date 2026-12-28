@@ -176,8 +176,8 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
             '  *" get deploy verdify-mcp -o jsonpath={.status.readyReplicas} "*) printf "1" ;;\n'
             '  *" exec -i mcp-one -c mcp "*) echo read >> "$MOCK_MCP_READS"; '
             'if [ "$MOCK_MCP_OK" = 1 ]; then printf "authenticated inventory\\n"; '
-            # A stalled read counts its own tenths of a second until the smoke kills it.
-            'while [ "$MOCK_MCP_STALL" = 1 ]; do echo waited >> "$MOCK_MCP_READS"; sleep 0.1; done; '
+            # A stalled read never ends by itself.
+            'while [ "$MOCK_MCP_STALL" = 1 ]; do sleep 1; done; '
             "else exit 1; fi ;;\n"
             '  *" exec statefulset/verdify-db -c postgres "*) printf "%s\\n" "$MOCK_SNAPSHOT" ;;\n'
             '  *" port-forward svc/verdify-api "*) exec sleep 600 ;;\n'
@@ -190,13 +190,26 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
             "esac\n"
         )
         fake.chmod(0o755)
-        mcp_reads = tmp_path / "mcp-reads"
+        # The smoke's Python, which bounds every kubectl read: it notes the bound of the MCP read and shortens it to a
+        # second, so that the test reads the bound and measures no time.
+        python = tmp_path / "smoke-python"
+        python.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [[ "$1" == -c && " $* " == *" exec -i mcp-one -c mcp "* ]]; then\n'
+            '  echo "$3" >> "$MOCK_MCP_BOUNDS"\n'
+            '  [ "$MOCK_MCP_STALL" = 1 ] && set -- "$1" "$2" 1 "${@:4}"\n'
+            "fi\n"
+            f'exec {sys.executable} "$@"\n'
+        )
+        python.chmod(0o755)
+        mcp_reads, mcp_bounds = tmp_path / "mcp-reads", tmp_path / "mcp-bounds"
         env = dict(os.environ)
         env.update(
             PATH=f"{tmp_path}:{env['PATH']}",
             MOCK_MCP_READS=str(mcp_reads),
+            MOCK_MCP_BOUNDS=str(mcp_bounds),
             KUBECONFIG=str(tmp_path / "kubeconfig"),
-            VERDIFY_SMOKE_PYTHON=sys.executable,
+            VERDIFY_SMOKE_PYTHON=str(python),
             MOCK_IMAGE=IMAGE,
             MOCK_PODS=str(pod_file),
             MOCK_MCP_OK="0" if case == "missing_tools" else "1",
@@ -223,20 +236,18 @@ def test_g10_smoke_fails_closed(tmp_path, case, expected_code, expected_text):
                 expected_sha,
                 "--expected-api-digest",
                 expected_digest,
-                *(["--timeout", "5"] if case == "stalled_tools" else []),
+                *(["--timeout", "37"] if case == "stalled_tools" else []),
             ],
             cwd=ROOT,
             env=env,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=300,  # ends a hang; no case waits for it
         )
-        # An error is not read again, and a stalled read ends at its --timeout of 5 s, not at the usual 10 s. The read
-        # counts the time itself, because a clock around the whole script also measures how busy the machine is.
+        # An error is not read again, and a stalled read ends at the bound that --timeout sets, not at the usual 10 s.
         assert asked.count("/health") == 1
-        waited = mcp_reads.read_text().split()
-        assert waited.count("read") == 1
-        assert waited.count("waited") < 80
+        assert mcp_reads.read_text().split() == ["read"]
+        assert mcp_bounds.read_text().split() == ["37" if case == "stalled_tools" else "10"]
         assert result.returncode == expected_code, result.stdout + result.stderr
         assert expected_text in result.stdout
         if case == "good":

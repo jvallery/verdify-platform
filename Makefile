@@ -21,7 +21,7 @@ FIRMWARE_ROLLBACK_SHA256 ?=
 FIRMWARE_STATE_DIR ?= $(HOME)/.verdify/state
 REPLAY_CORPUS_GZ := firmware/test/data/replay_overrides.csv.gz
 
-.PHONY: help setup venv-check tool-check test test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay lint format check lighting-audit-static climate-intent-replay-report firmware-check firmware-check-worktree firmware-check-all firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
+.PHONY: help setup venv-check tool-check test test-zone-vpd test-irrigation-program test-greenhouse-logic test-running-alone test-climate-law climate-law-sim climate-law-replay lint format check lighting-audit-static firmware-check firmware-check-worktree firmware-check-all firmware-deploy firmware-archive-artifacts firmware-promote-last-good smoke hermes-restart hermes-smoke clean migration-rollback-safety
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -68,9 +68,6 @@ test: venv-check ## Run full smoke test suite against live stack
 
 test-fast: venv-check ## Run tests excluding slow planner tests
 	$(PYTEST) tests/ -k "not Planner and not Context"
-
-climate-intent-replay-report: ## Replay ClimateIntent actions over the firmware corpus
-	$(PYTHON) scripts/climate_intent_replay_evaluator.py --csv $(REPLAY_CORPUS_GZ)
 
 test-zone-vpd: ## F8 peer-probe VPD fallback for mister zone choice: own probe, fresh peers, house average (D-IRP-13)
 	cd firmware && g++ -std=c++17 -I lib -o test/test_zone_vpd test/test_zone_vpd.cpp && ./test/test_zone_vpd
@@ -185,12 +182,8 @@ firmware-deploy: ## Compile + OTA deploy to ESP32 + post-deploy sensor-health sw
 	FW_VERSION="$$(date +%Y.%-m.%-d.%H%M).$$(git rev-parse --short HEAD)$$DIRTY"; \
 	echo "$$FW_VERSION" > firmware/artifacts/pending-fw-version.txt; \
 	echo "─── Deploying fw_version=$$FW_VERSION ───"; \
-	: "#301 — auto-source the OTA password from k3s when unset, and export it so the"; \
-	: "auto-rollback path (scripts/firmware-rollback.sh) inherits it. Runs only here,"; \
-	: "no parse-time kubectl. The ESPHome upload still reads ota_password from the"; \
-	: "reconstructed secrets.yaml (SECRETS_SRC); see docs/runbooks/laptop-operator.md."; \
-	: "$${OTA_PW:=$$(kubectl -n verdify-prod get secret verdify-firmware-ota -o jsonpath='{.data.ota_password}' 2>/dev/null | base64 -d)}"; \
-	export OTA_PW; \
+	: "The upload and the automatic rollback both take ota_password from the operator's"; \
+	: "secrets.yaml (SECRETS_SRC). Nothing here reads a Secret of the cluster."; \
 	$(FIRMWARE_ESPHOME) -s fw_version "$$FW_VERSION" compile && \
 	$(FIRMWARE_ESPHOME) -s fw_version "$$FW_VERSION" upload --device "$(ESP32_DEVICE)"
 	@echo ""
