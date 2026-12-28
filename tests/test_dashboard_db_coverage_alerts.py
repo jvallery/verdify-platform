@@ -9,8 +9,9 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import campaign_schema as campaign
 import pytest
@@ -351,20 +352,55 @@ def test_low_flow_quantization_and_flat_minutes_across_runs(campaign_dsn):
     scenario(campaign_dsn, body)
 
 
+DENVER = ZoneInfo("America/Denver")
+
+
 def test_daily_record_and_compliance_for_yesterday(campaign_dsn):
+    # The query as it runs, but at a chosen time instead of the server's now().
+    sql = cov.DAILY_RECORD_SQL.replace("now()", "$1::timestamptz")
+
+    async def store(conn, table, day, computed_at):
+        # Zero or false in every other column that must have a value.
+        columns = await conn.fetch(
+            "SELECT attname, atttypid::regtype::text AS type FROM pg_attribute WHERE attrelid = $1::regclass "
+            "AND attnum > 0 AND NOT attisdropped AND attnotnull AND NOT atthasdef "
+            "AND attname NOT IN ('date', 'definition')",
+            table,
+        )
+        values = {c["attname"]: "false" if c["type"] == "boolean" else "0" for c in columns}
+        if table == "daily_band_compliance":
+            values["definition"] = "'served-band-5m-v1'"
+        await conn.execute(f"DELETE FROM {table} WHERE date = $1", day)
+        await conn.execute(
+            f"INSERT INTO {table} (date, computed_at, {', '.join(values)}) VALUES ($1, $2, {', '.join(values.values())})",
+            day,
+            computed_at,
+        )
+
     async def body(conn, ingestor, t0):
         row = await ingestor.fetchrow(cov.DAILY_RECORD_SQL)
         assert row["record"] is False and row["compliance"] is False
-        minutes = await conn.fetchval(
-            "SELECT string_agg(attname, ', ') FROM pg_attribute "
-            "WHERE attrelid = 'daily_band_compliance'::regclass AND attnotnull AND atttypid = 'integer'::regtype"
-        )
-        await conn.execute(
-            f"INSERT INTO daily_band_compliance (date, definition, {minutes}) SELECT "
-            f"(now() AT TIME ZONE 'America/Denver')::date - 1, 'served-band-5m-v1'{', 0' * len(minutes.split(','))}"
-        )
-        row = await ingestor.fetchrow(cov.DAILY_RECORD_SQL)
-        assert row["compliance"] is True and row["record"] is False
+
+        # A usual day, and the two on which Denver's offset changes: the day ends at local midnight on each.
+        for today in (date(2026, 11, 16), date(2026, 11, 2), date(2026, 3, 9)):
+            yesterday, day_end = today - timedelta(days=1), datetime.combine(today, time(0), DENVER)
+
+            async def missing(clock, today=today):
+                env = cov.daily_record_alert(await ingestor.fetchrow(sql, datetime.combine(today, clock, DENVER)))
+                return env and (env["details"]["missing"], "before the day was over" in env["message"])
+
+            assert await missing(time(5, 59, 59)) is None
+            assert await missing(time(6)) == (["record", "compliance"], False)
+            for table in ("daily_record", "daily_band_compliance"):
+                await store(conn, table, yesterday, day_end)
+            assert await missing(time(6)) is None
+            for table, name in (("daily_record", "record"), ("daily_band_compliance", "compliance")):
+                await store(conn, table, yesterday, day_end - timedelta(seconds=1))
+                assert await missing(time(5, 59, 59)) is None
+                assert await missing(time(6)) == ([name], True)
+                assert await missing(time(23, 59)) == ([name], True)
+                await store(conn, table, yesterday, day_end + timedelta(minutes=10))
+                assert await missing(time(6)) is None
 
     scenario(campaign_dsn, body)
 

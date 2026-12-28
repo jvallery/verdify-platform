@@ -11,6 +11,8 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 INGESTOR_PATH = str(ROOT / "ingestor")
 if INGESTOR_PATH not in sys.path:
@@ -166,12 +168,36 @@ def test_lamps_that_do_not_follow_or_do_not_answer_raise_one_warning():
     assert cov.lamps_alert([circuit(**quiet, read_age_min=181.0)])["details"]["unread"] == ["main lights"]
 
 
+def record_row(**over):
+    whole = {"record": True, "record_partial": False, "compliance": True, "compliance_partial": False}
+    return {"after_six": True, "day": date(2026, 11, 15), **whole, **over}
+
+
 def test_yesterdays_record_missing_after_six_raises():
-    row = {"after_six": True, "day": date(2026, 11, 15), "record": False, "compliance": True}
+    row = record_row(record=False)
     env = valid(cov.daily_record_alert(row))
     assert env.details == {"day": "2026-11-15", "missing": ["record"]}
+    assert env.message == "Yesterday's (2026-11-15) daily record not written"
     assert cov.daily_record_alert({**row, "after_six": False}) is None
-    assert cov.daily_record_alert({**row, "record": True}) is None
+    assert cov.daily_record_alert(record_row()) is None
+
+
+@pytest.mark.parametrize("name", ["record", "compliance"])
+def test_yesterdays_partial_row_after_six_raises_and_is_named(name):
+    row = record_row(**{f"{name}_partial": True})
+    env = valid(cov.daily_record_alert(row))
+    assert env.details == {"day": "2026-11-15", "missing": [name]}
+    assert env.message == f"Yesterday's (2026-11-15) daily {name} stored before the day was over and not renewed"
+    assert cov.daily_record_alert({**row, "after_six": False}) is None
+
+
+def test_an_absent_and_a_partial_row_are_told_apart():
+    env = valid(cov.daily_record_alert(record_row(record_partial=True, compliance=False)))
+    assert env.details["missing"] == ["record", "compliance"]
+    assert env.message == (
+        "Yesterday's (2026-11-15) daily compliance not written; "
+        "daily record stored before the day was over and not renewed"
+    )
 
 
 def test_an_hour_mostly_3_degrees_below_the_band_raises_and_a_mixed_hour_does_not():
