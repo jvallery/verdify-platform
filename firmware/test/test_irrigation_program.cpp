@@ -4454,6 +4454,11 @@ static void claim_recovery_failures_and_safety() {
   q.in.safety_cool = true;
   q.tick();
   CHECK(q.eng.pending[0].used && q.eng.claims.local_day == kDayNum, "blocked future slot has no future NVS claim");
+  q.clock_ok = false;
+  q.tick(3605);  // pending deadline expires while the clock is invalid
+  CHECK(q.eng.pending[0].used && q.nvs.flash.local_day == kDayNum && irr_claimed(q.nvs.flash, 10, kDayNum),
+        "an invalid clock cannot settle future pending work into the surviving claim journal");
+  q.clock_ok = true;
   q.epoch = at(421);
   q.in.safety_cool = false;
   q.tick();
@@ -4541,6 +4546,9 @@ int main(int argc, char** argv) {
   future_claim_clock_recovery();
   claim_recovery_failures_and_safety();
   if (argc == 2 && std::strcmp(argv[1], "--claims-clock") == 0) {
+    no_valid_time();
+    reboot_after_a_claim();
+    claims_save_then_sync();
     std::printf("claims_clock: %d checks, %d failed\n", checks_run, checks_failed);
     return checks_failed == 0 ? 0 : 1;
   }

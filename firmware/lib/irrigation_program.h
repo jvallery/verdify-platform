@@ -2300,7 +2300,9 @@ inline void scan_and_start(IrrEngine& e, uint32_t now_ms) {
 // processing waits: active runs, Stop and the fertilizer journal keep their rules.
 inline bool irr_recover_claim_clock(IrrEngine& e, uint8_t& event, uint16_t& future_day, uint16_t& cutoff) {
   const IrrClock& clock = e.in.clock;
-  if (!clock.valid) return e.claims.recovery_cutoff == 0;
+  // Without a clock, even settling an expired/disabled pending slot could roll
+  // NVS to its unverified future day. Active runs advance independently above.
+  if (!clock.valid) return false;
   const bool confirmed = e.in.synced_local_day == clock.local_day;
   // A blocked occurrence may have queued under a wrong clock without ever
   // reaching NVS. It must neither start early nor overwrite surviving history.
