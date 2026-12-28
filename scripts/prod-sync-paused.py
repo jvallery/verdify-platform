@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shlex
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import yaml
@@ -93,6 +95,46 @@ REFUSED = "The request is invalid"  # the API server's answer (422) to a patch w
 UNKNOWN = "NOT KNOWN whether the sync was submitted; read the Application before you repeat"
 NOTHING_SCALED = 3  # exit status: stopped before the scale to 0, so there is nothing to give back
 RESTORE_PAUSE = 2.0  # seconds between two rounds of the restore
+SILENCE_TIMEOUT = 10.0
+API_RECOVERY_SECONDS = 40.0
+SILENCE_MARGIN_SECONDS = 30.0  # includes the bounded silence call
+
+
+def silence_pause(command: str, operator: str, revision: str, max_wait: float) -> None:
+    """Best effort, before the pause. The absolute end is never renewed or shortened by the restore."""
+    if not command:
+        say("WARNING: --silence-command is missing; the planned API pause may page")
+        return
+    try:
+        end = datetime.now(UTC) + timedelta(seconds=max_wait + API_RECOVERY_SECONDS + SILENCE_MARGIN_SECONDS)
+        args = [
+            *shlex.split(command),
+            "silence",
+            "add",
+            f"--author={operator}",
+            f"--comment=Planned API pause; owner={operator}; release={revision}",
+            f"--end={end.isoformat()}",
+            "alertname=NetworkWatchdogProbeDown",
+            "check=probe-verdify-prod-api",
+        ]
+        # No shell and no inherited pipes: even a wrapper's hung child cannot hold up the restore.
+        with subprocess.Popen(
+            args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+        ) as proc:
+            try:
+                code = proc.wait(timeout=SILENCE_TIMEOUT)
+            finally:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGKILL)
+            if code:
+                say(f"WARNING: silence command failed (exit {code}); continuing; the planned API pause may page")
+                return
+        say(f"planned API pause silence set; expires at {end.isoformat()} (not ended at restore)")
+    except (OSError, ValueError, OverflowError, subprocess.TimeoutExpired) as error:
+        # Do not echo the private command or its output into the release log.
+        say(
+            f"WARNING: silence command failed or timed out ({type(error).__name__}); continuing; the planned API pause may page"
+        )
 
 
 def check_checkout(overlay: Path, revision: str) -> None:
@@ -313,13 +355,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--operator", required=True, help="recorded as the operation's initiatedBy")
     parser.add_argument("--kubectl", default="kubectl", help="kubectl command, for example 'kubectl --context X'")
     parser.add_argument("--kustomize", default="kustomize")
+    parser.add_argument(
+        "--silence-command",
+        default="",
+        help="command prefix for amtool; silence add, owner, release, absolute end and exact matchers are appended. "
+        "No shell expansion. Failure or a 10 s timeout warns and continues",
+    )
     parser.add_argument("--overlay", default=str(ROOT / "deploy/k8s/overlays/prod"))
     parser.add_argument(
         "--max-wait",
         type=float,
         default=120.0,
         help="seconds from the scale to 0 to the restore, if the migrate hook is not done before (default %(default)g). The API needs about 40 s more to answer "
-        "again, and the alert for a dead route rings after 3 minutes",
+        "again; the optional silence ends after this limit plus 40 s recovery and 30 s margin",
     )
     parser.add_argument(
         "--run-id", default="", help="the id that the operation carries, a new one for each run (default: a random one)"
@@ -335,6 +383,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("--revision must be a full 40-character commit")
+    if not math.isfinite(args.max_wait) or args.max_wait <= 0:
+        parser.error("--max-wait must be finite and greater than zero")
 
     try:
         check_checkout(Path(args.overlay), args.revision)
@@ -354,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
     status = 0
     try:
         guard.precheck()
+        silence_pause(args.silence_command, args.operator, args.revision, args.max_wait)
         guard.armed = True
         deadline = time.monotonic() + args.max_wait
         guard.run("-n", NAMESPACE, "scale", "deploy", *PAUSED, "--replicas=0")
