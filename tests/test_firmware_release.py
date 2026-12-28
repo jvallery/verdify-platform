@@ -32,6 +32,7 @@ TOOLCHAIN = "example.test/compiler@sha256:" + "b" * 64
 # before the archive kept the full image, and the list with it.
 FOUR = {"firmware.ota.bin", "firmware.bin", "firmware.elf", "firmware.map"}
 FIVE = FOUR | {"firmware.factory.bin"}
+SIX = FIVE | {"credential-locations.json"}
 
 
 def fixture(name):
@@ -62,14 +63,15 @@ def relist(directory, names):
     return release.sha256(path)
 
 
-@pytest.fixture(params=[FIVE, FOUR], ids=["with-full-image", "before-full-image"])
+@pytest.fixture(params=[SIX, FIVE, FOUR], ids=["with-locations", "with-full-image", "before-full-image"])
 def signed(request, tmp_path):
     directory = tmp_path / SHA
-    write_files(directory, FIVE)
+    write_files(directory, SIX)
     release.write_manifest(tmp_path, SHA, "test-only", TOOLCHAIN)
-    if request.param == FOUR:
-        (directory / "firmware.factory.bin").unlink()
-        relist(directory, FOUR)
+    if request.param != SIX:
+        for name in SIX - request.param:
+            (directory / name).unlink()
+        relist(directory, request.param)
     payload = (directory / "release.json").read_bytes()
     key = ec.generate_private_key(ec.SECP256R1())
     public = tmp_path / "test.pub"
@@ -238,7 +240,7 @@ def test_manifest_accepts_the_old_and_new_source_repository_only(signed, reposit
             release.read_manifest(directory, SHA, digest)
 
 
-@pytest.mark.parametrize("signed", [FIVE], indirect=True)  # over an old release the missing full image refuses first
+@pytest.mark.parametrize("signed", [SIX], indirect=True)  # only current artifacts can be written
 def test_release_is_immutable(signed):
     directory, _, _ = signed
     with pytest.raises(FileExistsError):
@@ -249,10 +251,22 @@ def archive(tmp_path, built, sources=()):
     """Run the archive script as the builder Job does, over a build directory that holds these files."""
     repo, build = tmp_path / "repo", tmp_path / "build/greenhouse/build"
     write_files(build, built)
+    values = [value.encode() for value in CREDENTIALS.values()]
+    image = image_of(*values)
+    (build / "firmware.ota.bin").write_bytes(image)
+    if "firmware.factory.bin" in built:
+        (build / "firmware.factory.bin").write_bytes(FULL_IMAGE[:0x10000] + image)
     for name in ("firmware.bin", "firmware.map"):  # ESPHome names these two after the device.
         (build / name).rename(build / name.replace("firmware", "greenhouse"))
     (build.parent / "src").mkdir()
-    (build.parent / "src/main.cpp").write_text("generated")
+    # Resolved comments and the API's byte array must disappear along with setters.
+    main = generated_main() + b"// resolved: " + b" | ".join(values) + b"\n"
+    main += b"const uint8_t psk[] = {0x17, 0x92, 0x63, 0x49};\napi->set_noise_psk(psk);\n"
+    (build.parent / "src/main.cpp").write_bytes(main)
+    (build / "project_description.json").write_text('{"project_name":"greenhouse"}')
+    storage = tmp_path / "storage/greenhouse.yaml.json"
+    storage.parent.mkdir()
+    storage.write_text('{"name":"greenhouse","storage_version":1}')
     repo.mkdir()
     for name in sources:
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -264,6 +278,7 @@ def archive(tmp_path, built, sources=()):
         "BUILD_DIR": str(build),
         "ARTIFACT_ROOT": str(tmp_path / "artifacts"),
         "ARTIFACT_DIRECTORY_NAME": SHA,
+        **CREDENTIALS,
     }
     commit = ["-c", "user.name=test", "-c", "user.email=test@example.test", "commit", "-q", "--allow-empty", "-m", "x"]
     for args in (["init", "-q"], commit):
@@ -278,7 +293,7 @@ def test_a_new_release_keeps_the_full_image_and_names_its_hash(tmp_path):
     root, directory = tmp_path / "artifacts", tmp_path / "artifacts" / SHA
     assert {line.split()[-1] for line in (directory / "SHA256SUMS").read_text().splitlines()} == FIVE
     files = release.write_manifest(root, SHA, "test-only", TOOLCHAIN)["files"]
-    assert set(files) == FIVE
+    assert set(files) == SIX
     built = (tmp_path / "build/greenhouse/build/firmware.factory.bin").read_bytes()
     assert files["firmware.factory.bin"] == {"sha256": hashlib.sha256(built).hexdigest(), "bytes": len(built)}
     assert (directory / "firmware.map").read_bytes() == fixture("firmware.map")
@@ -297,8 +312,7 @@ def test_a_release_keeps_the_sources_it_was_built_from(tmp_path):
     assert result.returncode == 0, result.stderr
     snapshot = tmp_path / "artifacts" / SHA / "source-snapshot"
     assert {str(path.relative_to(snapshot)) for path in snapshot.rglob("*") if path.is_file()} == sources
-    # The credential parity check reads the generated source here.
-    assert (tmp_path / "artifacts" / SHA / release.GENERATED_MAIN_CPP).read_text() == "generated"
+    assert (tmp_path / "artifacts" / SHA / release.GENERATED_MAIN_CPP).read_bytes() == release.OMITTED_MAIN_CPP
 
 
 def test_a_build_without_the_full_image_is_not_archived(tmp_path):
@@ -319,7 +333,7 @@ def test_a_build_without_the_full_image_is_not_archived(tmp_path):
     ids=["missing", "empty", "cut", "no-boot-loader", "no-partition-table"],
 )
 def test_a_missing_or_broken_full_image_is_not_signed(tmp_path, full_image, error):
-    write_files(tmp_path / SHA, FOUR)
+    write_files(tmp_path / SHA, FOUR | {release.CREDENTIAL_LOCATIONS})
     if full_image is not None:
         (tmp_path / SHA / "firmware.factory.bin").write_bytes(full_image)
     with pytest.raises((OSError, ValueError), match=error):
@@ -341,7 +355,7 @@ def test_a_missing_or_broken_full_image_is_not_signed(tmp_path, full_image, erro
 def test_any_third_list_is_refused_before_a_copy(tmp_path, names):
     # Every named file is there and its hash and size are right: only the list is wrong.
     root, private = tmp_path / "artifacts", tmp_path / "pod/private"
-    write_files(root / SHA, FIVE | names)
+    write_files(root / SHA, SIX | names)
     release.write_manifest(root, SHA, "test-only", TOOLCHAIN)
     expected = relist(root / SHA, names)
     private.mkdir(parents=True)
@@ -556,6 +570,7 @@ CREDENTIALS = {
     "WIFI_SSID": 'devices."quoted" net',
     "WIFI_PASSWORD": "pa$$w\\ord: #1 'x' {y} \u00e9",
     "OTA_PASSWORD": "ota-\t-tab-\U0001f331",
+    "API_ENCRYPTION_KEY": base64.b64encode(bytes(range(32))).decode(),
 }
 
 
@@ -726,6 +741,174 @@ def test_ota_rotation_parity_requires_a_new_ota_literal_and_unchanged_wifi(tmp_p
     candidate, running = parity_tree(tmp_wifi, [ssid, b"another wifi", b"the old ota password"])
     with pytest.raises(ValueError, match="credential parity failed"):
         release.credential_parity(tmp_wifi, candidate, running, rotate_ota=True)
+
+
+def indexed_parity_tree(tmp_path, running_values):
+    candidate, running = parity_tree(tmp_path, running_values)
+    directory = tmp_path / candidate
+    main = directory / release.GENERATED_MAIN_CPP
+    original = tmp_path / "original.cpp"
+    main.rename(original)
+    release.archive_source(original, directory / "firmware.ota.bin", directory, CREDENTIALS)
+    for name in FIVE - {"firmware.ota.bin"}:
+        (directory / name).write_bytes(
+            FULL_IMAGE[:0x10000] + (directory / "firmware.ota.bin").read_bytes()
+            if name == "firmware.factory.bin"
+            else fixture(name)
+        )
+    release.write_manifest(tmp_path, candidate, "test-only", TOOLCHAIN)
+    return candidate, running, release.sha256(directory / "release.json")
+
+
+def test_archive_omits_all_generated_values_and_preserves_parity(tmp_path):
+    result = archive(tmp_path, FIVE, ["firmware/greenhouse.yaml", "firmware/lib/climate_law.h"])
+    assert result.returncode == 0, result.stderr
+    root = tmp_path / "artifacts"
+    directory = root / SHA
+    assert (directory / "esphome-storage.json").is_file()
+    assert (directory / "project_description.json").is_file()
+    for path in directory.rglob("*"):
+        if path.is_file() and path.name not in FIVE:
+            contents = path.read_bytes()
+            for value in CREDENTIALS.values():
+                assert value.encode() not in contents
+                assert cpp_string(value.encode()) not in contents
+                assert hashlib.sha256(value.encode()).hexdigest().encode() not in contents
+            assert b"0x17, 0x92, 0x63, 0x49" not in contents
+    assert not any(value in result.stdout + result.stderr for value in CREDENTIALS.values())
+    assert (tmp_path / "build/greenhouse/src/main.cpp").read_bytes() != release.OMITTED_MAIN_CPP
+    assert subprocess.run(["sha256sum", "-c", "SOURCE_SHA256SUMS"], cwd=directory, capture_output=True).returncode == 0
+    release.write_manifest(root, SHA, "test-only", TOOLCHAIN)
+    expected = release.sha256(directory / "release.json")
+    # A new candidate needs only the old running binary, not an old index or source.
+    running = "d" * 40
+    (root / running).mkdir()
+    (root / running / "firmware.ota.bin").write_bytes((directory / "firmware.ota.bin").read_bytes())
+    report = release.credential_parity(root, SHA, running, expected=expected)
+    assert report == {setter: {"literals": 1, "candidate": 1, "running": 1} for setter in release.CREDENTIAL_SETTERS}
+
+
+@pytest.mark.parametrize("rotate", [False, True])
+@pytest.mark.parametrize("change", ["none", "wifi", "ota"])
+def test_indexed_parity_preserves_match_mismatch_and_rotation(tmp_path, rotate, change):
+    values = list(CREDENTIALS.values())
+    if change != "none":
+        values[1 if change == "wifi" else 2] = "different fixture value"
+    candidate, running, expected = indexed_parity_tree(tmp_path, [v.encode() for v in values])
+    if (rotate and change == "ota") or (not rotate and change == "none"):
+        report = release.credential_parity(tmp_path, candidate, running, rotate, expected)
+        assert bool(report.get("ota_rotation")) == rotate
+    else:
+        with pytest.raises(ValueError, match="credential parity failed") as refused:
+            release.credential_parity(tmp_path, candidate, running, rotate, expected)
+        assert not any(value in str(refused.value) for value in CREDENTIALS.values())
+    # Recovery in reverse still uses the old candidate source and the new running binary.
+    (tmp_path / running / Path(release.GENERATED_MAIN_CPP).parent).mkdir(parents=True)
+    (tmp_path / running / release.GENERATED_MAIN_CPP).write_bytes(generated_main())
+    if change == "none":
+        assert release.credential_parity(tmp_path, running, candidate)["set_ssid"]["running"] == 1
+
+
+@pytest.mark.parametrize("change", ["missing", "unsigned", "tampered", "no-reviewed-digest"])
+def test_indexed_parity_requires_reviewed_manifest_binding(tmp_path, change):
+    candidate, running, expected = indexed_parity_tree(tmp_path, [v.encode() for v in CREDENTIALS.values()])
+    directory = tmp_path / candidate
+    index = directory / release.CREDENTIAL_LOCATIONS
+    if change == "missing":
+        index.unlink()
+    elif change == "unsigned":
+        expected = relist(directory, FIVE)
+    elif change == "tampered":
+        index.write_text("{}")
+    else:
+        expected = ""
+    with pytest.raises((ValueError, OSError)):
+        release.credential_parity(tmp_path, candidate, running, expected=expected)
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["zero", "negative", "bool", "beyond", "terminator", "missing-setter", "extra-setter", "duplicate", "invalid-json"],
+)
+def test_indexed_parity_refuses_invalid_locations_even_with_matching_hash(tmp_path, change):
+    candidate, running, _ = indexed_parity_tree(tmp_path, [v.encode() for v in CREDENTIALS.values()])
+    directory = tmp_path / candidate
+    index = directory / release.CREDENTIAL_LOCATIONS
+    data = json.loads(index.read_text())
+    entry = data["setters"]["set_ssid"]
+    if change == "zero":
+        entry["length"] = 0
+    elif change == "negative":
+        entry["offset"] = -1
+    elif change == "bool":
+        entry["offset"] = True
+    elif change == "beyond":
+        entry["offset"] = 10**9
+    elif change == "terminator":
+        entry["length"] -= 1
+    elif change == "missing-setter":
+        del data["setters"]["set_ssid"]
+    elif change == "extra-setter":
+        data["setters"]["unexpected"] = entry
+    index.write_text(json.dumps(data))
+    if change == "duplicate":
+        index.write_text(index.read_text().replace('"offset":', '"offset": 0, "offset":', 1))
+    elif change == "invalid-json":
+        index.write_text("{invalid")
+    expected = relist(directory, SIX)
+    with pytest.raises(ValueError, match="credential location"):
+        release.credential_parity(tmp_path, candidate, running, expected=expected)
+
+
+def test_source_archive_checks_before_writing_and_never_copies_a_failed_build(tmp_path):
+    main, binary = write_build(tmp_path, generated_main(), image_of(b"unrelated"))
+    directory = tmp_path / "archive"
+    directory.mkdir()
+    with pytest.raises(ValueError, match="compile-time credential check failed"):
+        release.archive_source(main, binary, directory, CREDENTIALS)
+    assert list(directory.iterdir()) == []
+
+
+def test_archive_source_cli_reads_local_settings_without_exposing_them(tmp_path, monkeypatch, capsys):
+    main, binary = write_build(tmp_path, generated_main(), image_of(*(v.encode() for v in CREDENTIALS.values())))
+    settings = tmp_path / "secrets.yaml"
+    settings.write_text(
+        yaml.safe_dump({key: CREDENTIALS[name] for key, name in release.SECRET_KEYS.items() if name in CREDENTIALS})
+    )
+    for name in release.SECRET_KEYS.values():
+        monkeypatch.delenv(name, raising=False)
+    directory = tmp_path / "archive"
+    directory.mkdir()
+    argv = [
+        "firmware_release.py",
+        "archive-source",
+        "--main-cpp",
+        str(main),
+        "--binary",
+        str(binary),
+        "--output",
+        str(directory),
+        "--secrets-file",
+        str(settings),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert release.main() == 0
+    assert capsys.readouterr().out == ""
+    # A YAML parser error can include source lines: never let those escape either.
+    settings.write_text("broken: [\n" + CREDENTIALS["WIFI_PASSWORD"])
+    assert release.main() == 64
+    output = capsys.readouterr()
+    assert "cannot parse local build settings" in output.err
+    assert not any(value in output.out + output.err for value in CREDENTIALS.values())
+
+
+@pytest.mark.parametrize("signed", [SIX], indirect=True)
+def test_locations_tampering_is_caught_by_signature_after_rehash(signed):
+    directory, _, public = signed
+    (directory / release.CREDENTIAL_LOCATIONS).write_text("{}")
+    relist(directory, SIX)
+    with pytest.raises(ValueError, match="signed payload digest mismatch"):
+        release.verify_signature(directory, public)
 
 
 @pytest.mark.parametrize("action,component", [("build", "firmware-builder.yaml"), ("flash", "firmware-flasher.yaml")])

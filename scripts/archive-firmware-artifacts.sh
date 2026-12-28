@@ -5,6 +5,7 @@
 # rollback target used by scripts/firmware-rollback.sh.
 
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
     echo "Usage: $0 FIRMWARE_VERSION [--promote-last-good]" >&2
@@ -139,7 +140,13 @@ while IFS= read -r -d '' path; do
     cp -a "$path" "$PROVENANCE_DIR/untracked/$path"
 done < "$PROVENANCE_DIR/untracked-source-files.z"
 
-for generated_file in main.cpp esphome.h esphome/core/version.h esphome/components/api/api_connection.h esphome/components/api/api_connection.cpp; do
+# Never copy the generated main, even temporarily. The helper checks the build
+# before writing a fixed omission notice and the value-free binary locations.
+python3 "$SCRIPT_DIR/../deploy/k8s/components/firmware-builder/firmware_release.py" archive-source \
+    --main-cpp "$GENERATED_BUILD_DIR/src/main.cpp" --binary "$BUILD_DIR/firmware.ota.bin" \
+    --output "$DEST" --secrets-file "$REPO_ROOT/firmware/secrets.yaml"
+
+for generated_file in esphome.h esphome/core/version.h esphome/components/api/api_connection.h esphome/components/api/api_connection.cpp; do
     if [[ -f "$GENERATED_BUILD_DIR/src/$generated_file" ]]; then
         generated_path="firmware/.esphome/build/greenhouse/src/$generated_file"
         mkdir -p "$GENERATED_SOURCE_DIR/$(dirname "$generated_path")"

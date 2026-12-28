@@ -22,6 +22,34 @@ literal in the generated `main.cpp` equals its Secret and appears in
 archive and the signature, because a Wi-Fi mismatch is the one failure an OTA
 rollback cannot reach.
 
+## Archive handling
+
+Treat the entire firmware archive and every backup or exported copy as secret
+material, including compiled binaries and older generated sources. Source
+minimization does not make an archive safe to publish. Never print its contents
+in logs, attach them to an issue or pull request, or serve them from a public
+artifact endpoint.
+
+In the cluster, the release Jobs can read their mounted archive. Cluster
+administrators and principals allowed to create workloads that mount the claim,
+or to exec into an archive-mounted workload, can also read it; permission to read
+Kubernetes Secrets is not required. Restrict those capabilities to authorized
+release operators. Backup readers and storage administrators are also archive
+readers and must handle copies under the same restriction.
+
+The builder's `/work` is a memory-backed `emptyDir` bounded at 2 GiB. Its 6 GiB
+container memory limit includes that volume and leaves 4 GiB for the compiler;
+the 4 GiB request includes the volume plus a 2 GiB process allowance. The first
+build after changing this template must confirm that these bounds fit the build.
+
+New archives replace generated `main.cpp` with a fixed omission notice: even its
+configuration comments and byte arrays are excluded. Debug from the source
+commit's snapshot and `firmware.elf`. After checking the original build, the
+archiver records only offsets and lengths in `credential-locations.json`; the
+signed manifest binds that file together with the binaries. `SOURCE_SHA256SUMS`
+covers the omission notice, not the original generated source. Older archives
+remain unchanged and usable for recovery.
+
 The revision must hold firmware that passed the climate law simulation over the full weather year.
 A pull request that changes the firmware or another input of the simulation runs the full year on
 its merge with the `main` of that moment. If another such pull request merged after that run, only
@@ -241,11 +269,20 @@ and no token, and its label selects the deny-all-egress NetworkPolicy.
 ```sh
 python3 scripts/firmware-release-job.py inspect --name POD_NAME --submit
 k wait pod/POD_NAME --for=condition=Ready --timeout=120s
-k exec POD_NAME -- python3 /release-tools/firmware_release.py credential-parity --revision "$CAND_REV" --running "$RB_REV"
+k exec POD_NAME -- python3 /release-tools/firmware_release.py credential-parity --revision "$CAND_REV" --running "$RB_REV" --expected "$CAND_MANIFEST"
 ```
 
 It prints only setter names and counts, for `set_ssid`, `set_password` and
 `set_auth_password`, and exits nonzero unless every count passes.
+
+For new candidates, it checks the locations file and binary against the manifest
+digest verified in step 1, then reads the candidate's values in memory from those
+binary locations. Missing, malformed or unsigned locations refuse. Legacy
+candidates use their generated source; either format can be compared with an
+older or newer running binary. A local `make firmware-archive-artifacts` copy has no signed
+manifest and cannot serve as a new-format parity candidate until signed through
+the release path. Its archive step still checks the build, using local build
+settings when they are absent from the environment, before updating last-good.
 
 | Output | Meaning | Action |
 |---|---|---|
@@ -449,7 +486,7 @@ Argo manages it.
 2. Build with it: `python3 scripts/firmware-release-job.py build --revision "$CAND_REV" --name JOB_NAME --ota-key ota_password_next --submit`.
    The builder's `check-credentials` proves the image carries exactly that value.
 3. Credential parity (step 2 above) runs with `--rotate-ota`:
-   `... credential-parity --revision "$CAND_REV" --running "$RB_REV" --rotate-ota`.
+   `... credential-parity --revision "$CAND_REV" --running "$RB_REV" --expected "$CAND_MANIFEST" --rotate-ota`.
    It passes only when both Wi-Fi rows match and `set_auth_password` reads
    `literals` 1, `candidate` at least 1 and `running` 0, so a Wi-Fi change is
    still a stop.
