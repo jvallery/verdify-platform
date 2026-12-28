@@ -3,11 +3,13 @@
 // The one Stop all water (redesign §2.5): operators only, filled red, one tap, never disabled by the writes flag; compact
 // reads "■ Stop all" on phones; a caller's own Stop control drives it when given.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Session } from "../lib/session";
-import { StopAllWater } from "./stop-all-water";
+import { readKey } from "../lib/queries";
+import { NOW_QUERY_KEY } from "../lib/shell";
+import { FLUSH_NOTE, StopAllWater } from "./stop-all-water";
 import { renderUi, text } from "./test-render";
 import { ToastProvider } from "./toast";
 
@@ -47,4 +49,43 @@ test("compact hides the last word on phones (the stylesheet), wide is full width
   mount(<StopAllWater control={{ stop, sending: true }} />, { role: "operator", writesEnabled: true });
   expect(text(screen.getByRole("button"))).toBe("Sending…");
   expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
+});
+
+test.each([
+  ["L02", "feed", true], ["L01", "prewet", true], ["L01", "flush", false], ["L01", "schedule", false], [null, null, false],
+])("with %s open for %s the button says that a clean flush follows: %s", (line_id, cause, says) => {
+  const client = new QueryClient();
+  client.setQueryData(NOW_QUERY_KEY, { running: line_id ? [{ equipment: "valve", line_id, cause, since: null }] : [] });
+  renderUi(<QueryClientProvider client={client}><ToastProvider><StopAllWater /></ToastProvider></QueryClientProvider>, { role: "operator", writesEnabled: true });
+  const described = button()!.getAttribute("aria-describedby");
+  expect(described !== null).toBe(says);
+  if (described) expect(text(document.getElementById(described))).toBe(FLUSH_NOTE);
+  else expect(screen.queryByText(FLUSH_NOTE)).toBeNull();
+});
+
+test("between two pulses of a feed no valve is open: the controller's run still says it, unless that answer is old", () => {
+  const shown = (irrigationAt: number, running: { cause: string }[] = []) => {
+    const client = new QueryClient();
+    client.setQueryData(NOW_QUERY_KEY, { running }, { updatedAt: 1_000_000 });
+    client.setQueryData(readKey("API-IRR-01"), { active_runs: [{ line_id: "L08", cause: "feed" }] }, { updatedAt: irrigationAt });
+    renderUi(<QueryClientProvider client={client}><ToastProvider><StopAllWater /></ToastProvider></QueryClientProvider>, { role: "operator", writesEnabled: true });
+    const note = screen.queryByText(FLUSH_NOTE);
+    // No observer: an old answer still leaves the cache, so Stop's result never names a line from an hour ago.
+    expect(client.getQueryCache().getAll().map((query) => query.getObserversCount())).toEqual([0, 0]);
+    cleanup();
+    return note !== null;
+  };
+  expect(shown(990_000)).toBe(true);
+  expect(shown(900_000)).toBe(false);
+  expect(shown(990_000, [{ cause: "flush" }]), "a newer API-02 shows the flush").toBe(false);
+});
+
+test("the words come and go with the answers", async () => {
+  const client = new QueryClient();
+  renderUi(<QueryClientProvider client={client}><ToastProvider><StopAllWater /></ToastProvider></QueryClientProvider>, { role: "operator", writesEnabled: true });
+  expect(screen.queryByText(FLUSH_NOTE)).toBeNull();
+  await act(async () => { client.setQueryData(NOW_QUERY_KEY, { running: [{ line_id: "L02", cause: "feed" }] }); await Promise.resolve(); });
+  await waitFor(() => expect(screen.queryByText(FLUSH_NOTE)).not.toBeNull());
+  await act(async () => { client.setQueryData(NOW_QUERY_KEY, { running: [{ line_id: "L01", cause: "flush" }] }); await Promise.resolve(); });
+  await waitFor(() => expect(screen.queryByText(FLUSH_NOTE)).toBeNull());
 });

@@ -5,6 +5,7 @@
 /* ---------------------------------------------------------------------------------------------------- the header */
 /* Stop all water (redesign §2.5, design review C1): from 861 px the top bar's is the only one; at 860 px and below the page's own "■ Stop all" in the sticky tabs row (§9.6). */
 @media(min-width:861px){.water-page .page-tabs-end .stop-all-water{display:none}}
+@media(min-width:861px){.water-page .page-tabs-end .stop-all-note{display:none}}
 
 /* ---------------------------------------------------------------------------------------------------- the status line */
 .wat-program-fault{color:var(--critical);font-weight:600}
