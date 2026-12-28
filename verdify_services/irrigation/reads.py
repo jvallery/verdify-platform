@@ -996,17 +996,28 @@ async def _last_water(conn: asyncpg.Connection, line_ids: Sequence[str], at: dat
     }
 
 
-def _next_runs(base: _Base, today: date) -> dict[str, NextRun]:
-    """Each line's next planned occurrence, 8 days ahead so a weekly schedule past its time today still has one.
-    There is none before the engine."""
+async def _next_runs(conn: asyncpg.Connection, base: _Base, today: date) -> dict[str, NextRun]:
+    """Each line's next unclaimed occurrence, 8 days ahead so a weekly schedule still has one.
+
+    Include yesterday's solar occurrences that can start after midnight. Claims belong to the occurrence day,
+    not the start's date or line. There is none before the engine; absent ledger evidence cannot prove a claim.
+    """
     if not base.engine:
         return {}
+    ledger: dict[tuple[int, date], list[Mapping[str, Any]]] = defaultdict(list)
+    for row in await conn.fetch(_OCCURRENCE_LEDGER_SQL, GREENHOUSE_ID, today - _DAY, today + 7 * _DAY):
+        ledger[(row["slot_id"], row["local_day"])].append(row)
     labels = {row["slot_id"]: row["label"] for row in base.slot_rows}
     out: dict[str, NextRun] = {}
-    for first, days in ((today, 7), (today + timedelta(days=7), 1)):
-        plan = irr.agenda(base.line_specs, base.slot_specs, today=first, days=days)
+    for first, days, past_days in ((today, 7, 1), (today + timedelta(days=7), 1, 0)):
+        plan = irr.agenda(base.line_specs, base.slot_specs, today=first, days=days, past_days=past_days)
         for item in plan.occurrences:
-            if item.status == "planned" and item.planned_start > base.at and item.line_id not in out:
+            if (
+                item.status == "planned"
+                and item.planned_start > base.at
+                and not claimed_before(ledger.get((item.slot_id, item.local_day), ()), item.planned_start)
+                and (item.line_id not in out or item.planned_start < out[item.line_id].start_at)
+            ):
                 out[item.line_id] = NextRun(
                     line_id=item.line_id,
                     slot_id=item.slot_id,
@@ -1041,7 +1052,7 @@ async def _read_lines(conn: asyncpg.Connection, base: _Base, line_ids: Sequence[
     open_runs = {item.run.line_id: item for item in items if item.run.open}
     last_water = await _last_water(conn, wanted, at)
     last_outcomes = {row["line_id"]: row for row in await conn.fetch(_LAST_OUTCOMES_SQL, GREENHOUSE_ID)}
-    next_runs = _next_runs(base, today)
+    next_runs = await _next_runs(conn, base, today)
     paused = [
         row["line_id"]
         for row in base.line_rows

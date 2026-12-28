@@ -14,6 +14,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -610,6 +611,89 @@ def read_occurrences(*items, created=None, ledger=None, pauses=(), engine=(), ru
 
 
 ENGINE = [(AT - 40 * H * 24, True)]
+
+
+def next_run_base(*, at=AT, days=("mon", "tue"), start=None, engine=True):
+    slot = irr.ScheduleSpec.model_validate(
+        {
+            "slot_id": 5,
+            "line_id": "L01",
+            "days": days,
+            "start": start or {"kind": "clock", "clock": "16:00"},
+            "on_s": 600,
+            "manual": True,
+        }
+    )
+    return SimpleNamespace(
+        at=at,
+        engine=engine,
+        line_specs=(irr.LineSpec(line_id="L01", kind="drip", enabled=True),),
+        slot_specs=(slot,),
+        slot_rows=({"slot_id": 5, "label": "Afternoon watering"},),
+    )
+
+
+@pytest.mark.parametrize("outcome", ["ok", "skipped", "missed", None])
+def test_next_run_excludes_a_morning_claim_after_moving_the_slot_to_16(outcome):
+    conn = AsyncMock()
+    conn.fetch.return_value = [
+        ledger_row(
+            started_at=den(2, 8) if outcome in ("ok", None) else None,
+            recorded_at=den(2, 9),
+            outcome=outcome,
+        )
+    ]
+    found = asyncio.run(water._next_runs(conn, next_run_base(), MONDAY))
+    assert found["L01"].start_at == den(3, 16)
+    assert found["L01"].label == "Afternoon watering"
+    assert found["L01"].minutes == 10
+    conn.fetch.assert_awaited_once_with(
+        water._OCCURRENCE_LEDGER_SQL, water.GREENHOUSE_ID, MONDAY - timedelta(days=1), MONDAY + timedelta(days=7)
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "next_day"),
+    [
+        ([], 2),
+        ([ledger_row(started_at=den(2, 8), recorded_at=den(2, 17))], 3),
+        ([ledger_row(started_at=None, recorded_at=den(2, 17), outcome="missed")], 2),
+        ([ledger_row(started_at=den(1, 8), local_day=MONDAY - timedelta(days=1))], 2),
+        ([ledger_row(started_at=den(2, 8), slot_id=6)], 2),
+        ([ledger_row("L02", started_at=den(2, 8))], 3),
+    ],
+)
+def test_next_run_uses_only_evidence_for_its_slot_and_occurrence_day(rows, next_day):
+    conn = AsyncMock()
+    conn.fetch.return_value = rows
+    found = asyncio.run(water._next_runs(conn, next_run_base(), MONDAY))
+    assert found["L01"].start_at == den(next_day, 16)
+
+
+def test_next_run_keeps_next_weeks_occurrence_after_todays_weekly_claim():
+    conn = AsyncMock()
+    conn.fetch.return_value = [ledger_row(started_at=den(2, 8))]
+    found = asyncio.run(water._next_runs(conn, next_run_base(days=("mon",)), MONDAY))
+    assert found["L01"].start_at == den(9, 16)
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_next_run_uses_the_solar_occurrence_day_even_after_midnight(monkeypatch, claimed):
+    # Synthetic solar times put sunset + 6h at 01:00 on the following calendar day.
+    monkeypatch.setattr(
+        irr, "solar_times", lambda day: SimpleNamespace(sunrise_min=420, solar_noon_min=780, sunset_min=1140)
+    )
+    conn = AsyncMock()
+    conn.fetch.return_value = [ledger_row(started_at=den(2, 23))] if claimed else []
+    base = next_run_base(at=den(3, 0), start={"kind": "sunset", "offset_min": 360})
+    found = asyncio.run(water._next_runs(conn, base, MONDAY + timedelta(days=1)))
+    assert found["L01"].start_at == den(4 if claimed else 3, 1)
+
+
+def test_next_run_before_the_engine_reads_no_ledger():
+    conn = AsyncMock()
+    assert asyncio.run(water._next_runs(conn, next_run_base(engine=False), MONDAY)) == {}
+    conn.fetch.assert_not_awaited()
 
 
 def test_a_planned_occurrence_before_the_engine_reads_blocked_past_and_future():
