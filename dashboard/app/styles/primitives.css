@@ -612,11 +612,19 @@ button.term:hover{border-color:var(--accent);background:none;color:inherit}
 .toast-body .actions{margin-bottom:0}
 @media(max-width:860px){.toasts{left:0;right:0;width:auto;padding-inline:var(--space-2);bottom:calc(var(--bar-h) + env(safe-area-inset-bottom) + var(--space-2))}}
 
-/* The words beside Stop all water while fertilizer is fed: under the button in the top bar and the tabs row, so neither grows; in the flow elsewhere. */
-.stop-all-note{font-size:var(--fs-sm);color:var(--text)}
-.topbar-stop,.page-tabs-end{position:relative}
-:is(.topbar-stop,.page-tabs-end) .stop-all-note{position:absolute;top:calc(100% + var(--space-2));right:0;z-index:var(--z-nav);width:18rem;padding:var(--space-2) var(--space-3);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow-2)}
+/* The words beside Stop all water while fertilizer is fed, always in the flow: left of the button in the top bar, on a row of their own elsewhere. */
+.stop-all-note{flex:1 1 100%;font-size:var(--fs-sm);line-height:1.3;color:var(--text)}
+.topbar-stop{align-items:center;gap:var(--space-3);min-width:0}
+.topbar-stop .stop-all-note{flex:0 1 25rem;order:-1;min-width:0;font-size:var(--fs-xs)}
+.topbar-stop .btn{flex:none}
+/* Up to 1360 px the bar has no room beside the button: the words take a second row of the bar, which reports its height (--shell-header-h). */
+@media(min-width:861px) and (max-width:1360px){
+  .topbar-tools:has(.stop-all-note){flex:0 0 auto;flex-wrap:wrap;row-gap:var(--space-1)}
+  .topbar-stop:has(.stop-all-note){display:contents}
+  .topbar-stop .stop-all-note{flex:none;order:1;width:0;min-width:100%;text-align:right}
+}
 .now-stop .stop-all-note{padding:0 .5rem .5rem}
+@media(max-width:860px){.now-page:has(.now-stop .stop-all-note){padding-bottom:8rem}}
 @media(max-width:860px){
   .page{gap:var(--space-5)}
   .page>.page-toolbar{margin-bottom:calc(var(--space-4) - var(--space-5))}

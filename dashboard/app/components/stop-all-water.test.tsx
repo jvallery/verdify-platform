@@ -7,6 +7,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Session } from "../lib/session";
+import { readKey } from "../lib/queries";
 import { NOW_QUERY_KEY } from "../lib/shell";
 import { FLUSH_NOTE, StopAllWater } from "./stop-all-water";
 import { renderUi, text } from "./test-render";
@@ -60,4 +61,18 @@ test.each([
   expect(described !== null).toBe(says);
   if (described) expect(text(document.getElementById(described))).toBe(FLUSH_NOTE);
   else expect(screen.queryByText(FLUSH_NOTE)).toBeNull();
+});
+
+test("between two pulses of a feed no valve is open: the controller's run still says it, unless that answer is old", () => {
+  const shown = (irrigationAt: number) => {
+    const client = new QueryClient();
+    client.setQueryData(NOW_QUERY_KEY, { running: [] }, { updatedAt: 1_000_000 });
+    client.setQueryData(readKey("API-IRR-01"), { active_runs: [{ line_id: "L08", cause: "feed" }] }, { updatedAt: irrigationAt });
+    renderUi(<QueryClientProvider client={client}><ToastProvider><StopAllWater /></ToastProvider></QueryClientProvider>, { role: "operator", writesEnabled: true });
+    const note = screen.queryByText(FLUSH_NOTE);
+    cleanup();
+    return note !== null;
+  };
+  expect(shown(990_000)).toBe(true);
+  expect(shown(900_000)).toBe(false);
 });

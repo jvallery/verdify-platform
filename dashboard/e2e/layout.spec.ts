@@ -311,3 +311,31 @@ test("the old paths redirect with their query to their v2 view, a log-filtered /
   expect(response.status()).toBe(404);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
 });
+
+// ---------------------------------------------------------------------------------------------------- the words beside Stop
+for (const viewport of [SMALL_PHONE, PHONE, TABLET, { width: 900, height: 800 }, { width: 1361, height: 800 }, DESKTOP]) for (const path of ["/", "/water"]) {
+  test(`${path} · ${viewport.width} px: during a feed the words beside Stop all water cover nothing`, async ({ page, request }) => {
+    await useFixture(request, "in-band");
+    await page.setViewportSize(viewport);
+    await page.route(/\/api\/v1\/irrigation(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const run = { manifold: "mister", line_id: "L08", cause: "feed", started_at: body.server_time };
+      await route.fulfill({ response, json: { ...body, active_runs: [run] } });
+    });
+    await load(page, path);
+    const note = page.locator(".stop-all-note:visible");
+    await expect(note).toHaveCount(1);
+    await expectNoHorizontalScroll(page);
+    // Every corner of the words shows the words, inside the bar or row that holds them, and the button is free.
+    const covered = await note.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const holder = element.closest(".topbar-row, .page-tabs, .now-stop")!.getBoundingClientRect();
+      const button = element.parentElement!.querySelector(".stop-all-water")!.getBoundingClientRect();
+      const apart = box.right <= button.left || box.left >= button.right || box.bottom <= button.top || box.top >= button.bottom;
+      const inside = box.top >= holder.top && box.bottom <= holder.bottom && box.left >= holder.left && box.right <= holder.right;
+      return { apart, inside, width: Math.round(box.width) > 120 };
+    });
+    expect(covered).toEqual({ apart: true, inside: true, width: true });
+  });
+}
