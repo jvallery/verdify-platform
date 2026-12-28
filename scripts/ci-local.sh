@@ -181,6 +181,7 @@ if in_part pure-logic; then
     tests/test_gap_replay.py
     tests/test_relay_boot_edges.py
     tests/test_relay_counters_native.py
+    tests/test_relay_chips_native.py
     tests/test_relay_safety_native.py
     tests/test_forecast_fetch_retry.py
     tests/test_forecast_hours.py

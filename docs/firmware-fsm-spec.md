@@ -296,11 +296,14 @@ last write failed, and every 10 seconds in any case. The rewrite changes no stat
 missed a command. A relay that missed one follows late, so its real time on or off can be shorter than the minimum by
 that delay.
 
-A chip that failed its setup at boot, or whose writes fail for 30 seconds without a break, is down. "Relay Chips"
-(`gh_relay_chips`) names it with the failed writes since boot, on a change and every 5 minutes. The controller restarts
-after 10 minutes of it the first time, then at most every 60 minutes; the flag that chooses the window is kept across
-the restart and clears after 60 minutes in which both chips answered. The restart waits while a wet relay is open or
-granted on the chip that still answers.
+A chip that failed its setup at boot is set up again as soon as it answers; the driver kept the commanded outputs and
+writes them then. A chip that fails for 30 seconds without a break is down. "Relay Chips" (`gh_relay_chips`) names it,
+with the control passes since boot that found each chip failed, on a change and every 5 minutes.
+
+One dead chip causes no restart: it would not help, and it would interrupt the heat. When both are down the bus may
+hang, and no relay can be switched anyway. Then the controller restarts after 10 minutes the first time, then at most
+every 60 minutes; the flag that chooses the window is kept across the restart and clears after 60 minutes without both
+chips down.
 
 ## 8. Manual runs
 

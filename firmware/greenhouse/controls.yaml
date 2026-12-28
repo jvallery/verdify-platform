@@ -744,9 +744,10 @@ interval:
               id(fog_rly)->state, id(vent_rly)->state};
 
           /**************** 11 — APPLY RELAY OUTPUTS ******************************/
-          // Whether each relay chip took its last write, read before this pass switches anything (section 13).
-          const bool relay_write_failed[kRelayChips] = {id(pcf_out_1).status_has_warning(),
-                                                        id(pcf_out_2).status_has_warning()};
+          // Whether each relay chip failed its last write or its setup, read before this pass switches anything (13).
+          const bool relay_chip_failed[kRelayChips] = {
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning()};
           // The drivers switch, book runtimes and count; the timing is the relay layer's.
           set_relay(R[0], ov_out.heat1);
           set_relay(R[1], ov_out.heat2);
@@ -1069,13 +1070,20 @@ interval:
           // callback runs and nothing is counted.
           {
             static RelayChip relay_chips[kRelayChips];
-            const bool setup_failed[kRelayChips] = {id(pcf_out_1).is_failed(), id(pcf_out_2).is_failed()};
-            esphome::switch_::Switch* const one_relay[kRelayChips] = {id(west_wall_mister), id(fan1_rly)};
-            for (int i = 0; i < kRelayChips; i++) {
-              if (relay_chip_step(relay_chips[i], now_ms, setup_failed[i], relay_write_failed[i])) {
-                one_relay[i]->control(one_relay[i]->state);
+            auto send_again = [](auto *chip, esphome::switch_::Switch *one_relay) {
+              if (!chip->is_failed()) {
+                one_relay->control(one_relay->state);
+                return;
               }
-            }
+              // The driver gave the chip up at its setup and drops every write. Once it answers a plain read (which
+              // logs nothing while it does not), set it up again: the driver kept the commanded outputs and writes them.
+              uint8_t outputs = 0;
+              if (chip->read(&outputs, 1) != esphome::i2c::ERROR_OK) return;
+              chip->reset_to_construction_state();
+              chip->setup();
+            };
+            if (relay_chip_step(relay_chips[0], now_ms, relay_chip_failed[0])) send_again(id(pcf_out_1), id(west_wall_mister));
+            if (relay_chip_step(relay_chips[1], now_ms, relay_chip_failed[1])) send_again(id(pcf_out_2), id(fan1_rly));
             const int8_t down = int8_t(relay_chips_down_mask(relay_chips));
             static uint32_t chips_pub_ms = 0;
             if (down != id(relay_chips_down) || now_ms - chips_pub_ms >= 300000UL) {
@@ -1807,16 +1815,11 @@ interval:
             App.safe_reboot();
             return;
           }
-          // A relay chip that does not answer: the same bounded rule with its own flag (lib/running_alone.h section 8).
+          // Both relay chips down: the same bounded rule with its own flag (lib/running_alone.h section 8).
           static DoublyBlindRestart chip_restart;
-          const int8_t chips_down = id(relay_chips_down);
-          const uint16_t wet_lines = uint16_t(verdify_irr::detail::esp_relays_on(verdify_irr::irr_esp())
-              | id(irr_grant_mask) | (irr_fog_run() ? verdify_irr::kFogMask : 0));
-          const uint16_t second_chip_lines = uint16_t(verdify_irr::irr_bit(verdify_irr::kL02)
-              | verdify_irr::irr_bit(verdify_irr::kL03) | verdify_irr::kFogMask);
-          if (doubly_blind_restart_step(chip_restart, id(relay_chip_restarted), chips_down >= 0, chips_down > 0, millis(),
-                                        relay_chip_water_lines(wet_lines, second_chip_lines, uint8_t(chips_down)) != 0)) {
-            ESP_LOGE("watchdog", "Relay chip down (mask %d) - restarting", int(chips_down));
+          if (doubly_blind_restart_step(chip_restart, id(relay_chip_restarted), id(relay_chips_down) >= 0,
+                                        relay_bus_down(id(relay_chips_down)), millis())) {
+            ESP_LOGE("watchdog", "Neither relay chip answers - restarting");
             App.safe_reboot();
             return;
           }

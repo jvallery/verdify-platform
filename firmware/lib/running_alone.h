@@ -497,43 +497,39 @@ inline bool doubly_blind_restart_step(DoublyBlindRestart& s, bool& restarted_bef
 // ── 8. The relay chips: a lost command, a silent chip ──────────────────────
 // All sixteen relays hang on two I2C port expanders, and one write sets all eight outputs of a chip. The driver
 // (ESPHome 2026.11.1, pcf8574) drops a write that fails and the switch reports the new state anyway; a chip that
-// fails its one setup at a restart gets no write at all until the next restart, and its outputs keep what they had.
-// So the control loop sends each chip its commanded outputs again: in the first pass after a failed write, and every
-// RELAY_REWRITE_MS whether or not one failed (a chip that lost its supply for a moment reports nothing). A rewrite
-// repeats the commanded states and decides nothing: it moves an output only where the chip missed a command, so no
-// minimum time, manual run or irrigation interlock can be broken by it, and with nothing lost no relay moves.
+// fails its one setup at a restart gets no write at all, and its outputs keep what they had. So the control loop
+// sends each chip its commanded outputs again (or sets it up again, which writes them too): in every pass after a
+// failure, and every RELAY_REWRITE_MS whether or not one failed (a chip that lost its supply for a moment reports
+// nothing). A rewrite repeats the commanded states and decides nothing: it moves an output only where the chip missed
+// a command, and with nothing lost no relay moves. A relay that missed one follows late, so its real time on or off
+// can be shorter than the minimum by that delay.
 constexpr uint32_t RELAY_REWRITE_MS = 10000;
-// A chip whose writes fail this long without a break is down. One failed at setup is down at once.
+// A chip that fails this long without a break is down.
 constexpr uint32_t RELAY_CHIP_SILENT_MS = 30000;
 constexpr int kRelayChips = 2;  // bit 0: 0x21 (irrigation); bit 1: 0x25 (climate, wall drip fertilizer, master valve)
 
 struct RelayChip {
     bool written = false;         // a rewrite was sent since boot
     uint32_t last_write_ms = 0;
-    bool failing = false;         // the last write failed
+    bool failing = false;         // the last pass found it failed
     uint32_t failing_since_ms = 0;
-    uint32_t failed_writes = 0;   // passes that found the last write failed, since boot
+    uint32_t failed_passes = 0;   // control passes that found it failed, since boot
     bool down = false;
 };
 
-// One control pass for one chip. `setup_failed`: the driver gave the chip up at boot. `write_failed`: the driver's
-// last transaction failed, read before this pass switches anything. True: write the chip's outputs again, after
-// everything this pass decides, so an outdated command is never sent.
-inline bool relay_chip_step(RelayChip& c, uint32_t now_ms, bool setup_failed, bool write_failed) noexcept {
-    if (setup_failed) {  // the driver drops every write; only a restart brings the chip back
-        c.down = true;
-        return false;
-    }
-    if (write_failed) {
+// One control pass for one chip. `failed`: the driver's last transaction failed, or it gave the chip up at its setup;
+// read before this pass switches anything. True: send the outputs again, after everything this pass decides, so an
+// outdated command is never sent.
+inline bool relay_chip_step(RelayChip& c, uint32_t now_ms, bool failed) noexcept {
+    if (failed) {
         if (!c.failing) c.failing_since_ms = now_ms;
-        if (c.failed_writes < UINT32_MAX) ++c.failed_writes;
-        c.failing = true;
+        if (c.failed_passes < UINT32_MAX) ++c.failed_passes;
         if (now_ms - c.failing_since_ms >= RELAY_CHIP_SILENT_MS) c.down = true;
     } else {
-        c.failing = false;
         c.down = false;
     }
-    if (c.written && !c.failing && now_ms - c.last_write_ms < RELAY_REWRITE_MS) return false;
+    c.failing = failed;
+    if (c.written && !failed && now_ms - c.last_write_ms < RELAY_REWRITE_MS) return false;
     c.written = true;
     c.last_write_ms = now_ms;
     return true;
@@ -543,20 +539,16 @@ inline uint8_t relay_chips_down_mask(const RelayChip (&chips)[kRelayChips]) noex
     return uint8_t((chips[0].down ? 1 : 0) | (chips[1].down ? 2 : 0));
 }
 
-// A chip that is down is restarted by doubly_blind_restart_step() with its own state and its own flag kept across the
-// restart: after 10 minutes the first time, then at most every 60 minutes until both chips have answered for 60
-// minutes without a break. This is the wet relays that hold that restart back: the open or granted ones on a chip
-// that still answers. What a dead chip's relays report says nothing about its valves, and must not block the way back.
-inline uint16_t relay_chip_water_lines(uint16_t wet_lines, uint16_t second_chip_lines, uint8_t down) noexcept {
-    if (down & 1) wet_lines = uint16_t(wet_lines & second_chip_lines);
-    if (down & 2) wet_lines = uint16_t(wet_lines & ~second_chip_lines);
-    return wet_lines;
-}
+// A restart frees a bus that hangs, and then both chips are down; one dead chip it cannot bring back, and it would
+// interrupt the heat for nothing. So only both chips down restart the controller, by doubly_blind_restart_step() with
+// its own state and its own flag kept across the restart: after 10 minutes the first time, then at most every 60
+// minutes until 60 minutes have passed without both down. No relay can be switched then, so nothing is lost.
+inline bool relay_bus_down(int8_t down_mask) noexcept { return down_mask == 3; }
 
-// "Relay Chips": the chips that are down and the failed writes since boot.
+// "Relay Chips": the chips that are down, and the control passes since boot that found 0x21 and 0x25 failed.
 constexpr size_t kRelayChipsJsonSize = 72;
 inline void relay_chips_json(const RelayChip (&chips)[kRelayChips], char (&buf)[kRelayChipsJsonSize]) noexcept {
     static constexpr const char* kDown[] = {"", "\"0x21\"", "\"0x25\"", "\"0x21\",\"0x25\""};
-    snprintf(buf, sizeof(buf), "{\"v\":1,\"down\":[%s],\"failed_writes\":[%lu,%lu]}", kDown[relay_chips_down_mask(chips)],
-             static_cast<unsigned long>(chips[0].failed_writes), static_cast<unsigned long>(chips[1].failed_writes));
+    snprintf(buf, sizeof(buf), "{\"v\":1,\"down\":[%s],\"failed_passes\":[%lu,%lu]}", kDown[relay_chips_down_mask(chips)],
+             static_cast<unsigned long>(chips[0].failed_passes), static_cast<unsigned long>(chips[1].failed_passes));
 }
