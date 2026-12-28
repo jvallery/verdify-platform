@@ -22,10 +22,12 @@ from pathlib import Path
 
 import pytest
 
+from verdify_schemas.setting_values import readback_tolerance
+
 ROOT = Path(__file__).resolve().parents[1]
 ALERTS = ROOT / "ingestor/tasks/alerts.py"
 PUSHED = ["gl_grow_lux_hysteresis", "gl_main_lux_threshold", "outdoor_staleness_max_s"]
-TOLERANCES = '{"gl_grow_lux_hysteresis": 0.5, "gl_main_lux_threshold": 0.5, "outdoor_staleness_max_s": 0.5}'
+TOLERANCES = '{"gl_grow_lux_hysteresis": 125.0, "gl_main_lux_threshold": 250.0, "outdoor_staleness_max_s": 15.0}'
 
 
 def _resolver_sql() -> str:
@@ -134,15 +136,15 @@ def test_one_parameter_still_unequal_keeps_the_alert_open(pg):
     setup = (
         _alert(1, ["gl_main_lux_threshold", "outdoor_staleness_max_s"])
         + "INSERT INTO setpoint_changes VALUES (now() - interval '35 minutes', 'gl_main_lux_threshold', 40000,"
-        " 'dispatcher', NULL), (now() - interval '35 minutes', 'outdoor_staleness_max_s', 30, 'dispatcher', NULL),"
-        " (now() - interval '2 minutes', 'outdoor_staleness_max_s', 31, 'esp32', NULL);"
+        " 'dispatcher', NULL), (now() - interval '35 minutes', 'outdoor_staleness_max_s', 600, 'dispatcher', NULL),"
+        " (now() - interval '2 minutes', 'outdoor_staleness_max_s', 630, 'esp32', NULL);"
         "INSERT INTO setpoint_snapshot VALUES (now() - interval '5 minutes', 'gl_main_lux_threshold', 40000),"
-        " (now() - interval '5 minutes', 'outdoor_staleness_max_s', 32);"
+        " (now() - interval '5 minutes', 'outdoor_staleness_max_s', 630);"
     )
-    # 32 vs the requested 30 is outside the 1 s tolerance; the controller's own esp32 row is not a request.
+    # One registry step is outside tolerance; the controller's own esp32 row is not a request.
     assert _resolved(pg, setup) == {1: "open"}
-    # Inside the 1 s tolerance it settles.
-    assert _resolved(pg, "UPDATE setpoint_snapshot SET value = 31 WHERE parameter = 'outdoor_staleness_max_s';") == {
+    # The matching readback settles it.
+    assert _resolved(pg, "UPDATE setpoint_snapshot SET value = 600 WHERE parameter = 'outdoor_staleness_max_s';") == {
         1: "resolved"
     }
 
@@ -168,4 +170,42 @@ def test_a_row_naming_no_parameter_stays_open(pg):
 def test_the_resolver_takes_tolerance_and_pushed_parameters_as_arguments():
     sql = re.sub(r"\s+", " ", _resolver_sql())
     assert "q.param = ANY($2::text[])" in sql
-    assert "CASE WHEN q.param = ANY($1::text[]) THEN 1.0 ELSE 0.0 END" in sql
+    assert "($1::jsonb ->> q.param)::double precision" in sql
+
+
+def test_snapshot_confirmation_and_superseding_fence_use_grid_precision(pg):
+    """Execute the publisher's complete UPDATE, including a newer nearby edit."""
+    tree = ast.parse((ROOT / "ingestor/ingestor.py").read_text())
+    publisher = next(
+        n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_publish_setpoint_snapshot"
+    )
+    queries = [
+        ast.literal_eval(n.args[0])
+        for n in ast.walk(publisher)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "executemany"
+    ]
+    [confirmation] = [q for q in queries if "UPDATE v_runtime_setpoint_changes_write" in q]
+    pg(
+        "ALTER TABLE setpoint_changes ADD COLUMN greenhouse_id text, ADD COLUMN delivery_status text;"
+        "CREATE VIEW v_runtime_setpoint_changes_write AS SELECT * FROM setpoint_changes;"
+    )
+
+    # PREPARE is session-local; each invocation uses a fresh psql connection.
+    def confirm(value):
+        return pg(
+            f"PREPARE confirm(text, double precision, double precision) AS {confirmation};"
+            f"EXECUTE confirm('site_pressure_hpa', {value}, {readback_tolerance('site_pressure_hpa', value)});"
+            "SELECT value || ':' || COALESCE(delivery_status, 'null') FROM setpoint_changes ORDER BY ts;"
+        )
+
+    pg(
+        "INSERT INTO setpoint_changes (ts, parameter, value, source, delivery_status) VALUES "
+        "(now() - interval '2 minutes', 'site_pressure_hpa', 840, 'manual', 'sent');"
+    )
+    assert confirm(845) == "840:sent"
+    pg(
+        "INSERT INTO setpoint_changes (ts, parameter, value, source, delivery_status) VALUES "
+        "(now() - interval '1 minute', 'site_pressure_hpa', 845, 'manual', 'sent');"
+    )
+    assert confirm(840) == "840:sent\n845:sent"  # the newer one-step request blocks an old ACK
+    assert confirm(845) == "840:sent\n845:confirmed"
