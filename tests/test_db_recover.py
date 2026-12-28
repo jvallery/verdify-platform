@@ -657,6 +657,17 @@ def test_the_command_line_wants_the_moment_again(args):
         tool.main([*args, "--kubectl", "false"])
 
 
+def test_current_archive_is_taken_even_before_its_first_upload(cluster, capsys):
+    server = cluster.server(cluster.o["StatefulSet", "verdify-db"])
+    server["args"] = [arg.replace(" verdify-db %p", " verdify-db-2 %p") for arg in server["args"]]
+    cluster.names = ["verdify-db", "verdify-db-3"]
+    step(cluster, "copy", TARGET, None, None)
+    step(cluster, "stop")
+    assert "under the name verdify-db-4" in capsys.readouterr().out
+    step(cluster, "start", IMAGE, False, None)
+    assert tool.Recovery(cluster, False).running() == (1, "verdify-db-4")
+
+
 def test_production_goes_on_when_the_names_in_the_archive_are_not_known(cluster):
     step(cluster, "copy", TARGET, None, None)
     cluster.sent.clear()
@@ -736,12 +747,27 @@ def test_a_nightly_set_goes_onto_the_new_claim(cluster, tmp_path):
         [*render, "--run-id", "recovery-1", "--timescale-version", "2.29.2"], capture_output=True, text=True, check=True
     )
     file = tmp_path / "set.yaml"
-    file.write_text(done.stdout)
     before = copy.deepcopy(cluster.o)
+    file.write_text(done.stdout.replace("activeDeadlineSeconds", "missingDeadline"))
+    with pytest.raises(tool.Stop, match="activeDeadlineSeconds"):
+        step(cluster, "copy", None, None, None, file)
+    assert cluster.o == before
+    file.write_text(done.stdout)
     passed = "[restore-pair] PASS: paired logical restore and bounded audit complete"
     cluster.logs = lambda job: cluster.log(job) if job.endswith("-names") else passed
+    waits, wait = {}, cluster.wait
+
+    def record_wait(what, seconds, probe):
+        waits[what] = seconds
+        wait(what, seconds, probe)
+
+    cluster.wait = record_wait
     step(cluster, "copy", None, None, None, file)
-    job = cluster.o["Job", "verdify-backup-pair-restore-recovery-1"]["spec"]["template"]["spec"]
+    name = "verdify-backup-pair-restore-recovery-1"
+    spec = cluster.o["Job", name]["spec"]
+    assert waits[f"{name} ends"] == spec["activeDeadlineSeconds"] == 10800
+    assert spec["ttlSecondsAfterFinished"] == 604800
+    job = spec["template"]["spec"]
     used = [v["persistentVolumeClaim"]["claimName"] for v in job["volumes"] if "persistentVolumeClaim" in v]
     assert sorted(used) == ["db-data-verdify-db-1", "verdify-db-dumps"]
     recovery = tool.Recovery(cluster, False)

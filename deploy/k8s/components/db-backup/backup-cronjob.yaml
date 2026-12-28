@@ -28,6 +28,7 @@ spec:
   # 02:17 every day. Off-peak; the planner/ingestor cadence is unaffected by a
   # SELECT-only dump.
   schedule: "17 2 * * *"
+  timeZone: Etc/UTC
   # Never stack backups: if a prior dump is still running, skip this tick.
   concurrencyPolicy: Forbid
   # Don't fire a storm of missed runs if the cluster was down for a while.

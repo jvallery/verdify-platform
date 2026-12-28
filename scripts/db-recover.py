@@ -519,9 +519,10 @@ class Recovery:
     def stop(self, back: bool = False) -> None:
         self.safe({self.claim()} if back else None)
         self.kept(back)
-        if not back:
-            say(f"the database will write its log under the name {self.next_archive()}")
         statefulset = self.c.need("statefulset", PRODUCTION)
+        if not back:
+            _, command = self.archive_command(self.server(statefulset))
+            say(f"the database will write its log under the name {self.next_archive(command[2])}")
         say("stopping the writers and the CronJobs")
         for name in WRITERS:
             self.scale("deployment", name, 0)
@@ -669,6 +670,9 @@ class Recovery:
         if not IMAGE.fullmatch(image):
             raise Stop("nothing was changed: the image is named by its digest")
         bodies = self.nightly(nightly) if nightly else [self.copy_body(target, archive, image)]
+        deadline = bodies[-1]["spec"].get("activeDeadlineSeconds")
+        if type(deadline) is not int or deadline <= 0:
+            raise Stop("nothing was changed: restore Job needs a positive activeDeadlineSeconds")
         self.job = bodies[-1]["metadata"]["name"]
         self.job_of_this_number()
         if self.c.get("pvc", self.claim()) or self.c.get("job", self.job):
@@ -688,7 +692,7 @@ class Recovery:
         for body in bodies:
             self.c.create(body)
         say(f"{self.job} makes the copy on {self.claim()}")
-        self.ended(self.job, 10800)
+        self.ended(self.job, deadline)
         receipt = self.passed()
         say(f"the copy is good: {json.dumps(receipt, sort_keys=True)}")
         self.ended(self.names_job, 600)
@@ -766,9 +770,17 @@ class Recovery:
             raise Stop("the archive's list of names is not known")
         return found[-1]["names"]
 
-    def next_archive(self) -> str:
+    @staticmethod
+    def archive_command(server: dict) -> tuple[int, re.Match]:
+        found = [(i, m) for i, arg in enumerate(server["args"]) if (m := ARCHIVE_ARG.match(arg))]
+        if len(found) != 1:
+            raise Stop("nothing was changed: the archive command of the database is not known")
+        return found[0]
+
+    def next_archive(self, current: str) -> str:
         """A name that nobody has written to. The restored server has a new timeline, and would mix with an old one's files."""
-        taken = set(self.archive_names())
+        # The names Job may predate the first WAL upload under the current name.
+        taken = {current, *self.archive_names()}
         return next(name for name in (f"{PRODUCTION}-{n}" for n in range(2, 1000)) if name not in taken)
 
     def schedules(self) -> None:
@@ -839,9 +851,8 @@ class Recovery:
         if back and (archive is None or self.asked is None or self.rehearsal):
             raise Stop("nothing was changed: --return needs --ordinal and --archive, and there is none in a rehearsal")
         self.kept(back, stopped=back)
-        if not back:
-            archive = None if self.rehearsal else self.next_archive()
         if self.rehearsal:
+            archive = None
             wanted = self.rehearsal_body(image)
             if self.c.get("statefulset", REHEARSAL) is None:
                 self.c.create(wanted)
@@ -862,14 +873,13 @@ class Recovery:
             raise Stop(f"nothing was changed: {self.name} has the image {server['image']}")
         same = [{"op": "test", "path": "/metadata/uid", "value": statefulset["metadata"]["uid"]}]
         same.append({"op": "test", "path": "/spec/replicas", "value": 0})
-        if archive:
+        if not self.rehearsal:
             if self.c.need("cronjob", BASE_BACKUP)["spec"].get("suspend") is not True:
                 raise Stop(f"nothing was changed: {BASE_BACKUP} is not suspended, and it would copy the old volume")
             place = statefulset["spec"]["template"]["spec"]["containers"].index(server)
-            found = [(i, m) for i, arg in enumerate(server["args"]) if (m := ARCHIVE_ARG.match(arg))]
-            if len(found) != 1:
-                raise Stop("nothing was changed: the archive command of the database is not known")
-            ((index, match),) = found
+            index, match = self.archive_command(server)
+            if not back:
+                archive = self.next_archive(match[2])
             path = f"/spec/template/spec/containers/{place}/args/{index}"
             same.append({"op": "test", "path": path, "value": server["args"][index]})
             same.append({"op": "replace", "path": path, "value": f"{match[1]}{archive}{match[3]}"})

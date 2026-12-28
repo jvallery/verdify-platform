@@ -65,6 +65,9 @@ def render(stem: str, run_id: str, timescale_version: str, *, folder: str = "") 
         "OWNER_REPAIR_TEST_SQL": "/scripts/test-timescale-parent-owner.sql",
         "RESTORED_OWNER_TEST_SQL": "/scripts/test-restored-timescale-parent-owner.sql",
     }
+    # Recovery needs the same copy window and log retention as a physical copy.
+    # Both stop and start verify the receipt in the completed Job's log.
+    recovery = re.fullmatch(r"recovery-[0-9]+", run_id)
     job = {
         "apiVersion": "batch/v1",
         "kind": "Job",
@@ -76,9 +79,8 @@ def render(stem: str, run_id: str, timescale_version: str, *, folder: str = "") 
         },
         "spec": {
             "backoffLimit": 0,
-            "activeDeadlineSeconds": 3600,
-            # Retain a day for attended log custody; bound finished Job lifetime (#990).
-            "ttlSecondsAfterFinished": 86400,
+            "activeDeadlineSeconds": 10800 if recovery else 3600,
+            "ttlSecondsAfterFinished": 604800 if recovery else 86400,
             "template": {
                 "metadata": {"labels": labels},
                 "spec": {

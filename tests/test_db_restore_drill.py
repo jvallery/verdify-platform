@@ -27,6 +27,13 @@ def test_src_copy_matches_canonical_script(name):
     assert (COMPONENT / "src" / name).read_bytes() == (ROOT / "scripts" / name).read_bytes(), name
 
 
+def test_audit_reports_the_number_of_pairs_it_checked():
+    sql = (ROOT / "scripts/logical-restore-audit.sql").read_text()
+    assert "FOREACH role_pair IN ARRAY role_pairs LOOP" in sql
+    assert "set_config('verdify.checked_memberships', cardinality(role_pairs)::text, false)" in sql
+    assert "'bounded_runtime_memberships', current_setting('verdify.checked_memberships')::integer" in sql
+
+
 @pytest.fixture(scope="module")
 def rendered():
     return rendered_objects()
