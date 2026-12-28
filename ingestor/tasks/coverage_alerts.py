@@ -1,7 +1,7 @@
 """Alert coverage, host releases 2 and 3 (RULINGS N3c, Q4; contracts/alert-coverage.md).
 
 Each check is one bounded read and one pure function. Every alert here is a warning (it does not page) except
-reviewer_wrote_climate (gap 9, critical) and relay_counters_backstep (gap 19, info). A failing read logs, skips its
+reviewer_wrote_climate (gap 9, critical) and relay_counters_backstep (gap 19, info). A failing check logs, skips its
 alert and keeps its open rows open; it never ends the monitor pass.
 """
 
@@ -514,17 +514,27 @@ _CHECKS = (
 )
 
 
+def _judge(alerts, failed, alert_type, got, judge, *extra, many=False):
+    """Keep one failed evaluation from discarding completed checks or skipping later ones."""
+    if got is _READ_FAILED:
+        failed.add(alert_type)
+        return
+    try:
+        result = judge(got, *extra)
+        envelopes = list(result) if many else ([] if result is None else [result])
+    except Exception as e:
+        failed.add(alert_type)
+        log.warning("coverage alert evaluation for %s failed: %s", alert_type, e)
+        return
+    alerts.extend(envelopes)
+
+
 async def coverage_cycle(conn) -> tuple[list[dict], frozenset[str]]:
-    """Every coverage check once. Returns the envelopes and the types to keep open because their read failed."""
+    """Every coverage check once. Returns envelopes and types whose read or evaluation failed."""
     alerts, failed = [], set()
     for alert_type, sql, args, many, judge in _CHECKS:
         got = await _read(conn, sql, *args, many=many)
-        if got is _READ_FAILED:
-            failed.add(alert_type)
-            continue
-        envelope = judge(got)
-        if envelope is not None:
-            alerts.append(envelope)
+        _judge(alerts, failed, alert_type, got, judge)
     h3_alerts, h3_failed = await coverage_cycle_h3(conn)
     return alerts + h3_alerts, frozenset(failed) | h3_failed
 
@@ -1380,12 +1390,7 @@ async def coverage_cycle_h3(conn) -> tuple[list[dict], frozenset[str]]:
     alerts, failed = [], set()
 
     def judge(alert_type, got, fn, *extra):
-        if got is _READ_FAILED:
-            failed.add(alert_type)
-            return
-        envelope = fn(got, *extra)
-        if envelope is not None:
-            alerts.append(envelope)
+        _judge(alerts, failed, alert_type, got, fn, *extra)
 
     judge("reviewer_wrote_climate", await _read(conn, REVIEWER_WRITE_SQL), reviewer_write_alert)
     judge("law_state_stale", await _read(conn, LAW_STATE_SQL), law_state_alert)
@@ -1406,11 +1411,13 @@ async def coverage_cycle_h3(conn) -> tuple[list[dict], frozenset[str]]:
     judge("outdoor_none_indoor_degraded", await _read(conn, OUTDOOR_BLIND_SQL), outdoor_blind_alert)
     judge("outdoor_intake_only", await _read(conn, INTAKE_ONLY_SQL), intake_only_alert)
     judge("furnace_saturated", await _read(conn, FURNACE_SQL), furnace_alert)
-    counters = await _yesterdays_counters(conn)
-    if counters is _READ_FAILED:
+    try:
+        counters = await _yesterdays_counters(conn)
+    except Exception as e:
         failed.add("relay_counter_mismatch")
+        log.warning("coverage alert reconciliation read failed: %s", e)
     else:
-        alerts.extend(counter_mismatch_alerts(counters))
+        _judge(alerts, failed, "relay_counter_mismatch", counters, counter_mismatch_alerts, many=True)
     return alerts, frozenset(failed)
 
 

@@ -11,6 +11,7 @@ from alert_lifecycle_harness import AlertLog, load_alert_lifecycle
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ingestor"))
 
 from task_health import TaskRun, current_run
+from tasks import coverage_alerts as cov
 from test_climate_alerts_1_3 import heat_row
 from test_live_path_alerts import NOW, TEMP_SQL, Conn, alerts, monitor_pass
 
@@ -292,3 +293,102 @@ def test_failed_silence_read_keeps_existing_fail_open_policy_and_failed_health(m
     )
     found, failed = run_pass(monkeypatch, conn)
     assert failed and "temp_safety" in found
+
+
+@pytest.mark.parametrize("failure", ["coverage", "h3", "reconcile_evaluation", "reconcile_read"])
+def test_one_coverage_evaluation_failure_keeps_completed_and_later_alerts(monkeypatch, failure):
+    def broken(*_args):
+        raise ValueError("unusable coverage reading")
+
+    if failure == "coverage":
+        failed_type = "power_meter_stale"
+        monkeypatch.setattr(
+            cov,
+            "_CHECKS",
+            tuple(
+                (kind, sql, args, many, broken if kind == failed_type else judge)
+                for kind, sql, args, many, judge in cov._CHECKS
+            ),
+        )
+    elif failure == "h3":
+        failed_type = "law_state_stale"
+        monkeypatch.setattr(cov, "law_state_alert", broken)
+    elif failure == "reconcile_evaluation":
+        failed_type = "relay_counter_mismatch"
+        monkeypatch.setattr(cov, "counter_mismatch_alerts", broken)
+    else:
+        failed_type = "relay_counter_mismatch"
+
+        async def broken_read(_conn):
+            raise ValueError("reconciliation unavailable")
+
+        monkeypatch.setattr(cov, "_yesterdays_counters", broken_read)
+
+    conn = Scripted(
+        rows={
+            cov.FORBIDDEN_PAIR_SQL: [
+                {"equipment": "heat2", "state": True, "age_s": 400.0},
+                {"equipment": "vent", "state": True, "age_s": 310.0},
+            ],
+            cov.RELAY_STARTS_SQL: [{"equipment": "heat2", "starts": 1000}],
+        },
+        row={
+            cov.REVIEWER_WRITE_SQL: {
+                "cutover": NOW - timedelta(hours=1),
+                "n": 2,
+                "newest": NOW,
+                "parameters": ["vpd_high"],
+                "sources": ["plan"],
+            },
+            cov.FURNACE_SQL: {
+                "known": True,
+                "lo": 65.0,
+                "house": 55.0,
+                "house_rows": 30,
+                "on_fraction": 1.0,
+                "outdoor": 20.0,
+            },
+        },
+    )
+    found, failed = run_pass(monkeypatch, conn)
+    assert failed
+    assert {"relay_pair_forbidden", "relay_starts_high", "reviewer_wrote_climate", "furnace_saturated"} <= found.keys()
+    assert failed_type not in found
+    assert conn.preserved & set((*cov.COVERAGE_TYPES, *cov.H3_TYPES)) == {failed_type}
+
+
+@pytest.mark.parametrize("h3", [False, True])
+def test_coverage_evaluation_cancellation_propagates(monkeypatch, h3):
+    def cancelled(*_args):
+        raise asyncio.CancelledError()
+
+    if h3:
+        monkeypatch.setattr(cov, "law_state_alert", cancelled)
+    else:
+        monkeypatch.setattr(cov, "_CHECKS", (("power_meter_stale", cov.POWER_METER_SQL, (), False, cancelled),))
+    conn = Scripted()
+    with pytest.raises(asyncio.CancelledError):
+        run_pass(monkeypatch, conn)
+    assert not hasattr(conn, "preserved")
+
+
+@pytest.mark.parametrize("law_read_fails", [False, True])
+def test_unknown_authoritative_band_does_not_fall_back_to_legacy_difference(monkeypatch, law_read_fails):
+    conn = Scripted(
+        rows={alerts.LAW_BAND_SQL: OSError("law read unavailable") if law_read_fails else []},
+        row={
+            "FROM v_band_device_divergence": {
+                "max_temp_abs_diff": 5.0,
+                "max_vpd_abs_diff": 0.0,
+                "device_age_s": 30.0,
+                "temp_target_abs_diff": None,
+                "target_age_s": None,
+            },
+            TEMP_SQL: {"ts": NOW, "temp_avg": 39.0},
+        },
+    )
+    found, failed = run_pass(monkeypatch, conn)
+    assert failed is law_read_fails
+    assert "temp_safety" in found
+    assert ("band_device_db_divergence" in found) is not law_read_fails
+    assert ("band_device_db_divergence" in conn.preserved) is law_read_fails

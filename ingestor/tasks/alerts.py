@@ -1873,8 +1873,9 @@ async def _band_divergence_check(conn, alerts, read_preserved):
     except Exception as e:
         note_failure()
         log.warning("alert read for band_device_db_divergence (law record) failed: %s", e)
-        law_rows = None
         read_preserved |= frozenset({"band_device_db_divergence"})
+        # Unknown authoritative state is not evidence that the legacy fallback applies.
+        return
     law_alert, law_present = law_band_alert(law_rows or [])
     target_alert = None if law_present else _band_target_alert(bdd)
     if law_alert is not None:
