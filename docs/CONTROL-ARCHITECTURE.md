@@ -243,6 +243,7 @@ holds that protect equipment and water (the fertiliser master, a drip, the daily
 | Wall probes invalid | The case sensor, less its 1.6 F offset, for the temperature rules; fog, misters and drying hold. |
 | No valid indoor temperature | By the outdoor temperature against the corridor's low edge: vent and lead fan, or the electric heater, or every relay off with no fresh outdoor reading; fog and misters off; the manual runs stay effective; a critical alert. |
 | No indoor temperature and no outdoor reading | Every climate relay off; the sensor-bus restart comes after 10 minutes, then at most every 60 minutes while it lasts. |
+| A relay command lost, or a relay chip silent | The commanded outputs are written again in the next pass and every 10 s. A chip that does not answer is published as down; the controller restarts after 10 minutes, then at most every 60 minutes while it lasts. |
 | No usable light meter in the house | The lamps go by the weather station's light; with neither fresh, by the clock ([contract](firmware-control-contract.md), section 9.4). |
 | Disconnect from the host | The gap log keeps the last 24 hours in flash: one climate record a minute and every relay transition, one NVS key per quarter hour. On reconnect the controller replays the quarters the ingestor did not see live, and the ingestor writes them in by their record time. |
 
@@ -278,6 +279,8 @@ free, after three quarter writes in a row over 200 ms, or on an NVS error.
 - **Controller health**, each per minute: free heap minute low, largest heap block minute low, control loop worst
   time, NVS write worst time; and restart count, NVS used and free entries, main-loop stack high-water mark, WiFi
   disconnect count and API client count. A `heap_profile` and a `flash_profile` log line every 15 minutes.
+- **Relay chips** (`relay_chips`): the port expanders that do not answer and the failed writes since boot, on a change
+  and every 5 minutes. In the source since the release after `1b062c2f`; a controller without it publishes nothing.
 - **Gap log**: "Gap Log State" (`armed` or `off:` with the reason) and the replay lines on "Gap Replay".
 - **Labels for host readers that predate the law**: the mode, action and priority axis, derived from the relays
   (plan 11.1).

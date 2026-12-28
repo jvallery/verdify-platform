@@ -155,6 +155,8 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   plus 30 s (300 s when no length is known), is forced off. Per zone per local day a VPD member backs off 10 minutes,
   then 30, and latches on its third fault; a schedule-only zone, L08 or L10 latches on its first. A latch holds until
   local midnight or `clear_fault`; `irr_state` publishes each end time.
+- **Stop.** It writes OFF to every wet relay of its scope inside the call, also to one that already reads OFF, because a
+  lost OFF reads the same.
 - **Engine inputs.** `sensor_fault` is no valid indoor temperature after the boot wait; `safety_cool` is 100 F or
   above; `vpd_emergency` is the house VPD, or the second-highest of the three zone probes, above 2.5 kPa, so one probe
   in heated air raises none and with a single valid probe the house reading alone counts; `climate_demand` is the
@@ -246,6 +248,7 @@ times a day, at most 6 (calculated; by the roof station 13 times, at most 38).
 |---|---|---|
 | Indoor plausibility (-20 to 140 F), wall humidity read as 100 % up to 110 %, probe staleness (300 s), boot grace (at most 60 s), no-indoor hysteresis (1.0 F), counter save times | `firmware/lib/running_alone.h` (`running_alone_k`) | Named constants, host-tested in `firmware/test/test_running_alone.cpp` |
 | The doubly blind restart windows (10 and 60 minutes) | `running_alone.h` | Named there so the constants hash does not move; ratified by the owner |
+| The relay chips: rewrite every 10 s, down after 30 s without an answer; the restart uses the two windows above | `running_alone.h` | Named there so the constants hash does not move |
 | State record cadence (5 s on change, 60 s heartbeat) | `climate_law_glue.h` | Presentation, not control |
 | The hold on the law's fog and mist after a drying run (10 minutes, `DRYING_WET_HOLD_MS`) | `climate_law_glue.h` | Named there so the constants hash does not move (#2185); host-tested in `firmware/test/test_climate_law.cpp` |
 | Gap log format, ring size, arming and stopping gates, replay conditions | `firmware/lib/gap_log.h` | Named constants, host-tested in `firmware/test/test_gap_log.cpp` |

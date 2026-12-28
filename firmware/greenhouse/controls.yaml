@@ -744,6 +744,9 @@ interval:
               id(fog_rly)->state, id(vent_rly)->state};
 
           /**************** 11 — APPLY RELAY OUTPUTS ******************************/
+          // Whether each relay chip took its last write, read before this pass switches anything (section 13).
+          const bool relay_write_failed[kRelayChips] = {id(pcf_out_1).status_has_warning(),
+                                                        id(pcf_out_2).status_has_warning()};
           // The drivers switch, book runtimes and count; the timing is the relay layer's.
           set_relay(R[0], ov_out.heat1);
           set_relay(R[1], ov_out.heat2);
@@ -1057,6 +1060,31 @@ interval:
               irr_in.mister_min_off_s = uint16_t(climate_law::MISTER_MIN_OFF_S);  // package 3.2 (B3): compiled
               irr_set_vpd_sources(zone_vpd_with_fallback(ZONE_SOUTH, zp, VPD, now_ms).source,
                                   zone_vpd_with_fallback(ZONE_WEST, zp, VPD, now_ms).source);
+            }
+          }
+
+          /**************** 13 — RELAY CHIPS: SEND LOST COMMANDS AGAIN ************/
+          // lib/running_alone.h section 8. Every relay decision of this pass is made, so this repeats the outputs as
+          // they are commanded now. Writing one relay writes its whole chip; the state does not change, so no switch
+          // callback runs and nothing is counted.
+          {
+            static RelayChip relay_chips[kRelayChips];
+            const bool setup_failed[kRelayChips] = {id(pcf_out_1).is_failed(), id(pcf_out_2).is_failed()};
+            esphome::switch_::Switch* const one_relay[kRelayChips] = {id(west_wall_mister), id(fan1_rly)};
+            for (int i = 0; i < kRelayChips; i++) {
+              if (relay_chip_step(relay_chips[i], now_ms, setup_failed[i], relay_write_failed[i])) {
+                one_relay[i]->control(one_relay[i]->state);
+              }
+            }
+            const int8_t down = int8_t(relay_chips_down_mask(relay_chips));
+            static uint32_t chips_pub_ms = 0;
+            if (down != id(relay_chips_down) || now_ms - chips_pub_ms >= 300000UL) {
+              static char chips_json[kRelayChipsJsonSize];
+              relay_chips_json(relay_chips, chips_json);
+              if (down > 0) ESP_LOGE("relay", "Relay chip not answering: %s", chips_json);
+              id(gh_relay_chips).publish_state(chips_json);
+              id(relay_chips_down) = down;
+              chips_pub_ms = now_ms;
             }
           }
 
@@ -1776,6 +1804,19 @@ interval:
                                         water_busy)) {
             ESP_LOGE("watchdog", "No indoor temperature and no outdoor reading for more than %u s - restarting",
                      unsigned(blind_window_ms / 1000u));
+            App.safe_reboot();
+            return;
+          }
+          // A relay chip that does not answer: the same bounded rule with its own flag (lib/running_alone.h section 8).
+          static DoublyBlindRestart chip_restart;
+          const int8_t chips_down = id(relay_chips_down);
+          const uint16_t wet_lines = uint16_t(verdify_irr::detail::esp_relays_on(verdify_irr::irr_esp())
+              | id(irr_grant_mask) | (irr_fog_run() ? verdify_irr::kFogMask : 0));
+          const uint16_t second_chip_lines = uint16_t(verdify_irr::irr_bit(verdify_irr::kL02)
+              | verdify_irr::irr_bit(verdify_irr::kL03) | verdify_irr::kFogMask);
+          if (doubly_blind_restart_step(chip_restart, id(relay_chip_restarted), chips_down >= 0, chips_down > 0, millis(),
+                                        relay_chip_water_lines(wet_lines, second_chip_lines, uint8_t(chips_down)) != 0)) {
+            ESP_LOGE("watchdog", "Relay chip down (mask %d) - restarting", int(chips_down));
             App.safe_reboot();
             return;
           }

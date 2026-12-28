@@ -260,6 +260,13 @@ text_sensor:
     name: "Relay Counters"
     entity_category: diagnostic
     update_interval: never
+  # The relay chips that do not answer and the failed writes since boot, one JSON object (lib/running_alone.h section
+  # 8); published by the control loop on a change of the chips and every 300 s.
+  - platform: template
+    id: gh_relay_chips
+    name: "Relay Chips"
+    entity_category: diagnostic
+    update_interval: never
   - platform: template
     id: gh_outdoor_source
     name: "Outdoor Source"

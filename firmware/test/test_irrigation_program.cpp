@@ -2622,13 +2622,24 @@ static void wiring_apply_plan() {
   out = IrrOutputs{};
   a = irr_apply_plan(irr_bit(kL04), 0, uint16_t(irr_bit(kL04) | kFogMask), out, 0);
   CHECK(a.turn_off == 0 && a.grant_after == 0, "a released VPD bit clears; the relay is the climate path's");
-  // A stop closes every open wet relay in its scope inside the call, never fog.
+  // A stop writes OFF to every wet relay in its scope inside the call, never fog.
   uint16_t scope = 0;
   CHECK(irr_stop_scope(kAllLines, scope), "stop 255");
   a = irr_apply_plan(uint16_t(irr_bit(kL04) | irr_bit(kL01)), irr_bit(kL01),
                      uint16_t(irr_bit(kL04) | irr_bit(kL01) | kFogMask), out, scope);
-  CHECK(a.turn_off == uint16_t(irr_bit(kL04) | irr_bit(kL01)) && !(a.turn_off & kFogMask) && a.grant_after == 0,
-        "stop 255: L01 and L04 off, their bits cleared, fog untouched");
+  CHECK(a.turn_off == kGrantableMask && !(a.turn_off & kFogMask) && a.grant_after == 0,
+        "stop 255: L01-L10 off, their bits cleared, fog untouched");
+  // No relay reads ON (a lost OFF reads the same): the stop still lists its whole scope, for all lines and for each one.
+  a = irr_apply_plan(0, 0, 0, out, scope);
+  CHECK(a.turn_off == kGrantableMask && a.turn_on == 0, "stop 255 with every relay reading OFF: L01-L10 off");
+  for (uint8_t line = 0; line < kL11; ++line) {
+    CHECK(irr_stop_scope(line, scope), "stop one line");
+    a = irr_apply_plan(0, 0, 0, out, scope);
+    CHECK(a.turn_off == irr_bit(line), "a stop of one line that reads OFF: that line off");
+  }
+  // Without a stop nothing is closed that reads OFF.
+  a = irr_apply_plan(irr_bit(kL05), irr_bit(kL05), 0, out, 0);
+  CHECK(a.turn_off == 0, "no stop: a relay that reads OFF is left to the periodic rewrite");
   // A relay the engine wants and already reads ON is left alone.
   out.relay_mask = irr_bit(kL05);
   out.grant_mask = irr_bit(kL05);
