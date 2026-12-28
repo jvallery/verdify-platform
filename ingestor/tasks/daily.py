@@ -170,7 +170,9 @@ async def _equipment_runtime_day(conn: asyncpg.Connection, target_day, *, wait_f
     if reaches >= clock["due"]:
         return rows
     log.warning("stored run times of %s are behind: computing the day", target_day)
-    return await conn.fetch(_RUNTIME_DAY_SQL.format(source="v_equipment_runtime_daily"), target_day, GREENHOUSE_ID)
+    return await conn.fetch(
+        _RUNTIME_DAY_SQL.format(source="v_equipment_runtime_daily"), target_day, GREENHOUSE_ID, timeout=90
+    )
 
 
 async def _electric_wattages(conn: asyncpg.Connection, target_day) -> dict[str, float | None]:

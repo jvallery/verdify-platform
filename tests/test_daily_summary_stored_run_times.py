@@ -28,9 +28,10 @@ class Conn:
     def __init__(self, copy, now):
         self.copy, self.now, self.sources = copy, now, []
 
-    async def fetch(self, query, *args):
+    async def fetch(self, query, *args, timeout=None):
         assert args == (DAY, "vallery")
         self.sources.append(re.search(r"FROM (\w+)", query)[1])
+        assert timeout == (None if self.sources[-1].startswith("mv_") else 90)
         return self.copy if self.sources[-1].startswith("mv_") else ["from the view"]
 
     async def fetchrow(self, query, day, wait):

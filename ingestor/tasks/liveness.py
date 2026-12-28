@@ -51,6 +51,7 @@ def counters_value() -> str:
         rj=dict(shared.rows_rejected),
         fw=pin if _PIN.fullmatch(pin) else "",
         gr=gap_replay.host.failures,
+        tasks=dict(shared.task_last_success),
     ).compact()
 
 

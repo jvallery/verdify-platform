@@ -7,6 +7,8 @@ surface so every `from tasks import X` still resolves.
 
 from datetime import timedelta, timezone
 
+from task_health import note_failure
+
 from ._common import (
     _FORECAST_URL,
     UTC,
@@ -155,6 +157,7 @@ async def _fetch_forecast_with_retry(fetch=None, sleep=None) -> list[dict] | Non
 async def forecast_sync(pool: asyncpg.Pool) -> None:
     rows = await _fetch_forecast_with_retry()
     if not rows:
+        note_failure()
         return
     now = datetime.now(UTC)
     async with pool.acquire() as conn:

@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from types import CodeType
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -116,6 +117,7 @@ def load_alert_lifecycle(*, resolve_days: int = 7) -> dict:
         "json": json,
         "os": os,
         "log": logging.getLogger("vd72-alert-lifecycle"),
+        "note_failure": Mock(),
         "datetime": datetime,
         "UTC": UTC,
         "_td": timedelta,

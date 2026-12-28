@@ -10,7 +10,7 @@ import ast
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 CHANNELS = {"irrigation_changed", "desired_state_changed"}
 
@@ -27,6 +27,8 @@ def listener(connect, reconcile, irrigation=None):
         "asyncio": asyncio,
         "asyncpg": SimpleNamespace(connect=connect, Pool=object),
         "DB_DSN": "not-a-live-database",
+        "COMMAND_TIMEOUT_S": 30.0,
+        "configure_connection": AsyncMock(),
         "shared": SimpleNamespace(
             setpoint_dispatch_requested=reconcile,
             irrigation_sync_requested=irrigation if irrigation is not None else asyncio.Event(),
@@ -92,7 +94,8 @@ def test_server_disconnect_resubscribes_and_requests_durable_reconciliation(own_
         connections = iter([first, second])
         reconcile, irrigation = asyncio.Event(), asyncio.Event()
 
-        async def connect(dsn, timeout):
+        async def connect(dsn, timeout, command_timeout):
+            assert command_timeout == 30
             assert dsn == "not-a-live-database" and timeout == 10
             return next(connections)
 
@@ -121,7 +124,8 @@ def test_connection_failure_is_retried_without_escaping_worker(own_time):
         connection = Connection()
         attempts = 0
 
-        async def connect(dsn, timeout):
+        async def connect(dsn, timeout, command_timeout):
+            assert command_timeout == 30
             nonlocal attempts
             attempts += 1
             if attempts == 1:
@@ -145,7 +149,8 @@ def test_an_irrigation_write_wakes_irrigation_sync_and_not_the_dispatcher():
         connection = Connection()
         reconcile, irrigation = asyncio.Event(), asyncio.Event()
 
-        async def connect(dsn, timeout):
+        async def connect(dsn, timeout, command_timeout):
+            assert command_timeout == 30
             return connection
 
         task = asyncio.create_task(listener(connect, reconcile, irrigation)(None))
@@ -179,7 +184,8 @@ def test_desired_state_wake_only_sets_the_two_flags_and_never_reads_or_pushes():
         connection = Connection()
         reconcile, irrigation = asyncio.Event(), asyncio.Event()
 
-        async def connect(dsn, timeout):
+        async def connect(dsn, timeout, command_timeout):
+            assert command_timeout == 30
             return connection
 
         task = asyncio.create_task(listener(connect, reconcile, irrigation)(None))

@@ -116,8 +116,11 @@ def load_irrigation_task() -> dict:
         for node in ast.parse(task.read_text()).body
         if not (isinstance(node, ast.Import) and {alias.name for alias in node.names} & {"esp32_push", "shared"})
         and not (isinstance(node, ast.ImportFrom) and node.level)
+        and not (isinstance(node, ast.ImportFrom) and node.module == "task_health")
     ]
     module = types.ModuleType("irrigation_task_under_test")
+    # These DB tests run store methods without a periodic task-run context.
+    module.note_failure = lambda: None
     sys.modules[module.__name__] = module
     exec(compile(ast.Module(body=body, type_ignores=[]), str(task), "exec"), module.__dict__)  # noqa: S102
     return module.__dict__

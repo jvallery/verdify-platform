@@ -280,6 +280,7 @@ def test_the_read_takes_only_unexpired_silences_and_fails_open(caplog):
     with caplog.at_level(logging.WARNING):
         assert asyncio.run(ns["_active_alert_silences"](Rows(error=RuntimeError("relation does not exist")))) == []
     assert "alert silences unavailable, none applied: RuntimeError" in caplog.text
+    ns["note_failure"].assert_called_once_with()
 
 
 def test_alert_monitor_reads_the_silences_each_cycle_and_passes_them_to_the_sync():

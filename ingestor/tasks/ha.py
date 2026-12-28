@@ -8,8 +8,10 @@ surface so every `from tasks import X` still resolves.
 import os
 
 import history_spool
+import shared
 from shelly_energy import store_sample
 from shelly_modbus import observe_sample
+from task_health import note_failure
 
 from ._common import (
     _HA_STATE_FILE,
@@ -114,6 +116,8 @@ async def water_meter_materialize(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM public.fn_runtime_materialize_water_meter_events('vallery', now())")
     if row is None:
+        if not shared.is_shadow_mode():
+            note_failure()
         log.error("water_meter_materialize: materializer returned no status row")
         return
     status = row["ledger_status"]
@@ -260,6 +264,7 @@ async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dic
             async with pool.acquire() as conn:
                 await _open_ha_refused_alert(conn, refusal.status_code)
         except Exception as exc:  # noqa: BLE001 - the occupancy latch below must still expire
+            note_failure()
             log.error("home_assistant_refused alert_log write failed: %s", exc)
         return {}
     if not states:
@@ -272,6 +277,7 @@ async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dic
                     await _resolve_ha_refused_alert(conn)
                 _ha_alert_maybe_open = False
             except Exception as exc:  # noqa: BLE001 - tried again with the next good round
+                note_failure()
                 log.error("home_assistant_refused alert_log close failed: %s", exc)
     return states
 
@@ -287,6 +293,7 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     states = await _read_home_assistant(pool, all_eids)
     if not states:
         await expire_occupancy_latch(pool, "ha_sensor_sync")
+        note_failure()
         return
 
     # Load previous state on first run
