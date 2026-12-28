@@ -311,7 +311,11 @@ def test_the_builder_takes_only_a_commit_on_main(folder, tmp_path, source, code)
     """The template's own lines, from the clone to the checkout, against the small repository."""
     job = json.loads((folder.stub / "verdify-firmware-builder.json").read_text())
     script = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"][0]["args"][0]
-    lines = script[script.index("git clone") : script.index("SHORT_SHA=")]
+    lines = script[
+        script.index("git clone") : script.index(
+            'test "$(bash scripts/archive-firmware-artifacts.sh --format-version)"'
+        )
+    ]
     assert URL in lines
     work = tmp_path / "work"
     lines = lines.replace(URL, f"file://{folder.github}").replace("/work", str(work))

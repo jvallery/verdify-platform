@@ -107,7 +107,9 @@ spec:
             persistentVolumeClaim:
               claimName: verdify-firmware-artifacts
           - name: work
-            emptyDir: {}
+            emptyDir:
+              medium: Memory
+              sizeLimit: 2Gi
           - name: tmp
             emptyDir: {}
           - name: release-tools
@@ -215,14 +217,17 @@ spec:
                 || { echo "[builder] ${FW_REVISION} is not on main" >&2; exit 64; }
               git checkout --detach -q "${FW_REVISION}"
               test "$(git rev-parse HEAD)" = "${FW_REVISION}"
+              # Reject revisions with an older archive implementation before building.
+              test "$(bash scripts/archive-firmware-artifacts.sh --format-version)" = 2 \
+                || { echo "[builder] source archive format is incompatible with this template" >&2; exit 64; }
               SHORT_SHA="$(git rev-parse --short HEAD)"
               if [ -z "${FW_VERSION}" ]; then
                 FW_VERSION="$(date +%Y.%-m.%-d.%H%M).${SHORT_SHA}"
               fi
               echo "[builder] fw_version=${FW_VERSION}"
 
-              # secrets.yaml lives only in the pod's tmpfs-backed workdir;
-              # values are NEVER echoed.
+              # /work is a bounded memory-backed emptyDir, charged to the builder.
+              # Values written to secrets.yaml are NEVER echoed.
               umask 077
               python3 /release-tools/firmware_release.py secrets-yaml --output /work/firmware/secrets.yaml
 
@@ -266,9 +271,10 @@ spec:
             resources:
               requests:
                 cpu: '1'
-                memory: 2Gi
+                memory: 4Gi
               limits:
                 cpu: '4'
+                # 2Gi work volume plus 4Gi for the single-process compile.
                 memory: 6Gi
           containers:
           - name: signer

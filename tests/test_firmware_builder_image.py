@@ -69,6 +69,17 @@ def test_every_esphome_container_runs_the_one_toolchain_image() -> None:
     assert images == [ESPHOME_IMAGE] * 3
 
 
+def test_builder_work_is_bounded_memory_with_a_compile_budget() -> None:
+    pod = cronjob(MANIFEST)["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    work = next(volume for volume in pod["volumes"] if volume["name"] == "work")
+    assert work["emptyDir"] == {"medium": "Memory", "sizeLimit": "2Gi"}
+    builder = next(container for container in pod["initContainers"] if container["name"] == "builder")
+    assert {"name": "work", "mountPath": "/work"} in builder["volumeMounts"]
+    # Include the full work-volume allowance in both the request and the limit.
+    assert builder["resources"]["requests"]["memory"] == "4Gi"
+    assert builder["resources"]["limits"]["memory"] == "6Gi"
+
+
 def test_suspended_jobs_sign_and_verify_with_the_same_pinned_cosign() -> None:
     for path, group, name in ((MANIFEST, "containers", "signer"), (FLASHER, "initContainers", "verify-signature")):
         job = cronjob(path)["spec"]

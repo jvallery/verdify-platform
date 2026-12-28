@@ -23,8 +23,10 @@ from pathlib import Path
 
 # A release built before the archive kept the full image names exactly these four, and stays usable as a way back.
 OLD_FILES = ("firmware.ota.bin", "firmware.bin", "firmware.elf", "firmware.map")
-# Every new release also has the full image for an empty board: boot loader, partition table and application.
-FILES = (*OLD_FILES, "firmware.factory.bin")
+# Full images preceded the value-free source index; both older sets remain valid.
+FULL_IMAGE_FILES = (*OLD_FILES, "firmware.factory.bin")
+CREDENTIAL_LOCATIONS = "credential-locations.json"
+FILES = (*FULL_IMAGE_FILES, CREDENTIAL_LOCATIONS)
 SCHEMA = "verdify.firmware-release/v1"
 MAX_MANIFEST = 65536
 WITHDRAWAL_MARKER = "WITHDRAWN"
@@ -51,6 +53,8 @@ NETWORK_KEYS = {
 # ESPHome setter in the generated main.cpp -> the environment variable it must carry.
 CREDENTIAL_SETTERS = {"set_ssid": "WIFI_SSID", "set_password": "WIFI_PASSWORD", "set_auth_password": "OTA_PASSWORD"}
 GENERATED_MAIN_CPP = "generated-src/firmware/.esphome/build/greenhouse/src/main.cpp"
+OMITTED_MAIN_CPP = b"// Generated main.cpp omitted from archive; use the source snapshot and ELF for diagnostics.\n"
+LOCATIONS_SCHEMA = "verdify.firmware-credential-locations/v1"
 C_ESCAPES = {
     b"a": b"\a",
     b"b": b"\b",
@@ -199,24 +203,105 @@ def check_credentials(main_cpp: Path, binary: Path, environ: Mapping[str, str]) 
     return report
 
 
-def credential_parity(root: Path, candidate: str, running: str, rotate_ota: bool = False) -> dict:
+def archive_source(main_cpp: Path, binary: Path, directory: Path, environ: Mapping[str, str]) -> None:
+    """Keep only locations in the image, after the compile-time check passes.
+
+    Do not copy any generated main.cpp text: resolved configuration comments and
+    byte-array initializers can carry values independently of the string setters.
+    """
+    check_credentials(main_cpp, binary, environ)
+    source, image = main_cpp.read_bytes(), binary.read_bytes()
+    setters = {}
+    for setter in CREDENTIAL_SETTERS:
+        (value,) = setter_literals(source, setter)
+        setters[setter] = {"offset": image.index(value + b"\0"), "length": len(value)}
+    locations = {"schema": LOCATIONS_SCHEMA, "setters": setters}
+    with (directory / CREDENTIAL_LOCATIONS).open("x") as stream:
+        json.dump(locations, stream, sort_keys=True, separators=(",", ":"))
+        stream.write("\n")
+    target = directory / GENERATED_MAIN_CPP
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("xb") as stream:
+        stream.write(OMITTED_MAIN_CPP)
+
+
+def indexed_literals(directory: Path, image: bytes) -> dict[str, list[bytes]]:
+    path = directory / CREDENTIAL_LOCATIONS
+    regular(path)
+    if path.stat().st_size > MAX_MANIFEST:
+        raise ValueError("invalid credential locations")
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate credential location field")
+            result[key] = value
+        return result
+
+    try:
+        locations = json.loads(path.read_bytes(), object_pairs_hook=unique)
+    except (ValueError, UnicodeError):
+        raise ValueError("invalid credential locations") from None
+    if (
+        not isinstance(locations, dict)
+        or set(locations) != {"schema", "setters"}
+        or locations["schema"] != LOCATIONS_SCHEMA
+        or not isinstance(locations["setters"], dict)
+        or set(locations["setters"]) != set(CREDENTIAL_SETTERS)
+    ):
+        raise ValueError("invalid credential locations")
+    result = {}
+    for setter, entry in locations["setters"].items():
+        if not isinstance(entry, dict) or set(entry) != {"offset", "length"}:
+            raise ValueError("invalid credential location")
+        offset, length = entry["offset"], entry["length"]
+        if (
+            type(offset) is not int
+            or type(length) is not int
+            or offset < 0
+            or length <= 0
+            or offset + length >= len(image)
+            or image[offset + length] != 0
+            or b"\0" in image[offset : offset + length]
+        ):
+            raise ValueError("invalid credential location bounds or terminator")
+        result[setter] = [image[offset : offset + length]]
+    return result
+
+
+def credential_parity(root: Path, candidate: str, running: str, rotate_ota: bool = False, expected: str = "") -> dict:
     """Value-blind pre-flash check: the running image already carries the candidate's credentials.
 
-    Holds no Secret: it compares the candidate's generated literals with both archived images
-    and reports only setter names and counts. Never send a firmware image through a pod log.
+    Holds no Secret: it reads candidate literals through authenticated binary locations
+    (or legacy generated source), comparing both images and reporting only counts.
+    For new archives, expected is the manifest digest reviewed by the signature step.
     ``rotate_ota`` (#1009) is the one planned exception: the candidate was built with the next OTA
     password, so its set_auth_password literal must be absent from the running image, while both
     Wi-Fi literals still must match.
     """
     candidate_dir, running_dir = release_directory(root, candidate), release_directory(root, running)
-    source = (candidate_dir / GENERATED_MAIN_CPP).read_bytes()
+    locations = candidate_dir / CREDENTIAL_LOCATIONS
+    indexed = locations.exists() or locations.is_symlink()
+    if indexed or expected:
+        manifest = read_manifest(candidate_dir, candidate, expected)
+        if indexed and CREDENTIAL_LOCATIONS not in manifest["files"]:
+            raise ValueError("credential locations are not in the reviewed manifest")
+        indexed = CREDENTIAL_LOCATIONS in manifest["files"]
     images = {
         "candidate": (candidate_dir / "firmware.ota.bin").read_bytes(),
         "running": (running_dir / "firmware.ota.bin").read_bytes(),
     }
+    if indexed:
+        values = indexed_literals(candidate_dir, images["candidate"])
+    else:
+        source = (candidate_dir / GENERATED_MAIN_CPP).read_bytes()
+        if source == OMITTED_MAIN_CPP:
+            raise ValueError("credential locations missing for omitted source")
+        values = {setter: setter_literals(source, setter) for setter in CREDENTIAL_SETTERS}
     report = {}
     for setter in CREDENTIAL_SETTERS:
-        literals = setter_literals(source, setter)
+        literals = values[setter]
         entry = {"literals": len(literals)}
         for label, image in images.items():
             entry[label] = image.count(literals[0] + b"\0") if len(literals) == 1 else 0
@@ -282,7 +367,7 @@ def read_manifest(directory: Path, revision: str, expected: str) -> dict:
     if result.get("source_repository") not in ACCEPTED_SOURCE_REPOSITORIES:
         raise ValueError("wrong source repository")
     files = result.get("files")
-    if not isinstance(files, dict) or set(files) not in (set(FILES), set(OLD_FILES)):
+    if not isinstance(files, dict) or set(files) not in (set(FILES), set(FULL_IMAGE_FILES), set(OLD_FILES)):
         raise ValueError("incomplete or unexpected artifact set")
     for name in files:
         entry = files[name]
@@ -391,6 +476,7 @@ def main() -> int:
         choices=(
             "secrets-yaml",
             "check-credentials",
+            "archive-source",
             "credential-parity",
             "manifest",
             "stage",
@@ -407,6 +493,9 @@ def main() -> int:
     parser.add_argument("--toolchain", default=os.environ.get("FIRMWARE_TOOLCHAIN_IMAGE", ""))
     parser.add_argument("--public-key", type=Path, default=Path("/trust/cosign.pub"))
     parser.add_argument("--output", type=Path, help="secrets-yaml: the file to create")
+    parser.add_argument(
+        "--secrets-file", type=Path, help="archive-source: local build settings if absent from environment"
+    )
     parser.add_argument("--main-cpp", type=Path, help="check-credentials: the generated main.cpp")
     parser.add_argument("--binary", type=Path, help="check-credentials: the compiled firmware.ota.bin")
     parser.add_argument("--running", default="", help="credential-parity: the running image's full source SHA")
@@ -421,9 +510,27 @@ def main() -> int:
             write_secrets(args.output, os.environ)
         elif args.action == "check-credentials":
             print(json.dumps(check_credentials(args.main_cpp, args.binary, os.environ), sort_keys=True))
+        elif args.action == "archive-source":
+            environ = dict(os.environ)
+            if not all(environ.get(name) for name in CREDENTIAL_SETTERS.values()) and args.secrets_file:
+                import yaml
+
+                try:
+                    settings = yaml.safe_load(args.secrets_file.read_text())
+                except yaml.YAMLError:
+                    raise ValueError("cannot parse local build settings") from None
+                if not isinstance(settings, dict):
+                    raise ValueError("invalid local build settings")
+                for key, name in SECRET_KEYS.items():
+                    if name not in environ and isinstance(settings.get(key), str):
+                        environ[name] = settings[key]
+            archive_source(args.main_cpp, args.binary, args.output, environ)
         elif args.action == "credential-parity":
             print(
-                json.dumps(credential_parity(args.root, args.revision, args.running, args.rotate_ota), sort_keys=True)
+                json.dumps(
+                    credential_parity(args.root, args.revision, args.running, args.rotate_ota, args.expected),
+                    sort_keys=True,
+                )
             )
         elif args.action == "manifest":
             write_manifest(args.root, args.revision, args.firmware_version, args.toolchain)
