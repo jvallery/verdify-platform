@@ -206,7 +206,6 @@ def context(monkeypatch):
     monkeypatch.setattr(shared, "_setpoint_snapshot_publication", None)
     monkeypatch.setattr(shared, "setpoint_snapshot_requested", asyncio.Event())
     monkeypatch.setattr(shared, "_setpoint_snapshot_completed", asyncio.Event())
-    monkeypatch.setattr(shared, "writer_lease_strictly_held", lambda: True)
     monkeypatch.setattr(shared, "is_shadow_mode", lambda: False)
     monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
     monkeypatch.setattr(ingestor, "_readback_store", ingestor.ReadbackStore())

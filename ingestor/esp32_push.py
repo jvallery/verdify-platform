@@ -808,7 +808,6 @@ async def push_to_esp32(changes: list[tuple[str, float, str]]) -> int:
 
 _POLICY_TRANSACTION_MAX_CALLS = 16
 _POLICY_TRANSACTION_BUDGET_S = 120.0
-_POLICY_TRANSACTION_ACTIVE = False
 
 
 @dataclass(frozen=True)
@@ -840,11 +839,6 @@ class PolicyTransactionResult:
         return next((outcome for outcome in self.outcomes if outcome.status == "failed"), None)
 
 
-def policy_transaction_active() -> bool:
-    """True while a staged transaction owns the writer."""
-    return _POLICY_TRANSACTION_ACTIVE
-
-
 def _policy_result(
     calls: Sequence[PolicyServiceCall],
     done: list[PolicyCallOutcome],
@@ -873,7 +867,6 @@ async def push_policy_transaction(
     identity re-checked before every call), and heap pacing between commands.
     The first failure terminates the sequence.
     """
-    global _POLICY_TRANSACTION_ACTIVE
     loop = asyncio.get_running_loop()
     _reset_queue_for_loop(loop)
     calls = tuple(calls)
@@ -900,52 +893,48 @@ async def push_policy_transaction(
     deadline = time.monotonic() + max(1.0, float(budget_s))
     lock = _PUSH_LOCK
     async with lock:
-        _POLICY_TRANSACTION_ACTIVE = True
-        try:
-            for index, call in enumerate(calls):
-                if time.monotonic() > deadline:
-                    return _policy_result(calls, done, index, "transaction_budget_exceeded")
-                await _pace_command()
-                if fence_failure := fence():
-                    return _policy_result(calls, done, index, fence_failure)
-                service = (shared.esp32.get("services") or {}).get(call.service)
-                if service is None:
-                    return _policy_result(calls, done, index, "policy_service_unavailable")
-                client = shared.esp32["client"]
-                try:
-                    result = client.execute_service(service, dict(call.payload))
-                    if inspect.isawaitable(result):
-                        await asyncio.wait_for(result, timeout=_COMMAND_TIMEOUT_S)
-                except asyncio.CancelledError:
-                    raise
-                except TimeoutError:
-                    log.error(
-                        "writer_policy_txn phase=transport status=failed reason=command_timeout_outcome_unknown "
-                        "service=%s index=%d generation=%d",
-                        call.service,
-                        index,
-                        shared.transport_generation,
-                    )
-                    return _policy_result(calls, done, index, "command_timeout_outcome_unknown")
-                except Exception as exc:
-                    log.warning(
-                        "writer_policy_txn phase=transport status=failed reason=command_error "
-                        "service=%s index=%d generation=%d error=%s",
-                        call.service,
-                        index,
-                        shared.transport_generation,
-                        type(exc).__name__,
-                    )
-                    return _policy_result(calls, done, index, f"command_error:{type(exc).__name__}")
-                done.append(PolicyCallOutcome(index, call.service, "sent", "api_command_returned"))
-            log.info(
-                "writer_policy_txn phase=transport status=sent call_count=%d generation=%d",
-                len(calls),
-                accepted_generation,
-            )
-            return PolicyTransactionResult(tuple(done))
-        finally:
-            _POLICY_TRANSACTION_ACTIVE = False
+        for index, call in enumerate(calls):
+            if time.monotonic() > deadline:
+                return _policy_result(calls, done, index, "transaction_budget_exceeded")
+            await _pace_command()
+            if fence_failure := fence():
+                return _policy_result(calls, done, index, fence_failure)
+            service = (shared.esp32.get("services") or {}).get(call.service)
+            if service is None:
+                return _policy_result(calls, done, index, "policy_service_unavailable")
+            client = shared.esp32["client"]
+            try:
+                result = client.execute_service(service, dict(call.payload))
+                if inspect.isawaitable(result):
+                    await asyncio.wait_for(result, timeout=_COMMAND_TIMEOUT_S)
+            except asyncio.CancelledError:
+                raise
+            except TimeoutError:
+                log.error(
+                    "writer_policy_txn phase=transport status=failed reason=command_timeout_outcome_unknown "
+                    "service=%s index=%d generation=%d",
+                    call.service,
+                    index,
+                    shared.transport_generation,
+                )
+                return _policy_result(calls, done, index, "command_timeout_outcome_unknown")
+            except Exception as exc:
+                log.warning(
+                    "writer_policy_txn phase=transport status=failed reason=command_error "
+                    "service=%s index=%d generation=%d error=%s",
+                    call.service,
+                    index,
+                    shared.transport_generation,
+                    type(exc).__name__,
+                )
+                return _policy_result(calls, done, index, f"command_error:{type(exc).__name__}")
+            done.append(PolicyCallOutcome(index, call.service, "sent", "api_command_returned"))
+        log.info(
+            "writer_policy_txn phase=transport status=sent call_count=%d generation=%d",
+            len(calls),
+            accepted_generation,
+        )
+        return PolicyTransactionResult(tuple(done))
 
 
 async def push_occupancy_to_esp32(occupied: bool, source: str) -> int:

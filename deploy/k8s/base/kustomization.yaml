@@ -36,8 +36,8 @@ resources:
   - mcp-deployment.yaml
   - ingestor-deployment.yaml
   # HA-3.2 FENCE (#240): SA + Role/RoleBinding granting the ingestor minimal
-  # coordination.k8s.io Lease verbs for the single-writer fence. Inert until
-  # VERDIFY_WRITER_LEASE_ENABLED=1 (gated prod arm).
+  # coordination.k8s.io Lease verbs for the single-writer fence, which is
+  # live (VERDIFY_WRITER_LEASE_ENABLED=1 in configmap.yaml).
   - ingestor-rbac.yaml
   - networkpolicy.yaml
   - mcp-egress-networkpolicy.yaml

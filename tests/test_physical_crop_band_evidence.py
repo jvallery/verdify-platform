@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from verdify_schemas.mcp_responses import ScorecardResponse
-from verdify_schemas.physical_crop_band import PhysicalCropBandEvidence, unpublished_physical_crop_band_evidence
+from verdify_schemas.physical_crop_band import PhysicalCropBandEvidence
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = date(2026, 9, 25)
@@ -159,11 +159,6 @@ def test_model_rejects_unscoped_physical_percent():
         PhysicalCropBandEvidence.model_validate(row)
 
 
-def test_unpublished_default_does_not_substitute_for_authenticated_reader():
-    held = unpublished_physical_crop_band_evidence(DAY)
-    assert held.availability == "unavailable"
-    assert held.unavailable_reason == "publication_not_qualified"
-    assert held.diagnostic is None
+def test_the_scorecard_asks_the_authenticated_reader():
     source = (ROOT / "mcp/server.py").read_text()
     assert "await read_physical_crop_band_evidence(conn," in source
-    assert "unpublished_physical_crop_band_evidence" not in source

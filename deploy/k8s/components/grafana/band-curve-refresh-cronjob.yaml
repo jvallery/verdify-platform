@@ -75,8 +75,10 @@ spec:
           containers:
             - name: refresh
               image: registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27
+              # psql and the shell write no file.
               securityContext:
                 allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
                 runAsNonRoot: true
                 capabilities:
                   drop: ["ALL"]

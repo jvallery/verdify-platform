@@ -182,8 +182,10 @@ spec:
                     secretKeyRef:
                       name: verdify-lab-publisher-runtime-db
                       key: password
+              # A run writes to /work, /transfer and /tmp, and Quartz compiles itself into quartz-cache.
               securityContext:
                 allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
               # Measured on 2026-12-23: a run of the eleven pages takes a minute and needs 460 MB at most.
@@ -200,6 +202,10 @@ spec:
                   mountPath: /work
                 - name: public-transfer
                   mountPath: /transfer
+                - name: quartz-cache
+                  mountPath: /opt/verdify-site/quartz/.quartz-cache
+                - name: tmp
+                  mountPath: /tmp
                 - name: pages
                   mountPath: /pages
                   readOnly: true
@@ -215,3 +221,9 @@ spec:
             - name: public-transfer
               emptyDir:
                 sizeLimit: 2Gi
+            - name: quartz-cache
+              emptyDir:
+                sizeLimit: 256Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

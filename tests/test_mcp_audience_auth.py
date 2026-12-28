@@ -261,21 +261,21 @@ def _transport_request(app, method: str, *, authorization: str | None = None, pa
 class TestTokenResolution:
     def test_each_configured_audience_resolves(self, mcp_server, monkeypatch):
         _configure(monkeypatch, iris="tok-iris", admin="tok-admin")
-        registry, unrecognized = mcp_server.audience_token_registry()
-        assert unrecognized == []
+        registry, *problems = mcp_server.audience_token_configuration()
+        assert problems == [[], [], []]
         assert mcp_server.resolve_token_audience("tok-iris", registry) == "iris"
         assert mcp_server.resolve_token_audience("tok-admin", registry) == "admin"
 
     def test_unknown_missing_and_empty_tokens_resolve_to_none(self, mcp_server, monkeypatch):
         _configure(monkeypatch, iris="tok-iris")
-        registry, _ = mcp_server.audience_token_registry()
+        registry, *_ = mcp_server.audience_token_configuration()
         assert mcp_server.resolve_token_audience("wrong", registry) is None
         assert mcp_server.resolve_token_audience(None, registry) is None
         assert mcp_server.resolve_token_audience("", registry) is None
 
     def test_empty_valued_env_var_grants_nothing(self, mcp_server, monkeypatch):
         monkeypatch.setenv("VERDIFY_MCP_TOKEN_IRIS", "")
-        registry, _ = mcp_server.audience_token_registry()
+        registry, *_ = mcp_server.audience_token_configuration()
         assert registry == {}
 
     @pytest.mark.parametrize(
@@ -307,15 +307,17 @@ class TestTokenResolution:
 
     def test_unrecognized_audience_env_is_reported_by_name_not_matched(self, mcp_server, monkeypatch):
         monkeypatch.setenv("VERDIFY_MCP_TOKEN_SUPERUSER", "tok-x")
-        registry, unrecognized = mcp_server.audience_token_registry()
+        registry, unrecognized, duplicates, invalid = mcp_server.audience_token_configuration()
         assert registry == {}
         assert unrecognized == ["VERDIFY_MCP_TOKEN_SUPERUSER"]
+        assert duplicates == invalid == []
 
     def test_misspelled_known_audience_env_is_unrecognized(self, mcp_server, monkeypatch):
         monkeypatch.setenv("VERDIFY_MCP_TOKEN_iris", "tok-x")
-        registry, unrecognized = mcp_server.audience_token_registry()
+        registry, unrecognized, duplicates, invalid = mcp_server.audience_token_configuration()
         assert registry == {}
         assert unrecognized == ["VERDIFY_MCP_TOKEN_iris"]
+        assert duplicates == invalid == []
 
     def test_comparison_is_constant_time_full_scan(self, mcp_server):
         source = inspect.getsource(mcp_server.resolve_token_audience)
@@ -356,7 +358,7 @@ class TestAuthModes:
         def boom():  # pragma: no cover - must not be reached
             raise AssertionError("off mode must not consult the token registry")
 
-        monkeypatch.setattr(mcp_server, "audience_token_registry", boom)
+        monkeypatch.setattr(mcp_server, "audience_token_configuration", boom)
         monkeypatch.setattr(mcp_server, "agent_key_registry", boom)
         for tool in mcp_server.TOOL_AUDIENCES:
             mcp_server.authorize_tool_call(tool, None)
@@ -558,7 +560,7 @@ class TestCallToolWiring:
         def boom():  # pragma: no cover - must not be reached
             raise AssertionError("off mode must not consult the token registry")
 
-        monkeypatch.setattr(mcp_server, "audience_token_registry", boom)
+        monkeypatch.setattr(mcp_server, "audience_token_configuration", boom)
         monkeypatch.setattr(mcp_server, "agent_key_registry", boom)
         assert _run(mcp_server.mcp.call_tool("review_run", {})) is _CALL_TOOL_SENTINEL
 

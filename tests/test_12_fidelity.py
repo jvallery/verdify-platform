@@ -220,18 +220,6 @@ def test_heap_guard_is_all_or_nothing_for_dispatcher_snapshot():
     assert tasks._heap_push_defer_active(False, 29.9, 58.0) is True
     assert tasks._heap_push_defer_active(False, 78.0, 17.9) is True
 
-    required = {
-        "irrig_wall_start_hour",
-        "irrig_wall_start_min",
-        "irrig_wall_fert_duration_min",
-        "irrig_wall_fert_days_mask",
-        "irrig_center_start_hour",
-        "irrig_center_start_min",
-        "irrig_center_fert_duration_min",
-        "irrig_center_fert_days_mask",
-    }
-    assert required <= tasks.IRRIGATION_SCHEDULE_PARAMS
-
 
 def test_center_root_zone_runoff_mapping_is_ready_for_instrumentation():
     import entity_map

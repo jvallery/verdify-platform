@@ -248,12 +248,6 @@ def audience_token_configuration() -> tuple[dict[str, str], list[str], list[str]
     return registry, unrecognized, duplicate_env_names, invalid
 
 
-def audience_token_registry() -> tuple[dict[str, str], list[str]]:
-    """Compatibility view of only the unambiguous audience token registry."""
-    registry, unrecognized, _duplicate_env_names, _invalid_token_env_names = audience_token_configuration()
-    return registry, unrecognized
-
-
 def resolve_token_audience(token: str | None, registry: dict[str, str]) -> str | None:
     """Map a presented bearer token to an audience, or None.
 

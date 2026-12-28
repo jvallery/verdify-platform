@@ -219,20 +219,3 @@ def parse_gap_line(line: str) -> GapReplayLine:
             raise
         raise GapLineError(f"{kind} line out of range") from error
     raise GapLineError(f"unknown line type {kind!r}")
-
-
-def format_gap_line(model: GapReplayLine) -> str:
-    """The wire form of a model (tests and fixtures; the firmware is the only real writer)."""
-    if isinstance(model, PassBegin):
-        fields = [model.boot, model.uptime_s, model.epoch_s, model.n]
-    elif isinstance(model, QuarterHeader):
-        fields = [model.boot, model.qseq, model.ver, model.flags, model.t0, model.off, model.n_clim, model.n_tr]
-    elif isinstance(model, ClimateLine):
-        groups = ["c=" + ",".join(str(v) for v in record.model_dump().values()) for record in model.records]
-        return " ".join([FORMAT_PREFIX, "C", str(model.qseq), *groups])
-    elif isinstance(model, TransitionLine):
-        groups = [",".join(str(v) for v in t.model_dump().values()) for t in model.transitions]
-        return " ".join([FORMAT_PREFIX, "T", str(model.qseq), *groups])
-    else:
-        fields = [model.boot, model.n, model.last_qseq]
-    return " ".join([FORMAT_PREFIX, model.kind, *(str(v) for v in fields)])

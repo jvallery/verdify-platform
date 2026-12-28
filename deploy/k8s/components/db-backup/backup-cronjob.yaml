@@ -6,8 +6,7 @@
 # pg_dump (SELECT-only against the live DB) — it NEVER writes the verdify DB and
 # therefore does NOT violate the single-writer invariant. It is the dumps-PVC's
 # only writer (it drops .dump files + prunes), but the verdify DB itself is read
-# exclusively. Safe to enable in ANY env (prod stays replicas:0/device-dark on
-# the ingestor regardless; a backup job is orthogonal to the device path).
+# exclusively.
 #
 # ENABLED in overlays/prod through the db-backup component; it writes to the
 # static NFS PV behind verdify-db-dumps.

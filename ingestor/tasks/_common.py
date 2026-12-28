@@ -118,30 +118,6 @@ LIGHTING_CIRCUIT_LUX_PARAMS = frozenset(
 )
 
 
-IRRIGATION_SCHEDULE_PARAMS = frozenset(
-    {
-        "irrig_wall_start_hour",
-        "irrig_wall_start_min",
-        "irrig_wall_duration_min",
-        "irrig_wall_fert_duration_min",
-        "irrig_wall_fert_every_n",
-        "irrig_wall_days_mask",
-        "irrig_wall_fert_days_mask",
-        "irrig_wall_flush_min",
-        "irrig_wall_interval_days",
-        "irrig_center_start_hour",
-        "irrig_center_start_min",
-        "irrig_center_duration_min",
-        "irrig_center_fert_duration_min",
-        "irrig_center_fert_every_n",
-        "irrig_center_days_mask",
-        "irrig_center_fert_days_mask",
-        "irrig_center_flush_min",
-        "irrig_center_interval_days",
-    }
-)
-
-
 HOUSE_BAND_PARAMS = frozenset(
     name for name in CROP_BAND_REG if name.startswith("temp_") or name in {"vpd_low", "vpd_high"}
 )
@@ -774,7 +750,6 @@ __all__ = [
     "LIGHTING_CIRCUIT_DEFAULT_PARAMS",
     "LIGHTING_CIRCUIT_SUPPORT_SENTINELS",
     "LIGHTING_TARGET_MINUTE_PARAMS",
-    "IRRIGATION_SCHEDULE_PARAMS",
     "SECOND_READBACK_ABS_TOLERANCE_PARAMS",
     "HOUSE_BAND_PARAMS",
     "BAND_DRIVEN_PARAMS",

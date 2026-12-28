@@ -116,15 +116,6 @@ environment; it publishes telemetry and remains the only device writer. Adding a
 subscriber is a separate, gated overlay design and must keep
 `VERDIFY_DEVICE_WRITE_ENABLED=0`.
 
-## Deploy gates (for the M3 DEPLOY pass — NOT this PR)
-
-1. prod must be a real cluster instance (today prod is a validated target shape,
-   inert on merge — no `verdify-prod` ArgoCD Application reconciles it).
-2. Nexus cross-VLAN / cross-namespace `1883` flow validated from a pod
-   (`needs:nexus`).
-3. No device contact is introduced by any deploy of this component — verify the
-   render has no subscriber overlay carrying `VERDIFY_DEVICE_WRITE_ENABLED=1`.
-
 ## Source of truth
 
 - Broker workload: `deploy/k8s/components/mqtt-broker/mqtt-broker.yaml`

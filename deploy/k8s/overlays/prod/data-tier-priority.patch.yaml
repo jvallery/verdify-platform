@@ -1,8 +1,6 @@
-# Sched audit 2026-11-04 (#15, #16): assign the PriorityClasses designed for the
-# data and device tiers (priorityclasses.yaml), which no pod used. The single
-# database writer gets verdify-data-critical; the setpoint server gets
-# verdify-device-writer, the class reserved for the ingestor/setpoint device
-# path. Both stay above the descheduler's priorityThreshold (100001).
+# The database (its single writer) and the setpoint server run at estate-production, the
+# highest class of the cluster's ladder (vp#1546), above the descheduler's
+# priorityThreshold (100001).
 #
 # verdify-db also drops the stale maintenance.vallery.net/longhorn-recovery
 # toleration from the July 2026 recovery. No node carries that taint. It was
@@ -15,7 +13,7 @@ metadata:
 spec:
   template:
     spec:
-      priorityClassName: estate-production  # vp#1546, D-328 (was verdify-data-critical)
+      priorityClassName: estate-production
       tolerations: []
 ---
 apiVersion: apps/v1
@@ -25,4 +23,4 @@ metadata:
 spec:
   template:
     spec:
-      priorityClassName: estate-production  # vp#1546, D-328 (was verdify-device-writer)
+      priorityClassName: estate-production
