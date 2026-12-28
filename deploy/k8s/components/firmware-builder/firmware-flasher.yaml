@@ -161,6 +161,10 @@ spec:
               value: ''
             - name: HOME
               value: /tmp
+            # scripts/firmware-release-job.py sets it to the revision it checked. An older helper leaves it empty,
+            # and the flash is refused.
+            - name: SOURCE_CHECKED
+              value: ''
             - name: OTA_PASSWORD
               valueFrom:
                 secretKeyRef:

@@ -109,10 +109,10 @@ class Folder:
         entry = {"source_revision": revision, "manifest_sha256": MANIFEST}
         (root / WAY_BACK_LIST).write_text(json.dumps({"releases": [entry]}))
 
-    def github_answers(self, yes):
+    def github_answers(self, yes, url=URL):
         config = self.clone / ".git/config"
         text = config.read_text().split("[url ")[0]
-        config.write_text(text + f'[url "{self.github if yes else self.github / "gone"}"]\n\tinsteadOf = {URL}\n')
+        config.write_text(text + f'[url "{self.github if yes else self.github / "gone"}"]\n\tinsteadOf = {url}\n')
 
     def run(self, action, revision, *extra, manifest=MANIFEST, **env):
         expected = [] if action == "build" else ["--expected", manifest]
@@ -155,7 +155,9 @@ def test_a_flash_of_main_passes_the_preflight_and_is_created(folder):
     assert "✓ Last-good rollback artifact present" in result.stdout
     job = folder.created()
     assert job["metadata"]["annotations"]["verdify.io/firmware-source"] == folder.on_main
-    assert job["spec"]["template"]["spec"]["containers"][0]["args"] == ["flash"]
+    container = job["spec"]["template"]["spec"]["containers"][0]
+    assert container["args"] == ["flash"]
+    assert {"name": "SOURCE_CHECKED", "value": folder.on_main} in container["env"]
 
 
 @pytest.mark.parametrize(
@@ -255,6 +257,36 @@ def test_without_github_an_unknown_commit_stays_refused(folder):
 def test_a_clone_of_another_repository_proves_nothing(folder):
     git(folder.clone, "remote", "set-url", "origin", str(folder.github))
     assert_refused(folder, folder.run("flash", folder.on_main, "--submit"), "main cannot be checked")
+
+
+@pytest.mark.parametrize("url", ["git@github.com:jvallery/verdify-platform.git", URL.removesuffix(".git")])
+def test_the_other_addresses_of_this_repository_are_accepted(folder, url):
+    git(folder.clone, "remote", "set-url", "origin", url)
+    folder.github_answers(True, url)
+    assert folder.run("flash", folder.on_main, "--submit").returncode == 0
+
+
+def test_a_list_that_cannot_be_read_says_so(folder):
+    git(folder.github, "rm", "-q", str(WAY_BACK_LIST))
+    folder.commit("no list")
+    assert_refused(folder, folder.run("flash", folder.way_back, "--submit"), "cannot be read in this clone")
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_a_promotion_records_the_hash_and_keeps_the_old_file_when_the_archive_is_damaged(folder, damaged):
+    shutil.copy(REPO_ROOT / "Makefile", folder.clone / "Makefile")
+    archive = folder.last_good.parent / "v1"
+    archive.mkdir()
+    (archive / "metadata.env").touch()
+    (archive / "firmware.ota.bin").write_bytes(b"new" + b"x" * damaged)
+    digest = hashlib.sha256(b"new").hexdigest()
+    (archive / "SHA256SUMS").write_text(f"{digest}  firmware.ota.bin\n")
+    command = ["make", "-s", "firmware-promote-last-good", "FW_VERSION=v1"]
+    result = subprocess.run(command, cwd=folder.clone, env=clean_env(), capture_output=True, text=True)
+    assert (result.returncode != 0) == damaged, result.stdout + result.stderr
+    assert folder.last_good.read_bytes() == (IMAGE if damaged else b"new")
+    recorded = folder.last_good.with_name("last-good.sha256").read_text().strip()
+    assert recorded == hashlib.sha256(folder.last_good.read_bytes()).hexdigest()
 
 
 def test_the_saved_way_back_is_complete_and_needs_neither_github_nor_the_database_when_it_is_sent(folder):

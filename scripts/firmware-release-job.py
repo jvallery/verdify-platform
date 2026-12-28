@@ -55,8 +55,11 @@ def refresh_main() -> str:
     pass, and the WITHDRAWN marker stops such a release in the Job itself.
     """
     url = git("config", "--get", "remote.origin.url").stdout.strip()
-    if url.removesuffix("/").removesuffix(".git") != REPOSITORY:
-        raise ValueError(f"remote origin of {ROOT} is not {REPOSITORY}: main cannot be checked")
+    https = re.sub(r"^(ssh://)?git@github\.com[:/]", "https://github.com/", url)
+    if https.removesuffix("/").removesuffix(".git") != REPOSITORY:
+        raise ValueError(
+            f"main cannot be checked: remote origin is not this repository. Run: git remote set-url origin {REPOSITORY}.git"
+        )
     try:
         fetched = git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/main:{MAIN}", timeout=30).returncode == 0
     except subprocess.TimeoutExpired:
@@ -72,7 +75,7 @@ def listed_way_back(revision: str, manifest: str) -> bool:
     """Does the list on main name exactly this commit with exactly this signed manifest?"""
     shown = git("show", f"{MAIN}:{WAY_BACK_LIST}")
     if shown.returncode:
-        return False
+        raise ValueError(f"{WAY_BACK_LIST} on main cannot be read in this clone: use the saved way back")
     return any(
         entry["source_revision"] == revision and entry["manifest_sha256"] == manifest
         for entry in json.loads(shown.stdout)["releases"]
@@ -202,6 +205,12 @@ def make_job(
         if {"name": "artifacts", "mountPath": "/artifacts", "readOnly": True} not in uploader["volumeMounts"]:
             raise ValueError("flasher lacks live withdrawal check mount: sync release tooling before making Jobs")
         uploader["args"] = [action]
+        if action == "flash":
+            checked = [e for e in uploader["env"] if e["name"] == "SOURCE_CHECKED"]
+            if not checked:
+                raise ValueError("flasher template lacks SOURCE_CHECKED: sync release tooling before making Jobs")
+            # main() refuses an unreviewed source before this Job is printed or created.
+            checked[0]["value"] = revision
         if action == "verify":
             spec["template"]["metadata"]["labels"]["app.kubernetes.io/component"] = "firmware-artifact-verifier"
             uploader["env"] = [e for e in uploader["env"] if e["name"] != "OTA_PASSWORD"]

@@ -40,7 +40,8 @@ its signature, its bytes, no `WITHDRAWN` marker and the preflight.
 
 When GitHub does not answer, the helper uses the last `main` that this clone fetched and says so. `main` only moves
 forward, so what was on it still is; a newer commit stays refused until GitHub answers. A clone whose `origin` is
-another repository is refused.
+not this repository is refused, with the command that sets it. The flasher also refuses a flash Job without the mark
+that the helper sets after its source check, so a helper from an old checkout cannot send anything.
 
 Prepare and inspect Jobs before submission:
 
@@ -255,8 +256,8 @@ It prints only setter names and counts, for `set_ssid`, `set_password` and
 The preflight wants the rollback binary as a local file, the exact bytes of the
 release that is running. `firmware.ota.bin` and `firmware.factory.bin` contain the
 Wi-Fi password, the OTA password and the API key: never send one through a pod log,
-keep the copy at mode 0600 in a private directory, and delete it after the
-close-out. Do not use `/artifacts/last-good.ota.bin`, which need not be the running
+keep the copy at mode 0600 in a private directory. A rollback needs it, and the saved way back of step 5, for as long
+as this release may go back: delete both after the next flash. Do not use `/artifacts/last-good.ota.bin`, which need not be the running
 release.
 
 ```sh
@@ -465,7 +466,9 @@ Argo manages it.
    the sync, `status` must list exactly `ota_password` and `ota_password_previous`.
    `ota_password` now holds
    the new value and `ota_password_previous` the old one, so every later build
-   and flash uses the default key. A later rollback to a pre-rotation image
+   and flash uses the default key. Save the way back (step 5) again: the file from
+   before the promotion names a key that is gone, and for a pre-rotation image, a
+   controller that runs the new password needs the default key. A later rollback to a pre-rotation image
    flashes with the default key and leaves the controller on the old password:
    flash it with `--ota-key ota_password_previous` from then on.
 7. Forget, when a rotated release is last-good and no pre-rotation image can
@@ -507,7 +510,7 @@ Telemetry silence inside those limits is not a trigger. No attempt runs while
 somebody works on the network. Confirm no flasher Job is active, read the wet gate
 (advisory here: down telemetry must not delay a needed rollback), then use the
 flasher Job, under a new name per attempt. Keep the variables of step 3 exported:
-the release that goes back is its own rollback file.
+the release that goes back is its own rollback file. In a new session, set them again.
 
 ```sh
 k get jobs -l app.kubernetes.io/component=firmware-flasher
@@ -531,6 +534,8 @@ python3 scripts/firmware-release-job.py flash --revision "$RB_REV" --expected "$
 file that step 5 saved: `k create -f PRIVATE_DIR/way-back.json`. It skips the source check and the preflight, so it
 is for this case only and only for the release that ran before; its source was checked when it was saved. The Job
 itself still refuses a withdrawn release, a wrong signature and changed bytes. Its fixed name lets it be sent once.
+To retry by the table below, once that Job is terminal and 120 s have passed, change only the name:
+`sed 's/WAY_BACK_JOB_NAME/NEW_NAME/' PRIVATE_DIR/way-back.json | k create -f -`.
 Write the reason down afterwards, because nothing recorded it.
 
 A release from outside `main` can go back only while `way-back-releases.json` on `main` names it. Add it by pull
