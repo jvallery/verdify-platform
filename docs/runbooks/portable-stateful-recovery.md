@@ -9,9 +9,9 @@
 
 Production keeps one TimescaleDB writer and existing Longhorn claims. DB,
 Grafana and Hermes can schedule on any Linux non-control-plane worker
-that may attach Longhorn volumes (the two labels are in
-`portable-stateful-placement.patch.yaml`); the camera worker stays out through its
-untolerated `dedicated=frigate` taint. Source no longer pins hostnames.
+that may attach Longhorn volumes (the selectors are in
+`portable-stateful-placement.patch.yaml`), including the camera worker.
+The camera worker is untainted and eligible. Source no longer pins hostnames.
 The ingestor's image, Pod template and existing ESP32 connection are unchanged.
 
 Before each attended operation, record fresh workload/claim UIDs, healthy volume
