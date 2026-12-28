@@ -804,16 +804,16 @@ test.each(VIEWS)("an operator's Stop all water on %s sends one API-IRR-07 with n
 
 test.each([
   ["writes-off", STOPPED.replace("Stopped every running valve.", "No valve reads open. If water still flows, close the spigot.")],
-  ["before-engine", "No valve reads open. If water still flows, close the spigot. VPD misting and fog can still start on their own."],
+  ["before-engine", "It is not known whether the water stopped. Close the spigot to stop water now, or press Stop again."],
 ])("Stop all water stays enabled and sends one API-IRR-07 under %s", async (name, result) => {
   const api = open("/water", { fixture: name });
   await load();
   expect(stopAlls()).toHaveLength(1);
   for (const button of stopAlls()) expect(button.hasAttribute("disabled")).toBe(false);
   fireEvent.click(tabsStop()!);
-  await advance(5000);
+  await advance(20_000);
   expect(requests(api, "API-IRR-07")).toHaveLength(1);
-  expect(toasts("status")).toEqual([result]);
+  expect(toasts(name === "before-engine" ? "alert" : "status")).toEqual([result]);
 });
 
 test("a viewer sees no Stop or header action on any Water view; at phone width Stop reads \"■ Stop all\" in the sticky row with the tabs", async () => {

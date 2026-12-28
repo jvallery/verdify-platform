@@ -154,6 +154,7 @@ if in_part pure-logic; then
     tests/test_irrigation_stop_edges.py
     tests/test_irrigation_bridge.py
     tests/test_irrigation_bridge_writes.py
+    tests/test_irrigation_command_reads.py
     tests/test_irrigation_sync.py
     tests/test_irrigation_writes_rest.py
     tests/test_13_grafana_band_traceability.py

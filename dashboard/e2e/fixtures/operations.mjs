@@ -32,9 +32,9 @@ export const ROUTES = [
   ["API-IRR-02", "GET", "/v1/irrigation/schedules"], ["API-IRR-03", "POST", "/v1/irrigation/schedules"],
   ["API-IRR-04", "PUT", "/v1/irrigation/schedules/{slot_id}"], ["API-IRR-05", "DELETE", "/v1/irrigation/schedules/{slot_id}"],
   ["API-IRR-06", "POST", "/v1/irrigation/lines/{line_id}/run"], ["API-IRR-07", "POST", "/v1/irrigation/stop"],
+  ["API-IRR-15", "GET", "/v1/irrigation/commands/{command_id}"],
   ["API-IRR-08", "PUT", "/v1/irrigation/lines/{line_id}"], ["API-IRR-10", "GET", "/v1/irrigation/minutes"], ["API-IRR-14", "GET", "/v1/irrigation/need"], ["API-IRR-11", "GET", "/v1/irrigation/runs"],
   ["API-IRR-12", "POST", "/v1/equipment/override"], ["API-IRR-13", "POST", "/v1/irrigation/clear-fault"],
-  ["API-IRR-15", "GET", "/v1/irrigation/commands/{command_id}"],
   ["API-CROP-01", "GET", "/v1/crops/locations"], ["API-CROP-02", "GET", "/v1/crops/plantings"], ["API-CROP-07", "POST", "/v1/crops/plantings"],
   ["API-CROP-03", "GET", "/v1/crops/plantings/{planting_id}"], ["API-CROP-11", "PATCH", "/v1/crops/plantings/{planting_id}"],
   ["API-CROP-08", "POST", "/v1/crops/plantings/{planting_id}/move"], ["API-CROP-09", "POST", "/v1/crops/plantings/{planting_id}/harvest"],
@@ -1188,7 +1188,12 @@ function receivedCommand(next, sent) {
   const received = next.engine && !next.freshness.ingestor.stale && !next.freshness.climate.stale;
   next.commands ??= {};
   next.commands[sent.command_id] = { ...sent, status: received ? "sent" : "pending", sent_at: received ? sent.created_at : null, delivered_at: received ? sent.created_at : null };
-  if (received) next.freshness.climate = { ...next.freshness.climate, observed_at: iso(next.now), age_s: 0 };
+  if (received) {
+    // Browser fixtures pin their server clock. Model a subsequent report explicitly,
+    // rather than making receipt and observation simultaneous under that clock.
+    next.now = Math.max(next.now, Date.parse(sent.created_at) + 1);
+    next.freshness.climate = { ...next.freshness.climate, observed_at: iso(next.now), age_s: 0 };
+  }
 }
 const durationMs = (kind, args) => (manifold(kind) === "mister" ? (args.on_s * args.count + args.gap_s * (args.count - 1)) * 1000 : args.minutes * MINUTE);
 /** API-IRR-06: starts at once or is refused; before the engine only L01 runs, through the btn_wall_clean bridge. */
