@@ -13,7 +13,8 @@ spec:
   policyTypes:
   - Egress
   # The controller's address and TCP 3232 to it come from a policy kept outside this repository
-  # (deploy/k8s/SECRETS.md, "Device endpoints"). Without that policy the flasher reaches nothing.
+  # (deploy/k8s/SECRETS.md, "Device endpoints"). These policies bound the first network card only: the flasher's
+  # attachment (below) carries its own limit to the controller's address.
   egress: []
 ---
 apiVersion: batch/v1
@@ -39,7 +40,16 @@ spec:
           labels:
             app.kubernetes.io/part-of: verdify
             app.kubernetes.io/component: firmware-flasher
+          # A second network card in the controller's network, so that an upload does not cross the gateway. The
+          # attachment is defined outside this repository; its address is fixed, so only one such pod may exist at a
+          # time. It is here for a flash. scripts/firmware-release-job.py takes it and the nodeSelector off its verify
+          # Jobs and inspect Pods. A Job made straight from this CronJob would verify only, but hold the address.
+          annotations:
+            k8s.v1.cni.cncf.io/networks: verdify-firmware-flasher-vlan10
         spec:
+          # The nodes on which that attachment works.
+          nodeSelector:
+            verdify.io/firmware-network-ready: "true"
           # #1363: the zot origin denies anonymous reads.
           imagePullSecrets:
             - name: zot-origin-cluster-pull

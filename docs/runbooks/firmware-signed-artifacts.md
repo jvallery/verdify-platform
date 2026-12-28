@@ -11,7 +11,21 @@ The independent suspended `verdify-firmware-flasher` has no Git, Wi-Fi, API or
 signing credential. It stages a private copy of the reviewed artifact, verifies
 the cosign bundle with the pinned key, checks all binary hashes and the exact
 reviewed manifest digest, and defaults to verification only. Its only permitted
-network destination is controller TCP/3232. Neither template opens TCP/6053.
+network destination is the controller, and it uses TCP/3232 only. Neither template uses TCP/6053.
+
+A flash Job's pod has a second network card in the controller's network, from the attachment
+`verdify-firmware-flasher-vlan10`, and uploads through it. The upload does not cross the gateway, so a change of the
+internet line cannot cut it. Three things follow:
+
+- **One pod at a time.** The attachment has one fixed address. The CronJob's `concurrencyPolicy` does not cover Jobs
+  made by hand, so step 5 looks for another holder first. Never make a Job straight from the flasher's CronJob: it
+  would only verify, but hold the address. The helper's build and verify Jobs and its inspect Pod get neither the card
+  nor its placement.
+- **Placement.** The pod runs only on a node with the label `verdify.io/firmware-network-ready: "true"`. The
+  maintainer sets it, and defines the attachment, outside this repository.
+- **Limits.** The attachment lets the pod send to the controller's address and to no other in that network. It does
+  not limit the port. The NetworkPolicies bound the first card only; the one that admits the controller through the
+  gateway stays, because the way back needs it ("The second network card fails", under Rollback).
 
 The builder writes `secrets.yaml` with real YAML escaping (`firmware_release.py
 secrets-yaml`). The file also carries the controller's own network settings from ConfigMap
@@ -387,7 +401,10 @@ k create --dry-run=server -f PRIVATE_DIR/way-back.json    # the server accepts i
 `--submit` adds the source check and the preflight, some seconds, between the clean read of the wet gate and the
 upload. The margin of the wet gate covers them.
 
+The first command must print nothing: a pod that it names holds the flasher's address.
+
 ```sh
+k get pods -o json | jq -r '.items[] | select(.status.phase == "Pending" or .status.phase == "Running") | select(.metadata.annotations["k8s.v1.cni.cncf.io/networks"] // "" | contains("verdify-firmware-flasher-vlan10")) | .metadata.name'
 python3 scripts/firmware-release-job.py flash --revision "$CAND_REV" --expected "$CAND_MANIFEST" --name JOB_NAME      # inspect only
 python3 scripts/firmware-release-job.py flash --revision "$CAND_REV" --expected "$CAND_MANIFEST" --name JOB_NAME --submit
 k logs -f job/JOB_NAME -c flash-reviewed-artifact    # retry until the init containers finish
@@ -585,6 +602,20 @@ itself still refuses a withdrawn release, a wrong signature and changed bytes. I
 To retry by the table below, once that Job is terminal and 120 s have passed, change only the name:
 `sed 's/WAY_BACK_JOB_NAME/NEW_NAME/' PRIVATE_DIR/way-back.json | k create -f -`.
 Write the reason down afterwards, because nothing recorded it.
+
+**The second network card fails.** A flash pod that gets no card, or finds no node with the label, stays `Pending`, and
+nothing was sent. `k describe pod -l job-name=JOB_NAME` names the cause: `FailedCreatePodSandBox` or `FailedScheduling`.
+The Job fails at its 600 s deadline and its pod goes with it; `k get events --sort-by=.lastTimestamp` still has the
+cause. For a candidate, repair the cause and start again at the wet gate: nothing is urgent. Only for a rollback that
+cannot wait, send the saved file through the gateway, as before the card existed. An internet line that changes can cut
+this upload. First let the stuck Job end, or delete it while its pod is still `Pending`: a running pod can be in the
+middle of an upload. Then see that its pod is gone:
+
+```sh
+k get pod -l job-name=JOB_NAME    # Pending: k delete job JOB_NAME. Any other phase: leave it alone
+k get pod -l job-name=JOB_NAME    # must find nothing
+jq '.metadata.name = "NEW_NAME" | del(.spec.template.metadata.annotations["k8s.v1.cni.cncf.io/networks"], .spec.template.spec.nodeSelector["verdify.io/firmware-network-ready"])' PRIVATE_DIR/way-back.json | k create -f -
+```
 
 A release from outside `main` can go back only while `way-back-releases.json` on `main` names it. Add it by pull
 request before it is needed, never during a fault, and remove it when a newer release has taken its place.

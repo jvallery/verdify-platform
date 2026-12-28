@@ -605,6 +605,39 @@ def test_release_jobs_require_live_withdrawal_storage_including_rollback(action)
         jobs.make_job(template, action, SHA, "b" * 64, "firmware-rollback-fixture")
 
 
+def test_only_a_flash_gets_the_second_network_card():
+    """The attachment has one fixed address: a Job that contacts no device must never hold it."""
+    templates = {}
+    for part in ("builder", "flasher"):
+        docs = yaml.safe_load_all((COMPONENT / f"firmware-{part}.yaml").read_text())
+        templates[part] = next(d for d in docs if d["kind"] == "CronJob")
+    original = json.dumps(templates, sort_keys=True)
+
+    def network(pod):
+        return pod["metadata"].get("annotations", {}), pod["spec"].get("nodeSelector", {})
+
+    def job(part, action):
+        return jobs.make_job(templates[part], action, SHA, "b" * 64, "firmware-network-fixture")["spec"]["template"]
+
+    flash = job("flasher", "flash")
+    assert network(flash) == (
+        {"k8s.v1.cni.cncf.io/networks": "verdify-firmware-flasher-vlan10"},
+        {"verdify.io/firmware-network-ready": "true"},
+    )
+    for container in flash["spec"]["initContainers"] + flash["spec"]["containers"]:
+        assert container["securityContext"]["capabilities"] == {"drop": ["ALL"]}
+    assert not flash["spec"].get("hostNetwork")
+    others = (
+        job("flasher", "verify"),
+        job("builder", "build"),
+        jobs.make_inspect_pod(templates["flasher"], "firmware-network-fixture"),
+    )
+    for pod in others:
+        assert network(pod) == ({}, {})
+        assert "cni.cncf.io" not in json.dumps(pod) and "firmware-network-ready" not in json.dumps(pod)
+    assert json.dumps(templates, sort_keys=True) == original
+
+
 def test_build_job_binds_compiler_and_signer_to_same_reviewed_revision():
     docs = list(yaml.safe_load_all((COMPONENT / "firmware-builder.yaml").read_text()))
     template = next(d for d in docs if d["kind"] == "CronJob")
