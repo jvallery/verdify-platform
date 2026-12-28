@@ -82,7 +82,7 @@ async function toLog() {
   await advance(0);
   expect(text(screen.getByTestId("where"))).toBe("/activity/log");
 }
-const politeToasts = () => [...screen.getByRole("status").querySelectorAll(".toast-body")].map((body) => [...body.querySelectorAll("p")].map(text).join(" "));
+const politeToasts = (role: "status" | "alert" = "status") => [...screen.getByRole(role).querySelectorAll(".toast-body")].map((body) => [...body.querySelectorAll("p")].map(text).join(" "));
 const stopped = () => { cleanup(); stopFixtureApi(); };
 
 // ---------------------------------------------------------------------------------------------------- alerts
@@ -348,7 +348,7 @@ test("the acknowledged group opens for the alert it holds, then stays as left, a
 test("fence-breach: Stop all water shows with and without the engine and sends one API-IRR-07 with no dialog, even with changes off", async () => {
   const cases = [
     [["fence-breach"], "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it."],
-    [["fence-breach", "before-engine"], "Stopped every running valve. VPD misting and fog can still start on their own."],
+    [["fence-breach", "before-engine"], "It is not known whether the water stopped. Close the spigot to stop water now, or press Stop again."],
     [["fence-breach", "writes-off"], "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it."],
   ] as const;
   for (const [fixture, result] of cases) {
@@ -366,8 +366,8 @@ test("fence-breach: Stop all water shows with and without the engine and sends o
     await advance(0);
     expect(writes(api), fixture.join()).toEqual([expect.objectContaining({ operationId: "API-IRR-07", path: "/api/v1/irrigation/stop", body: {} })]);
     expect(writes(api)[0].idempotency_key).toMatch(UUID);
-    await advance(5000);
-    expect(politeToasts(), fixture.join()).toEqual([result]);
+    await advance(20_000);
+    expect(politeToasts((fixture as readonly string[]).includes("before-engine") ? "alert" : "status"), fixture.join()).toEqual([result]);
     stopped();
   }
 });

@@ -2413,9 +2413,12 @@ class IrrigationCommandRow(BaseModel):
 
 
 class Command(BaseModel):
-    """The OpenAPI ``Command``: what API-IRR-06 and API-IRR-07 (and MCP ``irrigation_run`` and
-    ``irrigation_stop``) answer with 202. Relay edges and ``irr_state``, never this row, show
-    whether water started or stopped."""
+    """The OpenAPI ``Command``: the accepted request and API-IRR-15's current dispatch status.
+
+    ``sent_at`` is committed before the device call, not a controller acknowledgement.
+    ``delivered_at`` records an ordered response on the sending connection, when available.
+    Relay edges and ``irr_state``, never this row, show whether water started or stopped.
+    """
 
     model_config = _FROZEN
 
@@ -2424,10 +2427,24 @@ class Command(BaseModel):
     line_id: LineId | None
     args: dict[str, Any] = Field(default_factory=dict)
     status: CommandStatus
+    fail_reason: str | None = None
     actor: CommandActor
     reason: str | None = None
     created_at: AwareDatetime
     sent_at: AwareDatetime | None = None
+    delivered_at: AwareDatetime | None = None
+
+    @field_validator("delivered_at", mode="before")
+    @classmethod
+    def _delivery_timestamp(cls, value: object) -> datetime | None:
+        """Old or malformed stored markers cannot be used as evidence of delivery."""
+        if not isinstance(value, str | datetime):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value) if isinstance(value, str) else value
+            return parsed if parsed.utcoffset() is not None else None
+        except ValueError:
+            return None
 
     @classmethod
     def from_row(cls, row: Any) -> Command:
@@ -2441,10 +2458,12 @@ class Command(BaseModel):
             line_id=stored.line_id,
             args=stored.args,
             status=stored.status,
+            fail_reason=stored.fail_reason,
             actor=CommandActor(source=stored.source, name=stored.actor),
             reason=stored.reason,
             created_at=stored.created_at,
             sent_at=stored.sent_at,
+            delivered_at=stored.args.get("delivered_at"),
         )
 
 

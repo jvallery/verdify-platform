@@ -253,6 +253,24 @@ test("Stop whose reads hang reads not known within 20 s of the press", async () 
   vi.restoreAllMocks();
 });
 
+test.each(["pending", "failed", "sent"])("Stop runs: %s without receipt proof stays not known after its row disappears", async (status) => {
+  await open({ fixture: "push-button-burst" });
+  const next = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const answer = await next(input, init);
+    if (!input.includes("/irrigation/commands/")) return answer;
+    const body = { ...await answer.json(), status, delivered_at: null, fail_reason: status === "failed" ? "expired" : null };
+    return { ...answer, json: async () => body } as Response;
+  }));
+  press("Stop: Run the fans");
+  await advance(0);
+  await readBack(20_000);
+  expect(left()).toEqual([]);
+  expect(note()).toBe(RUN_STOP_UNKNOWN);
+  expect(document.querySelector("[data-runs=none]")).toBeNull();
+  expect(button("Stop every run by hand")).not.toBeNull();
+});
+
 test("a failed engine read says so with Retry, offers no run, and what runs still shows", async () => {
   const api = await open({ fixture: "push-button-burst", fail: { "API-IRR-01": 503 } });
   expect(panelButtons()).toHaveLength(0);

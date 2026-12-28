@@ -1019,6 +1019,8 @@ def _command_json(**overrides):
         "reason": None,
         "created_at": "2026-11-02T18:00:00Z",
         "sent_at": None,
+        "delivered_at": None,
+        "fail_reason": None,
         **overrides,
     }
 

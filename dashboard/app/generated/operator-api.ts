@@ -616,6 +616,26 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/irrigation/commands/{command_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Read the dispatch status of one irrigation command
+         * @description Returns the stored request by UUID, including pending, sent or failed status and the failure reason. sent_at is committed before the device call: sent is not a controller acknowledgement. Relay edges and irr_state are needed to establish whether the controller applied the request. delivered_at, when present, records an ordered response on the sending connection; it is not proof of the resulting relay state. Unknown UUIDs return not_found.
+         */
+        readonly get: operations["API-IRR-15"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/irrigation/lines/{line_id}": {
         readonly parameters: {
             readonly query?: never;
@@ -1641,7 +1661,7 @@ export interface components {
             readonly variant: components["schemas"]["Variant"];
             readonly wired: boolean;
         };
-        /** @description An irrigation_command row: pending until the ingestor marks it sent, just before it calls the device (sent at most once), or failed when not sent within 2 min. Relay edges and irr_state show the outcome */
+        /** @description An irrigation_command row: pending until the ingestor marks it sent, just before it calls the device (sent at most once), or failed when dispatch fails or it is not sent within 2 min. sent_at is not a controller acknowledgement. Relay edges and irr_state show the outcome */
         readonly Command: {
             readonly actor: components["schemas"]["Actor"];
             /** @description The request body as stored */
@@ -1650,6 +1670,13 @@ export interface components {
             readonly command_id: string;
             /** Format: date-time */
             readonly created_at: string;
+            /**
+             * Format: date-time
+             * @description Ordered response on the sending connection; null when unavailable or the stored marker is invalid
+             */
+            readonly delivered_at?: string | null;
+            /** @description Why dispatch failed */
+            readonly fail_reason?: string | null;
             /** @enum {string} */
             readonly kind: "run" | "stop" | "clear_fault" | "override";
             /** @description Null means every line */
@@ -5057,6 +5084,30 @@ export interface operations {
         };
         readonly responses: {
             readonly 202: components["responses"]["Accepted"];
+            readonly default: components["responses"]["Problem"];
+        };
+    };
+    readonly "API-IRR-15": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly command_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Command"];
+                };
+            };
+            readonly 404: components["responses"]["Problem"];
             readonly default: components["responses"]["Problem"];
         };
     };

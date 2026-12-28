@@ -126,6 +126,17 @@ test("after API-IRR-07 every running line reads OFF from the next API-IRR-01 rea
   expect((get(api, "/v1/equipment").items as Body[]).find((item) => item.equipment === "drip_wall")).toMatchObject({ state: "off" });
 });
 
+test("a pinned-clock Stop fixture separates receipt from the following controller report", () => {
+  const api = handler("l01-running");
+  const accepted = at(api, "POST", "/v1/irrigation/stop", {}).body;
+  const command = get(api, `/v1/irrigation/commands/${accepted.command_id}`);
+  const now = get(api, "/v1/now");
+  expect(command.status).toBe("sent");
+  expect(Date.parse(command.delivered_at)).toBeLessThan(Date.parse(now.freshness.climate.observed_at));
+  expect(Date.parse(now.freshness.climate.observed_at)).toBeLessThanOrEqual(Date.parse(now.server_time));
+  expect(now.running).toEqual([]);
+});
+
 test("stop-unconfirmed: a running L01 stays in API-02 running and API-IRR-01 after API-IRR-07, alone or after l01-running", () => {
   for (const names of ["stop-unconfirmed", ["l01-running", "stop-unconfirmed"]]) {
     const api = handler(names);

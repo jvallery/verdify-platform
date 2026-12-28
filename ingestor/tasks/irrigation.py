@@ -16,7 +16,7 @@ The bridge, for pre-engine firmware, including after a rollback to it:
 
 1. Pending commands older than 2 min end ``failed`` ("too old") and are never sent. While the writer preflight
    reports a reason (no transport, no writer lease, device writes off, shadow mode), the pass marks nothing
-   ``sent``: commands stay pending and expire, so a ``sent`` row always reached a live connection.
+   ``sent``: commands stay pending and expire. A ``sent`` row records an attempt, not device receipt.
 2. Stops first, oldest first, never heap-deferred: in one committed transaction mark the row ``sent`` with
    ``sent_at`` and ``args.relays_on`` (the wet relays in its scope that this connection has not read OFF: open
    ones, and in the state burst after a reconnect the ones not read yet) and mark every pending run in its scope
@@ -55,6 +55,10 @@ or run-now from the ``irr_state`` run tokens (never per VPD pulse), closed from 
 leaves, and ``outcome``, ``reason`` and ``event_seq`` from ``irr_events``. Outcomes are never invented: one that aged out
 of the ring stays null.
 
+Engine Stops and manual-override clear may additionally get ``args.delivered_at`` after a fresh device-info
+round-trip on the sending connection. The marker proves receipt, not relay OFF; neither ``sent_at`` nor an OFF
+reading between pulses proves receipt. Probes are asynchronous and best-effort, with no change to resend rules.
+The pre-engine bridge conservatively records no delivery marker.
 Relay edges in ``equipment_state``, never an ack, show whether water started or stopped.
 """
 
@@ -297,7 +301,7 @@ class CommandStore:
             await conn.execute(_FAIL_SQL, [failed.command_id], reason, row.status)
 
     async def merge_args(self, row: IrrigationCommandRow, patch: Mapping[str, Any]) -> None:
-        """Merge keys into the row's ``args`` (a Stop's ``restore_irrig_enabled`` and ``restored``)."""
+        """Merge bookkeeping into ``args``, preserving relay, restore and receipt keys."""
         _transition(row, args={**row.args, **patch})
         async with self.pool.acquire() as conn:
             await conn.execute(_MERGE_ARGS_SQL, row.command_id, _json(patch))
@@ -484,6 +488,15 @@ ENGINE_COMMAND_KINDS = ("run", "clear_fault", "override")
 BAD_ARGS = "bad_args"
 
 
+async def _send_engine_with_receipt(
+    store: CommandStore, row: IrrigationCommandRow
+) -> esp32_push.PolicyTransactionResult:
+    async def delivered(at: datetime) -> None:
+        await store.merge_args(row, {"delivered_at": at.isoformat()})
+
+    return await esp32_push.send_irrigation_command(row, on_delivered=delivered)
+
+
 async def _send_engine_stop(store: CommandStore, stop: IrrigationCommandRow, memory: EngineMemory) -> None:
     if esp32_push.bridge_preflight_failure() is not None:
         return  # the writer went away mid-pass: the Stop stays pending
@@ -495,7 +508,7 @@ async def _send_engine_stop(store: CommandStore, stop: IrrigationCommandRow, mem
         return
     sent = _transition(stop, status="sent", sent_at=sent_at, args={**stop.args, "relays_on": relays_on})
     # A Stop goes even with no open relay: a mist window between pulses and a run waiting to open have none.
-    result = await esp32_push.send_irrigation_command(sent)
+    result = await _send_engine_with_receipt(store, sent)
     if not result.ok:
         memory.undelivered_stops.add(stop.command_id)
     log.info(
@@ -520,7 +533,7 @@ async def _resend_engine_stops(store: CommandStore, skip: set[UUID | None], memo
         waiting = [relay for relay in relays if not shared.wet_relay_read_off_since(relay, stop.sent_at)]
         if not waiting and stop.command_id not in memory.undelivered_stops:
             continue
-        result = await esp32_push.send_irrigation_command(stop)
+        result = await _send_engine_with_receipt(store, stop)
         if result.ok:
             memory.undelivered_stops.discard(stop.command_id)
         log.info(
@@ -547,7 +560,7 @@ async def _send_engine_command(store: CommandStore, row: IrrigationCommandRow) -
     if not await store.mark_run_sent(row, sent_at):
         return
     sent = _transition(row, status="sent", sent_at=sent_at)
-    result = await esp32_push.send_irrigation_command(sent)
+    result = await _send_engine_with_receipt(store, sent)
     failure = result.failure.reason if result.failure else None
     if esp32_push.policy_call_unsent(result):
         await store.mark_failed(sent, failure)

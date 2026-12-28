@@ -209,13 +209,13 @@ export async function expectAboveTheFold(page: Page, target: Locator) {
 }
 
 /** The polite toasts' lines, each toast's paragraphs in order. */
-export const toastLines = (page: Page) => page.locator(".toasts [role=status] .toast-body p");
+export const toastLines = (page: Page, role = "status") => page.locator(`.toasts [role=${role}] .toast-body p`);
 /** What the Stop result says, with the irrigation firmware and before it. */
 export const STOPPED = "Stopped every running valve.";
 /** The same when nothing was seen running. */
 export const NONE_OPEN = "No valve reads open. If water still flows, close the spigot.";
 export const CAN_STILL_START = "VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.";
-export const CAN_STILL_START_NO_ENGINE = "VPD misting and fog can still start on their own.";
+export const STOP_UNKNOWN = ["It is not known whether the water stopped.", "Close the spigot to stop water now, or press Stop again."];
 
 // ---------------------------------------------------------------------------------------------------- roles
 /**

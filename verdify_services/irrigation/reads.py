@@ -1,4 +1,4 @@
-"""The irrigation reads: API-IRR-01, -02, -10 and -11 (VD-40, #1155; irrigation §6.2 and §8.1).
+"""The irrigation reads: API-IRR-01, -02, -10, -11 and -15 (irrigation §6.2 and §8.1).
 
 Every function is async, takes an asyncpg connection and an ``Actor`` and returns a Pydantic model that matches the
 committed OpenAPI schema of the same name (docs/design/dashboard/openapi/dashboard-api.v1.yaml). The operator API
@@ -10,6 +10,7 @@ functions; the roles are the adapters' to check, so the actor changes nothing he
 - ``agenda``: API-IRR-02, the week planned against actual.
 - ``minutes``: API-IRR-10, from M4's bounded ``fn_irrigation_minutes_daily``.
 - ``runs``: API-IRR-11, the ended runs, newest first.
+- ``command``: API-IRR-15, the current dispatch status of one stored command.
 - ``run_causes`` (``verdify_services.irrigation.runs``): the same join, for API-05 and API-02.
 
 Read-only: no writes, no NOTIFY, no device path and no Home Assistant call. Unknown is null, never 0; gaps stay gaps;
@@ -31,6 +32,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
+from uuid import UUID
 
 import asyncpg
 from pydantic import (
@@ -108,6 +110,7 @@ __all__ = [
     "RunPage",
     "ScheduleAgenda",
     "agenda",
+    "command",
     "lines",
     "minutes",
     "run_causes",
@@ -797,6 +800,12 @@ SELECT {LEDGER_COLUMNS}
 """
 
 _COMMANDS_SQL = "SELECT command_id, source, actor FROM irrigation_command WHERE command_id = ANY($1::uuid[])"
+_COMMAND_SQL = """
+SELECT command_id, greenhouse_id, kind, line_id, args::text AS args, status, fail_reason,
+       source, actor, reason, created_at, sent_at
+  FROM public.irrigation_command
+ WHERE command_id = $1 AND greenhouse_id = $2
+"""
 _SLOT_RULES_SQL = """
 SELECT slot_id, line_id, label, start_kind, start_min FROM irrigation_slot WHERE slot_id = ANY($1::int[])
 """
@@ -808,6 +817,14 @@ SELECT r.i, EXISTS (SELECT 1 FROM climate AS c
                      WHERE c.ts >= r.low AND c.ts <= r.high AND c.water_total_gal IS NOT NULL) AS reported
   FROM unnest($1::int[], $2::timestamptz[], $3::timestamptz[]) AS r(i, low, high)
 """
+
+
+async def command(conn: asyncpg.Connection, actor: Actor | None, command_id: UUID) -> irr.Command:
+    """Read one request's dispatch status; sent is not proof that the controller applied it."""
+    row = await conn.fetchrow(_COMMAND_SQL, command_id, GREENHOUSE_ID)
+    if row is None:
+        raise ServiceError(problem("not_found", "Irrigation command not found", field="command_id"))
+    return irr.Command.from_row(row)
 
 
 @asynccontextmanager

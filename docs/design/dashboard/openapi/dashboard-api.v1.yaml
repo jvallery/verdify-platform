@@ -799,6 +799,23 @@ paths:
       responses:
         '202': {$ref: '#/components/responses/Accepted'}
         default: {$ref: '#/components/responses/Problem'}
+  /v1/irrigation/commands/{command_id}:
+    get:
+      operationId: API-IRR-15
+      tags: [irrigation]
+      summary: Read the dispatch status of one irrigation command
+      description: >-
+        Returns the stored request by UUID, including pending, sent or failed status and the failure reason.
+        sent_at is committed before the device call: sent is not a controller acknowledgement. Relay edges and
+        irr_state are needed to establish whether the controller applied the request. delivered_at, when present,
+        records an ordered response on the sending connection; it is not proof of the resulting relay state.
+        Unknown UUIDs return not_found.
+      parameters:
+        - {name: command_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Command'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
   /v1/irrigation/lines/{line_id}:
     put:
       operationId: API-IRR-08
@@ -2414,7 +2431,8 @@ components:
       type: object
       description: >-
         An irrigation_command row: pending until the ingestor marks it sent, just before it calls the device (sent at
-        most once), or failed when not sent within 2 min. Relay edges and irr_state show the outcome
+        most once), or failed when dispatch fails or it is not sent within 2 min. sent_at is not a controller
+        acknowledgement. Relay edges and irr_state show the outcome
       required: [command_id, kind, line_id, status, actor, created_at]
       properties:
         command_id: {type: string, format: uuid}
@@ -2422,10 +2440,15 @@ components:
         line_id: {type: [string, 'null'], pattern: '^L(0[1-9]|1[01])$', description: Null means every line}
         args: {type: object, description: The request body as stored}
         status: {type: string, enum: [pending, sent, failed]}
+        fail_reason: {type: [string, 'null'], description: Why dispatch failed, when known}
         actor: {$ref: '#/components/schemas/Actor'}
         reason: {type: [string, 'null']}
         created_at: {type: string, format: date-time}
         sent_at: {type: [string, 'null'], format: date-time}
+        delivered_at:
+          type: [string, 'null']
+          format: date-time
+          description: Ordered response on the sending connection; null when unavailable or the stored marker is invalid
     CircuitId: {type: string, enum: [wall_drip, center_drip, center_mister, south_mister, west_mister]}
     Variant: {type: string, enum: [clean, fertilized]}
     CircuitVariant:

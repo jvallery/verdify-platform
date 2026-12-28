@@ -8,7 +8,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import {
-  CAN_STILL_START, CAN_STILL_START_NO_ENGINE, DESKTOP, PHONE, STOPPED, WEBKIT, expect, expectNoHorizontalScroll, fixtureRequests, fixtureWrites, load, test, toastLines,
+  CAN_STILL_START, DESKTOP, NOW, PHONE, STOPPED, STOP_UNKNOWN, WEBKIT, expect, expectNoHorizontalScroll, fixtureRequests, fixtureWrites, load, test, toastLines,
   untilPolled, useScreensClock, writeControls,
 } from "./support";
 
@@ -189,7 +189,7 @@ test("the run-missed alert reads its plain title with L02, never the raw code, a
 
 for (const [fixtures, result] of [
   [["fence-breach"], CAN_STILL_START],
-  [["fence-breach", "before-engine"], CAN_STILL_START_NO_ENGINE],
+  [["fence-breach", "before-engine"], null],
   [["fence-breach", "writes-off"], CAN_STILL_START],
 ] as const) {
   test(`${fixtures.join(" + ")}: Stop all water shows and sends one API-IRR-07 with no dialog`, async ({ page, request }) => {
@@ -202,7 +202,12 @@ for (const [fixtures, result] of [
     await expect(stop).toBeEnabled();
     await stop.click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    await untilPolled(page, () => expect(toastLines(page)).toHaveText([STOPPED, result], { timeout: 500 }));
+    if (result === null) {
+      await expect(stop).toBeEnabled();
+      // Timers advance in untilPolled, but useScreensClock deliberately fixes Date.now.
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 20_000));
+    }
+    await untilPolled(page, () => expect(toastLines(page, result === null ? "alert" : "status")).toHaveText(result === null ? STOP_UNKNOWN : [STOPPED, result], { timeout: 500 }));
     expect((await fixtureWrites(request)).map((write) => [write.operationId, write.body])).toEqual([["API-IRR-07", {}]]);
   });
 }
