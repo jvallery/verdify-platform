@@ -439,7 +439,8 @@ paths:
         invalid_request. The dispatcher's anchor sync delivers the anchors; nothing talks to the controller. Codes:
         out_of_range (an API-23 error finding: band order, the 40/100 °F guardrails 5 °F outside the band, the 0.3-3.0
         kPa VPD guardrails or the 0.74 kPa night floor; or an anchor outside its bounds), invalid_request (the draft
-        changes nothing), read_only (Iris: the band is operator-owned), unknown_target, request_id_reused.
+        changes nothing; or, field version, the stored band is no longer the one version names, so a page left open
+        never writes its old edges over a newer band), read_only (Iris: the band is operator-owned), unknown_target, request_id_reused.
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -1960,10 +1961,11 @@ components:
     BandProfilePreview:
       type: object
       description: 'API-23: the house band as stored (current) and drafted, one point per step_s'
-      required: [day, step_s, t, sun, current, draft, changed, temp, vpd, guardrails, law_lines, overshoot, night_heat_kwh, envelope, findings, measured, forecast]
+      required: [day, step_s, version, t, sun, current, draft, changed, temp, vpd, guardrails, law_lines, overshoot, night_heat_kwh, envelope, findings, measured, forecast]
       properties:
         day: {type: string, format: date, description: America/Denver day}
         step_s: {type: integer, const: 600}
+        version: {type: string, description: Names the stored band in current; API-24 refuses a Save made from another one}
         t: {type: array, items: {type: integer}, description: Epoch seconds}
         sun:
           type: object
@@ -2055,6 +2057,7 @@ components:
         anchors: {type: object, additionalProperties: {type: number}, description: 'Advanced: raw house anchors'}
         manual: {type: boolean, default: true}
         reason: {type: string, maxLength: 500}
+        version: {type: string, maxLength: 64, description: 'API-23''s version of the band the draft was made from; left out, nothing is compared'}
     BandWrite:
       type: object
       required: [changed]

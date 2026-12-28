@@ -63,7 +63,9 @@ type ProfileGuardrails = Schemas["BandProfilePreview"]["guardrails"];
 /** The edge form (dashboard v2, API spec §4.1) is null from an API synced before it, so the editor can ship first. */
 type ProfileState = Schemas["BandProfileState"];
 type EdgeState = Omit<ProfileState, "edges" | "edges_simple"> & { edges: ProfileState["edges"] | null; edges_simple: ProfileState["edges_simple"] | null };
-export type BandProfilePreview = Lenient<Omit<Schemas["BandProfilePreview"], "guardrails" | "current" | "draft" | "law_lines"> & {
+export type BandProfilePreview = Lenient<Omit<Schemas["BandProfilePreview"], "guardrails" | "current" | "draft" | "law_lines" | "version"> & {
+  /** Null from an API synced before it: a Save then sends none. */
+  version: string | null;
   guardrails: Omit<ProfileGuardrails, LawGuardrails> & { [K in LawGuardrails]: ProfileGuardrails[K] | null };
   current: EdgeState; draft: EdgeState; law_lines: Schemas["BandLawLines"] | null;
 }>;
@@ -321,7 +323,7 @@ const bandProfileState = z.object({
   edges: maybe(bandProfileEdges), edges_simple: maybe(z.object({ temp: flag, vpd: flag })),
 });
 const bandProfilePreview = z.object({
-  day: text, step_s: int, t: z.array(int),
+  day: text, step_s: int, version: maybe(text), t: z.array(int),
   sun: z.object({ sunrise: maybe(int), solar_noon: maybe(int), sunset: maybe(int), solar_midnight: maybe(int) }),
   current: bandProfileState, draft: bandProfileState, changed: z.array(text),
   temp: z.object({ current: bandCurve, draft: bandCurve }),

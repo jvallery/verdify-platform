@@ -237,6 +237,7 @@ if in_part pure-logic; then
     tests/test_lab_public_transfer.py
     tests/test_lab_publish_k3s_guard.py
     tests/test_mcp_audience_auth.py
+    tests/test_mcp_history.py
     tests/test_mcp_band_source.py
     tests/test_mcp_named_agents.py
     tests/test_mcp_irrigation_read_tools.py

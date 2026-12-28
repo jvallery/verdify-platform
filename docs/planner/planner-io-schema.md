@@ -94,7 +94,8 @@ an unknown run id, answers `not_found`.
 
 A band proposal is a proposal only. Its anchors must be band rows within their registry range
 (`verdify_schemas/review.py`). `price` is one string; a list of quoted rows is accepted and stored as one string,
-one row a line. The owner applies it in the dashboard's band editor, or does not; no tool applies
+one row a line. `review_write` also lays the proposal over the stored band and refuses what the band editor would refuse
+to save, in the editor's words. The owner applies it in the dashboard's band editor, or does not; no tool applies
 it.
 
 ## 4. What the reviewer and other agents cannot write
@@ -102,10 +103,12 @@ it.
 - **Anything but the review.** Iris changes no watering, acknowledges and resolves no alert, and records no crop or
   observation (#2199). Named agents keep the irrigation tools, with the dashboard's checks
   ([irrigation section 8.2](../design/dashboard/irrigation.md#82-mcp-tools-one-surface-for-every-agent)).
-- **Climate values.** No MCP tool writes one. `set_setting` is not in Iris's audience or toolset; for a named
+- **Climate values**, that is the band, the drying cost limit and the climate settings. No MCP tool writes one. `set_setting` is not in Iris's audience or toolset; for a named
   agent it changes only an operator switch (`AGENT_SETTABLE_PARAMS`: the occupancy inhibit and the two light
   circuits' out-of-service switches) and answers `forbidden` for every other row, the band rows and the drying cost
-  limit included (`tests/test_dashboard_db_mcp_settings.py`, `tests/test_law_owner_only_settings.py`).
+  limit included (`tests/test_dashboard_db_mcp_settings.py`, `tests/test_law_owner_only_settings.py`). A named agent
+  still reaches the climate law in two ways: the occupancy inhibit holds back mist and fog, and `irrigation_line_set`
+  decides whether the misters L04, L07 and L09 serve humidity control and for how many minutes a day.
 - **The band and the drying cost limit.** Owner only (`OWNER_ONLY_PARAMS`): written only from the dashboard under
   the owner's own sign-in. The house band has no agent write tool; `band_profile` and `band_profile_preview` read it
   and evaluate a draft.

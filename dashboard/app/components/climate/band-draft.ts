@@ -83,6 +83,8 @@ export type Draft = {
   readonly extra: Readonly<Record<string, number>>;
   /** The review whose proposal is loaded, if one is. */
   readonly proposal: number | null;
+  /** API-23's version of the band this draft was made from; Save sends it, so it never overwrites a newer band. */
+  readonly version: string | null;
 };
 
 /** The stored edges: the API's `edges`, or (from an API before the edge form) the noon and midnight anchors. */
@@ -91,7 +93,7 @@ export function storedEdges(state: Pick<BandProfileState, "edges" | "anchors">):
 }
 
 /** The draft as the band is stored: each axis split when its stored sunrise and sunset do not sit halfway (`edges_simple`). */
-export function startDraft(state: Pick<BandProfileState, "edges" | "edges_simple" | "anchors" | "simple">): Draft {
+export function startDraft(state: Pick<BandProfileState, "edges" | "edges_simple" | "anchors" | "simple">, version: string | null = null): Draft {
   const edges = storedEdges(state);
   const simple = (axis: Axis) => state.edges_simple?.[axis] ?? state.simple;
   return {
@@ -100,6 +102,7 @@ export function startDraft(state: Pick<BandProfileState, "edges" | "edges_simple
     anchors: Object.fromEntries(EDGE_ANCHORS.map((param) => [param, fieldText(state.anchors[param], bandAnchorUnit(param) ?? "")])),
     extra: {},
     proposal: null,
+    version,
   };
 }
 
@@ -165,10 +168,10 @@ export function previewQuery(sent: Sent): ParamsOf<"API-23"> {
   return { ...sent.edges, ...(anchor.length ? { anchor } : {}) } as ParamsOf<"API-23">;
 }
 
-/** API-24's body for what a draft sends: the same numbers as the preview's query, with the reason. */
-export function saveBody(sent: Sent, reason: string): BodyOf<"API-24"> {
+/** API-24's body for what a draft sends: the same numbers as the preview's query, with the reason and the draft's version. */
+export function saveBody(sent: Sent, reason: string, version: string | null = null): BodyOf<"API-24"> {
   const trimmed = reason.trim();
-  return { profile: { ...sent.edges }, anchors: { ...sent.anchors }, ...(trimmed ? { reason: trimmed } : {}) } as BodyOf<"API-24">;
+  return { profile: { ...sent.edges }, anchors: { ...sent.anchors }, ...(trimmed ? { reason: trimmed } : {}), ...(version ? { version } : {}) } as BodyOf<"API-24">;
 }
 
 export type LoadedProposal = { readonly draft: Draft; readonly ignored: readonly string[] };

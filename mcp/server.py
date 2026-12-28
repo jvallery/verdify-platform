@@ -18,7 +18,7 @@ import stat
 import sys
 import time
 import urllib.parse
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -812,7 +812,9 @@ class AudienceAuthorizedFastMCP(FastMCP):
 # tools/list for admin does not return, so the paragraph grows with each tool.
 SERVER_INSTRUCTIONS = """Verdify greenhouse tools. Use these to read the climate, the record and the
     forecast, and to run the water program. The controller runs the climate law on its own: no tool writes a
-    climate value. Iris is the daily reviewer: once a day and on a manual request it reads the record and stores
+    climate value, that is the band, the drying cost limit or a climate setting. Two things an agent may
+    change do reach the climate law: the occupancy switch sw_occupancy_inhibit, which holds back mist and
+    fog, and a mister line's settings, which decide whether and how long that mister serves humidity. Iris is the daily reviewer: once a day and on a manual request it reads the record and stores
     one review with `review_write` (its run id is the trigger_id of the wake-up). A review may propose a band edit;
     only the owner applies it, in the dashboard's band editor.
 
@@ -836,7 +838,8 @@ SERVER_INSTRUCTIONS = """Verdify greenhouse tools. Use these to read the climate
     a write safe to retry: the same id and payload returns the stored result with `replayed: true`.
     A refusal is the Problem JSON with isError: its code is from the OpenAPI ProblemCode list, and
     `retryable` is true only where waiting helps. A value outside a tool's schema is refused before
-    the tool runs, with isError and a plain message. Each irrigation write changes watering only."""
+    the tool runs, with isError and a plain message. An irrigation write changes watering, and on L04, L07
+    and L09 `irrigation_line_set` also changes which misters the climate loop may use."""
 
 mcp = AudienceAuthorizedFastMCP(
     "verdify",
@@ -2695,13 +2698,15 @@ async def review_write(
             description=(
                 'Optional band edit proposal, a JSON object: {"anchors": {"<band row>": <number>, ...}, '
                 '"price": "<the price-list row(s) you quote, as one string>", "reason": "<why>"}. '
-                "A proposal only: the owner applies it in the band editor or does not."
+                "A proposal only: the owner applies it in the band editor or does not. It is refused, with the reason, when "
+                "the band editor would refuse to save it over the stored band."
             )
         ),
     ] = None,
 ):
     """Store the review for this wake-up (once). It writes no setting, no band and no plan."""
     from verdify_schemas.review import ReviewWrite, ReviewWritten
+    from verdify_services import band_profile as band_service
 
     if current_actor() is None:
         return _tool_problem(problem("forbidden", "A review needs a resolved caller"))
@@ -2718,6 +2723,13 @@ async def review_write(
     proposal = review.band_proposal.model_dump(mode="json") if review.band_proposal else None
     conn = await _db()
     try:
+        if review.band_proposal is not None:
+            # The band editor's own checks, over the stored band: a proposal the owner could not save is not stored.
+            try:
+                await band_service.check_proposal(conn, review.band_proposal.anchors)
+            except ServiceError as refused:
+                detail = f"band_proposal: {refused.problem.detail}"
+                return _tool_problem(problem(refused.problem.code, detail, field="band_proposal"))
         row = await conn.fetchrow(
             """
             UPDATE planner_review
@@ -2741,69 +2753,116 @@ async def review_write(
 # ═══════════════════════════════════════════════════════════════
 
 
+HISTORY_MAX_ROWS = 500
+_HISTORY_EQUIPMENT = ("fan1", "fan2", "vent", "fog", "heat1", "heat2", "mister_south", "mister_west", "mister_center")
+# $1 is the bucket and $2 the window. Newest first, one row past the cap, so a cut answer keeps the newest buckets.
+_HISTORY_SQL = {
+    "climate": """
+        SELECT time_bucket($1::interval, ts) AS time,
+               round(avg(temp_avg)::numeric, 1) AS temp_f,
+               round(avg(vpd_avg)::numeric, 2) AS vpd_kpa,
+               round(avg(rh_avg)::numeric, 0) AS rh_pct,
+               round(avg(dew_point)::numeric, 1) AS dew_point_f,
+               round(avg(outdoor_temp_f)::numeric, 1) AS outdoor_temp,
+               round(avg(outdoor_rh_pct)::numeric, 0) AS outdoor_rh
+        FROM climate WHERE ts > now() - $2::interval AND temp_avg IS NOT NULL
+        GROUP BY 1 ORDER BY 1 DESC""",
+    "energy": """
+        SELECT time_bucket($1::interval, ts) AS time,
+               round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS watts
+        FROM energy WHERE ts > now() - $2::interval
+        GROUP BY 1 ORDER BY 1 DESC""",
+    "outdoor": """
+        SELECT time_bucket($1::interval, ts) AS time,
+               round(avg(outdoor_temp_f)::numeric, 1) AS temp_f,
+               round(avg(outdoor_rh_pct)::numeric, 0) AS rh_pct,
+               round(avg(solar_irradiance_w_m2)::numeric, 0) AS solar_w
+        FROM climate WHERE ts > now() - $2::interval AND outdoor_temp_f IS NOT NULL
+        GROUP BY 1 ORDER BY 1 DESC""",
+    # equipment_state holds changes, so each row is the relay's state until its next one. The state at the start of the
+    # window is the newest row before it. Each span is divided over the buckets it covers; a relay's bucket counts only
+    # the time in which its state is known.
+    "equipment": f"""
+        WITH relay AS (
+            SELECT equipment FROM unnest(ARRAY[{", ".join(f"'{name}'" for name in _HISTORY_EQUIPMENT)}]) AS r(equipment)
+        ), event AS (
+            SELECT relay.equipment, before.state, now() - $2::interval AS ts
+              FROM relay CROSS JOIN LATERAL (
+                   SELECT e.state FROM equipment_state e
+                    WHERE e.equipment = relay.equipment AND e.ts <= now() - $2::interval
+                    ORDER BY e.ts DESC LIMIT 1) AS before
+            UNION ALL
+            SELECT e.equipment, e.state, e.ts FROM equipment_state e
+             WHERE e.ts > now() - $2::interval AND e.ts <= now() AND e.equipment IN (SELECT equipment FROM relay)
+        ), span AS (
+            SELECT equipment, state, ts AS began,
+                   lead(ts, 1, now()) OVER (PARTITION BY equipment ORDER BY ts) AS ended
+              FROM event
+        ), part AS (
+            SELECT span.equipment, span.state, bucket.time,
+                   extract(epoch FROM least(span.ended, bucket.time + $1::interval)
+                                      - greatest(span.began, bucket.time)) AS seconds
+              FROM span CROSS JOIN LATERAL generate_series(
+                   time_bucket($1::interval, span.began), span.ended, $1::interval) AS bucket(time)
+        )
+        SELECT time, equipment,
+               round(100 * coalesce(sum(seconds) FILTER (WHERE state), 0) / sum(seconds), 0) AS on_pct
+        FROM part WHERE seconds > 0
+        GROUP BY 1, 2 ORDER BY 1 DESC, 2""",
+    "diagnostics": """
+        SELECT time_bucket($1::interval, ts) AS time,
+               round(avg(wifi_rssi)::numeric, 0) AS wifi_rssi,
+               round(avg(heap_bytes)::numeric, 0) AS heap_bytes,
+               round(max(uptime_s)::numeric, 0) AS uptime_s
+        FROM diagnostics WHERE ts > now() - $2::interval
+        GROUP BY 1 ORDER BY 1 DESC""",
+}
+
+
+def _history_page(rows: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """The newest ``HISTORY_MAX_ROWS`` of ``rows`` (newest first), oldest first, and whether older ones were cut. A
+    bucket the cut would split is left out whole."""
+    cut = len(rows) > HISTORY_MAX_ROWS
+    kept = [dict(row) for row in rows[:HISTORY_MAX_ROWS]]
+    if cut:
+        split = rows[HISTORY_MAX_ROWS]["time"]
+        kept = [row for row in kept if row["time"] != split]
+    return sorted(kept, key=lambda row: (row["time"], row.get("equipment", ""))), cut
+
+
 @mcp.tool()
 async def history(metric: str = "climate", hours: int = 24, resolution_min: int = 15) -> str:
     """Get historical time-bucketed data for any sensor domain.
-    metric: 'climate' (temp, vpd, rh, dew_point), 'equipment' (relay state durations),
+    metric: 'climate' (temp, vpd, rh, dew_point), 'equipment' (on_pct: the share of each bucket's time a relay was on),
             'energy' (power watts), 'outdoor' (weather station), 'diagnostics' (ESP32 health)
     hours: lookback window (default 24)
     resolution_min: bucket size in minutes (default 15)
-    Returns JSON array of time-bucketed records."""
-    queries = {
-        "climate": """
-            SELECT time_bucket($1::interval, ts) AS time,
-                   round(avg(temp_avg)::numeric, 1) AS temp_f,
-                   round(avg(vpd_avg)::numeric, 2) AS vpd_kpa,
-                   round(avg(rh_avg)::numeric, 0) AS rh_pct,
-                   round(avg(dew_point)::numeric, 1) AS dew_point_f,
-                   round(avg(outdoor_temp_f)::numeric, 1) AS outdoor_temp,
-                   round(avg(outdoor_rh_pct)::numeric, 0) AS outdoor_rh
-            FROM climate WHERE ts > now() - $2::interval AND temp_avg IS NOT NULL
-            GROUP BY 1 ORDER BY 1""",
-        "energy": """
-            SELECT time_bucket($1::interval, ts) AS time,
-                   round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS watts
-            FROM energy WHERE ts > now() - $2::interval
-            GROUP BY 1 ORDER BY 1""",
-        "outdoor": """
-            SELECT time_bucket($1::interval, ts) AS time,
-                   round(avg(outdoor_temp_f)::numeric, 1) AS temp_f,
-                   round(avg(outdoor_rh_pct)::numeric, 0) AS rh_pct,
-                   round(avg(solar_irradiance_w_m2)::numeric, 0) AS solar_w
-            FROM climate WHERE ts > now() - $2::interval AND outdoor_temp_f IS NOT NULL
-            GROUP BY 1 ORDER BY 1""",
-        "equipment": """
-            SELECT time_bucket($1::interval, e.ts) AS time,
-                   e.equipment,
-                   round(sum(CASE WHEN e.state THEN 1.0 ELSE 0.0 END) / count(*)::numeric * 100, 0) AS on_pct
-            FROM equipment_state e
-            WHERE e.ts > now() - $2::interval
-              AND e.equipment IN ('fan1','fan2','vent','fog','heat1','heat2','mister_south','mister_west','mister_center')
-            GROUP BY 1, 2 ORDER BY 1, 2""",
-        "diagnostics": """
-            SELECT time_bucket($1::interval, ts) AS time,
-                   round(avg(wifi_rssi)::numeric, 0) AS wifi_rssi,
-                   round(avg(heap_bytes)::numeric, 0) AS heap_bytes,
-                   round(max(uptime_s)::numeric, 0) AS uptime_s
-            FROM diagnostics WHERE ts > now() - $2::interval
-            GROUP BY 1 ORDER BY 1""",
-    }
-
-    template = queries.get(metric)
-    if not template:
-        return json.dumps({"error": f"Unknown metric '{metric}'. Use: {', '.join(queries.keys())}"})
-
-    # Inline interval values (asyncpg needs timedelta for interval params)
-    sql = template.replace("$1::interval", f"'{resolution_min} minutes'::interval").replace(
-        "$2::interval", f"'{hours} hours'::interval"
-    )
+    Returns {"rows": [...], "truncated": bool, "note": str or null}: rows are time-bucketed records, oldest first, at
+    most 500. When the window holds more, the newest are returned, truncated is true and note says from when they run."""
+    sql = _HISTORY_SQL.get(metric)
+    if sql is None:
+        return json.dumps({"error": f"Unknown metric '{metric}'. Use: {', '.join(_HISTORY_SQL)}"})
+    if hours < 1 or resolution_min < 1:
+        return json.dumps({"error": "hours and resolution_min must be 1 or more"})
+    try:
+        bucket, window = timedelta(minutes=resolution_min), timedelta(hours=hours)
+    except OverflowError:
+        return json.dumps({"error": "hours or resolution_min is too large"})
 
     conn = await _db()
     try:
-        rows = await conn.fetch(sql)
-        return _json([dict(r) for r in rows[:500]])
+        found = await conn.fetch(f"{sql} LIMIT {HISTORY_MAX_ROWS + 1}", bucket, window)
     finally:
         await conn.close()
+    rows, cut = _history_page(found)
+    note = None
+    if cut:
+        since = f"from {rows[0]['time'].isoformat()}" if rows else "none"
+        note = (
+            f"Cut to the newest rows ({since}): the window of {hours} h holds more than {HISTORY_MAX_ROWS}. "
+            "Ask for fewer hours or a larger resolution_min to see it whole."
+        )
+    return _json({"rows": rows, "truncated": cut, "note": note})
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -3932,7 +3991,10 @@ async def irrigation_line_set(
     trigger_id: _WaterTriggerId = None,
     planner_instance: _WaterPlannerInstance = None,
 ):
-    """Changes watering only; it writes no climate value and is not a review.
+    """Changes watering and which misters may serve the climate; it writes no climate value and is not a review.
+
+    On the misters L04, L07 and L09, enabled, vpd_member, daily_cap_min and vpd_reserve_min decide whether and for how
+    many minutes a day the climate loop may mist with that line. The band and the climate settings stay the owner's.
 
     Change one line, or pause or resume every line. REST twin: API-IRR-08 (PUT /v1/irrigation/lines/{line_id}). Returns
     {"lines": [...]}: each changed line as irrigation_status shows it, with manual_before. Only the fields you send

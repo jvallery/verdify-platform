@@ -4,7 +4,8 @@ The tools run through mcp/server.py under the FastMCP stub, on connections of th
 would refuse fails here too. A person's settings are written as the dashboard's login.
 
 It covers an agent's write of an operator switch and its Activity row, the refusal of an agent's climate write (no agent
-writes a climate value), the manual rule, replay and request_id_reused, and the merged alert list against the one count.
+writes a climate value), the manual rule, replay and request_id_reused, the merged alert list against the one count, and
+history's five reads.
 """
 
 from __future__ import annotations
@@ -279,3 +280,32 @@ def test_alerts_merges_acts_on_every_repeat_and_matches_the_one_count(server, ca
         {"resolved_by": "agent:steward", "resolution": "new probe fitted"}
     ]
     assert [row["action"] for row in activity_rows(campaign_dsn)] == ["alert.ack", "alert.ack", "alert.resolve"]
+
+
+# ── history ─────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("metric", ["climate", "energy", "outdoor", "equipment", "diagnostics"])
+def test_history_reads_every_metric_as_the_mcp_login(server, metric):  # noqa: F811
+    assert json.loads(asyncio.run(server.history(metric=metric))) == {"rows": [], "truncated": False, "note": None}
+
+
+def test_history_counts_a_relays_share_of_time_not_of_its_rows(server, campaign_dsn):  # noqa: F811
+    """fan1 was on from before the window until 45 min ago and then for 6 min from 30 min ago; fan2 never changed."""
+
+    async def events(conn):
+        await conn.executemany(
+            "INSERT INTO equipment_state (ts, equipment, state, greenhouse_id) "
+            "VALUES (now() - make_interval(mins => $1), $2, $3, 'vallery')",
+            [(300, "fan1", True), (45, "fan1", False), (30, "fan1", True), (24, "fan1", False), (300, "fan2", False)],
+        )
+
+    owner(campaign_dsn, events)
+    answer = json.loads(asyncio.run(server.history(metric="equipment", hours=2, resolution_min=1)))
+    shares = {}
+    for row in answer["rows"]:
+        shares.setdefault(row["equipment"], []).append(row["on_pct"])
+    assert set(shares) == {"fan1", "fan2"} and set(shares["fan2"]) == {0.0}
+    # 75 min + 6 min of the 120: by rows it would read 1 of 3.
+    assert sum(shares["fan1"]) / 100 == pytest.approx(81, abs=1.5)
+    assert len(shares["fan1"]) in (120, 121)

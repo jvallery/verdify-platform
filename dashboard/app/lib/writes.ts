@@ -103,6 +103,8 @@ function problemWords(problem: Problem, units: FieldUnits): string {
   if (problem.code === "forbidden" && problem.detail) return problem.detail;
   // A planting refusal's own sentence names the cells and who holds them, or the places a text could mean (#1330).
   if ((problem.code === "position_occupied" || problem.code === "ambiguous_position") && problem.detail) return problem.detail;
+  // The band moved on under a draft: the API says what happened and what to do.
+  if (problem.code === "invalid_request" && problem.field === "version" && problem.detail) return problem.detail;
   if (hasWords("problem_code", problem.code)) return words("problem_code", problem.code);
   return problem.detail || problem.code;
 }
@@ -537,6 +539,9 @@ export function useBandWrite() {
     if (outcome.ok) {
       const count = outcome.data.changed.length;
       toast.show({ message: `Requested ${count} band ${count === 1 ? "anchor" : "anchors"}` });
+      refresh(client, ["API-23", "API-09", "API-17"]);
+    } else if (outcome.error?.field === "version") {
+      // The band moved on under this draft: read it again, so Start again begins from the band as stored now.
       refresh(client, ["API-23", "API-09", "API-17"]);
     }
     return outcome;

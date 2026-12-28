@@ -431,7 +431,9 @@ async def test_real_mcp_irrigation_writes_are_typed_and_reach_the_services_as_th
                 "irrigation_clear_fault",
             ):
                 assert tools[name]["description"].startswith(
-                    "Changes watering only; it writes no climate value and is not a review."
+                    "Changes watering and which misters may serve the climate; it writes no climate value"
+                    if name == "irrigation_line_set"
+                    else "Changes watering only; it writes no climate value and is not a review."
                 )
                 properties = tools[name]["inputSchema"]["properties"]
                 assert not {"checked", "check_note", "actor", "source"} & set(properties)

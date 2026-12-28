@@ -74,7 +74,7 @@ test("a save round trip: the edit previews, the sheet lists it, one API-24 write
   await save("Warmer nights");
   const sent = bandWrites(api);
   expect(sent).toHaveLength(1);
-  expect(sent[0].body).toEqual({ profile: {}, anchors: { band_temp_low_mid: 62.7 }, reason: "Warmer nights" });
+  expect(sent[0].body).toEqual({ profile: {}, anchors: { band_temp_low_mid: 62.7 }, reason: "Warmer nights", version: expect.any(String) });
   expect(sheet().hasAttribute("open")).toBe(false);
   // The readback: the edge was sent and waits for the controller (or is already confirmed); the history has the save.
   expect(text(panel("On the controller"))).toMatch(/You saved 1 edge at \d\d:\d\d; (0 of 1 confirmed so far|the controller has confirmed it)\./);
@@ -96,7 +96,7 @@ test("the edge form round trip: an axis put back halfway sends its four edges an
   await save();
   const sent = bandWrites(api);
   expect(sent).toHaveLength(1);
-  expect(sent[0].body).toEqual({ profile: { temp_low_day: 71.8, temp_high_day: 85.8, temp_low_night: 61.7, temp_high_night: 70.7 }, anchors: {} });
+  expect(sent[0].body).toEqual({ profile: { temp_low_day: 71.8, temp_high_day: 85.8, temp_low_night: 61.7, temp_high_night: 70.7 }, anchors: {}, version: expect.any(String) });
   await settle();
   // Stored with sunrise and sunset halfway, the temperature axis opens as its four edges; VPD stays split.
   expect(splits().map((box) => box.checked)).toEqual([false, true]);
@@ -119,7 +119,27 @@ test("a proposal named in the URL loads on arrival: its edges fill the fields an
   ]);
   fireEvent.click(within(sheet()).getByRole("button", { name: "Save band" }));
   await settle(10);
-  expect(bandWrites(api)[0].body).toEqual({ profile: {}, anchors: { band_temp_low_sr: 64.5, band_temp_low_mid: 62.7 } });
+  expect(bandWrites(api)[0].body).toEqual({ profile: {}, anchors: { band_temp_low_sr: 64.5, band_temp_low_mid: 62.7 }, version: expect.any(String) });
+});
+
+test("a page left open does not save its old edges over a newer band: the save is refused in words, and Start again takes the new band", async () => {
+  const api = await open();
+  await type("Temperature low edge at solar midnight", "62.7");
+  // Another page saves the band after this one read it.
+  const other = api.respond({ method: "PUT", url: "/api/v1/band/profile", headers: {}, body: JSON.stringify({ profile: {}, anchors: { band_temp_high_mid: 72 } }) });
+  expect(other.status).toBe(200);
+  await save();
+  expect(text(sheet())).toContain("The band has changed since this page read it, so nothing was saved.");
+  const stored = () => (api.respond({ method: "GET", url: "/api/v1/band/profile", headers: {} }).body as { current: { anchors: Record<string, number> } }).current.anchors;
+  expect(stored()).toMatchObject({ band_temp_low_mid: 60.7, band_temp_high_mid: 72 });
+  fireEvent.click(within(sheet()).getByRole("button", { name: "Cancel" }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+  await settle();
+  expect(input("Temperature high edge at solar midnight").value).toBe("72.0");
+  await type("Temperature low edge at solar midnight", "62.7");
+  await save();
+  expect(stored()).toMatchObject({ band_temp_low_mid: 62.7, band_temp_high_mid: 72 });
 });
 
 test("a viewer sees the band, the preview and the proposal with no control", async () => {

@@ -14,6 +14,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
+from test_band_profile import TODAY, stored_band
 from test_mcp_audience_auth import clean_auth_env, mcp_server, mcp_types  # noqa: F401
 
 RUN_ID = "11111111-2222-4333-8444-555555555555"
@@ -33,6 +34,10 @@ class Conn:
     async def execute(self, sql, *args):
         self.calls.append((" ".join(sql.split()), args))
         return "INSERT 0 1"
+
+    async def fetch(self, sql, *args):
+        """The stored band, which a proposal is laid over."""
+        return await stored_band(TODAY).fetch(sql, *args)
 
     async def close(self):
         self.closed = True
@@ -85,6 +90,23 @@ def test_review_write_refuses_a_bad_proposal_or_run_id_before_any_write(mcp_serv
         result = asyncio.run(mcp_server.review_write(**kwargs))
         assert result.isError is True and payload(result)["code"] == "invalid_request", kwargs
     assert conn.calls == []
+
+
+@pytest.mark.parametrize(
+    ("anchors", "words"),
+    [
+        ({"band_temp_low_mid": 42.0}, "The band floor reaches 41.7 °F; it must stay at or above 45.0 °F"),
+        ({"band_temp_high_mid": 66.0}, "the control law needs it at least 6.5 °F wide"),
+        ({"band_temp_low_mid": TODAY["band_temp_low_mid"]}, "The draft changes no anchor"),
+    ],
+)
+def test_review_write_refuses_a_proposal_the_band_editor_would_refuse_in_its_words(mcp_server, wired, anchors, words):  # noqa: F811
+    conn = wired(row={"kind": "daily", "review_date": date(2026, 11, 16)})
+    proposal = {"anchors": anchors, "price": "row 1", "reason": "x"}
+    result = asyncio.run(mcp_server.review_write(trigger_id=RUN_ID, summary="x", band_proposal=proposal))
+    assert result.isError is True and conn.calls == [] and conn.closed
+    refusal = payload(result)
+    assert refusal["field"] == "band_proposal" and words in refusal["detail"]
 
 
 def test_review_write_stores_a_proposal_that_quotes_its_price_rows_as_a_list(mcp_server, wired):  # noqa: F811
