@@ -15,6 +15,8 @@ aliases:
 
 Write to us about corrections, technical questions, press or an idea for working together; we will not put you on a mailing list. If you are looking for numbers, the readings of the greenhouse are [free to download](/data).
 
+We store your name, reply email, affiliation, topic and message so we can answer you, along with your browser details, the page you came from and a scrambled form of your network address. Your message also goes to us by email, and there is no automatic deletion of these records.
+
 <form class="verdify-contact-form" id="verdify-contact-form" method="post" action="https://api.verdify.ai/api/v1/public/contact">
   <div class="verdify-contact-grid">
     <label>
