@@ -4315,6 +4315,7 @@ static bool legacy_can_claim(IrrClaims c, uint16_t slot, uint16_t day) {
 
 static void future_claim_clock_recovery() {
   IrrProgram p = irr_rom_default();
+  enable(p, kL05);
   add_slot(p, 10, kL01, 420, 60);
   add_slot(p, 11, kL05, 1439, 60);  // its late window straddles midnight
   Sim s;
@@ -4415,7 +4416,8 @@ static void claim_recovery_failures_and_safety() {
     CHECK(s.eng.claims.local_day == kFutureDay, "power-on needs fresh sync before release");
     confirm_clock(s);
     s.tick();
-    CHECK(s.eng.claims.recovery_cutoff == kDayNum && s.out.claim_recovery == 2 && (s.relays & irr_bit(kL01)),
+    CHECK(s.eng.claims.recovery_cutoff == 0 && s.out.claim_cutoff == kDayNum && s.out.claim_recovery == 2 &&
+              (s.relays & irr_bit(kL01)),
           "retry after reboot retains the original cutoff, then runs the next-day slot");
   }
   // A pending future occurrence must not roll the repaired journal forward again.
@@ -4439,6 +4441,53 @@ static void claim_recovery_failures_and_safety() {
   confirm_clock(pending);
   pending.tick();
   CHECK(pending.eng.claims.local_day == kDayNum + 1, "pending future day cannot re-poison recovery");
+  // No future NVS claim exists: keep the corrected day's known history, and
+  // discard only the future pending occurrence before it can start early.
+  IrrProgram queued = p;
+  enable(queued, kL05);
+  add_slot(queued, 11, kL05, 422, 60);
+  Sim q;
+  q.epoch = at(419, 55);
+  q.boot(true, &queued);
+  q.run_for(70);
+  q.epoch = kFutureDay0 + 422u * 60u - 5u;
+  q.in.safety_cool = true;
+  q.tick();
+  CHECK(q.eng.pending[0].used && q.eng.claims.local_day == kDayNum, "blocked future slot has no future NVS claim");
+  q.epoch = at(421);
+  q.in.safety_cool = false;
+  q.tick();
+  CHECK(q.relays == 0 && q.eng.claims.local_day == kDayNum, "unconfirmed correction cannot start a future pending slot");
+  confirm_clock(q);
+  q.tick();
+  CHECK(!q.eng.pending[0].used && q.eng.claims.recovery_cutoff == 0,
+        "confirmed correction discards only pending future work when history survives");
+  q.run_for(180);
+  CHECK(q.open_s[kL01] == 60 && q.open_s[kL05] == 60 && q.eng.claims.local_day == kDayNum,
+        "the known-safe next slot runs once without destroying earlier claims");
+  q.epoch = at(419, 55);
+  q.boot(true, &queued);
+  confirm_clock(q);
+  q.run_for(300);
+  CHECK(q.open_s[kL01] == 60 && q.open_s[kL05] == 60, "both surviving claims prevent replay after correction and reboot");
+
+  // An old binary can carry the reserved cutoff along as it advances a valid
+  // journal. Re-upgrading must remove that stale marker, never the valid claims.
+  for (uint16_t cutoff : {uint16_t(0), kDayNum}) {
+    Sim old;
+    IrrClaims advanced = irr_claims_empty();
+    irr_claims_add(advanced, 10, kDayNum + 2);
+    advanced.recovery_cutoff = cutoff;
+    irr_claims_seal(advanced);
+    old.nvs.flash = advanced;
+    old.nvs.flash_has = true;
+    old.epoch = at(419, 55) + 2u * 86400u;
+    old.boot(true, &p);
+    confirm_clock(old);
+    old.run_for(100);
+    CHECK(old.open_s[kL01] == 0 && irr_claimed(old.nvs.flash, 10, kDayNum + 2),
+          "downgrade/re-upgrade preserves valid claims even with a stale reserved cutoff");
+  }
   // History still covers the corrected day: no suppression or reset is needed.
   Sim safe;
   safe.epoch = at(419, 55);

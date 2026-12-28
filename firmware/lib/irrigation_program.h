@@ -570,11 +570,6 @@ inline bool irr_claimed(const IrrClaims& c, uint16_t slot_id, uint16_t occ_day) 
 // Roll `c` forward so today[] is `day` (yesterday's claims move to prev[]).
 inline void irr_claims_roll(IrrClaims& c, uint16_t day) {
   if (day <= c.local_day) return;
-  // Once recovery has rolled back to the corrected timeline, a new forward roll
-  // ends its fence. A later clock fault must establish its own cutoff.
-  if (c.recovery_cutoff != 0 && uint32_t(c.local_day) <= uint32_t(c.recovery_cutoff) + 1u) {
-    c.recovery_cutoff = 0;
-  }
   if (c.local_day != 0 && day == uint16_t(c.local_day + 1)) {
     std::memcpy(c.prev, c.today, sizeof(c.prev));
     c.prev_count = c.today_count;
@@ -591,8 +586,7 @@ inline void irr_claims_roll(IrrClaims& c, uint16_t day) {
 // claim whose slot_id is not in `live` (the current program's slot ids, optional)
 // is dropped first: such a slot cannot be due again.
 inline bool irr_claims_add(IrrClaims& c, uint16_t slot_id, uint16_t occ_day, const IrrProgram* live = nullptr) {
-  if (c.recovery_cutoff != 0 &&
-      (occ_day <= c.recovery_cutoff || uint32_t(c.local_day) > uint32_t(c.recovery_cutoff) + 1u)) return false;
+  if (c.recovery_cutoff != 0) return false;
   irr_claims_roll(c, occ_day);
   uint16_t* list = nullptr;
   uint8_t* n = nullptr;
@@ -2301,17 +2295,34 @@ inline void scan_and_start(IrrEngine& e, uint32_t now_ms) {
 // A forward jump may already have erased the corrected day's watering history.
 // Fence that uncertain day durably, keeping the future day so older firmware also
 // fails closed if downgraded. The first confirmed day after the original cutoff
-// can resume; repeated syncs and reboots never move that cutoff. Only schedule
+// can resume; repeated syncs and reboots never move that cutoff. This trades the
+// rest of one local day's scheduled watering for protection against replay. Only schedule
 // processing waits: active runs, Stop and the fertilizer journal keep their rules.
 inline bool irr_recover_claim_clock(IrrEngine& e, uint8_t& event, uint16_t& future_day, uint16_t& cutoff) {
   const IrrClock& clock = e.in.clock;
   if (!clock.valid) return e.claims.recovery_cutoff == 0;
+  const bool confirmed = e.in.synced_local_day == clock.local_day;
+  // A blocked occurrence may have queued under a wrong clock without ever
+  // reaching NVS. It must neither start early nor overwrite surviving history.
+  for (IrrPending& p : e.pending) {
+    if (!p.used || p.planned_epoch <= clock.epoch) continue;
+    if (!confirmed) return false;
+    p = IrrPending{};
+  }
   const bool future = uint32_t(e.claims.local_day) > uint32_t(clock.local_day) + 1u;
-  const bool fenced = e.claims.recovery_cutoff != 0 &&
-                      uint32_t(e.claims.local_day) > uint32_t(e.claims.recovery_cutoff) + 1u;
+  const bool fenced = e.claims.recovery_cutoff != 0;
   if (!future && !fenced) return true;
-  if (e.in.synced_local_day != clock.local_day) return false;
+  if (!confirmed) return false;
   future_day = e.claims.local_day;
+  cutoff = e.claims.recovery_cutoff;
+  if (!future) {
+    // Older firmware can retain the reserved word while advancing an ordinary
+    // journal. Once its history covers this day, keep every claim: a stale marker
+    // is not evidence that the valid claim lists should be reset.
+    if (!detail::commit(e, [](IrrClaims& c) { c.recovery_cutoff = 0; return true; })) return false;
+    event = 2;
+    return true;
+  }
   if (!fenced) {
     if (!detail::commit(e, [&](IrrClaims& c) {
           c.recovery_cutoff = clock.local_day;
@@ -2334,6 +2345,7 @@ inline bool irr_recover_claim_clock(IrrEngine& e, uint8_t& event, uint16_t& futu
         // Old firmware ignores the cutoff: fence yesterday's late slots in its
         // ordinary claim list too. The fertilizer journal is deliberately intact.
         for (uint8_t i = 0; i < e.prog.slot_count; ++i) c.prev[c.prev_count++] = e.prog.slots[i].slot_id;
+        c.recovery_cutoff = 0;  // the ordinary prev[] fence now survives even a downgrade/re-upgrade
         return true;
       })) return false;
   event = 2;
