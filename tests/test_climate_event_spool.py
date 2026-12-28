@@ -164,6 +164,109 @@ def test_a_soil_probe_out_of_the_soil_is_stored_as_null():
     assert all((row["soil_moisture_west"], row["soil_ec_west"]) == (100.0, 0.0) for row in rows)
 
 
+def test_invalid_humidity_loses_only_its_column_and_recovers(caplog):
+    pool = Pool()
+    for minute, humidity in enumerate((101, 65)):
+        ingestor.state.climate.update(rh_avg=humidity, temp_avg=72, vpd_avg=1.2)
+        asyncio.run(ingestor.write_climate(pool, datetime(2000, 1, 1, 0, minute, tzinfo=UTC)))
+    rows = [json.loads(call[5]) for call in pool.calls]
+    assert rows == [
+        {"rh_avg": None, "temp_avg": 72, "vpd_avg": 1.2},
+        {"rh_avg": 65, "temp_avg": 72, "vpd_avg": 1.2},
+    ]
+    assert "climate field invalid; stored null column=rh_avg" in caplog.text
+    assert "row failed schema validation" not in caplog.text
+
+
+def test_multiple_invalid_columns_leave_valid_columns_and_envelope_checked():
+    ingestor.state.climate.update(rh_avg=101, hydro_ph=-1, temp_avg=72)
+    assert ingestor._fresh_climate_sample(datetime(2000, 1, 1, tzinfo=UTC)) == {
+        "rh_avg": None,
+        "hydro_ph": None,
+        "temp_avg": 72,
+    }
+    assert ingestor._fresh_climate_sample(datetime(2000, 1, 1)) is None
+
+
+def test_climate_permanent_failure_quarantines_only_bad_record_after_three_attempts(caplog):
+    import asyncpg
+
+    for day in (1, 2):
+        ingestor._accept_climate_event(datetime(2000, 1, day, tzinfo=UTC), {"temp_avg": 70 + day})
+    spool = ingestor._get_climate_event_spool()
+    original = spool.rows()
+
+    class RejectFirst(Pool):
+        async def fetchval(self, query, *args):
+            if args[0] == original[0][1]:
+                self.calls.append(args)
+                raise asyncpg.CheckViolationError("injected permanent rejection")
+            return await super().fetchval(query, *args)
+
+    pool = RejectFirst()
+    for _ in range(2):
+        with pytest.raises(asyncpg.CheckViolationError):
+            asyncio.run(ingestor._drain_climate_event_spool(pool))
+        assert spool.rows() == original
+    asyncio.run(ingestor._drain_climate_event_spool(pool))
+    assert spool.rows() == []
+    assert list(pool.events) == [original[1][1]]
+    assert "ingestor_spool_quarantined" in caplog.text
+
+
+def test_climate_transient_failure_keeps_fifo_across_restart():
+    import asyncpg
+
+    for day in (1, 2):
+        ingestor._accept_climate_event(datetime(2000, 1, day, tzinfo=UTC), {"temp_avg": 70 + day})
+    original = ingestor._get_climate_event_spool().rows()
+
+    class Transient(Pool):
+        async def fetchval(self, query, *args):
+            self.calls.append(args)
+            raise asyncpg.InsufficientPrivilegeError("injected release failure")
+
+    pool = Transient()
+    for _ in range(4):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            asyncio.run(ingestor._drain_climate_event_spool(pool))
+    assert [call[0] for call in pool.calls] == [original[0][1]] * 4
+    ingestor._climate_event_spool.close()
+    ingestor._climate_event_spool = None
+    assert ingestor._get_climate_event_spool().rows() == original
+    recovered = Pool()
+    asyncio.run(ingestor._drain_climate_event_spool(recovered))
+    assert list(recovered.events) == [row[1] for row in original]
+
+
+def test_climate_restart_between_quarantine_and_ack_preserves_both_records(monkeypatch):
+    import asyncpg
+
+    for day in (1, 2):
+        ingestor._accept_climate_event(datetime(2000, 1, day, tzinfo=UTC), {"temp_avg": 70 + day})
+    spool = ingestor._get_climate_event_spool()
+    original = spool.rows()
+
+    class RejectFirst(Pool):
+        async def fetchval(self, query, *args):
+            if args[0] == original[0][1]:
+                raise asyncpg.NumericValueOutOfRangeError("injected permanent rejection")
+            return await super().fetchval(query, *args)
+
+    for _ in range(2):
+        with pytest.raises(asyncpg.NumericValueOutOfRangeError):
+            asyncio.run(ingestor._drain_climate_event_spool(RejectFirst()))
+    monkeypatch.setattr(spool, "acknowledge", lambda _: (_ for _ in ()).throw(OSError("ack interrupted")))
+    with pytest.raises(OSError):
+        asyncio.run(ingestor._drain_climate_event_spool(RejectFirst()))
+    spool.close()
+    ingestor._climate_event_spool = None
+    recovered = Pool()
+    asyncio.run(ingestor._drain_climate_event_spool(recovered))
+    assert list(recovered.events) == [original[1][1]]
+    assert ingestor._get_climate_event_spool().rows() == []
+
+
 def test_legacy_jsonl_is_preserved_and_blocks_activation(tmp_path, monkeypatch):
     legacy = tmp_path / "legacy.jsonl"
     legacy.write_text('{"ts":"2000-01-01T00:00:00Z","temp_avg":72}\n')

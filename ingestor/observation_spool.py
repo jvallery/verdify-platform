@@ -44,19 +44,28 @@ class ObservationSpool:
 
     async def drain(self, pool, *, on_insert=None) -> None:
         for kind, identity, event in self.queue.rows():
+            if self.queue.finish_quarantine(identity):
+                continue
             if kind not in KINDS:
                 raise ValueError("unknown observational spool kind; preserve queue")
-            async with pool.acquire() as conn:
-                inserted = await conn.fetchval(
-                    "SELECT public.fn_record_observational_source_event($1::uuid,$2::text,$3::timestamptz,$4::text,$5::uuid,$6::bigint,$7::jsonb)",
-                    identity,
-                    kind,
-                    datetime.fromisoformat(event["observed_at"]),
-                    event["greenhouse_id"],
-                    event["runtime_instance_id"],
-                    event["connection_generation"],
-                    json.dumps(event["payload"], sort_keys=True, allow_nan=False),
-                )
+            observed_at = datetime.fromisoformat(event["observed_at"])
+            payload = json.dumps(event["payload"], sort_keys=True, allow_nan=False)
+            try:
+                async with pool.acquire() as conn:
+                    inserted = await conn.fetchval(
+                        "SELECT public.fn_record_observational_source_event($1::uuid,$2::text,$3::timestamptz,$4::text,$5::uuid,$6::bigint,$7::jsonb)",
+                        identity,
+                        kind,
+                        observed_at,
+                        event["greenhouse_id"],
+                        event["runtime_instance_id"],
+                        event["connection_generation"],
+                        payload,
+                    )
+            except Exception as exc:
+                if self.queue.record_failure(identity, exc):
+                    continue
+                raise
             # PostgreSQL's atomic insert-only API binds the exact immutable UUID.
             # Cancellation/unknown commit/ack failure leave that identity queued.
             self.queue.acknowledge([identity])

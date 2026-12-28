@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1039,22 +1039,29 @@ def _get_climate_event_spool() -> SourceSpool:
 async def _drain_climate_event_spool(pool: asyncpg.Pool) -> None:
     spool = _get_climate_event_spool()
     for kind, identity, event in spool.rows():
+        if spool.finish_quarantine(identity):
+            continue
         if kind != "climate":
             raise ValueError("unsupported climate event spool record")
         row = event["row"]
         ts = _coerce_spooled_ts(row["ts"])
         payload = {key: value for key, value in row.items() if key != "ts"}
-        async with pool.acquire() as conn:
-            inserted = await conn.fetchval(
-                "SELECT public.fn_record_climate_source_event($1::uuid,$2::timestamptz,$3::text,$4::uuid,$5::bigint,$6::jsonb,$7::jsonb)",
-                identity,
-                ts,
-                event["greenhouse_id"],
-                event["runtime_instance_id"],
-                event["connection_generation"],
-                json.dumps(payload, sort_keys=True, allow_nan=False),
-                json.dumps(event["sample_provenance"], sort_keys=True, allow_nan=False),
-            )
+        try:
+            async with pool.acquire() as conn:
+                inserted = await conn.fetchval(
+                    "SELECT public.fn_record_climate_source_event($1::uuid,$2::timestamptz,$3::text,$4::uuid,$5::bigint,$6::jsonb,$7::jsonb)",
+                    identity,
+                    ts,
+                    event["greenhouse_id"],
+                    event["runtime_instance_id"],
+                    event["connection_generation"],
+                    json.dumps(payload, sort_keys=True, allow_nan=False),
+                    json.dumps(event["sample_provenance"], sort_keys=True, allow_nan=False),
+                )
+        except Exception as exc:
+            if spool.record_failure(identity, exc):
+                continue
+            raise
         # Unknown DB commit retains the same UUID and immutable payload. A retry
         # returns false, so it cannot fan out a second row or grant confirmation.
         spool.acknowledge([identity])
@@ -1145,22 +1152,24 @@ def _fresh_climate_sample(ts: datetime) -> dict[str, Any] | None:
     try:
         ClimateRow.model_validate({"ts": ts, "greenhouse_id": GREENHOUSE_ID, **merged})
     except ValidationError as e:
-        log.error(f"climate row failed schema validation: {e}")
-        shared.note_row_rejected("climate")
-        return
-
-    # Sprint 23 Phase 4b: Pydantic validation at the asyncpg boundary.
-    # Validates numeric ranges (rh 0-100, vpd 0-20, ts tz-aware, etc.).
-    # Column-name drift is guarded separately by map/schema tests because
-    # ClimateRow intentionally tolerates additive DB columns for older readers.
-    if ClimateRow is not None:
+        # Isolate only known sensor columns. Timestamp, envelope or model-level
+        # failures still reject the row; the schema itself remains unchanged.
+        for error in e.errors(include_input=False, include_url=False):
+            loc = error["loc"]
+            if (
+                len(loc) == 1
+                and loc[0] in merged
+                and loc[0] in ClimateRow.model_fields
+                and loc[0] not in {"ts", "greenhouse_id"}
+            ):
+                merged[loc[0]] = None
+                log.warning("climate field invalid; stored null column=%s reason=%s", loc[0], error["type"])
         try:
-            ClimateRow.model_validate({"ts": ts, **merged})
-        except ValidationError as e:
-            log.error("climate row failed Pydantic validation: %s", e)
-            # Continue — the write still attempts. Validation is observability,
-            # not a hard gate (yet). A future sprint will promote to fail-closed
-            # once the known-false-positive-free baseline is proven.
+            ClimateRow.model_validate({"ts": ts, "greenhouse_id": GREENHOUSE_ID, **merged})
+        except ValidationError:
+            log.error("climate row failed schema validation after field isolation")
+            shared.note_row_rejected("climate")
+            return None
 
     return merged
 
@@ -1433,47 +1442,33 @@ async def write_equipment_events(pool: asyncpg.Pool, _ts: datetime) -> None:
 
     receipts = state.pending_equipment_receipts.copy()
     state.pending_equipment_receipts.clear()
+    completed = 0
     try:
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                for receipt in receipts:
-                    payload = [
-                        {
-                            "equipment": event.equipment,
-                            "source_observed_at": event.source_observed_at.astimezone(UTC).strftime(
-                                "%Y-%m-%dT%H:%M:%S.%fZ"
-                            ),
-                            "state": event.state,
-                        }
-                        for event in receipt.events
-                    ]
-                    for event in receipt.events:
-                        EquipmentStateEvent(
-                            ts=event.source_observed_at,
-                            equipment=event.equipment,
-                            state=event.state,
-                            greenhouse_id=GREENHOUSE_ID,
-                        )
-                    await conn.fetchrow(
-                        """
-                        SELECT * FROM public.fn_record_equipment_state_source_receipt(
-                            $1::uuid, $2::timestamptz, $3::text, $4::text,
-                            $5::jsonb, $6::boolean, $7::uuid, $8::bigint,
-                            $9::text)
-                        """,
-                        receipt.receipt_id,
-                        receipt.source_observed_through,
-                        GREENHOUSE_ID,
-                        DEVICE_ID,
-                        json.dumps(payload, sort_keys=True, separators=(",", ":")),
-                        receipt.gap_requested,
-                        receipt.source_runtime_instance_id,
-                        receipt.source_connection_generation,
-                        receipt.firmware_revision,
-                    )
-        _ack_source([receipt.receipt_id for receipt in receipts])
+        spool = _durable_source_spool()
+        for receipt in receipts:
+            if spool is not None and spool.finish_quarantine(receipt.receipt_id, acknowledge=False):
+                await _store_equipment_receipt(pool, receipt, quarantine_gap=True)
+                spool.acknowledge([receipt.receipt_id])
+                completed += 1
+                _mark_equipment_source_gap("state_receipt_quarantined")
+                continue
+            try:
+                # Each receipt is atomic, not the whole batch: a refused receipt
+                # cannot roll back good neighbours or poison their transaction.
+                await _store_equipment_receipt(pool, receipt)
+            except Exception as exc:
+                if spool is not None and spool.record_failure(receipt.receipt_id, exc, acknowledge=False):
+                    await _store_equipment_receipt(pool, receipt, quarantine_gap=True)
+                    spool.acknowledge([receipt.receipt_id])
+                    completed += 1
+                    _mark_equipment_source_gap("state_receipt_quarantined")
+                    continue
+                raise
+            _ack_source([receipt.receipt_id])
+            completed += 1
+            _equipment_receipts_committed([receipt], generation, firmware_revision)
     except BaseException:
-        combined = receipts + state.pending_equipment_receipts
+        combined = receipts[completed:] + state.pending_equipment_receipts
         if (
             len(combined) > EQUIPMENT_STATE_RECEIPT_BUFFER_MAX_ROWS
             and os.environ.get("VERDIFY_SOURCE_SPOOL_ENABLED") != "1"
@@ -1488,6 +1483,60 @@ async def write_equipment_events(pool: asyncpg.Pool, _ts: datetime) -> None:
         state.pending_equipment_receipts[:] = combined
         raise
 
+
+async def _store_equipment_receipt(
+    pool: asyncpg.Pool, receipt: PendingEquipmentStateReceipt, *, quarantine_gap: bool = False
+) -> None:
+    """Commit one receipt, or an explicit missing-evidence boundary before its tail.
+
+    A gap marker retains the refused receipt's source envelope but has no events.
+    Its deterministic UUID survives a crash after DB commit and before local ack.
+    The original stays queued until the marker commits; if its envelope is also
+    refused, stop rather than inventing a barrier or claiming false continuity.
+    """
+    events = () if quarantine_gap else receipt.events
+    identity = str(uuid5(UUID(receipt.receipt_id), "quarantine-gap-v1")) if quarantine_gap else receipt.receipt_id
+    payload = [
+        {
+            "equipment": event.equipment,
+            "source_observed_at": event.source_observed_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "state": event.state,
+        }
+        for event in events
+    ]
+    for event in events:
+        EquipmentStateEvent(
+            ts=event.source_observed_at, equipment=event.equipment, state=event.state, greenhouse_id=GREENHOUSE_ID
+        )
+    try:
+        async with pool.acquire() as conn, conn.transaction():
+            await conn.fetchrow(
+                """
+                SELECT * FROM public.fn_record_equipment_state_source_receipt(
+                    $1::uuid, $2::timestamptz, $3::text, $4::text,
+                    $5::jsonb, $6::boolean, $7::uuid, $8::bigint,
+                    $9::text)
+                """,
+                identity,
+                receipt.source_observed_through,
+                GREENHOUSE_ID,
+                DEVICE_ID,
+                json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                True if quarantine_gap else receipt.gap_requested,
+                receipt.source_runtime_instance_id,
+                receipt.source_connection_generation,
+                receipt.firmware_revision,
+            )
+    except Exception:
+        if quarantine_gap:
+            log.warning("equipment quarantined receipt gap marker awaits replay; ordered tail retained")
+        raise
+
+
+def _equipment_receipts_committed(
+    receipts: list[PendingEquipmentStateReceipt], generation: int, firmware_revision: str | None
+) -> None:
+    """Only committed receipts advance host continuity or fan out events."""
     committed_gap_versions = [receipt.gap_version for receipt in receipts if receipt.gap_requested]
     if committed_gap_versions:
         state.equipment_source_committed_gap_version = max(

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import asyncpg
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ingestor"))
@@ -460,3 +461,79 @@ def test_old_log_callback_cannot_be_relabelled_after_reconnect(monkeypatch):
     monkeypatch.setitem(ingestor.shared.esp32, "state_subscription_client", old_client)
     current_callback(msg)  # Same generation, wrong subscribed client.
     assert ingestor._get_observation_spool().queue.rows() == rows
+
+
+def test_permanent_head_quarantines_on_third_attempt_then_commits_next():
+    q = ingestor._get_observation_spool()
+    identities = q.accept(EVENTS[:2], TS, "old", 7, "vallery")
+
+    class RejectFirstPool(Pool):
+        async def fetchval(self, sql, *args):
+            if args[0] == identities[0]:
+                self.calls.append(args)
+                raise asyncpg.CheckViolationError("private payload")
+            return await super().fetchval(sql, *args)
+
+    pool = RejectFirstPool()
+    published = []
+    for _ in range(2):
+        with pytest.raises(asyncpg.CheckViolationError):
+            asyncio.run(q.drain(pool))
+        assert [r[1] for r in q.queue.rows()] == identities
+    asyncio.run(q.drain(pool, on_insert=lambda *args: published.append(args)))
+    assert [call[0] for call in pool.calls] == [identities[0]] * 3 + [identities[1]]
+    assert list(pool.committed) == [identities[1]]
+    assert [r["identity"] for r in q.queue.quarantine_rows()] == identities[:1]
+    assert q.queue.rows() == []
+    assert published == [("override", TS, EVENTS[1][1])]
+
+
+def test_transient_head_keeps_fifo_after_repeated_failures():
+    q = ingestor._get_observation_spool()
+    identities = q.accept(EVENTS[:2], TS, "old", 7, "vallery")
+    pool = Pool(asyncpg.InsufficientPrivilegeError())
+    for _ in range(4):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            asyncio.run(q.drain(pool))
+    assert [call[0] for call in pool.calls] == [identities[0]] * 4
+    assert q.queue.quarantine_rows() == []
+    pool.failure = None
+    asyncio.run(q.drain(pool))
+    assert [call[0] for call in pool.calls[-2:]] == identities
+
+
+def test_restart_after_quarantine_before_ack_skips_database_attempt(tmp_path, monkeypatch):
+    path = tmp_path / "restart.sqlite"
+    q = ObservationSpool(path)
+    identities = q.accept(EVENTS[:2], TS, "old", 7, "vallery")
+    pool = Pool(asyncpg.CheckViolationError())
+    for _ in range(2):
+        with pytest.raises(asyncpg.CheckViolationError):
+            asyncio.run(q.drain(pool))
+    monkeypatch.setattr(q.queue, "acknowledge", lambda _: (_ for _ in ()).throw(OSError("ack failed")))
+    with pytest.raises(OSError, match="ack failed"):
+        asyncio.run(q.drain(pool))
+    q.queue.close()
+    q = ObservationSpool(path)
+    pool = Pool()
+    asyncio.run(q.drain(pool))
+    assert list(pool.committed) == identities[1:]
+    assert q.queue.rows() == []
+    assert [row["identity"] for row in q.queue.quarantine_rows()] == identities[:1]
+    q.queue.close()
+
+
+def test_post_commit_callback_exception_is_not_a_database_rejection():
+    q = ingestor._get_observation_spool()
+    identities = q.accept(EVENTS[:2], TS, "old", 7, "vallery")
+
+    def failed_callback(*_):
+        raise asyncpg.CheckViolationError("local callback failure")
+
+    pool = Pool()
+    with pytest.raises(asyncpg.CheckViolationError):
+        asyncio.run(q.drain(pool, on_insert=failed_callback))
+    assert list(pool.committed) == identities[:1]
+    assert [row[1] for row in q.queue.rows()] == identities[1:]
+    assert q.queue.quarantine_rows() == []
+    assert q.queue.conn.execute("SELECT * FROM source_attempts").fetchall() == []
