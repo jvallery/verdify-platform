@@ -1071,16 +1071,16 @@ interval:
           {
             static RelayChip relay_chips[kRelayChips];
             auto send_again = [](auto *chip, esphome::switch_::Switch *one_relay) {
-              if (!chip->is_failed()) {
-                one_relay->control(one_relay->state);
-                return;
+              // The driver gave the chip up at its setup and drops every write. Once it answers a plain read (for which
+              // ESPHome logs nothing), set it up again: the driver kept the commanded outputs and writes them.
+              if (chip->is_failed()) {
+                uint8_t outputs = 0;
+                if (chip->read(&outputs, 1) != esphome::i2c::ERROR_OK) return;
+                chip->reset_to_construction_state();
+                chip->setup();
               }
-              // The driver gave the chip up at its setup and drops every write. Once it answers a plain read (which
-              // logs nothing while it does not), set it up again: the driver kept the commanded outputs and writes them.
-              uint8_t outputs = 0;
-              if (chip->read(&outputs, 1) != esphome::i2c::ERROR_OK) return;
-              chip->reset_to_construction_state();
-              chip->setup();
+              // Last, a write: the setup ends with a read, which would hide a write that failed.
+              one_relay->control(one_relay->state);
             };
             if (relay_chip_step(relay_chips[0], now_ms, relay_chip_failed[0])) send_again(id(pcf_out_1), id(west_wall_mister));
             if (relay_chip_step(relay_chips[1], now_ms, relay_chip_failed[1])) send_again(id(pcf_out_2), id(fan1_rly));

@@ -95,7 +95,7 @@ int main() {
   assert(relay_chips_down == 1 && c1.setups == 0 && c1.writes == 1);
   assert(gh_relay_chips.last == "{\"v\":1,\"down\":[\"0x21\"],\"failed_passes\":[31,2]}");
   c1.silent = false;
-  pass(t += 1000); assert(c1.setups == 1 && !c1.failed);
+  pass(t += 1000); assert(c1.setups == 1 && !c1.failed && c1.writes == 2);
   pass(t += 1000); assert(relay_chips_down == 0 && gh_relay_chips.n == 3);
 }
 """
