@@ -9,9 +9,11 @@ import pytest
 
 from verdify_public.grafana_public import CATALOG, BoundedWork, panel_metadata, public_panel, render_parameters
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def test_exactly_approved_catalog_and_source_panels():
-    root = Path(__file__).resolve().parents[1]
+    root = ROOT
     assert len(CATALOG) == 20
     assert CATALOG == json.loads((root / "site/quartz/plugins/transformers/grafana-public-shares.json").read_text())
     for uid, row in CATALOG.items():
@@ -41,7 +43,7 @@ FOLDED_STATE = "CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE
 
 
 def _public_panels():
-    root = Path(__file__).resolve().parents[1]
+    root = ROOT
 
     def flat(panels):
         for panel in panels:
@@ -143,3 +145,53 @@ def test_saved_calendar_date_math_is_preserved(value):
 def test_calendar_date_math_cannot_carry_paths_or_queries(value):
     with pytest.raises(ValueError):
         render_parameters("site-home", CATALOG["site-home"]["panels"][0], {"from": value})
+
+
+def test_controller_state_mappings():
+    header = (ROOT / "firmware/lib/greenhouse_types.h").read_text()
+
+    def names(array):
+        body = header.split(f"{array}[] = {{", 1)[1].split("}", 1)[0]
+        return set(re.findall(r'"([A-Z0-9_]+)"', body))
+
+    modes = names("MODE_NAMES")
+    # controls.yaml publishes the stage suffix while SEALED_MIST is active.
+    stages = {f"SEALED_MIST_{stage}" for stage in names("MIST_NAMES")}
+    for dashboard, panel_id in (
+        ("dashboards/site-home", 118),
+        ("dashboards/site-evidence-operations", 4),
+        ("dashboards/site-intelligence-data", 102),
+        ("provisioning/dashboards/json/hydroponics", 903),
+    ):
+        panels = json.loads((ROOT / f"grafana/{dashboard}.json").read_text())["panels"]
+        panel = next(p for p in panels if p.get("id") == panel_id)
+        sql = panel["targets"][0]["rawSql"]
+        rows = re.findall(r"\('([A-Z0-9_]+)', (\d+)\)", sql)
+        assert {name for name, _ in rows} == modes | stages, dashboard
+        assert len(rows) == len({code for _, code in rows}) == len(modes | stages)
+        options = panel["fieldConfig"]["defaults"]["mappings"][0]["options"]
+        assert {key: value["text"] for key, value in options.items()} == {
+            "-1": "STALE",
+            "0": "UNKNOWN",
+            **{code: name for name, code in rows},
+        }, dashboard
+
+
+def test_dashboard_links_resolve_and_public_links_stay_public():
+    root = ROOT / "grafana"
+    dashboards = {}
+    for folder in (root / "dashboards", root / "provisioning/dashboards/json"):
+        for path in folder.glob("*.json"):
+            dashboard = json.loads(path.read_text())
+            dashboards[dashboard["uid"]] = dashboard
+
+    shares = {f"/public-dashboards/{row['token']}": uid for uid, row in CATALOG.items()}
+    assert dashboards["greenhouse-weather"]["links"]
+    for uid, dashboard in dashboards.items():
+        for link in dashboard.get("links", []):
+            url = urlsplit(link["url"])
+            assert url.netloc in ("", "graphs.verdify.ai"), (uid, link)
+            if uid in CATALOG or url.path.startswith("/public-dashboards/"):
+                assert shares.get(url.path) in dashboards, (uid, link)
+            else:
+                assert url.path.startswith("/d/") and url.path.split("/")[2] in dashboards, (uid, link)

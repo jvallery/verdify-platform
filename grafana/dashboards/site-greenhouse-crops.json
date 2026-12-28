@@ -1308,7 +1308,7 @@
       "transparent": true
     },
     {
-      "description": "Shows current or recent botrytis disease risk based on greenhouse conditions.",
+      "description": "Percentage of samples with humidity above 85% and temperature from 60 to 80\u00b0F. The right axis totals minutes with at least one such sample in each hour, expressed in hours.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1330,7 +1330,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Consecutive Hours"
+              "options": "Flagged Hours"
             },
             "properties": [
               {
@@ -1339,7 +1339,7 @@
               },
               {
                 "id": "unit",
-                "value": "short"
+                "value": "h"
               },
               {
                 "id": "color",
@@ -1351,6 +1351,10 @@
               {
                 "id": "custom.axisLabel",
                 "value": "Hours"
+              },
+              {
+                "id": "decimals",
+                "value": 2
               }
             ]
           },
@@ -1402,7 +1406,7 @@
         },
         {
           "format": "time_series",
-          "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Consecutive Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
+          "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Flagged Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
           "refId": "B",
           "datasource": {
             "type": "grafana-postgresql-datasource",
@@ -1410,7 +1414,7 @@
           }
         }
       ],
-      "title": "Botrytis Risk",
+      "title": "Botrytis Risk by Hour (Last 24 Hours)",
       "type": "timeseries",
       "transparent": true,
       "datasource": {

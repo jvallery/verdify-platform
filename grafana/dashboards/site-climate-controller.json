@@ -16,7 +16,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT wifi_rssi AS \"dBm\" FROM diagnostics ORDER BY ts DESC LIMIT 1",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE wifi_rssi END AS \"dBm\" FROM diagnostics WHERE wifi_rssi IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -43,7 +43,18 @@
                 "value": -60
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "transparent": true,
@@ -54,7 +65,8 @@
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
-      }
+      },
+      "description": "STALE means the reading is over five minutes old."
     },
     {
       "id": 11,
@@ -68,7 +80,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT ROUND(heap_bytes::numeric, 0) AS \"KB\" FROM diagnostics ORDER BY ts DESC LIMIT 1",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE ROUND(heap_bytes::numeric, 0) END AS \"KB\" FROM diagnostics WHERE heap_bytes IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -95,7 +107,18 @@
                 "value": 50
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "transparent": true,
@@ -106,7 +129,8 @@
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
-      }
+      },
+      "description": "STALE means the reading is over five minutes old."
     },
     {
       "id": 12,
@@ -120,7 +144,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT uptime_s FROM diagnostics ORDER BY ts DESC LIMIT 1",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE uptime_s END AS \"Uptime\" FROM diagnostics WHERE uptime_s IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -131,7 +155,18 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "s",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "transparent": true,
@@ -142,7 +177,8 @@
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
-      }
+      },
+      "description": "STALE means the reading is over five minutes old."
     },
     {
       "id": 13,
@@ -260,7 +296,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT COALESCE((SELECT reset_reason FROM diagnostics WHERE reset_reason IS NOT NULL ORDER BY ts DESC LIMIT 1), 'none') AS reset_reason",
+          "rawSql": "SELECT CASE WHEN ts < now() - interval '5 minutes' THEN 'STALE: ' ELSE '' END || reset_reason AS \"Last report\"\nFROM diagnostics WHERE reset_reason IS NOT NULL ORDER BY ts DESC LIMIT 1",
           "refId": "A",
           "format": "table",
           "datasource": {
@@ -276,7 +312,8 @@
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
-      }
+      },
+      "description": "Last reported reset reason. STALE means the report is over five minutes old."
     },
     {
       "id": 16,
@@ -2764,7 +2801,7 @@
       }
     },
     {
-      "description": "Shows planning behavior, compliance, or planning outcomes over time.",
+      "description": "Archived entries from the retired planner. Times are local to Denver.",
       "gridPos": {
         "h": 8,
         "w": 6,
@@ -2782,11 +2819,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'MM/DD HH:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
+          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD HH24:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
           "refId": "A"
         }
       ],
-      "title": "Last 10 Plans",
+      "title": "Planner History \u00b7 Plans and Scores",
       "type": "table",
       "transparent": true,
       "datasource": {

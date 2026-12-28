@@ -45,7 +45,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_moisture_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
+          "rawSql": "SELECT ts AS time, soil_moisture_south_1 AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_south_1') AND ts > now() - interval '5 minutes' AND soil_moisture_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
         }
       ],
       "title": "South Wall Moisture",
@@ -100,7 +100,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT ts AS time, soil_temp_south_1 AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_temp_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
+          "rawSql": "SELECT ts AS time, soil_temp_south_1 AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_south_1') AND ts > now() - interval '5 minutes' AND soil_temp_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
         }
       ],
       "title": "South Wall Temperature",
@@ -135,7 +135,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT ts AS time, soil_ec_south_1 AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_ec_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
+          "rawSql": "SELECT ts AS time, soil_ec_south_1 AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_south_1') AND ts > now() - interval '5 minutes' AND soil_ec_south_1 IS NOT NULL ORDER BY ts DESC LIMIT 1"
         }
       ],
       "title": "South Wall EC",
@@ -192,7 +192,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT ts AS time, soil_moisture_west AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_moisture_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
+          "rawSql": "SELECT ts AS time, soil_moisture_west AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') AND ts > now() - interval '5 minutes' AND soil_moisture_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
         }
       ],
       "title": "West Wall Moisture",
@@ -248,7 +248,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT ts AS time, soil_temp_west AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_temp_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
+          "rawSql": "SELECT ts AS time, soil_temp_west AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_west') AND ts > now() - interval '5 minutes' AND soil_temp_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
         }
       ],
       "title": "West Wall Temperature",
@@ -284,7 +284,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT ts AS time, soil_ec_west AS value FROM climate WHERE ts > now() - interval '5 minutes' AND soil_ec_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
+          "rawSql": "SELECT ts AS time, soil_ec_west AS value FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_west') AND ts > now() - interval '5 minutes' AND soil_ec_west IS NOT NULL ORDER BY ts DESC LIMIT 1"
         }
       ],
       "title": "West Wall EC",
@@ -330,8 +330,19 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_moisture_south_1 AS \"South Wall\", soil_moisture_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_moisture_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_south_1') AND $__timeFilter(ts) ORDER BY ts",
           "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__time(ts), soil_moisture_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_west') AND $__timeFilter(ts) ORDER BY ts",
+          "refId": "B",
           "editorMode": "code",
           "rawQuery": true
         }
@@ -386,8 +397,19 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_temp_south_1 AS \"South Wall\", soil_temp_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_temp_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_south_1') AND $__timeFilter(ts) ORDER BY ts",
           "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__time(ts), soil_temp_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_temp_west') AND $__timeFilter(ts) ORDER BY ts",
+          "refId": "B",
           "editorMode": "code",
           "rawQuery": true
         }
@@ -441,8 +463,19 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_ec_south_1 AS \"South Wall\", soil_ec_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_ec_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_south_1') AND $__timeFilter(ts) ORDER BY ts",
           "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__time(ts), soil_ec_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ec_west') AND $__timeFilter(ts) ORDER BY ts",
+          "refId": "B",
           "editorMode": "code",
           "rawQuery": true
         }
@@ -496,8 +529,19 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_ph_south_1 AS \"South Wall\", soil_ph_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_ph_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ph_south_1') AND $__timeFilter(ts) ORDER BY ts",
           "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__time(ts), soil_ph_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_ph_west') AND $__timeFilter(ts) ORDER BY ts",
+          "refId": "B",
           "editorMode": "code",
           "rawQuery": true
         }
@@ -551,8 +595,19 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_salinity_south_1 AS \"South Wall\", soil_salinity_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_salinity_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_salinity_south_1') AND $__timeFilter(ts) ORDER BY ts",
           "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__time(ts), soil_salinity_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_salinity_west') AND $__timeFilter(ts) ORDER BY ts",
+          "refId": "B",
           "editorMode": "code",
           "rawQuery": true
         }
@@ -606,8 +661,19 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT $__time(ts), soil_tds_south_1 AS \"South Wall\", soil_tds_west AS \"West Wall\" FROM climate WHERE $__timeFilter(ts) ORDER BY ts",
+          "rawSql": "SELECT $__time(ts), soil_tds_south_1 AS \"South Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_tds_south_1') AND $__timeFilter(ts) ORDER BY ts",
           "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "verdify-tsdb"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__time(ts), soil_tds_west AS \"West Wall\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_tds_west') AND $__timeFilter(ts) ORDER BY ts",
+          "refId": "B",
           "editorMode": "code",
           "rawQuery": true
         }
@@ -716,7 +782,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT time_bucket('15 minutes', ts) AS time, avg(soil_moisture_south_1) AS \"South Wall Moisture (%)\", avg(vpd_south) AS \"South Air VPD (kPa)\" FROM climate WHERE $__timeFilter(ts) AND soil_moisture_south_1 IS NOT NULL GROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT time_bucket('15 minutes', ts) AS time, avg(soil_moisture_south_1) AS \"South Wall Moisture (%)\", avg(vpd_south) AS \"South Air VPD (kPa)\" FROM climate WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.soil_moisture_south_1') AND $__timeFilter(ts) AND soil_moisture_south_1 IS NOT NULL GROUP BY 1 ORDER BY 1"
         }
       ],
       "title": "Soil Moisture vs Air VPD",

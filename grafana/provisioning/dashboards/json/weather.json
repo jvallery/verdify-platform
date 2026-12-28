@@ -80,20 +80,20 @@
   },
   "links": [
     {
-      "title": "Live Operations",
-      "url": "/d/greenhouse-live-ops",
+      "title": "Operations",
+      "url": "/public-dashboards/60e5f9c5fe1f4b06be4f6a9cf024eaf3",
       "type": "link",
       "icon": "dashboard"
     },
     {
-      "title": "Plant Health",
-      "url": "/d/greenhouse-plant-health",
+      "title": "Crops",
+      "url": "/public-dashboards/7888b18824aa4c1791659f869d0635d7",
       "type": "link",
       "icon": "dashboard"
     },
     {
       "title": "Lighting",
-      "url": "/d/greenhouse-lighting",
+      "url": "/public-dashboards/de06dccf051e4f539da863f8293a9a18",
       "type": "link",
       "icon": "dashboard"
     }
@@ -834,8 +834,8 @@
     {
       "id": 21,
       "type": "timeseries",
-      "title": "Soil Temperature (Forecast)",
-      "description": "Open-Meteo soil surface temp (0cm depth). No local probe yet.",
+      "title": "Outdoor Soil Surface Temperature (Forecast)",
+      "description": "Open-Meteo forecast at 0 cm outdoors. Greenhouse probes measure soil inside the house.",
       "gridPos": {
         "h": 9,
         "w": 8,
@@ -3518,7 +3518,7 @@
     {
       "id": 910,
       "type": "stat",
-      "title": "Forecast Bias (7d)",
+      "title": "Outdoor Temperature Forecast Bias (7d)",
       "gridPos": {
         "h": 4,
         "w": 6,
@@ -3534,24 +3534,8 @@
           "unit": "fahrenheit",
           "decimals": 1,
           "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#73BF69",
-                "value": null
-              },
-              {
-                "color": "#FDD835",
-                "value": -3
-              },
-              {
-                "color": "#EF5350",
-                "value": -5
-              }
-            ]
+            "mode": "fixed",
+            "fixedColor": "blue"
           }
         }
       },
@@ -3574,12 +3558,12 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "SELECT now() AS time, avg_error AS \"Bias\" FROM fn_forecast_correction('temp_f', 24)",
+          "rawSql": "SELECT now() AS time, avg_error AS \"Forecast \u2212 observed\" FROM fn_forecast_correction('temp_f', 24)",
           "format": "table",
           "refId": "A"
         }
       ],
-      "description": "Shows forecast data and how it relates to greenhouse conditions.",
+      "description": "Mean forecast minus observed outdoor temperature over the past seven days. Each hour uses the latest forecast issued up to 24 hours ahead. Positive values mean the forecast was too warm.",
       "transparent": true
     }
   ],

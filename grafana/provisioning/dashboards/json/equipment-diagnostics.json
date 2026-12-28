@@ -3891,7 +3891,7 @@
           "refId": "C"
         }
       ],
-      "description": "Mister runtime by zone; useful for confirming south-first/west-second prioritization and center underperformance.",
+      "description": "Total hours each mister ran, summed from daily summaries for the selected days.",
       "transparent": true
     }
   ],

@@ -9,7 +9,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Shows temperature conditions for the greenhouse.",
+      "description": "Shows temperature conditions for the greenhouse. STALE means the reading is over five minutes old.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -37,7 +37,18 @@
               }
             ]
           },
-          "unit": "fahrenheit"
+          "unit": "fahrenheit",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "gridPos": {
@@ -67,7 +78,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, temp_avg AS \"Temp\" FROM v_greenhouse_now",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE temp_avg END AS \"Temp\" FROM v_greenhouse_now",
           "refId": "A"
         }
       ],
@@ -1207,7 +1218,7 @@
       "transparent": true
     },
     {
-      "description": "Shows current or recent botrytis disease risk based on greenhouse conditions.",
+      "description": "Percentage of samples with humidity above 85% and temperature from 60 to 80\u00b0F. The right axis totals minutes with at least one such sample in each hour, expressed in hours.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1223,7 +1234,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Consecutive Hours"
+              "options": "Flagged Hours"
             },
             "properties": [
               {
@@ -1232,11 +1243,15 @@
               },
               {
                 "id": "unit",
-                "value": "short"
+                "value": "h"
               },
               {
                 "id": "custom.axisLabel",
                 "value": "Hours"
+              },
+              {
+                "id": "decimals",
+                "value": 2
               }
             ]
           }
@@ -1272,7 +1287,7 @@
         },
         {
           "format": "time_series",
-          "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Consecutive Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
+          "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Flagged Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
           "refId": "B",
           "datasource": {
             "type": "grafana-postgresql-datasource",
@@ -1280,7 +1295,7 @@
           }
         }
       ],
-      "title": "Botrytis Risk",
+      "title": "Botrytis Risk by Hour (Last 24 Hours)",
       "type": "timeseries",
       "transparent": true,
       "datasource": {
@@ -2260,7 +2275,7 @@
       "transparent": true
     },
     {
-      "description": "Shows current or recent botrytis disease risk based on greenhouse conditions.",
+      "description": "Percentage of samples with humidity above 85% and temperature from 60 to 80\u00b0F. The right axis totals minutes with at least one such sample in each hour, expressed in hours.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -2276,7 +2291,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Consecutive Hours"
+              "options": "Flagged Hours"
             },
             "properties": [
               {
@@ -2285,11 +2300,15 @@
               },
               {
                 "id": "unit",
-                "value": "short"
+                "value": "h"
               },
               {
                 "id": "custom.axisLabel",
                 "value": "Hours"
+              },
+              {
+                "id": "decimals",
+                "value": 2
               }
             ]
           }
@@ -2325,7 +2344,7 @@
         },
         {
           "format": "time_series",
-          "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Consecutive Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
+          "rawSql": "SELECT $__time(hour), botrytis_consecutive_hours AS \"Flagged Hours\" FROM v_disease_risk WHERE $__timeFilter(hour) ORDER BY hour",
           "refId": "B",
           "datasource": {
             "type": "grafana-postgresql-datasource",
@@ -2333,7 +2352,7 @@
           }
         }
       ],
-      "title": "Botrytis Risk",
+      "title": "Botrytis Risk by Hour (Last 24 Hours)",
       "type": "timeseries",
       "transparent": true,
       "datasource": {
@@ -5501,7 +5520,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Shows temperature conditions for the greenhouse.",
+      "description": "Shows temperature conditions for the greenhouse. STALE means the reading is over five minutes old.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -5529,7 +5548,18 @@
               }
             ]
           },
-          "unit": "fahrenheit"
+          "unit": "fahrenheit",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "gridPos": {
@@ -5559,7 +5589,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, temp_avg AS \"Temp\" FROM v_greenhouse_now",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE temp_avg END AS \"Temp\" FROM v_greenhouse_now",
           "refId": "A"
         }
       ],

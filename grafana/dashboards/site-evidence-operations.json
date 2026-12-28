@@ -22,7 +22,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Shows temperature conditions for the greenhouse.",
+      "description": "Shows temperature conditions for the greenhouse. STALE means the reading is over five minutes old.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -50,7 +50,18 @@
               }
             ]
           },
-          "unit": "fahrenheit"
+          "unit": "fahrenheit",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "gridPos": {
@@ -80,7 +91,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, temp_avg AS \"Temp\" FROM v_greenhouse_now",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE temp_avg END AS \"Temp\" FROM v_greenhouse_now",
           "refId": "A"
         }
       ],
@@ -93,7 +104,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Shows vapor pressure deficit, one of the most important plant-stress metrics.",
+      "description": "Shows vapor pressure deficit, one of the most important plant-stress metrics. STALE means the reading is over five minutes old.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -122,7 +133,18 @@
               }
             ]
           },
-          "unit": "pressurekpa"
+          "unit": "pressurekpa",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "gridPos": {
@@ -152,7 +174,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, vpd_avg AS \"VPD\" FROM v_greenhouse_now",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE vpd_avg END AS \"VPD\" FROM v_greenhouse_now",
           "refId": "A"
         }
       ],
@@ -161,43 +183,22 @@
       "transparent": true
     },
     {
-      "description": "Current ESP32 controller state rendered through numeric value mappings so Grafana static images do not drop string-only stats.",
+      "description": "The controller reports mode changes only. STALE means the climate snapshot is over five minutes old.",
       "fieldConfig": {
         "defaults": {
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#EF5350",
-                "value": null
-              },
-              {
-                "color": "#73BF69",
-                "value": 1
-              },
-              {
-                "color": "#2196F3",
-                "value": 2
-              },
-              {
-                "color": "#FF9800",
-                "value": 12
-              },
-              {
-                "color": "#EF5350",
-                "value": 24
-              }
-            ]
-          },
           "unit": "none",
           "decimals": 0,
           "mappings": [
             {
               "type": "value",
               "options": {
+                "-1": {
+                  "text": "STALE",
+                  "color": "orange"
+                },
                 "0": {
                   "text": "UNKNOWN",
-                  "color": "#26A69A"
+                  "color": "dark-red"
                 },
                 "1": {
                   "text": "IDLE",
@@ -216,90 +217,43 @@
                   "color": "#42A5F5"
                 },
                 "5": {
-                  "text": "SEALED_MIST_S1",
+                  "text": "SEALED_MIST",
                   "color": "#2196F3"
                 },
                 "6": {
-                  "text": "SEALED_MIST_S2",
+                  "text": "SEALED_MIST_S1",
                   "color": "#2196F3"
                 },
                 "7": {
-                  "text": "SEALED_MIST_FOG",
+                  "text": "SEALED_MIST_S2",
                   "color": "#2196F3"
                 },
                 "8": {
-                  "text": "SEALED_MIST_WATCH",
+                  "text": "SEALED_MIST_FOG",
                   "color": "#2196F3"
                 },
                 "9": {
-                  "text": "TEMP_IDLE_HUM_IDLE",
-                  "color": "#26A69A"
+                  "text": "SEALED_MIST_WATCH",
+                  "color": "#2196F3"
                 },
                 "10": {
-                  "text": "TEMP_IDLE_HUMID_S1",
-                  "color": "#26A69A"
-                },
-                "11": {
-                  "text": "TEMP_IDLE_VPD_WATCH",
-                  "color": "#AB47BC"
-                },
-                "12": {
-                  "text": "HEAT_S1_HUM_IDLE",
-                  "color": "#FF9800"
-                },
-                "13": {
-                  "text": "HEAT_S1_HUMID_S1",
-                  "color": "#FF9800"
-                },
-                "14": {
-                  "text": "HEAT_S1_VPD_WATCH",
-                  "color": "#FF9800"
-                },
-                "15": {
-                  "text": "HEAT_S2_HUM_IDLE",
-                  "color": "#FF9800"
-                },
-                "16": {
-                  "text": "HEAT_S2_HUMID_S1",
-                  "color": "#FF9800"
-                },
-                "17": {
-                  "text": "HEAT_S2_VPD_WATCH",
-                  "color": "#FF9800"
-                },
-                "18": {
-                  "text": "COOL_S1_HUM_IDLE",
-                  "color": "#42A5F5"
-                },
-                "19": {
-                  "text": "COOL_S1_HUMID_S1",
-                  "color": "#42A5F5"
-                },
-                "20": {
-                  "text": "COOL_S1_HUMID_S2",
-                  "color": "#42A5F5"
-                },
-                "21": {
-                  "text": "COOL_S1_VPD_WATCH",
-                  "color": "#42A5F5"
-                },
-                "22": {
-                  "text": "COOL_S2_HUMID_S1",
-                  "color": "#42A5F5"
-                },
-                "23": {
-                  "text": "COOL_S2_HUMID_S2",
-                  "color": "#42A5F5"
-                },
-                "24": {
                   "text": "SAFETY_COOL",
                   "color": "#42A5F5"
+                },
+                "11": {
+                  "text": "SAFETY_HEAT",
+                  "color": "orange"
+                },
+                "12": {
+                  "text": "SENSOR_FAULT",
+                  "color": "red"
                 }
               }
             }
           ],
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "text"
           }
         }
       },
@@ -329,7 +283,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "WITH state_map(state, code) AS (\n  VALUES\n    ('IDLE', 1),\n    ('VENTILATE', 2),\n    ('THERMAL_RELIEF', 3),\n    ('DEHUM_VENT', 4),\n    ('SEALED_MIST_S1', 5),\n    ('SEALED_MIST_S2', 6),\n    ('SEALED_MIST_FOG', 7),\n    ('SEALED_MIST_WATCH', 8),\n    ('TEMP_IDLE_HUM_IDLE', 9),\n    ('TEMP_IDLE_HUMID_S1', 10),\n    ('TEMP_IDLE_VPD_WATCH', 11),\n    ('HEAT_S1_HUM_IDLE', 12),\n    ('HEAT_S1_HUMID_S1', 13),\n    ('HEAT_S1_VPD_WATCH', 14),\n    ('HEAT_S2_HUM_IDLE', 15),\n    ('HEAT_S2_HUMID_S1', 16),\n    ('HEAT_S2_VPD_WATCH', 17),\n    ('COOL_S1_HUM_IDLE', 18),\n    ('COOL_S1_HUMID_S1', 19),\n    ('COOL_S1_HUMID_S2', 20),\n    ('COOL_S1_VPD_WATCH', 21),\n    ('COOL_S2_HUMID_S1', 22),\n    ('COOL_S2_HUMID_S2', 23),\n    ('SAFETY_COOL', 24)\n)\nSELECT\n  now() AS time,\n  COALESCE((\n    SELECT sm.code\n    FROM v_greenhouse_now g\n    LEFT JOIN state_map sm ON sm.state = g.state\n    LIMIT 1\n  ), 0) AS \"State\";",
+          "rawSql": "WITH state_map(state, code) AS (\n  VALUES\n    ('IDLE', 1),\n    ('VENTILATE', 2),\n    ('THERMAL_RELIEF', 3),\n    ('DEHUM_VENT', 4),\n    ('SEALED_MIST', 5),\n    ('SEALED_MIST_S1', 6),\n    ('SEALED_MIST_S2', 7),\n    ('SEALED_MIST_FOG', 8),\n    ('SEALED_MIST_WATCH', 9),\n    ('SAFETY_COOL', 10),\n    ('SAFETY_HEAT', 11),\n    ('SENSOR_FAULT', 12)\n)\nSELECT g.ts AS time,\n  CASE WHEN g.ts < now() - interval '5 minutes' THEN -1 ELSE COALESCE(sm.code, 0) END AS \"State\"\nFROM v_greenhouse_now g\nLEFT JOIN state_map sm ON sm.state = g.state",
           "refId": "A"
         }
       ],
@@ -890,7 +844,7 @@
       }
     },
     {
-      "description": "Shows planning behavior, compliance, or planning outcomes over time.",
+      "description": "Archived entries from the retired planner. Times are local to Denver.",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -908,11 +862,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'MM/DD HH:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
+          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD HH24:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
           "refId": "A"
         }
       ],
-      "title": "Last 10 Plans",
+      "title": "Planner History \u00b7 Plans and Scores",
       "type": "table",
       "transparent": true,
       "datasource": {
@@ -925,7 +879,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Marks watchdog and panic resets so reliability problems are visible instead of hidden in logs.",
+      "description": "One mark at the first report after a restart, detected from controller uptime. Includes watchdog, panic and brown-out resets.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -936,9 +890,9 @@
             "axisCenteredZero": false,
             "axisColorMode": "text",
             "axisLabel": "",
-            "axisPlacement": "auto",
-            "drawStyle": "line",
-            "fillOpacity": 10,
+            "axisPlacement": "hidden",
+            "drawStyle": "points",
+            "fillOpacity": 0,
             "gradientMode": "none",
             "hideFrom": {
               "legend": false,
@@ -946,10 +900,10 @@
               "viz": false
             },
             "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "pointSize": 3,
-            "showPoints": "never",
-            "spanNulls": true,
+            "lineWidth": 0,
+            "pointSize": 9,
+            "showPoints": "always",
+            "spanNulls": false,
             "stacking": {
               "group": "A",
               "mode": "none"
@@ -975,62 +929,7 @@
           },
           "unit": "short"
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Task WDT"
-            },
-            "properties": [
-              {
-                "id": "custom.drawStyle",
-                "value": "bars"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 35
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#EF5350",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.axisSoftMin",
-                "value": 0
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Guru/Panic"
-            },
-            "properties": [
-              {
-                "id": "custom.drawStyle",
-                "value": "bars"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 35
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "#F4511E",
-                  "mode": "fixed"
-                }
-              },
-              {
-                "id": "custom.axisSoftMin",
-                "value": 0
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1060,36 +959,8 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time, CASE WHEN reset_reason='Task WDT' THEN 1 ELSE 0 END AS \"Task WDT\" FROM diagnostics WHERE ts > now() - interval '14 days' ORDER BY 1",
+          "rawSql": "WITH reports AS (\n  SELECT ts, greenhouse_id, uptime_s, ts - make_interval(secs => uptime_s) AS boot,\n         lag(uptime_s) OVER w AS prior_uptime,\n         lag(ts) OVER w AS prior_ts\n  FROM diagnostics\n  WHERE $__timeFilter(ts) AND uptime_s IS NOT NULL\n  WINDOW w AS (PARTITION BY greenhouse_id ORDER BY ts)\n), restarts AS (\n  SELECT *, lead(boot) OVER (PARTITION BY greenhouse_id ORDER BY ts) AS next_boot\n  FROM reports\n  WHERE uptime_s < prior_uptime OR boot > coalesce(prior_ts, $__timeFrom()::timestamptz)\n)\nSELECT r.ts AS time,\n       CASE WHEN reset_reason = 'Task WDT' THEN 1 END AS \"Task WDT\",\n       CASE WHEN reset_reason = 'Interrupt WDT' THEN 1 END AS \"Interrupt WDT\",\n       CASE WHEN reset_reason = 'Other WDT' THEN 1 END AS \"Other WDT\",\n       CASE WHEN reset_reason = 'Guru/Panic' THEN 1 END AS \"Guru/Panic\",\n       CASE WHEN reset_reason = 'Brown-out' THEN 1 END AS \"Brown-out\"\nFROM restarts r\nCROSS JOIN LATERAL (\n  SELECT d.reset_reason FROM diagnostics d\n  WHERE d.greenhouse_id = r.greenhouse_id AND d.reset_reason IS NOT NULL\n    AND d.ts >= r.boot AND d.ts <= r.ts + interval '30 minutes'\n    AND (r.next_boot IS NULL OR d.ts < r.next_boot)\n  ORDER BY d.ts LIMIT 1\n) reason\nORDER BY r.ts",
           "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "verdify-tsdb"
-          },
-          "editorMode": "code",
-          "format": "time_series",
-          "rawQuery": true,
-          "rawSql": "SELECT ts AS time, CASE WHEN reset_reason='Guru/Panic' THEN 1 ELSE 0 END AS \"Guru/Panic\" FROM diagnostics WHERE ts > now() - interval '14 days' ORDER BY 1",
-          "refId": "B",
           "sql": {
             "columns": [
               {
@@ -1109,7 +980,7 @@
           }
         }
       ],
-      "title": "Reset Reasons Over Time",
+      "title": "Controller Fault Resets",
       "type": "timeseries",
       "transparent": true
     },
@@ -1536,7 +1407,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MDT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
+          "rawSql": "SELECT to_char(ts AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI:SS') AS \"MT\",\n       climate_action AS \"Action\",\n       priority_axis AS \"Axis\",\n       round(temp_target_delta_f::numeric, 2) AS \"Temp delta F\",\n       round(vpd_target_delta_kpa::numeric, 3) AS \"VPD delta kPa\",\n       round(temp_band_error_f::numeric, 2) AS \"Temp band err\",\n       round(vpd_band_error_kpa::numeric, 3) AS \"VPD band err\",\n       CASE WHEN moisture_assist_state = 'blocked' THEN 'inactive' ELSE moisture_assist_state END AS \"Moisture assist\",\n       CASE WHEN wet_assist_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Wet authority\",\n       CASE WHEN fog_allowed THEN 'allowed' ELSE 'not_allowed' END AS \"Fog authority\",\n       coalesce(relay_truth->>'fan1', '') AS \"Fan1\",\n       coalesce(relay_truth->>'fan2', '') AS \"Fan2\",\n       coalesce(relay_truth->>'fog', '') AS \"Fog\",\n       coalesce(relay_truth->>'mister_south', '') AS \"Mist S\",\n       coalesce(relay_truth->>'mister_west', '') AS \"Mist W\",\n       coalesce(relay_truth->>'mister_center', '') AS \"Mist C\",\n       coalesce(plan_id, '') AS \"Plan\"\n  FROM climate_action_log\n WHERE $__timeFilter(ts)\n ORDER BY ts DESC\n LIMIT 40",
           "refId": "A",
           "sql": {
             "columns": [

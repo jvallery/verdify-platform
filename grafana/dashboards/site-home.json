@@ -13,7 +13,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Shows temperature conditions for the greenhouse.",
+      "description": "Shows temperature conditions for the greenhouse. STALE means the reading is over five minutes old.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -41,7 +41,18 @@
               }
             ]
           },
-          "unit": "fahrenheit"
+          "unit": "fahrenheit",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "gridPos": {
@@ -71,7 +82,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, temp_avg AS \"Temp\" FROM v_greenhouse_now",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE temp_avg END AS \"Temp\" FROM v_greenhouse_now",
           "refId": "A"
         }
       ],
@@ -84,7 +95,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Shows vapor pressure deficit, one of the most important plant-stress metrics.",
+      "description": "Shows vapor pressure deficit, one of the most important plant-stress metrics. STALE means the reading is over five minutes old.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -112,7 +123,18 @@
               }
             ]
           },
-          "unit": "pressurekpa"
+          "unit": "pressurekpa",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-9999999": {
+                  "text": "STALE",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
         }
       },
       "gridPos": {
@@ -142,7 +164,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT now() AS time, vpd_avg AS \"VPD\" FROM v_greenhouse_now",
+          "rawSql": "SELECT ts AS time,\n  CASE WHEN ts < now() - interval '5 minutes' THEN -9999999 ELSE vpd_avg END AS \"VPD\" FROM v_greenhouse_now",
           "refId": "A"
         }
       ],
@@ -170,7 +192,7 @@
             "uid": "verdify-tsdb",
             "type": "grafana-postgresql-datasource"
           },
-          "rawSql": "WITH state_map(state, code) AS (\n  VALUES\n    ('IDLE', 1),\n    ('VENTILATE', 2),\n    ('THERMAL_RELIEF', 3),\n    ('DEHUM_VENT', 4),\n    ('SEALED_MIST_S1', 5),\n    ('SEALED_MIST_S2', 6),\n    ('SEALED_MIST_FOG', 7),\n    ('SEALED_MIST_WATCH', 8),\n    ('TEMP_IDLE_HUM_IDLE', 9),\n    ('TEMP_IDLE_HUMID_S1', 10),\n    ('TEMP_IDLE_VPD_WATCH', 11),\n    ('HEAT_S1_HUM_IDLE', 12),\n    ('HEAT_S1_HUMID_S1', 13),\n    ('HEAT_S1_VPD_WATCH', 14),\n    ('HEAT_S2_HUM_IDLE', 15),\n    ('HEAT_S2_HUMID_S1', 16),\n    ('HEAT_S2_VPD_WATCH', 17),\n    ('COOL_S1_HUM_IDLE', 18),\n    ('COOL_S1_HUMID_S1', 19),\n    ('COOL_S1_HUMID_S2', 20),\n    ('COOL_S1_VPD_WATCH', 21),\n    ('COOL_S2_HUMID_S1', 22),\n    ('COOL_S2_HUMID_S2', 23),\n    ('SAFETY_COOL', 24)\n)\nSELECT\n  now() AS time,\n  COALESCE((\n    SELECT sm.code\n    FROM v_greenhouse_now g\n    LEFT JOIN state_map sm ON sm.state = g.state\n    LIMIT 1\n  ), 0) AS \"State\";",
+          "rawSql": "WITH state_map(state, code) AS (\n  VALUES\n    ('IDLE', 1),\n    ('VENTILATE', 2),\n    ('THERMAL_RELIEF', 3),\n    ('DEHUM_VENT', 4),\n    ('SEALED_MIST', 5),\n    ('SEALED_MIST_S1', 6),\n    ('SEALED_MIST_S2', 7),\n    ('SEALED_MIST_FOG', 8),\n    ('SEALED_MIST_WATCH', 9),\n    ('SAFETY_COOL', 10),\n    ('SAFETY_HEAT', 11),\n    ('SENSOR_FAULT', 12)\n)\nSELECT g.ts AS time,\n  CASE WHEN g.ts < now() - interval '5 minutes' THEN -1 ELSE COALESCE(sm.code, 0) END AS \"State\"\nFROM v_greenhouse_now g\nLEFT JOIN state_map sm ON sm.state = g.state",
           "format": "table",
           "refId": "A"
         }
@@ -179,13 +201,18 @@
         "defaults": {
           "unit": "none",
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "decimals": 0,
           "mappings": [
             {
               "type": "value",
               "options": {
+                "-1": {
+                  "text": "STALE",
+                  "color": "orange"
+                },
                 "0": {
                   "text": "UNKNOWN",
                   "color": "dark-red"
@@ -207,113 +234,40 @@
                   "color": "purple"
                 },
                 "5": {
-                  "text": "SEALED_MIST_S1",
+                  "text": "SEALED_MIST",
                   "color": "purple"
                 },
                 "6": {
-                  "text": "SEALED_MIST_S2",
+                  "text": "SEALED_MIST_S1",
                   "color": "purple"
                 },
                 "7": {
-                  "text": "SEALED_MIST_FOG",
+                  "text": "SEALED_MIST_S2",
                   "color": "purple"
                 },
                 "8": {
-                  "text": "SEALED_MIST_WATCH",
+                  "text": "SEALED_MIST_FOG",
                   "color": "purple"
                 },
                 "9": {
-                  "text": "TEMP_IDLE_HUM_IDLE",
-                  "color": "green"
+                  "text": "SEALED_MIST_WATCH",
+                  "color": "purple"
                 },
                 "10": {
-                  "text": "TEMP_IDLE_HUMID_S1",
-                  "color": "green"
-                },
-                "11": {
-                  "text": "TEMP_IDLE_VPD_WATCH",
-                  "color": "green"
-                },
-                "12": {
-                  "text": "HEAT_S1_HUM_IDLE",
-                  "color": "orange"
-                },
-                "13": {
-                  "text": "HEAT_S1_HUMID_S1",
-                  "color": "orange"
-                },
-                "14": {
-                  "text": "HEAT_S1_VPD_WATCH",
-                  "color": "orange"
-                },
-                "15": {
-                  "text": "HEAT_S2_HUM_IDLE",
-                  "color": "orange"
-                },
-                "16": {
-                  "text": "HEAT_S2_HUMID_S1",
-                  "color": "orange"
-                },
-                "17": {
-                  "text": "HEAT_S2_VPD_WATCH",
-                  "color": "orange"
-                },
-                "18": {
-                  "text": "COOL_S1_HUM_IDLE",
-                  "color": "blue"
-                },
-                "19": {
-                  "text": "COOL_S1_HUMID_S1",
-                  "color": "blue"
-                },
-                "20": {
-                  "text": "COOL_S1_HUMID_S2",
-                  "color": "blue"
-                },
-                "21": {
-                  "text": "COOL_S1_VPD_WATCH",
-                  "color": "blue"
-                },
-                "22": {
-                  "text": "COOL_S2_HUMID_S1",
-                  "color": "blue"
-                },
-                "23": {
-                  "text": "COOL_S2_HUMID_S2",
-                  "color": "blue"
-                },
-                "24": {
                   "text": "SAFETY_COOL",
                   "color": "blue"
+                },
+                "11": {
+                  "text": "SAFETY_HEAT",
+                  "color": "orange"
+                },
+                "12": {
+                  "text": "SENSOR_FAULT",
+                  "color": "red"
                 }
               }
             }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#EF5350",
-                "value": null
-              },
-              {
-                "color": "#73BF69",
-                "value": 1
-              },
-              {
-                "color": "#2196F3",
-                "value": 2
-              },
-              {
-                "color": "#FF9800",
-                "value": 12
-              },
-              {
-                "color": "#EF5350",
-                "value": 24
-              }
-            ]
-          }
+          ]
         }
       },
       "options": {
@@ -329,7 +283,7 @@
         "justifyMode": "auto",
         "textMode": "value_and_name"
       },
-      "description": "Current ESP32 controller state from the live greenhouse snapshot, rendered through numeric value mappings so Grafana static images do not drop string-only stats.",
+      "description": "The controller reports mode changes only. STALE means the climate snapshot is over five minutes old.",
       "transparent": true
     },
     {
@@ -765,7 +719,7 @@
       "transparent": true
     },
     {
-      "description": "Measured greenhouse electrical load overlaid with available solar radiation, showing when electric work lands during solar-rich windows.",
+      "description": "Power on the metered circuits in watts, excluding lamps. Solar irradiance measures sunlight in watts per square meter.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -787,7 +741,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Greenhouse (W)"
+              "options": "Metered load (W)"
             },
             "properties": [
               {
@@ -852,7 +806,7 @@
               },
               {
                 "id": "unit",
-                "value": "watt/m²"
+                "value": "suffix: W/m²"
               },
               {
                 "id": "custom.axisLabel",
@@ -880,7 +834,7 @@
             "uid": "verdify-tsdb"
           },
           "format": "time_series",
-          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Greenhouse (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
+          "rawSql": "SELECT time_bucket('30 minutes', e.ts) AS time, round(avg(COALESCE(abs(ch0_power_w) + abs(ch1_power_w), abs(watts_total)))::numeric, 0) AS \"Metered load (W)\" FROM energy e WHERE $__timeFilter(e.ts) GROUP BY 1 ORDER BY 1",
           "refId": "A"
         },
         {
@@ -893,7 +847,7 @@
           "refId": "B"
         }
       ],
-      "title": "Electric Load vs Solar Irradiance",
+      "title": "Metered Load and Solar Irradiance (30-Minute Averages)",
       "type": "timeseries",
       "transparent": true,
       "options": {
@@ -5582,7 +5536,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Temperature at each wall and in the center. The green area is the band the controller holds; it acts only at the edges.",
+      "description": "Wall temperatures and the house average. The green area is the controller band.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -5856,7 +5810,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Center"
+              "options": "House"
             },
             "properties": [
               {
@@ -5973,7 +5927,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"Center\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
+          "rawSql": "SELECT ts AS time,\n  avg(temp_avg) OVER (ORDER BY ts ROWS BETWEEN 14 PRECEDING AND CURRENT ROW) AS \"House\"\nFROM climate WHERE $__timeFilter(ts) AND ts <= now() AND temp_avg IS NOT NULL ORDER BY ts",
           "refId": "F"
         }
       ],

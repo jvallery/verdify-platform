@@ -1034,7 +1034,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Average drop in VPD per mister pulse by zone. Useful for showing why the center zone underperforms.",
+      "description": "Average house VPD before a pulse minus house VPD after it, grouped by the mister that ran. Negative values mean VPD rose.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1094,7 +1094,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "\nSELECT zone AS \"Zone\", avg_delta_kpa AS \"Average VPD Drop\"\nFROM (\n  SELECT 'South'::text AS zone, COALESCE(avg(vpd_delta),0) AS avg_delta_kpa FROM v_mister_effectiveness WHERE equipment='mister_south'\n  UNION ALL\n  SELECT 'West'::text AS zone, COALESCE(avg(vpd_delta),0) AS avg_delta_kpa FROM v_mister_effectiveness WHERE equipment='mister_west'\n  UNION ALL\n  SELECT 'Center'::text AS zone, COALESCE(avg(vpd_delta),0) AS avg_delta_kpa FROM v_mister_effectiveness WHERE equipment='mister_center'\n) s\n",
+          "rawSql": "SELECT initcap(replace(equipment, 'mister_', '')) AS \"Zone\",\n       avg(vpd_delta) AS \"Average VPD Drop\"\nFROM v_mister_effectiveness\nWHERE vpd_delta IS NOT NULL\nGROUP BY equipment ORDER BY equipment",
           "refId": "A",
           "sql": {
             "columns": [
@@ -1115,7 +1115,7 @@
           }
         }
       ],
-      "title": "Mister Effectiveness by Zone",
+      "title": "House VPD Drop by Mister Zone (14 Days)",
       "type": "barchart",
       "transparent": true
     },

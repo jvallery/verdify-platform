@@ -3049,8 +3049,8 @@
     {
       "id": 18,
       "type": "table",
-      "title": "Recent Planning Cycles and Outcomes",
-      "description": "Recent hypotheses and self-scored outcomes from the planning journal.",
+      "title": "Planner History \u00b7 Plans and Scores",
+      "description": "Archived entries from the retired planner. Times are local to Denver.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
@@ -3070,7 +3070,7 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  plan_id AS \"Plan\",\n  created_label AS \"Created\",\n  coalesce(outcome_score::text, '-') AS \"Score\",\n  CASE\n    WHEN length(hypothesis_clean) > 58 THEN left(hypothesis_clean, 55) || '...'\n    ELSE hypothesis_clean\n  END AS \"Hypothesis\"\nFROM (\n  SELECT\n    plan_id,\n    to_char(created_at AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI') AS created_label,\n    outcome_score,\n    regexp_replace(coalesce(hypothesis, ''), '\\s+', ' ', 'g') AS hypothesis_clean,\n    created_at\n  FROM plan_journal\n) AS plans\nORDER BY created_at DESC\nLIMIT 12",
+          "rawSql": "SELECT\n  plan_id AS \"Plan\",\n  created_label AS \"Created\",\n  coalesce(outcome_score::text, '-') AS \"Score\",\n  CASE\n    WHEN length(hypothesis_clean) > 58 THEN left(hypothesis_clean, 55) || '...'\n    ELSE hypothesis_clean\n  END AS \"Hypothesis\"\nFROM (\n  SELECT\n    plan_id,\n    to_char(created_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD HH24:MI') AS created_label,\n    outcome_score,\n    regexp_replace(coalesce(hypothesis, ''), '\\s+', ' ', 'g') AS hypothesis_clean,\n    created_at\n  FROM plan_journal\n) AS plans\nORDER BY created_at DESC\nLIMIT 12",
           "editorMode": "code"
         }
       ],
@@ -3115,7 +3115,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 100
+                "value": 160
               }
             ]
           },
@@ -3162,8 +3162,8 @@
     {
       "id": 19,
       "type": "table",
-      "title": "Recent Lessons Extracted",
-      "description": "Lessons are the feedback loop between outcomes and future plans.",
+      "title": "Planner History \u00b7 Lessons",
+      "description": "Archived entries from the retired planner. Times are local to Denver.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
@@ -3183,7 +3183,7 @@
           },
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  plan_id AS \"Plan\",\n  validated_label AS \"Validated\",\n  coalesce(outcome_score::text, '-') AS \"Score\",\n  CASE\n    WHEN length(lesson_clean) > 58 THEN left(lesson_clean, 55) || '...'\n    ELSE lesson_clean\n  END AS \"Lesson\"\nFROM (\n  SELECT\n    plan_id,\n    to_char(validated_at AT TIME ZONE 'America/Denver', 'MM/DD HH24:MI') AS validated_label,\n    outcome_score,\n    regexp_replace(coalesce(lesson_extracted, ''), '\\s+', ' ', 'g') AS lesson_clean,\n    validated_at\n  FROM plan_journal\n  WHERE lesson_extracted IS NOT NULL\n) AS lessons\nORDER BY validated_at DESC NULLS LAST\nLIMIT 10",
+          "rawSql": "SELECT\n  plan_id AS \"Plan\",\n  validated_label AS \"Validated\",\n  coalesce(outcome_score::text, '-') AS \"Score\",\n  CASE\n    WHEN length(lesson_clean) > 58 THEN left(lesson_clean, 55) || '...'\n    ELSE lesson_clean\n  END AS \"Lesson\"\nFROM (\n  SELECT\n    plan_id,\n    to_char(validated_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD HH24:MI') AS validated_label,\n    outcome_score,\n    regexp_replace(coalesce(lesson_extracted, ''), '\\s+', ' ', 'g') AS lesson_clean,\n    validated_at\n  FROM plan_journal\n  WHERE lesson_extracted IS NOT NULL\n) AS lessons\nORDER BY validated_at DESC NULLS LAST\nLIMIT 10",
           "editorMode": "code"
         }
       ],
@@ -3228,7 +3228,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 100
+                "value": 160
               }
             ]
           },

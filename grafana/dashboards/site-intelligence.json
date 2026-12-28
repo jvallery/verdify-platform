@@ -9,7 +9,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Summarizes the current health of this subsystem.",
+      "description": "Combined sensor, alert load, equipment and controller score.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -67,7 +67,7 @@
           "refId": "A"
         }
       ],
-      "title": "Planning Health",
+      "title": "System Health",
       "type": "stat",
       "transparent": true
     },

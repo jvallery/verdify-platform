@@ -5,7 +5,7 @@
   "editable": true,
   "panels": [
     {
-      "description": "Shows planning behavior, compliance, or planning outcomes over time.",
+      "description": "Archived entries from the retired planner. Times are local to Denver.",
       "gridPos": {
         "h": 8,
         "w": 6,
@@ -32,11 +32,11 @@
             "uid": "verdify-tsdb"
           },
           "format": "table",
-          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'MM/DD HH:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
+          "rawSql": "SELECT plan_id, to_char(created_at AT TIME ZONE 'America/Denver', 'YYYY-MM-DD HH24:MI') AS \"Created\", COALESCE(outcome_score::text, '-') AS \"Score\", COALESCE(LEFT(hypothesis, 60), '-') AS \"Hypothesis\" FROM plan_journal ORDER BY created_at DESC LIMIT 10",
           "refId": "A"
         }
       ],
-      "title": "Last 10 Plans",
+      "title": "Planner History \u00b7 Plans and Scores",
       "type": "table",
       "transparent": true,
       "fieldConfig": {
