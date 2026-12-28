@@ -149,8 +149,8 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   and a specific `FIRMWARE_OTA_FREEZE_OVERRIDE_REASON` (at least 12 characters). Preflight verifies and audits the
   candidate without bypassing the critical-alert or stale-telemetry checks.
 - **A last-good file promoted before December 28, 2026 has no recorded hash,** so `make firmware-deploy` and
-  `make firmware-rollback` refuse it. Promote that version again, or give `FIRMWARE_ROLLBACK_SHA256` the
-  `firmware.ota.bin` line of its archive's `SHA256SUMS`.
+  `make firmware-rollback` refuse it. Promote that version again, or set `FIRMWARE_ROLLBACK_SHA256` to
+  the 64-character hash on the `firmware.ota.bin` line of its archive's `SHA256SUMS`.
 - **Rollback targets.** Roll back on evidence only, through the flasher Job with the rollback release's exact
   revision and manifest. Every rollback target runs the law: a build from before the law would run on its boot
   values, because the host no longer pushes the old climate settings (plan decision 21). A fix to the law is a new

@@ -466,9 +466,10 @@ Argo manages it.
    the sync, `status` must list exactly `ota_password` and `ota_password_previous`.
    `ota_password` now holds
    the new value and `ota_password_previous` the old one, so every later build
-   and flash uses the default key. Save the way back (step 5) again: the file from
-   before the promotion names a key that is gone, and for a pre-rotation image, a
-   controller that runs the new password needs the default key. A later rollback to a pre-rotation image
+   and flash uses the default key. After the sync, save the way back again
+   with the command under "5. Flash" and without `--ota-key`: the controller answers to
+   the new password, which `ota_password` now holds, and the earlier file names a key
+   that is gone. A later rollback to a pre-rotation image
    flashes with the default key and leaves the controller on the old password:
    flash it with `--ota-key ota_password_previous` from then on.
 7. Forget, when a rotated release is last-good and no pre-rotation image can
@@ -530,7 +531,8 @@ ALLOW_FIRMWARE_DEPLOY_GUARD_OVERRIDE=1 FIRMWARE_DEPLOY_OVERRIDE_REASON='WHICH TR
 python3 scripts/firmware-release-job.py flash --revision "$RB_REV" --expected "$RB_MANIFEST" --name JOB_NAME --submit
 ```
 
-**When the helper cannot run at all** (the database does not answer, no usable clone, the rollback file is lost), send the
+**When the helper cannot run at all** (the database does not answer, no usable clone, the rollback file is lost, or it
+asks to sync the release tooling because production is older than the clone), send the
 file that step 5 saved: `k create -f PRIVATE_DIR/way-back.json`. It skips the source check and the preflight, so it
 is for this case only and only for the release that ran before; its source was checked when it was saved. The Job
 itself still refuses a withdrawn release, a wrong signature and changed bytes. Its fixed name lets it be sent once.
