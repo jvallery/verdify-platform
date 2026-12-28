@@ -80,7 +80,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/solar.py",
     "verdify_schemas/system_infra.py",
     "verdify_schemas/telemetry.py",
-    "verdify_schemas/topology.py",
     "verdify_schemas/tunable_registry.py",
     "verdify_schemas/tunables.py",
 )

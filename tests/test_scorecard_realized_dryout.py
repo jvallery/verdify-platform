@@ -237,7 +237,6 @@ def test_authorized_inventory_unchanged_and_doc_exposes_honest_opt_in():
     exec(compile(ast.Module(body=[registry], type_ignores=[]), "audiences", "exec"), namespace)  # noqa: S102 - repository registry only
     # VD-59 adds the named-agent audience to scorecard (architecture §5.6).
     assert namespace["TOOL_AUDIENCES"]["scorecard"] == frozenset({"iris", "agent", "admin"})
-    assert namespace["TOOL_AUDIENCES"]["outcome_kpi"] == frozenset({"admin"})
     assert sum("iris" in value for value in namespace["TOOL_AUDIENCES"].values()) == 8
     node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "scorecard")
     doc = ast.get_docstring(node)
@@ -248,4 +247,3 @@ def test_authorized_inventory_unchanged_and_doc_exposes_honest_opt_in():
 def test_opt_in_regressions_are_in_the_supported_full_gate():
     script = (ROOT / "scripts/ci-local.sh").read_text()
     assert script.count("tests/test_scorecard_realized_dryout.py") == 1
-    assert "tests/test_outcome_kpi_dryout_projection.py" in script

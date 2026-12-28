@@ -248,25 +248,6 @@ def test_applied_from_is_the_settings_rule_with_no_plan():
     assert settings.applied_from(spec, None) == "default"
 
 
-def test_waypoint_effective_is_resolve_effective_picking_the_plan_row():
-    from verdify_schemas.setting_values import resolve_effective
-
-    waypoint = {"value": 750.0, "created_at": den(2, 7, 2)}  # the 13:00 waypoint of the 07:02 plan
-    assert resolve_effective(desired_row(), waypoint).applied_from == "desired"  # effective false
-    assert resolve_effective(desired_row(manual=True, created_at=den(1, 8)), waypoint).applied_from == "desired"
-    newer = {"value": 750.0, "created_at": den(2, 9)}
-    assert resolve_effective(desired_row(), newer).applied_from == "plan"  # effective true
-    param = "outdoor_staleness_max_s"
-    assert reads.waypoint_effective(param, desired_row(), waypoint) is False
-    assert reads.waypoint_effective(param, desired_row(manual=True, created_at=den(1, 8)), newer) is False
-    assert reads.waypoint_effective(param, desired_row(), newer) is True
-    assert reads.waypoint_effective(param, desired_row(value=None), waypoint) is True  # released
-    assert reads.waypoint_effective(param, None, waypoint) is True
-    assert reads.waypoint_effective(param, None, newer, superseded=True) is False
-    # The dispatcher skips a desired row of a setting that is not writable now, and so does effective.
-    assert reads.waypoint_effective("temp_low", desired_row(param="temp_low", manual=True), waypoint) is True
-
-
 def facts(newest=None, last=None, clamped=False, newest_at=None, first_differ=None):
     return reads.ReadbackFacts(
         newest_value=newest, newest_at=newest_at, last_match_at=last, clamped=clamped, first_differ_at=first_differ
@@ -961,18 +942,6 @@ def catalog_row(param, **update):
     return row.model_copy(update=update)
 
 
-def plan_db_row(parameter, value, ts, created_at, plan_id="iris-20261102-0634", source="iris"):
-    return {
-        "parameter": parameter,
-        "value": value,
-        "ts": ts,
-        "plan_id": plan_id,
-        "created_at": created_at,
-        "source": source,
-        "is_active": True,
-    }
-
-
 @pytest.mark.parametrize(
     ("zone", "role", "label", "unit"),
     [
@@ -1006,87 +975,6 @@ def test_the_band_in_force_names_are_the_dispatchers_and_never_a_registry_row():
     assert reads.BAND_ZONES == ("house", "center", "south", "west", "east") and len(reads.BAND_ROLES) == 6
     assert len(names) == 30 and not set(names) & set(REGISTRY)
     assert reads.BAND_ROLES == ("temp_low", "temp_target", "temp_high", "vpd_low", "vpd_target", "vpd_high")
-
-
-def test_a_full_plan_row_is_superseded_once_a_newer_full_plan_was_written_by_its_time():
-    full_plans = [(AT - timedelta(hours=8), "iris-20261102-0634"), (AT - timedelta(hours=5), "iris-newer")]
-    row = plan_db_row("outdoor_staleness_max_s", 630.0, AT - timedelta(hours=6), AT - timedelta(hours=8))
-    assert reads.superseded_at(row, full_plans) is False  # written 8 h ago, its 6 h ago row: still in force
-    assert reads.superseded_at({**row, "ts": AT - timedelta(hours=5)}, full_plans) is True  # at the newer write
-    assert reads.superseded_at({**row, "ts": AT + timedelta(hours=1)}, full_plans) is True
-    newest = {**row, "created_at": AT - timedelta(hours=5), "ts": AT + timedelta(hours=1)}
-    assert reads.superseded_at(newest, full_plans) is False
-    for other in (
-        {"plan_id": "iris-oneshot-20261102-1347"},
-        {"plan_id": "preemptive-20261102", "source": "preemptive"},
-    ):
-        assert reads.superseded_at({**row, "ts": AT + timedelta(hours=1), **other}, full_plans) is False
-
-
-def test_a_full_plans_own_journal_row_never_supersedes_it():
-    """Older plans wrote their journal row after their waypoints (60 plans up to 2026-04-28, at most 54 s later)."""
-    written = AT - timedelta(hours=8)
-    own = (written + timedelta(seconds=1), "iris-20261102-0634")
-    newer = (AT - timedelta(hours=5), "iris-newer")
-    row = plan_db_row("outdoor_staleness_max_s", 630.0, AT - timedelta(hours=6), written)
-    assert reads.superseded_at(row, [own]) is False
-    assert reads.superseded_at(row, [own, newer]) is False  # the newer plan came after this row's time
-    assert reads.superseded_at({**row, "ts": AT - timedelta(hours=4)}, [own, newer]) is True
-
-
-def test_plan_history_marks_superseded_and_overridden_waypoints():
-    param = "outdoor_staleness_max_s"
-    plan_a, plan_b = AT - timedelta(hours=8), AT - timedelta(hours=5)
-    rows = [
-        plan_db_row(param, 600.0, AT - timedelta(hours=8), plan_a, "iris-a"),
-        plan_db_row(param, 690.0, AT - timedelta(hours=5), plan_b, "iris-b"),
-        plan_db_row(param, 750.0, AT - timedelta(hours=1), AT - timedelta(hours=1), "preemptive-x", "preemptive"),
-        plan_db_row(param, 630.0, AT + timedelta(hours=1), plan_a, "iris-a"),
-        plan_db_row(param, 720.0, AT + timedelta(hours=3), plan_b, "iris-b"),
-    ]
-    desired = [
-        settings.DesiredSetting(
-            id=3,
-            param=param,
-            value=660.0,
-            manual=False,
-            state="overridden",
-            actor=ActorRef(source="agent:steward", name="steward"),
-            created_at=AT - timedelta(hours=2),
-        )
-    ]
-    conn = ReadsConn(
-        {
-            reads._PLAN_HISTORY_SQL: rows,
-            reads._FULL_PLANS_SQL: [{"created_at": plan_b, "plan_id": "iris-b"}],
-        }
-    )
-
-    async def run():
-        async with conn.transaction():
-            return await reads.plan_history(conn, param, AT - timedelta(hours=10), AT + timedelta(hours=6), desired)
-
-    waypoints = asyncio.run(run())
-    assert [(point.at, point.value, point.source, point.effective) for point in waypoints] == [
-        (AT - timedelta(hours=8), 600.0, "iris", True),
-        (AT - timedelta(hours=5), 690.0, "iris", True),
-        (AT - timedelta(hours=1), 750.0, "preemptive", True),  # written after the desired row: it wins
-        (AT + timedelta(hours=1), 630.0, "iris", False),  # plan A was superseded by plan B
-        (AT + timedelta(hours=3), 720.0, "iris", False),  # the non-manual desired row is newer than plan B
-    ]
-    (_, history_args), (_, plans_args) = conn.sent
-    assert history_args == (param, AT - timedelta(hours=10), AT + timedelta(hours=6), ["iris", "preemptive"])
-    assert plans_args == (plan_a, AT + timedelta(hours=3))  # only plans written after the oldest row, up to the newest
-
-
-def test_plan_history_of_an_empty_window_sends_one_statement():
-    conn = ReadsConn({reads._PLAN_HISTORY_SQL: []})
-
-    async def run():
-        async with conn.transaction():
-            return await reads.plan_history(conn, "outdoor_staleness_max_s", AT - timedelta(hours=1), AT, [])
-
-    assert asyncio.run(run()) == [] and len(conn.sent) == 1
 
 
 def test_settings_rows_read_no_plan_block_and_add_the_band_in_force(monkeypatch):
@@ -1130,7 +1018,7 @@ def test_settings_rows_read_no_plan_block_and_add_the_band_in_force(monkeypatch)
     assert _compare_model(reads.SettingRows, response_schema_of("/v1/settings")) == []
 
 
-def test_setting_history_serves_no_plan_and_the_mcp_history_adds_it_over_the_same_window(monkeypatch):
+def test_setting_history_serves_the_window_and_no_plan(monkeypatch):
     start, end = AT - timedelta(days=1), AT + timedelta(hours=12)
     calls = []
 
@@ -1150,19 +1038,11 @@ def test_setting_history_serves_no_plan_and_the_mcp_history_adds_it_over_the_sam
         )
 
     monkeypatch.setattr(settings, "history", fake_history)
-    row = plan_db_row(
-        "outdoor_staleness_max_s", 750.0, AT - timedelta(hours=3), AT - timedelta(hours=3), "preemptive-x", "preemptive"
-    )
-    conn = ReadsConn({reads._PLAN_HISTORY_SQL: [row], reads._FULL_PLANS_SQL: []})
+    conn = ReadsConn({})
     served = asyncio.run(reads.setting_history(conn, "outdoor_staleness_max_s", start, end))
     assert "plan" not in served.model_dump() and conn.sent == []  # API-12 reads no plan (release C)
-    result = asyncio.run(reads.setting_history_with_plan(conn, "outdoor_staleness_max_s", start, end))
-    assert calls == [("outdoor_staleness_max_s", start, end)] * 2
-    assert result.plan == [
-        reads.PlanWaypoint(at=AT - timedelta(hours=3), value=750.0, source="preemptive", effective=True)
-    ]
-    assert (result.from_, result.to) == (start, end)
-    assert result.model_dump(mode="json")["from"] == served.model_dump(mode="json")["from"]
+    assert calls == [("outdoor_staleness_max_s", start, end)]
+    assert (served.from_, served.to) == (start, end)
 
 
 def test_activity_page_fills_the_readback_state_of_setting_writes_only(monkeypatch):

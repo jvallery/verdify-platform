@@ -336,22 +336,14 @@ def test_activity_by_agent_steward_is_that_agent_only_newest_first_and_paged(cam
     scenario(campaign_dsn, body)
 
 
-# ── API-12: desired rows and readbacks; the MCP history adds the plan values ─
+# ── API-12: desired rows and readbacks ───────────────────────────────────────
 
 
-def test_api12_marks_forecast_rule_superseded_and_overridden_waypoints(campaign_dsn):
+def test_api12_serves_the_desired_rows_and_readbacks_of_the_window(campaign_dsn):
     param = "mister_hysteresis_kpa"  # release 4 (#1633): a kPa setting that remains
 
     async def body(conn, t0):
         await reporting_now(conn, t0)
-        plan_a, plan_b = t0 - 8 * H, t0 - 5 * H
-        rows_a = [(t0 - 8 * H, param, 0.14), (t0 - 6 * H, param, 0.145), (t0 + 1 * H, param, 0.15)]
-        rows_a.append((t0 + 3 * H, param, 0.149))
-        await full_plan(conn, "iris-vd55-a", plan_a, status="superseded", rows=rows_a, active=False)
-        rows_b = [(t0 - 5 * H, param, 0.16), (t0 + 3 * H, param, 0.165)]
-        await full_plan(conn, "iris-vd55-b", plan_b, status="effective", rows=rows_b, active=True)
-        await waypoints(conn, "preemptive-vd55", t0 - 1 * H, [(t0 - 1 * H, param, 0.17)], source="preemptive")
-        await waypoints(conn, "operator-vd55", t0 - 7 * H, [(t0 - 7 * H, param, 9.0)], source="operator")
         [desired_id] = await conn.fetch(
             "INSERT INTO desired_state (param, value, manual, source, actor, created_at) "
             "VALUES ($1, 0.155, false, 'agent:steward', 'steward', $2) RETURNING id",
@@ -365,38 +357,13 @@ def test_api12_marks_forecast_rule_superseded_and_overridden_waypoints(campaign_
         body_json = served.model_dump(mode="json")
         assert openapi_errors({"$ref": "#/components/schemas/SettingHistory"}, body_json) == []
         assert "from" in body_json and "from_" not in body_json and "plan" not in body_json  # release C
-        history = await as_login(MCP, reads.setting_history_with_plan, param, t0 - 10 * H, t0 + 6 * H)
-        assert (history.unit, history.min, history.max) == ("kPa", 0.05, 0.5)
-        assert [(point.at, point.value, point.source, point.effective) for point in history.plan] == [
-            (t0 - 8 * H, 0.14, "iris", True),
-            (t0 - 6 * H, 0.145, "iris", True),
-            (t0 - 5 * H, 0.16, "iris", True),
-            (t0 - 1 * H, 0.17, "preemptive", True),  # the forecast rule, written after the desired row
-            (t0 + 1 * H, 0.15, "iris", False),  # plan A was superseded by plan B (written t0 - 5 h)
-            (t0 + 3 * H, 0.165, "iris", False),  # plan B's own row, after the newer non-manual desired row
-        ]
-        assert [(row.id, row.value, row.manual) for row in history.desired] == [(desired_id["id"], 0.155, False)]
-        assert [(point.at, point.value) for point in history.readback] == [(t0 - 3 * H, 0.16), (t0 - 90 * MIN, 0.155)]
+        assert (served.unit, served.min, served.max) == ("kPa", 0.05, 0.5)
+        assert [(row.id, row.value, row.manual) for row in served.desired] == [(desired_id["id"], 0.155, False)]
+        assert [(point.at, point.value) for point in served.readback] == [(t0 - 3 * H, 0.16), (t0 - 90 * MIN, 0.155)]
 
         with pytest.raises(Exception) as unknown:
             await as_login(MCP, reads.setting_history, "band_house_temp_low", t0 - 1 * H, t0)
         assert unknown.value.problem.code == "not_found"
-
-    scenario(campaign_dsn, body)
-
-
-def test_api12_a_plan_is_never_superseded_by_its_own_journal_row(campaign_dsn):
-    """60 plans up to 2026-04-28 wrote their journal row after their waypoints, at most 54 s later."""
-    param = "mister_hysteresis_kpa"  # release 4 (#1633): a kPa setting that remains
-
-    async def body(conn, t0):
-        await reporting_now(conn, t0)
-        written = t0 - 4 * H
-        rows = [(written, param, 0.14), (t0 - 1 * H, param, 0.145), (t0 + 1 * H, param, 0.15)]
-        await full_plan(conn, "iris-vd55-late", written, status="effective", rows=rows, active=True, journal_after=S)
-
-        history = await as_login(MCP, reads.setting_history_with_plan, param, t0 - 6 * H, t0 + 6 * H)
-        assert [(point.value, point.effective) for point in history.plan] == [(0.14, True), (0.145, True), (0.15, True)]
 
     scenario(campaign_dsn, body)
 

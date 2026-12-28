@@ -73,20 +73,6 @@ def _scorecard_docstring() -> str:
     return body
 
 
-def _outcome_kpi_docstring() -> str:
-    """Extract the body of the `outcome_kpi()` tool docstring from mcp/server.py."""
-    src = MCP_SERVER_PATH.read_text()
-    m = re.search(
-        r'async def outcome_kpi\([^)]*\)\s*->\s*str:\s*"""(?P<body>.*?)"""',
-        src,
-        re.DOTALL,
-    )
-    assert m, f"Could not locate outcome_kpi() docstring in {MCP_SERVER_PATH}"
-    body = m.group("body")
-    assert body.strip(), "outcome_kpi() docstring is empty"
-    return body
-
-
 def test_snapshot_ts_is_utc() -> None:
     """Guard against a naive/local timestamp slipping into the snapshot anchor."""
     assert SNAPSHOT_TS.tzinfo is dt.UTC
@@ -127,64 +113,4 @@ def test_scorecard_docstring_drops_target_hugging_framing() -> None:
     offenders = [p for p in _FORBIDDEN_TARGET_HUGGING_FRAMINGS if p.lower() in lowered]
     assert not offenders, (
         f"scorecard() docstring still carries ADR-0003 target-hugging framing {offenders} ({MCP_SERVER_PATH})."
-    )
-
-
-def test_outcome_kpi_docstring_names_adr0004_kpi_surface() -> None:
-    """The outcome KPI tool must describe the ADR-0004 evidence surface."""
-    body = _outcome_kpi_docstring()
-    lowered = body.lower()
-    for token in (
-        "adr-0004",
-        "served",
-        "vpd",
-        "actuator",
-        "dew",
-        "water",
-        "dli",
-        "dif",
-        "solar-phase",
-        "moisture-estimator",
-        "fog/dehum",
-        "heat-dehum",
-    ):
-        assert token in lowered, f"outcome_kpi() docstring must mention {token!r} ({MCP_SERVER_PATH})."
-
-
-def test_outcome_kpi_docstring_names_moisture_action_log_source() -> None:
-    """Moisture estimator reporting uses action-log JSON once live rows exist."""
-    lowered = _outcome_kpi_docstring().lower()
-    assert "computed" in lowered
-    for token in ("dif", "solar-phase", "climate_action_log", "source_system_state"):
-        assert token in lowered, f"outcome_kpi() docstring must name computed metric {token!r}."
-    assert "pinched" not in lowered  # the band-tracking pinch is retired with band_track_fraction (RULINGS AE7a)
-    assert "moisture-estimator" in lowered
-    assert "climate_moisture_exchange" in lowered
-
-
-def test_outcome_kpi_source_uses_existing_telemetry_for_metrics() -> None:
-    """Outcome reporting must be computed from telemetry/readbacks, not hard-coded."""
-    src = MCP_SERVER_PATH.read_text()
-    for token in (
-        "time_bucket('1 minute'",
-        "house_temp_target_f",
-        "house_vpd_target",
-        "setpoint_snapshot",
-        "solar_phase_buckets",
-        "climate_action_log",
-        "source_system_state -> 'climate_moisture_exchange'",
-        "moisture_estimator",
-        "vpd_policy",
-        "wet_to_dehum_episodes_30m",
-        "dehum_to_wet_episodes_30m",
-    ):
-        assert token in src, f"outcome_kpi() source must use {token!r} ({MCP_SERVER_PATH})."
-
-
-def test_outcome_kpi_docstring_drops_target_hugging_framing() -> None:
-    """Outcome KPI guidance must not reintroduce ADR-0003 target-line chasing."""
-    lowered = _outcome_kpi_docstring().lower()
-    offenders = [p for p in _FORBIDDEN_TARGET_HUGGING_FRAMINGS if p.lower() in lowered]
-    assert not offenders, (
-        f"outcome_kpi() docstring still carries ADR-0003 target-hugging framing {offenders} ({MCP_SERVER_PATH})."
     )

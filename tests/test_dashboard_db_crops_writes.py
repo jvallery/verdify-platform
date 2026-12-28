@@ -525,54 +525,6 @@ def test_tool_annotate_planting_takes_a_note_or_the_whole_weekly_check(tools):
     assert totals() == before
 
 
-def test_the_crop_tools_neither_store_nor_return_a_health_score(tools):
-    """#2196. The score that a person once gave stays in the table."""
-    planting = answer(as_caller(tools, tools.record_planting(crop="W6 test greens", positions=["EAST-HYDRO-1"])))["id"]
-    sql("INSERT INTO public.observations (crop_id, obs_type, health_score) VALUES ($1, 'note', 0.9)", planting)
-
-    def record(**data) -> dict:
-        return json.loads(run(tools.observations("record_observation", planting, json.dumps(data))))
-
-    assert [error["loc"] for error in record(obs_type="note", health_score=0.8)["details"]] == [["health_score"]]
-    measured = {
-        "obs_type": "measurement",
-        "notes": "W6 test",
-        "severity": 2,
-        "observer": "jason",
-        "zone": "center",
-        "position": "CENTER-HANG-1",
-        "species": "aphid",
-        "count": 3,
-        "affected_pct": 4.5,
-        "photo_path": "w6.jpg",
-        "plant_height_cm": 5.5,
-        "leaf_count": 6,
-        "canopy_cover_pct": 7.5,
-        "flowering_count": 8,
-        "fruit_count": 9,
-        "root_condition": "white",
-        "mortality_count": 10,
-        "stress_tags": ["dry"],
-    }
-    stored = record(**measured)
-    assert {key: stored[key] for key in measured} == measured
-
-    listed, one, observed, lifecycle = (
-        json.loads(run(read))
-        for read in (
-            tools.crops("list"),
-            tools.crops("get", planting),
-            tools.observations("list_observations", planting),
-            tools.crop_lifecycle(planting),
-        )
-    )
-    assert [row["id"] for row in listed] == [planting]
-    assert len(one["recent_observations"]) == len(observed) == lifecycle["observation_count"] == 2
-    assert "health" not in json.dumps([stored, listed, one, observed, lifecycle])
-    kept = sql("SELECT health_score FROM public.observations ORDER BY id")
-    assert [row["health_score"] for row in kept] == [0.9, None]
-
-
 def test_a_tool_write_needs_a_resolved_caller(tools):
     before = totals()
     result = run(tools.record_planting(crop="W6 test greens", positions=["EAST-HYDRO-11"]))

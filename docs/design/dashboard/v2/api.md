@@ -484,8 +484,8 @@ Every row of the table above. In detail:
 - **Zones.** API-06 takes `zone=house` only; any other zone is 400 `invalid_request`. API-19 takes the house band's 24
   anchors only; a zone VPD target or width is 422 `unknown_target`. API-09 still lists the Band in force rows of every
   zone.
-- **Kept outside the operator API.** The MCP `settings` tool's history still carries its `plan` values through
-  `reads.setting_history_with_plan()`; the operator API does not serve it. MCP's settings catalog rows no longer carry
+- **Outside the operator API.** The MCP `settings` tool's history kept its `plan` values until December 2026; it is now
+  API-12's answer. MCP's settings catalog rows no longer carry
   the `plan` key, which was always null. The greenhouse snapshot job read the climate mode and the next planner runs
   until part 2 (D, below) gave it the law's facts.
 - **Web.** It rolls first. Its parsers drop the retired fields and read an old `held` as `not_confirmed`, so the same

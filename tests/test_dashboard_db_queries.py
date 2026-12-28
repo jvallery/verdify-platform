@@ -26,7 +26,7 @@ PROGRAMS = [
     ("dashboard", "api", "greenhouse_brief_job.py", 5),
     ("api", "api", "main.py", 15),
     ("ingestor", "ingestor", "**/*.py", 260),
-    ("mcp", "mcp", "server.py", 50),
+    ("mcp", "mcp", "server.py", 20),
     ("setpoint_server", "scripts", "setpoint-server.py", 1),
     ("vision", "deploy/k8s/vision/src", "analyze-greenhouse-snapshot.py", 2),
 ]
@@ -36,7 +36,6 @@ COLLECTED = re.compile(r"\bfn_record_equipment_(?:counter_sample|state_source_re
 EXEMPT = {
     "source_spool.py": "its queue is a SQLite file",
     "write_fanout_row": "only a development copy that listens to production's broker runs it",
-    "outcome_kpi cycles_columns": "the columns that two statements share; both are checked whole",
 }
 # What a function puts in its SQL at run time: one possible value for each name.
 AT_RUN_TIME = {

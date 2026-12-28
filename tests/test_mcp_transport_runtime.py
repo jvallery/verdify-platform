@@ -88,7 +88,7 @@ async def test_real_mcp_127_stateless_protocol_filters_exact_audience_inventorie
                 assert unauthenticated_list.status_code == 200
                 assert _protocol_payload(unauthenticated_list)["result"]["tools"] == []
 
-            expected_counts = {"iris": 8, "admin": 42, "observer": 0}
+            expected_counts = {"iris": 8, "admin": 34, "observer": 0}
             for request_id, (audience, token) in enumerate(tokens.items(), start=10):
                 auth_headers = {**common_headers, "authorization": f"Bearer {token}"}
                 initialized = await client.post("/mcp", headers=auth_headers, json=initialize)
@@ -117,7 +117,7 @@ async def test_real_mcp_127_stateless_protocol_filters_exact_audience_inventorie
                         "authorization": f"Bearer {tokens['iris']}",
                         "mcp-protocol-version": "2025-11-25",
                     },
-                    json=_request("tools/call", 30, {"name": "query", "arguments": {"sql": "SELECT 1"}}),
+                    json=_request("tools/call", 30, {"name": "review_run", "arguments": {}}),
                 )
                 query_result = _protocol_payload(iris_query)["result"]
                 assert query_result["isError"] is True
@@ -130,7 +130,7 @@ async def test_real_mcp_127_stateless_protocol_filters_exact_audience_inventorie
                         "authorization": f"Bearer {tokens['observer']}",
                         "mcp-protocol-version": "2025-11-25",
                     },
-                    json=_request("tools/call", 31, {"name": "query", "arguments": {"sql": "SELECT 1"}}),
+                    json=_request("tools/call", 31, {"name": "review_run", "arguments": {}}),
                 )
                 observer_result = _protocol_payload(observer_call)["result"]
                 assert observer_result["isError"] is True

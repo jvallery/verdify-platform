@@ -9,10 +9,9 @@ Two layers, no DB required:
    without raising and without losing data.
 
 2. Static drift guards: the JSON keys referenced by the firmware emitter
-   (firmware/greenhouse/controls.yaml — read-only here), migration 187's
-   v_moisture_estimator_telemetry view, and the mcp/server.py outcome_kpi()
-   parser must all be declared on `MoistureExchangeTelemetry`. This is the
-   schema/entity-map/MCP agreement gate for #327: a new estimator key added
+   (firmware/greenhouse/controls.yaml — read-only here) and migration 187's
+   v_moisture_estimator_telemetry view must all be declared on
+   `MoistureExchangeTelemetry`. This is the agreement gate for #327: a new estimator key added
    in any one layer without the shared contract fails loud here.
 
 The DB-backed column guard for the view itself lives in test_drift_guards.py
@@ -38,7 +37,6 @@ from verdify_schemas.telemetry import MX_ACCEPTED_KEY_ALIASES, MX_COMPACT_WIRE_K
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATION_187 = REPO_ROOT / "db" / "migrations" / "187-moisture-estimator-telemetry.sql"
-MCP_SERVER = REPO_ROOT / "mcp" / "server.py"
 FIRMWARE_CONTROLS = REPO_ROOT / "firmware" / "greenhouse" / "controls.yaml"
 
 # The two #410 fields whose NAMES are settled with the fw-410 lane. Renaming
@@ -175,8 +173,7 @@ def _extracted_json_keys(text: str) -> set[str]:
     """JSON keys pulled out of the climate_moisture_exchange object in SQL.
 
     Matches the two extraction shapes used by migration 187 (`mx.obj ->> 'k'`
-    / `mx.obj -> 'k'`), the mcp outcome_kpi() parser (`mx ->> 'k'` /
-    `mx -> 'k'`), and the inline `-> 'climate_moisture_exchange' ->> 'k'` form.
+    / `mx.obj -> 'k'`) and the inline `-> 'climate_moisture_exchange' ->> 'k'` form.
     """
 
     keys: set[str] = set()
@@ -197,7 +194,7 @@ def _firmware_emitted_keys() -> set[str]:
 
 
 class TestKeyAgreementDriftGuards:
-    """Schema ⇄ migration ⇄ MCP ⇄ firmware key agreement (#327 LANE-AC-02)."""
+    """Schema ⇄ migration ⇄ firmware key agreement (#327 LANE-AC-02)."""
 
     def test_migration_187_keys_are_modeled(self):
         keys = _extracted_json_keys(MIGRATION_187.read_text())
@@ -206,17 +203,6 @@ class TestKeyAgreementDriftGuards:
         unmodeled = sorted(keys - declared)
         assert unmodeled == [], (
             f"migration 187 extracts JSON key(s) {unmodeled} that "
-            "verdify_schemas.MoistureExchangeTelemetry does not declare — add the "
-            "field to the shared contract first (schema lands first)."
-        )
-
-    def test_mcp_outcome_kpi_keys_are_modeled(self):
-        keys = _extracted_json_keys(MCP_SERVER.read_text())
-        assert keys, "mcp/server.py must extract estimator JSON keys"
-        declared = set(MoistureExchangeTelemetry.model_fields) | set(MX_ACCEPTED_KEY_ALIASES)
-        unmodeled = sorted(keys - declared)
-        assert unmodeled == [], (
-            f"mcp/server.py outcome_kpi() parses JSON key(s) {unmodeled} that "
             "verdify_schemas.MoistureExchangeTelemetry does not declare — add the "
             "field to the shared contract first (schema lands first)."
         )
@@ -267,15 +253,12 @@ class TestKeyAgreementDriftGuards:
     def test_settled_410_names_everywhere(self):
         """The two #410 fields keep their settled names in every consumer."""
         migration = MIGRATION_187.read_text()
-        mcp_src = MCP_SERVER.read_text()
         for field in SETTLED_410_FIELDS:
             assert field in MoistureExchangeTelemetry.model_fields
             assert field in MoistureEstimatorTelemetryRow.model_fields
             assert field in migration, f"migration 187 must extract {field!r}"
-            assert field in mcp_src, f"mcp outcome_kpi() must surface {field!r}"
         assert "vent_plus_heat_hold" in MX_REASONS
         assert "vent_plus_heat_hold" in migration
-        assert "vent_plus_heat_hold" in mcp_src
 
     def test_view_row_model_covers_promoted_estimator_fields(self):
         """Every payload field the view promotes appears on the row model

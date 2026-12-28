@@ -29,7 +29,6 @@ from pydantic import (
     RootModel,
     ValidationError,
     field_validator,
-    model_validator,
 )
 
 from .climate_intent import ClimateAction, ClimatePriorityAxis, MoistureAssistState, MoistureZone
@@ -52,48 +51,6 @@ OVERRIDE_EVENT_TYPES: frozenset[str] = frozenset(
 )
 
 DliAvailability = Literal["available", "unavailable"]
-
-
-class DliEvidence(BaseModel):
-    """Availability-bearing interior crop DLI contract (ADR-008 / #435).
-
-    A numeric value is legal only on a day with enough readings, inside an
-    interval in which the source counts as measured (``dli_validity_intervals``).
-    The source is the PAR meter; its first reading is of 24 November 2026. For
-    every other day each producer gives ``None`` with the reason, the provenance,
-    the revision and the interval.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    value_mol_m2_day: float | None = Field(
-        default=None,
-        ge=0,
-        le=100,
-        allow_inf_nan=False,
-    )
-    availability: DliAvailability
-    unavailable_reason: str | None = None
-    provenance: str = Field(..., min_length=1)
-    validity_revision: str = Field(..., min_length=1)
-    valid_from: AwareDatetime
-    valid_to: AwareDatetime | None = None
-
-    @model_validator(mode="after")
-    def _availability_matches_value(self) -> DliEvidence:
-        if self.valid_to is not None and self.valid_to <= self.valid_from:
-            raise ValueError("DLI valid_to must be after valid_from")
-        if self.availability == "available":
-            if self.value_mol_m2_day is None:
-                raise ValueError("available DLI requires value_mol_m2_day")
-            if self.unavailable_reason is not None:
-                raise ValueError("available DLI cannot carry unavailable_reason")
-        else:
-            if self.value_mol_m2_day is not None:
-                raise ValueError("unavailable DLI must not carry a numeric value")
-            if not self.unavailable_reason:
-                raise ValueError("unavailable DLI requires unavailable_reason")
-        return self
 
 
 class ClimateRow(BaseModel):
@@ -625,8 +582,8 @@ MX_REASONS: frozenset[str] = frozenset(
     }
 )
 
-# Alternate emitter spellings the SQL surfaces (migration 187 view, mcp
-# outcome_kpi()) accept via COALESCE, mapped to the canonical contract field.
+# Alternate emitter spellings the SQL surfaces (migration 187 view)
+# accept via COALESCE, mapped to the canonical contract field.
 # Firmware names the input `outdoor_data_age_s` internally; either spelling
 # lands in `outdoor_age_s`.
 MX_ACCEPTED_KEY_ALIASES: dict[str, str] = {"outdoor_data_age_s": "outdoor_age_s"}
@@ -665,8 +622,8 @@ class MoistureExchangeTelemetry(BaseModel):
 
     Single source of truth for the estimator-payload key names shared by the
     firmware emitter (firmware/greenhouse/controls.yaml), the ingestor write
-    path (climate_action_log.source_system_state), migration 187's
-    v_moisture_estimator_telemetry view, and the mcp outcome_kpi() parser.
+    path (climate_action_log.source_system_state) and migration 187's
+    v_moisture_estimator_telemetry view.
 
     TOLERANCE (binding for #327/#410):
     - Every field is optional: live fw 995c9b3 predates even the #385 emitter

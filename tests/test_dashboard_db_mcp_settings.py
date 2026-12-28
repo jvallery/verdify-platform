@@ -148,7 +148,7 @@ def test_settings_reads_the_catalog_and_history_as_the_mcp_login(server, campaig
     end = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
     history = body(asyncio.run(server.settings(param=PARAM, since=start, until=end)))
     assert [item["value"] for item in history["desired"]] == [150.0]
-    assert {"from", "to", "readback", "plan"} <= set(history)
+    assert {"from", "to", "readback"} <= set(history) and "plan" not in history
 
     bad = asyncio.run(server.settings(param="not_a_setting", since=start, until=end))
     assert bad.isError is True and body(bad)["code"] == "not_found"

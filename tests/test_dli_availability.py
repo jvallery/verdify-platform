@@ -16,16 +16,6 @@ def _dashboard_panels():
             yield path, panel
 
 
-def test_mcp_uses_the_typed_unavailable_contract():
-    mcp = (ROOT / "mcp/server.py").read_text()
-    outcome = mcp.split("async def outcome_kpi", 1)[1].split("async def equipment_state", 1)[0]
-    assert "FROM v_dli_daily" in outcome
-    assert 'dli="unavailable"' in outcome
-    assert "dli=dli_evidence" in outcome
-    assert 'dli={"sensor_mol_m2_d"' not in outcome
-    assert "dli_final" not in outcome
-
-
 def test_firmware_publishes_unavailable_but_accumulates_real_elapsed_time():
     controls = (ROOT / "firmware/greenhouse/controls.yaml").read_text()
     dli_block = controls.split("/*** B5 — forensic DLI proxy accumulation", 1)[1].split("/*** B6", 1)[0]

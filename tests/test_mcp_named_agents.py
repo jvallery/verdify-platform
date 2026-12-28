@@ -48,8 +48,6 @@ VD59_AGENT_TOOLS = frozenset(
         "history",
         "get_setpoints",
         "scorecard",
-        "topology",
-        "position_current",
         "alerts",
     }
 )
