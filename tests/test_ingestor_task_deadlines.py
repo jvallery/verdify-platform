@@ -32,7 +32,15 @@ async def silent_postgres():
         handlers.add(task)
         peers.add(writer)
         try:
-            size = struct.unpack("!I", await reader.readexactly(4))[0]
+            try:
+                header = await reader.readexactly(4)
+            except asyncio.IncompleteReadError as exc:
+                if exc.partial:
+                    raise
+                # The cancellation deadline can close an accepted socket
+                # before asyncpg gets a turn to write its CancelRequest.
+                return
+            size = struct.unpack("!I", header)[0]
             data = await reader.readexactly(size - 4)
             if struct.unpack("!I", data[:4])[0] == 80877102:
                 cancelled.set()
@@ -76,7 +84,17 @@ async def test_silent_connection_and_cancel_end_every_task(
 ):
     monkeypatch.setattr(shared, "task_last_success", {name: 123.0})
     monkeypatch.setattr(shared, "setpoint_dispatch_lock", asyncio.Lock())
-    async with silent_postgres() as (port, cancelled):
+    cancellations = []
+    cancel_current_command = asyncpg.Connection._cancel_current_command
+
+    def record_cancellation(conn, *args, **kwargs):
+        cancel_current_command(conn, *args, **kwargs)
+        cancellations.append(conn)
+
+    # This synchronous dispatch precedes the cancellation socket's async
+    # connect/write. Receiving its packet races the very deadline under test.
+    monkeypatch.setattr(asyncpg.Connection, "_cancel_current_command", record_cancellation)
+    async with silent_postgres() as (port, _):
         pool = await asyncpg.create_pool(
             host="127.0.0.1",
             port=port,
@@ -98,17 +116,43 @@ async def test_silent_connection_and_cancel_end_every_task(
             started = own_time()
             await asyncio.wait_for(ingestor._run_periodic_task(pool, name, stuck, task_budget), timeout=60)
             assert own_time() - started < 0.5
-            assert cancelled.is_set()
+            assert len(cancellations) == 1
+            assert cancellations[0].is_closed()
             assert f"Task {name} timed out" in caplog.text
             assert shared.task_last_success[name] == 123.0
             # A fresh checkout proves the dead socket was discarded and its
             # holder returned. Merely counting idle live sockets misses this.
             conn = await pool.acquire(timeout=60)
             assert not conn.is_closed()
+            assert conn._con is not cancellations[0]
             conn.terminate()
             await pool.release(conn)
         finally:
             pool.terminate()
+
+
+@pytest.mark.asyncio
+async def test_silent_peer_receives_cancel_request():
+    # Prove the wire path separately, without racing a millisecond deadline
+    # against the peer's opportunity to read the packet on a busy runner.
+    async with silent_postgres() as (port, cancelled):
+        conn = await asyncpg.connect(host="127.0.0.1", port=port, user="test", database="test", ssl=False)
+        cancellation = asyncio.create_task(
+            asyncpg.connect_utils._cancel(
+                loop=asyncio.get_running_loop(),
+                addr=conn._addr,
+                params=conn._params,
+                backend_pid=conn._protocol.backend_pid,
+                backend_secret=conn._protocol.backend_secret,
+            )
+        )
+        try:
+            await asyncio.wait_for(cancelled.wait(), timeout=60)
+            assert not cancellation.done()
+        finally:
+            cancellation.cancel()
+            await asyncio.gather(cancellation, return_exceptions=True)
+            conn.terminate()
 
 
 @pytest.mark.asyncio

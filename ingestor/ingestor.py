@@ -5154,10 +5154,9 @@ async def main() -> None:
 
     # HA-3.2 single-writer FENCE (#240). Construct the renew-or-die WriterLease
     # and publish it to shared so the push path (esp32_push.push_to_esp32) and
-    # esp32_loop both gate on it. INERT unless VERDIFY_WRITER_LEASE_ENABLED is
-    # set — until armed, is_held() always returns True and behaviour is identical
-    # to the pre-fence ingestor. start() spawns the background renew loop (no-op
-    # when disabled/off-cluster).
+    # esp32_loop both gate on it. Device writes require an enabled, usable fence;
+    # construction refuses startup otherwise. start() spawns the renew loop
+    # (a no-op only when the fence is disabled in read-only development).
     _writer_lease = WriterLease()
     shared.writer_lease = _writer_lease
     await _writer_lease.start()

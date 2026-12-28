@@ -1,9 +1,9 @@
-"""VD-48: Home Assistant keeps only occupancy, Lutron and the hydro probe (D-IRP-24).
+"""Home Assistant keeps only occupancy and Lutron readback.
 
 Covers the platform-side trim of irrigation design §7 (HA-04, HA-06 to HA-09,
 HA-11, HA-12) without live services:
 
-- ``ha_sensor_sync`` requests only the Lutron lights, the YINMIK hydro probe and
+- ``ha_sensor_sync`` requests only the Lutron lights and
   the Frigate occupancy sensor;
 - the occupancy latch on a fake clock: every ON poll re-extends it, the visit is
   capped 60 min after the ON edge, OFF and an unavailable HA both end the hold
@@ -30,6 +30,7 @@ import urllib.error
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -110,7 +111,6 @@ class _Conn:
         return [{"entity": entity, "value": value} for entity, value in latest.items()]
 
     async def fetchval(self, sql, *args):
-        # ha_sensor_sync merges the hydro read into the latest ESP32 climate row.
         assert "FROM climate" in sql
         return _Clock.now
 
@@ -194,31 +194,111 @@ def _occupied_minutes(env, until_minute: int) -> list[int]:
 # ── Polled entities ─────────────────────────────────────────────────────────
 
 
-def test_ha_sensor_sync_requests_only_lights_hydro_and_occupancy(env):
+def test_ha_sensor_sync_requests_only_lights_and_occupancy(env):
     _poll(env, 0, None)
 
     (requested,) = env.ha.requests
     assert requested == [
         "switch.greenhouse_main",
         "switch.greenhouse_grow",
-        "sensor.greenhouse_hydroponic_ec_corrected",
-        "sensor.greenhouse_hydroponic_ph_corrected",
-        "sensor.greenhouse_hydroponic_water_temp",
-        "sensor.greenhouse_hydroponic_yinmik_battery",
         OCCUPANCY_SENSOR,
     ]
-    assert set(requested) == set(ha._LIGHT_ENTITIES) | set(ha._HYDRO_MAP) | set(ha._OCCUPANCY_ENTITIES)
+    assert set(requested) == set(ha._LIGHT_ENTITIES) | set(ha._OCCUPANCY_ENTITIES)
     for removed in ("_TEMPEST_MAP", "_CENTER_FEEDBACK_MAP", "_HA_SWITCHES", "tempest_sync"):
         assert not hasattr(ha, removed), removed
 
 
-def test_hydro_read_is_kept_and_merged_into_the_latest_climate_row(env):
-    env.ha.states = {"sensor.greenhouse_hydroponic_ph_corrected": {"entity_id": "x", "state": "5.9"}}
+def test_cached_ha_hydro_read_cannot_overwrite_direct_meter_data(env):
+    env.ha.states = {
+        "sensor.greenhouse_hydroponic_ph_corrected": {"entity_id": "x", "state": "5.9"},
+        "switch.greenhouse_main": {"entity_id": "switch.greenhouse_main", "state": "off"},
+    }
     asyncio.run(ha.ha_sensor_sync(env.store))
 
-    ((sql, args),) = env.store.climate_updates
-    assert sql.startswith("UPDATE v_runtime_climate_write SET hydro_ph = $1 WHERE ts = $2")
-    assert args == (5.9, T0)
+    assert env.store.climate_updates == []
+    assert env.store.equipment == [(T0, "grow_light_main", False)]
+    assert "sensor.greenhouse_hydroponic_ph_corrected" not in env.ha.requests[0]
+
+
+@pytest.mark.parametrize("contents", [b'{"occupancy_', b"[]", b"\xff"])
+def test_unreadable_state_cache_recovers_lights_and_occupancy(env, contents, caplog):
+    ha._HA_STATE_FILE.write_bytes(contents)
+    env.ha.states = {
+        OCCUPANCY_SENSOR: _occupancy_payload("on", T0),
+        "switch.greenhouse_main": {"entity_id": "switch.greenhouse_main", "state": "on"},
+    }
+
+    asyncio.run(ha.ha_sensor_sync(env.store))
+
+    assert env.store.equipment == [(T0, "grow_light_main", True)]
+    assert env.store.effective_at(T0)
+    assert "HA state cache unreadable" in caplog.text
+    assert json.loads(ha._HA_STATE_FILE.read_text()) == {
+        "occupancy_occupancy": "occupied",
+        "switch.greenhouse_main": True,
+    }
+
+
+def test_state_cache_replacement_failure_preserves_previous_file(env, monkeypatch):
+    previous = {"switch.greenhouse_main": False}
+    new = {"switch.greenhouse_main": True}
+    ha._HA_STATE_FILE.write_text(json.dumps(previous))
+
+    def fail_replace(source, destination):
+        assert source.parent == destination.parent
+        assert json.loads(source.read_text()) == new
+        assert json.loads(destination.read_text()) == previous
+        raise OSError("replacement failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ha.os, "replace", fail_replace)
+        with pytest.raises(OSError, match="replacement failed"):
+            ha._save_ha_state(new)
+
+    assert json.loads(ha._HA_STATE_FILE.read_text()) == previous
+    assert list(ha._HA_STATE_FILE.parent.iterdir()) == [ha._HA_STATE_FILE]
+    ha._save_ha_state(new)
+    assert json.loads(ha._HA_STATE_FILE.read_text()) == new
+
+
+@pytest.mark.parametrize("age_seconds", [None, 3600, 301, -60])
+@pytest.mark.parametrize("flow", [0.0, 1.0])
+def test_stale_or_missing_flow_changes_neither_equipment_nor_leak_dwell(env, monkeypatch, age_seconds, flow):
+    sample = None if age_seconds is None else {"ts": T0 - timedelta(seconds=age_seconds), "flow_gpm": flow}
+    monkeypatch.setattr(env.store.conn, "fetchrow", AsyncMock(return_value=sample), raising=False)
+    execute = AsyncMock()
+    fetchval = AsyncMock()
+    monkeypatch.setattr(env.store.conn, "execute", execute)
+    monkeypatch.setattr(env.store.conn, "fetchval", fetchval)
+    monkeypatch.setattr(ha, "_leak_counter", 7)
+    monkeypatch.setattr(ha, "_leak_state", True)
+
+    asyncio.run(ha.water_flowing_sync(env.store))
+
+    execute.assert_not_awaited()
+    fetchval.assert_not_awaited()
+    assert ha._leak_counter == 7
+    assert ha._leak_state is True
+
+
+@pytest.mark.parametrize("flow", [0.0, 1.0])
+def test_fresh_flow_still_updates_equipment_and_leak_dwell(env, monkeypatch, flow):
+    sample = {"ts": T0 - timedelta(seconds=30), "flow_gpm": flow}
+    monkeypatch.setattr(env.store.conn, "fetchrow", AsyncMock(return_value=sample), raising=False)
+    monkeypatch.setattr(env.store.conn, "fetchval", AsyncMock(return_value=None))
+    execute = AsyncMock()
+    monkeypatch.setattr(env.store.conn, "execute", execute)
+    monkeypatch.setattr(ha, "_leak_counter", ha.LEAK_DWELL_TICKS - 1)
+    monkeypatch.setattr(ha, "_leak_state", False)
+
+    asyncio.run(ha.water_flowing_sync(env.store))
+
+    assert execute.await_count == 2
+    assert "'water_flowing'" in execute.await_args_list[0].args[0]
+    assert "'leak_detected'" in execute.await_args_list[1].args[0]
+    assert [call.args[1] for call in execute.await_args_list] == [bool(flow), bool(flow)]
+    assert ha._leak_counter == (ha.LEAK_DWELL_TICKS if flow else 0)
+    assert ha._leak_state is bool(flow)
 
 
 # ── Occupancy on a fake clock ───────────────────────────────────────────────
@@ -291,7 +371,7 @@ def test_a_refused_sign_in_is_reported_and_not_repeated_until_the_address_is_blo
     monkeypatch.setattr(tasks_common, "HA_URL", "http://home-assistant.invalid")
     monkeypatch.setattr(tasks_common.urllib.request, "urlopen", web.urlopen)
     monkeypatch.setattr(ha, "_load_token", lambda _path: token["value"])
-    everything = len(ha._LIGHT_ENTITIES) + len(ha._HYDRO_MAP) + len(ha._OCCUPANCY_ENTITIES)
+    everything = len(ha._LIGHT_ENTITIES) + len(ha._OCCUPANCY_ENTITIES)
 
     def poll(minute: int) -> int:
         before = len(web.tokens)

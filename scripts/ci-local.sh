@@ -302,6 +302,7 @@ if in_part pure-logic; then
     tests/test_coverage_alerts.py
     tests/test_coverage_alerts_h3.py
     tests/test_live_path_alerts.py
+    tests/test_alert_check_isolation.py
     tests/test_climate_alerts_1_3.py
     tests/test_law_host_entities.py
     tests/test_public_output_numeric_windows.py

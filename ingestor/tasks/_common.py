@@ -376,17 +376,12 @@ _SHELLY_ENTITIES = (
 
 
 # ═════════════════════════════════════════════════════════════════
-# 5. HA SENSOR SYNC — Lutron lights, Frigate occupancy, YINMIK hydro (every 300s)
-#    Home Assistant keeps only these reads (D-IRP-24, irrigation §7). Outdoor
+# 5. HA SENSOR SYNC — Lutron lights and Frigate occupancy (every 300s)
+#    The direct hydro_probe_sync reader owns reservoir telemetry. Outdoor
 #    weather comes from the ESP32 Tempest UDP listener (entity_map.CLIMATE_MAP).
 # ═════════════════════════════════════════════════════════════════
-_HYDRO_MAP = {
-    # Historical HA mapping; the direct reader owns current reservoir telemetry.
-    "sensor.greenhouse_hydroponic_ec_corrected": ("hydro_ec_us_cm", None),
-    "sensor.greenhouse_hydroponic_ph_corrected": ("hydro_ph", None),
-    "sensor.greenhouse_hydroponic_water_temp": ("hydro_water_temp_f", lambda v: v * 9.0 / 5.0 + 32.0),
-    "sensor.greenhouse_hydroponic_yinmik_battery": ("hydro_battery_pct", None),
-}
+# Kept as an empty compatibility export for the tasks package's historical surface.
+_HYDRO_MAP = {}
 
 
 # The Lutron readback is the only source of the grow_light_main/_grow equipment
@@ -412,7 +407,7 @@ _HA_STATE_FILE = STATE_DIR / "ha-sensor-sync-state.json"
 async def update_latest_climate_row(conn, columns: dict, at: datetime | None = None) -> bool:
     """Overlay validated columns onto the newest ESP32 climate row of the last 5 minutes (before ``at``, if given).
 
-    The one overlay statement ha_sensor_sync and hydro_probe_sync share (VD-70).
+    Used by hydro_probe_sync for current and replayed direct meter readings.
     Callers validate the values with ClimateRow first; the column names come
     from code-owned route maps. Returns False when no recent row has temp_avg.
     """

@@ -1534,7 +1534,7 @@ def test_todays_fence_rules_hold_only_with_no_applied_program():
     assert alert_tasks._no_program_fence_hits(None, fence) == []  # a failed read decides nothing
 
     monitor = ast.parse(Path(alert_tasks.__file__).read_text())
-    [function] = [node for node in monitor.body if getattr(node, "name", "") == "alert_monitor"]
+    [function] = [node for node in monitor.body if getattr(node, "name", "") == "_irrigation_check"]
     assert "fence_hits = _no_program_fence_hits(irrigation_view, fence)" in ast.unparse(function)
 
 

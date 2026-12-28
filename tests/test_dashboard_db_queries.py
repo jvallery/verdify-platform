@@ -58,7 +58,7 @@ AT_RUN_TIME = {
     "ingestor.py _insert_climate_row": {"cols_sql": "ts", "placeholders": "$1"},
     "_common.py update_latest_climate_row": {"parts": ["hydro_ph = $1"], "vals": [6, "now"]},
     "alerts.py _soil_probe_offline_cycle": {"columns": ["soil_moisture_west"]},
-    "alerts.py alert_monitor": {"col": "soil_moisture_west", "lookback_interval": "2 hours"},
+    "alerts.py _soil_dryout_probe_check": {"col": "soil_moisture_west", "lookback_interval": "2 hours"},
     "confirmation.py setpoint_confirmation_monitor": {"switch_values_sql": "('sw_x', 'fog')"},
     "ha.py water_flowing_sync": {"ph": "$1"},
     "server.py crops": {"sets": ["name = $2"]},
