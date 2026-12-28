@@ -5,6 +5,8 @@ production. It does so in one transaction, so now() stands still, and nothing st
 """
 
 import asyncio
+import json
+from pathlib import Path
 
 import asyncpg
 import pytest
@@ -235,6 +237,83 @@ def test_weak_signal_low_memory_and_a_bad_probe_lower_the_equipment_score(on_ban
             await db.add(f"""INSERT INTO diagnostics (ts, wifi_rssi, heap_bytes, probe_health)
                 VALUES (now() - interval '1 minute' + {age} * interval '1 second', {row})""")
             assert await db.read(GRAFANA, sql) == [(score,)], row
+
+    on_band(test)
+
+
+@pytest.mark.parametrize(
+    ("column", "bad", "good", "score"),
+    [("wifi_rssi", "-80", "-60", 90), ("heap_bytes", "10", "50", 75), ("probe_health", "'FAULT'", "'OK'", 85)],
+)
+def test_equipment_keeps_each_bad_reading_through_sparse_rows(on_band, column, bad, good, score):
+    async def test(db):
+        await db.add("""INSERT INTO diagnostics (ts, wifi_rssi, heap_bytes, probe_health)
+            VALUES (now() - interval '3 minutes', -60, 50, 'OK')""")
+        await db.add(f"""INSERT INTO diagnostics (ts, {column}) VALUES (now() - interval '2 minutes', {bad});
+            INSERT INTO diagnostics (ts) VALUES (now() - interval '1 minute')""")
+        sql = "SELECT score_pct FROM verdify_grafana_runtime.v_system_health_score WHERE component = 'equipment_health'"
+        assert await db.read(GRAFANA, sql) == [(score,)]
+        # A new good observation recovers this field even when the next row is sparse.
+        await db.add(f"""INSERT INTO diagnostics (ts, {column}) VALUES (now() - interval '30 seconds', {good});
+            INSERT INTO diagnostics (ts) VALUES (now())""")
+        assert await db.read(GRAFANA, sql) == [(100,)]
+
+    on_band(test)
+
+
+@pytest.mark.parametrize("missing", ["wifi_rssi", "heap_bytes", "probe_health", "all"])
+def test_equipment_is_unavailable_when_any_required_reading_is_too_old(on_band, missing):
+    async def test(db):
+        await db.add("""INSERT INTO diagnostics (ts, wifi_rssi, heap_bytes, probe_health)
+            VALUES (now() - interval '15 minutes 1 second', -60, 50, 'OK'),
+                   (now() + interval '1 second', -60, 50, 'OK');
+            INSERT INTO climate (ts, temp_avg) VALUES (now(), 65)""")
+        values = {"wifi_rssi": "-60", "heap_bytes": "50", "probe_health": "'OK'"}
+        for column, value in values.items():
+            if missing not in (column, "all"):
+                await db.add(f"INSERT INTO diagnostics (ts, {column}) VALUES (now(), {value})")
+        sql = "SELECT score_pct, details->'score' FROM verdify_grafana_runtime.v_system_health_score "
+        assert await db.read(GRAFANA, sql + "WHERE component = 'equipment_health'") == [(None, "null")]
+        # The public composite remains numeric and cannot award the missing equipment's 20 points.
+        ((score,),) = await db.read(GRAFANA, "SELECT health_score FROM verdify_grafana_runtime.v_greenhouse_now")
+        assert 0 <= score <= 80
+
+    on_band(test)
+
+
+def test_equipment_without_diagnostics_is_unavailable(on_band):
+    async def test(db):
+        assert await db.read(
+            GRAFANA,
+            "SELECT score_pct FROM verdify_grafana_runtime.v_system_health_score WHERE component = 'equipment_health'",
+        ) == [(None,)]
+        dashboard = json.loads(
+            (Path(__file__).resolve().parents[1] / "grafana/dashboards/site-evidence-operations.json").read_text()
+        )
+        panel = next(panel for panel in dashboard["panels"] if panel["id"] == 18)
+        # SET ROLE does not load the login's configured search_path, which Grafana uses.
+        await db.add("SET LOCAL search_path = verdify_grafana_runtime, public")
+        rows = await db.read(GRAFANA, panel["targets"][0]["rawSql"])
+        assert next(row for row in rows if row[0] == "Equipment Health") == (
+            "Equipment Health",
+            None,
+            "Unavailable: missing readings within 15 minutes",
+        )
+
+    on_band(test)
+
+
+def test_equipment_accepts_the_freshness_boundary_and_independent_fields(on_band):
+    async def test(db):
+        await db.add("""INSERT INTO diagnostics (ts, wifi_rssi, heap_bytes, probe_health) VALUES
+            (now() - interval '15 minutes', -80, NULL, NULL),
+            (now() - interval '10 minutes', NULL, 20, NULL),
+            (now() - interval '5 minutes', NULL, NULL, 'FAULT'),
+            (now(), NULL, NULL, NULL)""")
+        assert await db.read(
+            GRAFANA,
+            "SELECT score_pct FROM verdify_grafana_runtime.v_system_health_score WHERE component = 'equipment_health'",
+        ) == [(65,)]
 
     on_band(test)
 

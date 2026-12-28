@@ -16673,7 +16673,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Shows the underlying components feeding the overall system health score.",
+          "description": "Components of the weighted system health score. Equipment uses each diagnostic's newest non-null reading within 15 minutes; if WiFi, memory or probe health is missing, equipment is unavailable and contributes zero to the overall score.",
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -16700,7 +16700,7 @@ data:
                 "uid": "verdify-tsdb"
               },
               "format": "table",
-              "rawSql": "SELECT\n  initcap(replace(component, '_', ' ')) AS \"Component\",\n  round(score_pct::numeric, 1) AS \"Score %\",\n  CASE\n    WHEN length(details_clean) > 58 THEN left(details_clean, 55) || '...'\n    ELSE details_clean\n  END AS \"Details\"\nFROM (\n  SELECT component, score_pct, regexp_replace(details::text, '\\s+', ' ', 'g') AS details_clean\n  FROM v_system_health_score\n) AS health\nORDER BY component",
+              "rawSql": "SELECT\n  initcap(replace(component, '_', ' ')) AS \"Component\",\n  round(score_pct::numeric, 1) AS \"Score %\",\n  CASE\n    WHEN component = 'equipment_health' AND score_pct IS NULL THEN 'Unavailable: missing readings within 15 minutes'\n    WHEN length(details_clean) > 58 THEN left(details_clean, 55) || '...'\n    ELSE details_clean\n  END AS \"Details\"\nFROM (\n  SELECT component, score_pct, regexp_replace(details::text, '\\s+', ' ', 'g') AS details_clean\n  FROM v_system_health_score\n) AS health\nORDER BY component",
               "refId": "A"
             }
           ],
@@ -16739,6 +16739,10 @@ data:
                   {
                     "id": "custom.width",
                     "value": 80
+                  },
+                  {
+                    "id": "noValue",
+                    "value": "N/A"
                   }
                 ]
               },
@@ -20647,7 +20651,7 @@ data:
             "type": "grafana-postgresql-datasource",
             "uid": "verdify-tsdb"
           },
-          "description": "Combined sensor, alert load, equipment and controller score.",
+          "description": "Weighted sensor, alert load, equipment and controller score. An unavailable component contributes zero; see Health Components on the Operations dashboard for missing readings.",
           "fieldConfig": {
             "defaults": {
               "color": {

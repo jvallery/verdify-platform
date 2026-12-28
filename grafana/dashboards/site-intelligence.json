@@ -9,7 +9,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "verdify-tsdb"
       },
-      "description": "Combined sensor, alert load, equipment and controller score.",
+      "description": "Weighted sensor, alert load, equipment and controller score. An unavailable component contributes zero; see Health Components on the Operations dashboard for missing readings.",
       "fieldConfig": {
         "defaults": {
           "color": {

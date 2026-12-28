@@ -3808,7 +3808,7 @@ data:
               "refId": "A"
             }
           ],
-          "description": "Summarizes overall equipment health across the major controlled devices.",
+          "description": "Weighted sensor, alert load, equipment and controller score. An unavailable component contributes zero; see Health Components on the Operations dashboard for missing readings.",
           "transparent": true
         },
         {
@@ -7584,7 +7584,7 @@ data:
               "refId": "A"
             }
           ],
-          "description": "Summarizes the current health of the greenhouse system."
+          "description": "Weighted sensor, alert load, equipment and controller score. An unavailable component contributes zero; see Health Components on the Operations dashboard for missing readings."
         },
         {
           "id": 901,

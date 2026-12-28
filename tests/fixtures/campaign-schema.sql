@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/354-disease-risk-hours.sql f4c4396ece2d64d3791ff75d7cb71e22a1fe585cdbf138b10c01388b888f0d7f
+-- Campaign schema: db/migrations/355-equipment-health-freshness.sql 97deed85796aedd58ab98d2497fb59d6b2366f90122b48b07fa526ac6099ca1e
 --
 -- PostgreSQL database dump
 --
@@ -1987,28 +1987,31 @@ DECLARE
     heap FLOAT;
     probe TEXT;
 BEGIN
-    SELECT wifi_rssi, heap_bytes, probe_health
-    INTO rssi, heap, probe
-    FROM diagnostics
+    -- Diagnostics arrive sparsely. Each field has its own newest observation.
+    SELECT wifi_rssi INTO rssi FROM public.diagnostics
+    WHERE ts BETWEEN now() - interval '15 minutes' AND now() AND wifi_rssi IS NOT NULL
+    ORDER BY ts DESC LIMIT 1;
+    SELECT heap_bytes INTO heap FROM public.diagnostics
+    WHERE ts BETWEEN now() - interval '15 minutes' AND now() AND heap_bytes IS NOT NULL
+    ORDER BY ts DESC LIMIT 1;
+    SELECT probe_health INTO probe FROM public.diagnostics
+    WHERE ts BETWEEN now() - interval '15 minutes' AND now() AND probe_health IS NOT NULL
     ORDER BY ts DESC LIMIT 1;
 
-    -- WiFi deductions
-    IF rssi IS NOT NULL THEN
-        IF rssi < -85 THEN score := score - 25;
-        ELSIF rssi < -75 THEN score := score - 10;
-        END IF;
+    IF rssi IS NULL OR heap IS NULL OR probe IS NULL THEN
+        RETURN NULL;
     END IF;
 
-    -- Heap deductions (heap_bytes is stored in KB)
-    IF heap IS NOT NULL THEN
-        IF heap < 15 THEN score := score - 25;
-        ELSIF heap < 30 THEN score := score - 10;
-        END IF;
+    IF rssi < -85 THEN score := score - 25;
+    ELSIF rssi < -75 THEN score := score - 10;
     END IF;
 
-    -- Probe health deductions
-    IF probe IS NOT NULL AND probe != 'OK' THEN
-        score := score - 15;
+    -- Despite its name, heap_bytes is stored in KB.
+    IF heap < 15 THEN score := score - 25;
+    ELSIF heap < 30 THEN score := score - 10;
+    END IF;
+
+    IF probe != 'OK' THEN score := score - 15;
     END IF;
 
     RETURN GREATEST(0, score);
