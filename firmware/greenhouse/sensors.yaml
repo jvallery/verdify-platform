@@ -187,7 +187,9 @@ sensor:
   # Measures ALL water downstream including: misting, hydro, sink,
   # workstation, pressure washer hose. NOT greenhouse-only.
   # Calibrate: fill a known container (e.g., 5 gallon bucket), read
-  # pulse count, adjust multiply factor. Current multiply: 1.0 (uncalibrated).
+  # pulse count. Accounting assumes one gallon per raw pulse; any calibration
+  # must change the accounting conversion AND both telemetry filters together.
+  # Current multiply: 1.0 (uncalibrated).
   # --------------------------------------------------------------------------
   - platform: pulse_counter
     id: water_flow_rate
@@ -203,7 +205,7 @@ sensor:
     accuracy_decimals: 2
     entity_category: diagnostic
     filters:
-      - multiply: 1.0   # adjust after calibration (see above)
+      - multiply: 1.0   # calibration must also change raw-volume accounting (see above)
       - throttle_average: 60s
     total:
       id: water_total_used

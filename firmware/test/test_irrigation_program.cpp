@@ -2947,6 +2947,21 @@ static void wiring_meter_attribution_and_reset() {
   CHECK(irr_flow_to_count(w, false, false, 1000u, 2) == 120.0f,
         "new measured interval counts even after the valve closes");
   CHECK(irr_flow_to_count(w, false, false, 1000u, 2) == 0.0f, "draining twice never adds twice");
+  w.fallback_gal = 25.0f;
+  w.dead = true;
+  irr_meter_sample(w, 4, true, false, 2);  // recovery sample is already covered
+  irr_meter_sample(w, 5, true, false, 2);  // a new interval, before controls drain either
+  CHECK(irr_flow_to_count(w, false, false, 0, 2) == 0.0f &&
+            irr_flow_to_count(w, false, false, 1000u, 2) == 60.0f,
+        "batched acquisition reconciles each interval separately and a zero tick loses nothing");
+  w.fallback_gal = 25.0f;
+  w.dead = true;
+  irr_meter_sample(w, 6, false, true, 2);  // excluded recovery still closes the old interval
+  irr_meter_sample(w, 6, false, false, 2);
+  irr_meter_sample(w, 6, true, false, 2);
+  irr_meter_sample(w, 7, true, false, 2);
+  CHECK(irr_flow_to_count(w, false, false, 1000u, 2) == 60.0f,
+        "excluded recovery cannot suppress later eligible samples queued before the drain");
 }
 
 // The RH and dew margin the engine reads come from one measured pair (the averages, else the

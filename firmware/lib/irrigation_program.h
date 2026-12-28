@@ -3086,7 +3086,12 @@ inline void irr_meter_sample(IrrMeterWatch& w, float total_gal, bool wet, bool d
   const float delta = w.sampled && total_gal >= w.total_gal ? total_gal - w.total_gal : 0.0f;
   if (delta > 0.0f) {
     w.fresh_flow = true;  // excluded water also proves the meter, but never counts
-    if (!drip && !w.previous_drip && (wet || w.previous_wet)) w.pending_gal += delta;
+    if (!drip && !w.previous_drip && (wet || w.previous_wet)) {
+      w.pending_gal += std::fmax(0.0f, delta - w.fallback_gal);
+    }
+    // Reconcile each sample, not the eventual batch drained by controls. A positive pulse
+    // closes the no-pulse interval; lost pulses cannot create a debt against future water.
+    w.fallback_gal = w.unseen_gal = w.uncounted_gal = 0.0f;
   }
   w.sampled = true;
   w.total_gal = total_gal;  // first sample / counter rollback establishes a baseline
@@ -3107,11 +3112,9 @@ inline float irr_flow_to_count(IrrMeterWatch& w, bool mister_on, bool fog_on, ui
   if (dt_ms == 0) return 0.0f;
   const float nominal = irr_nominal_gpm(mister_on, fog_on);
   if (w.fresh_flow) {
-    const float counted = std::fmax(0.0f, w.pending_gal - w.fallback_gal);
-    w.pending_gal = w.fallback_gal = w.unseen_gal = w.uncounted_gal = 0.0f;
+    const float counted = w.pending_gal;
+    w.pending_gal = 0.0f;
     w.fresh_flow = w.dead = false;
-    // A positive pulse closes the no-pulse interval. Unused fallback credit is not carried
-    // into future intervals: pulses lost while a meter was dead can never be recovered.
     return counted * 60000.0f / float(dt_ms);
   }
   if (nominal <= 0.0f) return 0.0f;

@@ -162,8 +162,10 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   the nominal water already counted in its no-pulse interval; the next interval counts normally. A closed supply
   looks the same and counts too. Neither reconciliation nor nominal flow lowers a count. Midnight clears pending
   prior-day water and the day's nominal backlog, not meter health or fallback overlap credit. Accounting follows
-  the engine's RTC day (its five-second tick), with up to a sample of boundary uncertainty. A restart rebases the
-  meter and loses at most the pending acquisition plus its sub-gallon residual; nominal watch state is RAM-only.
+  the engine's RTC day: the rollover can lag midnight by five seconds, plus acquisition/drain ordering, and
+  water charged to the old day during that boundary is cleared on rollover. A restart rebases the
+  meter and discards pending acquisitions. Nominal watch state, its uncredited backlog and recovery credit
+  are RAM-only; reconciliation does not span a reboot, and sub-gallon residual attribution remains uncertain.
   The existing RTC rules retain the daily count on a warm restart and clear it on a power-on reset.
   The soft budget holds the law's fog and the
   misters except in a VPD emergency (2.5 kPa, compiled).
