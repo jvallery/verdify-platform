@@ -29,6 +29,8 @@ REVOKE UPDATE (value, width_below, width_above) ON public.crop_band_anchors FROM
 DO $band_privileges$
 BEGIN
     IF has_any_column_privilege('verdify_mcp_runtime_login', 'public.crop_band_anchors', 'UPDATE')
+        OR NOT has_table_privilege('verdify_mcp_runtime_login', 'public.crop_band_anchors', 'SELECT')
+        OR has_table_privilege('verdify_mcp_runtime_login', 'public.crop_band_anchors', 'INSERT,DELETE,TRUNCATE')
         OR NOT has_column_privilege('verdify_dashboard_runtime_login', 'public.crop_band_anchors', 'value', 'UPDATE')
         OR NOT has_column_privilege('verdify_dashboard_runtime_login', 'public.crop_band_anchors', 'width_below', 'UPDATE')
         OR NOT has_column_privilege('verdify_dashboard_runtime_login', 'public.crop_band_anchors', 'width_above', 'UPDATE')

@@ -36,7 +36,7 @@ def dsn(campaign_dsn):
     return campaign_dsn
 
 
-async def as_mcp(dsn, check, login=MCP):
+async def as_login(dsn, check, login=MCP):
     mcp = await connect(dsn, login)
     try:
         return await check(mcp)
@@ -112,7 +112,7 @@ def test_writes_snap_store_the_flag_as_passed_and_refuse_with_problems(dsn):
         assert problem.code == "unknown_target"
         assert await mcp.fetchval("SELECT count(*) FROM public.desired_state") == 1  # refusals stored nothing
 
-    run(as_mcp(dsn, check))
+    run(as_login(dsn, check))
 
 
 def test_iris_s_plan_value_taken_manual_and_the_manual_rule(dsn):
@@ -150,7 +150,7 @@ def test_iris_s_plan_value_taken_manual_and_the_manual_rule(dsn):
         # The plan row stays in setpoint_plan, but no plan applies since climate refactor 4.2.
         assert (await settings.status(mcp, "outdoor_staleness_max_s")).applied_from != "plan"
 
-    run(as_mcp(dsn, check))
+    run(as_login(dsn, check))
 
 
 def test_band_writes_move_the_current_season_rows_and_name_them(dsn):
@@ -200,7 +200,7 @@ def test_band_writes_move_the_current_season_rows_and_name_them(dsn):
             1.23,
         )
 
-    run(as_mcp(dsn, check, login=DASHBOARD))
+    run(as_login(dsn, check, login=DASHBOARD))
 
 
 def test_status_reasons_and_their_since(dsn):
@@ -248,7 +248,7 @@ def test_status_reasons_and_their_since(dsn):
             climate["ts"],
         )
 
-    run(as_mcp(dsn, check))
+    run(as_login(dsn, check))
 
 
 def test_the_catalog_reads_as_the_mcp_login(dsn):
@@ -258,7 +258,7 @@ def test_the_catalog_reads_as_the_mcp_login(dsn):
         assert rows["zone_vpd_target_center_sm"].writable is True  # its rows exist (the band test)
         assert rows["zone_priority_center"].group == "read_only"
 
-    run(as_mcp(dsn, check))
+    run(as_login(dsn, check))
 
 
 # ── Alerts ───────────────────────────────────────────────────────────────────
@@ -313,7 +313,7 @@ def test_repeats_merge_with_a_stable_id_one_count_and_one_ack(dsn):
         )
         assert logged["target"] == str(repeats[0]) and len(json.loads(logged["detail"])["ids"]) == 4
 
-    run(as_mcp(dsn, check))
+    run(as_login(dsn, check))
 
 
 def test_the_open_set_is_every_alert_neither_resolved_nor_suppressed(dsn):
@@ -335,7 +335,7 @@ def test_the_open_set_is_every_alert_neither_resolved_nor_suppressed(dsn):
         }
         assert await open_ids(mcp) - before == expected
 
-    run(as_mcp(dsn, check))
+    run(as_login(dsn, check))
 
 
 def test_resolve_acts_on_every_repeat_and_refuses_an_unknown_id(dsn):
@@ -351,4 +351,4 @@ def test_resolve_acts_on_every_repeat_and_refuses_an_unknown_id(dsn):
         problem = await refused(alerts.resolve(mcp, AGENT, 2_000_000_000, None, None))
         assert problem.code == "unknown_target"
 
-    run(as_mcp(dsn, check))
+    run(as_login(dsn, check))

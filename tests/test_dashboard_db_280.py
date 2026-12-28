@@ -305,12 +305,17 @@ def test_mcp_cannot_change_any_band_column_and_dashboard_can(dsn):
         finally:
             await dashboard.close()
         assert tuple(row) == (0.85, 0.12, 0.13, True)  # the existing trigger sets updated_at
+        readback = await fetch(
+            dsn, MCP, "SELECT value, width_below, width_above FROM public.crop_band_anchors WHERE id = $1", anchor
+        )
+        assert tuple(readback[0]) == (0.85, 0.12, 0.13)
         for statement in (
             "INSERT INTO public.crop_band_anchors (crop_type, series, anchor, value) "
             "SELECT crop_type, series, anchor, value FROM public.crop_band_anchors WHERE id = $1",
             "DELETE FROM public.crop_band_anchors WHERE id = $1",
         ):
             assert await denied(dsn, MCP, statement, anchor) == "42501"
+        assert await denied(dsn, MCP, "TRUNCATE public.crop_band_anchors") == "42501"
         assert await denied(dsn, INGESTOR, "UPDATE public.crop_band_anchors SET value = 1 WHERE id = $1", anchor) == (
             "42501"
         )
