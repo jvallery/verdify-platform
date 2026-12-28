@@ -16,9 +16,9 @@ DUTIES = ("grafana", "setpoint_server", "lab_publisher", "vision")
 # A new migration adds its row at the end of LEDGER and, where it moves a seal, the digest that
 # scripts/qualify-migration-successor.py measured in SEALS. Nothing else in this file changes.
 SEALS = {
-    "api": "8a2f3f4ab83c324d4be35cf6e60befa42dada07b9f6777f43a6f6ba26cc6e875",
-    "ingestor": "879dc120fffdc4824752b234f1a3405c18cbc31bd57ddb3827a835010778a7b7",
-    "mcp": "8598f66bb307097177d220d603015078e798cbe28e43fa6a93f95c5a83383d72",
+    "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+    "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877",
 }
 # (number, file, SHA-256) of each migration that the runner must have stamped.
 LEDGER = (
@@ -186,6 +186,7 @@ LEDGER = (
     (354, "354-disease-risk-hours.sql", "f4c4396ece2d64d3791ff75d7cb71e22a1fe585cdbf138b10c01388b888f0d7f"),
     (355, "355-equipment-health-freshness.sql", "1cf40501125278290099e22401606a9ae17dad6a74cf5491a8b0e124ae21afab"),
     (356, "356-coarser-site-constants.sql", "ae373847e1db5770d02928f9810ec496d45f373df2be6c623a56a891a8c832d4"),
+    (357, "357-mcp-band-read-only.sql", "9f8d92827496209183782757ef4f88a10be5e6e5dad69fb3b52a90e97d1343b2"),
 )
 
 

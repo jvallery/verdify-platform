@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/356-coarser-site-constants.sql ae373847e1db5770d02928f9810ec496d45f373df2be6c623a56a891a8c832d4
+-- Campaign schema: db/migrations/357-mcp-band-read-only.sql 9f8d92827496209183782757ef4f88a10be5e6e5dad69fb3b52a90e97d1343b2
 --
 -- PostgreSQL database dump
 --
@@ -22243,7 +22243,6 @@ GRANT SELECT ON TABLE public.crop_band_anchors TO verdify_dashboard_runtime;
 -- Name: COLUMN crop_band_anchors.value; Type: ACL; Schema: public; Owner: verdify
 --
 
-GRANT UPDATE(value) ON TABLE public.crop_band_anchors TO verdify_mcp_runtime;
 GRANT UPDATE(value) ON TABLE public.crop_band_anchors TO verdify_dashboard_runtime;
 
 
@@ -22251,7 +22250,6 @@ GRANT UPDATE(value) ON TABLE public.crop_band_anchors TO verdify_dashboard_runti
 -- Name: COLUMN crop_band_anchors.width_below; Type: ACL; Schema: public; Owner: verdify
 --
 
-GRANT UPDATE(width_below) ON TABLE public.crop_band_anchors TO verdify_mcp_runtime;
 GRANT UPDATE(width_below) ON TABLE public.crop_band_anchors TO verdify_dashboard_runtime;
 
 
@@ -22259,7 +22257,6 @@ GRANT UPDATE(width_below) ON TABLE public.crop_band_anchors TO verdify_dashboard
 -- Name: COLUMN crop_band_anchors.width_above; Type: ACL; Schema: public; Owner: verdify
 --
 
-GRANT UPDATE(width_above) ON TABLE public.crop_band_anchors TO verdify_mcp_runtime;
 GRANT UPDATE(width_above) ON TABLE public.crop_band_anchors TO verdify_dashboard_runtime;
 
 
