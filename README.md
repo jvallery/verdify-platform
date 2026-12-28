@@ -170,7 +170,7 @@ Production runs on Kubernetes, delivered by Argo CD from `main`. A merge builds 
 | Production services | The maintainer merges the image pull request, then syncs the whole Application by hand. Migrations run first | `scripts/k3s-smoke.sh smoke`, and `device-monitor`, which must show exactly one connection to the controller |
 | Lab pages (text) | Merging puts the text on the site within 70 minutes | The page itself |
 | Descheduler | Merge, then a sync by hand | Its next scheduled run |
-| Firmware | Built, signed, verified and flashed by attended release Jobs. Run the preflight before every flash | The running version, then the checks after the flash in the runbook |
+| Firmware | Built, signed, verified and flashed by attended release Jobs. Only commits on `main`, and the flash step runs the preflight itself | The running version, then the checks after the flash in the runbook |
 
 These steps need access to the cluster. The exact procedures are in [AGENTS.md](AGENTS.md), [docs/runbooks/prod-promotion.md](docs/runbooks/prod-promotion.md), [docs/runbooks/dashboard.md](docs/runbooks/dashboard.md), [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md) and [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md).
 

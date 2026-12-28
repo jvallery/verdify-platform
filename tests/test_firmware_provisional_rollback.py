@@ -7,6 +7,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -44,6 +46,20 @@ def test_wrong_provisional_sha_refuses_ota(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "SHA-256 mismatch; refusing OTA" in result.stdout
     assert "Flashing previous binary" not in result.stdout
+
+
+@pytest.mark.parametrize("record", [None, "", "0" * 64, "right"])
+def test_without_a_given_sha_the_recorded_one_decides(tmp_path: Path, record: str | None) -> None:
+    mock = tmp_path / "mock-python"
+    mock.write_text('#!/bin/sh\ncat > "$FIRMWARE_MOCK_STDIN"\n')
+    mock.chmod(0o700)
+    if record is not None:
+        right = hashlib.sha256(b"offline test candidate; never an ESP32 image").hexdigest()
+        (tmp_path / "candidate.sha256").write_text((right if record == "right" else record) + "\n")
+    result = _rollback(tmp_path, expected_sha="", ota_credential="offline-placeholder", mock_interpreter=mock)
+    assert (result.returncode == 0) == (record == "right"), result.stdout
+    assert (tmp_path / "ota-python-source.txt").exists() == (record == "right")
+    assert ("refusing OTA" in result.stdout) == (record != "right")
 
 
 def test_matching_provisional_sha_still_requires_ota_credential(tmp_path: Path) -> None:

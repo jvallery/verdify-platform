@@ -210,6 +210,9 @@ spec:
               git clone --filter=blob:none "https://github.com/jvallery/verdify-platform.git" /work
               cd /work
               test "$(git cat-file -t "${FW_REVISION}")" = commit
+              # Only main is reviewed. There is no exception here: the way-back list is for signed releases, never a build.
+              git merge-base --is-ancestor "${FW_REVISION}" refs/remotes/origin/main \
+                || { echo "[builder] ${FW_REVISION} is not on main" >&2; exit 64; }
               git checkout --detach -q "${FW_REVISION}"
               test "$(git rev-parse HEAD)" = "${FW_REVISION}"
               SHORT_SHA="$(git rev-parse --short HEAD)"

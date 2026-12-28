@@ -2,10 +2,12 @@
 cycling and stale outdoor inputs.
 
 The preflight runs against a stub `psql` that answers each query by its
-content, so every gate before the new checks passes and only the check under
-test varies. No database is touched.
+content, in a folder that also holds a last-good rollback file: with clean
+inputs the preflight passes, so a refusal comes from the check under test alone.
+No database is touched.
 """
 
+import hashlib
 import os
 import subprocess
 import textwrap
@@ -28,8 +30,9 @@ STUB = textwrap.dedent(
       *"preflight:law-dr"*) printf '%s\n' "$STUB_LAW_DR" ;;
       *"preflight:source-of-outdoor"*) printf '%s\n' "$STUB_OUTDOOR_SOURCE" ;;
       *"FROM climate_action_log"*"concat_ws"*) printf '%s\n' "$STUB_ACTION_PROOF" ;;
-      *"FROM alert_log WHERE disposition"*) echo 0 ;;
+      *"FROM alert_log WHERE disposition"*) echo "$STUB_ALERTS" ;;
       *"to_regclass"*) echo 1 ;;
+      *"FROM climate WHERE"*) printf '%s\n' "$STUB_CLIMATE_AGE" ;;
       *"EXTRACT(EPOCH"*) echo 30 ;;
       *"weather_forecast"*) echo 70 ;;
       *"INSERT INTO alert_log"*) : ;;
@@ -40,8 +43,21 @@ STUB = textwrap.dedent(
 
 
 def run_preflight(
-    tmp_path, topology="", cycling="", outdoor="ok", law_age="", outdoor_source="", action_proof="", law_dr="none"
+    tmp_path,
+    topology="",
+    cycling="",
+    outdoor="ok",
+    law_age="",
+    outdoor_source="",
+    action_proof="",
+    law_dr="none",
+    alerts="0",
+    climate_age="30",
 ):
+    artifacts = tmp_path / "firmware" / "artifacts"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    (artifacts / "last-good.ota.bin").write_bytes(b"offline test image")
+    (artifacts / "last-good.sha256").write_text(hashlib.sha256(b"offline test image").hexdigest() + "\n")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "psql"
@@ -67,6 +83,8 @@ def run_preflight(
             "STUB_LAW_DR": law_dr,
             "STUB_OUTDOOR_SOURCE": outdoor_source,
             "STUB_ACTION_PROOF": action_proof,
+            "STUB_ALERTS": alerts,
+            "STUB_CLIMATE_AGE": climate_age,
         }
     )
     return subprocess.run(
@@ -76,6 +94,7 @@ def run_preflight(
 
 def test_all_three_checks_pass_on_clean_inputs(tmp_path):
     res = run_preflight(tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
     assert "✓ Irrigation topology confirmed" in res.stdout, res.stdout + res.stderr
     assert "✓ Relay cycling within the dwell bound" in res.stdout
     assert "✓ Outdoor (Tempest) inputs fresh on the controller" in res.stdout
@@ -84,6 +103,9 @@ def test_all_three_checks_pass_on_clean_inputs(tmp_path):
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
+        ({"alerts": "1"}, "1 unresolved critical/legacy-high alert(s)"),
+        ({"climate_age": "301"}, "Climate telemetry stale or missing (301s)"),
+        ({"climate_age": ""}, "Climate telemetry stale or missing (no datas)"),
         ({"topology": "device_program_mismatch"}, "Irrigation topology not confirmed (device_program_mismatch)"),
         ({"topology": "push_rejected:hash"}, "Irrigation topology not confirmed (push_rejected:hash)"),
         ({"cycling": "heat1=20>13"}, "Impossible relay cycling in the last hour (heat1=20>13 starts)"),
@@ -122,6 +144,7 @@ def test_without_a_fresh_state_record_the_action_log_still_gates(tmp_path, law_a
     assert "Climate action log proof incomplete (climate_action)" in res.stdout + res.stderr
     assert res.returncode != 0
     clean = run_preflight(tmp_path, law_age=law_age)
+    assert clean.returncode == 0, clean.stdout + clean.stderr
     assert "✓ Climate action log proof complete" in clean.stdout
 
 
@@ -129,6 +152,7 @@ def test_without_a_fresh_state_record_the_action_log_still_gates(tmp_path, law_a
 def test_the_reported_outdoor_source_passes_the_outdoor_gate(tmp_path, source):
     res = run_preflight(tmp_path, outdoor_source=source, outdoor="device_reports_stale")
     assert f"✓ Outdoor inputs on the controller: {source}" in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 0
 
 
 def test_an_outdoor_source_of_none_is_outdoor_blind(tmp_path):

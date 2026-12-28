@@ -149,11 +149,13 @@ firmware-promote-last-good: ## Promote an accepted archived firmware FW_VERSION=
 	    exit 2; \
 	fi
 	@SRC="firmware/artifacts/$(FW_VERSION)"; \
-	if [ ! -f "$$SRC/firmware.ota.bin" ] || [ ! -f "$$SRC/metadata.env" ]; then \
+	if [ ! -f "$$SRC/firmware.ota.bin" ] || [ ! -f "$$SRC/metadata.env" ] || [ ! -f "$$SRC/SHA256SUMS" ]; then \
 	    echo "Missing archived firmware artifacts under $$SRC"; \
 	    exit 1; \
 	fi; \
+	(cd "$$SRC" && grep ' firmware.ota.bin$$' SHA256SUMS | sha256sum -c -) || { echo "Archived binary differs from its SHA256SUMS"; exit 1; }; \
 	cp "$$SRC/firmware.ota.bin" firmware/artifacts/last-good.ota.bin; \
+	awk '$$2 == "firmware.ota.bin" {print $$1}' "$$SRC/SHA256SUMS" > firmware/artifacts/last-good.sha256; \
 	printf '%s\n' "$(FW_VERSION)" > firmware/artifacts/last-good.version; \
 	cp "$$SRC/metadata.env" firmware/artifacts/last-good.metadata.env; \
 	echo "✓ Promoted rollback target: $(FW_VERSION)"

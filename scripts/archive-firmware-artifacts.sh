@@ -161,6 +161,7 @@ done
 
 if [[ "$PROMOTE" -eq 1 ]]; then
     cp "$DEST/firmware.ota.bin" "$ARTIFACT_ROOT/last-good.ota.bin"
+    awk '$2 == "firmware.ota.bin" {print $1}' "$DEST/SHA256SUMS" > "$ARTIFACT_ROOT/last-good.sha256"
     printf '%s\n' "$FW_VERSION" > "$ARTIFACT_ROOT/last-good.version"
     cp "$DEST/metadata.env" "$ARTIFACT_ROOT/last-good.metadata.env"
 fi

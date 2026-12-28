@@ -104,8 +104,8 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
 - **VERIFY the running firmware from telemetry, `diagnostics.firmware_version`, never from
   `firmware/artifacts/last-good.version`** (the rollback floor, which lags until a release is promoted):
   `scripts/verdify-db.sh prod -c "SELECT firmware_version, max(ts) FROM diagnostics WHERE firmware_version IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 1;"`
-- **The preflight is mandatory** (`scripts/firmware-deploy-preflight.sh`; `make firmware-deploy` runs it by itself; before a signed
-  flash you run it yourself). No flash while
+- **The preflight is mandatory** (`scripts/firmware-deploy-preflight.sh`; `make firmware-deploy` and
+  `scripts/firmware-release-job.py flash --submit` run it by themselves and stop when it refuses). No flash while
   `alert_log` has an unresolved critical or legacy-high row other than `reservoir_out_of_range`; climate telemetry
   under 300 s old; controller-decision proof, which is the law's `climate_law_state` record under 120 s old and not
   reporting `no_temperature` or `humidity_invalid` (a build without the law falls back to the action-log proof); the
@@ -148,6 +148,9 @@ and a `secrets.yaml` reconstructed outside the repo (mode 0600; its `controller_
   `FIRMWARE_ROLLBACK_BIN=/absolute/path/to/candidate.ota.bin`, `FIRMWARE_ROLLBACK_SHA256=<verified 64-hex digest>`
   and a specific `FIRMWARE_OTA_FREEZE_OVERRIDE_REASON` (at least 12 characters). Preflight verifies and audits the
   candidate without bypassing the critical-alert or stale-telemetry checks.
+- **A last-good file promoted before December 28, 2026 has no recorded hash,** so `make firmware-deploy` and
+  `make firmware-rollback` refuse it. Promote that version again, or set `FIRMWARE_ROLLBACK_SHA256` to
+  the 64-character hash on the `firmware.ota.bin` line of its archive's `SHA256SUMS`.
 - **Rollback targets.** Roll back on evidence only, through the flasher Job with the rollback release's exact
   revision and manifest. Every rollback target runs the law: a build from before the law would run on its boot
   values, because the host no longer pushes the old climate settings (plan decision 21). A fix to the law is a new

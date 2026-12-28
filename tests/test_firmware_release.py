@@ -460,6 +460,7 @@ def test_flash_refuses_without_the_controllers_address(signed, monkeypatch):
     module = type("espota2", (), {"run_ota": staticmethod(lambda **kwargs: called.append(kwargs) or (0, None))})
     monkeypatch.setitem(sys.modules, "esphome", type("esphome", (), {"espota2": module}))
     monkeypatch.setenv("OTA_PASSWORD", "s3cret-value")
+    monkeypatch.setenv("SOURCE_CHECKED", SHA)
     monkeypatch.delenv("CONTROLLER_IP", raising=False)
     with pytest.raises(ValueError, match="CONTROLLER_IP absent"):
         release.finish(directory, SHA, expected, public, True, directory.parent)
@@ -469,6 +470,37 @@ def test_flash_refuses_without_the_controllers_address(signed, monkeypatch):
     ((upload),) = called
     assert (upload["remote_host"], upload["remote_port"]) == (NETWORK["CONTROLLER_IP"], 3232)
     assert upload["filename"] == directory / "firmware.ota.bin"
+
+
+def test_a_failed_upload_is_refused_and_leaves_no_receipt(signed, tmp_path, monkeypatch, capsys):
+    directory, expected, public = signed
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    release.stage(tmp_path, SHA, expected, staged)
+    calls = []
+    module = type("espota2", (), {"run_ota": staticmethod(lambda **kwargs: calls.append(kwargs) or (1, None))})
+    monkeypatch.setitem(sys.modules, "esphome", type("esphome", (), {"espota2": module}))
+    monkeypatch.setenv("OTA_PASSWORD", "s3cret-value")
+    monkeypatch.setenv("SOURCE_CHECKED", SHA)
+    monkeypatch.setenv("CONTROLLER_IP", NETWORK["CONTROLLER_IP"])
+    argv = ["firmware_release.py", "flash", "--root", str(tmp_path), "--staged", str(staged), "--revision", SHA]
+    monkeypatch.setattr(sys, "argv", [*argv, "--expected", expected, "--public-key", str(public)])
+    assert release.main() == 64
+    out = capsys.readouterr()
+    assert len(calls) == 1  # one attempt, no retry
+    assert out.out == "" and "OTA transport failed" in out.err
+
+
+@pytest.mark.parametrize("mark", [None, "", "c" * 40])
+def test_a_flash_job_of_an_older_helper_is_refused_before_the_transport(signed, monkeypatch, mark):
+    """An old checkout copies the template's empty value: it checked neither the source nor the preflight."""
+    directory, expected, public = signed
+    monkeypatch.setitem(sys.modules, "esphome", None)
+    monkeypatch.delenv("SOURCE_CHECKED", raising=False)
+    if mark is not None:
+        monkeypatch.setenv("SOURCE_CHECKED", mark)
+    with pytest.raises(ValueError, match="did not check its source"):
+        release.finish(directory, SHA, expected, public, True, directory.parent)
 
 
 def test_verify_job_has_no_ota_credential_and_is_selected_by_deny_egress():

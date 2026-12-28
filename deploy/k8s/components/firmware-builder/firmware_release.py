@@ -348,6 +348,8 @@ def finish(directory: Path, revision: str, expected: str, public_key: Path, flas
     manifest = read_manifest(directory, revision, expected)
     verify_signature(directory, public_key)
     available_release(root, revision)
+    if flash and os.environ.get("SOURCE_CHECKED") != revision:
+        raise ValueError("this flash Job comes from a helper that did not check its source: update the clone to main")
     if flash:
         # cosign verification is a preceding mandatory initContainer. Device
         # transport is imported only after private-copy byte validation.

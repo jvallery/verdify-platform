@@ -210,6 +210,7 @@ if in_part pure-logic; then
     tests/test_firmware_builder_image.py
     tests/test_firmware_builder_admission.py
     tests/test_firmware_release.py
+    tests/test_firmware_release_job.py
     tests/test_firmware_ota_password_rotate.py
     tests/test_firmware_preflight_deny_checks.py
     tests/test_growlight_boundary_episodes.py
