@@ -235,3 +235,35 @@ def test_the_scorecard_reads_the_rollup(dsn):
     assert row["time_in_band_night_pct"] == stored["both_in_band_night_pct"]
     assert row["vpd_below_band_pct"] == stored["vpd_below_band_pct"]
     assert row["band_reconstructed_pct"] == stored["reconstructed_pct"] and row["band_reason"] is None
+
+
+def test_a_day_that_was_graded_before_it_ended_is_graded_again(dsn):
+    """358: the job stopped in the middle of DAY, or in its first hour after, and came back days later."""
+    refresh = "SELECT verdify_matview_refresh_runtime.fn_refresh_band_compliance() AS n"
+    house = "SELECT * FROM public.daily_band_compliance WHERE date = $1"
+    probes = "SELECT min(computed_at) AS at FROM public.daily_band_compliance_probe WHERE date = $1"
+    run(fetch(dsn, "SELECT public.fn_band_compliance_store($1)", DAY))
+    while run(fetch(dsn, refresh, user=LOGIN))[0]["n"] > 2:
+        pass
+    [whole] = run(fetch(dsn, house, DAY))
+    empty = ", ".join(f"{key} = 0" for key in whole.keys() if key.endswith("_min"))
+    for stopped, again in (
+        (END - timedelta(hours=12), True),
+        (END + timedelta(minutes=59), True),
+        (END + timedelta(hours=1), False),
+    ):
+        run(
+            fetch(
+                dsn, f"UPDATE public.daily_band_compliance SET {empty}, computed_at = $2 WHERE date = $1", DAY, stopped
+            )
+        )
+        run(fetch(dsn, "UPDATE public.daily_summary SET temp_compliance_pct = 100 WHERE date = $1", DAY))
+        assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == (3 if again else 2), stopped
+        [row] = run(fetch(dsn, house, DAY))
+        assert (row["computed_at"] > stopped) is again
+        assert row["temp_graded_min"] == (whole["temp_graded_min"] if again else 0)
+        if again:
+            [summary] = run(fetch(dsn, "SELECT * FROM public.daily_summary WHERE date = $1", DAY))
+            assert summary["temp_compliance_pct"] == whole["temp_in_band_pct"]
+            assert run(fetch(dsn, probes, DAY))[0]["at"] == row["computed_at"]
+            assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 2  # once is enough
