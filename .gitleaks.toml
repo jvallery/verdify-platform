@@ -111,6 +111,8 @@ regexes = [
   '''^88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b$''',
   # Migration 353's verified API catalog seal, a SHA-256 digest.
   '''^8550c7edb5f502b58d24e0426cea12f49a2acffd66b72d2b5d59223c39399c9e$''',
+  # Migration 355's verified API catalog seal, a SHA-256 digest.
+  '''^59bc31c6383ac1ab5c2010aca3c9fda3ff77c800065ace299777aa7d44a44daf$''',
   # firmware/secrets.example.yaml's labelled example API key (verdify-platform#1990): the base64 of the
   # ASCII text EXAMPLE-ONLY-NOT-A-REAL-API-KEY!, which protects nothing. Reviewed 2026-12-06.
   '''^RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtQVBJLUtFWSE=$''',

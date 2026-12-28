@@ -1,0 +1,47 @@
+{
+  "migration": "355-equipment-health-freshness.sql",
+  "measured_at": "2026-12-28T01:13:17Z",
+  "before": {
+    "api": "8550c7edb5f502b58d24e0426cea12f49a2acffd66b72d2b5d59223c39399c9e",
+    "ingestor": "8e8b5dccc3ce99da8a36f3dd5fd351c2b5b57d1d74ca5c940f25faeac805a254",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "qualified_successor": {
+    "api": "59bc31c6383ac1ab5c2010aca3c9fda3ff77c800065ace299777aa7d44a44daf",
+    "ingestor": "6eeabfc13f934473e93a0a6eb7c1dbd92f8323f05feceebf0b1ce64fdb9a19aa",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "after_rollback": {
+    "api": "8550c7edb5f502b58d24e0426cea12f49a2acffd66b72d2b5d59223c39399c9e",
+    "ingestor": "8e8b5dccc3ce99da8a36f3dd5fd351c2b5b57d1d74ca5c940f25faeac805a254",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "exact_final_migration_sha256": "1cf40501125278290099e22401606a9ae17dad6a74cf5491a8b0e124ae21afab",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "3130ce832f73843b33b8b222dd8b086777e7c9d052585ebe7a3d9642de1f3fe4",
+  "qualification_source_sha256": "bab25bfb32dc60ccc20edea21518875bc821eae4dff82c249a25a7d8d9a936f3",
+  "compressed_readers": {
+    "reads": 30,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 354,
+    "ledger_max_seq": 354,
+    "ledger_sha256": "38ba0694d063c1e4430e038aa88575522ad0d79051e0f8bb6f7aac2d647303de"
+  }
+}
