@@ -258,8 +258,9 @@ hermes-smoke: ## Check the local Hermes gateway health endpoint
 db-shell: ## Open a read-only psql shell (k3s prod verdify-db); scripts/verdify-db.sh prod --write may write
 	scripts/verdify-db.sh prod
 
-db-dump: ## Dump schema to db/schema.sql (k3s prod verdify-db, read-only)
-	kubectl exec -n verdify-prod statefulset/verdify-db -c postgres -- pg_dump -U verdify -d verdify --schema-only > db/schema.sql
+db-dump: ## Validate and copy the renewed campaign schema into the migrate image inputs
+	@PYTHONPATH=tests $(PYTHON) -c 'import campaign_schema as c; c.schema_script()'
+	cp tests/fixtures/campaign-schema.sql db/schema.sql
 
 db-scorecard: ## Show today's planner scorecard
 	@. scripts/lib/psql-verdify.sh; verdify_psql -c "SELECT * FROM fn_planner_scorecard(CURRENT_DATE);"

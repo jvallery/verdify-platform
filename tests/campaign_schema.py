@@ -251,4 +251,5 @@ if __name__ == "__main__":
         )
     schema, roles = asyncio.run(renew(sys.argv[2], Path(os.environ["SCORECARD_TEST_PG_BIN"])))
     FIXTURE.write_text(schema)
+    (ROOT / "db/schema.sql").write_text(schema)
     ROLES.write_text(roles)

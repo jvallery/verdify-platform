@@ -1,11 +1,9 @@
+-- Campaign schema: db/migrations/356-coarser-site-constants.sql ae373847e1db5770d02928f9810ec496d45f373df2be6c623a56a891a8c832d4
 --
 -- PostgreSQL database dump
 --
 
-\restrict JBshrfb2tgzkDa1NHfL5etzN5pY5mildoMa8ksEXSu0OrCMo74I9ViwhXqPrFY9
 
--- Dumped from database version 16.16
--- Dumped by pg_dump version 16.16
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -26606,5 +26604,3 @@ ALTER DEFAULT PRIVILEGES FOR ROLE verdify REVOKE ALL ON FUNCTIONS FROM PUBLIC;
 --
 -- PostgreSQL database dump complete
 --
-
-\unrestrict JBshrfb2tgzkDa1NHfL5etzN5pY5mildoMa8ksEXSu0OrCMo74I9ViwhXqPrFY9

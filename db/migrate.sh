@@ -1,20 +1,6 @@
 #!/bin/sh
-# Image schema coverage: db/schema.sql is the production pg_dump --schema-only
-# snapshot from the ~196-199 era (it contains migration-196 planner-terminal-
-# lifecycle artifacts and predates 200+ — see the 2026-08-14 planner-efficacy
-# audit §8.7; the earlier "through migration 156" claim here was stale).
-# Replaying it builds those into a fresh DB; migration 000 then repairs the
-# hypertable catalog. The applied set is provable from the schema_migrations
-# ledger once the ledgered runner (below) is enabled, not from this comment.
-# (This comment is a real db/** edit so the migrate image rebuilds on push — #99.)
-# Verdify fresh-DB schema build. Mirrors the documented convention (db/migrations/000
-# header + tests/test_12_fidelity.py + `make db-dump`): replay db/schema.sql (the
-# production pg_dump --schema-only snapshot) with ON_ERROR_STOP=0 (a fresh
-# TimescaleDB tolerates the inherited-chunk DDL noise), THEN run migration 000,
-# which reconstructs the hypertable catalog rows. Replay-tolerant => safe to
-# re-run as an ArgoCD PreSync hook. SCHEMA ONLY — the copy-not-move DATA restore
-# (handoff §3.6) is a separate, gated, directly executed runbook; this never touches the
-# live VM DB or the device.
+# Populated databases verify or use qualified migration delivery. Only an
+# empty database without ledger delivery can start from the campaign dump.
 set -eu
 : "${DB_HOST:?DB_HOST required}" "${DB_NAME:?DB_NAME required}" "${DB_USER:?DB_USER required}" "${DB_PASS:?DB_PASS required}"
 export PGPASSWORD="$DB_PASS"
@@ -64,12 +50,52 @@ if [ "$have_core" = "t" ]; then
   run_ledgered_migrations
   exit 0
 fi
-echo "[migrate] fresh/empty DB — replaying db/schema.sql (ON_ERROR_STOP=0; 000 repairs hypertable catalog) ..."
-$PSQL -v ON_ERROR_STOP=0 -f /db/schema.sql
-echo "[migrate] running 000 (TimescaleDB hypertable-catalog repair) ..."
-$PSQL -v ON_ERROR_STOP=1 -f /db/000-fresh-schema-hypertable-repair.sql
-echo "[migrate] asserting core schema present ..."
-[ "$($PSQL -tAc "select to_regclass('public.climate') is not null")" = "t" ] \
-  || { echo "[migrate] FATAL: public.climate missing after build"; exit 1; }
-echo "[migrate] schema build complete."
-run_ledgered_migrations
+if [ "${VERDIFY_MIGRATE_LEDGER:-0}" = "1" ]; then
+  echo "[migrate] refusing snapshot bootstrap during ledger delivery" >&2
+  exit 1
+fi
+
+# Image layout or repository checkout. Collect the entire stamp before psql
+# starts so a missing file or read error cannot commit a partial ledger.
+db_dir=$(dirname "$0")
+[ -f "$db_dir/schema.sql" ] || db_dir=/db
+python3 - "$db_dir" $PSQL <<'PY'
+import hashlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+db = Path(sys.argv[1])
+schema = (db / "schema.sql").read_text()
+rows = []
+for path in sorted((db / "migrations").glob("*.sql")):
+    if not re.fullmatch(r"[0-9]{3}[a-zA-Z]?-[a-zA-Z0-9._-]+\.sql", path.name):
+        sys.exit("unexpected migration filename")
+    filename = f"db/migrations/{path.name}"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    rows.append(f"('{filename}', {int(path.name[:3])}, '{digest}', 'snapshot', current_user)")
+if not rows or not schema.startswith(f"-- Campaign schema: {filename} {digest}\n"):
+    sys.exit("renew the campaign schema before building the database")
+
+guard = """
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+               AND c.relkind IN ('r','p','v','m','f','S')
+               AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                               AND d.objid = c.oid AND d.deptype = 'e')) THEN
+        RAISE EXCEPTION 'snapshot requires an empty database';
+    END IF;
+END $$;
+"""
+stamp = """
+SELECT 'public.climate'::regclass, 'public.setpoint_changes'::regclass, 'public.equipment_state'::regclass;
+INSERT INTO public.schema_migrations (filename, seq, sha256, stamp_method, applied_by) VALUES
+"""
+subprocess.run(
+    [*sys.argv[2:], "-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-"],
+    input=guard + schema + stamp + ",\n".join(rows) + ";\n",
+    text=True, check=True,
+)
+PY
+echo "[migrate] schema and migration ledger built."
