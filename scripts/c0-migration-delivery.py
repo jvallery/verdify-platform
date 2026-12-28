@@ -795,6 +795,13 @@ SUCCESSOR_356_DIGESTS = {
     "verdify_ingestor_runtime_login": "879dc120fffdc4824752b234f1a3405c18cbc31bd57ddb3827a835010778a7b7",
 }
 SUCCESSOR_356_MCP_DIGEST = "8598f66bb307097177d220d603015078e798cbe28e43fa6a93f95c5a83383d72"
+SUCCESSOR_357 = "357-mcp-band-read-only.sql"
+SUCCESSOR_357_SHA256 = "9f8d92827496209183782757ef4f88a10be5e6e5dad69fb3b52a90e97d1343b2"
+SUCCESSOR_357_DIGESTS = {
+    "verdify_api_runtime_login": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "verdify_ingestor_runtime_login": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+}
+SUCCESSOR_357_MCP_DIGEST = "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
 # The TimescaleDB version before 323, then the migrations that move it, in order, and the version after each.
 TIMESCALE_BEFORE_323 = "2.25.2"
 TIMESCALE_UPDATES = (
@@ -914,6 +921,7 @@ def reviewed_post_254(later, files=None):
         SUCCESSOR_354,
         SUCCESSOR_355,
         SUCCESSOR_356,
+        SUCCESSOR_357,
     )
     require(successors == list(reviewed[: len(successors)]), "unreviewed post-254 receipt successor")
     if successors:
@@ -1016,6 +1024,7 @@ def reviewed_post_254(later, files=None):
                 SUCCESSOR_354_SHA256,
                 SUCCESSOR_355_SHA256,
                 SUCCESSOR_356_SHA256,
+                SUCCESSOR_357_SHA256,
             ),
             strict=True,
         ):
@@ -1368,6 +1377,7 @@ COMMIT;"""
         (SUCCESSOR_354, SUCCESSOR_354_DIGESTS),
         (SUCCESSOR_355, SUCCESSOR_355_DIGESTS),
         (SUCCESSOR_356, SUCCESSOR_356_DIGESTS),
+        (SUCCESSOR_357, SUCCESSOR_357_DIGESTS),
     ):
         if name in later:
             expected["api"] = expected["api_receipt"] = digests["verdify_api_runtime_login"]
@@ -1577,6 +1587,8 @@ COMMIT;"""
             expected_mcp = SUCCESSOR_355_MCP_DIGEST
         if SUCCESSOR_356 in later:
             expected_mcp = SUCCESSOR_356_MCP_DIGEST
+        if SUCCESSOR_357 in later:
+            expected_mcp = SUCCESSOR_357_MCP_DIGEST
         if hotfix_predecessor_263:
             require(
                 mcp_state.get("mcp")
