@@ -13,15 +13,16 @@
 # Then daily_band_compliance (migration 290, #1358): time in band for today and
 # yesterday, graded against the band the controller served, copied into
 # daily_summary's legacy compliance and stress-hour columns, plus up to 31
-# missing days back to 2026-09-01 per run (the backfill; ~0.1-0.2 s a day).
+# days back to 2026-09-01 per run that have no row or one from before the day was
+# over (358; the backfill, ~0.1-0.2 s a day).
 #
 # Then the daily record (migration 310, plan section 10, #1668): relay starts and
 # run time with lost OFF events repaired, metered kWh, furnace therms, metered
 # gallons and drying time, for today and the two days before (migration 314,
 # RULINGS AF10: a gap replay just after local midnight is stored again) plus up
-# to 3 missing days back to 2026-10-17 per run (the baseline before the climate
-# law; ~15 s a day, so a backfill run adds ~90 s to the ~60 s job, inside the
-# 300 s deadline).
+# to 3 such days per run, at most 32 days back and none before 2026-10-17 (the
+# baseline before the climate law; ~15 s a day, so a backfill run adds ~90 s to the
+# ~60 s job, inside the 300 s deadline).
 apiVersion: batch/v1
 kind: CronJob
 metadata:

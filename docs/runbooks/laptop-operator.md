@@ -131,7 +131,8 @@ can read a table or view in `public`.
 copy of `verdify-db` by default (`--target copy`). The copy comes from the backup archive: a Job made from
 `verdify-db-pitr-drill` recovers it into its pod's own throwaway space and then serves it on a socket, with the archive's
 read-only key and no way to anything but DNS and the archive. It takes the machine with the most free disk, and refuses
-when 40 GiB there would leave less than a fifth free. Production sees one read-only session (`application_name`
+when 40 GiB there would leave less than a fifth free; `--avoid-machine NAME` leaves a machine out, for example one with
+doubtful memory or one that is about to restart. Production sees one read-only session (`application_name`
 `verdify-qualify-readback`) that confirms the copy's migration ledger and seal digests equal production's. The copy is
 production ten minutes ago, so wait at least that long after a migration. A qualification needs no quiet window and no
 Deployment scaled down; the copy takes about five minutes. The run ends its Job, and the copy goes with it: it makes no

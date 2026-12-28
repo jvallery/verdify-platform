@@ -1,0 +1,47 @@
+{
+  "migration": "358-partial-days-and-empty-scores.sql",
+  "measured_at": "2026-12-28T12:57:54Z",
+  "before": {
+    "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+    "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
+  },
+  "qualified_successor": {
+    "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+    "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
+  },
+  "after_rollback": {
+    "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+    "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
+  },
+  "exact_final_migration_sha256": "2e8b968e939e3cba50db4d7306023daf1267273c98019c45f51ecea42c91bcb9",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "3bc87192e38e08308c6ac3fd177cf4e428348812ebb85226fea9a68a652c6f53",
+  "qualification_source_sha256": "69f27c492af110634982e0c656e0346320934ebf77ad9ddd303f420d37e95a56",
+  "compressed_readers": {
+    "reads": 30,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 357,
+    "ledger_max_seq": 357,
+    "ledger_sha256": "35cf160ee94a237d35503543110e63e3afc0b1f76397d048d801a3354beda1fb"
+  }
+}

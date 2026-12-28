@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/357-mcp-band-read-only.sql 9f8d92827496209183782757ef4f88a10be5e6e5dad69fb3b52a90e97d1343b2
+-- Campaign schema: db/migrations/358-partial-days-and-empty-scores.sql 2e8b968e939e3cba50db4d7306023daf1267273c98019c45f51ecea42c91bcb9
 --
 -- PostgreSQL database dump
 --
@@ -7707,18 +7707,27 @@ CREATE FUNCTION verdify_matview_refresh_runtime.fn_refresh_band_compliance() RET
   IF session_user <> 'verdify_matview_refresh_runtime_login' THEN
    RAISE EXCEPTION 'refresh caller outside duty' USING ERRCODE='42501';
   END IF;
-  -- Today and yesterday every run, so yesterday closes complete after midnight; then the newest 31
-  -- days since 2026-09-01 that have no row, the bounded backfill.
+  -- Today and yesterday every run, so yesterday closes complete after midnight; then the newest 31 days since
+  -- 2026-09-01 that have no row or one from before the day was over, the bounded backfill.
   FOR v_day IN
    SELECT recent.d FROM (VALUES (v_today), (v_today - 1)) AS recent(d)
    UNION ALL
    (SELECT missing.d::date FROM generate_series(DATE '2026-09-01', v_today - 2, interval '1 day') AS missing(d)
-     WHERE NOT EXISTS (SELECT 1 FROM public.daily_band_compliance b WHERE b.date = missing.d::date)
+     WHERE NOT EXISTS (SELECT 1 FROM public.daily_band_compliance b WHERE b.date = missing.d::date
+                          AND b.computed_at >= (missing.d::date + 1)::timestamp AT TIME ZONE 'America/Denver'
+                                               + interval '1 hour')
      ORDER BY missing.d DESC LIMIT 31)
   LOOP
-   PERFORM public.fn_band_compliance_store(v_day);
-   PERFORM public.fn_band_compliance_probe_store(v_day);
-   v_refreshed := v_refreshed + 1;
+   BEGIN
+    PERFORM public.fn_band_compliance_store(v_day);
+    PERFORM public.fn_band_compliance_probe_store(v_day);
+    v_refreshed := v_refreshed + 1;
+   EXCEPTION WHEN OTHERS THEN
+    -- Today and yesterday fail the job, so somebody sees it. An older day is tried again on every run, and must
+    -- not stop the days of today with it.
+    IF v_day >= v_today - 1 THEN RAISE; END IF;
+    RAISE WARNING 'band compliance % not stored: %', v_day, SQLERRM;
+   END;
   END LOOP;
   -- The probe backfill: days that have a house row but no probe rows, oldest first, at most 7 a run, from the
   -- first local day the band audit rows still cover fully. The house row of those days is not touched.
@@ -7761,13 +7770,17 @@ CREATE FUNCTION verdify_matview_refresh_runtime.fn_refresh_daily_record() RETURN
    RAISE EXCEPTION 'refresh caller outside duty' USING ERRCODE='42501';
   END IF;
   -- Today, yesterday and the day before every run (RULINGS AF10): a gap replay that lands just after local
-  -- midnight is stored again; then the newest 3 days back to 2026-10-17 that have no row. A day that fails is
-  -- skipped with a warning, so one bad day never stops the rest.
+  -- midnight is stored again; then the newest 3 days back to 2026-10-17, and at most 32 days, that have no row or
+  -- one from before the day was over. A day that fails is skipped with a warning, so one bad day never stops the
+  -- rest; it keeps its row and is tried again on the next run.
   FOR v_day IN
    SELECT recent.d FROM (VALUES (v_today), (v_today - 1), (v_today - 2)) AS recent(d)
    UNION ALL
-   (SELECT missing.d::date FROM generate_series(DATE '2026-10-17', v_today - 3, interval '1 day') AS missing(d)
-     WHERE NOT EXISTS (SELECT 1 FROM public.daily_record r WHERE r.date = missing.d::date)
+   (SELECT missing.d::date
+      FROM generate_series(GREATEST(DATE '2026-10-17', v_today - 32), v_today - 3, interval '1 day') AS missing(d)
+     WHERE NOT EXISTS (SELECT 1 FROM public.daily_record r WHERE r.date = missing.d::date
+                          AND r.computed_at >= (missing.d::date + 1)::timestamp AT TIME ZONE 'America/Denver'
+                                               + interval '1 hour')
      ORDER BY missing.d DESC LIMIT 3)
   LOOP
    BEGIN
@@ -10955,7 +10968,7 @@ CREATE VIEW public.v_daily_kpi AS
             e.dli_validity_revision,
             e.dli_valid_from,
             e.dli_valid_to,
-            COALESCE(e.compliance_pct, (0)::double precision) AS score_compliance,
+            e.compliance_pct AS score_compliance,
             (e.water_ok AND e.energy_ok AND (e.cost_total IS NOT NULL)) AS resource_ok,
             e.planning_water_gal AS water_gal_source
            FROM evidence e
@@ -14416,7 +14429,7 @@ CREATE VIEW public.v_planner_performance AS
             d.stress_hours_cold AS cold_stress_h,
             d.stress_hours_vpd_high AS vpd_high_stress_h,
             d.stress_hours_vpd_low AS vpd_low_stress_h,
-            COALESCE(d.compliance_pct, (0)::double precision) AS score_compliance,
+            d.compliance_pct AS score_compliance,
             d.compliance_pct,
             d.temp_compliance_pct,
             d.vpd_compliance_pct,

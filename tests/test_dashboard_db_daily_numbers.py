@@ -275,3 +275,63 @@ def test_a_day_that_fails_does_not_stop_the_refresh_of_the_other_days(campaign_d
             await refresher.close()
 
     asyncio.run(body())
+
+
+def test_a_day_stored_in_part_is_stored_again_also_after_it_failed(campaign_dsn, world):
+    """358: a day only warns when it fails, so its partial row has to be tried again until it is whole."""
+
+    async def body():
+        owner = await asyncpg.connect(campaign_dsn, user=OWNER)
+        refresher = await asyncpg.connect(campaign_dsn, user="verdify_matview_refresh_runtime_login")
+        day, old = TODAY - timedelta(days=12), TODAY - timedelta(days=40)
+        partial, late = at(day, 700), at(day + timedelta(days=1), 59)
+        warnings = []
+        refresher.add_log_listener(lambda _, message: warnings.append(message.message))
+
+        async def refresh():
+            warnings.clear()
+            await refresher.execute("SELECT verdify_matview_refresh_runtime.fn_refresh_daily_record()")
+            return await owner.fetchrow("SELECT complete, computed_at FROM daily_record WHERE date = $1", day)
+
+        async def stop_at(moment):
+            await owner.execute(
+                "UPDATE daily_record SET complete = false, computed_at = $2 WHERE date = $1", day, moment
+            )
+
+        try:
+            # Every other day is whole, so only this one is left to do. The days with two meters were for the tests above.
+            await owner.execute("DELETE FROM water_meter_events WHERE meter_id = 'second'")
+            for n in range(3, 33):
+                await owner.execute("SELECT fn_daily_record_store($1)", TODAY - timedelta(days=n))
+            await stop_at(partial)
+            await owner.executemany(
+                "INSERT INTO water_meter_events (ts, event_type, meter_id, delta_gal) VALUES ($1, 'delta', $2, 1)",
+                [(at(day, 700), "main_pulse"), (at(day, 710), "second")],
+            )
+            row = await refresh()
+            assert (row["complete"], row["computed_at"]) == (False, partial)
+            assert [str(day) in text for text in warnings if "not stored" in text].count(True) == 1
+
+            await owner.execute("DELETE FROM water_meter_events WHERE meter_id = 'second' AND ts = $1", at(day, 710))
+            whole = await refresh()
+            assert whole["complete"] and whole["computed_at"] > late
+            assert (await refresh())["computed_at"] == whole["computed_at"]  # once is enough
+            await stop_at(late)
+            assert (await refresh())["complete"]
+
+            # Its relay samples are gone, so it is not even tried and takes no place from another day.
+            await owner.execute(
+                "INSERT INTO daily_record SELECT (r).* FROM (SELECT jsonb_populate_record(d, "
+                "jsonb_build_object('date', $2::date, 'computed_at', $3::timestamptz)) AS r FROM daily_record d "
+                "WHERE d.date = $1) x",
+                day,
+                old,
+                at(old, 700),
+            )
+            await refresh()
+            assert not [text for text in warnings if str(old) in text]
+        finally:
+            await owner.close()
+            await refresher.close()
+
+    asyncio.run(body())

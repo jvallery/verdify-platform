@@ -806,6 +806,9 @@ def test_the_copy_goes_where_the_most_disk_is_really_free():
     assert qualifier.roomy_machine([machine("a"), machine("b"), *shut], disk) == "b"
     with pytest.raises(qualifier.QualificationError, match="no machine has 40Gi"):
         qualifier.roomy_machine([machine("full"), *shut], disk)  # 25 GiB of 140 would be left
+    assert qualifier.roomy_machine([machine("a"), machine("b"), *shut], disk, ["b"]) == "a"
+    with pytest.raises(qualifier.QualificationError, match="names no machine of the cluster: bb"):
+        qualifier.roomy_machine([machine("a"), machine("b")], disk, ["bb"])
 
 
 def test_no_claim_volume_or_snapshot_is_named_in_what_the_tool_sends():
@@ -910,7 +913,7 @@ def test_the_readback_is_one_named_read_only_session():
 
 
 class FakeCopy:
-    def __init__(self, kubectl, namespace, bounds, image=None):
+    def __init__(self, kubectl, namespace, bounds, image=None, avoid=()):
         self.evidence = {"name": "verdify-qualify-copy-test", "image": image or SOURCE["image"]}
         self.events = []
         FakeCopy.last = self
@@ -969,6 +972,8 @@ def test_the_copy_runs_the_image_that_is_named_and_the_evidence_names_it(monkeyp
     assert copy.source() == {**SOURCE, "image": NEXT_IMAGE}  # everything else is production's
     job = qualifier.copy_job("r1", copy.source())["spec"]["template"]["spec"]
     assert [container["image"] for container in job["containers"]] == [NEXT_IMAGE]
+    with pytest.raises(qualifier.QualificationError, match="no machine has"):
+        REAL_COPY(["kubectl"], "verdify-prod", avoid=["m1"]).source()
     default = REAL_COPY(["kubectl"], "verdify-prod")
     assert default.source() == SOURCE
 
@@ -1012,6 +1017,9 @@ def test_production_never_takes_another_image(monkeypatch, capsys):
     assert qualifier.main(argv) == 0 and "copy_image" not in seen.pop()
     assert qualifier.main(["db/migrations/343-x.sql", "--copy-image", NEXT_IMAGE]) == 0
     assert seen.pop()["copy_image"] == NEXT_IMAGE
+    assert qualifier.main([*argv, "--avoid-machine", "m1"]) == 2 and not seen
+    assert qualifier.main(["db/migrations/343-x.sql", "--avoid-machine", "m1", "--avoid-machine", "m2"]) == 0
+    assert seen.pop()["avoid_machines"] == ["m1", "m2"]
     capsys.readouterr()
 
 

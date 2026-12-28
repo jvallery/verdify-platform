@@ -42,10 +42,17 @@ def test_the_scorecard_is_the_stored_day(campaign_dsn):
             assert newest["planner_score_resource_weight_pct"] == newest["resource_terms_available"] == 0
             assert (newest["temp_compliance_pct"], newest["vpd_compliance_pct"]) == (34.3, 30.8)
             assert newest["total_stress_h"] == 9
-            assert newest["7d_avg_compliance"] == 5  # 10 and 0 count, the day without a value does not
-            assert (await card("2026-09-02"))["compliance_pct"] == 0
+            # 10 and 0 count, the day without a value does not.
+            assert newest["7d_avg_compliance"] == newest["7d_avg_score"] == 5
+            zero = await card("2026-09-02")
+            assert zero["planner_score"] == zero["compliance_pct"] == 0
             missing = await card("2026-09-01")
-            assert missing["compliance_pct"] is None and missing["total_stress_h"] is None
+            assert missing["planner_score"] is missing["compliance_pct"] is missing["total_stress_h"] is None
+            assert ScorecardResponse.from_metric_rows(list(missing.items())).planner_score is None
+            # The live views give the same as the stored one.
+            for view in ("v_daily_kpi", "v_planner_performance"):
+                rows = dict(await owner.fetch(f"SELECT date::text, planner_score FROM {view}"))
+                assert rows["2026-09-01"] is None and rows["2026-09-02"] == 0 and float(rows["2026-09-04"]) == 6.1
         finally:
             await mcp.close()
             await owner.close()

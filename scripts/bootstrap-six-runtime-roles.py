@@ -187,6 +187,7 @@ LEDGER = (
     (355, "355-equipment-health-freshness.sql", "1cf40501125278290099e22401606a9ae17dad6a74cf5491a8b0e124ae21afab"),
     (356, "356-coarser-site-constants.sql", "ae373847e1db5770d02928f9810ec496d45f373df2be6c623a56a891a8c832d4"),
     (357, "357-mcp-band-read-only.sql", "9f8d92827496209183782757ef4f88a10be5e6e5dad69fb3b52a90e97d1343b2"),
+    (358, "358-partial-days-and-empty-scores.sql", "2e8b968e939e3cba50db4d7306023daf1267273c98019c45f51ecea42c91bcb9"),
 )
 
 
