@@ -118,7 +118,7 @@ spec:
         - name: verdify-api
           port: 8080
     - kind: Rule
-      match: Host(`api.verdify.ai`)
+      match: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`) || PathPrefix(`/render/d-solo/`))
       middlewares:
         - name: verdify-strip-identity-headers
         - name: verdify-strip-client-headers
@@ -183,7 +183,7 @@ spec:
         - name: verdify-api
           port: 8080
     - kind: Rule
-      match: Host(`api.verdify.ai`)
+      match: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`) || PathPrefix(`/render/d-solo/`))
       middlewares:
         - name: verdify-strip-identity-headers
         - name: verdify-api-rate-limit-tunnel
