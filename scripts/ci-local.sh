@@ -183,6 +183,7 @@ if in_part pure-logic; then
     tests/test_relay_counters_native.py
     tests/test_relay_chips_native.py
     tests/test_relay_safety_native.py
+    tests/test_irrigation_relay_interlock_native.py
     tests/test_forecast_fetch_retry.py
     tests/test_forecast_hours.py
     tests/test_esp32_log_tag.py

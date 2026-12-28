@@ -170,6 +170,9 @@ interval:
           b.state = id(irr_state);
           b.events = id(irr_events);
           b.grant_mask = &id(irr_grant_mask);
+          b.relay_chip[0] = id(pcf_out_1);
+          b.relay_chip[1] = id(pcf_out_2);
+          b.relay_chips_down = &id(relay_chips_down);
           b.mister_water_today = &id(mister_water_today);
           b.runtime_mister_ms[0] = &id(runtime_mister_center_ms);
           b.runtime_mister_ms[1] = &id(runtime_mister_south_ms);

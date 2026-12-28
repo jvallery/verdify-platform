@@ -749,7 +749,10 @@ class TestActivityDirectWetGuards:
             start = hardware_yaml.index(f"    id: {relay}\n")
             end = hardware_yaml.find("\n  - platform:", start)
             block = hardware_yaml[start:end]
-            guard = block.split("on_turn_on:", 1)[1].split("on_turn_off:", 1)[0]
+            on_key, off_key = (
+                ("turn_on_action:", "turn_off_action:") if line == "L03" else ("on_turn_on:", "on_turn_off:")
+            )
+            guard = block.split(on_key, 1)[1].split(off_key, 1)[0]
             assert f"if(!(id(irr_grant_mask) & verdify_irr::irr_bit(verdify_irr::k{line}))) {{" in guard
             assert f'ESP_LOGE("irrig","Blocked ungranted {relay} ON");' in guard
             assert "Blocked disabled" not in block

@@ -835,7 +835,8 @@ struct IrrInputs {
   bool dew_breach;                // a measured dew-margin breach
   uint32_t soft_budget_centigal;  // mister_water_budget_gal x 100, 0 = none
   uint16_t mister_min_off_s;      // re-fire fence: the shortest gap on a zone
-  uint16_t relay_on_mask;         // physical state of every wet relay, fog (bit 10) included
+  uint16_t relay_on_mask;         // commanded state of every wet relay, fog (bit 10) included
+  uint8_t relay_fault_mask;       // bit 0: clean-line chip; bit 1: master/fog chip; unknown is both
   uint16_t backoff_mask;          // mister lines backing off (D-IRP-19, #1161)
   uint16_t latch_mask;            // mister lines latched (D-IRP-19, #1161)
 };
@@ -847,6 +848,21 @@ inline IrrInputs irr_inputs_idle() {
   in.dew_margin_known = true;
   in.mister_min_off_s = 45;
   return in;
+}
+
+// No valve-position sensors: closure is a commanded OFF on a chip whose last
+// transaction succeeded. A failed write/setup or an unevaluated boot is unknown,
+// never evidence of closure. The down latch also covers a sustained outage.
+inline uint8_t irr_relay_fault_mask(int8_t down, bool clean_failed, bool master_failed) {
+  return down < 0 ? 3 : uint8_t(down | (clean_failed ? 1 : 0) | (master_failed ? 2 : 0));
+}
+
+inline bool irr_clean_open_allowed(uint8_t faults, bool master_on) {
+  return !(faults & 2) && !master_on;
+}
+
+inline bool irr_master_open_allowed(uint8_t faults, bool clean_on) {
+  return faults == 0 && !clean_on;
 }
 
 // An irr_state run token: d= (drip manifold) or m= (mist manifold).
@@ -1846,7 +1862,32 @@ inline void advance_drip_like(IrrEngine& e, IrrRun& r, uint32_t now_ms, uint32_t
   if (drip_clear(e)) open_continuous(e, r, now_ms);
 }
 
+// Relay communication failure ends a feed instead of counting undelivered water.
+// Keep its journaled flush, but never flush through a master of unknown state.
+// The existing `flt` reason is accepted by every host irrigation parser.
+inline bool relay_fault_hold(IrrEngine& e, uint32_t now_ms) {
+  IrrRun& r = e.run;
+  if (r.kind == IrrRunKind::kNone || r.to_settle || r.to_flush) return false;
+  if (r.kind == IrrRunKind::kFert && r.stage != IrrStage::kFlush) {
+    if (e.in.relay_fault_mask == 0) return false;
+    end_fert_part(e, now_ms, IrrOutcome::kShort, IrrReason::kFlt, true);
+    return true;
+  }
+  if (e.in.relay_fault_mask == 0 || (r.kind == IrrRunKind::kFog && !(e.in.relay_fault_mask & 2))) return false;
+  if (r.kind == IrrRunKind::kFert) {
+    // The interval since a failed write is not confirmed delivery.
+    r.open_since_ms = now_ms;
+    close_continuous(r, now_ms);
+    r.block = IrrReason::kFlt;
+    if (irr_reached(now_ms, r.flush_since_ms + kFlushGiveUpMs)) finish_flush(e, now_ms);
+  } else {
+    end_clean_run(e, now_ms, IrrOutcome::kShort, IrrReason::kFlt);
+  }
+  return true;
+}
+
 inline void advance_run(IrrEngine& e, uint32_t now_ms, uint32_t dt_ms) {
+  if (relay_fault_hold(e, now_ms)) return;
   IrrRun& r = e.run;
   switch (r.kind) {
     case IrrRunKind::kNone:

@@ -157,6 +157,16 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   local midnight or `clear_fault`; `irr_state` publishes each end time.
 - **Stop.** It writes OFF to every wet relay of its scope inside the call, also to one that already reads OFF, because a
   lost OFF reads the same.
+- **Fertilizer exclusion.** The master L03 opens only after all clean lines and fog are commanded OFF and both
+  relay chips are answering. Clean lines and fog open only with L03 commanded OFF and its chip answering. These
+  are pre-write gates, including direct switch requests and manual fog; a rejected ON never enters the chip's
+  cached outputs. A failed ON is replaced with an OFF request so a later whole-chip retry cannot resurrect it.
+  A failed setup, the last transaction's warning, a down chip or the unevaluated startup state means closure is
+  unknown. This is acknowledged relay-command closure, not valve-position feedback: there are no position sensors.
+  After recovery, a successful whole-chip write establishes the OFF commands again; the down indication must
+  also clear. A feed interrupted or refused by this fault ends `short` with the existing `flt` reason. Its
+  journaled flush remains, as it does after Stop, but waits while either chip is unhealthy without counting that
+  interval as delivered water; the existing 60-minute flush give-up still applies. A recovered feed never resumes.
 - **Engine inputs.** `sensor_fault` is no valid indoor temperature after the boot wait; `safety_cool` is 100 F or
   above; `vpd_emergency` is the house VPD, or the second-highest of the three zone probes, above 2.5 kPa, so one probe
   in heated air raises none and with a single valid probe the house reading alone counts; `climate_demand` is the
