@@ -141,36 +141,36 @@ udp:
               JsonArray obs = root["obs"][0];
               if (obs.size() < 18) return false;
 
-              // Validate critical fields are numeric before parsing
-              if (!obs[7].is<float>() || !obs[8].is<float>()) {
-                ESP_LOGW("tempest", "obs_st: temp or rh field is not numeric");
+              // A field that is not a number (null while its sensor fails) is no reading, not 0.
+              auto number = [&obs](int i) { return obs[i].is<float>() ? obs[i].as<float>() : NAN; };
+              StationReading station{number(7), number(8), number(9), number(10), number(11),
+                                     number(1), number(2), number(3), number(4)};
+              if (!station_reading_check(station)) {
+                ESP_LOGW("tempest", "obs_st: temperature or humidity out of range, message ignored");
+                return false;
+              }
+              static StationLock station_lock{};
+              if (!station_accept(station_lock, root["serial_number"].as<const char*>(), millis())) {
+                static bool other_station_logged = false;
+                if (!other_station_logged) ESP_LOGW("tempest", "obs_st: not from the station in use, ignored (logged once)");
+                other_station_logged = true;
                 return false;
               }
 
               // Wind (m/s to mph: multiply by 2.237)
-              float wind_lull = obs[1].as<float>() * 2.237f;
-              float wind_avg  = obs[2].as<float>() * 2.237f;
-              float wind_gust = obs[3].as<float>() * 2.237f;
-              float wind_dir  = obs[4].as<float>();
+              float wind_lull = station.wind_lull_ms * 2.237f;
+              float wind_avg  = station.wind_avg_ms * 2.237f;
+              float wind_gust = station.wind_gust_ms * 2.237f;
+              float wind_dir  = station.wind_dir_deg;
 
               // Pressure (MB to hPa: 1:1)
               float pressure = obs[6].as<float>();
 
-              // Temp (C to F) — reject physically impossible values
-              float temp_c = obs[7].as<float>();
-              if (temp_c < -50.0f || temp_c > 60.0f) {
-                ESP_LOGW("tempest", "obs_st: temp_c %.1f out of range [-50,60]", temp_c);
-                return false;
-              }
-              float temp_f = temp_c * 9.0f / 5.0f + 32.0f;
-
-              // Humidity (%)
-              float rh = obs[8].as<float>();
-
-              // Light
-              float lux = obs[9].as<float>();
-              float uv  = obs[10].as<float>();
-              float solar = obs[11].as<float>();
+              float temp_f = station.temp_c * 9.0f / 5.0f + 32.0f;
+              float rh = station.rh_pct;
+              float lux = station.lux;
+              float uv  = station.uv;
+              float solar = station.solar_w_m2;
 
               // Precipitation
               float rain = obs[12].as<float>();

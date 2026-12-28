@@ -208,6 +208,7 @@ if in_part pure-logic; then
     tests/test_sensor_health_modbus_native.py
     tests/test_sensor_health_sweep.py
     tests/test_probe_diagnostics_native.py
+    tests/test_firmware_inputs_native.py
     tests/test_firmware_builder_image.py
     tests/test_firmware_builder_admission.py
     tests/test_firmware_release.py

@@ -153,6 +153,7 @@ interval:
               id(average_temperature).state, id(average_humidity).state,
               id(average_vpd_kpa).state, id(dewpoint_avg).state,
               case_fresh, id(case_temperature).state, id(case_humidity).state);
+          control_indoor_reading() = indoor;  // "Control Tin" and "Control VPD" publish it
           const float Tin = indoor.temp_f;
           const float RHin = indoor.rh_pct;
           // G3, F5: after a boot, wait until all four wall probes are in every wall
@@ -1013,14 +1014,18 @@ interval:
                   || id(south_wall_mister).state || id(south_wall_mister_fertilized).state
                   || id(west_wall_mister).state || id(west_wall_mister_fertilized).state;
               const bool fog_flow_active = id(fog_rly)->state;
-              if(mister_flow_active || fog_flow_active){
-                float gpm = id(water_flow_rate).state;
-                if(!isnan(gpm) && gpm > 0.0f){
-                  // #1160: SAF-4 and the soft budget count integer centi-gallons in the
-                  // engine's RTC block; the fraction below one carries to the next tick
-                  // (mister_water_today mirrors the block).
-                  irr_add_water(gpm, dt_ms);
-                }
+              // #1160: SAF-4 and the soft budget count integer centi-gallons in the
+              // engine's RTC block; the fraction below one carries to the next tick
+              // (mister_water_today mirrors the block). With a dead meter the count goes
+              // on at a nominal flow, so the ceiling still comes (irr_flow_to_count()).
+              static verdify_irr::IrrMeterWatch meter_watch{};
+              const bool meter_was_dead = meter_watch.dead;
+              irr_add_water(verdify_irr::irr_flow_to_count(meter_watch, id(water_flow_rate).state,
+                                                           mister_flow_active, fog_flow_active, dt_ms), dt_ms);
+              if (meter_watch.dead && !meter_was_dead) {
+                ESP_LOGW("irrig", "Flow meter shows no flow with a mist or fog valve open: counting a nominal flow");
+              } else if (!meter_watch.dead && meter_was_dead) {
+                ESP_LOGI("irrig", "Flow meter shows flow again");
               }
             }
 

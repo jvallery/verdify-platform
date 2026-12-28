@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #include "climate_law_constants_generated.h"
 #include "greenhouse_solar.h"
@@ -196,6 +197,13 @@ inline IndoorReading select_indoor_reading(float avg_temp_f, float avg_rh_pct, f
     return {NAN, NAN, NAN, NAN, IndoorSource::kNone, false};
 }
 
+// The reading the control loop used on its last pass, for "Control Tin" and "Control VPD". NaN
+// where the law had no value, and before the first pass.
+inline IndoorReading& control_indoor_reading() noexcept {
+    static IndoorReading r{NAN, NAN, NAN, NAN, IndoorSource::kNone, false};
+    return r;
+}
+
 // VPD-chasing (humidify, drying, fog for humidity) runs only on the wall probes with
 // a valid humidity; anything else is degraded sensing (SensorInputs.sensor_degraded).
 inline bool indoor_reading_degraded(const IndoorReading& r) noexcept {
@@ -205,6 +213,49 @@ inline bool indoor_reading_degraded(const IndoorReading& r) noexcept {
 // ── 3. Outdoor data: the station first, the intake probe second ───────────
 // Each source has its own age stamp (millis() of its last sample, 0 = none) and the
 // same maximum age. A source counts only with a finite temperature and RH.
+
+// The station's messages are broadcasts, so any device on the network can send one. The first
+// station heard after a boot is the station, and only its messages count. When it has been silent
+// for the maximum age, the next one heard takes its place (a replaced station needs no setting).
+struct StationLock {
+    char serial[24] = "";
+    uint32_t last_ms = 0;  // its last accepted message
+};
+
+inline bool station_accept(StationLock& lock, const char* serial, uint32_t now_ms,
+                           uint32_t max_age_ms = running_alone_k::OUTDOOR_MAX_AGE_S * 1000u) noexcept {
+    if (serial == nullptr || serial[0] == '\0' || std::strlen(serial) >= sizeof(lock.serial)) return false;
+    if (std::strcmp(serial, lock.serial) != 0) {
+        if (lock.serial[0] != '\0' && now_ms - lock.last_ms <= max_age_ms) return false;
+        std::strcpy(lock.serial, serial);
+    }
+    lock.last_ms = now_ms;
+    return true;
+}
+
+// One reading in the station's own units, or NaN outside what weather or its sensor can give.
+struct StationReading {
+    float temp_c, rh_pct;
+    float lux, uv, solar_w_m2;
+    float wind_lull_ms, wind_avg_ms, wind_gust_ms, wind_dir_deg;
+};
+
+inline float station_range(float v, float lo, float hi) noexcept { return v >= lo && v <= hi ? v : NAN; }
+
+// False: the message has no usable temperature or humidity, so none of it counts, and the intake
+// probe takes over when the last good one is too old. Any other value out of range is NaN alone.
+inline bool station_reading_check(StationReading& r) noexcept {
+    r.temp_c = station_range(r.temp_c, -50.0f, 60.0f);
+    r.rh_pct = station_range(r.rh_pct, 0.0f, 100.0f);
+    r.lux = station_range(r.lux, 0.0f, 200000.0f);
+    r.uv = station_range(r.uv, 0.0f, 25.0f);
+    r.solar_w_m2 = station_range(r.solar_w_m2, 0.0f, 2000.0f);
+    r.wind_lull_ms = station_range(r.wind_lull_ms, 0.0f, 100.0f);
+    r.wind_avg_ms = station_range(r.wind_avg_ms, 0.0f, 100.0f);
+    r.wind_gust_ms = station_range(r.wind_gust_ms, 0.0f, 100.0f);
+    r.wind_dir_deg = station_range(r.wind_dir_deg, 0.0f, 360.0f);
+    return std::isfinite(r.temp_c) && std::isfinite(r.rh_pct);
+}
 
 enum class OutdoorSource : uint8_t { kStation, kIntake, kNone };
 

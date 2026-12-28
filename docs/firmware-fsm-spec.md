@@ -72,7 +72,9 @@ compiled from `verdify_schemas/climate_law.yaml`.
 The weather station's LAN broadcast first, then the wired intake probe on the controller's sensor bus, each with its
 own age stamp. A source counts only with a finite temperature and humidity younger than 600 s
 (`OUTDOOR_MAX_AGE_S`); a stamp older than that is cleared, so a silent source cannot look fresh after `millis()`
-wraps. With neither, there is no outdoor data. The source is published as `station`, `intake` or `none`.
+wraps. The first station heard after a boot is the station: messages of any other are ignored until it has been silent
+for 600 s. A message with a temperature or humidity out of range is ignored; light or wind out of range is no reading.
+With neither source, there is no outdoor data. The source is published as `station`, `intake` or `none`.
 
 ### 3.3 Band
 

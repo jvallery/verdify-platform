@@ -217,8 +217,10 @@ api:
         value: float
       then:
         - lambda: |-
-            bool ok = true;
-            if (anchor_key == "band_temp_low_sr") { id(band_temp_low_sr) = value; }
+            // A refused value changes nothing: the host sees it in the readback that stays as it was.
+            bool ok = band_anchor_value_ok(anchor_key.c_str(), value);
+            if (!ok) { ESP_LOGW("band", "set_band_anchor: %s = %.3f refused, not a number or out of range", anchor_key.c_str(), value); }
+            else if (anchor_key == "band_temp_low_sr") { id(band_temp_low_sr) = value; }
             else if (anchor_key == "band_temp_low_sm") { id(band_temp_low_sm) = value; }
             else if (anchor_key == "band_temp_low_ss") { id(band_temp_low_ss) = value; }
             else if (anchor_key == "band_temp_low_mid") { id(band_temp_low_mid) = value; }

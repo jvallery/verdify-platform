@@ -29,7 +29,7 @@ static_assert(IDLE == 7, "Mode enum ordering changed — update MODE_NAMES and s
 
 // Mister sub-stages within SEALED_MIST (owned by this code, not ESPHome).
 // BC-14 (ADR0003 §6.6): FOG-FIRST ladder — humidification leads with fog (AquaFog
-// ~0.26 GPM, gentlest, lowest water) and ESCALATES UP to the misters (~1 GPM/zone)
+// ~0.87 GPM, gentlest, lowest water) and ESCALATES UP to the misters (~1.6 GPM/zone)
 // when fog can't hold the VPD target, ordered by water GPM. So the integer order is
 // WATCH(idle) → FOG(entry) → S1(misters single-zone) → S2(all-zone, heaviest water).
 // The string LITERALS (WATCH/FOG/S1/S2) are unchanged so replay/grafana keep parsing;
