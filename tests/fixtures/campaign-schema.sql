@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/358-partial-days-and-empty-scores.sql 2e8b968e939e3cba50db4d7306023daf1267273c98019c45f51ecea42c91bcb9
+-- Campaign schema: db/migrations/359-compress-state-and-action-log.sql cc9090d95aa33989405f95863231643494f8325bdb303c505277d18f2f1381d7
 --
 -- PostgreSQL database dump
 --

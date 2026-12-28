@@ -13,6 +13,7 @@
     "tests/test_dashboard_db_band_dryout_305.py": 7,
     "tests/test_dashboard_db_campaign_schema.py": 11,
     "tests/test_dashboard_db_climate_alerts.py": 9,
+    "tests/test_dashboard_db_compress_state_359.py": 6,
     "tests/test_dashboard_db_compressed_readers.py": 5,
     "tests/test_dashboard_db_contact_mail.py": 6,
     "tests/test_dashboard_db_coverage_alerts.py": 9,
