@@ -1,4 +1,4 @@
-"""API-IRR-01, -02, -10, -11 and -14: the irrigation reads (VD-40, #1155; the watering need, #2193).
+"""API-IRR-01, -02, -10, -11, -14 and -15: the irrigation reads.
 
 No auth and no SQL: ``api/operator_api.py`` (#1148) includes ``router`` under ``/v1`` with its bearer, session and
 role checks, and each route calls one ``verdify_services.irrigation.reads`` function, the same ones the MCP read tools
@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import AwareDatetime
 
 from operator_routes.reads import Connection
-from verdify_schemas.irrigation import IrrigationCause, RunOutcome, RunPurpose
+from verdify_schemas.irrigation import Command, IrrigationCause, RunOutcome, RunPurpose
 from verdify_services.irrigation import need as watering
 from verdify_services.irrigation import reads as irrigation
 
@@ -27,6 +28,12 @@ LineFilter = Annotated[str | None, Query(pattern=r"^L(0[1-9]|1[01])$")]
 async def get_status(conn: Connection, request: Request) -> irrigation.IrrigationStatus:
     """Lines, active runs, program sync and the engine flag, minutes today, limits, leak and occupancy."""
     return await irrigation.status(conn, request.state.actor)
+
+
+@router.get("/irrigation/commands/{command_id}", operation_id="API-IRR-15", tags=["irrigation"], response_model=Command)
+async def get_command(conn: Connection, request: Request, command_id: UUID) -> Command:
+    """Current dispatch status of one command; sent is not controller confirmation."""
+    return await irrigation.command(conn, request.state.actor, command_id)
 
 
 @router.get(

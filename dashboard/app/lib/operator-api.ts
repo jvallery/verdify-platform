@@ -449,7 +449,7 @@ const scheduleAgenda = z.object({
 });
 const command = z.object({
   command_id: text, kind: code, line_id: text.nullable(), args: record.optional(), status: code, actor, reason: maybe(text), created_at: text,
-  sent_at: maybe(text),
+  sent_at: maybe(text), delivered_at: maybe(text), fail_reason: maybe(text),
 });
 const linesUpdated = z.object({ lines: z.array(irrigationLine) });
 const minutesReport = z.object({
@@ -769,6 +769,7 @@ export const OPERATIONS = {
   "API-IRR-10": op("GET", "/v1/irrigation/minutes", parseMinutesReport),
   "API-IRR-11": op("GET", "/v1/irrigation/runs", parseRunPage),
   "API-IRR-14": op("GET", "/v1/irrigation/need", parseWateringNeed),
+  "API-IRR-15": op("GET", "/v1/irrigation/commands/{command_id}", parseCommand),
   "API-IRR-12": op("POST", "/v1/equipment/override", parseCommand),
   "API-IRR-13": op("POST", "/v1/irrigation/clear-fault", parseCommand),
   "API-CROP-01": op("GET", "/v1/crops/locations", parseLocations),

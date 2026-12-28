@@ -34,6 +34,7 @@ export const ROUTES = [
   ["API-IRR-06", "POST", "/v1/irrigation/lines/{line_id}/run"], ["API-IRR-07", "POST", "/v1/irrigation/stop"],
   ["API-IRR-08", "PUT", "/v1/irrigation/lines/{line_id}"], ["API-IRR-10", "GET", "/v1/irrigation/minutes"], ["API-IRR-14", "GET", "/v1/irrigation/need"], ["API-IRR-11", "GET", "/v1/irrigation/runs"],
   ["API-IRR-12", "POST", "/v1/equipment/override"], ["API-IRR-13", "POST", "/v1/irrigation/clear-fault"],
+  ["API-IRR-15", "GET", "/v1/irrigation/commands/{command_id}"],
   ["API-CROP-01", "GET", "/v1/crops/locations"], ["API-CROP-02", "GET", "/v1/crops/plantings"], ["API-CROP-07", "POST", "/v1/crops/plantings"],
   ["API-CROP-03", "GET", "/v1/crops/plantings/{planting_id}"], ["API-CROP-11", "PATCH", "/v1/crops/plantings/{planting_id}"],
   ["API-CROP-08", "POST", "/v1/crops/plantings/{planting_id}/move"], ["API-CROP-09", "POST", "/v1/crops/plantings/{planting_id}/harvest"],
@@ -969,6 +970,12 @@ const READS = {
   "API-IRR-10": minutesBody,
   "API-IRR-11": runsBody,
   "API-IRR-14": (world) => world.wateringNeed,
+  "API-IRR-15": (world, { params }) => {
+    const stored = world.commands?.[params.command_id];
+    if (stored) return stored;
+    if (params.command_id === EXAMPLE_COMMAND_ID) return { ...command(world, "stop", null, {}, null), command_id: EXAMPLE_COMMAND_ID };
+    throw refuse(404, "not_found", "Not found", "No such command");
+  },
   ...CROP_READS,
   "OPS-01": () => ({ status: "ok" }),
   "OPS-02": () => ({ status: "ready", source_revision: REVISION }),
@@ -1169,11 +1176,19 @@ function deleteSchedule(world, { params, query, key, serial }) {
   return { status: 204, body: null, effect: scheduleEffect(world, existing, "delete", { key, serial }, text(query.get("reason") ?? undefined, "reason")) };
 }
 
+const EXAMPLE_COMMAND_ID = "00000000-0000-4000-8000-000000000015";
 function command(world, kind, lineId, args, key) {
   return {
     command_id: uuidFrom(`${kind}:${lineId}:${world.now}:${key ?? JSON.stringify(args)}`), kind, line_id: lineId, args, status: "pending",
-    actor: actorOf(world), reason: args.reason ?? null, created_at: iso(world.now), sent_at: null,
+    actor: actorOf(world), reason: args.reason ?? null, created_at: iso(world.now), sent_at: null, delivered_at: null, fail_reason: null,
   };
+}
+/** Simulated receipt and subsequent telemetry are distinct from the accepted (pending) response. */
+function receivedCommand(next, sent) {
+  const received = next.engine && !next.freshness.ingestor.stale && !next.freshness.climate.stale;
+  next.commands ??= {};
+  next.commands[sent.command_id] = { ...sent, status: received ? "sent" : "pending", sent_at: received ? sent.created_at : null, delivered_at: received ? sent.created_at : null };
+  if (received) next.freshness.climate = { ...next.freshness.climate, observed_at: iso(next.now), age_s: 0 };
 }
 const durationMs = (kind, args) => (manifold(kind) === "mister" ? (args.on_s * args.count + args.gap_s * (args.count - 1)) * 1000 : args.minutes * MINUTE);
 /** API-IRR-06: starts at once or is refused; before the engine only L01 runs, through the btn_wall_clean bridge. */
@@ -1222,6 +1237,7 @@ function stop(world, { body, key }) {
   if (args.line_id !== undefined && (typeof args.line_id !== "string" || !LINE_ID.test(args.line_id))) throw refuse(422, "unknown_target", "Unknown line", "line_id is L01-L11, or omit it for every line", { field: "line_id" });
   const sent = command(world, "stop", args.line_id ?? null, args, key);
   const effect = (next) => {
+    receivedCommand(next, sent);
     const scope = args.line_id ? [args.line_id] : LINES.map((line) => line.line_id);
     const stopped = stopLines(next, next.flags.stopUnconfirmed ? scope.filter((id) => id !== "L01") : scope, world.now);
     if (next.flags.flowAfterStop && stopped.length && !next.leak.active) flowWithValvesClosed(next, world.now);
@@ -1328,6 +1344,7 @@ function override(world, { body, key, serial }) {
   if (BURSTS.includes(args.kind) && (!Number.isInteger(args.minutes) || args.minutes < 1 || args.minutes > 120)) throw refuse(422, "out_of_range", "Out of range", "minutes must be 1-120", { field: "minutes", min: 1, max: 120, current: args.minutes ?? null });
   const sent = command(world, "override", null, args, key);
   const effect = (next, history) => {
+    receivedCommand(next, sent);
     // Under `lateOverride` the readback changes once that long has passed or on the third API-02 read after the command,
     // so a test on a pinned clock moves it on by polling, as `requested-to-confirmed` does.
     const answered = (ms) => !next.flags.lateOverride || next.now - world.now >= ms || (history?.readsAfter("API-02", serial) ?? 0) >= 3;
@@ -1509,6 +1526,7 @@ export const EXAMPLES = {
   "API-IRR-10": (world) => get("/v1/irrigation/minutes", { from: addDays(today(world), -(world.minutesDays - 1)), to: today(world) }),
   "API-IRR-11": (world) => get("/v1/irrigation/runs", { from: iso(world.now - 7 * DAY), to: iso(world.now) }),
   "API-IRR-14": () => get("/v1/irrigation/need"),
+  "API-IRR-15": () => get(`/v1/irrigation/commands/${EXAMPLE_COMMAND_ID}`),
   "API-IRR-12": () => send("POST", "/v1/equipment/override", { kind: "fans", minutes: 15 }),
   "API-IRR-13": () => send("POST", "/v1/irrigation/clear-fault", { line_id: "L04" }),
   "API-CROP-01": () => get("/v1/crops/locations"),

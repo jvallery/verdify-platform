@@ -1211,6 +1211,7 @@ def test_the_route_module_carries_no_auth_and_no_sql():
         "API-IRR-10",
         "API-IRR-11",
         "API-IRR-14",
+        "API-IRR-15",
     }
     for route in routes.router.routes:
         assert {dependency.call for dependency in route.dependant.dependencies} == {read_routes.connection}, route.path

@@ -151,8 +151,10 @@ function useStopRuns() {
     const press = ++generation.current;
     const due = Date.now() + STOP_RESULT_MS;
     setState({ phase: "sending", note: null, error: null });
+    let commandIds: string[];
     try {
-      await apiWrite("API-IRR-12", {}, { kind: "clear" }, newIdempotencyKey(), { signal: AbortSignal.timeout(STOP_SEND_MS) });
+      const accepted = await apiWrite("API-IRR-12", {}, { kind: "clear" }, newIdempotencyKey(), { signal: AbortSignal.timeout(STOP_SEND_MS) });
+      commandIds = accepted.replayed ? [] : [accepted.data.command_id];
     } catch (caught) {
       setState(stopRefused(caught) ? { phase: "idle", note: null, error: writeError(caught).message } : { phase: "idle", note: RUN_STOP_UNKNOWN, error: null });
       return;
@@ -160,7 +162,7 @@ function useStopRuns() {
       inFlight.current = false;
     }
     setState({ phase: "confirming", note: null, error: null });
-    const { last, confirmed } = await readAfterStop(client, (now) => now.overrides.length === 0, due);
+    const { last, confirmed } = await readAfterStop(client, commandIds, (now) => now.overrides.length === 0, due);
     if (press !== generation.current) return;
     setState({ phase: "idle", note: confirmed ? null : last?.overrides.length ? RUN_STILL_ON : RUN_STOP_UNKNOWN, error: null });
   };
@@ -170,13 +172,11 @@ function useStopRuns() {
 /** Stop: API-IRR-12 `{kind: "clear"}`, which ends every run by hand. */
 // The run buttons carry their whole name as aria-label as well as in a hidden span: a browser works a name out of the
 // content with a space around the hidden span ("Run the fans , 15 min"), and the label is the name as it is written.
-function StopRuns({ name, label = "Stop" }: { name?: string; label?: string }) {
-  const { stop, sending, confirming, note, error } = useStopRuns();
+type StopRunsState = ReturnType<typeof useStopRuns>;
+function StopRuns({ name, label = "Stop", state }: { name?: string; label?: string; state: StopRunsState }) {
+  const { stop, sending } = state;
   return <span className="run-stop">
     <Button write variant="stop" busy={sending} aria-label={name && !sending ? `${label}: ${name}` : undefined} onClick={() => void stop()}>{label}{name && <span className="screen-reader">{`: ${name}`}</span>}</Button>
-    {confirming && <span className="state-note">Waiting for the controller</span>}
-    {note && <span className="field-error" role="alert">{note}</span>}
-    {error && <span className="field-error" role="alert">{error}</span>}
   </span>;
 }
 function StartRun({ run }: { run: (typeof RUNS)[number] }) {
@@ -204,14 +204,14 @@ function useRunning(): Now["overrides"] | null {
 /** What a panel shows after a failed read: when the data it keeps is from. */
 export const keptText = (what: string, updatedAt: number): string => `Couldn't read ${what}. This is from ${shortTime(new Date(updatedAt).toISOString())} and may be old.`;
 
-function RunRow({ run, active, engine, clock }: { run: (typeof RUNS)[number]; active: Now["overrides"][number] | undefined; engine: boolean; clock: number }) {
+function RunRow({ run, active, engine, clock, stopState }: { run: (typeof RUNS)[number]; active: Now["overrides"][number] | undefined; engine: boolean; clock: number; stopState: StopRunsState }) {
   return <li className="run-row" data-run={run.kind} data-running={active ? "" : undefined}>
     <div className="run-what">
       <span className="run-name">{run.name}</span>
       <span className="meta">{run.what} · {run.minutes} min</span>
       {active && <span className="run-left" data-run-left="">{runWords(active, clock)}</span>}
     </div>
-    {engine && <OperatorOnly>{active ? <StopRuns name={run.name} /> : <StartRun run={run} />}</OperatorOnly>}
+    {engine && <OperatorOnly>{active ? <StopRuns name={run.name} state={stopState} /> : <StartRun run={run} />}</OperatorOnly>}
   </li>;
 }
 
@@ -230,6 +230,8 @@ export function RunByHand({ children, id = "run-by-hand", headingLevel = 2 }: Ru
   const law = panelRead(useLawRead());
   const shell = useShellNow();
   const running = useRunning();
+  // Keep Stop's outcome when a new empty relay report removes the row that initiated it.
+  const stopState = useStopRuns();
   const clock = useNow();
   // The last answer stands through a failed read: the flag changes only with an OTA, and Stop must not go away.
   const engine = irrigation.data?.engine ?? null;
@@ -250,12 +252,17 @@ export function RunByHand({ children, id = "run-by-hand", headingLevel = 2 }: Ru
       text={old ? keptText("what runs by hand now", shell.updatedAt) : keptText("the irrigation firmware's state", engineRead.dataUpdatedAt)} /></div>}
     {engine === false && <p className="state-note" data-arrives="runs">{RUNS_ARRIVE_TEXT}</p>}
     <ul className="run-list">
-      {RUNS.map((run) => <RunRow key={run.kind} run={run} engine={engine === true} clock={clock} active={running?.find((item) => item.kind === run.kind)} />)}
+      {RUNS.map((run) => <RunRow key={run.kind} run={run} engine={engine === true} clock={clock} active={running?.find((item) => item.kind === run.kind)} stopState={stopState} />)}
     </ul>
     {!known && <p className="state-note" data-runs="unknown">{RUNS_UNKNOWN}</p>}
     {/* While what runs is unknown, or old and lists no run to stop, Stop stays: something may be running. */}
-    {(!known || (old && running.length === 0)) && engine === true && <OperatorOnly><StopRuns label="Stop every run by hand" /></OperatorOnly>}
-    {known && !old && running.length === 0 && <p className="meta" data-runs="none">{NOTHING_BY_HAND}</p>}
+    {(!known || (old && running.length === 0) || stopState.note) && engine === true && <OperatorOnly><StopRuns label="Stop every run by hand" state={stopState} /></OperatorOnly>}
+    <span className="run-stop">
+      {stopState.confirming && <span className="state-note">Waiting for the controller</span>}
+      {stopState.note && <span className="field-error" role="alert">{stopState.note}</span>}
+      {stopState.error && <span className="field-error" role="alert">{stopState.error}</span>}
+    </span>
+    {known && !old && running.length === 0 && !stopState.confirming && !stopState.note && <p className="meta" data-runs="none">{NOTHING_BY_HAND}</p>}
     {known && running.length > 1 && <p className="meta" data-runs="stop-all">Stop ends every run by hand.</p>}
     <p className="meta" data-runs="limits">{limitText(law.data?.timing)} When a run ends the controller goes back to the law.</p>
     {capped && <p className="fault" data-runs="no-temperature">{FAN_CAP_TEXT}</p>}

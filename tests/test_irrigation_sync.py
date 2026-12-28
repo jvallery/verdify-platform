@@ -102,6 +102,10 @@ class EngineClient(FakeClient):
                 if on and equipment not in self.stuck:
                     relay(equipment, False)
 
+    async def device_info(self):
+        self.events.append(("device_info",))
+        return SimpleNamespace(name="test-controller")
+
     def _commit(self) -> None:
         record = bytes(self.staged["data"])
         assert hashlib.sha256(record).hexdigest() == self.staged["sha256"]
@@ -281,7 +285,15 @@ def program():
 
 
 def sync(store, program, ledger) -> None:
-    asyncio.run(task.irrigation_sync(None, store=store, program=program, ledger=ledger))
+    async def run():
+        await task.irrigation_sync(None, store=store, program=program, ledger=ledger)
+        await receipts_done()
+
+    asyncio.run(run())
+
+
+async def receipts_done():
+    await asyncio.gather(*tuple(esp32_push._IRRIGATION_RECEIPT_TASKS))
 
 
 def services(events) -> list[tuple]:
@@ -676,14 +688,240 @@ def test_a_stop_that_failed_on_the_wire_goes_again_even_with_no_relay_to_wait_fo
 ):
     relay("drip_wall", False)
     client.fail_on = "irr_command"
-    store.add("stop", "L01", args={})
+    stop = store.add("stop", "L01", args={})
     sync(store, program, ledger)
     assert len(services(events)) == 1
+    assert store.row(stop).sent_at is not None and store.row(stop).args["relays_on"] == []
+    assert "delivered_at" not in store.row(stop).args  # OFF between pulses is not delivery proof
+    assert ("device_info",) not in events
     client.fail_on = None
     sync(store, program, ledger)
     assert len(services(events)) == 2
+    assert datetime.fromisoformat(store.row(stop).args["delivered_at"]) >= store.row(stop).sent_at
     sync(store, program, ledger)
     assert len(services(events)) == 2
+
+
+def test_restart_does_not_invent_delivery_from_sent_or_off_between_pulses(client, store, program, ledger, events):
+    relay("mister_center", False)
+    client.fail_on = "irr_command"
+    stop = store.add("stop", "L04", args={})
+    sync(store, program, ledger)
+    task._memory = task.EngineMemory()  # process lost its in-memory failed-send set
+    client.fail_on = None
+    sync(store, program, ledger)
+    assert store.row(stop).status == "sent" and store.row(stop).args["relays_on"] == []
+    assert "delivered_at" not in store.row(stop).args
+    assert len(services(events)) == 1  # original resend rules, no new resend merely to earn a marker
+    assert ("device_info",) not in events
+
+
+def test_receipt_follows_response_and_merges_args_without_claiming_relay_off(client, store, events, monkeypatch):
+    async def run():
+        entered, reply = asyncio.Event(), asyncio.Event()
+        relay("drip_wall", True)
+        client.stuck.add("drip_wall")
+        stop = store.add("stop", "L01", args={"restore_irrig_enabled": True})
+
+        async def device_info():
+            assert not esp32_push._PUSH_LOCK.locked()
+            assert events[0] == ("stop_sent", stop.command_id)
+            assert services(events)[0][2]["cmd"] == "stop"
+            entered.set()
+            await reply.wait()
+            return SimpleNamespace(name="test-controller")
+
+        monkeypatch.setattr(client, "device_info", device_info)
+        await task._send_engine_stop(store, stop, task.EngineMemory())
+        await entered.wait()
+        sent = store.row(stop)
+        assert sent.sent_at is not None and "delivered_at" not in sent.args
+        await store.merge_args(sent, {"restored": True})  # concurrent bookkeeping must survive
+        reply.set()
+        await receipts_done()
+        received = store.row(stop)
+        assert datetime.fromisoformat(received.args["delivered_at"]) >= sent.sent_at
+        assert received.args["restore_irrig_enabled"] is True
+        assert received.args["restored"] is True
+        assert received.args["relays_on"] == ["drip_wall"]
+        assert shared.live_wet_relays()["drip_wall"] is True  # delivery alone is not stopped
+
+    asyncio.run(run())
+
+
+def test_silent_probe_never_holds_push_lock_or_delays_next_stop_and_late_reply_cannot_confirm_it(
+    client, store, events, monkeypatch
+):
+    async def run():
+        entered = asyncio.Event()
+        probes = []
+
+        async def silent_device_info():
+            probes.append(True)
+            entered.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(client, "device_info", silent_device_info)
+        monkeypatch.setattr(esp32_push, "_IRRIGATION_RECEIPT_TIMEOUT_S", 0.02)
+        first = store.add("stop", "L04", args={})
+        second = store.add("stop", "L07", args={})
+        memory = task.EngineMemory()
+        await task._send_engine_stop(store, first, memory)
+        await entered.wait()
+        assert not esp32_push._PUSH_LOCK.locked()
+        await task._send_engine_stop(store, second, memory)
+        assert len(services(events)) == 2
+        assert "delivered_at" not in store.row(first).args
+        await receipts_done()
+        assert "delivered_at" not in store.row(second).args
+        assert probes == [True]  # queued probe skipped: old response has no request ID
+
+        async def late_reply():
+            probes.append(True)
+            return SimpleNamespace(name="test-controller")
+
+        monkeypatch.setattr(client, "device_info", late_reply)
+        third = store.add("stop", "L09", args={})
+        await task._send_engine_stop(store, third, memory)
+        await receipts_done()
+        assert "delivered_at" not in store.row(third).args
+        assert probes == [True]
+        # Only a new connection generation makes the ambiguous old response impossible.
+        monkeypatch.setattr(shared, "transport_generation", GENERATION + 1)
+        fourth = store.add("stop", "L01", args={})
+        await task._send_engine_stop(store, fourth, memory)
+        await receipts_done()
+        assert "delivered_at" in store.row(fourth).args
+        assert probes == [True, True]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["client", "generation", "error"])
+def test_receipt_rejects_connection_change_or_probe_error(client, store, monkeypatch, change):
+    async def device_info():
+        if change == "client":
+            monkeypatch.setitem(shared.esp32, "client", EngineClient([]))
+        elif change == "generation":
+            monkeypatch.setattr(shared, "transport_generation", GENERATION + 1)
+        else:
+            raise ConnectionError("response lost")
+        return SimpleNamespace(name="test-controller")
+
+    monkeypatch.setattr(client, "device_info", device_info)
+    stop = store.add("stop", "L04", args={})
+
+    async def run():
+        await task._send_engine_stop(store, stop, task.EngineMemory())
+        await receipts_done()
+
+    asyncio.run(run())
+    assert "delivered_at" not in store.row(stop).args
+
+
+def test_receipt_probes_are_serialized_on_the_sending_connection(client, store, monkeypatch):
+    async def run():
+        entered, reply = asyncio.Event(), asyncio.Event()
+        probes = []
+
+        async def device_info():
+            probes.append(True)
+            entered.set()
+            await reply.wait()
+
+        monkeypatch.setattr(client, "device_info", device_info)
+        first = store.add("stop", "L04", args={})
+        second = store.add("stop", "L07", args={})
+        memory = task.EngineMemory()
+        await task._send_engine_stop(store, first, memory)
+        await entered.wait()
+        await task._send_engine_stop(store, second, memory)
+        # This task is queued behind the second receipt task; it runs only after
+        # that receipt has had the opportunity to acquire the probe lock.
+        checkpoint = asyncio.Event()
+        asyncio.get_running_loop().call_soon(checkpoint.set)
+        await checkpoint.wait()
+        assert probes == [True]
+        reply.set()
+        await receipts_done()
+        assert probes == [True, True]
+        assert "delivered_at" in store.row(first).args and "delivered_at" in store.row(second).args
+
+    asyncio.run(run())
+
+
+def test_connection_change_during_send_never_probes_the_replacement(client, store, monkeypatch):
+    old_send = client.execute_service
+    replacement = EngineClient([])
+
+    def send_then_replace(service, payload):
+        old_send(service, payload)
+        monkeypatch.setitem(shared.esp32, "client", replacement)
+
+    monkeypatch.setattr(client, "execute_service", send_then_replace)
+    stop = store.add("stop", "L04", args={})
+
+    async def run():
+        await task._send_engine_stop(store, stop, task.EngineMemory())
+        await receipts_done()
+
+    asyncio.run(run())
+    assert "delivered_at" not in store.row(stop).args
+    assert ("device_info",) not in client.events and replacement.events == []
+
+
+def test_cancelled_probe_cannot_confirm_a_later_command(client, store, monkeypatch):
+    async def run():
+        entered = asyncio.Event()
+
+        async def device_info():
+            entered.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(client, "device_info", device_info)
+        stop = store.add("stop", "L04", args={})
+        await task._send_engine_stop(store, stop, task.EngineMemory())
+        await entered.wait()
+        pending = tuple(esp32_push._IRRIGATION_RECEIPT_TASKS)
+        for receipt in pending:
+            receipt.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        assert "delivered_at" not in store.row(stop).args
+        assert esp32_push._irrigation_receipt_channel.poisoned
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("kind", ["clear", "fans"])
+def test_only_override_clear_gets_delivery_marker(client, store, events, kind):
+    override = store.add("override", args={"kind": kind, "minutes": 5})
+
+    async def run():
+        await task._send_engine_command(store, override)
+        await receipts_done()
+
+    asyncio.run(run())
+    assert ("delivered_at" in store.row(override).args) is (kind == "clear")
+    assert (("device_info",) in events) is (kind == "clear")
+    assert store.row(override).args["kind"] == kind and store.row(override).args["minutes"] == 5
+
+
+def test_receipt_database_failure_does_not_fail_command_or_block_following_stop(client, store, monkeypatch):
+    async def fail_to_persist(row, patch):
+        raise ConnectionError("database unavailable")
+
+    monkeypatch.setattr(store, "merge_args", fail_to_persist)
+
+    async def run():
+        memory = task.EngineMemory()
+        for line in ("L01", "L04"):
+            stop = store.add("stop", line, args={})
+            await task._send_engine_stop(store, stop, memory)
+            await receipts_done()
+            assert store.row(stop).status == "sent" and "delivered_at" not in store.row(stop).args
+        assert not memory.undelivered_stops
+
+    asyncio.run(run())
 
 
 def test_a_stop_is_never_heap_deferred_and_the_other_commands_wait(client, store, program, ledger, events):

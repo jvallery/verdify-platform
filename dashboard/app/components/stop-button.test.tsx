@@ -15,7 +15,6 @@ import { text } from "./test-render";
 afterEach(() => { cleanup(); stopFixtureApi(); });
 
 const STILL_START = "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.";
-const STILL_START_NO_ENGINE = "No valve reads open. If water still flows, close the spigot. VPD misting and fog can still start on their own.";
 
 /** The line's state over the shared API-IRR-01 read, and API-02 as the shell polls it, from which Stop notes what runs. */
 function Card({ lineId }: { lineId: string }) {
@@ -86,14 +85,13 @@ test("stays enabled and sends with changes switched off", async () => {
   expect(screen.getByTestId("state").textContent).toBe("idle");
 });
 
-test("before the irrigation firmware: the same one request, and the toast names what can still start with no Disable", async () => {
+test("before the irrigation firmware: the same one request, but receipt is not known", async () => {
   const api = await open("L04", { fixture: "before-engine" });
   fireEvent.click(stopButton()!);
   await advance(0);
   expect(writes(api)).toEqual([expect.objectContaining({ operationId: "API-IRR-07", body: { line_id: "L04" } })]);
-  await advance(READBACK_POLL_MS);
-  await advance(1);
-  expect(toasts()).toEqual([STILL_START_NO_ENGINE]);
+  await advance(20_000);
+  expect(text(screen.getByRole("alert"))).toContain("It is not known whether the water stopped.");
   expect(screen.queryByRole("button", { name: /^Disable/ })).toBeNull();
 });
 

@@ -76,9 +76,11 @@ def test_a_stored_row_reads_as_its_command():
         "args": {"bridge": True},
         "status": "pending",
         "actor": {"source": "dashboard", "name": "jason"},
+        "fail_reason": None,
         "reason": "hose burst",
         "created_at": "2026-11-02T18:00:00Z",
         "sent_at": None,
+        "delivered_at": None,
     }
     assert irr.Command.from_row(stored()).kind == "stop"
     with pytest.raises(ValueError, match="stored row"):

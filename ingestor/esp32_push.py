@@ -18,6 +18,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Literal
 
 import shared
@@ -1349,9 +1350,98 @@ def irrigation_command_call(row: IrrigationCommandRow) -> PolicyServiceCall:
     raise ValueError(f"unknown command kind {row.kind!r}")
 
 
-async def send_irrigation_command(row: IrrigationCommandRow) -> PolicyTransactionResult:
-    """One command as one push request, so a Stop overtakes an ordinary dispatch batch at the push lock."""
-    return await push_policy_transaction((irrigation_command_call(row),))
+_IRRIGATION_RECEIPT_TIMEOUT_S = 0.5
+_IRRIGATION_RECEIPT_MAX_PENDING = 32
+_IRRIGATION_RECEIPT_TASKS: set[asyncio.Task] = set()
+
+
+@dataclass
+class _IrrigationReceiptChannel:
+    client: object
+    generation: int
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    poisoned: bool = False
+
+    def current(self) -> bool:
+        return self.client is shared.esp32.get("client") and self.generation == shared.transport_generation
+
+
+_irrigation_receipt_channel: _IrrigationReceiptChannel | None = None
+
+
+async def _irrigation_delivery_receipt(
+    channel: _IrrigationReceiptChannel, on_delivered: Callable[[datetime], Awaitable[None]]
+) -> None:
+    """A fresh, ordered response proves command receipt, never relay OFF.
+
+    Reviewed sources (the pinned client and firmware toolchain):
+    https://github.com/esphome/aioesphomeapi/blob/v44.24.2/aioesphomeapi/client.py#L330-L337
+    https://github.com/esphome/aioesphomeapi/blob/v44.24.2/aioesphomeapi/client.py#L1723-L1787
+    https://github.com/esphome/esphome/blob/2026.11.1/esphome/components/api/api_connection.cpp#L291-L325
+    https://github.com/esphome/esphome/blob/2026.11.1/esphome/components/api/api_pb2_service.cpp#L83-L88
+    https://github.com/esphome/esphome/blob/2026.11.1/esphome/components/api/api_pb2_service.cpp#L195-L204
+
+    execute_service sends without an ack. device_info sends a NEW request on the
+    same ordered stream; ESPHome dispatches the preceding service before replying.
+    The two stop handlers in irrigation_engine.yaml are synchronous lambdas.
+    DeviceInfoResponse has no correlation ID: serialize probes, and after any
+    failed/cancelled probe never trust another response on that connection. A late
+    reply must not be mistaken for receipt of a later Stop. No reconnect is opened.
+    """
+    async with channel.lock:
+        if channel.poisoned or not channel.current():
+            return
+        try:
+            # No push lock and no foreground wait: even a silent controller must
+            # not delay the next Stop. This API call does not change device state.
+            async with asyncio.timeout(_IRRIGATION_RECEIPT_TIMEOUT_S):
+                await channel.client.device_info()
+        except asyncio.CancelledError:
+            channel.poisoned = True
+            raise
+        except Exception as exc:
+            channel.poisoned = True
+            log.info("irrigation delivery receipt unavailable: %s", type(exc).__name__)
+            return
+        if not channel.current():
+            return
+        delivered_at = datetime.now(UTC)
+    try:
+        # Persistence is also outside both locks, bounded and best-effort. A lost
+        # receipt stays unknown, including across a process restart.
+        async with asyncio.timeout(_LIFECYCLE_CALLBACK_TIMEOUT_S):
+            await on_delivered(delivered_at)
+    except Exception as exc:
+        log.warning("irrigation delivery receipt not persisted: %s", type(exc).__name__)
+
+
+async def send_irrigation_command(
+    row: IrrigationCommandRow, *, on_delivered: Callable[[datetime], Awaitable[None]] | None = None
+) -> PolicyTransactionResult:
+    """One push request; optional Stop receipt work never delays another command.
+
+    The result retains its original socket-send meaning and retry rules. Only the
+    asynchronous callback reports a device round-trip after a successful send.
+    """
+    global _irrigation_receipt_channel
+    client, generation = shared.esp32.get("client"), int(shared.transport_generation)
+    result = await push_policy_transaction((irrigation_command_call(row),))
+    is_stop = row.kind == "stop" or (row.kind == "override" and row.args.get("kind") == "clear")
+    if (
+        result.ok
+        and is_stop
+        and on_delivered is not None
+        and client is shared.esp32.get("client")
+        and generation == shared.transport_generation
+        and len(_IRRIGATION_RECEIPT_TASKS) < _IRRIGATION_RECEIPT_MAX_PENDING
+    ):
+        channel = _irrigation_receipt_channel
+        if channel is None or channel.client is not client or channel.generation != generation:
+            channel = _irrigation_receipt_channel = _IrrigationReceiptChannel(client, generation)
+        receipt = asyncio.create_task(_irrigation_delivery_receipt(channel, on_delivered))
+        _IRRIGATION_RECEIPT_TASKS.add(receipt)
+        receipt.add_done_callback(_IRRIGATION_RECEIPT_TASKS.discard)
+    return result
 
 
 async def push_irrigation_program(record: bytes, sha256_hex: str) -> PolicyTransactionResult:
