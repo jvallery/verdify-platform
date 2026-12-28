@@ -211,6 +211,10 @@ class SourceSpool:
         """
         if not isinstance(exc, asyncpg.PostgresError):
             return False
+        # A referenced configuration row can return without changing this
+        # evidence. Do not quarantine it or let later records overtake it.
+        if exc.sqlstate == "23503":
+            return False
         if (exc.sqlstate or "")[:2] not in {"22", "23"} and not (
             exc.sqlstate == "P0001"
             and (exc.message or (exc.args[0] if exc.args else None)) in PERMANENT_SOURCE_MESSAGES

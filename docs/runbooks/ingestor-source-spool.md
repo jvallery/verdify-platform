@@ -166,7 +166,7 @@ The attempt count survives restart and is removed with active acknowledgement.
 Transient failures retain FIFO order and do not consume the permanent-error budget.
 
 Only `asyncpg.PostgresError` instances qualify: SQLSTATE classes `22` (data) and
-`23` (constraint), plus SQLSTATE `P0001` with one of these **exact** reviewed
+`23` (constraint), except foreign-key violation `23503`, plus SQLSTATE `P0001` with one of these **exact** reviewed
 constant messages:
 
 - `invalid climate source event`
@@ -179,7 +179,7 @@ constant messages:
 - `equipment state receipt event stream is invalid`
 - `equipment state receipt retry differs from immutable source input`
 
-Everything else stays queued, including permission `42501`, missing relation
+Everything else stays queued, including a missing referenced row (`23503`), permission `42501`, missing relation
 `42P01`, timeouts, locks, shutdown, local decode errors, and cancellation. Generic
 `P0001`, variable-field errors and projection errors are not classified as
 permanent. Projection failures can mean missing permissions; receipt barrier and
