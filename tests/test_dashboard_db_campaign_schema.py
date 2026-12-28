@@ -10,7 +10,9 @@ import asyncio
 import hashlib
 import os
 import shutil
+import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import asyncpg
 import campaign_schema as campaign
@@ -108,3 +110,73 @@ def test_the_loaded_database_is_the_file_and_takes_the_next_migration(campaign_d
     lines = set(after.splitlines()) - set(schema.splitlines())
     assert "    next_reading double precision" in lines and len(lines) <= 3, lines
     assert roles_after == roles
+
+
+def test_migrate_builds_the_campaign_schema_and_stamps_every_file(campaign_dsn, tmp_path):
+    binaries = Path(os.environ["SCORECARD_TEST_PG_BIN"])
+    db = campaign.ROOT / "db"
+    schema = (db / "schema.sql").read_text()
+    assert schema == campaign.FIXTURE.read_text()
+    name = "verdify_test_snapshot"
+    dsn = f"{campaign_dsn.rpartition('/')[0]}/{name}"
+    server = urlsplit(campaign_dsn)
+    env = {
+        "PATH": f"{binaries}:{os.environ['PATH']}",
+        "DB_HOST": server.hostname,
+        "DB_PORT": str(server.port or 5432),
+        "DB_NAME": name,
+        "DB_USER": campaign.OWNER,
+        "DB_PASS": "synthetic",
+        "VERDIFY_MIGRATIONS_DIR": str(db / "migrations"),
+    }
+
+    def migrate(script, **options):
+        return subprocess.run(["sh", script], env=env | options, capture_output=True, text=True, timeout=60)
+
+    async def run():
+        admin = await asyncpg.connect(campaign_dsn)
+        try:
+            version = await admin.fetchval("SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
+            await admin.execute(f"CREATE DATABASE {name} OWNER verdify TEMPLATE template0")
+        finally:
+            await admin.close()
+        conn = await asyncpg.connect(dsn, user=campaign.OWNER)
+        try:
+            await conn.execute(f"CREATE EXTENSION timescaledb VERSION '{version}'")
+            script = tmp_path / "migrate.sh"
+            script.write_text(
+                (db / "migrate.sh")
+                .read_text()
+                .replace("/usr/local/bin/apply-migrations.sh", str(db / "apply-migrations.sh"))
+            )
+            shutil.copytree(db / "migrations", tmp_path / "migrations")
+            extra = tmp_path / "migrations/999-next.sql"
+            extra.write_text("SELECT 1;")
+            (tmp_path / "schema.sql").write_text(schema)
+            stale = migrate(script)
+            assert stale.returncode and "renew the campaign schema" in stale.stderr
+            extra.unlink()
+            (tmp_path / "schema.sql").write_text(schema + "SELECT 1/0;\n")
+            broken = migrate(script)
+            assert broken.returncode and "division by zero" in broken.stderr, broken.stderr
+            assert await conn.fetchval("SELECT to_regclass('public.climate') IS NULL")
+
+            built = migrate(db / "migrate.sh")
+            assert built.returncode == 0, built.stderr
+            verified = migrate(db / "migrate.sh")
+            assert verified.returncode == 0 and "verify OK" in verified.stdout
+            delivery = migrate(script, VERDIFY_MIGRATE_LEDGER="1")
+            assert delivery.returncode and "reviewed contract and independent hash pin" in delivery.stderr
+            assert "verify-not-rebuild" not in delivery.stdout
+
+            rows = await conn.fetch("SELECT filename, sha256 FROM public.schema_migrations")
+            assert dict(rows) == {
+                f"db/migrations/{p.name}": hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in (db / "migrations").glob("*.sql")
+            }
+            dump = subprocess.check_output([binaries / "pg_dump", *campaign.DUMP, "--dbname", dsn], text=True)
+            assert campaign.prepare(dump, campaign.migration_stamp(campaign.ROOT)) == schema
+        finally:
+            await conn.close()
+
+    asyncio.run(run())

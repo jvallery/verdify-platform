@@ -108,7 +108,7 @@ make help      # lists the targets that have a description
 - **Dashboard:** `dashboard/package.json` names the exact Node and pnpm versions. In `dashboard/`, run `pnpm install --frozen-lockfile`, then `pnpm lint`, `pnpm typecheck`, `pnpm test` or `pnpm build`.
 - **Manifests:** `kustomize build deploy/k8s/overlays/prod` renders production. The render must contain no Secret.
 
-There is no complete local copy of the system. An empty database cannot be built from this repository today: `db/schema.sql` is an old dump, and later migrations check for the state of production. Work with the offline tests and fixtures.
+To build the schema locally, start a private PostgreSQL 16 server with TimescaleDB as in the [database tests](docs/agents/contracts.md#the-schema-of-the-database-tests). Load `tests/fixtures/campaign-roles.sql` once as the server administrator. For an empty database owned by `verdify`, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER=verdify` and `DB_PASS`, leave `VERDIFY_MIGRATE_LEDGER` unset and run `sh db/migrate.sh` with Python 3 and psql available. This loads `db/schema.sql` and stamps the migration ledger. Like the tests, it builds ordinary tables without production data or TimescaleDB chunks.
 
 ## Configuration
 
