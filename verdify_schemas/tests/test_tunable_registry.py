@@ -863,20 +863,9 @@ class TestPlannerWriteContractLockout:
 _STEP_RE = re.compile(r"\n\s*step:\s*(?P<value>-?\d+(?:\.\d+)?)")
 _YAML_NAME_LINE_RE = re.compile(r'^\s*name:\s*"(?P<name>[^"]+)"\s*$', re.MULTILINE)
 
-# ingestor/tasks/band_anchors.py::_round_for_push as reviewed with the anchor
-# steps. The test compares ASTs, so formatting and comments may change freely.
-_ROUND_FOR_PUSH_RULE = """
-def _round_for_push(param: str, value: float) -> float:
-    if param.startswith("band_temp_"):
-        return round(value, 1)
-    if "vpd" in param:
-        return round(value, 2)
-    return float(round(value))
-"""
-
 
 def _push_quantum(name: str) -> float:
-    """The quantum _ROUND_FOR_PUSH_RULE rounds an anchor value to."""
+    """The supported editor and anchor push precision."""
     if name.startswith("band_temp_"):
         return 0.1
     if "vpd" in name:
@@ -1049,20 +1038,16 @@ class TestStepLabelUnitDriftGuard:
         assert not mismatched, f"registry step != ENTITY_GRIDS step: {mismatched}"
 
     def test_anchor_steps_use_push_quanta(self) -> None:
-        """The 56 staged anchors use the band-anchor push rounding as their step.
-
-        Reads ingestor/tasks/band_anchors.py as text (the ingestor is not
-        imported) and pins ``_round_for_push`` so the two cannot drift apart.
-        """
+        """Anchor dispatch uses the registry's own snapping and editor steps."""
         source = (REPO_ROOT / "ingestor" / "tasks" / "band_anchors.py").read_text()
         live = next(
             node
             for node in ast.parse(source).body
-            if isinstance(node, ast.FunctionDef) and node.name == "_round_for_push"
+            if isinstance(node, ast.FunctionDef) and node.name == "desired_anchor_pushes"
         )
-        assert ast.dump(live) == ast.dump(ast.parse(_ROUND_FOR_PUSH_RULE).body[0]), (
-            "band_anchors._round_for_push changed: update the anchor steps (_fw2_push_step in "
-            "tunable_registry.py) and _ROUND_FOR_PUSH_RULE together"
+        assert any(
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "snap_setting"
+            for node in ast.walk(live)
         )
         assert len(FIRMWARE_V2_STAGED_REG) == 53
         mismatched = {
@@ -1070,7 +1055,7 @@ class TestStepLabelUnitDriftGuard:
             for name in sorted(FIRMWARE_V2_STAGED_REG)
             if REGISTRY[name].step != _push_quantum(name)
         }
-        assert not mismatched, f"anchor step != _round_for_push quantum: {mismatched}"
+        assert not mismatched, f"anchor step != editor quantum: {mismatched}"
         assert REGISTRY["band_temp_low_sr"].step == 0.1
         assert REGISTRY["zone_vpd_width_below_center"].step == 0.01
         assert REGISTRY["zone_priority_center"].step == 1.0

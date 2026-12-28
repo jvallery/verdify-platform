@@ -155,7 +155,7 @@ async def test_a_write_that_repeats_the_current_value_gets_its_confirming_row(co
     connection.writes = [("mister_water_budget_gal", T0 + timedelta(seconds=30))]
     await publish(pool, T0 + timedelta(seconds=60))
     assert connection.rows == [(T0 + timedelta(seconds=60), "mister_water_budget_gal", 125.0)]
-    assert ("mister_water_budget_gal", 125.0, 0.0) in connection.confirmations
+    assert ("mister_water_budget_gal", 125.0, 5.0) in connection.confirmations
     # The next pass, with the same write still in the lookup, stores nothing: the row is newer than the write.
     await publish(pool, T0 + timedelta(seconds=120))
     assert connection.rows == []
@@ -215,7 +215,7 @@ async def test_a_clamped_write_stores_what_the_controller_reads_back(context):  
     connection.writes = [("mister_water_budget_gal", T0 + timedelta(seconds=30))]
     await publish(pool, T0 + timedelta(seconds=60))
     assert connection.rows == [(T0 + timedelta(seconds=60), "mister_water_budget_gal", 125.0)]
-    assert ("mister_water_budget_gal", 125.0, 0.0) in connection.confirmations
+    assert ("mister_water_budget_gal", 125.0, 5.0) in connection.confirmations
     # Clamped to a new value instead: stored at once as a change.
     values["mister_water_budget_gal"] = 175.0
     await publish(pool, T0 + timedelta(seconds=120))

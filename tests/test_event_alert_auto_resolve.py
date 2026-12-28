@@ -54,11 +54,11 @@ def _norm(sql: str) -> str:
 
 def test_push_failures_resolve_only_when_every_parameter_was_confirmed_since():
     ns = _load(ALERTS, {"_READBACK_MATCH", "_RESOLVE_RECOVERED_PUSH_FAILURES_SQL", "_resolve_recovered_push_failures"})
-    ns["SECOND_READBACK_ABS_TOLERANCE_PARAMS"] = frozenset({"sec_param"})
+    ns["_readback_tolerances"] = lambda: '{"sec_param": 0.5}'
     ns["_pushable_params"] = lambda: ["live_param", "sec_param"]
     conn = Recorder()
     asyncio.run(ns["_resolve_recovered_push_failures"](conn))
-    assert conn.args == [(["sec_param"], ["live_param", "sec_param"])]
+    assert conn.args == [('{"sec_param": 0.5}', ["live_param", "sec_param"])]
     ((kind, sql),) = conn.calls
     sql = _norm(sql)
     assert kind == "execute"

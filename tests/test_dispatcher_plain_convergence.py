@@ -270,7 +270,7 @@ class Controller:
 def plain(monkeypatch, tmp_path):
     assert len(PARAMS) >= 2 * BATCH, "the registry no longer offers enough plain planner knobs for these cases"
     monkeypatch.setattr(dispatcher, "MAX_RECONNECT_COMMANDS", BATCH)
-    monkeypatch.setenv("VERDIFY_BAND_SOURCE", "legacy")
+    monkeypatch.setenv("VERDIFY_BAND_SOURCE", "anchors")
     for name, value in {
         "transport_generation": 0,
         "reconciled_transport_generation": 0,

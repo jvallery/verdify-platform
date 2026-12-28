@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import json
 import os
+import re
+import sqlite3
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -31,7 +32,7 @@ import ingestor  # noqa: E402
 from verdify_schemas.policy_vector import live_wire_fields  # noqa: E402
 
 
-def test_publisher_second_executemany_is_exact_reviewed_fw4_confirmation_sql():
+def test_publisher_confirmation_keeps_lifecycle_and_superseding_fences():
     module = ast.parse(INGESTOR_SOURCE.read_text())
     publisher = next(
         node
@@ -53,14 +54,46 @@ def test_publisher_second_executemany_is_exact_reviewed_fw4_confirmation_sql():
     assert "COALESCE(sc.delivery_status, 'pending') IN ('sent', 'pending')" in query
     assert "sc.ts > now() - interval '7 days'" in query
     assert "NOT EXISTS" in query and "newer.ts > sc.ts" in query
-    expected = json.loads((ROOT / "tests/fixtures/setpoint-snapshot-confirmation.json").read_text())
-    # The one line that is not in the reviewed text. It follows from sc.ts (7 days) and newer.ts > sc.ts, so it changes no
-    # result; it keeps the database out of the older chunks.
-    limit = "                                     AND newer.ts > now() - interval '7 days'\n"
-    assert query.count(limit) == 1 and query.replace(limit, "") == expected["confirmation_sql"]
+    assert "newer.ts > now() - interval '7 days'" in query
+    assert "COALESCE(newer.greenhouse_id, '') = COALESCE(sc.greenhouse_id, '')" in query
+    assert "COALESCE(newer.source, '') <> 'esp32'" in query
+    assert "abs(newer.value - $2::double precision) > $3::double precision" in query
     assert isinstance(calls[1].args[1], ast.ListComp)
     assert isinstance(calls[1].args[1].generators[0].iter, ast.Name)
     assert calls[1].args[1].generators[0].iter.id == "snapshot_rows"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "readback,wanted,matches", [(845.0, 840.0, False), (840.0, 845.0, False), (840.0, 840.0, True)]
+)
+async def test_snapshot_confirmation_rejects_an_adjacent_pressure_step(context, readback, wanted, matches):
+    values, connection, pool = context
+    values.clear()
+    values["site_pressure_hpa"] = readback
+    shared.register_setpoint_snapshot_publisher()
+    original = connection.executemany
+    queries = []
+
+    async def capture(query, rows):
+        if "UPDATE v_runtime_setpoint_changes_write sc" in query:
+            queries.append(query)
+        await original(query, rows)
+
+    connection.executemany = capture
+    await ingestor._publish_setpoint_snapshot(pool, datetime.now(UTC))
+    [(param, observed, tolerance)] = connection.confirmations
+    # Evaluate the publisher's actual numeric predicate without PostgreSQL's
+    # timestamp/lifecycle clauses; the database suite covers those clauses.
+    predicate = queries[0].split("AND sc.ts > now() - interval '7 days'", 1)[1].split("AND NOT EXISTS", 1)[0]
+    predicate = re.sub(r"::double precision", "", predicate.strip().removeprefix("AND "))
+    predicate = predicate.replace("sc.value", ":wanted").replace("$2", ":observed").replace("$3", ":tolerance")
+    with sqlite3.connect(":memory:") as db:
+        db.create_function("greatest", 2, max)
+        result = db.execute(
+            f"SELECT {predicate}", {"wanted": wanted, "observed": observed, "tolerance": tolerance}
+        ).fetchone()[0]
+    assert param == "site_pressure_hpa" and bool(result) is matches
 
 
 class Connection:
@@ -382,7 +415,10 @@ async def test_flush_loop_confirmation_matches_snapshot_when_callback_arrives_du
 
 
 @pytest.mark.asyncio
-async def test_af1_a_confirmation_after_a_later_boot_observation_restores_the_held_value_as_newest(context):
+@pytest.mark.parametrize("param,held,boot", [("gl_main_min_on_s", 600.0, 120.0), ("site_pressure_hpa", 840.0, 845.0)])
+async def test_af1_a_confirmation_after_a_later_boot_observation_restores_the_held_value_as_newest(
+    context, param, held, boot
+):
     """RULINGS AF1, today's sequence: gl_main_min_on_s 600 pushed 19:50:00, the rebooted controller reported its
     stored 120 at 19:50:26, the push was confirmed 19:50:35. The newest row must then say 600 again."""
     _values, connection, pool = context
@@ -390,19 +426,19 @@ async def test_af1_a_confirmation_after_a_later_boot_observation_restores_the_he
     pushed, observed = day.replace(hour=19, minute=50), day.replace(hour=19, minute=50, second=26)
     connection.newest_rows = [
         {
-            "parameter": "gl_main_min_on_s",
+            "parameter": param,
             "confirmed_ts": pushed,
-            "confirmed_value": 600.0,
+            "confirmed_value": held,
             "newest_ts": observed,
-            "newest_value": 120.0,
+            "newest_value": boot,
             "newest_source": "esp32",
         }
     ]
     shared.register_setpoint_snapshot_publisher()
     await ingestor._publish_setpoint_snapshot(pool, day.replace(hour=19, minute=50, second=35))
-    assert connection.restored == [("gl_main_min_on_s", 600.0)]
+    assert connection.restored == [(param, held)]
     # Nothing to restore when the newest row already holds the value, is the push itself, or predates it.
-    same = dict(connection.newest_rows[0], newest_value=600.0)
+    same = dict(connection.newest_rows[0], newest_value=held)
     own = dict(connection.newest_rows[0], newest_ts=pushed, newest_source="dispatcher")
     older = dict(connection.newest_rows[0], newest_ts=pushed - timedelta(seconds=5))
     assert ingestor.observed_rows_to_restore([same, own, older]) == []

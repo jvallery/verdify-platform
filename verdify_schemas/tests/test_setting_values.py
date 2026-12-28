@@ -361,7 +361,8 @@ def test_the_ingestor_keeps_one_copy_of_each_rule() -> None:
     assert _calls(_function(dispatcher, "_should_skip"), "within_relative_deadband")
 
     band_anchors = _module("ingestor/tasks/band_anchors.py")
-    assert _calls(_function(band_anchors, "_values_equivalent"), "within_relative_deadband")
+    assert _calls(_function(band_anchors, "anchors_confirmed"), "readback_matches")
+    assert _calls(_function(band_anchors, "desired_anchor_pushes"), "snap_setting")
 
     common = _module("ingestor/tasks/_common.py")
     assert "SECOND_READBACK_ABS_TOLERANCE_PARAMS" in _imported_from(common, "verdify_schemas.setting_values")

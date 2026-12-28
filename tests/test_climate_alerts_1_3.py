@@ -6,6 +6,8 @@ The SQL that feeds them runs on a private PostgreSQL in tests/test_dashboard_db_
 from __future__ import annotations
 
 import asyncio
+import json
+import sqlite3
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,9 +23,44 @@ if INGESTOR_PATH not in sys.path:
 from tasks import alerts  # noqa: E402
 
 from verdify_schemas.alerts import AlertEnvelope  # noqa: E402
+from verdify_schemas.setting_values import readback_tolerance  # noqa: E402
+from verdify_schemas.tunable_registry import REGISTRY  # noqa: E402
 
 T0 = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 MIN = 60.0
+
+
+def test_sql_tolerances_equal_grid_tolerance_throughout_every_pushable_range():
+    tolerances = json.loads(alerts._readback_tolerances())
+    assert set(tolerances) == set(alerts._pushable_params())
+    for name, tolerance in tolerances.items():
+        spec = REGISTRY[name]
+        # ULP is monotone in magnitude. If the grid dominates at both bounds,
+        # this constant tolerance equals readback_tolerance across the range.
+        assert spec.step is not None and tolerance == spec.step / 2, name
+        for value in (spec.min, spec.max, spec.default, 0.0):
+            if value is not None:
+                assert tolerance == readback_tolerance(name, value), name
+
+
+@pytest.mark.parametrize(
+    "param,wanted,observed,matches",
+    [
+        ("site_pressure_hpa", 840.0, 845.0, False),
+        ("band_temp_low_sm", 72.5, 72.0, False),
+        ("band_vpd_high_sm", 1.51, 1.5, False),
+        ("band_vpd_high_sm", 1.51, 1.5099999904632568, True),
+    ],
+)
+def test_alert_readback_predicate_uses_setting_steps(param, wanted, observed, matches):
+    predicate = alerts._READBACK_MATCH.format(a=":wanted", b=":observed", param=":param")
+    predicate = predicate.replace("::jsonb", "").replace("::double precision", "").replace("$1", ":tolerances")
+    with sqlite3.connect(":memory:") as db:
+        result = db.execute(
+            f"SELECT {predicate}",
+            {"wanted": wanted, "observed": observed, "param": param, "tolerances": alerts._readback_tolerances()},
+        ).fetchone()[0]
+    assert bool(result) is matches
 
 
 def valid(envelope: dict) -> AlertEnvelope:

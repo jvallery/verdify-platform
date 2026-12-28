@@ -146,6 +146,12 @@ def lighting_device_values() -> dict[str, float]:
                 f"sw_gl_{key}_auto_mode": 1.0,
             }
         )
+    values.update(
+        band_anchors.lighting_circuit_overrides(
+            band_anchors.local_solar_context(T0).times,
+            {row["light_key"]: row["target_light_minutes"] for row in lighting_rows()},
+        )
+    )
     return values
 
 
@@ -165,6 +171,7 @@ class Database:
         self.desired: dict[str, dict] = {}
         self.desired_error: Exception | None = None
         self.lighting: list[dict] = []
+        self.band: dict[str, float] | None = None
         self.changes: list[dict] = []
         self.stage_rows: list[str] = []
         self.clamp_rows: list[dict] = []
@@ -222,6 +229,8 @@ class Database:
         raise AssertionError(sql)
 
     async def fetchrow(self, sql, *_args):
+        if "fn_band_setpoints" in sql:
+            return self.band
         functions = ("fn_band_setpoints", "fn_zone_vpd_targets", "fn_house_vpd_control_band", "fn_lighting_policy")
         if any(name in sql for name in functions) or "FROM diagnostics" in sql:
             return None
@@ -375,7 +384,7 @@ class Controller:
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     assert len(KNOBS) >= LOADED, "the registry no longer offers enough plain desired-writable settings"
-    monkeypatch.setenv("VERDIFY_BAND_SOURCE", "legacy")
+    monkeypatch.setenv("VERDIFY_BAND_SOURCE", "anchors")
     for name, value in {
         "transport_generation": 0,
         "reconciled_transport_generation": 0,
@@ -403,6 +412,8 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(dispatcher, "STATE_DIR", tmp_path)
     clock = Clock()
     monkeypatch.setattr(dispatcher, "_clock", lambda: clock.now)
+    solar_context = band_anchors.local_solar_context(T0)
+    monkeypatch.setattr(band_anchors, "local_solar_context", lambda *_args: solar_context)
 
     async def no_band_audit(*_args):
         return 0
@@ -427,6 +438,86 @@ async def settle(env) -> None:
     env.controller.publish(env.db)
     env.clock.advance(30)
     await env.run_pass()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "param,old,new",
+    [("band_temp_low_sm", 72.0, 72.5), ("band_temp_low_sm", 72.0, 72.1), ("band_vpd_high_sm", 1.5, 1.51)],
+)
+@pytest.mark.parametrize("readback_present", [True, False])
+async def test_anchor_small_edit_sends_once_even_with_previous_push(
+    env, monkeypatch, param, old, new, readback_present
+):
+    values = band_anchors.registry_default_anchor_values()
+    values[param] = new
+
+    async def anchors(_conn):
+        return values, band_anchors.ANCHOR_ORIGIN_DB
+
+    monkeypatch.setattr(band_anchors, "crop_band_anchor_values", anchors)
+    shared.esp32["services"] = {band_anchors.BAND_ANCHOR_SERVICE: object()}
+    env.controller.connect({**band_anchors.desired_anchor_pushes(values), param: old})
+    dispatcher._last_pushed[param] = old
+    if not readback_present:
+        shared.cfg_readback.pop(param)
+    await env.run_pass()
+    assert [(sent.param, sent.value) for sent in env.controller.sent] == [(param, new)]
+    assert not band_anchors.anchors_confirmed(band_anchors.desired_anchor_pushes(values))
+    await settle(env)
+    assert band_anchors.anchors_confirmed(band_anchors.desired_anchor_pushes(values))
+    env.clock.advance(300)
+    await env.run_pass()
+    assert len(env.controller.sent) == 1
+
+    # A new one-step edit inside the resend delay must not be mistaken for the
+    # preceding command by pacing's last-sent comparison either.
+    dispatcher._last_sent_at[param] = (env.clock.now, env.controller.generation, new)
+    values[param] = round(new + REGISTRY[param].step, 2)
+    await env.run_pass()
+    assert env.controller.sent[-1].value == values[param]
+    assert len(env.controller.sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_legacy_band_source_remains_a_rollback_hatch(env, monkeypatch):
+    monkeypatch.setenv("VERDIFY_BAND_SOURCE", "legacy")
+    values = band_anchors.registry_default_anchor_values()
+    env.db.band = {"temp_low": 65.0, "temp_high": 80.0, "vpd_low": 0.6, "vpd_high": 1.4}
+    shared.esp32["services"] = {band_anchors.BAND_ANCHOR_SERVICE: object()}
+    env.controller.connect({**values, "band_temp_low_sm": 72.0})
+    await env.run_pass()
+    assert {(sent.param, sent.value) for sent in env.controller.sent} == set(env.db.band.items())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "param,requested,applied",
+    [("manual_override_timeout_min", 121.0, 120.0), ("band_temp_low_sm", 72.14, 72.1)],
+)
+async def test_normalized_anchor_settles_and_keeps_legacy_band_off(env, monkeypatch, param, requested, applied):
+    values = band_anchors.registry_default_anchor_values()
+    values[param] = requested
+    env.db.band = {"temp_low": 65.0, "temp_high": 80.0, "vpd_low": 0.6, "vpd_high": 1.4}
+
+    async def anchors(_conn):
+        return values, band_anchors.ANCHOR_ORIGIN_DB
+
+    monkeypatch.setattr(band_anchors, "crop_band_anchor_values", anchors)
+    shared.esp32["services"] = {band_anchors.BAND_ANCHOR_SERVICE: object()}
+    held = band_anchors.desired_anchor_pushes(values)
+    held[param] = applied - REGISTRY[param].step
+    env.controller.connect(held)
+    await env.run_pass()
+    assert [(sent.param, sent.value) for sent in env.controller.sent if sent.param == param] == [(param, applied)]
+    env.controller.publish(env.db)
+    assert band_anchors.anchors_confirmed(band_anchors.desired_anchor_pushes(values))
+    sent = list(env.controller.sent)
+    dispatcher._last_pushed.clear()  # a matching anchor readback, not the cache, disables the legacy path
+    for _ in range(3):
+        env.clock.advance(300)
+        await env.run_pass()
+    assert env.controller.sent == sent
 
 
 # ── AC 1: convergence, reboots and rows the dispatcher cannot use ─────────────
