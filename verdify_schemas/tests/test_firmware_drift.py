@@ -707,7 +707,7 @@ def _relay_block(hardware: str, relay: str) -> str:
 
 
 def test_every_wet_relay_guard_tests_the_engine_grant():
-    """F5 (#1160): every wet relay's on_turn_on refuses an ON without its bit in irr_grant_mask,
+    """F5 (#1160): every wet relay's ON action refuses an ON without its bit in irr_grant_mask,
     first thing, and no other token, enable or commissioning flag opens it. Fog stays outside the
     grant (climate only). With the engine trace tests (firmware/test/test_irrigation_program.cpp),
     this is the replay suite for "no wet relay turns on without the engine grant"."""
@@ -721,8 +721,15 @@ def test_every_wet_relay_guard_tests_the_engine_grant():
 
     for relay, line in WET_RELAY_LINES.items():
         block = _relay_block(hardware, relay)
-        assert "on_turn_on:" in block, relay
-        guard = block.split("on_turn_on:", 1)[1].split("on_turn_off:", 1)[0]
+        wrapped = line in {"L01", "L03", "L04", "L05", "L07", "L09"}
+        on_key, off_key = ("turn_on_action:", "turn_off_action:") if wrapped else ("on_turn_on:", "on_turn_off:")
+        assert on_key in block, relay
+        guard = block.split(on_key, 1)[1].split(off_key, 1)[0]
+        if wrapped:
+            output = "fertilizer_master_output" if line == "L03" else f"{relay}_output"
+            assert guard.count("turn_on()") == 1 and f"id({output}).turn_on();" in guard
+        else:
+            assert "turn_on()" not in guard
         code = [
             row.strip() for row in guard.splitlines() if row.strip() and not row.strip().startswith(("//", "-", "#"))
         ]
@@ -742,12 +749,13 @@ def test_every_wet_relay_guard_tests_the_engine_grant():
             "irrig_west_enabled",
             "wall_feed",
             "irrig_state",
-            "turn_on()",
         ):
             assert token not in guard, (relay, token)
     # SAF-5 stays on the center mister: never on while the fertilizer master valve is open.
-    center_guard = _relay_block(hardware, "center_mister").split("on_turn_on:", 1)[1].split("on_turn_off:", 1)[0]
-    assert "if(id(fertilizer_master_valve).state) {" in center_guard
+    center_guard = (
+        _relay_block(hardware, "center_mister").split("turn_on_action:", 1)[1].split("turn_off_action:", 1)[0]
+    )
+    assert "if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {" in center_guard
     # L03's manual-off correction is gone; the fertilizer relays' on_turn_off still close L03.
     assert "on_turn_off:" not in _relay_block(hardware, "fertilizer_master_valve")
     for relay in (
