@@ -29,6 +29,9 @@ REPOSITORY = "https://github.com/jvallery/verdify-platform"
 MAIN = "refs/remotes/origin/main"
 # Signed releases from outside main that may be sent back. Read from main, so an unmerged entry counts for nothing.
 WAY_BACK_LIST = "deploy/k8s/components/firmware-builder/way-back-releases.json"
+# The flasher's second network card, in the controller's network, and the nodes that have it. For a flash only.
+NETWORKS = "k8s.v1.cni.cncf.io/networks"
+NETWORK_READY = "verdify.io/firmware-network-ready"
 PIN_PATH = "/srv/verdify/state/expected-firmware-version"
 PIN_TMP = "/srv/verdify/state/.expected-firmware-version.tmp"
 # The same read alert_monitor makes before it compares the pin.
@@ -111,11 +114,18 @@ def require_preflight(kube: list[str]) -> None:
         raise ValueError(f"the flash preflight refused (exit {result.returncode}): no Job was created")
 
 
+def without_controller_network(pod_template: dict) -> None:
+    """Take the second network card and its placement off a copy of the flasher's pod that contacts no device."""
+    pod_template["metadata"].get("annotations", {}).pop(NETWORKS, None)
+    pod_template["spec"].get("nodeSelector", {}).pop(NETWORK_READY, None)
+
+
 def make_inspect_pod(template: dict, name: str) -> dict:
     """A read-only Pod on the artifacts PVC: no Secret, no token and the deny-all-egress label."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,61}[a-z0-9]", name):
         raise ValueError("explicit DNS-compatible Pod name required")
     template_spec = copy.deepcopy(template["spec"]["jobTemplate"]["spec"]["template"])
+    without_controller_network(template_spec)
     pod = template_spec["spec"]
     tool = next(c for c in pod["containers"] if c["name"] == "flash-reviewed-artifact")
     tool.update(
@@ -212,6 +222,7 @@ def make_job(
             # main() refuses an unreviewed source before this Job is printed or created.
             checked[0]["value"] = revision
         if action == "verify":
+            without_controller_network(spec["template"])
             spec["template"]["metadata"]["labels"]["app.kubernetes.io/component"] = "firmware-artifact-verifier"
             uploader["env"] = [e for e in uploader["env"] if e["name"] != "OTA_PASSWORD"]
     return {
