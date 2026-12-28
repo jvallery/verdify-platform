@@ -418,27 +418,39 @@ def lamps_alert(rows: Sequence[Mapping]) -> dict | None:
     )
 
 
-# ── Gap 8: yesterday's daily record or compliance row missing after 06:00 local ──
+# ── Gap 8: yesterday's daily record or compliance row missing or partial after 06:00 local ──
+# A row stored before the local day was over covers only a part of it. The refresh job stores yesterday on every run,
+# so such a row is still there after 06:00 only when the refresh failed.
 DAILY_RECORD_SQL = """
-SELECT (now() AT TIME ZONE 'America/Denver')::time >= time '06:00' AS after_six,
-       (now() AT TIME ZONE 'America/Denver')::date - 1 AS day,
-       EXISTS (SELECT 1 FROM daily_record
-                WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1) AS record,
-       EXISTS (SELECT 1 FROM daily_band_compliance
-                WHERE date = (now() AT TIME ZONE 'America/Denver')::date - 1) AS compliance
+WITH clock AS (SELECT now() AT TIME ZONE 'America/Denver' AS local),
+     bounds AS (SELECT local::time >= time '06:00' AS after_six, local::date - 1 AS day,
+                       local::date::timestamp AT TIME ZONE 'America/Denver' AS day_end FROM clock)
+SELECT b.after_six, b.day,
+       r.date IS NOT NULL AS record, COALESCE(r.computed_at < b.day_end, false) AS record_partial,
+       c.date IS NOT NULL AS compliance, COALESCE(c.computed_at < b.day_end, false) AS compliance_partial
+  FROM bounds b
+  LEFT JOIN daily_record r ON r.date = b.day
+  LEFT JOIN daily_band_compliance c ON c.date = b.day
 """
 
 
 def daily_record_alert(row: Mapping | None) -> dict | None:
-    if not row or not row["after_six"] or (row["record"] and row["compliance"]):
+    if not row or not row["after_six"]:
         return None
-    missing = [name for name in ("record", "compliance") if not row[name]]
+    absent = [name for name in ("record", "compliance") if not row[name]]
+    partial = [name for name in ("record", "compliance") if row[name] and row[f"{name}_partial"]]
+    if not absent and not partial:
+        return None
+    said = [f"daily {' and '.join(absent)} not written"] if absent else []
+    if partial:
+        said.append(f"daily {' and '.join(partial)} stored before the day was over and not renewed")
     return _warning(
         "daily_record_missing",
         "system.daily_record",
         "system",
-        f"Yesterday's ({row['day']}) daily {' and '.join(missing)} not written",
-        {"day": row["day"].isoformat(), "missing": missing},
+        f"Yesterday's ({row['day']}) " + "; ".join(said),
+        # A partial row counts as missing here: there is no row of the whole day. The message tells them apart.
+        {"day": row["day"].isoformat(), "missing": [n for n in ("record", "compliance") if n in absent + partial]},
         None,
         None,
     )
