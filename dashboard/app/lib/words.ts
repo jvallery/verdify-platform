@@ -299,6 +299,7 @@ const ALERT_TYPE = {
   heap_pressure_warning: "Controller memory low",
   heat_manual_override: "Heater drawing power with no command",
   heat_no_power: "Electric heat on but drawing no power",
+  relay_chip_down: "The controller cannot switch some relays",
   relay_pair_forbidden: "Two relays on that must not run together",
   outdoor_source_none: "No outdoor reading",
   case_sensor_only: "Only the case probe is reading",
@@ -388,6 +389,7 @@ const ALERT_ABOUT = {
   heap_pressure_warning: "The controller's free memory fell below 30 kB, the warning line of its hardware budget.",
   heat_manual_override: "Over 1,000 W was drawn for 15 minutes with both heat relays off, so something draws power that the controller did not switch on: leave it to a technician.",
   heat_no_power: "Heat 1 was on for 15 minutes while the meter read under 500 W.",
+  relay_chip_down: "A relay chip in the controller does not answer, so the heaters, fans, vent and fogger, or the watering valves, stay as they were while the controller keeps trying.",
   relay_pair_forbidden: "The gas furnace ran with the vent open, or a fan ran with the vent closed, for 5 minutes.",
   outdoor_source_none: "Neither the weather station nor the intake probe gave an outdoor reading for 15 minutes, so the controller cannot dry with outdoor air.",
   case_sensor_only: "For 10 minutes no wall probe reported, and the controller held the band on the case probe alone.",
@@ -493,6 +495,12 @@ const ALERT_STEPS: Readonly<Partial<Record<keyof typeof ALERT_TYPE, AlertSteps>>
     "The gas furnace stays off until a reading returns; only the electric heater helps. On a cold night be ready to carry plants indoors.",
     "All indoor probes hang on one cable. See whether it is undamaged outside the white boxes. Leave the boxes shut: they hold mains voltage.",
     "Restart the controller on Controller.",
+  ] },
+  relay_chip_down: { steps: [
+    SAFETY_FIRST,
+    "Look what runs now: heaters, fans, vent, fogger and water. What the dashboard shows for them may be wrong.",
+    "If water runs that should not, close the spigot. On a cold night be ready to carry plants indoors.",
+    "Restart the controller on Controller. If the alert comes back, leave the white boxes to a technician.",
   ] },
   case_sensor_only: { steps: [
     SAFETY_FIRST,

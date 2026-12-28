@@ -81,6 +81,18 @@ def test_forbidden_pair_reads_the_newest_edge_per_relay(campaign_dsn):
     scenario(campaign_dsn, body)
 
 
+def test_relay_chip_down_reads_the_newest_report_and_none_without_one(campaign_dsn):
+    async def body(conn, ingestor, t0):
+        assert cov.relay_chip_alert(await ingestor.fetchrow(cov.RELAY_CHIPS_SQL)) is None
+        await state(conn, t0 - 4 * MIN, "relay_chips", '{"v":1,"down":["0x21"],"failed_passes":[31,0]}')
+        env = cov.relay_chip_alert(await ingestor.fetchrow(cov.RELAY_CHIPS_SQL))
+        assert env["details"]["down"] == ["0x21"]
+        await state(conn, t0 - 1 * MIN, "relay_chips", '{"v":1,"down":[],"failed_passes":[31,0]}')
+        assert cov.relay_chip_alert(await ingestor.fetchrow(cov.RELAY_CHIPS_SQL)) is None
+
+    scenario(campaign_dsn, body)
+
+
 def test_outdoor_source_none_since_the_last_valid_source(campaign_dsn):
     async def body(conn, ingestor, t0):
         await state(conn, t0 - 40 * MIN, "outdoor_source", "station")

@@ -6,6 +6,7 @@ The SQL runs on a private PostgreSQL in tests/test_dashboard_db_coverage_alerts.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -46,6 +47,19 @@ def test_a_fan_with_the_vent_closed_raises_and_a_short_overlap_does_not():
     assert cov.forbidden_pair_alert([relay("fan2", True, 182), relay("vent", False, 4000)]) is None
     assert cov.forbidden_pair_alert([relay("fan1", True, 900), relay("vent", True, 900)]) is None
     assert cov.forbidden_pair_alert([relay("heat2", True, 900), relay("vent", False, 900)]) is None
+
+
+def test_a_relay_chip_that_does_not_answer_raises():
+    def chips(down, age_s=30.0):
+        return {"value": json.dumps({"v": 1, "down": down, "failed_passes": [0, 31]}), "age_s": age_s}
+
+    env = valid(cov.relay_chip_alert(chips(["0x25"])), "critical")
+    assert env.alert_type == "relay_chip_down" and env.details == {"down": ["0x25"], "failed_passes": [0, 31]}
+    assert "heaters" in env.message and "watering" not in env.message
+    assert cov.relay_chip_alert(chips([])) is None  # commands that were lost for a moment were sent again
+    assert cov.relay_chip_alert(chips(["0x25"], 900.0)) is None  # the controller silent: its own alerts speak
+    assert cov.relay_chip_alert(None) is None  # a build without the entity
+    assert cov.relay_chip_alert({"value": "unknown", "age_s": 1.0}) is None
 
 
 def test_no_outdoor_source_for_15_minutes_raises():

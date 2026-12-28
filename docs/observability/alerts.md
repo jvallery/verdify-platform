@@ -19,6 +19,7 @@ No service here sends a message to a person by itself. The one exception is the 
 | [The house is cold](../runbooks/house-is-cold.md) | average under 55 °F for 15 minutes | `house_cold` |
 | The controller has no valid indoor reading | 2 minutes | `sensor_fault` |
 | Every wall probe is silent, only the one in the controller's case reports | 10 minutes | `case_sensor_only` |
+| A relay chip does not answer, so heaters, fans, vent and fogger or watering valves cannot be switched | next check after 30 seconds of it | `relay_chip_down` |
 | No outdoor reading, and wall probes are missing too | 10 minutes | `outdoor_none_indoor_degraded` |
 | Water flows with every valve closed | next check | `leak_detected` |
 | A valve opened outside the watering program | next check | `irrigation_fence_breach` |
