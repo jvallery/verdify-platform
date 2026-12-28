@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/356-coarser-site-constants.sql 15f9689d887c813cfb6b038d8f3bf995b229d2e453b625598219353931b88b57
+-- Campaign schema: db/migrations/356-coarser-site-constants.sql ae373847e1db5770d02928f9810ec496d45f373df2be6c623a56a891a8c832d4
 --
 -- PostgreSQL database dump
 --

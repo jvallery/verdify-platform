@@ -1,0 +1,47 @@
+{
+  "migration": "356-coarser-site-constants.sql",
+  "measured_at": "2026-12-28T03:50:05Z",
+  "before": {
+    "api": "59bc31c6383ac1ab5c2010aca3c9fda3ff77c800065ace299777aa7d44a44daf",
+    "ingestor": "6eeabfc13f934473e93a0a6eb7c1dbd92f8323f05feceebf0b1ce64fdb9a19aa",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "qualified_successor": {
+    "api": "8a2f3f4ab83c324d4be35cf6e60befa42dada07b9f6777f43a6f6ba26cc6e875",
+    "ingestor": "879dc120fffdc4824752b234f1a3405c18cbc31bd57ddb3827a835010778a7b7",
+    "mcp": "8598f66bb307097177d220d603015078e798cbe28e43fa6a93f95c5a83383d72"
+  },
+  "after_rollback": {
+    "api": "59bc31c6383ac1ab5c2010aca3c9fda3ff77c800065ace299777aa7d44a44daf",
+    "ingestor": "6eeabfc13f934473e93a0a6eb7c1dbd92f8323f05feceebf0b1ce64fdb9a19aa",
+    "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+  },
+  "exact_final_migration_sha256": "ae373847e1db5770d02928f9810ec496d45f373df2be6c623a56a891a8c832d4",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "bf2764c6b0e67feab37f17c49cfe88263bf9b07558180be1dfe4837bd1bd0cdf",
+  "qualification_source_sha256": "bab25bfb32dc60ccc20edea21518875bc821eae4dff82c249a25a7d8d9a936f3",
+  "compressed_readers": {
+    "reads": 30,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 355,
+    "ledger_max_seq": 355,
+    "ledger_sha256": "8c77e527b8012f26ee975b099aabdf28d91e711a4d8f72e22e413a4a5c4e4f77"
+  }
+}
