@@ -268,6 +268,9 @@ def test_only_one_station_counts_until_it_has_been_silent(station):
 
 def test_the_daily_water_count_goes_on_with_a_dead_meter(tmp_path):
     controls = (FIRMWARE / "greenhouse/controls.yaml").read_text()
+    meter = next(s for s in _yaml("greenhouse/sensors.yaml")["sensor"] if s.get("id") == "water_flow_rate")
+    assert meter["update_interval"] == "1s"  # the acquisition cadence used by this native harness
+    acquisition = meter["total"]["on_raw_value"]["then"][0]["lambda"]
     relays = (
         "center_mister",
         "south_wall_mister",
@@ -275,18 +278,51 @@ def test_the_daily_water_count_goes_on_with_a_dead_meter(tmp_path):
         "west_wall_mister",
         "west_wall_mister_fertilized",
     )
+    drips = ("wall_drips", "wall_drips_fertilized", "center_drips", "center_drips_fertilized")
     run = _build(
         tmp_path,
-        "struct Relay { bool state = false; };\nstatic Sensor water_flow_rate;\nstatic Relay fog, *fog_rly = &fog;\n"
-        + "".join(f"static Relay {name};\n" for name in relays)
+        """
+namespace verdify_irr {
+struct MeterEngineStub {
+  bool ready = true;
+  IrrRtcBlock rtc{};
+  struct { IrrRtcBlock* rtc; } eng{&rtc};
+  MeterEngineStub() { rtc.local_day = 1; }
+};
+static MeterEngineStub& irr_esp() { static MeterEngineStub g; return g; }
+}
+struct Relay { bool state = false; };
+static Relay fog, *fog_rly = &fog;
+"""
+        + "".join(f"static Relay {name};\n" for name in (*relays, *drips))
         + "static double gallons = 0;\n"
         + "static void irr_add_water(float gpm, uint32_t dt) { gallons += gpm * dt / 60000.0; }\n"
+        + "static void sample(float x) {\n"
+        + acquisition
+        + "}\n"
         + "static void pass(uint32_t dt_ms) {\n"
         + _section(controls, "const bool mister_flow_active = ", "// ── Irrigation engine inputs").rsplit("}", 1)[0]
-        + "}\nint main(int, char** argv) {\n  water_flow_rate.state = strtof(argv[2], nullptr);\n"
+        + "}\nint main(int, char** argv) {\n  const float flow = strtof(argv[2], nullptr);\n"
         + '  const std::string open = argv[1];\n  fog.state = open == "fog";\n'
-        + "".join(f'  {name}.state = open == "{name}";\n' for name in relays)
-        + '  for (int i = 0; i < 6000; ++i) pass(1000);\n  printf("%f", gallons);\n}\n',
+        + "".join(f'  {name}.state = open == "{name}";\n' for name in (*relays, *drips))
+        + """
+  sample(0);
+  if (open == "pulse_then_drip") {
+    for (int i = 0; i < 120; ++i) {
+      center_mister.state = i < 30;
+      wall_drips.state = i >= 45 && i < 60;
+      sample(i >= 90 ? 3 : i >= 50 ? 2 : i >= 30 ? 1 : 0);
+      pass(1000);
+    }
+  } else {
+    for (int i = 1; i <= 6000; ++i) {
+      sample(std::floor(double(i) * flow / 60.0));
+      pass(1000);
+    }
+  }
+  printf("%f", gallons);
+}
+""",
     )
     for name in relays:
         assert float(run(name, 0)[0]) == pytest.approx(160, abs=0.1), name
@@ -294,3 +330,6 @@ def test_the_daily_water_count_goes_on_with_a_dead_meter(tmp_path):
         assert float(run(name, 0.5)[0]) == pytest.approx(50, abs=0.1), name  # a meter that reads is believed
     assert float(run("fog", 0)[0]) == pytest.approx(87, abs=0.1)
     assert json.loads(run("none", 0)[0]) == 0
+    assert float(run("pulse_then_drip", 0)[0]) == pytest.approx(1)  # later drip and sink samples excluded
+    for name in (*drips, "none"):
+        assert float(run(name, 0.5)[0]) == 0, name

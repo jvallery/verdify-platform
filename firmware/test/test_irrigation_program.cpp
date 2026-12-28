@@ -2817,10 +2817,31 @@ static void wiring_water_centigal() {
 // SAF-4 with a dead meter: the nominal flow of the open valves counts, and it never lowers a count.
 static void wiring_dead_flow_meter() {
   constexpr uint32_t kTick = 1000u;
+  {
+    // Synthetic short pulse: its last acquisition arrives just after the valve closes,
+    // before the diagnostic flow's minute publication. Controls consume it while OFF.
+    IrrMeterWatch w;
+    float carry = 0.0f;
+    uint32_t counted = 0;
+    irr_meter_sample(w, 0.0f, false, false);
+    for (int second = 0; second < 120; ++second) {
+      irr_meter_sample(w, second >= 30 ? 1.0f : 0.0f, second < 30, false);
+      counted += irr_water_centigal(
+          irr_flow_to_count(w, second < 30, false, kTick), kTick, carry);
+    }
+    CHECK(counted == 100, "a short pulse counts its gallon published after the valve closes");
+  }
   auto minutes = [](IrrMeterWatch& w, float meter, bool mister, bool fog, int min, float& carry) {
     uint64_t centigal = 0;
+    if (!w.sampled) irr_meter_sample(w, 0.0f, mister || fog, false);
     for (int i = 0; i < min * 60; ++i) {
-      centigal += irr_water_centigal(irr_flow_to_count(w, meter, mister, fog, kTick), kTick, carry);
+      // A whole-gallon pulse at each minute end, or a silent/missing meter.
+      if (i % 60 == 59 && meter > 0.0f) {
+        irr_meter_sample(w, w.total_gal + meter, mister || fog, false);
+      } else {
+        irr_meter_sample(w, std::isfinite(meter) ? w.total_gal : NAN, mister || fog, false);
+      }
+      centigal += irr_water_centigal(irr_flow_to_count(w, mister, fog, kTick), kTick, carry);
     }
     return double(centigal) / 100.0;
   };
@@ -2832,7 +2853,10 @@ static void wiring_dead_flow_meter() {
           "an hour of misting on a dead meter counts 96 gal, the first minutes too");
     CHECK(std::fabs(minutes(w, silent, false, true, 100, carry) - 87.0) < 0.1, "then fog at its own nominal flow");
     CHECK(minutes(w, silent, false, false, 60, carry) == 0.0, "closed valves pass no water");
-    CHECK(std::fabs(minutes(w, 2.0f, true, false, 1, carry) - 2.0) < 0.05 && !w.dead, "flow again: the meter counts");
+    CHECK(std::fabs(minutes(w, 2.0f, true, false, 1, carry) - 1.5733) < 0.05 && !w.dead,
+          "recovery sample does not recount nominal water; fallback runs until that sample");
+    CHECK(std::fabs(minutes(w, 2.0f, true, false, 1, carry) - 2.0) < 0.05,
+          "the next measured interval counts normally, without a permanent fallback debt");
     CHECK(minutes(w, silent, true, false, 15, carry) == 0.0, "and is trusted again from the start");
   }
   {
@@ -2862,12 +2886,82 @@ static void wiring_dead_flow_meter() {
   int minutes_open = 0;
   while (!detail::saf4_reached(s.eng) && minutes_open < 200) {
     for (int i = 0; i < 60; ++i) {
-      irr_count_water(s.eng, irr_water_centigal(irr_flow_to_count(w, 0.0f, true, false, kTick), kTick, carry));
+      irr_count_water(s.eng, irr_water_centigal(irr_flow_to_count(w, true, false, kTick), kTick, carry));
     }
     ++minutes_open;
   }
   CHECK(minutes_open >= 62 && minutes_open <= 64, "SAF-4 comes after about 63 minutes at 1.6 gpm");
   CHECK(s.run_now(kL07, 30, 3, 60) == IrrRunResult::kCapReached, "and refuses mist");
+}
+
+static void wiring_meter_attribution_and_reset() {
+  IrrMeterWatch w;
+  float carry = 0.0f;
+  auto sample = [&](float total, bool wet, bool drip, uint16_t day = 1) {
+    irr_meter_sample(w, total, wet, drip, day);
+    return irr_water_centigal(irr_flow_to_count(w, wet, false, 1000u, day), 1000u, carry);
+  };
+  CHECK(sample(0, false, false) == 0, "boot establishes the counter baseline");
+  CHECK(sample(1, false, true) == 0 && sample(2, false, true) == 0, "drip only never counts");
+  CHECK(sample(3, false, false) == 0 && sample(4, false, false) == 0, "sink with wet relays off never counts");
+  CHECK(sample(4, true, false) == 0 && sample(5, true, false) == 100, "mist pulse counts a fresh gallon");
+  CHECK(sample(6, false, false) == 100, "the closing boundary sample still belongs to the short pulse");
+  CHECK(sample(7, false, true) == 0 && sample(8, false, true) == 0,
+        "drip starting in the same minute adds none of its water to the earlier pulse");
+  CHECK(sample(8, true, false) == 0 && sample(9, false, true) == 0,
+        "an ambiguous direct mist-to-drip boundary is excluded, not assigned wholesale to mist");
+  CHECK(sample(9, false, false) == 0 && sample(9, true, false) == 0, "unchanged total is never recounted");
+  CHECK(sample(10, true, false) == 100, "later pulse still counts");
+  irr_meter_sample(w, 11, true, false, 1);  // queued immediately before the daily reset
+  CHECK(sample(11, false, false, 2) == 0, "midnight cannot replay queued yesterday water into today");
+  CHECK(sample(11, true, false, 2) == 0 && sample(12, true, false, 2) == 100,
+        "today uses new deltas, not the cumulative meter total");
+  CHECK(sample(0, false, false, 2) == 0 && sample(0, true, false, 2) == 0 && sample(1, true, false, 2) == 100,
+        "a counter rollback rebases and later increments count");
+  IrrRtcBlock rtc{};
+  irr_rtc_validate(rtc, true, 2);
+  rtc.water_centigal = 1234;
+  irr_rtc_seal(rtc);
+  w = IrrMeterWatch{};  // RAM acquisition state restarts, as does the hardware pulse total
+  CHECK(!irr_rtc_validate(rtc, false, 2) && rtc.water_centigal == 1234,
+        "a warm restart retains the RTC water count");
+  CHECK(sample(0, false, false, 2) == 0 && sample(0, true, false, 2) == 0 && sample(1, true, false, 2) == 100,
+        "restart adds only new post-boot water, never the old total");
+
+  // Health spans midnight, but yesterday's uncredited nominal water does not consume today.
+  w = IrrMeterWatch{};
+  irr_meter_day(w, 1);
+  for (int i = 0; i < 900; ++i) irr_flow_to_count(w, true, false, 1000u, 1);  // 24 gal
+  CHECK(!w.dead, "nominal silence below the threshold remains a sound-meter possibility");
+  uint32_t today = 0;
+  carry = 0.0f;
+  for (int i = 0; i < 60; ++i) {
+    today += irr_water_centigal(irr_flow_to_count(w, true, false, 1000u, 2), 1000u, carry);
+  }
+  CHECK(w.dead && today >= 159 && today <= 160, "midnight catch-up includes only today's 1.6 gal");
+  irr_meter_sample(w, 0, false, false, 2);
+  irr_meter_sample(w, 1, true, false, 2);
+  CHECK(irr_flow_to_count(w, false, false, 1000u, 2) == 0.0f && !w.dead,
+        "late measured gallon already covered by nominal is not counted twice");
+  irr_meter_sample(w, 3, true, false, 2);
+  CHECK(irr_flow_to_count(w, false, false, 1000u, 2) == 120.0f,
+        "new measured interval counts even after the valve closes");
+  CHECK(irr_flow_to_count(w, false, false, 1000u, 2) == 0.0f, "draining twice never adds twice");
+  w.fallback_gal = 25.0f;
+  w.dead = true;
+  irr_meter_sample(w, 4, true, false, 2);  // recovery sample is already covered
+  irr_meter_sample(w, 5, true, false, 2);  // a new interval, before controls drain either
+  CHECK(irr_flow_to_count(w, false, false, 0, 2) == 0.0f &&
+            irr_flow_to_count(w, false, false, 1000u, 2) == 60.0f,
+        "batched acquisition reconciles each interval separately and a zero tick loses nothing");
+  w.fallback_gal = 25.0f;
+  w.dead = true;
+  irr_meter_sample(w, 6, false, true, 2);  // excluded recovery still closes the old interval
+  irr_meter_sample(w, 6, false, false, 2);
+  irr_meter_sample(w, 6, true, false, 2);
+  irr_meter_sample(w, 7, true, false, 2);
+  CHECK(irr_flow_to_count(w, false, false, 1000u, 2) == 60.0f,
+        "excluded recovery cannot suppress later eligible samples queued before the drain");
 }
 
 // The RH and dew margin the engine reads come from one measured pair (the averages, else the
@@ -4646,6 +4740,13 @@ static void claim_recovery_failures_and_safety() {
 }
 
 int main(int argc, char** argv) {
+  if (argc == 2 && std::strcmp(argv[1], "--water") == 0) {
+    wiring_water_centigal();
+    wiring_dead_flow_meter();
+    wiring_meter_attribution_and_reset();
+    std::printf("water: %d checks, %d failed\n", checks_run, checks_failed);
+    return checks_failed == 0 ? 0 : 1;
+  }
   future_claim_clock_recovery();
   claim_recovery_failures_and_safety();
   if (argc == 2 && std::strcmp(argv[1], "--claims-clock") == 0) {
@@ -4699,6 +4800,7 @@ int main(int argc, char** argv) {
   wiring_commands_and_clock();
   wiring_water_centigal();
   wiring_dead_flow_meter();
+  wiring_meter_attribution_and_reset();
   wiring_air_inputs();
   wiring_state_published_on_transitions_only();
   wiring_run_waiting_for_the_manifold_is_a_wait();

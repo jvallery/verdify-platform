@@ -3036,7 +3036,8 @@ inline uint32_t irr_water_centigal(float gpm, uint32_t dt_ms, float& carry) {
 // normal for a while. The water those relays should have passed adds up until the meter shows
 // flow, whoever uses the water; at kDeadMeterGal without any flow the meter counts as dead, and
 // the nominal water is counted instead, the part before that too, until it shows flow again.
-// This only ever adds water: what the meter reads is always counted in full.
+// This only ever adds water. A recovered sample first pays back nominal water already counted
+// in the same no-pulse interval; the next positive sample starts a new interval.
 // The flows are the measured ones (docs/planner/greenhouse-reference.md): lower ones would let
 // the ceiling come late.
 constexpr float kNominalMisterGpm = 1.6f;  // the center mist; the wall zones were never measured
@@ -3047,27 +3048,89 @@ constexpr float kDeadMeterGal = 25.0f;
 
 struct IrrMeterWatch {
   float unseen_gal = 0.0f;  // nominal water since the meter last showed flow
+  float uncounted_gal = 0.0f;  // the part in the current day, not yet counted
+  float fallback_gal = 0.0f;  // already counted since the last positive sample
+  float total_gal = 0.0f;
+  float pending_gal = 0.0f;
+  uint16_t day = 0;
+  bool sampled = false;
+  bool previous_wet = false;
+  bool previous_drip = false;
+  bool fresh_flow = false;
   bool dead = false;
 };
+
+// Shared by the one-second meter acquisition and the control loop, on ESPHome's main thread.
+inline IrrMeterWatch& irr_meter_watch() {
+  static IrrMeterWatch watch{};
+  return watch;
+}
+
+inline void irr_meter_day(IrrMeterWatch& w, uint16_t day) {
+  if (day == 0 || day == w.day) return;
+  if (w.day != 0) {
+    w.uncounted_gal = 0.0f;
+    w.pending_gal = 0.0f;
+  }
+  w.day = day;
+  // Midnight does not revive a dead meter or forget already-counted fallback water.
+}
+
+// Called on each raw total publication (one second), before telemetry throttling. Read each
+// volume once, independently of when controls consume it. One boundary sample may follow a
+// wet relay's close; a drip at either end makes that sample ineligible. This is deliberately
+// not a minute-long trailing window that could count a later drip or sink use.
+inline void irr_meter_sample(IrrMeterWatch& w, float total_gal, bool wet, bool drip, uint16_t day = 0) {
+  irr_meter_day(w, day);
+  if (!std::isfinite(total_gal) || total_gal < 0.0f) return;
+  const float delta = w.sampled && total_gal >= w.total_gal ? total_gal - w.total_gal : 0.0f;
+  if (delta > 0.0f) {
+    w.fresh_flow = true;  // excluded water also proves the meter, but never counts
+    if (!drip && !w.previous_drip && (wet || w.previous_wet)) {
+      w.pending_gal += std::fmax(0.0f, delta - w.fallback_gal);
+    }
+    // Reconcile each sample, not the eventual batch drained by controls. A positive pulse
+    // closes the no-pulse interval; lost pulses cannot create a debt against future water.
+    w.fallback_gal = w.unseen_gal = w.uncounted_gal = 0.0f;
+  }
+  w.sampled = true;
+  w.total_gal = total_gal;  // first sample / counter rollback establishes a baseline
+  w.previous_wet = wet;
+  w.previous_drip = drip;
+}
 
 inline float irr_nominal_gpm(bool mister_on, bool fog_on) {
   return (mister_on ? kNominalMisterGpm : 0.0f) + (fog_on ? kNominalFogGpm : 0.0f);
 }
 
-// The flow to count over this tick. Call it on every tick, also with every relay OFF: any flow
-// proves the meter.
-inline float irr_flow_to_count(IrrMeterWatch& w, float meter_gpm, bool mister_on, bool fog_on, uint32_t dt_ms) {
+// The equivalent flow to add over this control tick. Fresh measured volume is drained even
+// with the relays OFF; a held diagnostic GPM reading is never integrated. The sensor samples
+// once a second while controls keep the dead-meter fallback running even if sampling stops.
+inline float irr_flow_to_count(IrrMeterWatch& w, bool mister_on, bool fog_on, uint32_t dt_ms,
+                               uint16_t day = 0) {
+  irr_meter_day(w, day);
+  if (dt_ms == 0) return 0.0f;
   const float nominal = irr_nominal_gpm(mister_on, fog_on);
-  if (std::isfinite(meter_gpm) && meter_gpm > 0.0f) {
-    w = IrrMeterWatch{};
-    return nominal > 0.0f ? meter_gpm : 0.0f;
+  if (w.fresh_flow) {
+    const float counted = w.pending_gal;
+    w.pending_gal = 0.0f;
+    w.fresh_flow = w.dead = false;
+    return counted * 60000.0f / float(dt_ms);
   }
-  if (nominal <= 0.0f || dt_ms == 0) return 0.0f;
-  if (w.dead) return nominal;
-  w.unseen_gal += nominal * float(dt_ms) / 60000.0f;
+  if (nominal <= 0.0f) return 0.0f;
+  const float gallons = nominal * float(dt_ms) / 60000.0f;
+  if (w.dead) {
+    w.fallback_gal += gallons;
+    return nominal;
+  }
+  w.unseen_gal += gallons;
+  w.uncounted_gal += gallons;
   if (w.unseen_gal < kDeadMeterGal) return 0.0f;
   w.dead = true;
-  return w.unseen_gal * 60000.0f / float(dt_ms);  // the whole uncounted part, in this tick
+  const float counted = w.uncounted_gal;
+  w.uncounted_gal = 0.0f;
+  w.fallback_gal += counted;
+  return counted * 60000.0f / float(dt_ms);  // today's whole uncounted part, in this tick
 }
 
 // The RH ceiling and dew margin inputs (irrigation §4.6, D-IRP-09, D-IRP-12) from one measured
