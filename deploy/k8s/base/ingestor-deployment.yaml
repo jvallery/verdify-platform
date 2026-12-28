@@ -101,9 +101,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: verdify-config
-            # ESP32_HOST, HA_URL, MQTT_HOST, VERDIFY_HYDRO_PROBE_HOST and VERDIFY_SHELLY_MODBUS_HOST:
-            # the site's device addresses, kept outside this repository. The ConfigMap is required,
-            # so a missing one keeps the pod from starting instead of running it without its devices.
+            # The required ConfigMap supplies device endpoints and the matching Shelly identity.
             - configMapRef:
                 name: verdify-device-endpoints
           env:

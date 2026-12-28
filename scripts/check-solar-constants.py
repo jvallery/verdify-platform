@@ -1,25 +1,9 @@
 #!/usr/bin/env python3
 """check-solar-constants.py — cross-surface drift guard for solar site constants (#393).
 
-The Longmont greenhouse site constants — latitude 40.167, longitude -105.102,
-sunrise/sunset zenith 90.833 — are intentionally triplicated (contract:
-docs/design/firmware-v2-contract-2026-06-10.md §B1):
-
-  * verdify_schemas/solar.py                           — the editable SSOT
-                                                         (ingestor/solar.py re-exports it)
-  * firmware/lib/greenhouse_solar.h                    — on-chip NOAA engine
-  * db/migrations/186-noaa-solar-phase-parity.sql      — fn_solar_* helper bodies
-  * db/schema.sql                                      — dumped fn_solar_* bodies
-
-This guard parses the numeric VALUES out of every surface (formatting-tolerant:
-40.167 == 40.167f == RADIANS(40.167)) and fails if any occurrence diverges from
-the canonical values in verdify_schemas/solar.py. It is deliberately read-only: it
-never rewrites firmware or SQL sources.
-
-The SQL patterns scan ALL of db/migrations/*.sql, so a future migration that
-redefines the fn_solar_* helpers with a drifted literal is caught without
-updating this script. Missing files or zero pattern matches are errors too —
-the guard must not rot into a silent pass.
+Compare the Python solar constants with firmware, current SQL definitions
+and both schema dumps. The applied migration 186 predates the current site
+constants and is immutable. Check later redefinitions for drift too.
 
 Exit 0 = all surfaces agree. Exit 1 = divergence/parse failure; every mismatch
 names BOTH locations (the divergent surface and the canonical source).
@@ -46,7 +30,7 @@ _CANONICAL_PATTERNS = {
     "zenith": re.compile(r"^_ZENITH_DEG\s*=\s*(-?\d+(?:\.\d+)?)\s*$", re.M),
 }
 
-# C++ headers (firmware + the byte-identical twin vendored copy).
+# On-chip NOAA engine.
 _HEADER_PATTERNS = {
     "latitude": re.compile(r"GH_LATITUDE_DEG\s*=\s*(-?\d+(?:\.\d+)?)f?\b"),
     "longitude": re.compile(r"GH_LONGITUDE_DEG\s*=\s*(-?\d+(?:\.\d+)?)f?\b"),
@@ -54,9 +38,12 @@ _HEADER_PATTERNS = {
     "zenith": re.compile(r"\bzenith\s*=\s*(-?\d+(?:\.\d+)?)f?\s*\*\s*PI_F"),
 }
 
-# plpgsql DECLARE assignments in the fn_solar_* helper bodies. Literal-only:
-# `lat_rad := RADIANS(lat)` (a variable, e.g. compute_solar_position) never
-# matches, and neither does the unrelated `lat CONSTANT ... := 40.1672`.
+# Function declarations use lat_rad and lon_deg. The climate trigger
+# instead declares lat and lon before converting degrees to radians.
+_TRIGGER_PATTERNS = {
+    "latitude": re.compile(r"\blat\s+CONSTANT\s+DOUBLE\s+PRECISION\s*:=\s*(-?\d+(?:\.\d+)?)\s*;", re.I),
+    "longitude": re.compile(r"\blon\s+CONSTANT\s+DOUBLE\s+PRECISION\s*:=\s*(-?\d+(?:\.\d+)?)\s*;", re.I),
+}
 _SQL_PATTERNS = {
     "latitude": re.compile(r"lat_rad\s+(?:double\s+precision\s+)?:=\s*RADIANS\(\s*(-?\d+(?:\.\d+)?)\s*\)", re.I),
     "longitude": re.compile(r"lon_deg\s+(?:double\s+precision\s+)?:=\s*(-?\d+(?:\.\d+)?)\s*;", re.I),
@@ -127,29 +114,29 @@ def _surface_occurrences(errors: list[str]) -> list[Occurrence]:
                 errors.append(f"PARSE FAILURE: no {key} literal found in {rel} (guard pattern rotted?)")
         occurrences.extend(found)
 
-    migrations_dir = ROOT / "db" / "migrations"
-    if not migrations_dir.is_dir():
-        errors.append(f"MISSING SURFACE: db/migrations not found under {ROOT}")
-    else:
-        migration_found: list[Occurrence] = []
-        for sql_path in sorted(migrations_dir.glob("*.sql")):
-            rel = sql_path.relative_to(ROOT).as_posix()
-            migration_found.extend(_extract(rel, sql_path.read_text(encoding="utf-8"), _SQL_PATTERNS))
-        for key in _SQL_PATTERNS:
-            if not any(o.key == key for o in migration_found):
-                errors.append(
-                    f"PARSE FAILURE: no {key} DECLARE literal found in any db/migrations/*.sql "
-                    "(expected at least 186-noaa-solar-phase-parity.sql)"
-                )
-        occurrences.extend(migration_found)
+    # Require all three helpers, both zenith angles and the trigger.
+    migration = "db/migrations/356-coarser-site-constants.sql"
+    for rel in (migration, "db/schema.sql", "tests/fixtures/campaign-schema.sql"):
+        text = _read(rel, errors)
+        if text is None:
+            continue
+        for patterns, counts in (
+            (_SQL_PATTERNS, {"latitude": 3, "longitude": 3, "zenith": 2}),
+            (_TRIGGER_PATTERNS, {"latitude": 1, "longitude": 1}),
+        ):
+            found = _extract(rel, text, patterns)
+            for key, count in counts.items():
+                if sum(o.key == key for o in found) != count:
+                    errors.append(f"PARSE FAILURE: expected {count} {key} declarations in {rel}")
+            occurrences.extend(found)
 
-    schema_text = _read("db/schema.sql", errors)
-    if schema_text is not None:
-        found = _extract("db/schema.sql", schema_text, _SQL_PATTERNS)
-        for key in _SQL_PATTERNS:
-            if not any(o.key == key for o in found):
-                errors.append(f"PARSE FAILURE: no {key} DECLARE literal found in db/schema.sql fn_solar_* bodies")
-        occurrences.extend(found)
+    for path in sorted((ROOT / "db/migrations").glob("*.sql")):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in (migration, "db/migrations/186-noaa-solar-phase-parity.sql"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for patterns in (_SQL_PATTERNS, _TRIGGER_PATTERNS):
+            occurrences.extend(_extract(rel, text, patterns))
 
     return occurrences
 
@@ -165,10 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         if canon is None:
             continue  # canonical parse failure already reported
         if abs(occ.value - canon.value) > TOLERANCE:
-            errors.append(
-                f"DRIFT: {occ.rel_path}:{occ.line} {occ.key} = {occ.value!r} "
-                f"!= canonical {canon.rel_path}:{canon.line} = {canon.value!r}"
-            )
+            errors.append(f"DRIFT: {occ.rel_path}:{occ.line} {occ.key} != canonical {canon.rel_path}:{canon.line}")
 
     if errors:
         print("solar site-constant SSOT guard FAILED (#393):", file=sys.stderr)

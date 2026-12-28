@@ -277,7 +277,7 @@ its own hosts and ports:
 
 | ConfigMap | Keys | Read by |
 | --- | --- | --- |
-| `verdify-device-endpoints` | `ESP32_HOST`, `HA_URL`, `MQTT_HOST`, `VERDIFY_HYDRO_PROBE_HOST`, `VERDIFY_SHELLY_MODBUS_HOST` | ingestor and setpoint server (`envFrom`, required); `scripts/k3s-smoke.sh device-monitor` (`ESP32_HOST`) |
+| `verdify-device-endpoints` | `ESP32_HOST`, `HA_URL`, `MQTT_HOST`, `VERDIFY_HYDRO_PROBE_HOST`, `VERDIFY_SHELLY_MODBUS_HOST`, `VERDIFY_SHELLY_MAC` (12 hex digits), `VERDIFY_SHELLY_ENTITY_PREFIX` (matching HA entity through `_energy_meter`) | ingestor and setpoint server (`envFrom`, required); `scripts/k3s-smoke.sh device-monitor` (`ESP32_HOST`) |
 | `verdify-controller-network` | `CONTROLLER_IP`, `CONTROLLER_GATEWAY`, `CONTROLLER_DNS`, `CONTROLLER_NTP_1`, `CONTROLLER_NTP_2` | the firmware builder (compiled into the signed image) and the flasher (`CONTROLLER_IP`, its upload target) |
 
 A changed value reaches a pod only when it restarts, and `scripts/gen-config-revision.sh` does not see it. The

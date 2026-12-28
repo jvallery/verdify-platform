@@ -33,8 +33,8 @@ class TestGreenhouse:
             id="vallery",
             name="Vallery Greenhouse",
             timezone="America/Denver",
-            latitude=40.1672,
-            longitude=-105.1019,
+            latitude=40.22,
+            longitude=-105.08,
             elevation_ft=4979,
         )
         assert g.id == "vallery"

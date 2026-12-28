@@ -108,8 +108,8 @@ async def seed(conn) -> None:
     await conn.executemany(
         "INSERT INTO energy (ts, watts_total, ch0_power_w, ch1_power_w, ch0_source_ts, ch1_source_ts, ch0_entity_id, "
         "ch1_entity_id, ch0_quality, ch1_quality, measurement_revision) VALUES ($1, 1000, 1000, 0, $1, $1, "
-        "'sensor.shellyproem50_0123456789ab_energy_meter_0_power', "
-        "'sensor.shellyproem50_0123456789ab_energy_meter_1_power', 'ok', 'ok', 'shelly_modbus_source_v2')",
+        "'sensor.shellyproem50_fixture_energy_meter_0_power', "
+        "'sensor.shellyproem50_fixture_energy_meter_1_power', 'ok', 'ok', 'shelly_modbus_source_v2')",
         [(at(BEFORE, 5 * n),) for n in range(18 * 12)] + [(at(DAY, 5 * n),) for n in range(12 * 12 + 1)],
     )
     await conn.executemany(

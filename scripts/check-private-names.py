@@ -32,7 +32,6 @@ HOSTS_FILE = "deploy/external-hosts.yaml"
 # What stays, by file. No document and no example file may be here. A row without a finding is an error, so the list
 # only gets shorter.
 APPLIED = "applied migration: the runner refuses a changed file"
-CONSTANT = "site constant in code: changes with the next firmware and database release"
 PLACEMENT = "places a workload by node, or says why"
 EXCEPTIONS: dict[str, tuple[set[str], str]] = {
     "db/migrations/075-greenhouses-registry.sql": ({"address", "position"}, APPLIED),
@@ -43,21 +42,6 @@ EXCEPTIONS: dict[str, tuple[set[str], str]] = {
     "db/migrations/186-noaa-solar-phase-parity.sql": ({"position"}, APPLIED),
     "db/migrations/248-shelly-source-interval-accounting.sql": ({"device"}, APPLIED),
     "db/migrations/291-energy-daily-load-magnitude.sql": ({"device"}, APPLIED),
-    "db/schema.sql": ({"position"}, CONSTANT),
-    "firmware/lib/greenhouse_solar.h": ({"position"}, CONSTANT),
-    "ingestor/config.py": ({"position"}, CONSTANT),
-    "ingestor/shelly_energy.py": ({"device"}, CONSTANT),
-    "ingestor/shelly_modbus.py": ({"device"}, CONSTANT),
-    "ingestor/tasks/_common.py": ({"position", "device"}, CONSTANT),
-    "scripts/check-solar-constants.py": ({"position"}, CONSTANT),
-    "tests/test_dashboard_db_daily_numbers.py": ({"device"}, CONSTANT),
-    "tests/test_dashboard_db_energy_daily_291.py": ({"device"}, CONSTANT),
-    "tests/test_dashboard_db_water_power_335.py": ({"device"}, CONSTANT),
-    "tests/test_shelly_modbus_source.py": ({"device"}, CONSTANT),
-    "tests/test_solar_constants_check.py": ({"position"}, CONSTANT),
-    "verdify_schemas/solar.py": ({"position"}, CONSTANT),
-    "verdify_schemas/tests/test_irrigation_compiler.py": ({"position"}, CONSTANT),
-    "verdify_schemas/tests/test_topology.py": ({"position"}, CONSTANT),
     "deploy/k8s/base/ingestor-deployment.yaml": ({"host"}, PLACEMENT),
     "deploy/k8s/components/grafana/grafana-render-cache.yaml": ({"host"}, PLACEMENT),
     "deploy/k8s/components/greenhouse-brief/cronjob.yaml": ({"host"}, PLACEMENT),

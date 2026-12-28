@@ -1204,7 +1204,7 @@ def test_agenda_serializes_to_the_openapi_occurrence_fields() -> None:
         "date": "2026-11-02",
         "sunrise": "2026-11-02T06:30:00-07:00",
         "solar_noon": "2026-11-02T11:44:00-07:00",
-        "sunset": "2026-11-02T16:58:00-07:00",
+        "sunset": "2026-11-02T16:57:00-07:00",
     }
 
 
@@ -1236,8 +1236,8 @@ def test_solar_moved_into_verdify_schemas_and_imports_nothing_from_ingestor() ->
             for name in names:
                 assert name.split(".")[0] not in {"ingestor", "solar"}, (path.name, name)
     assert (schemas_solar.GREENHOUSE_LAT_DEG, schemas_solar.GREENHOUSE_LON_DEG, schemas_solar._ZENITH_DEG) == (
-        40.167,
-        -105.102,
+        40.22,
+        -105.08,
         90.833,
     )
 

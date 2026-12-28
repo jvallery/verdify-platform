@@ -32,8 +32,8 @@ __all__ = [
 ]
 
 # Greenhouse constants (contract §B1): Longmont, CO.
-GREENHOUSE_LAT_DEG = 40.167
-GREENHOUSE_LON_DEG = -105.102
+GREENHOUSE_LAT_DEG = 40.22
+GREENHOUSE_LON_DEG = -105.08
 
 # Official sunrise/sunset zenith (solar elevation -0.833° → refraction + disc).
 _ZENITH_DEG = 90.833
