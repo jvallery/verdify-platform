@@ -62,18 +62,6 @@ ENTRIES: dict[str, HelpEntry] = {
         ),
         refs=("firmware/lib/irrigation_program.h::whatever sw_arbiter_zone_enabled says",),
     ),
-    "feed_start_hour": HelpEntry(
-        label="Feed Start Hour",
-        summary="Start hour of the old fertigation window.",
-        effect="The controller ignores it and it stays at zero. Watering and feeding now run from the irrigation program.",
-        refs=(f'{_REG}::"feed_start_hour"',),
-    ),
-    "feed_end_hour": HelpEntry(
-        label="Feed End Hour",
-        summary="End hour of the old fertigation window.",
-        effect="The controller ignores it and it stays at zero. Watering and feeding now run from the irrigation program.",
-        refs=(f'{_REG}::"feed_end_hour"',),
-    ),
     # ── Readback context ─────────────────────────────────────────────────────
     "sw_onchip_band_enabled": HelpEntry(
         summary="Whether the controller computes the climate band itself from the crop band anchors.",

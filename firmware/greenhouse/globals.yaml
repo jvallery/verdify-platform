@@ -380,18 +380,6 @@ globals:
     restore_value: no
     initial_value: '0'
 
-  # Retired fixed-clock feed-window compatibility readbacks. Commissioned wall
-  # feed uses the solar scheduler; these values are inert and fixed at zero.
-  - id: feed_start_hour
-    type: int
-    restore_value: no
-    initial_value: '0'
-
-  - id: feed_end_hour
-    type: int
-    restore_value: no
-    initial_value: '0'
-
   # (CYC-4 overnight micro-pulse path DELETED in firmware-v2: night emergency
   # is now `vpd > band_high` via the normal SEALED_MIST path under existing
   # interlocks — the night band edges govern. See contract §B4.)

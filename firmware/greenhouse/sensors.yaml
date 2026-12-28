@@ -1733,29 +1733,6 @@ sensor:
       if (!id(cfg_first_pull_ok)) return NAN;
       return id(gl_grow_out_of_service) ? 1.0f : 0.0f;
 
-  # Retired fixed-clock feed-window compatibility readbacks (fixed zero).
-  - platform: template
-    id: cfg_num_feed_start_hour
-    name: "Cfg Feed Start Hour"
-    state_class: measurement
-    accuracy_decimals: 0
-    entity_category: diagnostic
-    update_interval: 30s
-    lambda: |-
-      if (!id(cfg_first_pull_ok)) return NAN;
-      return (float)id(feed_start_hour);
-
-  - platform: template
-    id: cfg_num_feed_end_hour
-    name: "Cfg Feed End Hour"
-    state_class: measurement
-    accuracy_decimals: 0
-    entity_category: diagnostic
-    update_interval: 30s
-    lambda: |-
-      if (!id(cfg_first_pull_ok)) return NAN;
-      return (float)id(feed_end_hour);
-
   # (CYC-4 overnight micro-pulse readbacks + daily count DELETED in
   # firmware-v2; the micro-pulse path is gone — contract §B4.)
 

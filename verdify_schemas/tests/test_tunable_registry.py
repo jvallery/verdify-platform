@@ -1019,8 +1019,8 @@ class TestStepLabelUnitDriftGuard:
 
     def test_guards_skip_rows_without_an_entity(self, tunables_yaml: str) -> None:
         """A row with no entity may set its own step, label and unit (#1152's irrigation_site rows)."""
-        own = REGISTRY["feed_start_hour"].model_copy(update={"step": 1.0, "label": "Feed Start", "unit": "h"})
-        patched = {**REGISTRY, "feed_start_hour": own}
+        own = REGISTRY["fallback_window_s"].model_copy(update={"step": 1.0, "label": "Window", "unit": "s"})
+        patched = {**REGISTRY, "fallback_window_s": own}
         assert not _step_mismatches(patched, tunables_yaml)
         assert not _label_mismatches(patched, tunables_yaml)
 
@@ -1135,7 +1135,7 @@ class TestStepLabelUnitDriftGuard:
         unlabeled = sorted(name for name, spec in REGISTRY.items() if not spec.label)
         assert not unlabeled, f"registry rows without a label: {unlabeled}"
         # Rows with no firmware entity carry their registry name and no unit or step.
-        for name in ("feed_end_hour", "fallback_window_s", "feed_start_hour"):
+        for name in ("fallback_window_s", "outdoor_temp_f", "outdoor_dewpoint_f"):
             spec = REGISTRY[name]
             assert (spec.label, spec.unit, spec.step) == (name, None, None)
 

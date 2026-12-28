@@ -723,7 +723,7 @@ def test_a_switch_confirms_from_its_equipment_mirror():
     assert (result.state, result.confirmed_at, result.readback_via) == ("confirmed", ago(minutes=9), "entity")
 
 
-def _without_readback(monkeypatch, name="feed_start_hour"):
+def _without_readback(monkeypatch, name="fallback_window_s"):
     # #1734 C-8 deleted the last rows with no readback route; one row stands in with its cfg readback removed.
     monkeypatch.setitem(REGISTRY, name, REGISTRY[name].model_copy(update={"cfg_readback_object_id": None}))
     return name

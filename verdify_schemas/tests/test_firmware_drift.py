@@ -335,15 +335,15 @@ def test_retired_irrigation_clocks_fert_cadence_and_center_bursts_are_not_writab
         "midday_drench_gap_s",
         "dawn_boost_offset_min",
         "midday_boost_offset_min",
+        # The fixed-clock feed window: a readback fixed at zero that nothing read.
+        "feed_start_hour",
+        "feed_end_hour",
     }
     assert not deleted & set(REGISTRY)
     assert not deleted & set(entity_map.SETPOINT_MAP.values())
-    for name in {"feed_start_hour", "feed_end_hour"}:
-        spec = REGISTRY[name]
-        assert spec.default == 0
-        assert spec.esp_object_id is None
-        assert spec.planner_pushable is False
-        assert name not in entity_map.SETPOINT_MAP.values()
+    assert not {"feed_start_hour", "feed_end_hour"} & {
+        item["id"] for item in yaml.safe_load((REPO_ROOT / "firmware/greenhouse/globals.yaml").read_text())["globals"]
+    }
 
     forbidden_entity_ids = {
         "num_irrig_wall_start_hour",
@@ -980,3 +980,21 @@ def test_zone_choice_reads_zone_vpd_through_peer_fallback():
                 f"raw {raw} at controls.yaml line {controls.count(chr(10), 0, match.start()) + 1} "
                 "is outside SensorInputs, the FW-9 merge and the ZoneProbe snapshot"
             )
+
+
+def test_registry_defaults_are_the_firmware_boot_values():
+    """A setting has one value before anybody sets it: the row's default is the global's initial value.
+
+    The band rows are left out: their ROM values are drier on purpose (test_band_defaults_single_source.py).
+    """
+    text = (REPO_ROOT / "firmware/greenhouse/globals.yaml").read_text()
+    boot = {item["id"]: str(item.get("initial_value")) for item in yaml.safe_load(text)["globals"]}
+    words = {"true": 1.0, "false": 0.0}
+    checked = {}
+    for name, spec in REGISTRY.items():
+        if name in boot and name not in FIRMWARE_V2_STAGED_REG:
+            value = boot[name].strip('"')
+            checked[name] = (words[value] if value in words else float(value.rstrip("f")), float(spec.default))
+    assert checked["fallback_window_s"] == (3600.0, 3600.0)
+    assert checked["outdoor_staleness_max_s"] == (600.0, 600.0)
+    assert not {name: pair for name, pair in checked.items() if pair[0] != pair[1]}

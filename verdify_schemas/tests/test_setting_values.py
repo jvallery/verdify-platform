@@ -110,7 +110,7 @@ def test_snap_rejects_non_finite_values_and_bad_steps(value: float, step: float 
         ("band_temp_low_sr", 61.26, 61.3),
         ("zone_priority_center", 2.4, 2.0),
         ("sw_gl_main_solar_phasing", 1, 1.0),
-        ("feed_start_hour", 7.3, 7.3),  # no entity, no step
+        ("outdoor_temp_f", 7.3, 7.3),  # no entity, no step
     ],
 )
 def test_snap_setting_uses_the_registry_step_and_bounds(name: str, value: float, expected: float) -> None:
@@ -208,7 +208,7 @@ def test_binary32_ulp_rejects_values_binary32_cannot_hold(x: float) -> None:
         ("outdoor_staleness_max_s", 660.0, 15.0),
         ("band_vpd_low_sr", 0.73, 0.005),  # anchor push quantum 0.01
         ("sw_gl_main_solar_phasing", 1.0, 0.5),
-        ("feed_start_hour", 1.6, 2.0**-23),  # no step: the binary32 ULP
+        ("outdoor_temp_f", 1.6, 2.0**-23),  # no step: the binary32 ULP
         ("not_a_setting", 1.6, 2.0**-23),
     ],
 )
@@ -226,9 +226,9 @@ def test_readback_tolerance(param: str, value: float, tolerance: float) -> None:
         ("mister_hysteresis_kpa", _float32(0.3), 0.3, True),
         ("mister_hysteresis_kpa", _float32(0.29), 0.3, False),
         # The binary32 ULP term confirms a transport-rounded value with no step.
-        ("feed_start_hour", _float32(1.6), 1.6, True),
+        ("outdoor_temp_f", _float32(1.6), 1.6, True),
         ("not_a_setting", 1.600000023841858, 1.6, True),
-        ("feed_start_hour", _next_float32(1.6), 1.6, False),
+        ("outdoor_temp_f", _next_float32(1.6), 1.6, False),
         ("outdoor_staleness_max_s", 630.0, 660.0, False),
         ("outdoor_staleness_max_s", 659.0, 660.0, True),
         ("band_vpd_low_sr", _float32(0.73), 0.73, True),
