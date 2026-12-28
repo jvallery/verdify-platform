@@ -58,6 +58,7 @@ if args[:2] == ["get", "application"]:
     save()
     app = {
         "metadata": {"resourceVersion": str(state["rv"])},
+        "spec": state["app_spec"],
         "operation": state["operation"],
         "status": state["app_status"],
     }
@@ -70,6 +71,8 @@ elif args[:2] == ["patch", "application"]:
     if state["conflicts"] > 0:
         state["conflicts"] -= 1
         state["rv"] += 1
+        if state["spec_after_conflict"] is not None:
+            state["app_spec"] = state["spec_after_conflict"]
     if patch[0] != {"op": "test", "path": "/metadata/resourceVersion", "value": str(state["rv"])}:
         state["rejected"] += 1
         save()
@@ -225,6 +228,8 @@ def stub(tmp_path, checkout, git_counts, short_render):
             "rv": 7,
             "rejected": 0,
             "conflicts": faults.get("conflicts", 0),
+            "app_spec": faults.get("app_spec", {}),
+            "spec_after_conflict": faults.get("spec_after_conflict"),
             "replicas": dict(git_counts),
             "app_status": {"operationState": {"phase": "Succeeded"}},
             "after_submit": after_submit,
@@ -305,6 +310,65 @@ def test_a_conflict_on_submit_is_retried_with_a_fresh_read(stub, git_counts):
     assert state["rejected"] == 2
     assert "submitted" in state
     assert_paused_then_restored(state, git_counts)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {},
+        {"syncPolicy": None},
+        {"syncPolicy": {}},
+        {"syncPolicy": {"syncOptions": None}},
+        {"syncPolicy": {"syncOptions": []}},
+        {"syncPolicy": {"syncOptions": ["RespectIgnoreDifferences=true", "ServerSideApply=true"]}},
+    ],
+)
+def test_submit_copies_live_options_in_order_or_omits_the_field(stub, checkout, spec):
+    path, command = stub(FAILED, app_spec=spec)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    expected = {"revision": checkout[1], "prune": False}
+    options = (spec.get("syncPolicy") or {}).get("syncOptions")
+    if options:
+        expected["syncOptions"] = options
+    assert read(path)["submitted"][2]["value"]["sync"] == expected
+
+
+@pytest.mark.parametrize("latest", [["ServerSideApply=true", "RespectIgnoreDifferences=true"], []])
+def test_submit_rereads_options_after_a_conflict(stub, git_counts, latest):
+    original = ["ServerSideApply=false"]
+    path, command = stub(
+        FAILED,
+        app_spec={"syncPolicy": {"syncOptions": original}},
+        spec_after_conflict={"syncPolicy": {"syncOptions": latest}},
+        conflicts=1,
+        max_wait="60",
+    )
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    state = read(path)
+    attempts = [json.loads(call[call.index("-p") + 1]) for call in state["calls"] if call[0] == "patch"]
+    assert len(attempts) == 2 and state["rejected"] == 1
+    assert attempts[0][2]["value"]["sync"]["syncOptions"] == original
+    sync = state["submitted"][2]["value"]["sync"]
+    if latest:
+        assert sync["syncOptions"] == latest
+    else:
+        assert "syncOptions" not in sync
+    assert state["submitted"][0]["value"] == "9"
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_changed_operation_options_do_not_end_the_wait(stub, git_counts, checkout):
+    path, command = stub(
+        operation("Running", hook("verdify-migrate", "Succeeded")),
+        app_spec={"syncPolicy": {"syncOptions": ["ServerSideApply=true"]}},
+        runs_as={"sync": {"revision": checkout[1], "prune": False, "syncOptions": ["ServerSideApply=false"]}},
+    )
+    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "migrate hook done" in proc.stderr
+    assert_paused_then_restored(read(path), git_counts)
 
 
 def test_a_submit_that_keeps_conflicting_restores_without_a_sync(stub, git_counts):

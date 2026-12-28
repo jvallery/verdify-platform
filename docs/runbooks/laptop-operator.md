@@ -83,7 +83,8 @@ can read a table or view in `public`.
   not only yours. The Application compares server-side: a field or an annotation that Git no longer sets reads
   `OutOfSync` as well, and the sync removes it. For **every new full sync**, submit the exact intended revision and
   clear the previous terminal operation state atomically, even when the previous operation was full and had no
-  selectors:
+  selectors. Copy the live Application's sync options from the same snapshot, so the resourceVersion test also
+  covers them; omit `syncOptions` when none are set:
   ```bash
   set -euo pipefail
   SYNC_REVISION='<exact-main-sha>'
@@ -93,14 +94,15 @@ can read a table or view in `public`.
     .operation == null and
     (.status.operationState == null or
      (.status.operationState.phase | IN("Succeeded", "Failed", "Error")))'
-  ARGO_OPERATION_RV="$(printf '%s' "$ARGO_OPERATION_SNAPSHOT" | jq -r '.metadata.resourceVersion')"
   kubectl patch application verdify-prod-dark -n argocd --type json -p "$(
-    jq -n --arg rv "$ARGO_OPERATION_RV" --arg revision "$SYNC_REVISION" '
-      [{op:"test",path:"/metadata/resourceVersion",value:$rv},
+    printf '%s' "$ARGO_OPERATION_SNAPSHOT" | jq --arg revision "$SYNC_REVISION" '
+      (.spec.syncPolicy.syncOptions // []) as $options |
+      [{op:"test",path:"/metadata/resourceVersion",value:.metadata.resourceVersion},
        {op:"add",path:"/status/operationState",value:null},
        {op:"add",path:"/operation",value:{
          initiatedBy:{username:"<operator>"},
-         sync:{revision:$revision,prune:false}}}]'
+         sync:({revision:$revision,prune:false} +
+           if ($options | length) > 0 then {syncOptions:$options} else {} end)}}]'
   )"
   ```
   Stop if the precondition or resourceVersion test fails; inspect the current operation before submitting another
@@ -117,6 +119,13 @@ can read a table or view in `public`.
   checks (`prod-promotion.md`, Operator checks); do not accept cached hook results, Succeeded or Synced/Healthy as
   a substitute. If selectors, stale hook provenance, old running digests or too few resources appear, stop and
   preserve the outcome before a documented fix-forward operation.
+
+  Read back the new operation's options and compare them with the submitted snapshot's
+  `.spec.syncPolicy.syncOptions` (including order):
+  ```bash
+  kubectl get application verdify-prod-dark -n argocd -o json |
+    jq '.status.operationState.operation.sync.syncOptions // []'
+  ```
 
   The app syncs with prune off. When a release removes a workload, its pull request lists the live objects by kind
   and exact name; delete those after the sync, and nothing else.

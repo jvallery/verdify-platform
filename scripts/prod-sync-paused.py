@@ -289,6 +289,9 @@ class Guard:
                 "initiatedBy": {"username": operator},
                 "sync": {"revision": revision, "prune": False},
             }
+            options = ((app.get("spec") or {}).get("syncPolicy") or {}).get("syncOptions")
+            if options:
+                value["sync"]["syncOptions"] = options
             patch = [
                 {"op": "test", "path": "/metadata/resourceVersion", "value": app["metadata"]["resourceVersion"]},
                 {"op": "add", "path": "/status/operationState", "value": None},
