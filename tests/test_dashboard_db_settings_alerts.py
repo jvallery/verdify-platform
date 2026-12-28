@@ -1,4 +1,4 @@
-"""The settings and alerts services on production's schema, as the MCP login with its real grants.
+"""The settings and alerts services on production's schema, with the runtime logins' real grants.
 
 Covers what needs PostgreSQL: writes and snapping, the manual rule, the crop band rows (fn_zone_vpd_targets and
 band_anchors.crop_band_anchor_values see the move), the status reasons with their since, the alert merge with its
@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from test_dashboard_db_280 import MCP, add_greenhouse, connect
+from test_dashboard_db_280 import DASHBOARD, MCP, add_greenhouse, connect
 from test_dashboard_db_services import owner_execute, owner_fetch
 
 from verdify_services import alerts, settings
@@ -36,8 +36,8 @@ def dsn(campaign_dsn):
     return campaign_dsn
 
 
-async def as_mcp(dsn, check):
-    mcp = await connect(dsn, MCP)
+async def as_mcp(dsn, check, login=MCP):
+    mcp = await connect(dsn, login)
     try:
         return await check(mcp)
     finally:
@@ -200,7 +200,7 @@ def test_band_writes_move_the_current_season_rows_and_name_them(dsn):
             1.23,
         )
 
-    run(as_mcp(dsn, check))
+    run(as_mcp(dsn, check, login=DASHBOARD))
 
 
 def test_status_reasons_and_their_since(dsn):

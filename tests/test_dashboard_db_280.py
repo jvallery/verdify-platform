@@ -2,7 +2,7 @@
 
 MCP appends to both tables and never writes setpoint_changes; the ingestor reads the desired state and appends to the
 activity log. The tables are append-only, one insert statement sends one empty wake, a request id applies once for each
-source, and MCP changes only the three value columns of a band anchor. Every check runs as the real login with
+source, and only the dashboard can change a band anchor. Every check runs as the real login with
 production's grants.
 """
 
@@ -15,6 +15,7 @@ from campaign_schema import OWNER
 
 INGESTOR = "verdify_ingestor_runtime_login"
 MCP = "verdify_mcp_runtime_login"
+DASHBOARD = "verdify_dashboard_runtime_login"
 DENIED = asyncpg.exceptions.InsufficientPrivilegeError  # SQLSTATE 42501
 
 
@@ -255,7 +256,7 @@ def test_request_id_applies_once_per_source(dsn):
     run(check())
 
 
-def test_mcp_updates_only_the_three_band_columns(dsn):
+def test_mcp_cannot_change_any_band_column_and_dashboard_can(dsn):
     async def check():
         owner = await connect(dsn, OWNER)
         try:
@@ -266,25 +267,47 @@ def test_mcp_updates_only_the_three_band_columns(dsn):
             )
         finally:
             await owner.close()
-        mcp = await connect(dsn, MCP)
+        privileges = await fetch(
+            dsn,
+            None,
+            "SELECT has_any_column_privilege($1, 'public.crop_band_anchors', 'UPDATE') AS mcp, "
+            "has_any_column_privilege($2, 'public.crop_band_anchors', 'UPDATE') AS dashboard",
+            MCP,
+            DASHBOARD,
+        )
+        assert tuple(privileges[0]) == (False, True)
+        columns = await fetch(
+            dsn,
+            None,
+            "SELECT attname FROM pg_attribute WHERE attrelid = 'public.crop_band_anchors'::regclass "
+            "AND attnum > 0 AND NOT attisdropped ORDER BY attnum",
+        )
+        for (column,) in columns:
+            # Every current column, including any added later, must reject even a no-op update.
+            quoted = '"' + column.replace('"', '""') + '"'
+            assert (
+                await denied(dsn, MCP, f"UPDATE public.crop_band_anchors SET {quoted} = {quoted} WHERE id = $1", anchor)
+                == "42501"
+            )
+        dashboard = await connect(dsn, DASHBOARD)
         try:
-            status = await mcp.execute(
+            status = await dashboard.execute(
                 "UPDATE public.crop_band_anchors SET value = 0.85, width_below = 0.12, width_above = 0.13 "
                 "WHERE id = $1",
                 anchor,
             )
             assert status == "UPDATE 1"
-            row = await mcp.fetchrow(
+            row = await dashboard.fetchrow(
                 "SELECT value, width_below, width_above, updated_at > now() - interval '1 hour' AS touched "
                 "FROM public.crop_band_anchors WHERE id = $1",
                 anchor,
             )
         finally:
-            await mcp.close()
+            await dashboard.close()
         assert tuple(row) == (0.85, 0.12, 0.13, True)  # the existing trigger sets updated_at
         for statement in (
-            "UPDATE public.crop_band_anchors SET crop_type = 'x' WHERE id = $1",
-            "UPDATE public.crop_band_anchors SET updated_at = now() WHERE id = $1",
+            "INSERT INTO public.crop_band_anchors (crop_type, series, anchor, value) "
+            "SELECT crop_type, series, anchor, value FROM public.crop_band_anchors WHERE id = $1",
             "DELETE FROM public.crop_band_anchors WHERE id = $1",
         ):
             assert await denied(dsn, MCP, statement, anchor) == "42501"
