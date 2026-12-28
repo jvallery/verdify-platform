@@ -29,6 +29,8 @@ from verdify_schemas.irrigation import (
     parse_irr_program_id,
     unpack_program,
 )
+from verdify_schemas.setting_values import readback_tolerance
+from verdify_schemas.tunable_registry import REGISTRY
 
 from ._common import (
     _FORECAST_STALE_SENSOR_ID,
@@ -41,7 +43,6 @@ from ._common import (
     PROBE_OFFLINE_ALERT_TYPES,
     PROBE_OFFLINE_RESOLVE_DAYS,
     RETIRED_UNROUTABLE_PARAMS,
-    SECOND_READBACK_ABS_TOLERANCE_PARAMS,
     SOIL_DRYOUT_MIN_DURATION_H,
     SOIL_DRYOUT_TARGETS_SQL,
     UTC,
@@ -92,15 +93,13 @@ SETPOINT_DELIVERY_STUCK_MAX_PARAMS = 20
 # onchip_curve or corridor); a restart leaves them on boot values for days, so they are not judged then ($2, $3).
 LEGACY_BAND_SCALARS = ("temp_high", "temp_low", "vpd_high", "vpd_low")
 ONCHIP_BAND_SOURCES = ("corridor", "onchip_curve")
-# The readback match is the snapshot confirmation's own (ingestor._publish_setpoint_snapshot): within 1 %, or
-# within 1 s for the quantized second-valued settings ($1).
+# The readback match uses the snapshot confirmation's grid tolerance ($1).
 # Only the settings the host still pushes are judged ($4 here, $2 in _DELIVERY_STILL_DIFFERS_SQL): a deleted
 # setting's last request stays 'sent' and its readback keeps a boot or stale value (alert 14169, 2026-11-17), and
 # nothing will ever push it again. The pushable set is the dispatcher's own: the settings with a number or switch
 # route (SETPOINT_MAP, the registry's; the staged settings and the gated dry-cost limit are in it) less the
 # retired unroutable ones.
-_READBACK_MATCH = """(abs({a} - {b}) / greatest(abs({b}), 1e-3) < 0.01
-         OR abs({a} - {b}) <= CASE WHEN {param} = ANY($1::text[]) THEN 1.0 ELSE 0.0 END)"""
+_READBACK_MATCH = """(abs({a} - {b}) <= COALESCE(($1::jsonb ->> {param})::double precision, 0.0))"""
 _SETPOINT_DELIVERY_SQL = f"""
 WITH requested AS (
     SELECT DISTINCT ON (parameter) parameter, ts, value, confirmed_at, delivery_status
@@ -210,11 +209,29 @@ def _pushable_params() -> list[str]:
     return sorted(frozenset(SETPOINT_MAP.values()) - RETIRED_UNROUTABLE_PARAMS)
 
 
-def _setpoint_delivery_args() -> tuple[list[str], list[str], list[str], list[str]]:
-    """``_SETPOINT_DELIVERY_SQL``'s parameters: the 1 s tolerance settings, the legacy band scalars, the on-chip
+def _readback_tolerances() -> str:
+    """SQL tolerances for the pushable registry surface.
+
+    Every pushable setting has a grid whose half-step dominates binary32 ULP
+    throughout its allowed range (covered by a contract test). Evaluate at the
+    largest magnitude so this remains conservative at either bound.
+    """
+    return json.dumps(
+        {
+            name: readback_tolerance(
+                name,
+                max(abs(value) for value in (REGISTRY[name].min, REGISTRY[name].max, 1.0) if value is not None),
+            )
+            for name in _pushable_params()
+        }
+    )
+
+
+def _setpoint_delivery_args() -> tuple[str, list[str], list[str], list[str]]:
+    """``_SETPOINT_DELIVERY_SQL``'s parameters: grid tolerances, the legacy band scalars, the on-chip
     band sources, the pushable settings."""
     return (
-        sorted(SECOND_READBACK_ABS_TOLERANCE_PARAMS),
+        _readback_tolerances(),
         list(LEGACY_BAND_SCALARS),
         list(ONCHIP_BAND_SOURCES),
         _pushable_params(),
@@ -257,7 +274,7 @@ async def _setpoint_delivery_cycle(conn) -> tuple[dict | None, frozenset[str]]:
         rows = await conn.fetch(_SETPOINT_DELIVERY_SQL, *_setpoint_delivery_args())
         envelope = _setpoint_delivery_stuck_alert(rows)
         if envelope is None and await conn.fetchrow(
-            _DELIVERY_STILL_DIFFERS_SQL, sorted(SECOND_READBACK_ABS_TOLERANCE_PARAMS), _pushable_params()
+            _DELIVERY_STILL_DIFFERS_SQL, _readback_tolerances(), _pushable_params()
         ):
             return None, keep
     except Exception as e:
@@ -2841,9 +2858,7 @@ async def _resolve_recovered_push_failures(conn) -> None:
     request, or when it is no longer pushed (#1762). A row naming no
     parameter (a validation fallback) stays open for a person.
     """
-    await conn.execute(
-        _RESOLVE_RECOVERED_PUSH_FAILURES_SQL, sorted(SECOND_READBACK_ABS_TOLERANCE_PARAMS), _pushable_params()
-    )
+    await conn.execute(_RESOLVE_RECOVERED_PUSH_FAILURES_SQL, _readback_tolerances(), _pushable_params())
 
 
 def _probe_offline_key(key) -> bool:

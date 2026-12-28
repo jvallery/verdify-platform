@@ -69,7 +69,7 @@ from verdify_schemas.band_rows import (
 from verdify_schemas.band_rows import CROP_TO_ZONE as _CROP_TO_ZONE
 from verdify_schemas.band_rows import WIDTH_COLUMN_CANDIDATES as _WIDTH_COLUMN_CANDIDATES
 from verdify_schemas.band_rows import row_season_score as _row_season_score
-from verdify_schemas.setting_values import within_relative_deadband
+from verdify_schemas.setting_values import readback_matches, snap_setting
 from verdify_schemas.tunable_registry import FIRMWARE_V2_STAGED_REG, REGISTRY
 
 log = logging.getLogger("tasks")
@@ -157,11 +157,6 @@ def anchors_supported() -> bool:
     return any(param in shared.cfg_readback for param in ANCHOR_SYNC_PARAMS)
 
 
-def _values_equivalent(desired: float, readback: float) -> bool:
-    """Same 1%-relative dead-band as the dispatcher's _should_skip."""
-    return within_relative_deadband(readback, desired)
-
-
 def anchors_confirmed(desired: dict[str, float]) -> bool:
     """True when EVERY anchor param has a matching cfg_* readback.
 
@@ -171,7 +166,7 @@ def anchors_confirmed(desired: dict[str, float]) -> bool:
     """
     for param, value in desired.items():
         readback = shared.cfg_readback.get(param)
-        if readback is None or not _values_equivalent(float(value), float(readback)):
+        if not readback_matches(param, readback, value):
             return False
     return True
 
@@ -265,17 +260,14 @@ async def crop_band_anchor_values(conn: asyncpg.Connection) -> tuple[dict[str, f
     return values, ANCHOR_ORIGIN_DB
 
 
-def _round_for_push(param: str, value: float) -> float:
-    if param.startswith("band_temp_"):
-        return round(value, 1)
-    if "vpd" in param:
-        return round(value, 2)
-    return float(round(value))  # priorities + minute windows are integral
-
-
 def desired_anchor_pushes(values: dict[str, float]) -> dict[str, float]:
-    """Push-ready (rounded) anchor tunable values in canonical order."""
-    return {param: _round_for_push(param, values[param]) for param in ANCHOR_SYNC_PARAMS}
+    """Push-ready anchor values, snapped and bounded before comparison.
+
+    Confirmation and dispatch must compare the same value the host will send;
+    comparing an out-of-range request with its clamped readback never settles.
+    Stored owner values are not changed here.
+    """
+    return {param: snap_setting(param, values[param]) for param in ANCHOR_SYNC_PARAMS}
 
 
 # ── Solar context ────────────────────────────────────────────────────────────

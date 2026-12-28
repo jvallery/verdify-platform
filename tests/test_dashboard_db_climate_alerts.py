@@ -132,6 +132,24 @@ def test_delivery_reads_each_requested_value_against_its_readback(campaign_dsn):
     scenario(campaign_dsn, body)
 
 
+def test_delivery_does_not_confirm_adjacent_setting_steps(campaign_dsn):
+    async def body(conn, ingestor, t0):
+        for name, desired, observed in (
+            ("site_pressure_hpa", 840.0, 845.0),
+            ("band_temp_low_sm", 72.5, 72.0),
+            ("band_vpd_high_sm", 1.51, 1.5),
+        ):
+            await request(conn, t0 - 20 * MIN, name, desired)
+            await readbacks(conn, name, [(t0 - MIN, observed)])
+        assert set(await delivery(ingestor)) == {"site_pressure_hpa", "band_temp_low_sm", "band_vpd_high_sm"}
+        await readbacks(conn, "site_pressure_hpa", [(t0, 840.0)])
+        await readbacks(conn, "band_temp_low_sm", [(t0, 72.5)])
+        await readbacks(conn, "band_vpd_high_sm", [(t0, 1.5099999904632568)])
+        assert await delivery(ingestor) == {}
+
+    scenario(campaign_dsn, body)
+
+
 async def band_source(conn, ts, value):
     await conn.execute("INSERT INTO diagnostics (ts, band_source) VALUES ($1, $2)", ts, value)
 

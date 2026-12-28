@@ -119,6 +119,7 @@ from verdify_schemas import (
     normalize_moisture_exchange_telemetry,
 )
 from verdify_schemas.policy_vector import live_wire_fields
+from verdify_schemas.setting_values import readback_matches, readback_tolerance
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
 from verdify_schemas.tunable_registry import get as get_tunable
 from verdify_schemas.tunable_registry import registry_value_error
@@ -3831,9 +3832,7 @@ def observed_rows_to_restore(confirmed: list[Mapping[str, Any]]) -> list[tuple[s
         if row["newest_source"] != "esp32" or row["newest_ts"] <= row["confirmed_ts"]:
             continue
         held, newest = float(row["confirmed_value"]), float(row["newest_value"])
-        if abs(newest - held) <= readback_abs_tolerance(row["parameter"]) or (
-            abs(newest - held) / max(abs(held), 1e-3) < 0.01
-        ):
+        if readback_matches(row["parameter"], newest, held):
             continue
         restore.append((row["parameter"], held))
     return restore
@@ -3918,7 +3917,8 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
                         stored_rows,
                     )
                     # FW-4 uses the SAME immutable values as this committed batch.
-                    # Its existing tolerance and superseding-request predicates stay unchanged.
+                    # Confirm at the setting's grid precision, including the
+                    # superseding-request fence: a nearby old value is not an ACK.
                     await conn.executemany(
                         """
                             UPDATE v_runtime_setpoint_changes_write sc
@@ -3928,11 +3928,7 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
                                AND sc.confirmed_at IS NULL
                                AND COALESCE(sc.delivery_status, 'pending') IN ('sent', 'pending')
                                AND sc.ts > now() - interval '7 days'
-                               AND (
-                                   abs(sc.value - $2::double precision)
-                                         / greatest(abs($2::double precision), 1e-3) < 0.01
-                                   OR abs(sc.value - $2::double precision) <= $3::double precision
-                               )
+                               AND abs(sc.value - $2::double precision) <= $3::double precision
                                AND NOT EXISTS (
                                    SELECT 1
                                      FROM setpoint_changes newer
@@ -3941,14 +3937,10 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
                                      AND COALESCE(newer.source, '') <> 'esp32'
                                      AND newer.ts > sc.ts
                                      AND newer.ts > now() - interval '7 days'
-                                     AND NOT (
-                                         abs(newer.value - $2::double precision)
-                                               / greatest(abs($2::double precision), 1e-3) < 0.01
-                                         OR abs(newer.value - $2::double precision) <= $3::double precision
-                                     )
+                                     AND abs(newer.value - $2::double precision) > $3::double precision
                                )
                             """,
-                        [(param, val, readback_abs_tolerance(param)) for _ts, param, val in snapshot_rows],
+                        [(param, val, readback_tolerance(param, val)) for _ts, param, val in snapshot_rows],
                     )
                     await _restore_confirmed_value_as_newest(conn, [param for _ts, param, _val in snapshot_rows], ts)
                     marker = SystemStateRow(

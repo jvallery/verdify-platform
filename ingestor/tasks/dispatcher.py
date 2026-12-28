@@ -170,9 +170,10 @@ def _same_value(param: str, observed: float, value: float, grid_params: frozense
     A desired-state value or a release to the registry default (``grid_params``,
     VD-33) uses the grid comparator ``readback_matches()``, so a one-step change
     such as ``site_pressure_hpa`` 845 -> 840 is a difference (architecture §5.5).
-    Plan, band and default values keep ``readback_values_equivalent()``.
+    Anchor values use the same grid throughout candidate selection and pacing.
+    Other band and default values keep ``readback_values_equivalent()``.
     """
-    if param in grid_params:
+    if param in grid_params or param in band_anchors.ANCHOR_SYNC_PARAMS:
         return readback_matches(param, observed, value)
     return readback_values_equivalent(param, observed, value)
 
@@ -632,7 +633,7 @@ def _unchanged_anchor_dispatch_count(changes: list[tuple[str, float, str]]) -> i
     return sum(
         param in band_anchors.ANCHOR_SYNC_PARAMS
         and param in current_readbacks
-        and readback_values_equivalent(param, current_readbacks[param], value)
+        and readback_matches(param, current_readbacks[param], value)
         for param, value, _source in changes
     )
 
@@ -893,9 +894,9 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
         if band_anchors.anchor_push_allowed(anchors_mode, band_anchors.anchors_supported(), anchor_origin):
             for param, val in anchor_pushes.items():
                 readback = shared.cfg_readback.get(param)
-                if readback is not None and readback_values_equivalent(param, readback, val):
+                if readback_matches(param, readback, val):
                     continue
-                if _should_skip(_last_pushed.get(param), val) and not _readback_drift(param, val):
+                if not _desired_differs(param, val, _last_pushed.get(param), readback):
                     continue
                 changes.append((param, val))
 

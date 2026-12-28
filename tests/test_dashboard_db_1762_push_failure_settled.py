@@ -25,7 +25,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 ALERTS = ROOT / "ingestor/tasks/alerts.py"
 PUSHED = ["gl_grow_lux_hysteresis", "gl_main_lux_threshold", "outdoor_staleness_max_s"]
-SECOND = ["outdoor_staleness_max_s"]
+TOLERANCES = '{"gl_grow_lux_hysteresis": 0.5, "gl_main_lux_threshold": 0.5, "outdoor_staleness_max_s": 0.5}'
 
 
 def _resolver_sql() -> str:
@@ -43,8 +43,8 @@ def _literal_array(values) -> str:
 
 def _bound_sql() -> str:
     sql = _resolver_sql()
-    assert "$1::text[]" in sql and "$2::text[]" in sql
-    return sql.replace("$1::text[]", _literal_array(SECOND)).replace("$2::text[]", _literal_array(PUSHED))
+    assert "$1::jsonb" in sql and "$2::text[]" in sql
+    return sql.replace("$1::jsonb", f"'{TOLERANCES}'::jsonb").replace("$2::text[]", _literal_array(PUSHED))
 
 
 @pytest.fixture
