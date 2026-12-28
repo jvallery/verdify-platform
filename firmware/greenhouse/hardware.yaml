@@ -504,7 +504,7 @@ switch:
               id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
           if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(west_wall_mister).turn_off();
-            ESP_LOGE("irrig","Blocked west_wall_mister ON while L03 is open (clean water never opens with the master)");
+            ESP_LOGE("irrig","Blocked west_wall_mister ON: L03 closure unconfirmed");
             return;
           }
           id(west_wall_mister_output).turn_on();
@@ -599,7 +599,7 @@ switch:
               id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
           if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(south_wall_mister).turn_off();
-            ESP_LOGE("irrig","Blocked south_wall_mister ON while L03 is open (clean water never opens with the master)");
+            ESP_LOGE("irrig","Blocked south_wall_mister ON: L03 closure unconfirmed");
             return;
           }
           id(south_wall_mister_output).turn_on();
@@ -642,7 +642,7 @@ switch:
               id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
           if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(wall_drips).turn_off();
-            ESP_LOGE("irrig","Blocked wall_drips ON while L03 is open (clean water never opens with the master)");
+            ESP_LOGE("irrig","Blocked wall_drips ON: L03 closure unconfirmed");
             return;
           }
           id(wall_drips_output).turn_on();
@@ -680,7 +680,7 @@ switch:
               id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
           if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(center_mister).turn_off();
-            ESP_LOGE("irrig","Blocked center_mister ON while L03 is open (SAF-5)");
+            ESP_LOGE("irrig","Blocked center_mister ON: L03 closure unconfirmed (SAF-5)");
             return;
           }
           id(center_mister_output).turn_on();
@@ -749,7 +749,7 @@ switch:
               id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
           if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(center_drips).turn_off();
-            ESP_LOGE("irrig","Blocked center_drips ON while L03 is open (clean water never opens with the master)");
+            ESP_LOGE("irrig","Blocked center_drips ON: L03 closure unconfirmed");
             return;
           }
           id(center_drips_output).turn_on();
@@ -818,7 +818,7 @@ switch:
               id(south_wall_mister).state || id(west_wall_mister).state || id(fog_rly).state;
           if (!verdify_irr::irr_master_open_allowed(faults, clean_on)) {
             id(fertilizer_master_valve).turn_off();
-            ESP_LOGE("irrig","Blocked fertilizer_master_valve ON while a clean line or fog is open");
+            ESP_LOGE("irrig","Blocked fertilizer_master_valve ON: clean-line closure unconfirmed");
             return;
           }
           id(fertilizer_master_output).turn_on();
