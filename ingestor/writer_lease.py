@@ -21,16 +21,10 @@ split-brain). The exactly-one mechanism is therefore an application-level
 
 Design constraint: this module adds **zero new pip dependencies**. It talks to
 the in-cluster API server over HTTPS using the projected ServiceAccount token +
-CA bundle (stdlib ``ssl`` + ``urllib``). When those credentials are absent
-(running off-cluster, e.g. the VM systemd unit or a dev box) the fence
-gracefully degrades to a no-op holder that always reports "held" so behaviour is
-unchanged from the pre-fence world — the fence only ever ADDS safety inside k8s.
-
-FEATURE FLAG: the whole mechanism is INERT unless ``VERDIFY_WRITER_LEASE_ENABLED``
-is truthy. Until armed, ``WriterLease.enabled`` is False, ``acquire()`` returns
-immediately, and ``is_held()`` always returns True — i.e. the ingestor behaves
-exactly as it does today. This lets the change merge + ship to the live image
-without altering the live writer's behaviour until the gated arm.
+CA bundle (stdlib ``ssl`` + ``urllib``). An enabled fence without its required
+inputs refuses startup. Device-write mode also requires the fence to be enabled.
+Read-only development may leave ``VERDIFY_WRITER_LEASE_ENABLED`` disabled; only
+that mode uses a no-op holder.
 """
 
 from __future__ import annotations
@@ -104,6 +98,8 @@ class WriterLease:
 
     def __init__(self) -> None:
         self.enabled = _flag_enabled()
+        if os.environ.get("VERDIFY_DEVICE_WRITE_ENABLED") == "1" and not self.enabled:
+            raise RuntimeError("writer_lease: device writes require an enabled writer fence")
         self._token = _read(_TOKEN_PATH)
         self._namespace = os.environ.get("POD_NAMESPACE") or _read(_NS_PATH) or "verdify-prod"
         # Stable, unique holder identity. Prefer the pod name (downward API);
@@ -116,10 +112,9 @@ class WriterLease:
             try:
                 self._ssl_ctx = ssl.create_default_context(cafile=_CA_PATH)
             except Exception as e:  # pragma: no cover - defensive
-                log.warning("writer_lease: CA load failed (%s); fence DEGRADED", e)
+                log.warning("writer_lease: CA load failed (%s)", type(e).__name__)
 
-        # Whether we can actually talk to the API as a SA. If not, the fence
-        # degrades to an always-held no-op (off-cluster / no token).
+        # An enabled fence must be usable before any device connection opens.
         self._can_fence = bool(self.enabled and self._token and self._api and self._ssl_ctx)
 
         # Start of the last successful renew (monotonic). Held iff (now - last_renew) < duration.
@@ -129,10 +124,7 @@ class WriterLease:
         self._stop = asyncio.Event()
 
         if self.enabled and not self._can_fence:
-            log.warning(
-                "writer_lease: ENABLED but no in-cluster SA creds (token/api/ca) — "
-                "fence DEGRADED to always-held no-op (off-cluster?)"
-            )
+            raise RuntimeError("writer_lease: enabled fence requires token, API host and valid CA")
         log.info(
             "writer_lease: enabled=%s can_fence=%s ns=%s identity=%s (duration=%ds renew=%ds retry=%.0fs)",
             self.enabled,
@@ -148,7 +140,7 @@ class WriterLease:
     def is_held(self) -> bool:
         """True iff it is safe to push to the device RIGHT NOW.
 
-        Disabled or degraded → always True (behaviour unchanged from pre-fence).
+        Disabled (read-only development) → always True.
         Enabled+fencing → True only while the lease was renewed inside the last
         ``LEASE_DURATION_S`` (renew-or-die: stale = fenced).
         """

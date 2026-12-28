@@ -16,8 +16,8 @@ and NO device are involved. They prove, deterministically:
   C. renew-or-die — a holder that cannot renew (API partition) self-fences
      (is_held() → False) within the lease-duration window;
   D. release — graceful release lets the standby acquire immediately;
-  E. flag gating — disabled / off-cluster degrades to an always-held no-op so
-     the live writer is unchanged until the gated arm.
+  E. startup gating — device writers require an enabled, usable fence;
+     only read-only development may disable it.
 
 A1 (never-two) is the hard life-safety gate.
 """
@@ -337,9 +337,10 @@ async def test_D_release_enables_immediate_takeover(monkeypatch):
         await b.release()
 
 
-# ── E. flag gating / off-cluster degrade = always-held no-op ─────────────────
+# ── E. startup refuses an unusable writer fence ─────────────────────────────
 def test_E_disabled_is_always_held(monkeypatch):
     monkeypatch.delenv("VERDIFY_WRITER_LEASE_ENABLED", raising=False)
+    monkeypatch.delenv("VERDIFY_DEVICE_WRITE_ENABLED", raising=False)
     lease = WriterLease()
     assert lease.enabled is False
     assert lease._can_fence is False
@@ -348,15 +349,44 @@ def test_E_disabled_is_always_held(monkeypatch):
     assert lease.strictly_held() is False
 
 
-def test_E_enabled_but_off_cluster_degrades(monkeypatch):
+@pytest.mark.parametrize("missing", ["token", "api", "ca", "invalid_ca"])
+def test_E_production_refuses_missing_fence_inputs(monkeypatch, missing):
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
     monkeypatch.setenv("VERDIFY_WRITER_LEASE_ENABLED", "1")
-    # No SA token / API host in a unit-test env → cannot fence → degrade to
-    # always-held so the VM systemd unit / dev box behaviour is unchanged.
-    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "api.example.invalid")
+    monkeypatch.setattr(wl, "_read", lambda path: None if missing == "token" and path == wl._TOKEN_PATH else "fixture")
+    monkeypatch.setattr(wl.os.path, "exists", lambda path: missing != "ca")
+
+    def load_ca(**kwargs):
+        if missing == "invalid_ca":
+            raise ValueError("unusable CA")
+        return object()
+
+    monkeypatch.setattr(wl.ssl, "create_default_context", load_ca)
+    if missing == "api":
+        monkeypatch.delenv("KUBERNETES_SERVICE_HOST")
+    with pytest.raises(RuntimeError, match="enabled fence requires"):
+        WriterLease()
+
+
+def test_E_device_writer_cannot_disable_fence(monkeypatch):
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    monkeypatch.delenv("VERDIFY_WRITER_LEASE_ENABLED", raising=False)
+    with pytest.raises(RuntimeError, match="device writes require"):
+        WriterLease()
+
+
+def test_E_production_starts_fenced_with_all_inputs(monkeypatch):
+    monkeypatch.setenv("VERDIFY_DEVICE_WRITE_ENABLED", "1")
+    monkeypatch.setenv("VERDIFY_WRITER_LEASE_ENABLED", "1")
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "api.example.invalid")
+    monkeypatch.setattr(wl, "_read", lambda path: "fixture")
+    monkeypatch.setattr(wl.os.path, "exists", lambda path: True)
+    monkeypatch.setattr(wl.ssl, "create_default_context", lambda **kwargs: object())
     lease = WriterLease()
     assert lease.enabled is True
-    assert lease._can_fence is False
-    assert lease.is_held() is True
+    assert lease._can_fence is True
+    assert lease.is_held() is False  # Startup alone has not acquired the lease.
     assert lease.strictly_held() is False
 
 
